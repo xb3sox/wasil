@@ -438,8 +438,10 @@ function TeamTab() {
                               <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                               <AlertDialogAction
                                 className="bg-destructive text-white hover:bg-destructive/90"
+                                disabled={remove.isPending}
                                 onClick={() => remove.mutate(m.id)}
                               >
+                                {remove.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
                                 {t("common.confirm")}
                               </AlertDialogAction>
                             </AlertDialogFooter>

@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { PageHeader, StatusBadge, EmptyState } from "@/components/shared/ui-bits";
 import { AgentWizard } from "@/components/app/agents/agent-wizard";
 import {
-  Archive, Bot, CalendarDays, Copy, Ellipsis, Headphones, MoreHorizontal, Pause,
+  Archive, Bot, CalendarDays, Copy, Ellipsis, Headphones, Pause,
   Pencil, Play, Plus, Rocket, Sparkles, Trash2, TrendingUp,
 } from "lucide-react";
 
@@ -254,7 +254,7 @@ function AgentCard({
                   aria-label={t("common.actions")}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <MoreHorizontal className="size-4" aria-hidden />
+                  <Ellipsis className="size-4" aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">

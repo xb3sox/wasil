@@ -1,5 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { HttpError } from "./http";
+import { API_ERROR_CODES } from "@/lib/types";
 import { parseJson } from "./json";
 import type { AgentActions, WidgetConfig } from "@/lib/types";
 
@@ -58,4 +60,29 @@ export function genPublicId(): string {
   let s = "";
   for (let i = 0; i < 12; i++) s += chars[Math.floor(Math.random() * chars.length)];
   return s;
+}
+
+/**
+ * Enforce the agent's origin allowlist on public widget endpoints (config,
+ * session, message). Policy: empty allowlist = allow all; non-browser clients
+ * that send neither Origin nor Referer (server integrations) are allowed; a
+ * present Origin/Referer must match an allowlisted host.
+ */
+export function assertAllowedOrigin(
+  allowedOrigins: string,
+  req: { headers: { get(name: string): string | null } },
+): void {
+  const allowed = parseJson<string[]>(allowedOrigins, []);
+  if (allowed.length === 0) return;
+  const origin = req.headers.get("origin") ?? req.headers.get("referer") ?? "";
+  if (!origin) return; // non-browser client — no origin to check
+  const host = (() => {
+    try {
+      return new URL(origin).host;
+    } catch {
+      return "";
+    }
+  })();
+  const ok = allowed.some((a) => host === a.replace(/^https?:\/\//, ""));
+  if (!ok) throw new HttpError(API_ERROR_CODES.FORBIDDEN, "origin_not_allowed", 403);
 }

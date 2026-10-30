@@ -1,5 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { chunkText, buildEmbedding, hashContent, tokenize } from "./rag";
 
 export interface IngestResult {
@@ -141,6 +143,49 @@ const BLOCKED_HOST_PATTERNS = [
   /^metadata\./i,
 ];
 
+/** IPv4/IPv6 private, link-local, loopback, CGNAT and reserved ranges (incl. IPv4-mapped IPv6). */
+function isPrivateIp(ip: string): boolean {
+  if (isIP(ip) === 6) {
+    const lower = ip.toLowerCase();
+    if (lower === "::1" || lower === "::") return true;
+    const mapped = lower.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mapped) return isPrivateIp(mapped[1]);
+    if (/^f[cd][0-9a-f]{2}:/.test(lower)) return true; // fc00::/7 unique-local
+    if (/^fe[89ab][0-9a-f]{2}:/.test(lower)) return true; // fe80::/10 link-local
+    return false;
+  }
+  if (isIP(ip) !== 4) return true; // unknown family → fail closed
+  const [a, b] = ip.split(".").map(Number);
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true; // loopback/private/reserved
+  if (a === 169 && b === 254) return true; // link-local (cloud metadata)
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  return false;
+}
+
+/**
+ * Validate a hop BEFORE fetching it: WHATWG URL normalization already turns
+ * shorthand/decimal/octal IPv4 literals into dotted quads, so an isIP check
+ * catches every literal form; hostnames are resolved and every resolved
+ * address must be public.
+ */
+async function assertPublicHop(u: URL): Promise<void> {
+  if (BLOCKED_HOST_PATTERNS.some((p) => p.test(u.hostname))) throw new Error("BLOCKED_HOST");
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host)) {
+    if (isPrivateIp(host)) throw new Error("BLOCKED_HOST");
+    return;
+  }
+  let addrs;
+  try {
+    addrs = await lookup(host, { all: true });
+  } catch {
+    throw new Error("DNS_FAILED");
+  }
+  if (addrs.length === 0 || addrs.some((a) => isPrivateIp(a.address))) throw new Error("BLOCKED_HOST");
+}
+
 /** SSRF-guarded public page fetch for website ingestion. */
 export async function fetchPublicPage(rawUrl: string): Promise<{ title: string; text: string }> {
   let url: URL;
@@ -150,25 +195,41 @@ export async function fetchPublicPage(rawUrl: string): Promise<{ title: string; 
     throw new Error("INVALID_URL");
   }
   if (!/^https?:$/.test(url.protocol)) throw new Error("INVALID_URL");
-  if (BLOCKED_HOST_PATTERNS.some((p) => p.test(url.hostname))) throw new Error("BLOCKED_HOST");
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const res = await fetch(url.toString(), {
-      signal: controller.signal,
-      redirect: "follow",
-      headers: { "user-agent": "WasilAI-KnowledgeBot/1.0 (+https://wasil.ai)", accept: "text/html,*/*" },
-    });
-    if (!res.ok) throw new Error(`FETCH_${res.status}`);
-    const ct = res.headers.get("content-type") ?? "";
-    if (!/text\/html|text\/plain|application\/xhtml/.test(ct)) throw new Error("UNSUPPORTED_CONTENT");
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > 2_000_000) throw new Error("TOO_LARGE");
-    const html = new TextDecoder("utf-8").decode(buf);
-    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    const title = titleMatch ? titleMatch[1].trim().slice(0, 200) : url.hostname;
-    return { title, text: htmlToText(html) };
+    // redirect: "manual" — every hop is re-validated, otherwise a public page
+    // could 302 into 169.254.169.254 / 127.0.0.1 / internal hostnames.
+    const MAX_HOPS = 4;
+    let current = url.toString();
+    for (let hop = 0; ; hop++) {
+      const u = new URL(current);
+      if (!/^https?:$/.test(u.protocol)) throw new Error("INVALID_URL");
+      await assertPublicHop(u);
+      if (hop >= MAX_HOPS) throw new Error("TOO_MANY_REDIRECTS");
+
+      const res = await fetch(current, {
+        signal: controller.signal,
+        redirect: "manual",
+        headers: { "user-agent": "WasilAI-KnowledgeBot/1.0 (+https://wasil.ai)", accept: "text/html,*/*" },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        if (!loc) throw new Error(`FETCH_${res.status}`);
+        current = new URL(loc, current).toString();
+        continue;
+      }
+      if (!res.ok) throw new Error(`FETCH_${res.status}`);
+      const ct = res.headers.get("content-type") ?? "";
+      if (!/text\/html|text\/plain|application\/xhtml/.test(ct)) throw new Error("UNSUPPORTED_CONTENT");
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength > 2_000_000) throw new Error("TOO_LARGE");
+      const html = new TextDecoder("utf-8").decode(buf);
+      const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const title = titleMatch ? titleMatch[1].trim().slice(0, 200) : u.hostname;
+      return { title, text: htmlToText(html) };
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : "FETCH_FAILED";
     if (msg === "ABORT_ERR" || msg.includes("abort")) throw new Error("FETCH_TIMEOUT");

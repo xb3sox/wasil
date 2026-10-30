@@ -520,7 +520,9 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
               </Button>
             ) : null}
             {step === 4 ? (
-              <Button onClick={finish} disabled={creating}>
+              // No `created` = creation failed — Finish would silently discard
+              // the whole draft; the retry card is the only way forward.
+              <Button onClick={finish} disabled={creating || !!createError}>
                 {t("common.finish")}
               </Button>
             ) : null}

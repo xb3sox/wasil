@@ -131,7 +131,7 @@ export function LeadsView() {
             aria-label={t("biz.leads.searchPh")}
           />
         </div>
-        <div className="scroll-slim flex gap-1.5 overflow-x-auto pb-1">
+        <div className="scroll-slim flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t("common.status")}>
           {(["ALL", ...LEAD_STATUSES] as const).map((s) => (
             <button
               key={s}
@@ -141,7 +141,7 @@ export function LeadsView() {
               className={cn(
                 "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                 statusF === s
-                  ? "border-primary bg-primary text-primary-foreground"
+                  ? "border-primary bg-primary/10 text-primary"
                   : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
               )}
             >

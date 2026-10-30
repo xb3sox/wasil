@@ -24,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { StatusBadge, EmptyState } from "@/components/shared/ui-bits";
 import {
   BookOpen, CircleAlert, Ellipsis, Eye, FileText, FileType2, FolderUp, Link as LinkIcon,
-  MessageSquareQuote, MoreHorizontal, Paperclip, Plus, RotateCcw, Search, Trash2, X,
+  MessageSquareQuote, Paperclip, Plus, RotateCcw, Search, Trash2, X,
 } from "lucide-react";
 
 type AddKind = "file" | "url" | "text" | "faq";
@@ -259,7 +259,9 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
       ) : sources.length === 0 ? (
         <EmptyState icon={BookOpen} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
       ) : filtered.length === 0 ? (
-        <EmptyState icon={Search} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
+        // Search filtered everything out — this is a "no match", not an empty
+        // database; telling users to add sources here would mislead them.
+        <EmptyState icon={Search} title={t("agents.smNoMatch")} description={t("agents.smNoMatchDesc")} />
       ) : (
         <div className="scroll-slim max-h-[480px] overflow-y-auto rounded-xl border bg-card">
           <Table>
@@ -322,7 +324,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="icon" className="size-8" aria-label={t("common.actions")}>
-                            <MoreHorizontal className="size-4" aria-hidden />
+                            <Ellipsis className="size-4" aria-hidden />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-40">

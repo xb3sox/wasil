@@ -79,9 +79,11 @@ export async function POST(req: NextRequest) {
           if (dupe) continue;
 
           const phone = msg.from.startsWith("+") ? msg.from : `+${msg.from}`;
-          // Tenant resolution: prefer the channel whose config carries the
-          // phone_number_id Meta reports in value.metadata (multi-tenant safe);
-          // fall back to the most recent WhatsApp connection.
+          // Tenant resolution: match the channel whose config carries the
+          // phone_number_id Meta reports in value.metadata. Only when the
+          // payload omits it entirely do we fall back to the most recent
+          // connection — a *present but unmatched* phone_number_id must skip
+          // (never route to another org's agent).
           const phoneNumberId = value?.metadata?.phone_number_id;
           let conn: { id: string; orgId: string } | null = null;
           if (phoneNumberId) {
@@ -91,11 +93,13 @@ export async function POST(req: NextRequest) {
               take: 25,
             });
             conn = candidates.find((c) => parseJson<{ phoneNumberId?: string | null }>(c.config, {}).phoneNumberId === phoneNumberId) ?? null;
+            if (!conn) continue; // unknown phone_number_id → not ours (or misconfigured) — never misroute
+          } else {
+            conn = await db.channelConnection.findFirst({
+              where: { channelType: "WHATSAPP", status: { in: ["CONNECTED", "PENDING"] } },
+              orderBy: { createdAt: "desc" },
+            });
           }
-          conn ??= await db.channelConnection.findFirst({
-            where: { channelType: "WHATSAPP", status: { in: ["CONNECTED", "PENDING"] } },
-            orderBy: { createdAt: "desc" },
-          });
           if (!conn) continue;
 
           const contact = await db.contact.findFirst({ where: { orgId: conn.orgId, phone } });
@@ -109,16 +113,33 @@ export async function POST(req: NextRequest) {
           const lastDupe = await db.message.findFirst({ where: { providerMessageId: msg.id } });
           if (lastDupe) continue;
 
-          await runChatTurn({
-            orgId: conn.orgId,
-            agentId: agent.id,
-            channel: "WHATSAPP",
-            message: msg.text.body,
-            contactId: contact?.id ?? null,
-            visitorId: null,
-            waMessageId: msg.id,
-            stream: false,
-          });
+          // runChatTurn is an async GENERATOR — it must be drained to execute.
+          // (A bare `await runChatTurn(...)` resolves immediately and the whole
+          // turn silently never runs.) Quota checks, idempotency conflicts and
+          // per-turn failures surface as error events or throws — isolate them
+          // per message so one bad turn never aborts the rest of the payload.
+          try {
+            for await (const ev of runChatTurn({
+              orgId: conn.orgId,
+              agentId: agent.id,
+              channel: "WHATSAPP",
+              message: msg.text.body,
+              contactId: contact?.id ?? null,
+              visitorId: null,
+              waMessageId: msg.id,
+              stream: false,
+            })) {
+              if (ev.type === "error") {
+                console.warn("[wa-webhook] turn error:", ev.code, ev.message);
+              }
+            }
+          } catch (turnErr) {
+            // Concurrent Meta retries can race the unique providerMessageId —
+            // the losing insert throws and must not fail the whole webhook.
+            const code = (turnErr as { code?: string })?.code;
+            if (code === "P2002") continue;
+            console.error("[wa-webhook] turn failed:", turnErr);
+          }
         }
       }
     }

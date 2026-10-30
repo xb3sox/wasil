@@ -247,7 +247,7 @@ model Message {
   senderRef         String?
   content           String
   deliveryStatus    String   @default("SENT") // SENT | DELIVERED | FAILED | PENDING
-  providerMessageId String?
+  providerMessageId String? @unique // webhook idempotency — concurrent Meta retries race the insert
   meta              String? // JSON: citations, tokens, simulation flag...
   createdAt         DateTime @default(now())
 

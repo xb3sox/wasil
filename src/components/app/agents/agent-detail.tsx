@@ -28,7 +28,7 @@ import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
 import {
   Archive, ArrowLeft, Bot, CalendarDays, Check, Copy, Ellipsis, Headphones, MessageCircle,
-  MessagesSquare, MoreHorizontal, Pause, Play, Rocket, Sparkles, Trash2, TrendingUp,
+  MessagesSquare, Pause, Play, Rocket, Sparkles, Trash2, TrendingUp,
   UserPlus, UserRoundCog,
 } from "lucide-react";
 
@@ -178,7 +178,7 @@ export function AgentDetail() {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" aria-label={t("common.actions")}>
-                    <MoreHorizontal className="size-4" aria-hidden />
+                    <Ellipsis className="size-4" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44">

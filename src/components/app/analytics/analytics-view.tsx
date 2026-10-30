@@ -125,6 +125,21 @@ export function AnalyticsView() {
         }
       />
 
+      {/* Full-query failure — never show the "all zeros / nothing here" state,
+          which would actively mislead the user into thinking the account is empty. */}
+      {analytics.isError && !data ? (
+        <div className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-12 text-center">
+          <span className="flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+            <AlertTriangle className="size-5" aria-hidden />
+          </span>
+          <p className="text-sm font-medium">{errorMessage(analytics.error)}</p>
+          <Button variant="outline" size="sm" onClick={() => void analytics.refetch()}>
+            <RefreshCw className="size-3.5" aria-hidden />
+            {t("common.retry")}
+          </Button>
+        </div>
+      ) : (
+      <>
       {/* KPI grid */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard label={t("an.kpiConversations")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading && !data} />
@@ -274,6 +289,8 @@ export function AnalyticsView() {
           </div>
         ) : null}
       </SectionCard>
+      </>
+      )}
     </div>
   );
 }

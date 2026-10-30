@@ -66,6 +66,38 @@ export async function assertMessageQuota(orgId: string) {
   }
 }
 
+/**
+ * Engine-level quota guard (defense-in-depth) — enforced inside `runChatTurn`
+ * so every entry point (widget, playground, simulator, WhatsApp webhook) is
+ * covered even if a route forgets its own pre-check. Enforces both the org
+ * plan cap and the optional per-agent monthly cap.
+ * Returns a violation description, or null when the turn may proceed.
+ */
+export async function chatQuotaViolation(
+  orgId: string,
+  agentId: string,
+): Promise<{ message: string } | null> {
+  const e = await getEntitlements(orgId);
+  if (e.usedMessages >= e.messagesPerMonth) {
+    return { message: "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار." };
+  }
+  const agent = await db.agent.findUnique({
+    where: { id: agentId },
+    select: { usageLimitMessages: true },
+  });
+  const cap = agent?.usageLimitMessages;
+  if (cap != null) {
+    const agg = await db.usageRecord.aggregate({
+      where: { orgId, agentId, operation: "CHAT", createdAt: { gte: currentPeriodStart() } },
+      _sum: { billableUnits: true },
+    });
+    if ((agg._sum.billableUnits ?? 0) >= cap) {
+      return { message: "وصل هذا الوكيل حده الشهري من الرسائل — ارفع الحد من إعدادات الوكيل." };
+    }
+  }
+  return null;
+}
+
 export async function recordUsage(data: {
   orgId: string;
   agentId?: string | null;

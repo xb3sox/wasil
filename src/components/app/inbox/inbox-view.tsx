@@ -387,7 +387,8 @@ export function InboxView() {
                       <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                         <span
                           className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status])}
-                          aria-hidden
+                          role="img"
+                          aria-label={t(`status.${c.status}`)}
                         />
                         <ChannelIcon channel={c.channel} />
                         {c.agentName ? (
@@ -596,7 +597,7 @@ export function InboxView() {
               </div>
             )}
             {status === "ESCALATED" && !canAgent && (
-              <div className="flex items-center gap-2 border-t bg-warning/10 px-4 py-2.5 text-xs text-warning-foreground">
+              <div className="flex items-center gap-2 border-t bg-warning/10 px-4 py-2.5 text-xs text-warning">
                 <AlertTriangle className="size-3.5 shrink-0" />
                 {t("inbox.escalationHint")}
               </div>
@@ -786,7 +787,7 @@ export function InboxView() {
                 </div>
               ) : canAgent ? (
                 <LeadCreateInline
-                  onCreate={(v) => leadCreateMut.mutate(v)}
+                  onCreate={(v) => leadCreateMut.mutateAsync(v)}
                   pending={leadCreateMut.isPending}
                 />
               ) : (
@@ -833,7 +834,7 @@ function LeadCreateInline({
   onCreate,
   pending,
 }: {
-  onCreate: (v: { name: string; phone: string; interest: string }) => void;
+  onCreate: (v: { name: string; phone: string; interest: string }) => Promise<unknown>;
   pending: boolean;
 }) {
   const { t } = useI18n();
@@ -841,14 +842,24 @@ function LeadCreateInline({
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [interest, setInterest] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
 
-  const submit = () => {
-    if (!name.trim() || pending) return;
-    onCreate({ name: name.trim(), phone: phone.trim(), interest: interest.trim() });
-    setName("");
-    setPhone("");
-    setInterest("");
-    setOpen(false);
+  const submit = async () => {
+    if (!name.trim() || pending || submitting) return;
+    setSubmitting(true);
+    try {
+      await onCreate({ name: name.trim(), phone: phone.trim(), interest: interest.trim() });
+      // Reset + close ONLY on success — on failure the typed values survive so
+      // the user can fix and retry instead of retyping everything from scratch.
+      setName("");
+      setPhone("");
+      setInterest("");
+      setOpen(false);
+    } catch {
+      /* parent already toasted the error */
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -900,8 +911,8 @@ function LeadCreateInline({
           <Button
             size="sm"
             className="w-full"
-            onClick={submit}
-            disabled={!name.trim() || pending}
+            onClick={() => void submit()}
+            disabled={!name.trim() || pending || submitting}
           >
             {t("common.create")}
           </Button>

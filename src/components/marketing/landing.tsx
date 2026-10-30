@@ -78,7 +78,7 @@ export function Landing() {
           <div className="max-h-[70dvh] overflow-y-auto scroll-slim pe-1">
             <DialogTitle className="text-lg font-bold">{legalTitle}</DialogTitle>
             <DialogDescription asChild>
-              <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-warning/15 px-2.5 py-1 text-xs font-bold text-warning-foreground">
+              <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-warning/15 px-2.5 py-1 text-xs font-bold text-warning">
                 <Scale className="size-3.5" aria-hidden />
                 {t("landing.legalDraftBadge")}
               </span>

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
-import { publicAgentData } from "@/lib/server/agent-utils";
+import { publicAgentData, assertAllowedOrigin } from "@/lib/server/agent-utils";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({ visitorId: z.string().min(8).max(64) });
@@ -18,6 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const { visitorId } = await parseBody(req, schema);
     const agent = await db.agent.findUnique({ where: { publicId } });
     if (!agent || agent.status !== "ACTIVE") throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
+    assertAllowedOrigin(agent.allowedOrigins, req);
 
     let conversation = await db.conversation.findFirst({
       where: { agentId: agent.id, visitorId, channel: "WIDGET" },

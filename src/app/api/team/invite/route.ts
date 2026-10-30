@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
+import { rateLimit } from "@/lib/server/ratelimit";
 import { getEntitlements } from "@/lib/server/usage";
 import { newToken } from "@/lib/server/auth";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
@@ -17,6 +18,10 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("ADMIN");
+    // Invites are plan-quota-consuming, so runaway creation can lock an org out
+    // of legit invites until revocation — rate-limit per org alongside the cap.
+    const rl = rateLimit(`invite:${ctx.orgId}`, 10, 60 * 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من الدعوات — انتظر ساعة ثم أعد المحاولة", 429);
     const { email, role } = await parseBody(req, schema);
     const normalized = email.toLowerCase();
 

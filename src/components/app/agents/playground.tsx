@@ -114,7 +114,9 @@ export function Playground({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    // isComposing guard: during Arabic/IME composition an Enter commits the
+    // candidate text — it must not send the draft (same rule as the inbox).
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
     }

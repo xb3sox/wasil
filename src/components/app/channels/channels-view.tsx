@@ -166,7 +166,9 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
 
   const [phone, setPhone] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [simFrom, setSimFrom] = useState("+9665xxxxxxx");
+  // Empty default — the literal "+9665xxxxxxx" used to ship as a real value and
+  // surface in the inbox as a contact phone. The example stays visible as a placeholder.
+  const [simFrom, setSimFrom] = useState("");
   const [simText, setSimText] = useState("");
   const [lastConversationId, setLastConversationId] = useState<string | null>(null);
 
@@ -213,6 +215,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
   });
 
   const phoneValid = /^\+?\d{9,15}$/.test(phone.replace(/[\s-]/g, ""));
+  const simFromValid = /^\+?\d{9,15}$/.test(simFrom.replace(/[\s-]/g, ""));
 
   return (
     <SectionCard title={t("ch.whatsapp")} subtitle={t("ch.whatsappDesc")}>
@@ -293,7 +296,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="wa-from">{t("ch.simFrom")}</Label>
-                  <Input id="wa-from" dir="ltr" value={simFrom} onChange={(e) => setSimFrom(e.target.value)} className="text-start" />
+                  <Input id="wa-from" dir="ltr" value={simFrom} onChange={(e) => setSimFrom(e.target.value)} placeholder="+9665xxxxxxx" className="text-start" />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="wa-text">{t("ch.simText")}</Label>
@@ -308,7 +311,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
-                    disabled={simulate.isPending || !simText.trim() || !simFrom.trim()}
+                    disabled={simulate.isPending || !simText.trim() || !simFromValid}
                     onClick={() => simulate.mutate()}
                   >
                     <Send className="size-4 flip-rtl" />
@@ -339,8 +342,10 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                   <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                   <AlertDialogAction
                     className="bg-destructive text-white hover:bg-destructive/90"
+                    disabled={disconnect.isPending}
                     onClick={() => disconnect.mutate(wa.id)}
                   >
+                    {disconnect.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
                     {t("ch.disconnectConfirm")}
                   </AlertDialogAction>
                 </AlertDialogFooter>

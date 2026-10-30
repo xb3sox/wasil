@@ -37,7 +37,7 @@ export function ChatBubble({
     return (
       <div className="flex justify-start" dir={dir}>
         <div className="max-w-[85%] rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
-          <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-warning-foreground">
+          <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-warning">
             <StickyNote className="size-3" />
             {t("common.internalNote")}
           </div>

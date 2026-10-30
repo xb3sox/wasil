@@ -23,7 +23,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { EmptyState, PageHeader, StatusBadge } from "@/components/shared/ui-bits";
 import {
-  CalendarDays, Check, CheckCheck, Info, MoreHorizontal, X, XCircle,
+  CalendarDays, Check, CheckCheck, Ellipsis, Info, X, XCircle,
 } from "lucide-react";
 
 const APPT_STATUSES: AppointmentStatus[] = ["REQUESTED", "CONFIRMED", "COMPLETED", "REJECTED", "CANCELLED"];
@@ -110,7 +110,7 @@ export function AppointmentsView() {
       </Alert>
 
       {/* Status chips */}
-      <div className="scroll-slim flex gap-1.5 overflow-x-auto pb-1">
+      <div className="scroll-slim flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t("common.status")}>
         {(["ALL", ...APPT_STATUSES] as const).map((s) => (
           <button
             key={s}
@@ -120,7 +120,7 @@ export function AppointmentsView() {
             className={cn(
               "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
               filter === s
-                ? "border-primary bg-primary text-primary-foreground"
+                ? "border-primary bg-primary/10 text-primary"
                 : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
             )}
           >
@@ -230,7 +230,7 @@ export function AppointmentsView() {
                                 size="icon"
                                 aria-label={`${t("biz.appointments.viewAria")} — ${a.service}`}
                               >
-                                <MoreHorizontal />
+                                <Ellipsis className="size-4" aria-hidden />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-44">

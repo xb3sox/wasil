@@ -63,16 +63,25 @@ export function BillingView() {
       <PageHeader title={t("bl.title")} subtitle={t("bl.subtitle")} />
 
       {/* Sandbox billing notice */}
-      <Alert className="border-warning/40 bg-warning/10 text-warning-foreground">
+      <Alert className="border-warning/40 bg-warning/10 text-warning">
         <ShieldAlert className="text-warning" />
         <AlertTitle>{t("bl.sandboxTitle")}</AlertTitle>
-        <AlertDescription className="text-warning-foreground/80">{t("bl.sandboxDesc")}</AlertDescription>
+        <AlertDescription className="text-warning/90">{t("bl.sandboxDesc")}</AlertDescription>
       </Alert>
 
       {/* Current plan */}
       <SectionCard title={t("bl.currentPlan")}>
         {summary.isLoading ? (
           <Skeleton className="h-28 w-full rounded-lg" />
+        ) : summary.isError ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-sm text-destructive">
+            <ShieldAlert className="size-4" aria-hidden />
+            <span>{errorMessage(summary.error)}</span>
+            <Button variant="outline" size="sm" onClick={() => void summary.refetch()}>
+              <RefreshCw className="size-3.5" aria-hidden />
+              {t("common.retry")}
+            </Button>
+          </div>
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">

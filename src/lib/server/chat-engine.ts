@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { randomUUID } from "node:crypto";
 import { retrieve, citationsOf } from "./rag";
 import { runAgentTurn, parseDirectives, detectLanguage, type StreamEvent } from "./ai";
-import { recordUsage, estimateCost } from "./usage";
+import { recordUsage, estimateCost, chatQuotaViolation } from "./usage";
 import { audit, AUDIT_ACTIONS } from "./audit";
 import { toAgentDTO } from "./serialize";
 import type { MessageMeta, WidgetConfig, AgentActions } from "@/lib/types";
@@ -43,6 +43,15 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       code: "AGENT_PAUSED",
       message: agentDto.status === "PAUSED" ? "الوكيل موقوف مؤقتًا حاليًا — جرّب لاحقًا أو تواصل مع الفريق." : "هذا الوكيل مؤرشف.",
     };
+    return;
+  }
+
+  // Quota enforcement for every entry point (defense-in-depth — routes also
+  // pre-check for clean HTTP 429s before the SSE stream starts). Runs before
+  // any billable work: no conversation, no visitor message, no usage row.
+  const quota = await chatQuotaViolation(orgId, agentId);
+  if (quota) {
+    yield { type: "error", code: "QUOTA_EXCEEDED", message: quota.message };
     return;
   }
 
