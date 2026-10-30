@@ -1,0 +1,90 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { requireAuth } from "@/lib/server/guard";
+import { getOrgAgent } from "@/lib/server/agent-utils";
+import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { toAgentDTO } from "@/lib/server/serialize";
+import { API_ERROR_CODES } from "@/lib/types";
+
+const updateSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  description: z.string().max(2000).nullable().optional(),
+  purpose: z.enum(["SUPPORT", "SALES", "APPOINTMENTS", "GENERAL"]).optional(),
+  defaultLanguage: z.enum(["ar", "en"]).optional(),
+  tone: z.enum(["PROFESSIONAL", "FRIENDLY", "CONCISE", "SAUDI"]).optional(),
+  responseLength: z.enum(["CONCISE", "BALANCED", "DETAILED"]).optional(),
+  greeting: z.string().max(500).nullable().optional(),
+  instructions: z.string().max(8000).nullable().optional(),
+  escalationRules: z.string().max(4000).nullable().optional(),
+  temperature: z.number().min(0).max(1).optional(),
+  widgetConfig: z.record(z.string(), z.unknown()).optional(),
+  actions: z.record(z.string(), z.unknown()).optional(),
+  allowedOrigins: z.array(z.string().max(200)).max(20).optional(),
+  usageLimitMessages: z.number().int().min(1).max(100000).nullable().optional(),
+});
+
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await requireAuth("AGENT_MANAGER");
+    const { id } = await params;
+    const agent = await getOrgAgent(ctx.orgId, id);
+    if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
+    return jsonOk(toAgentDTO(agent));
+  } catch (e) {
+    return handleApiError(e);
+  }
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await requireAuth("AGENT_MANAGER");
+    const { id } = await params;
+    const existing = await getOrgAgent(ctx.orgId, id);
+    if (!existing) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
+    const data = await parseBody(req, updateSchema);
+
+    const agent = await db.agent.update({
+      where: { id },
+      data: {
+        ...(data.name !== undefined ? { name: data.name } : {}),
+        ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.purpose !== undefined ? { purpose: data.purpose } : {}),
+        ...(data.defaultLanguage !== undefined ? { defaultLanguage: data.defaultLanguage } : {}),
+        ...(data.tone !== undefined ? { tone: data.tone } : {}),
+        ...(data.responseLength !== undefined ? { responseLength: data.responseLength } : {}),
+        ...(data.greeting !== undefined ? { greeting: data.greeting } : {}),
+        ...(data.instructions !== undefined ? { instructions: data.instructions } : {}),
+        ...(data.escalationRules !== undefined ? { escalationRules: data.escalationRules } : {}),
+        ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
+        ...(data.widgetConfig !== undefined
+          ? { widgetConfig: JSON.stringify({ ...(JSON.parse(existing.widgetConfig) as object), ...data.widgetConfig }) }
+          : {}),
+        ...(data.actions !== undefined
+          ? { actions: JSON.stringify({ ...(JSON.parse(existing.actions) as object), ...data.actions }) }
+          : {}),
+        ...(data.allowedOrigins !== undefined ? { allowedOrigins: JSON.stringify(data.allowedOrigins) } : {}),
+        ...(data.usageLimitMessages !== undefined ? { usageLimitMessages: data.usageLimitMessages } : {}),
+      },
+    });
+    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.AGENT_UPDATE, resourceRef: id, metadata: { fields: Object.keys(data) } });
+    return jsonOk(toAgentDTO(agent));
+  } catch (e) {
+    return handleApiError(e);
+  }
+}
+
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await requireAuth("ADMIN");
+    const { id } = await params;
+    const existing = await getOrgAgent(ctx.orgId, id);
+    if (!existing) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
+    await db.agent.delete({ where: { id } });
+    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.AGENT_DELETE, resourceRef: id, metadata: { name: existing.name } });
+    return jsonOk({ ok: true });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

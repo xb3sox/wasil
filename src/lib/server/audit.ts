@@ -1,0 +1,57 @@
+import "server-only";
+import { db } from "@/lib/db";
+
+export async function audit(data: {
+  orgId?: string | null;
+  actorType?: "USER" | "SYSTEM";
+  actorRef?: string | null;
+  action: string;
+  resourceRef?: string | null;
+  metadata?: Record<string, unknown>;
+}) {
+  try {
+    await db.auditEvent.create({
+      data: {
+        orgId: data.orgId ?? null,
+        actorType: data.actorType ?? "USER",
+        actorRef: data.actorRef ?? null,
+        action: data.action,
+        resourceRef: data.resourceRef ?? null,
+        metadata: data.metadata ? JSON.stringify(data.metadata) : null,
+      },
+    });
+  } catch (e) {
+    console.error("[audit] failed to record", data.action, e);
+  }
+}
+
+export const AUDIT_ACTIONS = {
+  AGENT_CREATE: "agent.create",
+  AGENT_UPDATE: "agent.update",
+  AGENT_PUBLISH: "agent.publish",
+  AGENT_PAUSE: "agent.pause",
+  AGENT_RESUME: "agent.resume",
+  AGENT_ARCHIVE: "agent.archive",
+  AGENT_DELETE: "agent.delete",
+  AGENT_DUPLICATE: "agent.duplicate",
+  KNOWLEDGE_ADD: "knowledge.add",
+  KNOWLEDGE_DELETE: "knowledge.delete",
+  KNOWLEDGE_REPROCESS: "knowledge.reprocess",
+  CONVERSATION_TAKEOVER: "conversation.takeover",
+  CONVERSATION_RESUME_AI: "conversation.resume_ai",
+  CONVERSATION_RESOLVE: "conversation.resolve",
+  CONVERSATION_ASSIGN: "conversation.assign",
+  LEAD_CREATE: "lead.create",
+  LEAD_UPDATE: "lead.update",
+  APPOINTMENT_CREATE: "appointment.create",
+  APPOINTMENT_UPDATE: "appointment.update",
+  TEAM_INVITE: "team.invite",
+  TEAM_ROLE_CHANGE: "team.role_change",
+  TEAM_REMOVE: "team.remove",
+  PLAN_CHANGE: "billing.plan_change",
+  CHANNEL_CONNECT: "channel.connect",
+  CHANNEL_DISCONNECT: "channel.disconnect",
+  DATA_EXPORT: "data.export",
+  DATA_DELETE: "data.delete",
+  ORG_UPDATE: "org.update",
+} as const;

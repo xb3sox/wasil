@@ -1,0 +1,578 @@
+"use client";
+// Leads — captured prospects table with details sheet + manual add (Task 2-c).
+
+import * as React from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, errorMessage } from "@/lib/api";
+import { can, useApp } from "@/lib/store";
+import { useI18n } from "@/lib/i18n";
+import { fmtDateTime, fmtRelative } from "@/lib/format";
+import type { LeadDTO, LeadStatus } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from "@/components/ui/table";
+import { Separator } from "@/components/ui/separator";
+import { useToast } from "@/hooks/use-toast";
+import { Avatar, EmptyState, PageHeader, StatusBadge } from "@/components/shared/ui-bits";
+import { CalendarClock, Mail, MessageSquareText, Phone, Plus, Search, UserPlus } from "lucide-react";
+
+const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
+
+function useDebounced<T>(value: T, delay = 300): T {
+  const [v, setV] = React.useState(value);
+  React.useEffect(() => {
+    const id = setTimeout(() => setV(value), delay);
+    return () => clearTimeout(id);
+  }, [value, delay]);
+  return v;
+}
+
+function sourceLabel(lead: LeadDTO, t: (k: string) => string): string {
+  switch (lead.source) {
+    case "AGENT":
+      return t("biz.leads.sourceAgent");
+    case "MANUAL":
+      return t("biz.leads.sourceManual");
+    case "WIDGET":
+      return t("biz.leads.sourceWidget");
+    case "WHATSAPP":
+    case "WHATSAPP_SIM":
+      return t("biz.leads.sourceWhatsapp");
+    case "CONVERSATION":
+      return t("biz.leads.sourceConversation");
+    default:
+      return lead.source;
+  }
+}
+
+export function LeadsView() {
+  const { t, lang, dir } = useI18n();
+  const { activeRole, navigate } = useApp();
+  const canAgent = can(activeRole, "SUPPORT_AGENT");
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const [q, setQ] = React.useState("");
+  const dq = useDebounced(q, 300);
+  const [statusF, setStatusF] = React.useState<"ALL" | LeadStatus>("ALL");
+  const [sheetId, setSheetId] = React.useState<string | null>(null);
+  const [addOpen, setAddOpen] = React.useState(false);
+
+  const leadsQ = useQuery({
+    queryKey: ["leads", { status: statusF, q: dq }],
+    queryFn: () =>
+      api.leads.list({
+        status: statusF === "ALL" ? undefined : statusF,
+        q: dq || undefined,
+      }),
+  });
+  const leads = leadsQ.data ?? [];
+  const sheetLead = leads.find((l) => l.id === sheetId) ?? null;
+
+  const statusMut = useMutation({
+    mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      toast({ title: t("biz.leads.statusUpdated") });
+    },
+    onError: (err) =>
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const openConversation = (conversationId: string) => {
+    navigate("inbox", { conversationId });
+  };
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={t("biz.leads.title")}
+        subtitle={t("biz.leads.subtitle")}
+        actions={
+          <>
+            <Badge variant="secondary" className="tabular-nums">
+              {t("biz.leads.count", { count: leads.length })}
+            </Badge>
+            {canAgent && (
+              <Button size="sm" onClick={() => setAddOpen(true)}>
+                <Plus />
+                {t("biz.leads.addManual")}
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {/* Filters */}
+      <div className="space-y-3">
+        <div className="relative max-w-sm">
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("biz.leads.searchPh")}
+            className="ps-9"
+            aria-label={t("biz.leads.searchPh")}
+          />
+        </div>
+        <div className="scroll-slim flex gap-1.5 overflow-x-auto pb-1">
+          {(["ALL", ...LEAD_STATUSES] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStatusF(s)}
+              aria-pressed={statusF === s}
+              className={cn(
+                "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                statusF === s
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+              )}
+            >
+              {s === "ALL" ? t("common.all") : t(`status.${s}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Table */}
+      {leadsQ.isLoading ? (
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-[26%]">{t("biz.leads.colName")}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t("biz.leads.colInterest")}</TableHead>
+                <TableHead className="w-[170px]">{t("biz.leads.colStatus")}</TableHead>
+                <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
+                <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
+                <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {Array.from({ length: 5 }).map((_, i) => (
+                <TableRow key={i}>
+                  <TableCell>
+                    <div className="flex items-center gap-2.5">
+                      <Skeleton className="size-9 rounded-full" />
+                      <div className="space-y-1.5">
+                        <Skeleton className="h-3.5 w-28" />
+                        <Skeleton className="h-3 w-20" />
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell">
+                    <Skeleton className="h-3.5 w-40" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-8 w-[140px]" />
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    <Skeleton className="h-5 w-16 rounded-full" />
+                  </TableCell>
+                  <TableCell className="hidden lg:table-cell">
+                    <Skeleton className="h-3.5 w-20" />
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    <Skeleton className="h-3.5 w-16" />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : leadsQ.isError ? (
+        <EmptyState
+          title={t("common.error")}
+          description={errorMessage(leadsQ.error)}
+          action={
+            <Button size="sm" variant="outline" onClick={() => leadsQ.refetch()}>
+              {t("common.retry")}
+            </Button>
+          }
+        />
+      ) : leads.length === 0 ? (
+        <EmptyState
+          title={t("biz.leads.empty")}
+          description={t("biz.leads.emptyHint")}
+          action={
+            canAgent ? (
+              <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
+                <UserPlus />
+                {t("biz.leads.addManual")}
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <div className="scroll-slim overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[26%]">{t("biz.leads.colName")}</TableHead>
+                  <TableHead className="hidden lg:table-cell">{t("biz.leads.colInterest")}</TableHead>
+                  <TableHead className="w-[170px]">{t("biz.leads.colStatus")}</TableHead>
+                  <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
+                  <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
+                  <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {leads.map((lead) => (
+                  <TableRow
+                    key={lead.id}
+                    className="cursor-pointer hover:bg-accent/50"
+                    onClick={() => setSheetId(lead.id)}
+                  >
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSheetId(lead.id);
+                        }}
+                        className="flex items-center gap-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card rounded-md"
+                        aria-label={`${t("biz.leads.viewAria")}: ${lead.name}`}
+                      >
+                        <Avatar name={lead.name} />
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold">{lead.name}</span>
+                          {lead.phone ? (
+                            <span className="block truncate text-xs text-muted-foreground" dir="ltr">
+                              {lead.phone}
+                            </span>
+                          ) : (
+                            <span className="block text-xs text-muted-foreground">—</span>
+                          )}
+                        </span>
+                      </button>
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell">
+                      <span className="line-clamp-2 max-w-[220px] text-sm text-muted-foreground">
+                        {lead.interest || "—"}
+                      </span>
+                    </TableCell>
+                    <TableCell onClick={(e) => e.stopPropagation()}>
+                      {canAgent ? (
+                        <Select
+                          value={lead.status}
+                          onValueChange={(v) => statusMut.mutate({ id: lead.id, status: v as LeadStatus })}
+                          disabled={statusMut.isPending}
+                        >
+                          <SelectTrigger
+                            size="sm"
+                            className="w-[140px]"
+                            aria-label={`${t("biz.leads.colStatus")}: ${lead.name}`}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {LEAD_STATUSES.map((s) => (
+                              <SelectItem key={s} value={s}>
+                                {t(`status.${s}`)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <StatusBadge status={lead.status} />
+                      )}
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">
+                      <Badge variant="outline">{sourceLabel(lead, t)}</Badge>
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">
+                      {lead.assignedUserName ?? "—"}
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                      {fmtRelative(lead.createdAt, lang)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
+
+      {/* Details sheet */}
+      <Sheet open={!!sheetLead} onOpenChange={(o) => !o && setSheetId(null)}>
+        <SheetContent
+          side={dir === "rtl" ? "left" : "right"}
+          className="scroll-slim w-full overflow-y-auto sm:max-w-sm"
+        >
+          {sheetLead && <LeadSheetBody key={sheetLead.id} lead={sheetLead} onOpenConversation={openConversation} />}
+        </SheetContent>
+      </Sheet>
+
+      {/* Manual add dialog */}
+      <AddLeadDialog open={addOpen} onOpenChange={setAddOpen} />
+    </div>
+  );
+}
+
+// ── sheet body (remounts per lead via key) ────────────────────────────────────
+
+function LeadSheetBody({
+  lead,
+  onOpenConversation,
+}: {
+  lead: LeadDTO;
+  onOpenConversation: (conversationId: string) => void;
+}) {
+  const { t, lang } = useI18n();
+  const { activeRole } = useApp();
+  const canAgent = can(activeRole, "SUPPORT_AGENT");
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const [notes, setNotes] = React.useState(lead.notes ?? "");
+
+  const statusMut = useMutation({
+    mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      toast({ title: t("biz.leads.statusUpdated") });
+    },
+    onError: (err) =>
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const notesMut = useMutation({
+    mutationFn: () => api.leads.update(lead.id, { notes }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      toast({ title: t("biz.leads.notesSaved") });
+    },
+    onError: (err) =>
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+  });
+
+  return (
+    <div className="flex h-full flex-col">
+      <SheetHeader>
+        <div className="flex items-center gap-3">
+          <Avatar name={lead.name} className="size-11" />
+          <div className="min-w-0">
+            <SheetTitle className="truncate">{lead.name}</SheetTitle>
+            <SheetDescription>
+              <Badge variant="outline" className="mt-0.5">
+                {sourceLabel(lead, t)}
+              </Badge>
+            </SheetDescription>
+          </div>
+        </div>
+      </SheetHeader>
+
+      <div className="scroll-slim flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+        <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted-foreground">{t("common.phone")}</p>
+            {lead.phone ? (
+              <p className="mt-0.5 flex items-center gap-1.5 text-sm" dir="ltr">
+                <Phone className="size-3.5 shrink-0 text-muted-foreground" />
+                {lead.phone}
+              </p>
+            ) : (
+              <p className="mt-0.5 text-sm text-muted-foreground">—</p>
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted-foreground">{t("common.email")}</p>
+            {lead.email ? (
+              <p className="mt-0.5 flex items-center gap-1.5 break-all text-sm" dir="ltr">
+                <Mail className="size-3.5 shrink-0 text-muted-foreground" />
+                {lead.email}
+              </p>
+            ) : (
+              <p className="mt-0.5 text-sm text-muted-foreground">—</p>
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.interest")}</p>
+            <p className="mt-0.5 text-sm">{lead.interest || "—"}</p>
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colCreated")}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-sm">
+              <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" />
+              {fmtDateTime(lead.createdAt, lang)}
+            </p>
+          </div>
+          <div className="min-w-0 sm:col-span-2">
+            <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colAssignee")}</p>
+            <p className="mt-0.5 text-sm">{lead.assignedUserName ?? "—"}</p>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colStatus")}</p>
+          {canAgent ? (
+            <Select
+              value={lead.status}
+              onValueChange={(v) => statusMut.mutate({ id: lead.id, status: v as LeadStatus })}
+              disabled={statusMut.isPending}
+            >
+              <SelectTrigger size="sm" className="w-full" aria-label={t("biz.leads.colStatus")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LEAD_STATUSES.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {t(`status.${s}`)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <div>
+              <StatusBadge status={lead.status} />
+            </div>
+          )}
+        </div>
+
+        <Separator />
+
+        <div className="space-y-2">
+          <Label htmlFor="lead-notes" className="text-xs">
+            {t("biz.leads.notes")}
+          </Label>
+          <Textarea
+            id="lead-notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t("biz.leads.notesPh")}
+            rows={4}
+            disabled={!canAgent}
+          />
+          {canAgent && (
+            <Button
+              size="sm"
+              onClick={() => notesMut.mutate()}
+              disabled={notesMut.isPending || notes === (lead.notes ?? "")}
+            >
+              {t("biz.leads.saveNotes")}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {lead.conversationId && (
+        <div className="border-t p-4">
+          <Button
+            variant="secondary"
+            className="w-full"
+            onClick={() => onOpenConversation(lead.conversationId as string)}
+          >
+            <MessageSquareText className="flip-rtl" />
+            {t("biz.leads.openConversation")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── manual add dialog ─────────────────────────────────────────────────────────
+
+function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const [name, setName] = React.useState("");
+  const [phone, setPhone] = React.useState("");
+  const [email, setEmail] = React.useState("");
+  const [interest, setInterest] = React.useState("");
+
+  const createMut = useMutation({
+    mutationFn: () =>
+      api.leads.create({
+        name: name.trim(),
+        phone: phone.trim() || undefined,
+        email: email.trim() || undefined,
+        interest: interest.trim() || undefined,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      toast({ title: t("biz.leads.toastCreated") });
+      setName("");
+      setPhone("");
+      setEmail("");
+      setInterest("");
+      onOpenChange(false);
+    },
+    onError: (err) =>
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("biz.leads.addTitle")}</DialogTitle>
+          <DialogDescription>{t("biz.leads.addDesc")}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="add-lead-name">{t("common.name")}</Label>
+            <Input id="add-lead-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="add-lead-phone">{t("common.phone")}</Label>
+              <Input
+                id="add-lead-phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                dir="ltr"
+                inputMode="tel"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="add-lead-email">{t("common.email")}</Label>
+              <Input
+                id="add-lead-email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                dir="ltr"
+                inputMode="email"
+                type="email"
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="add-lead-interest">{t("biz.leads.interest")}</Label>
+            <Input id="add-lead-interest" value={interest} onChange={(e) => setInterest(e.target.value)} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {t("common.cancel")}
+          </Button>
+          <Button onClick={() => createMut.mutate()} disabled={!name.trim() || createMut.isPending}>
+            <UserPlus />
+            {t("common.create")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

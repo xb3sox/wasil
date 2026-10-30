@@ -1,0 +1,368 @@
+"use client";
+// Channels — website widget (snippet, copy, live preview) + WhatsApp Business (connect, simulator, disconnect).
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { AlertTriangle, Copy, Globe, MessageCircle, MonitorPlay, RefreshCw, Send } from "lucide-react";
+import type { AgentDTO, ChannelDTO } from "@/lib/types";
+import { api, errorMessage } from "@/lib/api";
+import { useApp } from "@/lib/store";
+import { useI18n } from "@/lib/i18n";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SectionCard } from "@/components/shared/ui-bits";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/hooks/use-toast";
+
+export function ChannelsView() {
+  const { t } = useI18n();
+
+  const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
+  const channelsQ = useQuery({ queryKey: ["channels"], queryFn: () => api.channels.list() });
+
+  return (
+    <div className="space-y-6" data-view="channels">
+      <div className="min-w-0">
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("ch.title")}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{t("ch.subtitle")}</p>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <WebsiteCard agentsQ={agentsQ} />
+        <WhatsappCard channelsQ={channelsQ} />
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────── Website widget ─────────────────────────── */
+
+function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }) {
+  const { t } = useI18n();
+  const { navigate } = useApp();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [selectedId, setSelectedId] = useState("");
+  const [origin] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
+  const [previewed, setPreviewed] = useState(false);
+
+  const eligible = (agentsQ.data ?? []).filter((a) => a.status !== "ARCHIVED");
+  const agent = eligible.find((a) => a.id === selectedId) ?? eligible.find((a) => a.status === "ACTIVE") ?? eligible[0];
+
+  const snippet = agent && origin ? `<script src="${origin}/widget.js" data-agent="${agent.publicId}" defer></script>` : "";
+
+  const copySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(snippet);
+      toast({ description: t("ch.copiedToast") });
+    } catch {
+      toast({ description: t("common.error"), variant: "destructive" });
+    }
+  };
+
+  const preview = () => {
+    if (!agent) return;
+    document.getElementById("wasil-widget-root")?.remove();
+    document.querySelectorAll<HTMLScriptElement>("script[data-agent]").forEach((el) => el.remove());
+    const el = document.createElement("script");
+    el.src = "/widget.js";
+    el.async = true;
+    el.setAttribute("data-agent", agent.publicId);
+    document.body.appendChild(el);
+    setPreviewed(true);
+    qc.invalidateQueries({ queryKey: ["conversations-recent"] });
+  };
+
+  return (
+    <SectionCard title={t("ch.website")} subtitle={t("ch.websiteDesc")}>
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <Badge variant="secondary" className="gap-1">
+          <Globe className="size-3" />
+          {t("ch.available")}
+        </Badge>
+      </div>
+
+      {agentsQ.isLoading ? (
+        <Skeleton className="h-10 w-full rounded-md" />
+      ) : !eligible.length ? (
+        <div className="rounded-lg border border-dashed p-6 text-center">
+          <p className="text-sm text-muted-foreground">{t("ch.noAgents")}</p>
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => navigate("agents")}>
+            {t("ch.goAgents")}
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="ch-agent">{t("ch.pickAgent")}</Label>
+            <Select value={agent?.id ?? ""} onValueChange={setSelectedId}>
+              <SelectTrigger id="ch-agent" className="w-full">
+                <SelectValue placeholder={t("ch.pickAgent")} />
+              </SelectTrigger>
+              <SelectContent>
+                {eligible.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {a.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {agent ? (
+            <>
+              <div className="relative">
+                <pre
+                  dir="ltr"
+                  className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 pe-14 text-xs leading-relaxed"
+                >
+                  <code>{snippet || "…"}</code>
+                </pre>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="absolute end-1.5 top-1.5 size-8 text-muted-foreground hover:text-foreground"
+                  aria-label={t("ch.copyCode")}
+                  disabled={!snippet}
+                  onClick={copySnippet}
+                >
+                  <Copy className="size-4" />
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button onClick={preview} disabled={!agent}>
+                  <MonitorPlay className="size-4" />
+                  {t("ch.preview")}
+                </Button>
+                {previewed ? (
+                  <Badge variant="outline" className="text-muted-foreground">
+                    {t("ch.previewHint")}
+                  </Badge>
+                ) : null}
+              </div>
+
+              <p className="text-xs text-muted-foreground">{t("ch.configNote")}</p>
+            </>
+          ) : null}
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
+/* ─────────────────────────── WhatsApp Business ─────────────────────────── */
+
+function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], Error> }) {
+  const { t } = useI18n();
+  const { navigate } = useApp();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const [phone, setPhone] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [simFrom, setSimFrom] = useState("+9665xxxxxxx");
+  const [simText, setSimText] = useState("");
+  const [lastConversationId, setLastConversationId] = useState<string | null>(null);
+
+  const wa = channelsQ.data?.find((c) => c.channelType === "WHATSAPP");
+  const waConfigPhone = wa && typeof wa.config.phone === "string" ? wa.config.phone : "";
+  const waConfigName = wa && typeof wa.config.displayName === "string" ? wa.config.displayName : "";
+  const disconnected = !wa || wa.status === "DISCONNECTED";
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["channels"] });
+    qc.invalidateQueries({ queryKey: ["onboarding"] });
+  };
+
+  const connect = useMutation({
+    mutationFn: () => api.channels.connectWhatsapp({ phone, displayName: displayName || undefined }),
+    onSuccess: () => {
+      toast({ description: t("ch.connectToast") });
+      setPhone("");
+      setDisplayName("");
+      invalidate();
+    },
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const disconnect = useMutation({
+    mutationFn: (id: string) => api.channels.disconnect(id),
+    onSuccess: () => {
+      toast({ description: t("ch.disconnectedToast") });
+      invalidate();
+    },
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const simulate = useMutation({
+    mutationFn: () => api.channels.simulateInbound({ from: simFrom, text: simText }),
+    onSuccess: (res) => {
+      toast({ description: t("ch.simToast") });
+      setLastConversationId(res.conversationId);
+      setSimText("");
+      invalidate();
+      qc.invalidateQueries({ queryKey: ["conversations-recent"] });
+    },
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const phoneValid = /^\+?\d{9,15}$/.test(phone.replace(/[\s-]/g, ""));
+
+  return (
+    <SectionCard title={t("ch.whatsapp")} subtitle={t("ch.whatsappDesc")}>
+      <div className="space-y-4">
+        {/* Sandbox banner */}
+        <div className="rounded-lg bg-secondary px-3 py-2.5 text-xs leading-relaxed text-secondary-foreground">
+          {t("ch.sandboxBanner")}
+        </div>
+
+        {channelsQ.isLoading ? (
+          <Skeleton className="h-24 w-full rounded-lg" />
+        ) : disconnected ? (
+          /* Connect form */
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (phoneValid) connect.mutate();
+              else toast({ description: t("ch.invalidPhone"), variant: "destructive" });
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="wa-phone">{t("ch.phone")}</Label>
+              <Input
+                id="wa-phone"
+                dir="ltr"
+                placeholder={t("ch.phonePh")}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                inputMode="tel"
+                className="text-start"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="wa-name">{t("ch.displayName")}</Label>
+              <Input
+                id="wa-name"
+                placeholder={t("ch.displayNamePh")}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+              />
+            </div>
+            <Button type="submit" disabled={connect.isPending || !phone || !phoneValid}>
+              <MessageCircle className="size-4" />
+              {connect.isPending ? t("common.loading") : t("ch.connect")}
+            </Button>
+          </form>
+        ) : wa ? (
+          <>
+            {/* Status row */}
+            <div className="flex flex-wrap items-center gap-2">
+              {wa.status === "CONNECTED" ? (
+                <Badge variant="secondary" className="border-transparent bg-success/15 text-success">
+                  {t("status.CONNECTED")}
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="border-warning/50 text-warning">
+                  {t("ch.pendingApproval")}
+                </Badge>
+              )}
+              {waConfigPhone ? (
+                <span dir="ltr" className="text-sm tabular-nums text-muted-foreground">
+                  {waConfigPhone}
+                </span>
+              ) : null}
+              {waConfigName ? <span className="text-sm">{waConfigName}</span> : null}
+              {wa.sandbox ? (
+                <Badge variant="outline" className="text-muted-foreground">
+                  {t("ch.simMode")}
+                </Badge>
+              ) : null}
+            </div>
+
+            {/* Simulator */}
+            <div className="rounded-xl border p-4">
+              <h3 className="text-sm font-semibold">{t("ch.simulator")}</h3>
+              <p className="mb-3 mt-0.5 text-xs text-muted-foreground">{t("ch.simulatorSub")}</p>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="wa-from">{t("ch.simFrom")}</Label>
+                  <Input id="wa-from" dir="ltr" value={simFrom} onChange={(e) => setSimFrom(e.target.value)} className="text-start" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wa-text">{t("ch.simText")}</Label>
+                  <Textarea
+                    id="wa-text"
+                    value={simText}
+                    onChange={(e) => setSimText(e.target.value)}
+                    placeholder={t("ch.simTextPh")}
+                    rows={2}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    disabled={simulate.isPending || !simText.trim() || !simFrom.trim()}
+                    onClick={() => simulate.mutate()}
+                  >
+                    <Send className="size-4 flip-rtl" />
+                    {simulate.isPending ? t("common.loading") : t("ch.simSend")}
+                  </Button>
+                  {lastConversationId ? (
+                    <Button size="sm" variant="outline" onClick={() => navigate("inbox", { conversationId: lastConversationId })}>
+                      {t("ch.openInbox")}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            {/* Disconnect */}
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
+                  {t("ch.disconnect")}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{t("ch.disconnectTitle")}</AlertDialogTitle>
+                  <AlertDialogDescription>{t("ch.disconnectDesc")}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-destructive text-white hover:bg-destructive/90"
+                    onClick={() => disconnect.mutate(wa.id)}
+                  >
+                    {t("ch.disconnectConfirm")}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </>
+        ) : null}
+
+        {channelsQ.isError ? (
+          <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
+            <AlertTriangle className="size-4" />
+            <span>{errorMessage(channelsQ.error)}</span>
+            <Button variant="outline" size="sm" onClick={() => channelsQ.refetch()}>
+              <RefreshCw className="size-3.5" />
+              {t("common.retry")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </SectionCard>
+  );
+}

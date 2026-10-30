@@ -1,0 +1,453 @@
+"use client";
+// Landing sections — facts band, features, how-it-works, solutions, pricing,
+// FAQ, final CTA, and footer. All copy via the "landing.*" dictionary.
+
+import * as React from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import {
+  ArrowRight,
+  BarChart3,
+  Building2,
+  CalendarCheck,
+  Check,
+  Clock3,
+  FlaskConical,
+  FolderUp,
+  Languages,
+  PenLine,
+  Rocket,
+  Scale,
+  ShieldCheck,
+  ShoppingCart,
+  Briefcase,
+  Target,
+  Timer,
+  UserCheck,
+  Users,
+  Wand2,
+  type LucideIcon,
+} from "lucide-react";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
+import { PLANS } from "@/lib/plans";
+
+/* ── Shared helpers ──────────────────────────────────────────────── */
+
+export function scrollToSection(id: string): void {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function Reveal({
+  children,
+  delay = 0,
+  className,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  className?: string;
+}) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.div
+      className={className}
+      initial={reduce ? undefined : { opacity: 0, y: 20 }}
+      whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.2 }}
+      transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+function SectionHead({ eyebrow, title, sub }: { eyebrow: string; title: string; sub?: string }) {
+  const { lang } = useI18n();
+  return (
+    <Reveal className="mx-auto max-w-2xl text-center">
+      <span className="inline-block rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+        {eyebrow}
+      </span>
+      <h2 className="mt-3 text-3xl font-extrabold text-balance md:text-4xl">{title}</h2>
+      {sub ? (
+        <p className={cn("mt-4 text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
+          {sub}
+        </p>
+      ) : null}
+    </Reveal>
+  );
+}
+
+function IconTile({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary",
+        className,
+      )}
+    >
+      <Icon className="size-5" aria-hidden />
+    </span>
+  );
+}
+
+/* ── Facts band (honest product capabilities) ────────────────────── */
+
+const FACTS: { icon: LucideIcon; valueKey: string; labelKey: string }[] = [
+  { icon: Timer, valueKey: "landing.fact1Value", labelKey: "landing.fact1Label" },
+  { icon: Clock3, valueKey: "landing.fact2Value", labelKey: "landing.fact2Label" },
+  { icon: Languages, valueKey: "landing.fact3Value", labelKey: "landing.fact3Label" },
+  { icon: UserCheck, valueKey: "landing.fact4Value", labelKey: "landing.fact4Label" },
+];
+
+export function FactsBand() {
+  const { t } = useI18n();
+  return (
+    <section className="border-y bg-card/50">
+      <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-6 px-4 py-10 lg:grid-cols-4">
+        {FACTS.map((fact, i) => (
+          <Reveal key={fact.valueKey} delay={i * 0.06}>
+            <div className="flex items-center gap-3">
+              <IconTile icon={fact.icon} className="size-10 shrink-0 rounded-lg" />
+              <div className="min-w-0">
+                <p className="truncate text-xl font-extrabold text-primary md:text-2xl">
+                  {t(fact.valueKey)}
+                </p>
+                <p className="truncate text-sm text-muted-foreground">{t(fact.labelKey)}</p>
+              </div>
+            </div>
+          </Reveal>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ── Features / differentiators ──────────────────────────────────── */
+
+const FEATURES: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
+  { icon: Languages, titleKey: "landing.feature1Title", descKey: "landing.feature1Desc" },
+  { icon: Target, titleKey: "landing.feature2Title", descKey: "landing.feature2Desc" },
+  { icon: Wand2, titleKey: "landing.feature3Title", descKey: "landing.feature3Desc" },
+  { icon: ShieldCheck, titleKey: "landing.feature4Title", descKey: "landing.feature4Desc" },
+  { icon: Users, titleKey: "landing.feature5Title", descKey: "landing.feature5Desc" },
+  { icon: BarChart3, titleKey: "landing.feature6Title", descKey: "landing.feature6Desc" },
+];
+
+export function Features() {
+  const { t } = useI18n();
+  return (
+    <section id="features" className="scroll-mt-24 py-16 md:py-24">
+      <div className="mx-auto max-w-7xl px-4">
+        <SectionHead
+          eyebrow={t("landing.featuresEyebrow")}
+          title={t("landing.featuresTitle")}
+          sub={t("landing.featuresSub")}
+        />
+        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {FEATURES.map((f, i) => (
+            <Reveal key={f.titleKey} delay={(i % 3) * 0.07}>
+              <article className="card-hover h-full rounded-2xl border bg-card p-6">
+                <IconTile icon={f.icon} />
+                <h3 className="mt-4 text-lg font-bold">{t(f.titleKey)}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(f.descKey)}</p>
+              </article>
+            </Reveal>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ── How it works ────────────────────────────────────────────────── */
+
+const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
+  { icon: PenLine, titleKey: "landing.howStep1Title", descKey: "landing.howStep1Desc" },
+  { icon: FolderUp, titleKey: "landing.howStep2Title", descKey: "landing.howStep2Desc" },
+  { icon: FlaskConical, titleKey: "landing.howStep3Title", descKey: "landing.howStep3Desc" },
+  { icon: Rocket, titleKey: "landing.howStep4Title", descKey: "landing.howStep4Desc" },
+];
+
+export function HowItWorks() {
+  const { t, lang } = useI18n();
+  const arNums = ["١", "٢", "٣", "٤"];
+  return (
+    <section id="how" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
+      <div className="mx-auto max-w-7xl px-4">
+        <SectionHead eyebrow={t("landing.howEyebrow")} title={t("landing.howTitle")} sub={t("landing.howSub")} />
+        <ol className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((step, i) => (
+            <li key={step.titleKey}>
+              <Reveal delay={i * 0.08} className="h-full">
+                <article className="card-hover h-full rounded-2xl border bg-card p-6">
+                  <div className="flex items-start justify-between">
+                    <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-extrabold text-primary-foreground shadow-sm">
+                      {lang === "ar" ? arNums[i] : String(i + 1)}
+                    </span>
+                    <step.icon className="size-5 text-muted-foreground/60" aria-hidden />
+                  </div>
+                  <h3 className="mt-4 text-lg font-bold">
+                    {lang === "ar" ? `${arNums[i]}. ` : `${i + 1}. `}
+                    {t(step.titleKey)}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
+                </article>
+              </Reveal>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+/* ── Solutions by industry ───────────────────────────────────────── */
+
+const SOLUTIONS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
+  { icon: ShoppingCart, titleKey: "landing.solEcomTitle", descKey: "landing.solEcomDesc" },
+  { icon: Building2, titleKey: "landing.solRealtorTitle", descKey: "landing.solRealtorDesc" },
+  { icon: Briefcase, titleKey: "landing.solProTitle", descKey: "landing.solProDesc" },
+  { icon: CalendarCheck, titleKey: "landing.solApptTitle", descKey: "landing.solApptDesc" },
+];
+
+export function Solutions() {
+  const { t } = useI18n();
+  return (
+    <section id="solutions" className="scroll-mt-24 py-16 md:py-24">
+      <div className="mx-auto max-w-7xl px-4">
+        <SectionHead
+          eyebrow={t("landing.solutionsEyebrow")}
+          title={t("landing.solutionsTitle")}
+          sub={t("landing.solutionsSub")}
+        />
+        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+          {SOLUTIONS.map((s, i) => (
+            <Reveal key={s.titleKey} delay={i * 0.06} className="h-full">
+              <article className="card-hover h-full rounded-2xl border bg-card p-6">
+                <IconTile icon={s.icon} />
+                <h3 className="mt-4 text-lg font-bold">{t(s.titleKey)}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(s.descKey)}</p>
+              </article>
+            </Reveal>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ── Pricing ─────────────────────────────────────────────────────── */
+
+const PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;
+
+export function Pricing({ onAuth }: { onAuth: () => void }) {
+  const { t, lang } = useI18n();
+  return (
+    <section id="pricing" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
+      <div className="mx-auto max-w-7xl px-4">
+        <SectionHead
+          eyebrow={t("landing.pricingEyebrow")}
+          title={t("landing.pricingTitle")}
+          sub={t("landing.pricingSub")}
+        />
+        <div className="mt-14 grid items-stretch gap-5 md:grid-cols-2 xl:grid-cols-4">
+          {PLAN_KEYS.map((key, i) => {
+            const plan = PLANS[key];
+            const popular = Boolean(plan.popular);
+            const features = lang === "ar" ? plan.featuresAr : plan.featuresEn;
+            return (
+              <Reveal key={plan.id} delay={i * 0.07} className="h-full">
+                <div className="relative h-full">
+                  {popular ? (
+                    <div aria-hidden className="absolute inset-x-0 -top-3.5 z-10 flex justify-center">
+                      <span className="rounded-full bg-primary px-3.5 py-1 text-xs font-bold text-primary-foreground shadow-md">
+                        {t("landing.popularBadge")}
+                      </span>
+                    </div>
+                  ) : null}
+                  <article
+                    className={cn(
+                      "card-hover flex h-full flex-col rounded-2xl border bg-card p-6",
+                      popular && "border-primary/40 shadow-xl ring-2 ring-primary",
+                    )}
+                  >
+                    <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
+                    <p className="mt-4 flex items-baseline gap-1.5">
+                      {plan.priceSAR === 0 ? (
+                        <span className="text-3xl font-extrabold">{t("landing.priceFree")}</span>
+                      ) : (
+                        <>
+                          <span className="text-3xl font-extrabold tabular-nums">{plan.priceSAR}</span>
+                          <span className="text-sm font-medium text-muted-foreground">
+                            {t("landing.priceUnit")}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    <ul className="mt-5 space-y-2.5">
+                      {features.map((f) => (
+                        <li key={f} className="flex items-start gap-2 text-sm">
+                          <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
+                          <span className="leading-relaxed text-muted-foreground">{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <Button
+                      variant={popular ? "default" : "outline"}
+                      className="mt-6 w-full"
+                      onClick={onAuth}
+                    >
+                      {t("landing.pricingCta")}
+                    </Button>
+                  </article>
+                </div>
+              </Reveal>
+            );
+          })}
+        </div>
+        <Reveal className="mx-auto mt-10 max-w-2xl text-center">
+          <p className={cn("text-sm text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
+            {t("landing.pricingNote")}
+          </p>
+          <p className="mt-2 text-sm font-semibold">{t("landing.pricingEnterprise")}</p>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+/* ── FAQ ─────────────────────────────────────────────────────────── */
+
+const FAQ_KEYS = [
+  { q: "landing.faqQ1", a: "landing.faqA1" },
+  { q: "landing.faqQ2", a: "landing.faqA2" },
+  { q: "landing.faqQ3", a: "landing.faqA3" },
+  { q: "landing.faqQ4", a: "landing.faqA4" },
+  { q: "landing.faqQ5", a: "landing.faqA5" },
+] as const;
+
+export function Faq() {
+  const { t } = useI18n();
+  return (
+    <section id="faq" className="scroll-mt-24 py-16 md:py-24">
+      <div className="mx-auto max-w-7xl px-4">
+        <SectionHead eyebrow={t("landing.faqEyebrow")} title={t("landing.faqTitle")} />
+        <Reveal className="mx-auto mt-10 max-w-3xl">
+          <Accordion type="single" collapsible className="rounded-2xl border bg-card px-5">
+            {FAQ_KEYS.map((item) => (
+              <AccordionItem key={item.q} value={item.q}>
+                <AccordionTrigger className="text-start text-[15px] font-semibold hover:no-underline">
+                  {t(item.q)}
+                </AccordionTrigger>
+                <AccordionContent className="text-sm leading-loose text-muted-foreground">
+                  {t(item.a)}
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+/* ── Final CTA ───────────────────────────────────────────────────── */
+
+export function FinalCta({ onAuth }: { onAuth: () => void }) {
+  const { t, lang } = useI18n();
+  return (
+    <section className="py-16 md:py-24">
+      <div className="mx-auto max-w-7xl px-4">
+        <Reveal>
+          <div className="rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-16">
+            <h2 className="text-3xl font-extrabold text-balance md:text-4xl">{t("landing.finalTitle")}</h2>
+            <p
+              className={cn(
+                "mx-auto mt-4 max-w-xl text-muted-foreground",
+                lang === "ar" ? "leading-loose" : "leading-relaxed",
+              )}
+            >
+              {t("landing.finalSub")}
+            </p>
+            <Button size="lg" className="mt-8 h-12 px-8 text-base" onClick={onAuth}>
+              {t("landing.finalCta")}
+              <ArrowRight className="size-4 flip-rtl" aria-hidden />
+            </Button>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+/* ── Footer ──────────────────────────────────────────────────────── */
+
+const FOOTER_ANCHORS = [
+  { id: "features", key: "landing.navFeatures" },
+  { id: "how", key: "landing.navHow" },
+  { id: "solutions", key: "landing.navSolutions" },
+  { id: "pricing", key: "landing.navPricing" },
+  { id: "faq", key: "landing.navFaq" },
+] as const;
+
+export function SiteFooter({ onLegal }: { onLegal: (section: "privacy" | "terms") => void }) {
+  const { t } = useI18n();
+  return (
+    <footer className="border-t bg-card/40">
+      <div className="mx-auto max-w-7xl px-4 py-12">
+        <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
+          <div>
+            <p className="text-lg font-extrabold">{t("brand")}</p>
+            <p className="mt-3 max-w-sm text-sm leading-loose text-muted-foreground">
+              {t("landing.footerTagline")}
+            </p>
+          </div>
+          <nav aria-label={t("landing.footerProduct")}>
+            <h3 className="text-sm font-bold">{t("landing.footerProduct")}</h3>
+            <ul className="mt-4 space-y-2.5">
+              {FOOTER_ANCHORS.map((a) => (
+                <li key={a.id}>
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection(a.id)}
+                    className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {t(a.key)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <nav aria-label={t("landing.footerResources")}>
+            <h3 className="text-sm font-bold">{t("landing.footerResources")}</h3>
+            <ul className="mt-4 space-y-2.5">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onLegal("privacy")}
+                  className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {t("landing.footerPrivacy")}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onLegal("terms")}
+                  className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {t("landing.footerTerms")}
+                </button>
+              </li>
+            </ul>
+          </nav>
+        </div>
+        <div className="mt-10 border-t pt-6 text-center text-sm text-muted-foreground">
+          {t("landing.footerRights")}
+        </div>
+      </div>
+    </footer>
+  );
+}

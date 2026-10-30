@@ -1,0 +1,255 @@
+import "server-only";
+import { db } from "@/lib/db";
+import { randomUUID } from "node:crypto";
+import { retrieve, citationsOf } from "./rag";
+import { runAgentTurn, parseDirectives, detectLanguage, type StreamEvent } from "./ai";
+import { recordUsage, estimateCost } from "./usage";
+import { audit, AUDIT_ACTIONS } from "./audit";
+import { toAgentDTO } from "./serialize";
+import type { MessageMeta, WidgetConfig, AgentActions } from "@/lib/types";
+
+export interface ChatEngineParams {
+  orgId: string;
+  agentId: string;
+  conversationId?: string | null;
+  visitorId?: string | null;
+  channel: "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND";
+  message: string;
+  contactId?: string | null;
+  waMessageId?: string | null;
+  stream?: boolean;
+}
+
+const LEAD_FIELDS = ["name", "phone", "email"];
+
+/**
+ * Full agent turn as a stream of SSE events:
+ * meta → deltas → actions → done. Shared by playground, website widget and WhatsApp handler.
+ * Security: tenant-scoped resolution, human-handling suspension, quota check, deterministic actions.
+ */
+export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<StreamEvent> {
+  const { orgId, agentId, channel, message } = params;
+
+  const agent = await db.agent.findFirst({ where: { id: agentId, orgId } });
+  if (!agent) {
+    yield { type: "error", code: "NOT_FOUND", message: "الوكيل غير موجود" };
+    return;
+  }
+  const agentDto = toAgentDTO(agent);
+
+  if (agentDto.status === "PAUSED" || agentDto.status === "ARCHIVED") {
+    yield {
+      type: "error",
+      code: "AGENT_PAUSED",
+      message: agentDto.status === "PAUSED" ? "الوكيل موقوف مؤقتًا حاليًا — جرّب لاحقًا أو تواصل مع الفريق." : "هذا الوكيل مؤرشف.",
+    };
+    return;
+  }
+
+  let conversation = params.conversationId
+    ? await db.conversation.findFirst({ where: { id: params.conversationId, orgId } })
+    : null;
+  if (!conversation) {
+    conversation = await db.conversation.create({
+      data: {
+        orgId, agentId, channel,
+        visitorId: params.visitorId ?? null,
+        contactId: params.contactId ?? null,
+        status: "AI_HANDLING", handlingMode: "AI",
+      },
+    });
+  }
+  yield { type: "meta", conversationId: conversation.id };
+
+  // Human owns this conversation → AI stays suspended (spec §12).
+  if (conversation.handlingMode === "HUMAN") {
+    yield { type: "error", code: "HUMAN_HANDLING", message: "المحادثة يديرها أحد موظفينا الآن." };
+    return;
+  }
+
+  const visitorMsg = await db.message.create({
+    data: {
+      conversationId: conversation.id, orgId, senderType: "VISITOR", content: message,
+      deliveryStatus: "SENT", providerMessageId: params.waMessageId ?? null,
+      meta: JSON.stringify({ simulation: channel === "WHATSAPP_SIM" }),
+    },
+  });
+
+  const retrieved = await retrieve(orgId, agentId, message, 6, 0.05);
+  const citations = citationsOf(retrieved);
+  yield { type: "meta", conversationId: conversation.id, sources: citations };
+
+  const org = await db.organization.findUnique({ where: { id: orgId } });
+  const history = await db.message.findMany({
+    where: { conversationId: conversation.id, senderType: { in: ["VISITOR", "AI", "AGENT"] } },
+    orderBy: { createdAt: "asc" },
+    take: 16,
+  });
+  const hist = history
+    .filter((m) => m.id !== visitorMsg.id)
+    .map((m) => ({ role: (m.senderType === "VISITOR" ? "user" : "assistant") as "user" | "assistant", content: m.content }));
+
+  const lang = detectLanguage(message);
+  let full = "";
+  let usage = { inputTokens: 0, outputTokens: 0 };
+  let failed = false;
+
+  // Directive scrubber: never stream "[[LEAD]]"-style machine directives to the client.
+  let pending = "";
+  const scrubYield = function* (buf: string): Generator<StreamEvent> {
+    pending += buf;
+    const idx = pending.indexOf("[");
+    const safeUpTo = idx >= 0 ? idx : Math.max(0, pending.length - 2); // hold back possible partial "[["
+    if (safeUpTo > 0) {
+      const emit = pending.slice(0, safeUpTo);
+      if (emit) yield { type: "delta", text: emit };
+      pending = pending.slice(safeUpTo);
+    }
+  };
+
+  for await (const ev of runAgentTurn({
+    agent: agentDto,
+    orgName: org?.name ?? "",
+    businessDescription: org?.description ?? null,
+    history: hist,
+    userMessage: message,
+    lang: lang === "en" ? "en" : "ar",
+    retrieved,
+    stream: params.stream ?? false,
+  })) {
+    if (ev.type === "done") {
+      full = ev.text ?? "";
+      usage = ev.usage ?? usage;
+    } else if (ev.type === "delta") {
+      yield* scrubYield(ev.text ?? "");
+    } else if (ev.type === "error") {
+      failed = true;
+      yield ev;
+      await db.message.create({
+        data: { conversationId: conversation.id, orgId, senderType: "SYSTEM", content: ev.message ?? "تعذر توليد الرد", deliveryStatus: "FAILED" },
+      });
+      return;
+    }
+  }
+  if (failed) return;
+  if (!full.trim()) {
+    yield { type: "error", code: "AI_EMPTY", message: lang === "en" ? "Empty response — please retry." : "رد فارغ من المزود — حاول مجددًا." };
+    return;
+  }
+
+  const { clean, lead, appointment, escalate } = parseDirectives(full);
+  const visibleText = clean || full;
+  // Flush safe tail of streamed text (bracketed single tokens like [مصدر] are visible; "[[" directives are dropped).
+  if (pending && !pending.includes("[[")) {
+    yield { type: "delta", text: pending };
+  }
+  void visibleText;
+  const actions: AgentActions = agentDto.actions ?? {};
+
+  const aiMsg = await db.message.create({
+    data: {
+      conversationId: conversation.id, orgId, senderType: "AI", content: clean || full,
+      deliveryStatus: "SENT",
+      meta: JSON.stringify({
+        citations, tokens: usage.outputTokens,
+        leadFields: actions.captureLead ? LEAD_FIELDS : undefined,
+      } satisfies MessageMeta),
+    },
+  });
+  await db.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
+
+  await recordUsage({
+    orgId, agentId, operation: "CHAT",
+    inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+    providerCost: estimateCost(usage.inputTokens, usage.outputTokens),
+    billableUnits: 1,
+  });
+  await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "message_sent", entityRef: aiMsg.id } });
+
+  // ── Deterministic business actions (audited) ──
+  if (lead && actions.captureLead) {
+    const contact = conversation.contactId
+      ? null
+      : await db.contact.create({ data: { orgId, name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, channel, visitorId: params.visitorId ?? null } });
+    await db.lead.create({
+      data: {
+        orgId, contactId: conversation.contactId ?? contact?.id ?? null, conversationId: conversation.id,
+        name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, interest: message.slice(0, 120), status: "NEW", source: channel,
+      },
+    });
+    if (contact) await db.conversation.update({ where: { id: conversation.id }, data: { contactId: contact.id } });
+    await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "lead_created", entityRef: conversation.id } });
+    await audit({ orgId, actorType: "SYSTEM", action: AUDIT_ACTIONS.LEAD_CREATE, resourceRef: conversation.id, metadata: { channel } });
+    yield { type: "action", action: "lead_created" };
+  }
+
+  if (appointment && actions.appointmentBooking && /^\d{4}-\d{2}-\d{2}$/.test(appointment.date) && /^\d{1,2}:\d{2}$/.test(appointment.time)) {
+    const contact = conversation.contactId
+      ? null
+      : await db.contact.create({ data: { orgId, channel, visitorId: params.visitorId ?? null } });
+    await db.appointmentRequest.create({
+      data: {
+        orgId, contactId: conversation.contactId ?? contact?.id ?? null, conversationId: conversation.id,
+        service: appointment.service.slice(0, 160), preferredDate: appointment.date, preferredTime: appointment.time,
+        status: "REQUESTED", timezone: org?.timezone ?? "Asia/Riyadh",
+      },
+    });
+    if (contact) await db.conversation.update({ where: { id: conversation.id }, data: { contactId: contact.id } });
+    await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "appointment_requested", entityRef: conversation.id } });
+    await audit({ orgId, actorType: "SYSTEM", action: AUDIT_ACTIONS.APPOINTMENT_CREATE, resourceRef: conversation.id });
+    yield { type: "action", action: "appointment_created" };
+  }
+
+  if (escalate) {
+    await db.conversation.update({
+      where: { id: conversation.id },
+      data: { status: "ESCALATED", escalationReason: lang === "en" ? "Customer requested a human" : "طلب العميل التحدث مع موظف" },
+    });
+    await db.message.create({
+      data: {
+        conversationId: conversation.id, orgId, senderType: "SYSTEM",
+        content: lang === "en" ? "Conversation transferred to the team — a teammate will join shortly." : "تم تحويل المحادثة لموظف — بانتظار انضمام أحد أعضاء الفريق",
+      },
+    });
+    await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "escalated", entityRef: conversation.id } });
+    yield { type: "action", action: "escalated" };
+  }
+
+  yield { type: "done", messageId: aiMsg.id, conversationId: conversation.id, usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens } };
+}
+
+/** Bridges an async generator into an SSE ReadableStream. */
+export function sseStream(gen: AsyncGenerator<StreamEvent>): ReadableStream {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    async start(controller) {
+      try {
+        for await (const ev of gen) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`));
+        }
+      } catch (e) {
+        console.error("[sse] stream error", e);
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", code: "INTERNAL", message: "خطأ داخلي" })}\n\n`));
+      }
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      controller.close();
+    },
+  });
+}
+
+export function visitorIdFrom(value: string | null): string {
+  return value ? value.slice(0, 64) : randomUUID();
+}
+
+export function widgetWelcome(agent: { greeting: string | null; widgetConfig: string; name: string }): string {
+  const cfg = parseJsonSafeWidget(agent.widgetConfig);
+  return cfg.welcomeMessage || agent.greeting || "";
+}
+
+function parseJsonSafeWidget(s: string): WidgetConfig {
+  try {
+    return JSON.parse(s) as WidgetConfig;
+  } catch {
+    return {};
+  }
+}

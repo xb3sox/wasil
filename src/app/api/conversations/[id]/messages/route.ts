@@ -1,0 +1,73 @@
+import { NextRequest } from "next/server";
+import { db } from "@/lib/db";
+import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
+import { requireAuth } from "@/lib/server/guard";
+import { toMessageDTO } from "@/lib/server/serialize";
+import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { API_ERROR_CODES } from "@/lib/types";
+import { z } from "zod";
+import { parseBody } from "@/lib/server/http";
+
+async function getOrgConversation(orgId: string, id: string) {
+  const conv = await db.conversation.findUnique({ where: { id } });
+  if (!conv || conv.orgId !== orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "المحادثة غير موجودة", 404);
+  return conv;
+}
+
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await requireAuth("SUPPORT_AGENT");
+    const { id } = await params;
+    await getOrgConversation(ctx.orgId, id);
+    const messages = await db.message.findMany({
+      where: { conversationId: id },
+      orderBy: { createdAt: "asc" },
+      take: 300,
+    });
+    return jsonOk(messages.map(toMessageDTO));
+  } catch (e) {
+    return handleApiError(e);
+  }
+}
+
+const sendSchema = z.object({
+  content: z.string().min(1).max(4000),
+  asNote: z.boolean().optional(),
+});
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await requireAuth("SUPPORT_AGENT");
+    const { id } = await params;
+    const conv = await getOrgConversation(ctx.orgId, id);
+    const { content, asNote } = await parseBody(req, sendSchema);
+
+    if (asNote) {
+      const msg = await db.message.create({
+        data: { conversationId: id, orgId: ctx.orgId, senderType: "NOTE", senderRef: ctx.userId, content, meta: JSON.stringify({ note: true }) },
+      });
+      return jsonOk(toMessageDTO(msg), { status: 201 });
+    }
+
+    // Human reply → suspend AI automation, assign to replying staff (spec §12).
+    const msg = await db.message.create({
+      data: {
+        conversationId: id, orgId: ctx.orgId, senderType: "AGENT", senderRef: ctx.userId,
+        content, deliveryStatus: "SENT",
+      },
+    });
+    await db.conversation.update({
+      where: { id },
+      data: {
+        handlingMode: "HUMAN",
+        status: conv.status === "RESOLVED" ? "HUMAN_HANDLING" : conv.status === "ESCALATED" ? "HUMAN_HANDLING" : "HUMAN_HANDLING",
+        assignedUserId: ctx.userId,
+        lastMessageAt: new Date(),
+      },
+    });
+    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id, metadata: { via: "reply" } });
+    return jsonOk(toMessageDTO(msg), { status: 201 });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

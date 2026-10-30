@@ -1,0 +1,58 @@
+import { NextRequest } from "next/server";
+import { db } from "@/lib/db";
+import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
+import { requireAuth } from "@/lib/server/guard";
+import { getOrgAgent } from "@/lib/server/agent-utils";
+import { toAgentDTO } from "@/lib/server/serialize";
+import { API_ERROR_CODES } from "@/lib/types";
+
+export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await requireAuth("AGENT_MANAGER");
+    const { id } = await params;
+    const agent = await getOrgAgent(ctx.orgId, id);
+    if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
+    const copy = await db.agent.create({
+      data: {
+        orgId: ctx.orgId,
+        publicId: `dup-${agent.publicId.slice(0, 8)}-${Date.now().toString(36).slice(-4)}`,
+        name: `${agent.name} (نسخة)`,
+        description: agent.description,
+        purpose: agent.purpose,
+        status: "DRAFT",
+        defaultLanguage: agent.defaultLanguage,
+        tone: agent.tone,
+        responseLength: agent.responseLength,
+        greeting: agent.greeting,
+        instructions: agent.instructions,
+        escalationRules: agent.escalationRules,
+        temperature: agent.temperature,
+        dataCapture: agent.dataCapture,
+        actions: agent.actions,
+        widgetConfig: agent.widgetConfig,
+        allowedOrigins: agent.allowedOrigins,
+        createdBy: ctx.userId,
+      },
+    });
+    // duplicate READY knowledge sources
+    const sources = await db.knowledgeSource.findMany({
+      where: { agentId: id, status: "READY" },
+      include: { chunks: true },
+    });
+    for (const s of sources) {
+      const ns = await db.knowledgeSource.create({
+        data: { orgId: ctx.orgId, agentId: copy.id, type: s.type, title: s.title, location: s.location, status: "PENDING" },
+      });
+      for (const c of s.chunks) {
+        await db.knowledgeChunk.create({
+          data: { sourceId: ns.id, orgId: ctx.orgId, agentId: copy.id, idx: c.idx, content: c.content, embedding: c.embedding, terms: c.terms, hash: c.hash },
+        });
+      }
+      await db.knowledgeSource.update({ where: { id: ns.id }, data: { status: "READY", charCount: s.charCount, language: s.language, lastProcessedAt: new Date() } });
+    }
+    await import("@/lib/server/audit").then((m) => m.audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: m.AUDIT_ACTIONS.AGENT_DUPLICATE, resourceRef: copy.id }));
+    return jsonOk(toAgentDTO(copy), { status: 201 });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

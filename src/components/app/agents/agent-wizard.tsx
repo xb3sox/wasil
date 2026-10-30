@@ -1,0 +1,677 @@
+"use client";
+// AgentWizard — 6-step guided creation: business → purpose → knowledge → persona → preview → publish.
+import * as React from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, errorMessage } from "@/lib/api";
+import { useApp } from "@/lib/store";
+import { useI18n } from "@/lib/i18n";
+import type { AgentDTO, AgentPurpose, ResponseLength, Tone } from "@/lib/types";
+import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Playground } from "@/components/app/agents/playground";
+import {
+  CalendarDays, Check, CircleAlert, Headphones, Link as LinkIcon, MessageSquareQuote,
+  Rocket, Sparkles, TrendingUp, X,
+} from "lucide-react";
+
+const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?: string }>> = {
+  SUPPORT: Headphones,
+  SALES: TrendingUp,
+  APPOINTMENTS: CalendarDays,
+  GENERAL: Sparkles,
+};
+
+interface PendingSource {
+  key: string;
+  kind: "TEXT" | "URL" | "FAQ";
+  title: string;
+  text?: string;
+  url?: string;
+  question?: string;
+  answer?: string;
+}
+
+let pseq = 0;
+const pnext = () => `ps-${Date.now().toString(36)}-${pseq++}`;
+
+const STEPS = ["agents.stepBusiness", "agents.stepPurpose", "agents.stepKnowledge", "agents.stepPersona", "agents.stepPreview", "agents.stepPublish"] as const;
+
+export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const activeOrg = useApp((s) => s.activeOrg);
+  const navigate = useApp((s) => s.navigate);
+
+  const [step, setStep] = React.useState(0);
+  const [stepError, setStepError] = React.useState<string | null>(null);
+
+  // Step 1 — business
+  const [businessName, setBusinessName] = React.useState("");
+  const [industry, setIndustry] = React.useState("ECOMMERCE");
+  const [website, setWebsite] = React.useState("");
+  const [description, setDescription] = React.useState("");
+
+  // Step 2 — purpose
+  const [purpose, setPurpose] = React.useState<AgentPurpose>("SUPPORT");
+
+  // Step 3 — knowledge
+  const [pending, setPending] = React.useState<PendingSource[]>([]);
+  const [knCount, setKnCount] = React.useState(0);
+
+  // Step 4 — persona
+  const [agentName, setAgentName] = React.useState("");
+  const [tone, setTone] = React.useState<Tone>("PROFESSIONAL");
+  const [greeting, setGreeting] = React.useState("");
+  const [language, setLanguage] = React.useState<"ar" | "en">("ar");
+  const [responseLength, setResponseLength] = React.useState<ResponseLength>("BALANCED");
+  const nameTouched = React.useRef(false);
+
+  // Step 5/6 — creation & publish
+  const [created, setCreated] = React.useState<AgentDTO | null>(null);
+  const [creating, setCreating] = React.useState(false);
+  const [createError, setCreateError] = React.useState<string | null>(null);
+  const [publishing, setPublishing] = React.useState(false);
+  const [widgetOn, setWidgetOn] = React.useState(true);
+
+  React.useEffect(() => {
+    if (open) {
+      setStep(0);
+      setStepError(null);
+      setBusinessName(activeOrg?.name ?? "");
+      setIndustry("ECOMMERCE");
+      setWebsite("");
+      setDescription("");
+      setPurpose("SUPPORT");
+      setPending([]);
+      setKnCount(0);
+      setAgentName("");
+      setTone("PROFESSIONAL");
+      setGreeting("");
+      setLanguage("ar");
+      setResponseLength("BALANCED");
+      setWidgetOn(true);
+      setCreated(null);
+      setCreating(false);
+      setCreateError(null);
+      setPublishing(false);
+      nameTouched.current = false;
+    }
+  }, [open, activeOrg?.name]);
+
+  const personaBody = React.useCallback(
+    () => ({
+      name: agentName.trim(),
+      purpose,
+      defaultLanguage: language,
+      tone,
+      responseLength,
+      greeting: greeting.trim() || null,
+      description: description.trim() || null,
+      instructions: `${t("agents.instrPrefix")} ${description.trim()}`,
+    }),
+    [agentName, purpose, language, tone, responseLength, greeting, description, t],
+  );
+
+  const createSources = async (agent: AgentDTO) => {
+    let done = 0;
+    const prog = toast({ title: t("agents.creating") });
+    for (const s of pending) {
+      done += 1;
+      prog.update({ id: prog.id, title: t("agents.creatingSources", { done, total: pending.length }) });
+      try {
+        if (s.kind === "TEXT") await api.knowledge.addText({ title: s.title, text: s.text ?? "", agentId: agent.id, type: "TEXT" });
+        else if (s.kind === "URL") await api.knowledge.addUrl({ url: s.url ?? "", agentId: agent.id });
+        else if (s.kind === "FAQ") await api.knowledge.addFaq({ question: s.question ?? "", answer: s.answer ?? "", agentId: agent.id });
+      } catch (err) {
+        toast({ title: t("common.error"), description: errorMessage(err) });
+      }
+    }
+    prog.dismiss();
+    setKnCount((c) => c + pending.length);
+    setPending([]);
+    qc.invalidateQueries({ queryKey: ["knowledge", agent.id] });
+    qc.invalidateQueries({ queryKey: ["knowledge", "org"] });
+  };
+
+  /** Creates the DRAFT agent on first entry to the preview step (or syncs persona edits later). */
+  const ensureCreated = async (): Promise<AgentDTO | null> => {
+    setStepError(null);
+    setCreateError(null);
+    setCreating(true);
+    try {
+      if (created) {
+        const a = await api.agents.update(created.id, personaBody());
+        setCreated(a);
+        qc.invalidateQueries({ queryKey: ["agents"] });
+        if (pending.length > 0) await createSources(a);
+        return a;
+      }
+      const a = await api.agents.create(personaBody());
+      setCreated(a);
+      qc.invalidateQueries({ queryKey: ["agents"] });
+      await createSources(a);
+      return a;
+    } catch (err) {
+      setCreateError(errorMessage(err));
+      return null;
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const next = async () => {
+    setStepError(null);
+    if (step === 0) {
+      if (!businessName.trim()) {
+        setStepError(t("agents.bizNameRequired"));
+        return;
+      }
+      if (!description.trim()) {
+        setStepError(t("agents.bizDescRequired"));
+        return;
+      }
+      setStep(1);
+      return;
+    }
+    if (step === 2) {
+      if (!nameTouched.current) setAgentName(t("agents.perNameDefault", { businessName: businessName.trim() }));
+      setStep(3);
+      return;
+    }
+    if (step === 3) {
+      if (!agentName.trim()) {
+        setAgentName(t("agents.perNameDefault", { businessName: businessName.trim() }));
+      }
+      // Always advance to the preview step — failures are shown there with a retry action.
+      await ensureCreated();
+      setStep(4);
+      return;
+    }
+    if (step < 5) setStep(step + 1);
+  };
+
+  const back = () => {
+    setStepError(null);
+    if (step > 0) setStep(step - 1);
+  };
+
+  const finish = () => {
+    qc.invalidateQueries({ queryKey: ["agents"] });
+    onClose();
+    if (created) navigate("agent-detail", { agentId: created.id });
+  };
+
+  const publish = async () => {
+    if (!created) return;
+    setPublishing(true);
+    try {
+      await api.agents.publish(created.id);
+      toast({ title: t("agents.published"), description: t("agents.publishedDesc") });
+      qc.invalidateQueries({ queryKey: ["agents"] });
+      qc.invalidateQueries({ queryKey: ["agent", created.id] });
+      onClose();
+      navigate("agent-detail", { agentId: created.id });
+    } catch (err) {
+      toast({ title: t("agents.publishInvalid"), description: errorMessage(err) });
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const addPending = (s: Omit<PendingSource, "key">) => setPending((p) => [...p, { ...s, key: pnext() }]);
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{t("agents.wizardTitle")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("agents.wizardTitle")}</DialogDescription>
+        </DialogHeader>
+
+        {/* Step indicator */}
+        <ol className="flex flex-wrap items-center gap-1.5 py-1" aria-label={t("agents.wizardTitle")}>
+          {STEPS.map((key, i) => {
+            const label = t(key);
+            const active = i === step;
+            const done = i < step;
+            return (
+              <li key={key} className="flex items-center gap-1.5">
+                <span
+                  aria-current={active ? "step" : undefined}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium",
+                    active ? "bg-primary text-primary-foreground" : done ? "bg-primary/10 text-primary" : "text-muted-foreground",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex size-4.5 items-center justify-center rounded-full border text-[10px] leading-none",
+                      active ? "border-primary-foreground/40" : done ? "border-primary/40" : "border-border",
+                    )}
+                  >
+                    {done ? <Check className="size-2.5" aria-hidden /> : i + 1}
+                  </span>
+                  <span className="hidden sm:inline">{label}</span>
+                </span>
+                {i < STEPS.length - 1 ? <span className="hidden h-px w-3 bg-border sm:block" aria-hidden /> : null}
+              </li>
+            );
+          })}
+        </ol>
+
+        {/* Step body */}
+        <div className="scroll-slim max-h-[55vh] min-h-72 overflow-y-auto pe-1">
+          {step === 0 ? (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold">{t("agents.bizTitle")}</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.bizSub")}</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wz-biz-name">{t("agents.bizName")}</Label>
+                <Input id="wz-biz-name" value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder={t("agents.bizNamePh")} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("agents.bizIndustry")}</Label>
+                <Select value={industry} onValueChange={setIndustry}>
+                  <SelectTrigger aria-label={t("agents.bizIndustry")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ECOMMERCE">{t("agents.indECOMMERCE")}</SelectItem>
+                    <SelectItem value="REAL_ESTATE">{t("agents.indREAL_ESTATE")}</SelectItem>
+                    <SelectItem value="SERVICES">{t("agents.indSERVICES")}</SelectItem>
+                    <SelectItem value="APPOINTMENTS">{t("agents.indAPPOINTMENTS")}</SelectItem>
+                    <SelectItem value="OTHER">{t("agents.indOTHER")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wz-biz-site">{t("agents.bizWebsite")}</Label>
+                <Input id="wz-biz-site" dir="ltr" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder={t("agents.bizWebsitePh")} />
+                <p className="text-xs text-muted-foreground">{t("agents.bizWebsiteHint")}</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wz-biz-desc">
+                  {t("agents.bizDesc")} <span className="text-destructive">*</span>
+                </Label>
+                <Textarea id="wz-biz-desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("agents.bizDescPh")} className="scroll-slim" />
+              </div>
+            </div>
+          ) : null}
+
+          {step === 1 ? (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold">{t("agents.purposeTitle")}</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.purposeSub")}</p>
+              </div>
+              <div role="radiogroup" aria-label={t("agents.purposeTitle")} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {(["SUPPORT", "SALES", "APPOINTMENTS", "GENERAL"] as AgentPurpose[]).map((p) => {
+                  const Icon = PURPOSE_ICON[p];
+                  const selected = purpose === p;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setPurpose(p)}
+                      className={cn(
+                        "flex flex-col items-start gap-1.5 rounded-xl border p-3 text-start transition",
+                        selected ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:border-primary/40",
+                      )}
+                    >
+                      <span className="flex w-full items-center justify-between">
+                        <span className={cn("flex size-8 items-center justify-center rounded-lg", selected ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary")}>
+                          <Icon className="size-4" aria-hidden />
+                        </span>
+                        {selected ? (
+                          <span className="flex size-4.5 items-center justify-center rounded-full bg-primary text-primary-foreground" aria-hidden>
+                            <Check className="size-3" />
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-sm font-semibold">{t(`agents.purpose${p}`)}</span>
+                      <span className="text-xs leading-relaxed text-muted-foreground">{t(`agents.purpose${p}Desc`)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {step === 2 ? <KnowledgeStep pending={pending} onAdd={addPending} onRemove={(key) => setPending((p) => p.filter((x) => x.key !== key))} /> : null}
+
+          {step === 3 ? (
+            <div className="space-y-4">
+              <h3 className="text-sm font-semibold">{t("agents.perTitle")}</h3>
+              <div className="space-y-1.5">
+                <Label htmlFor="wz-agent-name">{t("agents.perName")}</Label>
+                <Input
+                  id="wz-agent-name"
+                  value={agentName}
+                  onChange={(e) => {
+                    nameTouched.current = true;
+                    setAgentName(e.target.value);
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("agents.perTone")}</Label>
+                <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
+                  <SelectTrigger aria-label={t("agents.perTone")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PROFESSIONAL">{t("agents.tonePROFESSIONAL")}</SelectItem>
+                    <SelectItem value="FRIENDLY">{t("agents.toneFRIENDLY")}</SelectItem>
+                    <SelectItem value="CONCISE">{t("agents.toneCONCISE")}</SelectItem>
+                    <SelectItem value="SAUDI">{t("agents.toneSAUDI")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wz-greeting">{t("agents.perGreeting")}</Label>
+                <Textarea id="wz-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
+                <p className="text-xs text-muted-foreground">{t("agents.perGreetingHint")}</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("agents.perLanguage")}</Label>
+                <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} className="grid grid-cols-2 gap-2">
+                  {(["ar", "en"] as const).map((l) => (
+                    <Label
+                      key={l}
+                      htmlFor={`wz-lang-${l}`}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition",
+                        language === l ? "border-primary bg-primary/5" : "hover:border-primary/40",
+                      )}
+                    >
+                      <RadioGroupItem id={`wz-lang-${l}`} value={l} />
+                      {t(l === "ar" ? "agents.langAr" : "agents.langEn")}
+                    </Label>
+                  ))}
+                </RadioGroup>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("agents.perLength")}</Label>
+                <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
+                    <Label
+                      key={rl}
+                      htmlFor={`wz-rl-${rl}`}
+                      className={cn(
+                        "flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 transition",
+                        responseLength === rl ? "border-primary bg-primary/5" : "hover:border-primary/40",
+                      )}
+                    >
+                      <span className="flex items-center gap-2 text-sm font-medium">
+                        <RadioGroupItem id={`wz-rl-${rl}`} value={rl} />
+                        {t(`agents.rl${rl}`)}
+                      </span>
+                      <span className="ps-6 text-xs text-muted-foreground">{t(`agents.rl${rl}Hint`)}</span>
+                    </Label>
+                  ))}
+                </RadioGroup>
+              </div>
+            </div>
+          ) : null}
+
+          {step === 4 ? (
+            <div className="space-y-3">
+              <div>
+                <h3 className="text-sm font-semibold">{t("agents.crTitle")}</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.crSub")}</p>
+              </div>
+              {creating ? (
+                <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+                  <span className="block size-8 animate-spin rounded-full border-[3px] border-primary border-t-transparent" aria-hidden />
+                  <p className="text-sm text-muted-foreground">{t("agents.creating")}</p>
+                </div>
+              ) : createError ? (
+                <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-6 text-center" role="alert">
+                  <CircleAlert className="size-6 text-destructive" aria-hidden />
+                  <p className="text-sm font-medium">{t("agents.createFailed")}</p>
+                  <p className="text-xs text-destructive">{createError}</p>
+                  <Button size="sm" variant="outline" onClick={() => { void ensureCreated(); }}>
+                    {t("common.retry")}
+                  </Button>
+                </div>
+              ) : created ? (
+                <Playground agentId={created.id} agentName={agentName.trim()} greeting={greeting.trim()} compact />
+              ) : null}
+            </div>
+          ) : null}
+
+          {step === 5 ? (
+            <div className="space-y-4">
+              <h3 className="text-sm font-semibold">{t("agents.pubTitle")}</h3>
+              <div className="rounded-xl border">
+                <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5 text-sm">
+                  <span className="text-muted-foreground">{t("agents.pubName")}</span>
+                  <span className="truncate font-medium">{agentName.trim()}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5 text-sm">
+                  <span className="text-muted-foreground">{t("agents.pubPurpose")}</span>
+                  <span className="font-medium">{t(`agents.purpose${purpose}`)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5 text-sm">
+                  <span className="text-muted-foreground">{t("agents.pubKnowledge")}</span>
+                  <span className="font-medium">{t("agents.pubKnowledgeCount", { count: knCount })}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
+                  <span className="text-muted-foreground">{t("agents.pubTone")}</span>
+                  <span className="font-medium">{t(`agents.tone${tone}`)}</span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-3 rounded-xl border p-3.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <Rocket className="size-4 text-primary" aria-hidden />
+                    {t("agents.channelWidget")}
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.channelWidgetDesc")}</p>
+                </div>
+                <Switch checked={widgetOn} onCheckedChange={setWidgetOn} aria-label={t("agents.channelWidget")} />
+              </div>
+              <p className="text-xs text-muted-foreground">{t("agents.publishNote")}</p>
+            </div>
+          ) : null}
+        </div>
+
+        {stepError ? (
+          <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {stepError}
+          </p>
+        ) : null}
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-2 border-t pt-3">
+          <div>
+            {step < 4 && !created ? (
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onClose}>
+                {t("agents.wizardSkip")}
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            {step > 0 ? (
+              <Button variant="outline" onClick={back} disabled={creating || publishing}>
+                {t("common.previous")}
+              </Button>
+            ) : null}
+            {step < 4 ? (
+              <Button onClick={() => { void next(); }} disabled={creating}>
+                {creating ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                {t("common.next")}
+              </Button>
+            ) : null}
+            {step === 4 ? (
+              <Button onClick={finish} disabled={creating}>
+                {t("common.finish")}
+              </Button>
+            ) : null}
+            {step === 5 ? (
+              <>
+                <Button variant="outline" onClick={finish} disabled={publishing}>
+                  {t("common.finish")}
+                </Button>
+                <Button onClick={() => { void publish(); }} disabled={publishing || !widgetOn || !created || creating}>
+                  {publishing ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <Rocket className="size-4" aria-hidden />}
+                  {t("agents.publish")}
+                </Button>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Step 3 — quick-add knowledge tabs (text / url / faq) + pending list. */
+function KnowledgeStep({
+  pending,
+  onAdd,
+  onRemove,
+}: {
+  pending: PendingSource[];
+  onAdd: (s: Omit<PendingSource, "key">) => void;
+  onRemove: (key: string) => void;
+}) {
+  const { t } = useI18n();
+  const [tab, setTab] = React.useState("text");
+  const [title, setTitle] = React.useState("");
+  const [text, setText] = React.useState("");
+  const [url, setUrl] = React.useState("");
+  const [question, setQuestion] = React.useState("");
+  const [answer, setAnswer] = React.useState("");
+  const [err, setErr] = React.useState<string | null>(null);
+
+  const add = () => {
+    setErr(null);
+    if (tab === "text") {
+      if (!title.trim() || !text.trim()) {
+        setErr(t("agents.knTextRequired"));
+        return;
+      }
+      onAdd({ kind: "TEXT", title: title.trim(), text: text.trim() });
+      setTitle("");
+      setText("");
+      return;
+    }
+    if (tab === "url") {
+      const u = url.trim();
+      if (u.length < 4 || !u.includes(".")) {
+        setErr(t("agents.knUrlRequired"));
+        return;
+      }
+      onAdd({ kind: "URL", title: u, url: u });
+      setUrl("");
+      return;
+    }
+    if (!question.trim() || !answer.trim()) {
+      setErr(t("agents.knFaqRequired"));
+      return;
+    }
+    onAdd({ kind: "FAQ", title: question.trim(), question: question.trim(), answer: answer.trim() });
+    setQuestion("");
+    setAnswer("");
+  };
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-semibold">{t("agents.knTitle")}</h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.knNote")}</p>
+      </div>
+
+      <Tabs value={tab} onValueChange={(v) => { setTab(v); setErr(null); }}>
+        <TabsList className="w-full">
+          <TabsTrigger value="text" className="flex-1">{t("agents.knTabText")}</TabsTrigger>
+          <TabsTrigger value="url" className="flex-1">{t("agents.knTabUrl")}</TabsTrigger>
+          <TabsTrigger value="faq" className="flex-1">{t("agents.knTabFaq")}</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="text" className="space-y-3 pt-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="wz-kn-title">{t("agents.knTextTitle")}</Label>
+            <Input id="wz-kn-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="wz-kn-text">{t("agents.knTextContent")}</Label>
+            <Textarea id="wz-kn-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" />
+          </div>
+          <Button type="button" size="sm" variant="secondary" onClick={add}>
+            {t("common.add")}
+          </Button>
+        </TabsContent>
+
+        <TabsContent value="url" className="space-y-3 pt-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="wz-kn-url">{t("agents.knUrlLabel")}</Label>
+            <Input id="wz-kn-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} />
+          </div>
+          <Button type="button" size="sm" variant="secondary" onClick={add}>
+            {t("common.add")}
+          </Button>
+        </TabsContent>
+
+        <TabsContent value="faq" className="space-y-3 pt-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="wz-kn-q">{t("agents.knFaqQ")}</Label>
+            <Input id="wz-kn-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("agents.knFaqQPh")} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="wz-kn-a">{t("agents.knFaqA")}</Label>
+            <Textarea id="wz-kn-a" rows={3} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("agents.knFaqAPh")} className="scroll-slim" />
+          </div>
+          <Button type="button" size="sm" variant="secondary" onClick={add}>
+            {t("common.add")}
+          </Button>
+        </TabsContent>
+      </Tabs>
+
+      {err ? (
+        <p role="alert" className="text-xs text-destructive">
+          {err}
+        </p>
+      ) : null}
+
+      <div>
+        <div className="mb-1.5 text-xs font-semibold text-muted-foreground">{t("agents.knPending", { count: pending.length })}</div>
+        {pending.length === 0 ? (
+          <p className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground">{t("agents.knPendingEmpty")}</p>
+        ) : (
+          <ul className="scroll-slim max-h-40 space-y-1.5 overflow-y-auto pe-1">
+            {pending.map((s) => (
+              <li key={s.key} className="flex items-center gap-2 rounded-lg border bg-muted/30 px-2.5 py-1.5">
+                <span className="text-primary" aria-hidden>
+                  {s.kind === "URL" ? <LinkIcon className="size-3.5" /> : s.kind === "FAQ" ? <MessageSquareQuote className="size-3.5" /> : <Sparkles className="size-3.5" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium">{s.title}</span>
+                  <span className="text-[10px] text-muted-foreground">{t(`agents.type${s.kind}`)}</span>
+                </span>
+                <button type="button" onClick={() => onRemove(s.key)} className="text-muted-foreground transition-colors hover:text-destructive" aria-label={t("common.remove")}>
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

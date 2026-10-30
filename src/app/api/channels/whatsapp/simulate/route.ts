@@ -1,0 +1,62 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { requireAuth } from "@/lib/server/guard";
+import { runChatTurn } from "@/lib/server/chat-engine";
+import { assertMessageQuota } from "@/lib/server/usage";
+import { API_ERROR_CODES } from "@/lib/types";
+
+const schema = z.object({
+  from: z.string().regex(/^\+?\d{8,20}$/, "رقم غير صالح"),
+  text: z.string().min(1).max(2000),
+});
+
+/**
+ * WhatsApp simulator — injects an inbound message through the exact same
+ * pipeline a real Cloud API webhook uses. Clearly labeled simulation in UI.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const ctx = await requireAuth("SUPPORT_AGENT");
+    const { from, text } = await parseBody(req, schema);
+    await assertMessageQuota(ctx.orgId);
+
+    const channel = await db.channelConnection.findFirst({ where: { orgId: ctx.orgId, channelType: "WHATSAPP" } });
+    if (!channel) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "اربط قناة واتساب أولًا", 404);
+
+    const agent = await db.agent.findFirst({ where: { orgId: ctx.orgId, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
+    if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "لا يوجد وكيل نشط لاستقبال الرسالة", 404);
+
+    const contact = await db.contact.findFirst({ where: { orgId: ctx.orgId, phone: from.startsWith("+") ? from : `+${from}` } });
+
+    const gen = runChatTurn({
+      orgId: ctx.orgId,
+      agentId: agent.id,
+      channel: "WHATSAPP_SIM",
+      message: text,
+      contactId: contact?.id ?? null,
+      visitorId: null,
+      stream: false,
+    });
+
+    let conversationId = "";
+    let leadCreated = false;
+    let appointmentCreated = false;
+    let escalated = false;
+    for await (const ev of gen) {
+      if (ev.type === "meta" && ev.conversationId) conversationId = ev.conversationId;
+      if (ev.type === "action") {
+        if (ev.action === "lead_created") leadCreated = true;
+        if (ev.action === "appointment_created") appointmentCreated = true;
+        if (ev.action === "escalated") escalated = true;
+      }
+      if (ev.type === "error") {
+        throw new HttpError("INTERNAL", ev.message ?? "تعذرت معالجة الرسالة", 500);
+      }
+    }
+    return jsonOk({ conversationId, leadCreated, appointmentCreated, escalated });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

@@ -1,0 +1,305 @@
+/**
+ * Wasil AI — Website Chat Widget (واصل AI)
+ * Embed: <script src="https://YOUR-DOMAIN/widget.js" data-agent="PUBLIC_ID" defer></script>
+ *
+ * Security notes:
+ * - Public identifier only — no secrets in the snippet.
+ * - All model/agent resolution happens server-side.
+ * - Rate limited + quota-enforced server-side.
+ * - Sandboxed styles under #wasil-widget-root (no host page interference).
+ */
+(function () {
+  "use strict";
+  if (window.__wasilWidgetLoaded) return;
+  window.__wasilWidgetLoaded = true;
+
+  var script =
+    document.currentScript ||
+    document.querySelector('script[data-agent][src*="widget.js"]');
+  var PUBLIC_ID = (script && script.getAttribute("data-agent")) || window.WasilAgentId || "public-demo";
+
+  var LANG = (navigator.language || "ar").indexOf("ar") === 0 ? "ar" : "ar"; // Arabic-first
+  var RTL = LANG === "ar";
+  var COLOR = "#0f766e";
+  var POSITION = "end";
+  var DISPLAY_NAME = "المساعد الذكي";
+  var GREETING = RTL ? "مرحبًا! كيف أقدر أخدمك اليوم؟" : "Hi! How can I help you today?";
+
+  var LS_VISITOR = "wasil_visitor_id";
+  var LS_CONV = "wasil_conv_" + PUBLIC_ID;
+  var LS_HISTORY = "wasil_hist_" + PUBLIC_ID;
+
+  function uid() {
+    return "v-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+  function getVisitorId() {
+    try {
+      var v = localStorage.getItem(LS_VISITOR);
+      if (!v) {
+        v = uid() + uid();
+        localStorage.setItem(LS_VISITOR, v);
+      }
+      return v;
+    } catch (e) {
+      return uid() + uid();
+    }
+  }
+  function store(k, v) {
+    try {
+      if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null");
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch (e) {}
+    return null;
+  }
+
+  var el = function (tag, cls, parent) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+
+  // ─────────── Styles (scoped) ───────────
+  var css = [
+    "#wasil-widget-root{all:initial;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;direction:", RTL ? "rtl" : "ltr", ";}",
+    "#wasil-widget-root *{box-sizing:border-box;margin:0;padding:0}",
+    "#wasil-widget-root .w-launcher{position:fixed;bottom:20px;", POSITION === "end" ? "inset-inline-end" : "inset-inline-start", ":20px;width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;box-shadow:0 10px 30px -8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:2147483000;transition:transform .2s ease}",
+    "#wasil-widget-root .w-launcher:hover{transform:scale(1.08)}",
+    "#wasil-widget-root .w-launcher svg{width:28px;height:28px;fill:#fff}",
+    "#wasil-widget-root .w-panel{position:fixed;bottom:94px;", POSITION === "end" ? "inset-inline-end" : "inset-inline-start", ":20px;width:min(380px,calc(100vw - 32px));height:min(600px,calc(100dvh - 130px));background:#fff;border-radius:18px;box-shadow:0 24px 70px -12px rgba(2,44,44,.35);display:none;flex-direction:column;overflow:hidden;z-index:2147483001;border:1px solid rgba(0,0,0,.06)}",
+    "#wasil-widget-root .w-panel.open{display:flex;animation:w-pop .25s cubic-bezier(.22,1,.36,1)}",
+    "@keyframes w-pop{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}",
+    "#wasil-widget-root .w-head{padding:14px 16px;color:#fff;display:flex;align-items:center;gap:10px;flex-shrink:0}",
+    "#wasil-widget-root .w-head .w-ava{width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;flex-shrink:0}",
+    "#wasil-widget-root .w-head .w-ava svg{width:20px;height:20px;fill:#fff}",
+    "#wasil-widget-root .w-head .w-name{font-size:14px;font-weight:700}",
+    "#wasil-widget-root .w-head .w-sub{font-size:11px;opacity:.85}",
+    "#wasil-widget-root .w-close{margin-inline-start:auto;background:rgba(255,255,255,.15);border:none;color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:15px}",
+    "#wasil-widget-root .w-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#fafaf8}",
+    "#wasil-widget-root .w-msg{max-width:82%;padding:9px 12px;border-radius:14px;font-size:13.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word}",
+    "#wasil-widget-root .w-msg.user{align-self:flex-start;background:#eef1ef;color:#1f2a2a;border-start-end-radius:4px}", /* RTL: visitor on start side */
+    "#wasil-widget-root .w-msg.bot{align-self:flex-end;color:#fff;border-start-start-radius:4px}",
+    "#wasil-widget-root .w-msg .w-cite{display:block;margin-top:6px;font-size:10px;opacity:.75}",
+    "#wasil-widget-root .w-sys{align-self:center;font-size:11px;color:#8a8a83;background:#f0efe9;border-radius:999px;padding:4px 10px}",
+    "#wasil-widget-root .w-typing{align-self:flex-end;display:flex;gap:3px;padding:12px 14px;background:#e7f0ee;border-radius:14px}",
+    "#wasil-widget-root .w-typing i{width:6px;height:6px;border-radius:50%;background:#0f766e;animation:w-b 1.2s infinite}",
+    "#wasil-widget-root .w-typing i:nth-child(2){animation-delay:.15s}",
+    "#wasil-widget-root .w-typing i:nth-child(3){animation-delay:.3s}",
+    "@keyframes w-b{0%,60%,100%{transform:none;opacity:.4}30%{transform:translateY(-4px);opacity:1}}",
+    "#wasil-widget-root .w-foot{padding:10px;border-top:1px solid #eee;display:flex;gap:8px;flex-shrink:0;background:#fff}",
+    "#wasil-widget-root .w-input{flex:1;border:1px solid #ddd;border-radius:10px;padding:9px 12px;font-size:13.5px;outline:none;font-family:inherit;background:#fafaf8}",
+    "#wasil-widget-root .w-input:focus{border-color:", COLOR, "}",
+    "#wasil-widget-root .w-send{border:none;background:", COLOR, ";color:#fff;border-radius:10px;padding:0 14px;cursor:pointer;display:flex;align-items:center;justify-content:center}",
+    "#wasil-widget-root .w-send svg{width:16px;height:16px;fill:#fff}",
+    "#wasil-widget-root .w-send:disabled{opacity:.5;cursor:default}",
+    "#wasil-widget-root .w-brand{font-size:9.5px;text-align:center;padding:4px;color:#999;background:#fff;flex-shrink:0}",
+    "#wasil-widget-root .w-brand a{color:inherit;text-decoration:none}",
+    "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;", POSITION === "end" ? "inset-inline-end" : "inset-inline-start", ":0;width:100vw;height:100dvh;border-radius:0}}",
+  ].join("");
+
+  var botIcon = '<svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h3a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h3V5.73A2 2 0 0 1 12 2zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';
+  var sendIcon = '<svg viewBox="0 0 24 24"><path d="M2 21 23 12 2 3v7l15 2-15 2z"/></svg>';
+  var chatIcon = '<svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM7 9h10v2H7V9zm0-4h10v2H7V5zm0 8h7v2H7v-2z"/></svg>';
+
+  var root, panel, msgs, input, sendBtn, typing, conversationId = null, history = [], streaming = false;
+
+  function init() {
+    var style = document.createElement("style");
+    style.textContent = css;
+    document.head.appendChild(style);
+
+    root = el("div");
+    root.id = "wasil-widget-root";
+    document.body.appendChild(root);
+
+    var launcher = el("button", "w-launcher", root);
+    launcher.style.background = COLOR;
+    launcher.innerHTML = chatIcon;
+    launcher.setAttribute("aria-label", RTL ? "افتح المحادثة" : "Open chat");
+    launcher.onclick = toggle;
+
+    panel = el("div", "w-panel", root);
+    var head = el("div", "w-head", panel);
+    head.style.background = COLOR;
+    var ava = el("div", "w-ava", head);
+    ava.innerHTML = botIcon;
+    var nameWrap = el("div", "", head);
+    var nameEl = el("div", "w-name", nameWrap);
+    nameEl.textContent = DISPLAY_NAME;
+    el("div", "w-sub", nameWrap).textContent = RTL ? "يرد فورًا · مدعوم بالذكاء الاصطناعي" : "Instant replies · AI powered";
+    var close = el("button", "w-close", head);
+    close.textContent = "×";
+    close.onclick = toggle;
+
+    msgs = el("div", "w-msgs", panel);
+    var foot = el("div", "w-foot", panel);
+    input = el("input", "w-input", foot);
+    input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
+    input.onkeydown = function (e) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        send();
+      }
+    };
+    sendBtn = el("button", "w-send", foot);
+    sendBtn.innerHTML = sendIcon;
+    sendBtn.onclick = send;
+
+    el("div", "w-brand", panel).innerHTML = 'مدعوم بواصل AI';
+
+    typing = el("div", "w-typing", msgs);
+    typing.style.display = "none";
+    typing.innerHTML = "<i></i><i></i><i></i>";
+
+    boot();
+  }
+
+  function bubble(text, who, cite) {
+    var b = el("div", "w-msg " + who, msgs);
+    b.dir = /[\u0600-\u06FF]/.test(text) && !/[A-Za-z]{3,}/.test(text.replace(/[\u0600-\u06FF\s\d\p{P}]/gu, "")) ? "rtl" : (/[\u0600-\u06FF]/.test(text) ? "rtl" : "ltr");
+    b.textContent = text;
+    if (cite) {
+      var c = el("span", "w-cite", b);
+      c.textContent = cite;
+    }
+    msgs.scrollTop = msgs.scrollHeight;
+    return b;
+  }
+  function sysMsg(text) {
+    el("div", "w-sys", msgs).textContent = text;
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  function boot() {
+    var saved = store(LS_CONV);
+    var hist = store(LS_HISTORY) || [];
+    history = hist;
+    fetch("/api/widget/" + PUBLIC_ID + "/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ visitorId: getVisitorId() }),
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error("bad");
+        return r.json();
+      })
+      .then(function (s) {
+        COLOR = s.color || COLOR;
+        DISPLAY_NAME = s.displayName || DISPLAY_NAME;
+        conversationId = s.conversationId;
+        store(LS_CONV, s.conversationId);
+        var launcher = root.querySelector(".w-launcher");
+        var head = root.querySelector(".w-head");
+        if (launcher) launcher.style.background = COLOR;
+        if (head) head.style.background = COLOR;
+        root.querySelector(".w-name").textContent = DISPLAY_NAME;
+        var greeting = s.greeting || GREETING;
+        if (!history.length) {
+          bubble(greeting, "bot");
+          history = [{ who: "bot", text: greeting }];
+          store(LS_HISTORY, history);
+        } else {
+          history.forEach(function (m) {
+            bubble(m.text, m.who);
+          });
+        }
+      })
+      .catch(function () {
+        sysMsg(RTL ? "تعذر تحميل المحادثة — أعد تحميل الصفحة" : "Could not load chat — reload the page");
+      });
+  }
+
+  function toggle() {
+    var open = panel.classList.toggle("open");
+    if (open) {
+      msgs.scrollTop = msgs.scrollHeight;
+      input.focus();
+    }
+  }
+
+  function send() {
+    var text = (input.value || "").trim();
+    if (!text || streaming || !conversationId) return;
+    input.value = "";
+    bubble(text, "user");
+    history.push({ who: "user", text: text });
+    streaming = true;
+    sendBtn.disabled = true;
+    typing.style.display = "flex";
+    msgs.scrollTop = msgs.scrollHeight;
+
+    var botBubble = null;
+    var acc = "";
+    fetch("/api/widget/" + PUBLIC_ID + "/message", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ visitorId: getVisitorId(), conversationId: conversationId, message: text }),
+    })
+      .then(function (res) {
+        if (!res.ok || !res.body) throw new Error("bad");
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var buf = "";
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) return finish();
+            buf += decoder.decode(r.value, { stream: true });
+            var lines = buf.split("\n");
+            buf = lines.pop() || "";
+            lines.forEach(function (line) {
+              line = line.trim();
+              if (line.indexOf("data:") !== 0) return;
+              var payload = line.slice(5).trim();
+              if (!payload || payload === "[DONE]") return;
+              try {
+                var ev = JSON.parse(payload);
+                if (ev.type === "meta" && ev.conversationId) conversationId = ev.conversationId;
+                if (ev.type === "delta") {
+                  if (!botBubble) {
+                    typing.style.display = "none";
+                    botBubble = bubble("", "bot");
+                  }
+                  acc += ev.text || "";
+                  botBubble.textContent = acc;
+                  botBubble.dir = /[\u0600-\u06FF]/.test(acc) ? "rtl" : "ltr";
+                  msgs.scrollTop = msgs.scrollHeight;
+                }
+                if (ev.type === "action" && ev.action === "escalated") {
+                  sysMsg(RTL ? "تم تحويلك لأحد أعضاء الفريق 🤝" : "Transferring you to our team 🤝");
+                }
+                if (ev.type === "error") {
+                  typing.style.display = "none";
+                  sysMsg(ev.message || "خطأ");
+                }
+              } catch (e) {}
+            });
+            return pump();
+          });
+        }
+        return pump();
+      })
+      .catch(function () {
+        typing.style.display = "none";
+        sysMsg(RTL ? "تعذر الإرسال — تحقق من اتصالك" : "Send failed — check connection");
+        streaming = false;
+        sendBtn.disabled = false;
+      });
+
+    function finish() {
+      typing.style.display = "none";
+      if (acc) {
+        history.push({ who: "bot", text: acc });
+        store(LS_HISTORY, history);
+      }
+      streaming = false;
+      sendBtn.disabled = false;
+      msgs.scrollTop = msgs.scrollHeight;
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

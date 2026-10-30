@@ -1,0 +1,60 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { requireAuth } from "@/lib/server/guard";
+import { toChannelDTO } from "@/lib/server/serialize";
+import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { API_ERROR_CODES } from "@/lib/types";
+
+const schema = z.object({
+  phone: z.string().regex(/^\+?\d{8,20}$/, "رقم واتساب غير صالح — مثال: +9665xxxxxxxx"),
+  displayName: z.string().max(120).optional(),
+});
+
+/**
+ * WhatsApp Cloud API connection (spec §11).
+ *
+ * LIVE STATUS: requires Meta app review + WABA + phone number ID + permanent token.
+ * Without those credentials we persist a PENDING connection in SANDBOX mode with
+ * a signed local verify token so the webhook route can be exercised end-to-end.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const ctx = await requireAuth("ADMIN");
+    const data = await parseBody(req, schema);
+
+    const existing = await db.channelConnection.findFirst({
+      where: { orgId: ctx.orgId, channelType: "WHATSAPP" },
+    });
+    const verifyToken = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    const config = JSON.stringify({
+      phone: data.phone,
+      displayName: data.displayName ?? null,
+      wabaId: null,
+      phoneNumberId: null,
+      verifyToken,
+      // live credentials pending — recorded as explicitly missing external blockers
+      missingCredentials: ["META_APP_ID", "META_APP_SECRET", "WHATSAPP_BUSINESS_ACCOUNT_ID", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_PERMANENT_TOKEN"],
+    });
+
+    let channel;
+    if (existing) {
+      channel = await db.channelConnection.update({
+        where: { id: existing.id },
+        data: { config, status: "PENDING", displayName: data.displayName ?? null, sandbox: true },
+      });
+    } else {
+      channel = await db.channelConnection.create({
+        data: {
+          orgId: ctx.orgId, channelType: "WHATSAPP", status: "PENDING", sandbox: true,
+          displayName: data.displayName ?? null, config,
+        },
+      });
+    }
+    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CHANNEL_CONNECT, resourceRef: channel.id, metadata: { channel: "WHATSAPP", sandbox: true } });
+    return jsonOk({ ...toChannelDTO(channel), verifyToken }, { status: 201 });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

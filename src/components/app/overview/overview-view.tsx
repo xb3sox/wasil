@@ -1,0 +1,410 @@
+"use client";
+// Overview dashboard — greeting, onboarding checklist, KPIs, charts, recent conversations, quick actions.
+import { useMemo } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import {
+  AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, CheckCircle2, Circle, Coins, EyeOff,
+  Inbox, MessageSquare, RefreshCw, Sparkles, UserPlus, Users,
+} from "lucide-react";
+import { api, errorMessage } from "@/lib/api";
+import { useApp, type View } from "@/lib/store";
+import { useI18n } from "@/lib/i18n";
+import { fmtCost, fmtDayLabel, fmtNumber, fmtRelative, percent } from "@/lib/format";
+import { Avatar, EmptyState, SectionCard, StatCard } from "@/components/shared/ui-bits";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
+
+const TOOLTIP_STYLE = {
+  background: "var(--card)",
+  border: "1px solid var(--border)",
+  borderRadius: 12,
+  fontSize: 12,
+  direction: "rtl" as const,
+};
+const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
+const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
+
+const CHANNEL_KEYS = ["WIDGET", "WHATSAPP", "WHATSAPP_SIM", "PLAYGROUND"] as const;
+
+const STEP_TARGET: Record<string, View> = {
+  createAgent: "agents",
+  addKnowledge: "knowledge",
+  testAgent: "agents",
+  publishWidget: "channels",
+  connectWhatsapp: "channels",
+  inviteTeam: "settings",
+};
+
+const STEP_LABEL: Record<string, string> = {
+  createAgent: "ov.stepCreateAgent",
+  addKnowledge: "ov.stepAddKnowledge",
+  testAgent: "ov.stepTestAgent",
+  publishWidget: "ov.stepPublishWidget",
+  connectWhatsapp: "ov.stepConnectWhatsapp",
+  inviteTeam: "ov.stepInviteTeam",
+};
+
+const CHANNEL_LABEL: Record<string, string> = {
+  WIDGET: "ov.channelWidget",
+  WHATSAPP: "ov.channelWhatsapp",
+  WHATSAPP_SIM: "ov.channelWhatsappSim",
+  PLAYGROUND: "ov.channelPlayground",
+};
+
+const STATUS_DOT: Record<string, string> = {
+  OPEN: "bg-primary",
+  AI_HANDLING: "bg-primary",
+  HUMAN_HANDLING: "bg-primary",
+  WAITING: "bg-warning",
+  ESCALATED: "bg-destructive",
+  RESOLVED: "bg-muted-foreground/40",
+};
+
+function ErrRetry({ onRetry }: { onRetry: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="flex items-center justify-center gap-2 py-8 text-sm text-destructive">
+      <AlertTriangle className="size-4" />
+      <span>{t("common.error")}</span>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        <RefreshCw className="size-3.5" />
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+}
+
+export function OverviewView() {
+  const { t, lang } = useI18n();
+  const { user, navigate } = useApp();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const firstName = user?.name?.split(/\s+/)[0] ?? "";
+  const todayLong = useMemo(
+    () =>
+      new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", {
+        timeZone: "Asia/Riyadh",
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(new Date()),
+    [lang],
+  );
+
+  const onboarding = useQuery({ queryKey: ["onboarding"], queryFn: () => api.onboarding.get() });
+  const analytics = useQuery({
+    queryKey: ["analytics", "7d"],
+    queryFn: () => api.analytics.overview({ key: "7d" }),
+  });
+  const recent = useQuery({
+    queryKey: ["conversations-recent"],
+    queryFn: () => api.conversations.list(),
+    select: (rows) => rows.slice(0, 5),
+  });
+
+  const setDismissed = useMutation({
+    mutationFn: (dismissed: boolean) => api.org.update({ onboardingDismissed: dismissed }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["onboarding"] }),
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const seed = useMutation({
+    mutationFn: () => api.demo.seed(),
+    onSuccess: () => {
+      toast({ description: t("ov.seedToast") });
+      qc.invalidateQueries();
+    },
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const totals = analytics.data?.totals;
+  const isEmptyAccount =
+    !!totals && totals.conversations === 0 && totals.messages === 0 && totals.leads === 0 && totals.appointments === 0;
+
+  const steps = onboarding.data?.steps ?? [];
+  const doneCount = steps.filter((s) => s.done).length;
+  const allDone = steps.length > 0 && doneCount === steps.length;
+
+  const flowSeries = (analytics.data?.series ?? []).map((p) => ({
+    day: p.day,
+    conversations: p.conversations,
+    messages: p.messages,
+  }));
+  const channelData = useMemo(() => {
+    const byChannel = analytics.data?.byChannel ?? [];
+    return CHANNEL_KEYS.map((key, i) => ({
+      key,
+      label: t(CHANNEL_LABEL[key]),
+      value: byChannel.find((c) => c.channel === key)?.count ?? 0,
+      fill: CHART_COLORS[i % CHART_COLORS.length],
+    })).filter((d) => d.value > 0 || byChannel.length === 0);
+  }, [analytics.data, lang, t]);
+
+  const escPct = totals && totals.conversations > 0 ? totals.escalations / totals.conversations : 0;
+
+  return (
+    <div className="space-y-6" data-view="overview">
+      {/* Greeting */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("ov.greeting", { name: firstName })}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("ov.todayIs", { date: todayLong })}</p>
+        </div>
+        {onboarding.data?.dismissed ? (
+          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setDismissed.mutate(false)}>
+            {t("ov.show")}
+          </Button>
+        ) : null}
+      </div>
+
+      {/* Onboarding checklist */}
+      {onboarding.isLoading ? (
+        <Skeleton className="h-44 w-full rounded-xl" />
+      ) : onboarding.data && !onboarding.data.dismissed ? (
+        <SectionCard
+          title={t("ov.checklistTitle")}
+          subtitle={t("ov.checklistSub")}
+          actions={
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-semibold tabular-nums text-foreground" aria-label={t("ov.progressLabel", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}>
+                {t("ov.progressFraction", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}
+              </span>
+              <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
+                <EyeOff className="size-4" />
+              </Button>
+            </div>
+          }
+        >
+          <div className="mb-3">
+            <Progress value={steps.length ? (doneCount / steps.length) * 100 : 0} aria-label={t("ov.checklistTitle")} />
+          </div>
+          {allDone ? (
+            <p className="flex items-center gap-2 py-2 text-sm font-medium text-success">
+              <CheckCircle2 className="size-5 fill-success/20 text-success" />
+              {t("ov.allDone")}
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {steps.map((step) => {
+                const target = STEP_TARGET[step.key] ?? "agents";
+                const labelKey = STEP_LABEL[step.key];
+                return (
+                  <li key={step.key} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {step.done ? (
+                        <CheckCircle2 className="size-5 shrink-0 fill-primary text-primary-foreground" aria-hidden />
+                      ) : (
+                        <Circle className="size-5 shrink-0 text-muted-foreground/50" aria-hidden />
+                      )}
+                      <span className={step.done ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>
+                        {labelKey ? t(labelKey) : step.key}
+                      </span>
+                    </div>
+                    {!step.done ? (
+                      <Button variant="outline" size="sm" onClick={() => navigate(target)}>
+                        {t("ov.start")}
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-success">{t("ov.done")}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </SectionCard>
+      ) : null}
+
+      {/* Empty-account hero */}
+      {analytics.isLoading ? (
+        <Skeleton className="h-40 w-full rounded-xl" />
+      ) : analytics.isError ? (
+        <ErrRetry onRetry={() => analytics.refetch()} />
+      ) : isEmptyAccount ? (
+        <EmptyState
+          icon={Sparkles}
+          title={t("ov.heroTitle")}
+          description={t("ov.heroDesc")}
+          action={
+            <div className="flex flex-col items-center gap-2 sm:flex-row">
+              <Button onClick={() => navigate("agents")}>
+                <Bot className="size-4" />
+                {t("ov.heroCta")}
+              </Button>
+              <Button variant="outline" disabled={seed.isPending} onClick={() => seed.mutate()}>
+                <Sparkles className="size-4" />
+                {seed.isPending ? t("common.loading") : t("ov.heroSeed")}
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <>
+          {/* KPI row */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <StatCard label={t("ov.kpiConversations")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading} />
+            <StatCard label={t("ov.kpiLeads")} value={fmtNumber(totals?.leads ?? 0, lang)} icon={Users} loading={analytics.isLoading} />
+            <StatCard label={t("ov.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading} />
+            <StatCard
+              label={t("ov.kpiEscalation")}
+              value={percent(escPct)}
+              hint={t("ov.kpiEscalationHint")}
+              icon={AlertTriangle}
+              loading={analytics.isLoading}
+            />
+            <StatCard
+              label={t("ov.kpiCost")}
+              value={fmtCost(totals?.providerCost ?? 0, lang)}
+              icon={Coins}
+              loading={analytics.isLoading}
+              tone="primary"
+            />
+          </div>
+
+          {/* Charts row */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            <SectionCard title={t("ov.chartFlow")} className="lg:col-span-2">
+              {analytics.isLoading ? (
+                <Skeleton className="h-[260px] w-full rounded-lg" />
+              ) : (
+                <div dir="ltr">
+                  <ResponsiveContainer width="100%" height={260}>
+                    <AreaChart data={flowSeries} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
+                      <defs>
+                        <linearGradient id="ovGradConv" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.25} />
+                          <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0.02} />
+                        </linearGradient>
+                        <linearGradient id="ovGradMsg" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="var(--chart-2)" stopOpacity={0.25} />
+                          <stop offset="100%" stopColor="var(--chart-2)" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="day" tick={TICK} tickFormatter={(d: string) => fmtDayLabel(d, lang)} tickLine={false} axisLine={false} minTickGap={24} />
+                      <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => fmtDayLabel(String(d), lang)} />
+                      <Area type="monotone" dataKey="conversations" name={t("ov.seriesConversations")} stroke="var(--chart-1)" strokeWidth={2} fill="url(#ovGradConv)" />
+                      <Area type="monotone" dataKey="messages" name={t("ov.seriesMessages")} stroke="var(--chart-2)" strokeWidth={2} fill="url(#ovGradMsg)" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </SectionCard>
+
+            <SectionCard title={t("ov.chartChannels")}>
+              {analytics.isLoading ? (
+                <Skeleton className="h-[260px] w-full rounded-lg" />
+              ) : (
+                <>
+                  <div dir="ltr">
+                    <ResponsiveContainer width="100%" height={190}>
+                      <PieChart>
+                        <Pie data={channelData} dataKey="value" nameKey="label" innerRadius={55} outerRadius={82} paddingAngle={3} strokeWidth={0}>
+                          {channelData.map((d) => (
+                            <Cell key={d.key} fill={d.fill} />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <ul className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+                    {channelData.map((d) => (
+                      <li key={d.key} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="size-2.5 rounded-full" style={{ background: d.fill }} aria-hidden />
+                        {d.label}
+                        <span className="tabular-nums">{fmtNumber(d.value, lang)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </SectionCard>
+          </div>
+
+          {/* Bottom row */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            <SectionCard
+              title={t("ov.recent")}
+              className="lg:col-span-2"
+              contentClassName="p-0"
+              actions={
+                <Button variant="ghost" size="sm" onClick={() => navigate("inbox")}>
+                  {t("ov.viewInbox")}
+                </Button>
+              }
+            >
+              {recent.isLoading ? (
+                <div className="space-y-3 p-4">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="flex items-center gap-3">
+                      <Skeleton className="size-9 rounded-full" />
+                      <Skeleton className="h-4 flex-1" />
+                      <Skeleton className="h-3 w-14" />
+                    </div>
+                  ))}
+                </div>
+              ) : recent.isError ? (
+                <ErrRetry onRetry={() => recent.refetch()} />
+              ) : !recent.data?.length ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">{t("ov.noConversations")}</p>
+              ) : (
+                <ul className="divide-y">
+                  {recent.data.map((c) => (
+                    <li key={c.id}>
+                      <button
+                        onClick={() => navigate("inbox", { conversationId: c.id })}
+                        className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-accent/50"
+                      >
+                        <Avatar name={c.title || c.contactName || t("ov.visitor")} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{c.title || c.contactName || t("ov.visitor")}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{c.agentName}</span>
+                        </span>
+                        <span className={`size-2 shrink-0 rounded-full ${STATUS_DOT[c.status] ?? "bg-muted-foreground/40"}`} aria-label={t(`status.${c.status}`)} />
+                        <span className="w-16 shrink-0 text-end text-xs tabular-nums text-muted-foreground">{fmtRelative(c.lastMessageAt, lang)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SectionCard>
+
+            <SectionCard title={t("ov.quick")}>
+              <div className="grid grid-cols-2 gap-3">
+                <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("agents")}>
+                  <Bot className="size-5 text-primary" />
+                  <span className="text-xs font-medium">{t("ov.qaAgents")}</span>
+                </Button>
+                <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("knowledge")}>
+                  <BookOpen className="size-5 text-primary" />
+                  <span className="text-xs font-medium">{t("ov.qaKnowledge")}</span>
+                </Button>
+                <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("inbox")}>
+                  <Inbox className="size-5 text-primary" />
+                  <span className="text-xs font-medium">{t("ov.qaInbox")}</span>
+                </Button>
+                <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("settings")}>
+                  <UserPlus className="size-5 text-primary" />
+                  <span className="text-xs font-medium">{t("ov.qaInvite")}</span>
+                </Button>
+              </div>
+              <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <CalendarCheck className="size-3.5" />
+                {t("ov.kpiAppointments")}: {fmtNumber(totals?.appointments ?? 0, lang)}
+              </p>
+            </SectionCard>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

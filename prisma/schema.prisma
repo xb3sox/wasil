@@ -1,0 +1,372 @@
+// Wasil AI — واصل AI — Domain Schema (SQLite)
+// JSON fields are stored as String (SQLite limitation) — see src/lib/server/json.ts helpers
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Identity & Tenancy ─────────────────────────
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  locale       String    @default("ar") // ar | en
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sessions     Session[]
+  memberships  Membership[]
+  leadsAssigned Lead[]   @relation("LeadAssignee")
+  conversationsAssigned Conversation[] @relation("ConversationAssignee")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Organization {
+  id                 String   @id @default(cuid())
+  name               String
+  slug               String   @unique
+  industry           String?
+  website            String?
+  description        String?
+  plan               String   @default("TRIAL") // TRIAL | STARTER | GROWTH | BUSINESS | ENTERPRISE
+  planActivatedAt    DateTime?
+  locale             String   @default("ar")
+  timezone           String   @default("Asia/Riyadh")
+  currency           String   @default("SAR")
+  dataRetentionDays  Int      @default(180)
+  onboardingDismissed Boolean @default(false)
+  isDemo             Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  memberships  Membership[]
+  invites      Invite[]
+  agents       Agent[]
+  knowledge    KnowledgeSource[]
+  conversations Conversation[]
+  contacts     Contact[]
+  leads        Lead[]
+  appointments AppointmentRequest[]
+  usage        UsageRecord[]
+  analytics    AnalyticsEvent[]
+  channels     ChannelConnection[]
+  audits       AuditEvent[]
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  userId    String
+  orgId     String
+  role      String   @default("SUPPORT_AGENT") // OWNER | ADMIN | AGENT_MANAGER | SUPPORT_AGENT | VIEWER
+  createdAt DateTime @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+  @@index([orgId])
+}
+
+model Invite {
+  id        String   @id @default(cuid())
+  orgId     String
+  email     String
+  role      String   @default("SUPPORT_AGENT")
+  token     String   @unique
+  status    String   @default("PENDING") // PENDING | ACCEPTED | REVOKED
+  invitedBy String?
+  createdAt DateTime @default(now())
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+}
+
+// ───────────────────────── Agents ─────────────────────────
+
+model Agent {
+  id             String   @id @default(cuid())
+  orgId          String
+  publicId       String   @unique // scoped public identifier for widget embed (no secrets)
+  name           String
+  description    String?
+  purpose        String   @default("SUPPORT") // SUPPORT | SALES | APPOINTMENTS | GENERAL
+  status         String   @default("DRAFT") // DRAFT | ACTIVE | PAUSED | ARCHIVED
+  defaultLanguage String  @default("ar")
+  tone           String   @default("PROFESSIONAL") // PROFESSIONAL | FRIENDLY | CONCISE | SAUDI
+  responseLength String   @default("BALANCED") // CONCISE | BALANCED | DETAILED
+  greeting       String?
+  instructions   String?
+  escalationRules String?
+  model          String   @default("auto") // provider abstraction; "auto" = platform default
+  temperature    Float    @default(0.4)
+  dataCapture    String   @default("{}") // JSON: fields config
+  actions        String   @default("{}") // JSON: {captureLead, appointmentBooking, appointmentServices[], escalateOnUnknown}
+  widgetConfig   String   @default("{}") // JSON: {color, position, welcomeMessage, displayName}
+  allowedOrigins String   @default("[]") // JSON array of origins; empty = allow all
+  usageLimitMessages Int? // agent-level monthly cap safeguard
+  version        Int      @default(1)
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  org           Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  versions      AgentVersion[]
+  knowledge     KnowledgeSource[]
+  conversations Conversation[]
+  usage         UsageRecord[]
+
+  @@index([orgId, status])
+}
+
+model AgentVersion {
+  id                 String   @id @default(cuid())
+  agentId            String
+  version            Int
+  snapshot           String // JSON configuration snapshot
+  publishedAt        DateTime @default(now())
+  agent              Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+}
+
+// ───────────────────────── Knowledge & RAG ─────────────────────────
+
+model KnowledgeSource {
+  id              String    @id @default(cuid())
+  orgId           String
+  agentId         String?
+  type            String // PDF | TXT | MD | DOCX | URL | FAQ | TEXT
+  title           String
+  location        String? // url or file reference
+  status          String    @default("PENDING") // PENDING | PROCESSING | READY | FAILED
+  error           String?
+  sizeBytes       Int?
+  charCount       Int?
+  language        String?
+  lastProcessedAt DateTime?
+  createdAt       DateTime  @default(now())
+
+  org    Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  agent  Agent?          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  chunks KnowledgeChunk[]
+
+  @@index([orgId])
+  @@index([agentId])
+}
+
+model KnowledgeChunk {
+  id        String   @id @default(cuid())
+  sourceId  String
+  orgId     String
+  agentId   String?
+  idx       Int
+  content   String
+  embedding String // JSON: sparse TF-IDF vector {term: weight}
+  terms     Int      @default(0)
+  hash      String
+  createdAt DateTime @default(now())
+
+  source KnowledgeSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, agentId])
+  @@index([sourceId])
+}
+
+// ───────────────────────── Conversations ─────────────────────────
+
+model Contact {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String?
+  phone     String?
+  email     String?
+  visitorId String?
+  channel   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org          Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+  leads        Lead[]
+  appointments AppointmentRequest[]
+
+  @@index([orgId])
+  @@index([orgId, phone])
+}
+
+model Conversation {
+  id               String    @id @default(cuid())
+  orgId            String
+  agentId          String
+  contactId        String?
+  channel          String    @default("WIDGET") // WIDGET | WHATSAPP | WHATSAPP_SIM | PLAYGROUND
+  status           String    @default("AI_HANDLING") // OPEN | AI_HANDLING | ESCALATED | HUMAN_HANDLING | WAITING | RESOLVED
+  handlingMode     String    @default("AI") // AI | HUMAN
+  assignedUserId   String?
+  visitorId        String?
+  escalationReason String?
+  title            String?
+  lastMessageAt    DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  agent       Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  contact     Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  assignedTo  User?        @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  messages    Message[]
+  leads       Lead[]
+  appointments AppointmentRequest[]
+
+  @@index([orgId, status, lastMessageAt])
+  @@index([agentId])
+  @@index([visitorId])
+}
+
+model Message {
+  id                String   @id @default(cuid())
+  conversationId    String
+  orgId             String
+  senderType        String // VISITOR | AI | AGENT | NOTE | SYSTEM
+  senderRef         String?
+  content           String
+  deliveryStatus    String   @default("SENT") // SENT | DELIVERED | FAILED | PENDING
+  providerMessageId String?
+  meta              String? // JSON: citations, tokens, simulation flag...
+  createdAt         DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+// ───────────────────────── Leads & Appointments ─────────────────────────
+
+model Lead {
+  id             String   @id @default(cuid())
+  orgId          String
+  contactId      String?
+  conversationId String?
+  name           String
+  phone          String?
+  email          String?
+  interest       String?
+  status         String   @default("NEW") // NEW | QUALIFIED | CONTACTED | CONVERTED | LOST
+  assignedUserId String?
+  notes          String?
+  source         String   @default("WIDGET")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  org          Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  assignedTo   User?         @relation("LeadAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status])
+}
+
+model AppointmentRequest {
+  id             String   @id @default(cuid())
+  orgId          String
+  contactId      String?
+  conversationId String?
+  service        String
+  preferredDate  String // YYYY-MM-DD
+  preferredTime  String // HH:mm
+  timezone       String   @default("Asia/Riyadh")
+  status         String   @default("REQUESTED") // REQUESTED | CONFIRMED | REJECTED | CANCELLED | COMPLETED
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  org          Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status])
+}
+
+// ───────────────────────── Metering, Analytics, Audit ─────────────────────────
+
+model UsageRecord {
+  id              String   @id @default(cuid())
+  orgId           String
+  agentId         String?
+  operation       String   @default("CHAT") // CHAT | EMBEDDING | INGEST
+  model           String   @default("auto")
+  inputTokens     Int      @default(0)
+  outputTokens    Int      @default(0)
+  providerCost    Float    @default(0) // estimated USD cost of provider consumption
+  billableUnits   Int      @default(0) // customer-billable message units
+  createdAt       DateTime @default(now())
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  agent Agent?      @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+}
+
+model AnalyticsEvent {
+  id         String   @id @default(cuid())
+  orgId      String
+  agentId    String?
+  eventType  String // conversation_started, message_sent, escalated, lead_created, appointment_requested, answer_flagged...
+  entityRef  String?
+  metadata   String?
+  occurredAt DateTime @default(now())
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, eventType, occurredAt])
+}
+
+model AuditEvent {
+  id           String   @id @default(cuid())
+  orgId        String?
+  actorType    String   @default("USER") // USER | SYSTEM
+  actorRef     String?
+  action       String
+  resourceRef  String?
+  metadata     String?
+  occurredAt   DateTime @default(now())
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, occurredAt])
+}
+
+// ───────────────────────── Channels ─────────────────────────
+
+model ChannelConnection {
+  id            String   @id @default(cuid())
+  orgId         String
+  channelType   String // WEBSITE | WHATSAPP
+  status        String   @default("DISCONNECTED") // CONNECTED | PENDING | DISCONNECTED | ERROR
+  displayName   String?
+  config        String   @default("{}") // JSON (WhatsApp: phone, wabaId, phoneNumberId, verifyToken; sandbox flag)
+  sandbox       Boolean  @default(false)
+  connectedAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, channelType])
+}

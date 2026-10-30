@@ -1,0 +1,245 @@
+"use client";
+// Typed API client — the single source of truth for frontend ↔ backend contracts.
+import type {
+  AgentDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
+  ChannelDTO, Citation, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
+  MeResponse, MembershipDTO, MessageDTO, OnboardingStep, PlanId, TeamMemberDTO, UsageRecordDTO, UsageSummary,
+} from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public status: number,
+    public details?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    /* empty */
+  }
+  if (!res.ok) {
+    const b = body as { code?: string; message?: string; details?: unknown } | null;
+    throw new ApiError(b?.code ?? "INTERNAL", b?.message ?? res.statusText, res.status, b?.details);
+  }
+  return body as T;
+}
+
+const post = <T,>(path: string, data?: unknown) =>
+  request<T>(path, { method: "POST", body: data === undefined ? undefined : JSON.stringify(data) });
+const patch = <T,>(path: string, data?: unknown) =>
+  request<T>(path, { method: "PATCH", body: data === undefined ? undefined : JSON.stringify(data) });
+const del = <T,>(path: string) => request<T>(path, { method: "DELETE" });
+const get = <T,>(path: string) => request<T>(path);
+
+/** Streams SSE events from a chat endpoint; returns a cancel function. */
+export function streamChat(
+  path: string,
+  body: unknown,
+  onEvent: (evt: { type: string; [k: string]: unknown }) => void,
+): () => void {
+  const controller = new AbortController();
+  (async () => {
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        let code = "INTERNAL";
+        let message = res.statusText;
+        try {
+          const j = await res.json();
+          code = j.code ?? code;
+          message = j.message ?? message;
+        } catch { /* noop */ }
+        onEvent({ type: "error", code, message });
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const t = line.trim();
+          if (!t.startsWith("data:")) continue;
+          const payload = t.slice(5).trim();
+          if (!payload) continue;
+          try {
+            onEvent(JSON.parse(payload));
+          } catch {
+            /* skip malformed */
+          }
+        }
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") onEvent({ type: "error", code: "NETWORK", message: "Network error" });
+    }
+  })();
+  return () => controller.abort();
+}
+
+// ───────────────────────── Auth / Org ─────────────────────────
+
+export const api = {
+  auth: {
+    me: () => get<MeResponse>("/api/auth/me"),
+    login: (email: string, password: string) => post<{ user: AuthUser }>("/api/auth/login", { email, password }),
+    register: (data: { email: string; password: string; name: string; orgName?: string }) =>
+      post<{ user: AuthUser }>("/api/auth/register", data),
+    logout: () => post<{ ok: true }>("/api/auth/logout"),
+    demoLogin: () => post<{ user: AuthUser }>("/api/auth/demo-login"),
+  },
+  org: {
+    create: (data: { name: string; industry?: string; website?: string }) => post<{ org: MembershipDTO["org"] }>("/api/org", data),
+    update: (data: Partial<{ name: string; industry: string; website: string; description: string; locale: string; dataRetentionDays: number; onboardingDismissed: boolean }>) =>
+      patch<{ org: MembershipDTO["org"] }>("/api/org/settings", data),
+    switch: (orgId: string) => post<{ ok: true }>("/api/org/switch", { orgId }),
+    memberships: () => get<MembershipDTO[]>("/api/org/memberships"),
+  },
+  team: {
+    list: () => get<{ members: TeamMemberDTO[]; invites: InviteDTO[] }>("/api/team"),
+    invite: (email: string, role: string) => post<{ invite: InviteDTO }>("/api/team/invite", { email, role }),
+    setRole: (membershipId: string, role: string) => patch<{ ok: true }>("/api/team/role", { membershipId, role }),
+    remove: (membershipId: string) => del<{ ok: true }>(`/api/team/${membershipId}`),
+    revokeInvite: (inviteId: string) => post<{ ok: true }>("/api/team/revoke", { inviteId }),
+  },
+  onboarding: {
+    get: () => get<{ steps: OnboardingStep[]; dismissed: boolean }>("/api/onboarding"),
+  },
+  agents: {
+    list: () => get<AgentDTO[]>("/api/agents"),
+    get: (id: string) => get<AgentDTO>(`/api/agents/${id}`),
+    create: (data: Partial<AgentDTO> & { name: string }) => post<AgentDTO>("/api/agents", data),
+    update: (id: string, data: Partial<AgentDTO>) => patch<AgentDTO>(`/api/agents/${id}`, data),
+    remove: (id: string) => del<{ ok: true }>(`/api/agents/${id}`),
+    duplicate: (id: string) => post<AgentDTO>(`/api/agents/${id}/duplicate`),
+    publish: (id: string) => post<AgentDTO>(`/api/agents/${id}/publish`),
+    pause: (id: string) => post<AgentDTO>(`/api/agents/${id}/pause`),
+    resume: (id: string) => post<AgentDTO>(`/api/agents/${id}/resume`),
+    archive: (id: string) => post<AgentDTO>(`/api/agents/${id}/archive`),
+    stats: (id: string) =>
+      get<{ conversations30d: number; messages30d: number; escalations30d: number; leads30d: number; appointments30d: number; coverage: number }>(
+        `/api/agents/${id}/stats`,
+      ),
+  },
+  knowledge: {
+    list: (params?: { agentId?: string }) => get<KnowledgeSourceDTO[]>(`/api/knowledge${params?.agentId ? `?agentId=${params.agentId}` : ""}`),
+    addText: (data: { title: string; text: string; agentId?: string; type?: "TEXT" | "FAQ" }) =>
+      post<KnowledgeSourceDTO>("/api/knowledge/text", data),
+    addFaq: (data: { question: string; answer: string; agentId?: string }) => post<KnowledgeSourceDTO>("/api/knowledge/faq", data),
+    addUrl: (data: { url: string; agentId?: string }) => post<KnowledgeSourceDTO>("/api/knowledge/url", data),
+    uploadFile: async (file: File, agentId?: string) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (agentId) fd.append("agentId", agentId);
+      const res = await fetch("/api/knowledge/upload", { method: "POST", body: fd });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new ApiError(j.code ?? "INTERNAL", j.message ?? "Upload failed", res.status, j.details);
+      }
+      return (await res.json()) as KnowledgeSourceDTO;
+    },
+    get: (id: string) => get<KnowledgeSourceDTO & { chunks?: { id: string; idx: number; content: string }[] }>(`/api/knowledge/${id}`),
+    reprocess: (id: string) => post<KnowledgeSourceDTO>(`/api/knowledge/${id}/reprocess`),
+    remove: (id: string) => del<{ ok: true }>(`/api/knowledge/${id}`),
+  },
+  conversations: {
+    list: (params?: { status?: string; channel?: string; agentId?: string; q?: string }) => {
+      const sp = new URLSearchParams();
+      if (params?.status) sp.set("status", params.status);
+      if (params?.channel) sp.set("channel", params.channel);
+      if (params?.agentId) sp.set("agentId", params.agentId);
+      if (params?.q) sp.set("q", params.q);
+      const qs = sp.toString();
+      return get<ConversationDTO[]>(`/api/conversations${qs ? `?${qs}` : ""}`);
+    },
+    get: (id: string) => get<ConversationDTO>(`/api/conversations/${id}`),
+    messages: (id: string) => get<MessageDTO[]>(`/api/conversations/${id}/messages`),
+    send: (id: string, data: { content: string; asNote?: boolean }) =>
+      post<MessageDTO>(`/api/conversations/${id}/messages`, data),
+    assign: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/assign`),
+    takeover: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/takeover`),
+    resumeAi: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resume-ai`),
+    resolve: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resolve`),
+  },
+  leads: {
+    list: (params?: { status?: string; q?: string }) => {
+      const sp = new URLSearchParams();
+      if (params?.status) sp.set("status", params.status);
+      if (params?.q) sp.set("q", params.q);
+      const qs = sp.toString();
+      return get<LeadDTO[]>(`/api/leads${qs ? `?${qs}` : ""}`);
+    },
+    create: (data: { name: string; phone?: string; email?: string; interest?: string; conversationId?: string }) =>
+      post<LeadDTO>("/api/leads", data),
+    update: (id: string, data: Partial<{ status: string; notes: string; interest: string; assignedUserId: string; name: string; phone: string; email: string }>) =>
+      patch<LeadDTO>(`/api/leads/${id}`, data),
+  },
+  appointments: {
+    list: (params?: { status?: string }) => get<AppointmentDTO[]>(`/api/appointments${params?.status ? `?status=${params.status}` : ""}`),
+    update: (id: string, data: { status?: string; notes?: string }) => patch<AppointmentDTO>(`/api/appointments/${id}`, data),
+  },
+  analytics: {
+    overview: (range?: AnalyticsRange) => {
+      const sp = new URLSearchParams();
+      if (range) sp.set("range", range.key);
+      if (range?.from) sp.set("from", range.from);
+      if (range?.to) sp.set("to", range.to);
+      const qs = sp.toString();
+      return get<AnalyticsOverview>(`/api/analytics/overview${qs ? `?${qs}` : ""}`);
+    },
+  },
+  usage: {
+    summary: () => get<UsageSummary>("/api/usage/summary"),
+    records: (limit = 50) => get<UsageRecordDTO[]>(`/api/usage/records?limit=${limit}`),
+  },
+  billing: {
+    plans: () => get<{ plans: { id: PlanId; priceSAR: number }[] }>("/api/billing/plans"),
+    subscribe: (plan: PlanId) => post<{ ok: true; plan: PlanId }>("/api/billing/subscribe", { plan }),
+  },
+  channels: {
+    list: () => get<ChannelDTO[]>("/api/channels"),
+    connectWhatsapp: (data: { phone: string; displayName?: string }) => post<ChannelDTO>("/api/channels/whatsapp", data),
+    disconnect: (id: string) => post<{ ok: true }>(`/api/channels/${id}/disconnect`),
+    simulateInbound: (data: { from: string; text: string }) => post<{ conversationId: string }>("/api/channels/whatsapp/simulate", data),
+  },
+  audit: {
+    list: (limit = 100) => get<AuditDTO[]>(`/api/audit?limit=${limit}`),
+  },
+  data: {
+    exportAll: () => get<{ json: string }>("/api/data/export"),
+    deleteAll: () => post<{ ok: true }>("/api/data/delete-all"),
+  },
+  demo: {
+    seed: () => post<{ ok: true }>("/api/demo/seed"),
+  },
+};
+
+export function errorMessage(err: unknown, fallback = "حدث خطأ — حاول مجددًا"): string {
+  if (err instanceof ApiError) {
+    if (err.code === "QUOTA_EXCEEDED") return "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار";
+    if (err.code === "RATE_LIMIT") return "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة";
+    return err.message || fallback;
+  }
+  return fallback;
+}
+
+export type { Citation };

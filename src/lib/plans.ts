@@ -1,0 +1,136 @@
+import type { PlanId } from "./types";
+
+// Pricing is intentionally configurable, not hardcoded business truth.
+// Prices in SAR, monthly billing, VAT displayed separately at checkout (ZATCA review pending).
+export interface PlanDef {
+  id: PlanId;
+  nameAr: string;
+  nameEn: string;
+  priceSAR: number;
+  agents: number;
+  members: number;
+  messagesPerMonth: number;
+  knowledgeSources: number;
+  popular?: boolean;
+  featuresAr: string[];
+  featuresEn: string[];
+}
+
+export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRISE: PlanDef } = {
+  TRIAL: {
+    id: "TRIAL",
+    nameAr: "التجربة",
+    nameEn: "Trial",
+    priceSAR: 0,
+    agents: 2,
+    members: 2,
+    messagesPerMonth: 100,
+    knowledgeSources: 5,
+    featuresAr: [
+      "وكيلان ذكيان",
+      "100 محادثة شهريًا",
+      "5 مصادر معرفة",
+      "ويدجت الموقع + وضع تجريبي للواتساب",
+      "صندوق وارد مشترك",
+    ],
+    featuresEn: [
+      "2 AI agents",
+      "100 conversations / month",
+      "5 knowledge sources",
+      "Website widget + WhatsApp sandbox",
+      "Shared inbox",
+    ],
+  },
+  STARTER: {
+    id: "STARTER",
+    nameAr: "البداية",
+    nameEn: "Starter",
+    priceSAR: 149,
+    agents: 3,
+    members: 3,
+    messagesPerMonth: 1000,
+    knowledgeSources: 25,
+    featuresAr: [
+      "3 وكلاء أذكياء",
+      "1,000 محادثة شهريًا",
+      "25 مصدر معرفة",
+      "تقارير أساسية",
+      "3 أعضاء فريق",
+    ],
+    featuresEn: ["3 AI agents", "1,000 conversations / month", "25 knowledge sources", "Basic analytics", "3 team members"],
+  },
+  GROWTH: {
+    id: "GROWTH",
+    nameAr: "النمو",
+    nameEn: "Growth",
+    priceSAR: 449,
+    agents: 10,
+    members: 10,
+    messagesPerMonth: 5000,
+    knowledgeSources: 100,
+    popular: true,
+    featuresAr: [
+      "10 وكلاء أذكياء",
+      "5,000 محادثة شهريًا",
+      "100 مصدر معرفة",
+      "تحليلات متقدمة وقياس الأداء",
+      "إجراءات أعمال (عملاء محتملين + مواعيد)",
+      "10 أعضاء فريق",
+    ],
+    featuresEn: [
+      "10 AI agents",
+      "5,000 conversations / month",
+      "100 knowledge sources",
+      "Advanced analytics",
+      "Business actions (leads + appointments)",
+      "10 team members",
+    ],
+  },
+  BUSINESS: {
+    id: "BUSINESS",
+    nameAr: "الأعمال",
+    nameEn: "Business",
+    priceSAR: 999,
+    agents: 25,
+    members: 25,
+    messagesPerMonth: 20000,
+    knowledgeSources: 400,
+    featuresAr: [
+      "25 وكيلًا ذكيًا",
+      "20,000 محادثة شهريًا",
+      "400 مصدر معرفة",
+      "سجل تدقيق كامل",
+      "أولوية دعم",
+      "25 عضو فريق",
+    ],
+    featuresEn: [
+      "25 AI agents",
+      "20,000 conversations / month",
+      "400 knowledge sources",
+      "Full audit log",
+      "Priority support",
+      "25 team members",
+    ],
+  },
+  ENTERPRISE: {
+    id: "ENTERPRISE",
+    nameAr: "المؤسسات",
+    nameEn: "Enterprise",
+    priceSAR: 0, // by quotation
+    agents: 100,
+    members: 100,
+    messagesPerMonth: 200000,
+    knowledgeSources: 2000,
+    featuresAr: ["حدود مخصصة", "اتفاقية مستوى خدمة", "تكاملات خاصة", "بالحجز (تسعير مخصص)"],
+    featuresEn: ["Custom limits", "SLA", "Custom integrations", "By quotation"],
+  },
+};
+
+export function planOf(plan: string): PlanDef {
+  return (PLANS as Record<string, PlanDef>)[plan] ?? PLANS.TRIAL;
+}
+
+export function isSandboxBilling(): boolean {
+  // Live payments require a verified Saudi payment provider (Moyasar/PayTabs/Tap) — credentials pending.
+  return true;
+}

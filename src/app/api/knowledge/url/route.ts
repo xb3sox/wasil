@@ -1,0 +1,48 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { requireAuth } from "@/lib/server/guard";
+import { createKnowledgeSource } from "@/lib/server/knowledge";
+import { fetchPublicPage } from "@/lib/server/ingest";
+import { API_ERROR_CODES } from "@/lib/types";
+
+const schema = z.object({
+  url: z.string().url().max(500),
+  agentId: z.string().max(64).optional(),
+});
+
+const URL_ERRORS: Record<string, string> = {
+  INVALID_URL: "الرابط غير صالح — استخدم رابطًا يبدأ بـ https://",
+  BLOCKED_HOST: "لا يمكن جلب صفحات من شبكات داخلية أو محلية",
+  FETCH_TIMEOUT: "انتهت مهلة جلب الصفحة — جرّب رابطًا آخر",
+  UNSUPPORTED_CONTENT: "هذا الرابط لا يعيد صفحة HTML قابلة للقراءة",
+  TOO_LARGE: "حجم الصفحة كبير جدًا",
+  FETCH_FAILED: "تعذر الوصول للصفحة — تأكد أنها عامة ومتاحة",
+};
+
+export async function POST(req: NextRequest) {
+  try {
+    const ctx = await requireAuth("AGENT_MANAGER");
+    const data = await parseBody(req, schema);
+    let page: { title: string; text: string };
+    try {
+      page = await fetchPublicPage(data.url);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : "FETCH_FAILED";
+      const msg = URL_ERRORS[code] ?? "تعذر جلب الصفحة — تأكد أنها عامة";
+      throw new HttpError(API_ERROR_CODES.VALIDATION, msg, 400);
+    }
+    if (!page.text || page.text.length < 40) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "لم نتمكن من استخراج نص كافٍ من هذه الصفحة", 400);
+    }
+    const src = await createKnowledgeSource({
+      orgId: ctx.orgId, userId: ctx.userId, userName: ctx.userName,
+      agentId: data.agentId, type: "URL", title: page.title || data.url,
+      text: page.text, location: data.url,
+    });
+    return jsonOk(src, { status: 201 });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

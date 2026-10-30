@@ -1,0 +1,89 @@
+"use client";
+// Landing hero — headline, CTAs, trust chips, and the animated chat mock.
+
+import { ArrowRight, Check } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
+import { HeroChat } from "./hero-chat";
+
+const TRUST_KEYS = ["landing.trustReady", "landing.trustBilingual", "landing.trustHandoff", "landing.trustNoCode"] as const;
+
+export function Hero({ onAuth }: { onAuth: () => void }) {
+  const { t, lang } = useI18n();
+  const isAr = lang === "ar";
+
+  return (
+    <section id="top" className="relative scroll-mt-24 overflow-hidden">
+      {/* Decorative background */}
+      <div aria-hidden className="grid-pattern pointer-events-none absolute inset-0" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute top-40 end-[5%] size-72 rounded-full bg-accent/40 blur-3xl"
+      />
+
+      <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 pt-12 md:pb-28 md:pt-20 lg:grid-cols-2">
+        <div className="text-center lg:text-start">
+          <Badge
+            variant="secondary"
+            className="animate-in-up rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm"
+          >
+            {t("landing.heroBadge")}
+          </Badge>
+
+          <h1
+            className="animate-in-up mt-5 text-4xl font-extrabold text-balance md:text-6xl"
+            style={{ animationDelay: "0.08s", lineHeight: isAr ? 1.35 : 1.15 }}
+          >
+            {t("landing.heroTitle1")}{" "}
+            <span className="text-primary">{t("landing.heroTitle2")}</span>
+          </h1>
+
+          <p
+            className={cn(
+              "animate-in-up mx-auto mt-5 max-w-xl text-lg text-muted-foreground lg:mx-0",
+              isAr ? "leading-loose" : "leading-relaxed",
+            )}
+            style={{ animationDelay: "0.16s" }}
+          >
+            {t("landing.heroSub")}
+          </p>
+
+          <div
+            className="animate-in-up mt-8 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
+            style={{ animationDelay: "0.24s" }}
+          >
+            <Button size="lg" className="h-12 px-7 text-base" onClick={onAuth}>
+              {t("landing.ctaStart")}
+              <ArrowRight className="size-4 flip-rtl" aria-hidden />
+            </Button>
+            <Button size="lg" variant="outline" className="h-12 px-7 text-base" onClick={onAuth}>
+              {t("landing.ctaDemo")}
+            </Button>
+          </div>
+
+          <ul
+            className="animate-in-up mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 lg:justify-start"
+            style={{ animationDelay: "0.32s" }}
+          >
+            {TRUST_KEYS.map((key) => (
+              <li key={key} className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+                <Check className="size-4 text-primary" aria-hidden />
+                {t(key)}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="animate-in-up" style={{ animationDelay: "0.28s" }}>
+          <HeroChat />
+        </div>
+      </div>
+    </section>
+  );
+}

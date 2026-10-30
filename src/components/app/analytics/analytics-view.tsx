@@ -1,0 +1,277 @@
+"use client";
+// Analytics — period chips + custom range, KPI grid, growth & leads charts, agents table, usage panel.
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import {
+  AlertTriangle, Bot, CalendarDays, CheckCircle2, Coins, MessageSquare, MessagesSquare,
+  RefreshCw, UserPlus, Users,
+} from "lucide-react";
+import type { AnalyticsRange } from "@/lib/types";
+import { api, errorMessage } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
+import { EmptyState, SectionCard, StatCard, UsageMeter } from "@/components/shared/ui-bits";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+
+const TOOLTIP_STYLE = {
+  background: "var(--card)",
+  border: "1px solid var(--border)",
+  borderRadius: 12,
+  fontSize: 12,
+  direction: "rtl" as const,
+};
+const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
+
+const RANGES: { key: Exclude<AnalyticsRange["key"], "custom">; labelKey: string }[] = [
+  { key: "today", labelKey: "an.rangeToday" },
+  { key: "7d", labelKey: "an.range7" },
+  { key: "30d", labelKey: "an.range30" },
+];
+
+export function AnalyticsView() {
+  const { t, lang } = useI18n();
+  const { toast } = useToast();
+  const [range, setRange] = useState<AnalyticsRange>({ key: "7d" });
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [customOpen, setCustomOpen] = useState(false);
+
+  const rangeKey = range.key === "custom" ? `custom:${range.from ?? ""}:${range.to ?? ""}` : range.key;
+
+  const analytics = useQuery({
+    queryKey: ["analytics", rangeKey],
+    queryFn: () => api.analytics.overview(range),
+    placeholderData: keepPreviousData,
+  });
+
+  const applyCustom = () => {
+    if (!customFrom || !customTo) {
+      toast({ description: t("an.customFrom") + " / " + t("an.customTo"), variant: "destructive" });
+      return;
+    }
+    setRange({ key: "custom", from: customFrom, to: customTo });
+    setCustomOpen(false);
+  };
+
+  const data = analytics.data;
+  const totals = data?.totals;
+  const growthSeries = (data?.series ?? []).map((p) => ({
+    day: p.day,
+    conversations: p.conversations,
+    leads: p.leads,
+  }));
+  const leadsStatus = (data?.leadsByStatus ?? []).map((s) => ({
+    label: t(`status.${s.status}`),
+    count: s.count,
+  }));
+  const usage = data?.usage;
+
+  return (
+    <div className="space-y-6" data-view="analytics">
+      {/* Header + range chips */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("an.title")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("an.subtitle")}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-card p-1.5">
+          {RANGES.map((r) => (
+            <Button
+              key={r.key}
+              size="sm"
+              variant={range.key === r.key ? "default" : "ghost"}
+              className="h-8 px-3 text-xs"
+              onClick={() => setRange({ key: r.key })}
+            >
+              {t(r.labelKey)}
+            </Button>
+          ))}
+          <Popover open={customOpen} onOpenChange={setCustomOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                size="sm"
+                variant={range.key === "custom" ? "default" : "ghost"}
+                className="h-8 px-3 text-xs"
+              >
+                {range.key === "custom" && range.from && range.to
+                  ? `${range.from} ← ${range.to}`
+                  : t("an.custom")}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-72 space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="an-from">{t("an.customFrom")}</label>
+                <Input id="an-from" type="date" dir="ltr" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-muted-foreground" htmlFor="an-to">{t("an.customTo")}</label>
+                <Input id="an-to" type="date" dir="ltr" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+              </div>
+              <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+
+      {/* KPI grid */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatCard label={t("an.kpiConversations")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading && !data} />
+        <StatCard label={t("an.kpiMessages")} value={fmtNumber(totals?.messages ?? 0, lang)} icon={MessagesSquare} loading={analytics.isLoading && !data} />
+        <StatCard label={t("an.kpiAiHandled")} value={fmtNumber(totals?.aiHandled ?? 0, lang)} icon={Bot} loading={analytics.isLoading && !data} />
+        <StatCard label={t("an.kpiEscalations")} value={fmtNumber(totals?.escalations ?? 0, lang)} icon={Users} loading={analytics.isLoading && !data} />
+        <StatCard label={t("an.kpiResolved")} value={fmtNumber(totals?.resolved ?? 0, lang)} icon={CheckCircle2} loading={analytics.isLoading && !data} />
+        <StatCard label={t("an.kpiLeads")} value={fmtNumber(totals?.leads ?? 0, lang)} icon={UserPlus} loading={analytics.isLoading && !data} />
+        <StatCard label={t("an.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading && !data} />
+        <StatCard
+          label={t("an.kpiUsage")}
+          value={fmtNumber(totals?.billableUnits ?? 0, lang)}
+          hint={t("an.kpiUsageHint")}
+          icon={Coins}
+          loading={analytics.isLoading && !data}
+          tone="primary"
+        />
+      </div>
+
+      {/* Charts */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SectionCard title={t("an.chartGrowth")}>
+          {analytics.isLoading && !data ? (
+            <Skeleton className="h-[260px] w-full rounded-lg" />
+          ) : analytics.isError ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
+              <AlertTriangle className="size-4" />
+              <span>{errorMessage(analytics.error)}</span>
+              <Button variant="outline" size="sm" onClick={() => analytics.refetch()}>
+                <RefreshCw className="size-3.5" />
+                {t("common.retry")}
+              </Button>
+            </div>
+          ) : (
+            <div dir="ltr">
+              <ResponsiveContainer width="100%" height={260}>
+                <LineChart data={growthSeries} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="day"
+                    tick={TICK}
+                    tickFormatter={(d: string) => fmtDayLabel(d, lang)}
+                    tickLine={false}
+                    axisLine={false}
+                    minTickGap={24}
+                  />
+                  <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => fmtDayLabel(String(d), lang)} />
+                  <Line type="monotone" dataKey="conversations" name={t("an.seriesConversations")} stroke="var(--chart-1)" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="leads" name={t("an.seriesLeads")} stroke="var(--chart-3)" strokeWidth={2} strokeDasharray="6 4" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </SectionCard>
+
+        <SectionCard title={t("an.chartLeadsStatus")}>
+          {analytics.isLoading && !data ? (
+            <Skeleton className="h-[260px] w-full rounded-lg" />
+          ) : leadsStatus.every((s) => s.count === 0) ? (
+            <EmptyState title={t("an.chartLeadsStatus")} description={t("an.noLeads")} />
+          ) : (
+            <div dir="ltr">
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={leadsStatus} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={false} interval={0} />
+                  <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "var(--muted)" }} />
+                  <Bar dataKey="count" name={t("an.count")} fill="var(--chart-2)" radius={[6, 6, 0, 0]} maxBarSize={48} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+
+      {/* Agents table */}
+      <SectionCard title={t("an.agentsTitle")} contentClassName="p-0">
+        {analytics.isLoading && !data ? (
+          <div className="space-y-3 p-4">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-9 w-full" />
+            ))}
+          </div>
+        ) : !data?.agents.length ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">{t("an.noAgents")}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("an.colAgent")}</TableHead>
+                  <TableHead className="text-end">{t("an.colConversations")}</TableHead>
+                  <TableHead className="text-end">{t("an.colMessages")}</TableHead>
+                  <TableHead className="text-end">{t("an.colEscalation")}</TableHead>
+                  <TableHead className="text-end">{t("an.colLeadRate")}</TableHead>
+                  <TableHead className="text-end">{t("an.colCoverage")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.agents.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell className="font-medium">{a.name}</TableCell>
+                    <TableCell className="text-end tabular-nums">{fmtNumber(a.conversations, lang)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{fmtNumber(a.messages, lang)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{percent(a.escalationRate)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{percent(a.leadRate)}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-2">
+                        <Progress value={Math.min(100, a.coverage * 100)} className="h-1.5 w-16" aria-label={t("an.colCoverage")} />
+                        <span className="w-10 text-end text-xs tabular-nums text-muted-foreground">{percent(a.coverage)}</span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </SectionCard>
+
+      {/* Usage panel */}
+      <SectionCard title={t("an.usageTitle")}>
+        {analytics.isLoading && !data ? (
+          <Skeleton className="h-24 w-full rounded-lg" />
+        ) : usage ? (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="space-y-4">
+              <UsageMeter label={t("an.meterMessages")} used={usage.usedMessages} limit={usage.limitMessages} lang={lang} />
+              <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+                <span className="text-muted-foreground">
+                  {t("an.tokensIn")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(totals?.inputTokens ?? 0, lang)}</span>
+                </span>
+                <span className="text-muted-foreground">
+                  {t("an.tokensOut")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(totals?.outputTokens ?? 0, lang)}</span>
+                </span>
+                <span className="text-muted-foreground">
+                  {t("an.providerCost")}: <span className="font-medium tabular-nums text-foreground">{fmtCost(totals?.providerCost ?? 0, lang)}</span>
+                </span>
+              </div>
+            </div>
+            <div className={cn("space-y-1.5 self-end text-xs text-muted-foreground")}>
+              <p>{t("an.costNote")}</p>
+              <p>{t("an.renewNote")}</p>
+            </div>
+          </div>
+        ) : null}
+      </SectionCard>
+    </div>
+  );
+}

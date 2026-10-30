@@ -1,0 +1,83 @@
+"use client";
+// Formatting helpers — Arabic-first, Asia/Riyadh, SAR.
+
+const RIYADH = "Asia/Riyadh";
+
+export function fmtNumber(n: number, lang: string): string {
+  return new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(n);
+}
+
+export function fmtCompact(n: number, lang: string): string {
+  return new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}
+
+export function fmtSAR(n: number, lang: string): string {
+  const v = new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n);
+  return lang === "ar" ? `${v} ر.س` : `SAR ${v}`;
+}
+
+export function fmtCost(n: number, lang: string): string {
+  return new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
+}
+
+export function fmtDate(d: string | Date, lang: string): string {
+  const date = typeof d === "string" ? new Date(d) : d;
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", {
+    timeZone: RIYADH,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+export function fmtDateTime(d: string | Date, lang: string): string {
+  const date = typeof d === "string" ? new Date(d) : d;
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", {
+    timeZone: RIYADH,
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+export function fmtTime(d: string | Date, lang: string): string {
+  const date = typeof d === "string" ? new Date(d) : d;
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", {
+    timeZone: RIYADH,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+export function fmtRelative(d: string | Date, lang: string): string {
+  const date = typeof d === "string" ? new Date(d) : d;
+  const diff = Date.now() - date.getTime();
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return lang === "ar" ? "الآن" : "now";
+  if (min < 60) return lang === "ar" ? `قبل ${min} د` : `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return lang === "ar" ? `قبل ${hr} س` : `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day === 1) return lang === "ar" ? "أمس" : "yesterday";
+  if (day < 7) return lang === "ar" ? `قبل ${day} أيام` : `${day}d ago`;
+  return fmtDate(date, lang);
+}
+
+export { riyadhDayKey } from "./tz";
+
+export function fmtDayLabel(dayKey: string, lang: string): string {
+  const d = new Date(`${dayKey}T12:00:00+03:00`);
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", { day: "numeric", month: "short" }).format(d);
+}
+
+export function percent(n: number): string {
+  return `${Math.round(n * 100)}%`;
+}
+
+/** Text direction for a chat bubble based on content. */
+export function textDirection(text: string): "rtl" | "ltr" {
+  const arabic = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  return arabic >= latin ? "rtl" : "ltr";
+}

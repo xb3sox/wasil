@@ -1,0 +1,61 @@
+import "server-only";
+import { db } from "@/lib/db";
+import { parseJson } from "./json";
+import type { AgentActions, WidgetConfig } from "@/lib/types";
+
+export interface ValidAgentConfig {
+  name: string;
+  description?: string | null;
+  purpose: string;
+  defaultLanguage: string;
+  tone: string;
+  responseLength: string;
+  greeting?: string | null;
+  instructions?: string | null;
+  escalationRules?: string | null;
+  temperature: number;
+  actions: AgentActions;
+  widgetConfig: WidgetConfig;
+  allowedOrigins: string[];
+  usageLimitMessages?: number | null;
+}
+
+/** Publish requires valid configuration (spec §7). */
+export function validateForPublish(agent: ValidAgentConfig): string[] {
+  const errors: string[] = [];
+  if (!agent.name?.trim()) errors.push("اسم الوكيل مطلوب");
+  if (!["SUPPORT", "SALES", "APPOINTMENTS", "GENERAL"].includes(agent.purpose)) errors.push("هدف الوكيل غير صالح");
+  if (!["ar", "en"].includes(agent.defaultLanguage)) errors.push("لغة الوكيل غير صالحة");
+  if (!["PROFESSIONAL", "FRIENDLY", "CONCISE", "SAUDI"].includes(agent.tone)) errors.push("النبرة غير صالحة");
+  if (!["CONCISE", "BALANCED", "DETAILED"].includes(agent.responseLength)) errors.push("طول الرد غير صالح");
+  if (agent.temperature < 0 || agent.temperature > 1) errors.push("درجة الإبداع غير صالحة");
+  return errors;
+}
+
+/** Resolve an agent within the tenant boundary — never trusts client-provided orgId. */
+export async function getOrgAgent(orgId: string, agentId: string) {
+  const agent = await db.agent.findUnique({ where: { id: agentId } });
+  if (!agent || agent.orgId !== orgId) return null;
+  return agent;
+}
+
+export function publicAgentData(agent: { publicId: string; name: string; greeting: string | null; widgetConfig: string; status: string; defaultLanguage: string }) {
+  const cfg = parseJson<WidgetConfig>(agent.widgetConfig, {});
+  return {
+    publicId: agent.publicId,
+    displayName: cfg.displayName || agent.name,
+    greeting: agent.greeting || cfg.welcomeMessage || "",
+    color: cfg.color || "#0f766e",
+    position: cfg.position || "end",
+    welcomeMessage: cfg.welcomeMessage || agent.greeting || "مرحبًا! كيف أقدر أخدمك اليوم؟",
+    status: agent.status,
+    defaultLanguage: agent.defaultLanguage,
+  };
+}
+
+export function genPublicId(): string {
+  const chars = "abcdefghijklmnopqrstuvwxyz234567";
+  let s = "";
+  for (let i = 0; i < 12; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  return s;
+}

@@ -1,0 +1,232 @@
+"use client";
+import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { cn } from "@/lib/utils";
+import { api } from "@/lib/api";
+import { useApp, can, type View } from "@/lib/store";
+import { useI18n } from "@/lib/i18n";
+import { useTheme } from "next-themes";
+import { Button } from "@/components/ui/button";
+import { Avatar } from "@/components/shared/ui-bits";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  Bot, BookOpen, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
+  Settings, LayoutDashboard, LogOut, Languages, Moon, Sun, ChevronDown, Building2, Sparkles,
+} from "lucide-react";
+import { OverviewView } from "./overview/overview-view";
+import { AgentsView } from "./agents/agents-view";
+import { AgentDetail } from "./agents/agent-detail";
+import { KnowledgeView } from "./knowledge/knowledge-view";
+import { InboxView } from "./inbox/inbox-view";
+import { LeadsView } from "./leads/leads-view";
+import { AppointmentsView } from "./appointments/appointments-view";
+import { AnalyticsView } from "./analytics/analytics-view";
+import { ChannelsView } from "./channels/channels-view";
+import { BillingView } from "./billing/billing-view";
+import { SettingsView } from "./settings/settings-view";
+import { planOf } from "@/lib/plans";
+import { fmtNumber } from "@/lib/format";
+
+interface NavItem {
+  view: View;
+  icon: React.ComponentType<{ className?: string }>;
+  labelKey: string;
+  minRole: "VIEWER" | "SUPPORT_AGENT" | "AGENT_MANAGER" | "ADMIN" | "OWNER";
+  group: "work" | "intelligence" | "business" | "admin";
+}
+
+const NAV: NavItem[] = [
+  { view: "overview", icon: LayoutDashboard, labelKey: "nav.overview", minRole: "VIEWER", group: "work" },
+  { view: "inbox", icon: InboxIcon, labelKey: "nav.inbox", minRole: "SUPPORT_AGENT", group: "work" },
+  { view: "agents", icon: Bot, labelKey: "nav.agents", minRole: "AGENT_MANAGER", group: "intelligence" },
+  { view: "knowledge", icon: BookOpen, labelKey: "nav.knowledge", minRole: "AGENT_MANAGER", group: "intelligence" },
+  { view: "leads", icon: Users, labelKey: "nav.leads", minRole: "SUPPORT_AGENT", group: "business" },
+  { view: "appointments", icon: CalendarDays, labelKey: "nav.appointments", minRole: "SUPPORT_AGENT", group: "business" },
+  { view: "analytics", icon: BarChart3, labelKey: "nav.analytics", minRole: "VIEWER", group: "business" },
+  { view: "channels", icon: Plug, labelKey: "nav.channels", minRole: "ADMIN", group: "admin" },
+  { view: "billing", icon: CreditCard, labelKey: "nav.billing", minRole: "ADMIN", group: "admin" },
+  { view: "settings", icon: Settings, labelKey: "nav.settings", minRole: "ADMIN", group: "admin" },
+];
+
+const GROUP_LABEL: Record<NavItem["group"], string> = {
+  work: "nav.groupWork",
+  intelligence: "nav.groupIntelligence",
+  business: "nav.groupBusiness",
+  admin: "nav.groupAdmin",
+};
+
+export function AppShell() {
+  const { t, lang, setLang } = useI18n();
+  const { theme, setTheme } = useTheme();
+  const { view, navigate, user, activeOrg, activeRole, sidebarOpen, setSidebarOpen } = useApp();
+  const qc = useQueryClient();
+
+  const usage = useQuery({
+    queryKey: ["usage-summary"],
+    queryFn: () => api.usage.summary(),
+    staleTime: 30_000,
+  });
+
+  const items = NAV.filter((n) => can(activeRole, n.minRole));
+  const groups: NavItem["group"][] = ["work", "intelligence", "business", "admin"];
+  const plan = activeOrg ? planOf(activeOrg.plan) : null;
+
+  const sidebar = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2.5 px-4 py-4">
+        <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+          <Sparkles className="size-4.5" />
+        </span>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-bold">{t("brand")}</div>
+          <div className="truncate text-[11px] text-muted-foreground">{activeOrg?.name}</div>
+        </div>
+      </div>
+      <nav className="scroll-slim flex-1 space-y-4 overflow-y-auto px-3 pb-4" aria-label={t("a11y.mainNav")}>
+        {groups.map((g) => {
+          const gItems = items.filter((i) => i.group === g);
+          if (!gItems.length) return null;
+          return (
+            <div key={g}>
+              <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/70">{t(GROUP_LABEL[g])}</div>
+              <ul className="space-y-0.5">
+                {gItems.map((item) => {
+                  const active = view === item.view || (view === "agent-detail" && item.view === "agents");
+                  return (
+                    <li key={item.view}>
+                      <button
+                        onClick={() => navigate(item.view)}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+                          active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                        )}
+                      >
+                        <item.icon className="size-4.5 shrink-0" />
+                        <span className="truncate">{t(item.labelKey)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
+      </nav>
+      {usage.data && (
+        <div className="mx-3 mb-4 rounded-xl border bg-card p-3">
+          <div className="mb-1.5 flex items-center justify-between text-xs">
+            <span className="font-semibold">{t("usage.messages")}</span>
+            <span className="tabular-nums text-muted-foreground">{fmtNumber(usage.data.usedMessages, lang)}</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div
+              className={cn("h-full rounded-full", usage.data.usedMessages / Math.max(1, usage.data.limitMessages) > 0.85 ? "bg-destructive" : "bg-primary")}
+              style={{ width: `${Math.min(100, (usage.data.usedMessages / Math.max(1, usage.data.limitMessages)) * 100)}%` }}
+            />
+          </div>
+          <div className="mt-1 text-[10px] text-muted-foreground">
+            {plan && plan.priceSAR > 0 ? `${plan.nameAr} · ${plan.messagesPerMonth.toLocaleString()} ${t("common.perMonth")}` : "خطة مجانية"}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="flex h-dvh overflow-hidden bg-background">
+      {/* Desktop sidebar */}
+      <aside className="hidden w-60 shrink-0 border-e bg-sidebar lg:block">{sidebar}</aside>
+
+      {/* Mobile sidebar */}
+      <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <SheetContent side={lang === "ar" ? "right" : "left"} className="w-72 bg-sidebar p-0">
+          <SheetTitle className="sr-only">{t("a11y.mainNav")}</SheetTitle>
+          {sidebar}
+        </SheetContent>
+      </Sheet>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Topbar */}
+        <header className="flex h-14 items-center gap-2 border-b bg-card/60 px-3 backdrop-blur sm:px-4">
+          <button
+            className="flex size-9 items-center justify-center rounded-lg hover:bg-accent lg:hidden"
+            onClick={() => setSidebarOpen(true)}
+            aria-label={t("a11y.toggleSidebar")}
+          >
+            <LayoutDashboard className="size-5" />
+          </button>
+          <div className="lg:hidden">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Sparkles className="size-4" />
+            </span>
+          </div>
+
+          <div className="flex-1" />
+
+          <Button variant="ghost" size="icon" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
+            <Languages className="size-4.5" />
+            <span className="sr-only">{t("a11y.switchLang")}</span>
+          </Button>
+          <Button variant="ghost" size="icon" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")}>
+            <Sun className="size-4.5 dark:hidden" />
+            <Moon className="hidden size-4.5 dark:block" />
+            <span className="sr-only">{t("a11y.toggleTheme")}</span>
+          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex items-center gap-2 rounded-full p-1 ps-2 transition-colors hover:bg-accent" aria-label={t("a11y.userMenu")}>
+                <span className="hidden text-sm sm:block">{user?.name}</span>
+                <Avatar name={user?.name ?? "?"} />
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel>
+                <div className="text-sm font-semibold">{user?.name}</div>
+                <div className="truncate text-xs font-normal text-muted-foreground" dir="ltr">{user?.email}</div>
+                {activeOrg && (
+                  <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
+                    <Building2 className="size-3" />
+                    {activeOrg.name}
+                  </div>
+                )}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={async () => {
+                  await api.auth.logout();
+                  qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
+                  useApp.getState().setUser(null);
+                  useApp.getState().setActiveOrg(null, null);
+                }}
+              >
+                <LogOut className="size-4" />
+                {t("auth.signOut")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </header>
+
+        {/* Content */}
+        <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll">
+          <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
+            {view === "overview" && <OverviewView />}
+            {view === "agents" && <AgentsView />}
+            {view === "agent-detail" && <AgentDetail />}
+            {view === "knowledge" && <KnowledgeView />}
+            {view === "inbox" && <InboxView />}
+            {view === "leads" && <LeadsView />}
+            {view === "appointments" && <AppointmentsView />}
+            {view === "analytics" && <AnalyticsView />}
+            {view === "channels" && <ChannelsView />}
+            {view === "billing" && <BillingView />}
+            {view === "settings" && <SettingsView />}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

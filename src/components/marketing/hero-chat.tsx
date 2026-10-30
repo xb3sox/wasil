@@ -1,0 +1,266 @@
+"use client";
+// Animated hero chat mock — a looping customer ↔ AI conversation that shows
+// knowledge-grounded answers (citation chip), a lead-capture moment, and a
+// typing indicator. Direction-aware (RTL when Arabic) and reduced-motion safe.
+
+import * as React from "react";
+import { motion, useReducedMotion, type Transition } from "framer-motion";
+import {
+  BadgeCheck,
+  BookOpen,
+  CalendarCheck,
+  MessageCircle,
+  SendHorizontal,
+  Sparkles,
+  UserPlus,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
+
+type Side = "customer" | "ai";
+
+interface ScriptLine {
+  from: Side;
+  textKey: string;
+  citeKey?: string;
+  badgeKey?: string;
+}
+
+const SCRIPT: readonly ScriptLine[] = [
+  { from: "customer", textKey: "landing.chatQ1" },
+  { from: "ai", textKey: "landing.chatA1", citeKey: "landing.chatCite" },
+  { from: "customer", textKey: "landing.chatQ2" },
+  { from: "ai", textKey: "landing.chatA2", badgeKey: "landing.chatLeadBadge" },
+] as const;
+
+// Pause after the last message before the loop restarts (ms).
+const LOOP_HOLD_MS = 5200;
+// Thinking pause before the next typing indicator appears (ms).
+const THINK_MS = 650;
+// How long the typing indicator shows per side (ms).
+const TYPING_MS: Record<Side, number> = { customer: 1100, ai: 1600 };
+
+const bubbleMotion: Transition = { duration: 0.32, ease: [0.22, 1, 0.36, 1] };
+
+function Bubble({
+  side,
+  children,
+  animate,
+}: {
+  side: Side;
+  children: React.ReactNode;
+  animate: boolean;
+}) {
+  const isCustomer = side === "customer";
+  const Comp = animate ? motion.div : "div";
+  return (
+    <Comp
+      initial={animate ? { opacity: 0, y: 10, scale: 0.97 } : false}
+      animate={animate ? { opacity: 1, y: 0, scale: 1 } : undefined}
+      transition={bubbleMotion}
+      className={cn(
+        "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
+        isCustomer
+          ? "self-end rounded-ee-md bg-primary text-primary-foreground"
+          : "self-start rounded-es-md border bg-card text-card-foreground",
+      )}
+    >
+      {children}
+    </Comp>
+  );
+}
+
+function TypingBubble({ side }: { side: Side }) {
+  return (
+    <div
+      role="status"
+      aria-label="…"
+      className={cn(
+        "flex items-center gap-1.5 rounded-2xl border bg-card px-3.5 py-3 shadow-sm",
+        side === "customer" ? "self-end rounded-ee-md" : "self-start rounded-es-md",
+      )}
+    >
+      <span className="typing-dot size-1.5 rounded-full bg-muted-foreground" />
+      <span className="typing-dot size-1.5 rounded-full bg-muted-foreground" />
+      <span className="typing-dot size-1.5 rounded-full bg-muted-foreground" />
+    </div>
+  );
+}
+
+function FloatBadge({
+  icon: Icon,
+  label,
+  className,
+  delay,
+  animate,
+}: {
+  icon: LucideIcon;
+  label: string;
+  className?: string;
+  delay: number;
+  animate: boolean;
+}) {
+  return (
+    <motion.div
+      initial={animate ? { opacity: 0, scale: 0.9 } : false}
+      animate={
+        animate
+          ? { opacity: 1, scale: 1, y: [0, -7, 0] }
+          : undefined
+      }
+      transition={{
+        opacity: { duration: 0.4, delay },
+        scale: { duration: 0.4, delay },
+        y: { duration: 3.4, repeat: Infinity, ease: "easeInOut", delay },
+      }}
+      className={cn(
+        "absolute z-10 flex items-center gap-2 rounded-xl border bg-card/95 px-3 py-2 text-xs font-bold text-card-foreground shadow-lg",
+        className,
+      )}
+    >
+      <Icon className="size-4 text-primary" />
+      {label}
+    </motion.div>
+  );
+}
+
+export function HeroChat() {
+  const { t } = useI18n();
+  const reduce = useReducedMotion();
+  const animate = !reduce;
+
+  const [visible, setVisible] = React.useState(0);
+  const [typing, setTyping] = React.useState<Side | null>(null);
+  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Reduced motion → show the full conversation statically, no timers.
+  React.useEffect(() => {
+    if (reduce) {
+      setVisible(SCRIPT.length);
+      setTyping(null);
+    }
+  }, [reduce]);
+
+  React.useEffect(() => {
+    if (reduce) return;
+    if (visible >= SCRIPT.length) {
+      const timer = setTimeout(() => setVisible(0), LOOP_HOLD_MS);
+      return () => clearTimeout(timer);
+    }
+    const next = SCRIPT[visible]!;
+    if (!typing) {
+      const timer = setTimeout(() => setTyping(next.from), THINK_MS);
+      return () => clearTimeout(timer);
+    }
+    const timer = setTimeout(() => {
+      setVisible((v) => v + 1);
+      setTyping(null);
+    }, TYPING_MS[next.from]);
+    return () => clearTimeout(timer);
+  }, [visible, typing, reduce]);
+
+  // Keep the newest bubble in view.
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+  }, [visible, typing, reduce]);
+
+  const shown = SCRIPT.slice(0, visible);
+
+  return (
+    <div className="relative mx-auto w-full max-w-md">
+      {/* Floating channel badges */}
+      <FloatBadge
+        icon={MessageCircle}
+        label={t("landing.floatWhatsapp")}
+        className="-top-5 end-4 hidden sm:flex"
+        delay={0.5}
+        animate={animate}
+      />
+      <FloatBadge
+        icon={UserPlus}
+        label={t("landing.floatLead")}
+        className="top-1/3 -start-5 hidden lg:flex"
+        delay={1.1}
+        animate={animate}
+      />
+      <FloatBadge
+        icon={CalendarCheck}
+        label={t("landing.floatAppt")}
+        className="-bottom-5 start-8 hidden sm:flex"
+        delay={1.7}
+        animate={animate}
+      />
+
+      <div
+        aria-label={t("landing.chatAria")}
+        role="img"
+        className="overflow-hidden rounded-2xl border bg-card shadow-2xl"
+      >
+        {/* Chat header */}
+        <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
+            <Sparkles className="size-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold">{t("landing.chatAgentName")}</p>
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="size-2 rounded-full bg-success" aria-hidden />
+              {t("landing.chatAgentStatus")}
+            </p>
+          </div>
+          <span className="ms-auto rounded-full bg-secondary px-2.5 py-1 text-[11px] font-bold text-secondary-foreground">
+            {t("landing.chatAiChip")}
+          </span>
+        </div>
+
+        {/* Messages */}
+        <div
+          ref={scrollRef}
+          className="scroll-slim flex h-[330px] flex-col gap-2.5 overflow-y-auto p-4 sm:h-[360px]"
+        >
+          {shown.map((line, i) => (
+            <React.Fragment key={`${line.textKey}-${i}`}>
+              <Bubble side={line.from} animate={animate}>
+                <span>{t(line.textKey)}</span>
+                {line.citeKey ? (
+                  <span className="mt-2 flex w-fit items-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-semibold text-accent-foreground">
+                    <BookOpen className="size-3" aria-hidden />
+                    {t(line.citeKey)}
+                  </span>
+                ) : null}
+              </Bubble>
+              {line.badgeKey ? (
+                <motion.span
+                  initial={animate ? { opacity: 0, y: 8 } : false}
+                  animate={animate ? { opacity: 1, y: 0 } : undefined}
+                  transition={{ ...bubbleMotion, delay: 0.25 }}
+                  className="self-center"
+                >
+                  <span className="flex items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-3 py-1 text-[11px] font-bold text-success">
+                    <BadgeCheck className="size-3.5" aria-hidden />
+                    {t(line.badgeKey)}
+                  </span>
+                </motion.span>
+              ) : null}
+            </React.Fragment>
+          ))}
+          {typing ? <TypingBubble side={typing} /> : null}
+        </div>
+
+        {/* Mock composer (decorative) */}
+        <div className="border-t p-3" aria-hidden>
+          <div className="flex items-center gap-2 rounded-full border bg-muted/40 ps-4 pe-1.5 py-1.5">
+            <span className="flex-1 truncate text-sm text-muted-foreground">
+              {t("landing.chatInputPh")}
+            </span>
+            <span className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
+              <SendHorizontal className="size-4 flip-rtl" />
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

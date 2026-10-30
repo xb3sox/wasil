@@ -1,0 +1,210 @@
+"use client";
+// Playground — live testing panel that streams agent replies (SSE).
+import * as React from "react";
+import { useToast } from "@/hooks/use-toast";
+import { useI18n } from "@/lib/i18n";
+import { streamChat } from "@/lib/api";
+import type { Citation } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
+import { RotateCcw, SendHorizontal, Sparkles } from "lucide-react";
+
+interface PgMessage {
+  id: string;
+  senderType: "VISITOR" | "AI" | "SYSTEM";
+  content: string;
+  citations?: Citation[];
+}
+
+let seq = 0;
+const nextId = () => `pg-${Date.now().toString(36)}-${seq++}`;
+
+export function Playground({
+  agentId,
+  agentName,
+  greeting,
+  compact = false,
+}: {
+  agentId: string;
+  agentName?: string;
+  greeting?: string | null;
+  compact?: boolean;
+}) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+
+  const [messages, setMessages] = React.useState<PgMessage[]>([]);
+  const [input, setInput] = React.useState("");
+  const [streaming, setStreaming] = React.useState(false);
+  const [streamText, setStreamText] = React.useState("");
+  const conversationRef = React.useRef<string | null>(null);
+  const cancelRef = React.useRef<(() => void) | null>(null);
+  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => () => cancelRef.current?.(), []);
+
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, streamText, streaming]);
+
+  const send = (raw?: string) => {
+    const text = (raw ?? input).trim();
+    if (!text || streaming) return;
+    setInput("");
+    setMessages((m) => [...m, { id: nextId(), senderType: "VISITOR", content: text }]);
+    setStreaming(true);
+    setStreamText("");
+    let acc = "";
+    let citations: Citation[] | undefined;
+    cancelRef.current = streamChat(`/api/agents/${agentId}/playground`, { message: text, conversationId: conversationRef.current }, (evt) => {
+      if (evt.type === "meta") {
+        const cid = evt.conversationId ?? evt.conversation_id;
+        if (typeof cid === "string" && cid) conversationRef.current = cid;
+        const src = evt.sources ?? evt.citations;
+        if (Array.isArray(src)) citations = src as Citation[];
+      } else if (evt.type === "delta") {
+        acc += String(evt.text ?? evt.delta ?? "");
+        setStreamText(acc);
+      } else if (evt.type === "done") {
+        const finalText =
+          acc.trim() ||
+          (typeof evt.message === "string" ? evt.message.trim() : "") ||
+          (typeof evt.content === "string" ? evt.content.trim() : "");
+        setMessages((m) => (finalText ? [...m, { id: nextId(), senderType: "AI", content: finalText, citations }] : m));
+        setStreamText("");
+        setStreaming(false);
+      } else if (evt.type === "error") {
+        const msg = typeof evt.message === "string" && evt.message ? evt.message : t("agents.pgError");
+        toast({ title: t("common.error"), description: msg });
+        setMessages((m) => [...m, { id: nextId(), senderType: "SYSTEM", content: msg }]);
+        setStreamText("");
+        setStreaming(false);
+      }
+    });
+  };
+
+  const reset = () => {
+    cancelRef.current?.();
+    cancelRef.current = null;
+    conversationRef.current = null;
+    setMessages([]);
+    setStreamText("");
+    setStreaming(false);
+    setInput("");
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  };
+
+  const suggestions = [t("agents.pgSuggest1"), t("agents.pgSuggest2"), t("agents.pgSuggest3")];
+  const hasGreeting = Boolean(greeting && greeting.trim());
+  const showEmptyHint = !hasGreeting && messages.length === 0 && !streaming;
+
+  return (
+    <div className="flex flex-col overflow-hidden rounded-xl border bg-card">
+      {(agentName || !compact) && (
+        <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />
+            <span className="truncate text-sm font-semibold">{t("agents.pgTitle")}</span>
+            {agentName ? <span className="truncate text-xs text-muted-foreground">· {agentName}</span> : null}
+          </div>
+        </div>
+      )}
+
+      {/* Messages */}
+      <div
+        ref={scrollRef}
+        className={cn("scroll-slim flex flex-1 flex-col gap-3 overflow-y-auto p-4", compact ? "h-[300px]" : "h-[420px]")}
+        role="log"
+        aria-live="polite"
+        aria-label={t("agents.pgTitle")}
+      >
+        {hasGreeting ? <ChatBubble senderType="AI" content={greeting as string} /> : null}
+
+        {showEmptyHint ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
+              <Sparkles className="size-5" />
+            </span>
+            <p className="text-sm font-semibold">{t("agents.pgEmptyTitle")}</p>
+            <p className="max-w-xs text-xs text-muted-foreground">{t("agents.pgEmptyDesc")}</p>
+          </div>
+        ) : null}
+
+        {messages.map((m) => (
+          <ChatBubble key={m.id} senderType={m.senderType} content={m.content} citations={m.citations} />
+        ))}
+
+        {streaming ? (
+          streamText ? (
+            <ChatBubble senderType="AI" content={`${streamText}▍`} />
+          ) : (
+            <div className="ps-9">
+              <TypingDots label={t("agents.pgThinking")} />
+            </div>
+          )
+        ) : null}
+      </div>
+
+      {/* Suggestions + input */}
+      <div className="border-t p-3">
+        {!streaming ? (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">{t("agents.pgSuggestions")}:</span>
+            {suggestions.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setInput(s)}
+                className="rounded-full border bg-background px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="flex items-end gap-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" onClick={reset} className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t("agents.pgNew")}>
+                <RotateCcw className="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t("agents.pgNew")}</TooltipContent>
+          </Tooltip>
+          <Textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={t("agents.pgPlaceholder")}
+            aria-label={t("agents.pgPlaceholder")}
+            rows={1}
+            className="scroll-slim min-h-9 flex-1 resize-none"
+            onInput={(e) => {
+              const el = e.currentTarget;
+              el.style.height = "auto";
+              el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+            }}
+          />
+          <Button type="button" size="icon" onClick={() => send()} disabled={streaming || !input.trim()} aria-label={t("agents.pgSend")} className="shrink-0">
+            {streaming ? (
+              <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+            ) : (
+              <SendHorizontal className="flip-rtl size-4" aria-hidden />
+            )}
+            <span className="sr-only">{t("agents.pgSend")}</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

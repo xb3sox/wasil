@@ -1,0 +1,143 @@
+import "server-only";
+import { parseJson } from "./json";
+import type {
+  AppointmentRequest, AuditEvent, ChannelConnection, Conversation, Message,
+  Invite, KnowledgeSource, Lead, Membership, Organization, UsageRecord, User,
+} from "@prisma/client";
+import type {
+  AgentActions, AgentDTO, AgentPurpose, AgentStatus, AnalyticsOverview, AppointmentDTO, AuditDTO,
+  ChannelDTO, ConversationDTO, KnowledgeSourceDTO, LeadDTO, MessageDTO, ResponseLength, Role, Tone,
+  UsageRecordDTO, WidgetConfig, TeamMemberDTO,
+} from "@/lib/types";
+type PrismaAgent = {
+  id: string; orgId: string; publicId: string; name: string; description: string | null;
+  purpose: string; status: string; defaultLanguage: string; tone: string; responseLength: string;
+  greeting: string | null; instructions: string | null; escalationRules: string | null;
+  model: string; temperature: number; dataCapture: string; actions: string; widgetConfig: string;
+  allowedOrigins: string; usageLimitMessages: number | null; version: number; createdAt: Date; updatedAt: Date;
+};
+
+export function toAgentDTO(a: PrismaAgent): AgentDTO {
+  return {
+    id: a.id, orgId: a.orgId, publicId: a.publicId, name: a.name, description: a.description,
+    purpose: a.purpose as AgentPurpose, status: a.status as AgentStatus, defaultLanguage: a.defaultLanguage,
+    tone: a.tone as Tone, responseLength: a.responseLength as ResponseLength, greeting: a.greeting,
+    instructions: a.instructions, escalationRules: a.escalationRules, model: a.model,
+    temperature: a.temperature,
+    dataCapture: parseJson<Record<string, unknown>>(a.dataCapture, {}),
+    actions: parseJson<AgentActions>(a.actions, {}),
+    widgetConfig: parseJson<WidgetConfig>(a.widgetConfig, {}),
+    allowedOrigins: parseJson<string[]>(a.allowedOrigins, []),
+    usageLimitMessages: a.usageLimitMessages, version: a.version,
+    createdAt: a.createdAt.toISOString(), updatedAt: a.updatedAt.toISOString(),
+  };
+}
+
+export function toKnowledgeDTO(k: KnowledgeSource & { _count?: { chunks: number } }): KnowledgeSourceDTO {
+  return {
+    id: k.id, orgId: k.orgId, agentId: k.agentId, type: k.type as KnowledgeSourceDTO["type"],
+    title: k.title, location: k.location, status: k.status as KnowledgeSourceDTO["status"],
+    error: k.error, sizeBytes: k.sizeBytes, charCount: k.charCount, language: k.language,
+    chunkCount: k._count?.chunks, lastProcessedAt: k.lastProcessedAt?.toISOString() ?? null,
+    createdAt: k.createdAt.toISOString(),
+  };
+}
+
+export function toMessageDTO(m: Message): MessageDTO {
+  return {
+    id: m.id, conversationId: m.conversationId, senderType: m.senderType as MessageDTO["senderType"],
+    senderRef: m.senderRef, content: m.content, deliveryStatus: m.deliveryStatus,
+    meta: parseJson(m.meta, null), createdAt: m.createdAt.toISOString(),
+  };
+}
+
+type PrismaConversation = Conversation & {
+  agent?: { name: string } | null;
+  contact?: { id: string; name: string | null; phone: string | null; email: string | null } | null;
+  assignedTo?: { id: string; name: string } | null;
+  messages?: { content: string }[];
+  _count?: { messages: number };
+};
+
+export function toConversationDTO(c: PrismaConversation): ConversationDTO {
+  const last = c.messages?.[c.messages.length - 1];
+  return {
+    id: c.id, orgId: c.orgId, agentId: c.agentId, agentName: c.agent?.name,
+    contactId: c.contactId, contactName: c.contact?.name ?? null,
+    contactPhone: c.contact?.phone ?? null, contactEmail: c.contact?.email ?? null,
+    channel: c.channel as ConversationDTO["channel"], status: c.status as ConversationDTO["status"],
+    handlingMode: c.handlingMode as ConversationDTO["handlingMode"],
+    assignedUserId: c.assignedUserId, assignedUserName: c.assignedTo?.name ?? null,
+    visitorId: c.visitorId, escalationReason: c.escalationReason, title: c.title,
+    lastMessagePreview: last ? last.content.slice(0, 140) : null,
+    lastMessageAt: c.lastMessageAt.toISOString(),
+    messageCount: c._count?.messages, createdAt: c.createdAt.toISOString(),
+  };
+}
+
+export function toLeadDTO(l: Lead & { assignedTo?: { name: string } | null }): LeadDTO {
+  return {
+    id: l.id, orgId: l.orgId, contactId: l.contactId, conversationId: l.conversationId,
+    name: l.name, phone: l.phone, email: l.email, interest: l.interest,
+    status: l.status as LeadDTO["status"], assignedUserId: l.assignedUserId,
+    assignedUserName: l.assignedTo?.name ?? null, notes: l.notes, source: l.source,
+    createdAt: l.createdAt.toISOString(), updatedAt: l.updatedAt.toISOString(),
+  };
+}
+
+export function toAppointmentDTO(a: AppointmentRequest & { contact?: { name: string | null } | null }): AppointmentDTO {
+  return {
+    id: a.id, orgId: a.orgId, contactId: a.contactId, conversationId: a.conversationId,
+    contactName: a.contact?.name ?? null, service: a.service, preferredDate: a.preferredDate,
+    preferredTime: a.preferredTime, timezone: a.timezone, status: a.status as AppointmentDTO["status"],
+    notes: a.notes, createdAt: a.createdAt.toISOString(),
+  };
+}
+
+export function toUsageRecordDTO(u: UsageRecord & { agent?: { name: string } | null }): UsageRecordDTO {
+  return {
+    id: u.id, agentId: u.agentId, agentName: u.agent?.name ?? null, operation: u.operation,
+    model: u.model, inputTokens: u.inputTokens, outputTokens: u.outputTokens,
+    providerCost: u.providerCost, billableUnits: u.billableUnits, createdAt: u.createdAt.toISOString(),
+  };
+}
+
+export function toChannelDTO(c: ChannelConnection): ChannelDTO {
+  return {
+    id: c.id, channelType: c.channelType as ChannelDTO["channelType"],
+    status: c.status as ChannelDTO["status"], displayName: c.displayName,
+    config: parseJson<Record<string, unknown>>(c.config, {}), sandbox: c.sandbox,
+    connectedAt: c.connectedAt?.toISOString() ?? null,
+  };
+}
+
+export function toMemberDTO(m: Membership & { user: User }): TeamMemberDTO {
+  return {
+    id: m.id, userId: m.userId, name: m.user.name, email: m.user.email,
+    role: m.role as Role, createdAt: m.createdAt.toISOString(),
+  };
+}
+
+export function toInviteDTO(i: Invite): { id: string; email: string; role: Role; status: string; token: string; createdAt: string } {
+  return {
+    id: i.id, email: i.email, role: i.role as Role, status: i.status, token: i.token,
+    createdAt: i.createdAt.toISOString(),
+  };
+}
+
+export function toAuditDTO(a: AuditEvent): AuditDTO {
+  return {
+    id: a.id, actorType: a.actorType, actorRef: a.actorRef, action: a.action,
+    resourceRef: a.resourceRef, metadata: parseJson(a.metadata, null), occurredAt: a.occurredAt.toISOString(),
+  };
+}
+
+export function toOrgDTO(o: Organization): import("@/lib/types").OrgDTO {
+  return {
+    id: o.id, name: o.name, slug: o.slug, industry: o.industry, website: o.website,
+    description: o.description, plan: o.plan as import("@/lib/types").PlanId,
+    planActivatedAt: o.planActivatedAt?.toISOString() ?? null, locale: o.locale,
+    timezone: o.timezone, currency: o.currency, dataRetentionDays: o.dataRetentionDays,
+    onboardingDismissed: o.onboardingDismissed, isDemo: o.isDemo, createdAt: o.createdAt.toISOString(),
+  };
+}

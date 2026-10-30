@@ -1,0 +1,318 @@
+// Shared domain types & constants (client + server safe)
+
+export type Role = "OWNER" | "ADMIN" | "AGENT_MANAGER" | "SUPPORT_AGENT" | "VIEWER";
+export const ROLES: Role[] = ["OWNER", "ADMIN", "AGENT_MANAGER", "SUPPORT_AGENT", "VIEWER"];
+
+export type AgentStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED";
+export type AgentPurpose = "SUPPORT" | "SALES" | "APPOINTMENTS" | "GENERAL";
+export type Tone = "PROFESSIONAL" | "FRIENDLY" | "CONCISE" | "SAUDI";
+export type ResponseLength = "CONCISE" | "BALANCED" | "DETAILED";
+
+export type KnowledgeType = "PDF" | "TXT" | "MD" | "DOCX" | "URL" | "FAQ" | "TEXT";
+export type KnowledgeStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED";
+
+export type Channel = "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND";
+export type ConversationStatus = "OPEN" | "AI_HANDLING" | "ESCALATED" | "HUMAN_HANDLING" | "WAITING" | "RESOLVED";
+export type HandlingMode = "AI" | "HUMAN";
+export type SenderType = "VISITOR" | "AI" | "AGENT" | "NOTE" | "SYSTEM";
+
+export type LeadStatus = "NEW" | "QUALIFIED" | "CONTACTED" | "CONVERTED" | "LOST";
+export type AppointmentStatus = "REQUESTED" | "CONFIRMED" | "REJECTED" | "CANCELLED" | "COMPLETED";
+export type PlanId = "TRIAL" | "STARTER" | "GROWTH" | "BUSINESS" | "ENTERPRISE";
+
+export interface Citation {
+  sourceId: string;
+  title: string;
+  idx: number;
+  score: number;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  locale: string;
+}
+
+export interface OrgDTO {
+  id: string;
+  name: string;
+  slug: string;
+  industry?: string | null;
+  website?: string | null;
+  description?: string | null;
+  plan: PlanId;
+  planActivatedAt?: string | null;
+  locale: string;
+  timezone: string;
+  currency: string;
+  dataRetentionDays: number;
+  onboardingDismissed: boolean;
+  isDemo?: boolean;
+  createdAt: string;
+}
+
+export interface MembershipDTO {
+  org: OrgDTO;
+  role: Role;
+}
+
+export interface MeResponse {
+  user: AuthUser | null;
+  memberships: MembershipDTO[];
+  activeOrgId: string | null;
+}
+
+export interface AgentDTO {
+  id: string;
+  orgId: string;
+  publicId: string;
+  name: string;
+  description?: string | null;
+  purpose: AgentPurpose;
+  status: AgentStatus;
+  defaultLanguage: string;
+  tone: Tone;
+  responseLength: ResponseLength;
+  greeting?: string | null;
+  instructions?: string | null;
+  escalationRules?: string | null;
+  model: string;
+  temperature: number;
+  dataCapture: Record<string, unknown>;
+  actions: AgentActions;
+  widgetConfig: WidgetConfig;
+  allowedOrigins: string[];
+  usageLimitMessages?: number | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentActions {
+  captureLead?: boolean;
+  appointmentBooking?: boolean;
+  appointmentServices?: string[];
+  escalateOnUnknown?: boolean;
+}
+
+export interface WidgetConfig {
+  color?: string;
+  position?: "start" | "end";
+  welcomeMessage?: string;
+  displayName?: string;
+}
+
+export interface KnowledgeSourceDTO {
+  id: string;
+  orgId: string;
+  agentId?: string | null;
+  type: KnowledgeType;
+  title: string;
+  location?: string | null;
+  status: KnowledgeStatus;
+  error?: string | null;
+  sizeBytes?: number | null;
+  charCount?: number | null;
+  language?: string | null;
+  chunkCount?: number;
+  lastProcessedAt?: string | null;
+  createdAt: string;
+}
+
+export interface MessageDTO {
+  id: string;
+  conversationId: string;
+  senderType: SenderType;
+  senderRef?: string | null;
+  content: string;
+  deliveryStatus: string;
+  meta?: MessageMeta | null;
+  createdAt: string;
+}
+
+export interface MessageMeta {
+  citations?: Citation[];
+  tokens?: number;
+  simulation?: boolean;
+  escalated?: boolean;
+  leadFields?: string[];
+  note?: boolean;
+  direction?: "rtl" | "ltr";
+}
+
+export interface ConversationDTO {
+  id: string;
+  orgId: string;
+  agentId: string;
+  agentName?: string;
+  contactId?: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  channel: Channel;
+  status: ConversationStatus;
+  handlingMode: HandlingMode;
+  assignedUserId?: string | null;
+  assignedUserName?: string | null;
+  visitorId?: string | null;
+  escalationReason?: string | null;
+  title?: string | null;
+  lastMessagePreview?: string | null;
+  lastMessageAt: string;
+  messageCount?: number;
+  createdAt: string;
+}
+
+export interface LeadDTO {
+  id: string;
+  orgId: string;
+  contactId?: string | null;
+  conversationId?: string | null;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  interest?: string | null;
+  status: LeadStatus;
+  assignedUserId?: string | null;
+  assignedUserName?: string | null;
+  notes?: string | null;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppointmentDTO {
+  id: string;
+  orgId: string;
+  contactId?: string | null;
+  conversationId?: string | null;
+  contactName?: string | null;
+  service: string;
+  preferredDate: string;
+  preferredTime: string;
+  timezone: string;
+  status: AppointmentStatus;
+  notes?: string | null;
+  createdAt: string;
+}
+
+export interface UsageSummary {
+  usedMessages: number;
+  inputTokens: number;
+  outputTokens: number;
+  providerCost: number;
+  billableUnits: number;
+  limitMessages: number;
+  periodStart: string;
+}
+
+export interface UsageRecordDTO {
+  id: string;
+  agentId?: string | null;
+  agentName?: string | null;
+  operation: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  providerCost: number;
+  billableUnits: number;
+  createdAt: string;
+}
+
+export interface OnboardingStep {
+  key: string;
+  done: boolean;
+}
+
+export interface AnalyticsRange {
+  key: "today" | "7d" | "30d" | "custom";
+  from?: string;
+  to?: string;
+}
+
+export interface AnalyticsOverview {
+  range: AnalyticsRange;
+  totals: {
+    conversations: number;
+    messages: number;
+    aiHandled: number;
+    escalations: number;
+    resolved: number;
+    leads: number;
+    appointments: number;
+    inputTokens: number;
+    outputTokens: number;
+    providerCost: number;
+    billableUnits: number;
+  };
+  series: { day: string; conversations: number; messages: number; leads: number }[];
+  byChannel: { channel: string; count: number }[];
+  leadsByStatus: { status: string; count: number }[];
+  agents: {
+    id: string;
+    name: string;
+    conversations: number;
+    messages: number;
+    escalationRate: number;
+    leadRate: number;
+    coverage: number;
+  }[];
+  usage: UsageSummary;
+}
+
+export interface TeamMemberDTO {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: Role;
+  createdAt: string;
+}
+
+export interface InviteDTO {
+  id: string;
+  email: string;
+  role: Role;
+  status: string;
+  token: string;
+  createdAt: string;
+}
+
+export interface ChannelDTO {
+  id: string;
+  channelType: "WEBSITE" | "WHATSAPP";
+  status: "CONNECTED" | "PENDING" | "DISCONNECTED" | "ERROR";
+  displayName?: string | null;
+  config: Record<string, unknown>;
+  sandbox: boolean;
+  connectedAt?: string | null;
+}
+
+export interface AuditDTO {
+  id: string;
+  actorType: string;
+  actorRef?: string | null;
+  action: string;
+  resourceRef?: string | null;
+  metadata?: Record<string, unknown> | null;
+  occurredAt: string;
+}
+
+export const API_ERROR_CODES = {
+  UNAUTHORIZED: "UNAUTHORIZED",
+  FORBIDDEN: "FORBIDDEN",
+  NOT_FOUND: "NOT_FOUND",
+  VALIDATION: "VALIDATION",
+  RATE_LIMIT: "RATE_LIMIT",
+  QUOTA: "QUOTA_EXCEEDED",
+  CONFLICT: "CONFLICT",
+  INTERNAL: "INTERNAL",
+  EXTERNAL: "EXTERNAL_DEPENDENCY",
+} as const;
+
+export interface ApiError {
+  code: string;
+  message: string;
+  details?: unknown;
+}

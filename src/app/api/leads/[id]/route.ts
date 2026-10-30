@@ -1,0 +1,33 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { requireAuth } from "@/lib/server/guard";
+import { toLeadDTO } from "@/lib/server/serialize";
+import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { API_ERROR_CODES } from "@/lib/types";
+
+const schema = z.object({
+  name: z.string().min(1).max(160).optional(),
+  phone: z.string().max(40).nullable().optional(),
+  email: z.string().max(200).nullable().optional(),
+  interest: z.string().max(500).nullable().optional(),
+  status: z.enum(["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"]).optional(),
+  notes: z.string().max(4000).nullable().optional(),
+  assignedUserId: z.string().max(64).nullable().optional(),
+});
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await requireAuth("SUPPORT_AGENT");
+    const { id } = await params;
+    const lead = await db.lead.findUnique({ where: { id } });
+    if (!lead || lead.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "العميل المحتمل غير موجود", 404);
+    const data = await parseBody(req, schema);
+    const updated = await db.lead.update({ where: { id }, data, include: { assignedTo: { select: { name: true } } } });
+    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.LEAD_UPDATE, resourceRef: id, metadata: data as Record<string, unknown> });
+    return jsonOk(toLeadDTO(updated));
+  } catch (e) {
+    return handleApiError(e);
+  }
+}
