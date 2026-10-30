@@ -194,7 +194,7 @@ export const api = {
       setSessionToken(r.token);
       return r.user;
     },
-    register: async (data: { email: string; password: string; name: string; orgName?: string; invite?: string }) => {
+    register: async (data: { email: string; password: string; name: string; orgName?: string; inviteToken?: string }) => {
       const r = await post<{ user: AuthUser; token: string }>("/api/auth/register", data);
       setSessionToken(r.token);
       return r.user;
@@ -341,18 +341,53 @@ export const api = {
   },
   data: {
     exportAll: () => get<{ json: string }>("/api/data/export"),
-    deleteAll: () => post<{ ok: true }>("/api/data/delete-all"),
+    deleteAll: (confirmName: string) => post<{ ok: true }>("/api/data/delete-all", { confirmName }),
   },
   demo: {
     seed: () => post<{ ok: true }>("/api/demo/seed"),
   },
 };
 
+/**
+ * Localized error text for the UI. Server messages are Arabic-first; when the
+ * interface runs in English and the server returned Arabic text, substitute a
+ * code-mapped English message instead of showing Arabic in the EN UI.
+ */
+const ERROR_MESSAGES_EN: Record<string, string> = {
+  UNAUTHORIZED: "Invalid email or password",
+  FORBIDDEN: "You do not have permission to perform this action",
+  NOT_FOUND: "The requested item was not found",
+  CONFLICT: "This record conflicts with an existing one",
+  VALIDATION: "Please check the entered values and try again",
+  RATE_LIMIT: "Too many attempts — wait a moment and try again",
+  QUOTA_EXCEEDED: "You've used your plan's monthly messages — upgrade to continue",
+  QUOTA: "Plan limit reached — upgrade to continue",
+  INTERNAL: "Something went wrong — please try again",
+};
+
+function uiLang(): "ar" | "en" {
+  try {
+    return localStorage.getItem("wasil_lang") === "en" ? "en" : "ar";
+  } catch {
+    return "ar";
+  }
+}
+
 export function errorMessage(err: unknown, fallback = "حدث خطأ — حاول مجددًا"): string {
+  const lang = uiLang();
   if (err instanceof ApiError) {
-    if (err.code === "QUOTA_EXCEEDED") return "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار";
-    if (err.code === "RATE_LIMIT") return "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة";
-    return err.message || fallback;
+    if (err.code === "QUOTA_EXCEEDED")
+      return lang === "en"
+        ? ERROR_MESSAGES_EN.QUOTA_EXCEEDED
+        : "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار";
+    if (err.code === "RATE_LIMIT")
+      return lang === "en" ? ERROR_MESSAGES_EN.RATE_LIMIT : "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة";
+    const msg = err.message || fallback;
+    // Arabic server message in an English UI → map by code (generic EN copy).
+    if (lang === "en" && /[\u0600-\u06FF]/.test(msg)) {
+      return ERROR_MESSAGES_EN[err.code] ?? ERROR_MESSAGES_EN.INTERNAL;
+    }
+    return msg;
   }
   return fallback;
 }

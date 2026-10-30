@@ -61,7 +61,9 @@ const STATUS_DOT: Record<ConversationStatus, string> = {
   HUMAN_HANDLING: "bg-warning",
   RESOLVED: "bg-muted-foreground/40",
   OPEN: "bg-secondary ring-1 ring-border",
-  WAITING: "bg-secondary ring-1 ring-border",
+  // WAITING is amber in every other surface (overview map, StatusBadge) —
+  // gray here made the same status look like RESOLVED.
+  WAITING: "bg-warning",
 };
 
 function ChannelIcon({ channel, className }: { channel: Channel; className?: string }) {
@@ -370,14 +372,14 @@ export function InboxView() {
                     onClick={() => selectConversation(c.id)}
                     aria-current={selectedId === c.id ? "true" : undefined}
                     className={cn(
-                      "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors",
+                      "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                       selectedId === c.id ? "bg-accent" : "hover:bg-accent/60",
                     )}
                   >
                     <Avatar name={contactTitle(c, t("inbox.guest"))} className="size-9" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
-                        <span className="truncate text-[13px] font-semibold">
+                        <span className="truncate text-sm font-semibold">
                           {contactTitle(c, t("inbox.guest"))}
                         </span>
                         <span className="ms-auto shrink-0 text-xs text-muted-foreground">
@@ -519,6 +521,14 @@ export function InboxView() {
                     </Button>
                   </div>
                 </>
+              ) : convQ.isError ? (
+                <div className="flex flex-1 items-center gap-2 text-sm text-destructive" role="alert">
+                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 flex-1">{errorMessage(convQ.error)}</span>
+                  <Button size="sm" variant="outline" onClick={() => void convQ.refetch()}>
+                    {t("common.retry")}
+                  </Button>
+                </div>
               ) : (
                 <div className="flex flex-1 items-center gap-2">
                   <Skeleton className="size-9 rounded-full" />
@@ -801,6 +811,14 @@ export function InboxView() {
                 <div className="space-y-2">
                   <Skeleton className="h-4 w-2/3" />
                   <Skeleton className="h-4 w-1/2" />
+                </div>
+              ) : apptsQ.isError ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert">
+                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 flex-1">{errorMessage(apptsQ.error)}</span>
+                  <Button size="sm" variant="outline" onClick={() => void apptsQ.refetch()}>
+                    {t("common.retry")}
+                  </Button>
                 </div>
               ) : convAppts.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t("inbox.apptNone")}</p>

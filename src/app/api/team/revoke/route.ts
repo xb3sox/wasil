@@ -15,7 +15,8 @@ export async function POST(req: NextRequest) {
     const invite = await db.invite.findUnique({ where: { id: inviteId } });
     if (!invite || invite.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الدعوة غير موجودة", 404);
     await db.invite.update({ where: { id: inviteId }, data: { status: "REVOKED" } });
-    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_INVITE, resourceRef: inviteId, metadata: { revoked: true } });
+    // Distinct action so the audit log renders "invite revoked" (not "member invited").
+    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_REVOKE, resourceRef: inviteId, metadata: { email: invite.email } });
     return jsonOk({ ok: true });
   } catch (e) {
     return handleApiError(e);

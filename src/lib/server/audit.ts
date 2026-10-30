@@ -46,6 +46,7 @@ export const AUDIT_ACTIONS = {
   APPOINTMENT_CREATE: "appointment.create",
   APPOINTMENT_UPDATE: "appointment.update",
   TEAM_INVITE: "team.invite",
+  TEAM_REVOKE: "team.revoke",
   TEAM_ROLE_CHANGE: "team.role_change",
   TEAM_REMOVE: "team.remove",
   PLAN_CHANGE: "billing.plan_change",

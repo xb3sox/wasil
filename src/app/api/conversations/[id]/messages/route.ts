@@ -4,6 +4,7 @@ import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toMessageDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 import { z } from "zod";
 import { parseBody } from "@/lib/server/http";
@@ -38,6 +39,10 @@ const sendSchema = z.object({
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
+    // Outbound human messages hit the WhatsApp/provider pipeline downstream —
+    // cap runaway loops per user.
+    const rl = rateLimit(`reply:${ctx.userId}`, 60, 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من الرسائل — انتظر قليلًا ثم أعد", 429);
     const { id } = await params;
     const conv = await getOrgConversation(ctx.orgId, id);
     const { content, asNote } = await parseBody(req, sendSchema);

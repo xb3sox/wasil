@@ -66,7 +66,7 @@ export function AuthPanel() {
           password: form.password,
           name: form.name.trim() || form.email.split("@")[0],
           orgName: form.orgName.trim() || undefined,
-          invite: inviteToken ?? undefined,
+          inviteToken: inviteToken ?? undefined,
         }),
       );
     }

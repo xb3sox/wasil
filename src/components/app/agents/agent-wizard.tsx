@@ -477,7 +477,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   <span className="font-medium">{t(`agents.tone${tone}`)}</span>
                 </div>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl border p-3.5">
+              <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-sm font-semibold">
                     <Rocket className="size-4 text-primary" aria-hidden />

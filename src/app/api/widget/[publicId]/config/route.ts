@@ -1,10 +1,20 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
-import { publicAgentData, assertAllowedOrigin } from "@/lib/server/agent-utils";
+import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { parseJson } from "@/lib/server/json";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { WidgetConfig } from "@/lib/types";
+
+/** CORS preflight for cross-site widget embedding. */
+export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
+  const { publicId } = await params;
+  const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } });
+  return new Response(null, {
+    status: 204,
+    headers: widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req),
+  });
+}
 
 /** Public widget config — only non-sensitive fields, origin-checked. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
@@ -15,22 +25,28 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
 
     // Origin allowlist enforcement when configured
     assertAllowedOrigin(agent.allowedOrigins, req);
+    const cors = widgetCorsHeaders(agent.allowedOrigins, req);
 
     if (agent.status !== "ACTIVE") {
-      return jsonOk({ active: false, reason: agent.status });
+      return withCors(jsonOk({ active: false, reason: agent.status }), cors);
     }
     const pub = publicAgentData(agent);
     const cfg = parseJson<WidgetConfig>(agent.widgetConfig, {});
-    return jsonOk({
-      active: true,
-      publicId,
-      displayName: pub.displayName,
-      greeting: pub.welcomeMessage,
-      color: cfg.color || "#0f766e",
-      position: cfg.position || "end",
-      defaultLanguage: agent.defaultLanguage,
-    });
+    return withCors(
+      jsonOk({
+        active: true,
+        publicId,
+        displayName: pub.displayName,
+        greeting: pub.welcomeMessage,
+        color: cfg.color || "#0f766e",
+        position: cfg.position || "end",
+        defaultLanguage: agent.defaultLanguage,
+      }),
+      cors,
+    );
   } catch (e) {
-    return handleApiError(e);
+    const { publicId } = await params;
+    const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } }).catch(() => null);
+    return withCors(handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
   }
 }

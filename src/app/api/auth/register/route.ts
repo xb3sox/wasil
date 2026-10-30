@@ -42,13 +42,15 @@ export async function POST(req: NextRequest) {
       }
 
       // Optional invite acceptance — invalid/unknown tokens are ignored silently
-      // (registration must not fail because of a stale invite link).
+      // (registration must not fail because of a stale invite link). The invite
+      // is bound to the invited email: a token forwarded to a different address
+      // must not grant membership (documented contract in team settings UI).
       if (data.inviteToken) {
         const invite = await tx.invite.findUnique({
           where: { token: data.inviteToken },
           include: { org: true },
         });
-        if (invite && invite.status === "PENDING" && invite.org) {
+        if (invite && invite.status === "PENDING" && invite.org && invite.email.toLowerCase() === email) {
           try {
             await tx.membership.create({ data: { userId: user.id, orgId: invite.orgId, role: invite.role } });
             await tx.invite.update({ where: { id: invite.id }, data: { status: "ACCEPTED" } });
@@ -62,7 +64,12 @@ export async function POST(req: NextRequest) {
       return { user, orgId };
     }).catch((err) => {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-        throw new HttpError(API_ERROR_CODES.CONFLICT, "هذا البريد مستخدم مسبقًا", 409);
+        // Distinguish the user-email collision from a (rare) org-slug collision.
+        const target = Array.isArray(err.meta?.target)
+          ? err.meta.target.join(",")
+          : String((err.meta as { target?: unknown } | null)?.target ?? "");
+        if (target.includes("email")) throw new HttpError(API_ERROR_CODES.CONFLICT, "هذا البريد مستخدم مسبقًا", 409);
+        throw new HttpError(API_ERROR_CODES.CONFLICT, "تعذر إنشاء الحساب — تعارض في المعرف، أعد المحاولة", 409);
       }
       throw err;
     });

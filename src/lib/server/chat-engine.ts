@@ -1,12 +1,11 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { randomUUID } from "node:crypto";
 import { retrieve, citationsOf } from "./rag";
 import { runAgentTurn, parseDirectives, detectLanguage, type StreamEvent } from "./ai";
 import { recordUsage, estimateCost, chatQuotaViolation } from "./usage";
 import { audit, AUDIT_ACTIONS } from "./audit";
 import { toAgentDTO } from "./serialize";
-import type { MessageMeta, WidgetConfig, AgentActions } from "@/lib/types";
+import type { MessageMeta, AgentActions } from "@/lib/types";
 
 export interface ChatEngineParams {
   orgId: string;
@@ -70,8 +69,11 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
   }
   yield { type: "meta", conversationId: conversation.id };
 
-  // Human owns this conversation → AI stays suspended (spec §12).
-  if (conversation.handlingMode === "HUMAN") {
+  // Human owns this conversation → AI stays suspended (spec §12). An ESCALATED
+  // conversation is also waiting for a human — the visitor was already told a
+  // teammate will join, so the AI must not keep answering underneath it
+  // (resume-ai resets both fields when staff hands the thread back).
+  if (conversation.handlingMode === "HUMAN" || conversation.status === "ESCALATED") {
     yield { type: "error", code: "HUMAN_HANDLING", message: "المحادثة يديرها أحد موظفينا الآن." };
     return;
   }
@@ -260,38 +262,42 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
   yield { type: "done", messageId: aiMsg.id, conversationId: conversation.id, usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens } };
 }
 
-/** Bridges an async generator into an SSE ReadableStream. */
+/**
+ * Bridges an async generator into an SSE ReadableStream.
+ * Client disconnects (tab close) make `controller.enqueue` throw — every write
+ * is guarded so the stream never crashes mid-turn. The generator is still
+ * drained to completion: the AI reply and the billable usage row must be
+ * persisted even when the visitor disappears mid-stream.
+ */
 export function sseStream(gen: AsyncGenerator<StreamEvent>): ReadableStream {
   const encoder = new TextEncoder();
   return new ReadableStream({
     async start(controller) {
+      let closed = false;
+      const send = (payload: string) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(payload));
+        } catch {
+          closed = true; // client disconnected — keep draining silently
+        }
+      };
       try {
         for await (const ev of gen) {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`));
+          send(`data: ${JSON.stringify(ev)}\n\n`);
         }
       } catch (e) {
         console.error("[sse] stream error", e);
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", code: "INTERNAL", message: "خطأ داخلي" })}\n\n`));
+        send(`data: ${JSON.stringify({ type: "error", code: "INTERNAL", message: "خطأ داخلي" })}\n\n`);
       }
-      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-      controller.close();
+      send("data: [DONE]\n\n");
+      if (!closed) {
+        try {
+          controller.close();
+        } catch {
+          /* already closed by the consumer */
+        }
+      }
     },
   });
-}
-
-export function visitorIdFrom(value: string | null): string {
-  return value ? value.slice(0, 64) : randomUUID();
-}
-
-export function widgetWelcome(agent: { greeting: string | null; widgetConfig: string; name: string }): string {
-  const cfg = parseJsonSafeWidget(agent.widgetConfig);
-  return cfg.welcomeMessage || agent.greeting || "";
-}
-
-function parseJsonSafeWidget(s: string): WidgetConfig {
-  try {
-    return JSON.parse(s) as WidgetConfig;
-  } catch {
-    return {};
-  }
 }

@@ -231,7 +231,7 @@ export function AppShell() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
-        <header className="flex h-14 items-center gap-2 border-b bg-card/60 px-3 backdrop-blur sm:px-4">
+        <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
           <button
             className="flex size-9 items-center justify-center rounded-lg hover:bg-accent lg:hidden"
             onClick={() => setSidebarOpen(true)}

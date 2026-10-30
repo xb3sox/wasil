@@ -7,6 +7,7 @@
  * - All model/agent resolution happens server-side.
  * - Rate limited + quota-enforced server-side.
  * - Sandboxed styles under #wasil-widget-root (no host page interference).
+ * - All dynamic content is rendered with textContent (no HTML injection).
  */
 (function () {
   "use strict";
@@ -25,12 +26,21 @@
     document.querySelector('script[data-agent][src*="widget.js"]');
   var PUBLIC_ID = (script && script.getAttribute("data-agent")) || window.WasilAgentId || "public-demo";
 
+  // The widget is served from OUR origin but embedded on customer sites, so
+  // API calls must target the script's own origin — a relative URL would hit
+  // the customer's domain and 404.
+  var API_BASE = "";
+  try {
+    if (script && script.src) API_BASE = new URL(script.src).origin;
+  } catch (e) { /* relative src — stay same-origin */ }
+
   var LANG = (navigator.language || "ar").indexOf("ar") === 0 ? "ar" : "ar"; // Arabic-first
   var RTL = LANG === "ar";
   var COLOR = "#0f766e";
   var POSITION = "end";
   var DISPLAY_NAME = "المساعد الذكي";
   var GREETING = RTL ? "مرحبًا! كيف أقدر أخدمك اليوم؟" : "Hi! How can I help you today?";
+  var MAX_HISTORY = 50;
 
   var LS_VISITOR = "wasil_visitor_id";
   var LS_CONV = "wasil_conv_" + PUBLIC_ID;
@@ -67,13 +77,16 @@
   };
 
   // ─────────── Styles (scoped) ───────────
+  // --w-color / --w-end / --w-start are set on the root at boot from the
+  // agent's saved config (brand color + launcher position) — defaults keep the
+  // pre-config render consistent.
   var css = [
-    "#wasil-widget-root{all:initial;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;direction:", RTL ? "rtl" : "ltr", ";}",
+    "#wasil-widget-root{all:initial;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;direction:", RTL ? "rtl" : "ltr", ";--w-color:", COLOR, ";--w-end:20px;--w-start:auto;}",
     "#wasil-widget-root *{box-sizing:border-box;margin:0;padding:0}",
-    "#wasil-widget-root .w-launcher{position:fixed;bottom:20px;", POSITION === "end" ? "inset-inline-end" : "inset-inline-start", ":20px;width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;box-shadow:0 10px 30px -8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:2147483000;transition:transform .2s ease}",
+    "#wasil-widget-root .w-launcher{position:fixed;bottom:20px;inset-inline-end:var(--w-end);inset-inline-start:var(--w-start);width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;box-shadow:0 10px 30px -8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:2147483000;transition:transform .2s ease}",
     "#wasil-widget-root .w-launcher:hover{transform:scale(1.08)}",
     "#wasil-widget-root .w-launcher svg{width:28px;height:28px;fill:#fff}",
-    "#wasil-widget-root .w-panel{position:fixed;bottom:94px;", POSITION === "end" ? "inset-inline-end" : "inset-inline-start", ":20px;width:min(380px,calc(100vw - 32px));height:min(600px,calc(100dvh - 130px));background:#fff;border-radius:18px;box-shadow:0 24px 70px -12px rgba(2,44,44,.35);display:none;flex-direction:column;overflow:hidden;z-index:2147483001;border:1px solid rgba(0,0,0,.06)}",
+    "#wasil-widget-root .w-panel{position:fixed;bottom:94px;inset-inline-end:var(--w-end);inset-inline-start:var(--w-start);width:min(380px,calc(100vw - 32px));height:min(600px,calc(100dvh - 130px));background:#fff;border-radius:18px;box-shadow:0 24px 70px -12px rgba(2,44,44,.35);display:none;flex-direction:column;overflow:hidden;z-index:2147483001;border:1px solid rgba(0,0,0,.06)}",
     "#wasil-widget-root .w-panel.open{display:flex;animation:w-pop .25s cubic-bezier(.22,1,.36,1)}",
     "@keyframes w-pop{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}",
     "#wasil-widget-root .w-head{padding:14px 16px;color:#fff;display:flex;align-items:center;gap:10px;flex-shrink:0}",
@@ -89,19 +102,19 @@
     "#wasil-widget-root .w-msg .w-cite{display:block;margin-top:6px;font-size:10px;opacity:.75}",
     "#wasil-widget-root .w-sys{align-self:center;font-size:11px;color:#8a8a83;background:#f0efe9;border-radius:999px;padding:4px 10px}",
     "#wasil-widget-root .w-typing{align-self:flex-end;display:flex;gap:3px;padding:12px 14px;background:#e7f0ee;border-radius:14px}",
-    "#wasil-widget-root .w-typing i{width:6px;height:6px;border-radius:50%;background:#0f766e;animation:w-b 1.2s infinite}",
+    "#wasil-widget-root .w-typing i{width:6px;height:6px;border-radius:50%;background:var(--w-color);animation:w-b 1.2s infinite}",
     "#wasil-widget-root .w-typing i:nth-child(2){animation-delay:.15s}",
     "#wasil-widget-root .w-typing i:nth-child(3){animation-delay:.3s}",
     "@keyframes w-b{0%,60%,100%{transform:none;opacity:.4}30%{transform:translateY(-4px);opacity:1}}",
     "#wasil-widget-root .w-foot{padding:10px;border-top:1px solid #eee;display:flex;gap:8px;flex-shrink:0;background:#fff}",
     "#wasil-widget-root .w-input{flex:1;border:1px solid #ddd;border-radius:10px;padding:9px 12px;font-size:13.5px;outline:none;font-family:inherit;background:#fafaf8}",
-    "#wasil-widget-root .w-input:focus{border-color:", COLOR, "}",
-    "#wasil-widget-root .w-send{border:none;background:", COLOR, ";color:#fff;border-radius:10px;padding:0 14px;cursor:pointer;display:flex;align-items:center;justify-content:center}",
+    "#wasil-widget-root .w-input:focus{border-color:var(--w-color)}",
+    "#wasil-widget-root .w-send{border:none;background:var(--w-color);color:#fff;border-radius:10px;padding:0 14px;cursor:pointer;display:flex;align-items:center;justify-content:center}",
     "#wasil-widget-root .w-send svg{width:16px;height:16px;fill:#fff}",
     "#wasil-widget-root .w-send:disabled{opacity:.5;cursor:default}",
     "#wasil-widget-root .w-brand{font-size:9.5px;text-align:center;padding:4px;color:#999;background:#fff;flex-shrink:0}",
     "#wasil-widget-root .w-brand a{color:inherit;text-decoration:none}",
-    "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;", POSITION === "end" ? "inset-inline-end" : "inset-inline-start", ":0;width:100vw;height:100dvh;border-radius:0}}",
+    "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;inset-inline-end:0;inset-inline-start:0;width:100vw;height:100dvh;border-radius:0}}",
   ].join("");
 
   var botIcon = '<svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h3a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h3V5.73A2 2 0 0 1 12 2zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';
@@ -109,6 +122,14 @@
   var chatIcon = '<svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM7 9h10v2H7V9zm0-4h10v2H7V5zm0 8h7v2H7v-2z"/></svg>';
 
   var root, panel, msgs, input, sendBtn, typing, conversationId = null, history = [], streaming = false;
+
+  function applyConfig() {
+    if (!root) return;
+    root.style.setProperty("--w-color", COLOR);
+    var isStart = POSITION === "start";
+    root.style.setProperty("--w-end", isStart ? "auto" : "20px");
+    root.style.setProperty("--w-start", isStart ? "20px" : "auto");
+  }
 
   function init() {
     if (gen !== window.__wasilWidgetGen) return; // stale generation — the host page moved on
@@ -119,6 +140,7 @@
     root = el("div");
     root.id = "wasil-widget-root";
     document.body.appendChild(root);
+    applyConfig();
 
     var launcher = el("button", "w-launcher", root);
     launcher.style.background = COLOR;
@@ -137,12 +159,14 @@
     el("div", "w-sub", nameWrap).textContent = RTL ? "يرد فورًا · مدعوم بالذكاء الاصطناعي" : "Instant replies · AI powered";
     var close = el("button", "w-close", head);
     close.textContent = "×";
+    close.setAttribute("aria-label", RTL ? "إغلاق المحادثة" : "Close chat");
     close.onclick = toggle;
 
     msgs = el("div", "w-msgs", panel);
     var foot = el("div", "w-foot", panel);
     input = el("input", "w-input", foot);
     input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
+    input.setAttribute("aria-label", RTL ? "اكتب رسالتك" : "Type a message");
     input.onkeydown = function (e) {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
@@ -151,6 +175,7 @@
     };
     sendBtn = el("button", "w-send", foot);
     sendBtn.innerHTML = sendIcon;
+    sendBtn.setAttribute("aria-label", RTL ? "إرسال" : "Send");
     sendBtn.onclick = send;
 
     el("div", "w-brand", panel).innerHTML = 'مدعوم بواصل AI';
@@ -158,6 +183,11 @@
     typing = el("div", "w-typing", msgs);
     typing.style.display = "none";
     typing.innerHTML = "<i></i><i></i><i></i>";
+
+    // Escape closes the panel (keyboard a11y)
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && panel && panel.classList.contains("open")) toggle();
+    });
 
     boot();
   }
@@ -178,11 +208,18 @@
     msgs.scrollTop = msgs.scrollHeight;
   }
 
+  /** Append + persist, trimming to the last MAX_HISTORY entries (storage never grows unbounded). */
+  function pushHistory(entry) {
+    history.push(entry);
+    if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+    store(LS_HISTORY, history);
+  }
+
   function boot() {
     var saved = store(LS_CONV);
     var hist = store(LS_HISTORY) || [];
-    history = hist;
-    fetch("/api/widget/" + PUBLIC_ID + "/session", {
+    history = hist.slice(-MAX_HISTORY);
+    fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/session", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ visitorId: getVisitorId() }),
@@ -194,8 +231,10 @@
       .then(function (s) {
         COLOR = s.color || COLOR;
         DISPLAY_NAME = s.displayName || DISPLAY_NAME;
+        POSITION = s.position === "start" ? "start" : "end";
         conversationId = s.conversationId;
         store(LS_CONV, s.conversationId);
+        applyConfig();
         var launcher = root.querySelector(".w-launcher");
         var head = root.querySelector(".w-head");
         if (launcher) launcher.style.background = COLOR;
@@ -222,7 +261,13 @@
     if (open) {
       msgs.scrollTop = msgs.scrollHeight;
       input.focus();
+    } else {
+      launcherFocus();
     }
+  }
+  function launcherFocus() {
+    var l = root && root.querySelector(".w-launcher");
+    if (l) l.focus();
   }
 
   function send() {
@@ -230,7 +275,7 @@
     if (!text || streaming || !conversationId) return;
     input.value = "";
     bubble(text, "user");
-    history.push({ who: "user", text: text });
+    pushHistory({ who: "user", text: text });
     streaming = true;
     sendBtn.disabled = true;
     typing.style.display = "flex";
@@ -238,7 +283,7 @@
 
     var botBubble = null;
     var acc = "";
-    fetch("/api/widget/" + PUBLIC_ID + "/message", {
+    fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/message", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ visitorId: getVisitorId(), conversationId: conversationId, message: text }),
@@ -296,8 +341,7 @@
     function finish() {
       typing.style.display = "none";
       if (acc) {
-        history.push({ who: "bot", text: acc });
-        store(LS_HISTORY, history);
+        pushHistory({ who: "bot", text: acc });
       }
       streaming = false;
       sendBtn.disabled = false;

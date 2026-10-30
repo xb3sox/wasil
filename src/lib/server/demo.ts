@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { hashPassword, slugify } from "./auth";
+import { hashPassword } from "./auth";
 import { buildEmbedding, hashContent } from "./rag";
 import { AUDIT_ACTIONS } from "./audit";
 import type { AgentActions } from "@/lib/types";
@@ -434,10 +434,12 @@ export async function seedDemoIntoOrg(orgId: string) {
   if (existingAgent) return;
   // Race-tolerant create: two concurrent seeds can pass the guard above; the
   // publicId unique constraint arbitrates — loser adopts the winner's agent.
+  // The publicId must be DETERMINISTIC per org (no timestamp hash) so both
+  // racers actually collide on the same row.
   const agent = await db.agent
     .create({
       data: {
-        orgId, publicId: `demo-${slugify(orgId.slice(0, 10))}`, name: "سالم — مساعد المتجر (تجريبي)",
+        orgId, publicId: `demo-${orgId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 24)}`, name: "سالم — مساعد المتجر (تجريبي)",
         description: "وكيل تجريبي جاهز بمعرفة متجر الرياض للعطور — جرّبه وعدّل معرفته بحرية.",
         purpose: "SUPPORT", status: "ACTIVE", defaultLanguage: "ar", tone: "SAUDI", responseLength: "BALANCED",
         greeting: "حياك الله! كيف أقدر أخدمك اليوم؟",

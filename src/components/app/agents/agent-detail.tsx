@@ -135,7 +135,7 @@ export function AgentDetail() {
   return (
     <div className="space-y-4">
       {/* Header card */}
-      <section className="rounded-xl border bg-card p-4 sm:p-5" aria-label={agent.name}>
+      <section className="rounded-xl border bg-card p-4 sm:p-6" aria-label={agent.name}>
         <div className="flex flex-wrap items-start gap-3">
           <Button variant="ghost" size="icon" className="-ms-2 shrink-0" onClick={() => navigate("agents")} aria-label={t("common.back")}>
             <ArrowLeft className="flip-rtl size-4" aria-hidden />
@@ -145,7 +145,7 @@ export function AgentDetail() {
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-lg font-bold sm:text-xl">{agent.name}</h1>
+              <h1 className="truncate text-xl font-bold sm:text-2xl">{agent.name}</h1>
               <StatusBadge status={agent.status} />
               <code dir="ltr" className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                 {agent.publicId}
@@ -534,7 +534,7 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
             desc={t("agents.actAppointmentDesc")}
           />
           {appointmentBooking ? (
-            <div className="space-y-2 rounded-xl border p-3.5">
+            <div className="space-y-2 rounded-xl border p-4">
               <Label htmlFor="ag-services">{t("agents.actServices")}</Label>
               <Input
                 id="ag-services"
@@ -588,7 +588,7 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
 
 function ActionRow({ checked, onCheckedChange, title, desc }: { checked: boolean; onCheckedChange: (v: boolean) => void; title: string; desc: string }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border p-3.5">
+    <div className="flex items-start justify-between gap-3 rounded-xl border p-4">
       <div className="min-w-0">
         <div className="text-sm font-semibold">{title}</div>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{desc}</p>
@@ -854,7 +854,7 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
             <AlertDialogFooter>
               <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
               <AlertDialogAction
-                className="bg-destructive text-white hover:bg-destructive/90"
+                className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
                 disabled={removeMut.isPending}
                 onClick={(e) => {
                   e.preventDefault();

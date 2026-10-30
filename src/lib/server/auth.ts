@@ -60,6 +60,9 @@ async function cookieFlags(): Promise<{ sameSite: "none" | "lax"; secure: boolea
 export async function createSession(userId: string): Promise<string> {
   const token = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 3600 * 1000);
+  // Opportunistic sweep: expired sessions are only deleted lazily on access,
+  // so abandoned sessions would otherwise grow the table unbounded.
+  await db.session.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => {});
   await db.session.create({ data: { token, userId, expiresAt } });
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {

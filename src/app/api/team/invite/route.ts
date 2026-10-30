@@ -38,6 +38,21 @@ export async function POST(req: NextRequest) {
       throw new HttpError(API_ERROR_CODES.QUOTA, "وصلت حد أعضاء خطتك — قم بالترقية لإضافة المزيد", 429);
     }
 
+    // Re-inviting an email that already has a PENDING invite refreshes the
+    // existing token/role instead of stacking duplicates (each duplicate would
+    // consume the member quota and the audit log).
+    const pending = await db.invite.findFirst({
+      where: { orgId: ctx.orgId, email: normalized, status: "PENDING" },
+    });
+    if (pending) {
+      const invite = await db.invite.update({
+        where: { id: pending.id },
+        data: { role, token: newToken(), invitedBy: ctx.userName },
+      });
+      await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_INVITE, resourceRef: invite.id, metadata: { email: normalized, role, reinvited: true } });
+      return jsonOk({ invite: toInviteDTO(invite) });
+    }
+
     const invite = await db.invite.create({
       data: { orgId: ctx.orgId, email: normalized, role, token: newToken(), invitedBy: ctx.userName },
     });

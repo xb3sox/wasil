@@ -5,6 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireAuth } from "@/lib/server/guard";
 import { createKnowledgeSource } from "@/lib/server/knowledge";
 import { fetchPublicPage } from "@/lib/server/ingest";
+import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -24,6 +25,9 @@ const URL_ERRORS: Record<string, string> = {
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("AGENT_MANAGER");
+    // Outbound fetch per call — cap runaway loops.
+    const rl = rateLimit(`kadd:${ctx.userId}`, 20, 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات الإضافة — انتظر قليلًا", 429);
     const data = await parseBody(req, schema);
     let page: { title: string; text: string };
     try {

@@ -1,9 +1,9 @@
 "use client";
 // Channels — website widget (snippet, copy, live preview) + WhatsApp Business (connect, simulator, disconnect).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { AlertTriangle, Copy, Globe, MessageCircle, MonitorPlay, RefreshCw, Send } from "lucide-react";
+import { AlertTriangle, Bot, Copy, Globe, MessageCircle, MonitorPlay, RefreshCw, Send } from "lucide-react";
 import type { AgentDTO, ChannelDTO } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PageHeader, SectionCard } from "@/components/shared/ui-bits";
+import { PageHeader, SectionCard, EmptyState } from "@/components/shared/ui-bits";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -40,6 +40,34 @@ export function ChannelsView() {
   );
 }
 
+/**
+ * Imperative widget bootstrap — module scope on purpose: the widget script is
+ * controlled by window globals (`__wasilWidgetLoaded` / `__wasilWidgetGen`),
+ * and the react-hooks immutability rule governs component/hook scopes only.
+ * Mirrors the sweep contract of the landing page's PublicDemoWidget.
+ */
+function sweepPreviewWidget() {
+  document.getElementById("wasil-widget-root")?.remove();
+  document.head.querySelectorAll("style").forEach((s) => {
+    if ((s.textContent ?? "").includes("#wasil-widget-root")) s.remove();
+  });
+}
+
+function bootPreviewWidget(publicId: string) {
+  const w = window as unknown as { __wasilWidgetLoaded?: boolean; __wasilWidgetGen?: number };
+  // Reset the load-guard AND bump the generation — otherwise a previously
+  // loaded widget.js early-returns and the widget never re-appears.
+  w.__wasilWidgetLoaded = false;
+  w.__wasilWidgetGen = (w.__wasilWidgetGen || 0) + 1;
+  sweepPreviewWidget();
+  document.querySelectorAll<HTMLScriptElement>("script[data-agent]").forEach((el) => el.remove());
+  const el = document.createElement("script");
+  el.src = "/widget.js";
+  el.async = true;
+  el.setAttribute("data-agent", publicId);
+  document.body.appendChild(el);
+}
+
 /* ─────────────────────────── Website widget ─────────────────────────── */
 
 function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }) {
@@ -49,7 +77,10 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
   const { toast } = useToast();
   const [selectedId, setSelectedId] = useState("");
   const [origin] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
-  const [previewed, setPreviewed] = useState(false);
+  // Preview re-runs via a tick — script injection and the window-global widget
+  // guards may only be touched inside effects.
+  const [previewTick, setPreviewTick] = useState(0);
+  const previewed = previewTick > 0;
 
   const eligible = (agentsQ.data ?? []).filter((a) => a.status !== "ARCHIVED");
   const agent = eligible.find((a) => a.id === selectedId) ?? eligible.find((a) => a.status === "ACTIVE") ?? eligible[0];
@@ -65,16 +96,22 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
     }
   };
 
+  const publicId = agent?.publicId ?? "";
+
+  useEffect(() => {
+    if (!previewTick || !publicId) return;
+    bootPreviewWidget(publicId);
+    // Leaving the view (or re-previewing another agent) must never leak the
+    // launcher onto other views.
+    return () => {
+      sweepPreviewWidget();
+      document.querySelectorAll<HTMLScriptElement>("script[data-agent]").forEach((x) => x.remove());
+    };
+  }, [previewTick, publicId]);
+
   const preview = () => {
     if (!agent) return;
-    document.getElementById("wasil-widget-root")?.remove();
-    document.querySelectorAll<HTMLScriptElement>("script[data-agent]").forEach((el) => el.remove());
-    const el = document.createElement("script");
-    el.src = "/widget.js";
-    el.async = true;
-    el.setAttribute("data-agent", agent.publicId);
-    document.body.appendChild(el);
-    setPreviewed(true);
+    setPreviewTick((n) => n + 1);
     qc.invalidateQueries({ queryKey: ["conversations-recent"] });
   };
 
@@ -90,12 +127,7 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
       {agentsQ.isLoading ? (
         <Skeleton className="h-10 w-full rounded-md" />
       ) : !eligible.length ? (
-        <div className="rounded-lg border border-dashed p-6 text-center">
-          <p className="text-sm text-muted-foreground">{t("ch.noAgents")}</p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => navigate("agents")}>
-            {t("ch.goAgents")}
-          </Button>
-        </div>
+        <EmptyState icon={Bot} title={t("ch.noAgents")} action={<Button variant="outline" size="sm" onClick={() => navigate("agents")}>{t("ch.goAgents")}</Button>} />
       ) : (
         <div className="space-y-4">
           <div className="space-y-1.5">
@@ -268,7 +300,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
             {/* Status row */}
             <div className="flex flex-wrap items-center gap-2">
               {wa.status === "CONNECTED" ? (
-                <Badge variant="secondary" className="border-transparent bg-success/15 text-success">
+                <Badge variant="secondary" className="border-transparent bg-success/10 text-success">
                   {t("status.CONNECTED")}
                 </Badge>
               ) : (
@@ -341,7 +373,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 <AlertDialogFooter>
                   <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                   <AlertDialogAction
-                    className="bg-destructive text-white hover:bg-destructive/90"
+                    className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
                     disabled={disconnect.isPending}
                     onClick={() => disconnect.mutate(wa.id)}
                   >

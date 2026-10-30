@@ -1,17 +1,32 @@
 import { NextRequest } from "next/server";
+import { z } from "zod";
 import { db } from "@/lib/db";
-import { handleApiError, jsonOk } from "@/lib/server/http";
+import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toConversationDTO } from "@/lib/server/serialize";
+import { API_ERROR_CODES } from "@/lib/types";
 
 export async function GET(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
     const sp = req.nextUrl.searchParams;
-    const status = sp.get("status");
-    const channel = sp.get("channel");
-    const agentId = sp.get("agentId");
-    const q = sp.get("q");
+    // Validate the client-supplied filters (zod-everywhere contract) before
+    // they reach the Prisma where-clause.
+    const parsed = z
+      .object({
+        status: z.string().max(40).optional(),
+        channel: z.string().max(40).optional(),
+        agentId: z.string().max(64).optional(),
+        q: z.string().max(120).optional(),
+      })
+      .safeParse({
+        status: sp.get("status") ?? undefined,
+        channel: sp.get("channel") ?? undefined,
+        agentId: sp.get("agentId") ?? undefined,
+        q: sp.get("q") ?? undefined,
+      });
+    if (!parsed.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "معايير تصفية غير صالحة", 400);
+    const { status, channel, agentId, q } = parsed.data;
 
     const conversations = await db.conversation.findMany({
       where: {

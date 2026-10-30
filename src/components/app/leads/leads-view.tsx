@@ -139,7 +139,7 @@ export function LeadsView() {
               onClick={() => setStatusF(s)}
               aria-pressed={statusF === s}
               className={cn(
-                "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 statusF === s
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -524,7 +524,19 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        // Cancelling discards the draft — reopening must not resurrect it.
+        if (!o) {
+          setName("");
+          setPhone("");
+          setEmail("");
+          setInterest("");
+        }
+        onOpenChange(o);
+      }}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("biz.leads.addTitle")}</DialogTitle>

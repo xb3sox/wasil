@@ -86,3 +86,41 @@ export function assertAllowedOrigin(
   const ok = allowed.some((a) => host === a.replace(/^https?:\/\//, ""));
   if (!ok) throw new HttpError(API_ERROR_CODES.FORBIDDEN, "origin_not_allowed", 403);
 }
+
+/**
+ * CORS headers for the public widget endpoints. The widget script runs on
+ * customer sites and fetches the API cross-origin, so responses must echo the
+ * request Origin when it is permitted (same policy as `assertAllowedOrigin`:
+ * empty allowlist = allow all; otherwise host must match). Without these
+ * headers the browser blocks the response and the widget can never work off-site.
+ */
+export function widgetCorsHeaders(
+  allowedOrigins: string,
+  req: { headers: { get(name: string): string | null } },
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "access-control-allow-headers": "content-type",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-max-age": "86400",
+    vary: "origin",
+  };
+  const origin = req.headers.get("origin") ?? "";
+  if (!origin) return headers;
+  let host = "";
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return headers;
+  }
+  const allowed = parseJson<string[]>(allowedOrigins, []);
+  if (allowed.length === 0 || allowed.some((a) => host === a.replace(/^https?:\/\//, ""))) {
+    headers["access-control-allow-origin"] = origin;
+  }
+  return headers;
+}
+
+/** Attach CORS headers to any Response (mutable in route handlers). */
+export function withCors(res: Response, cors: Record<string, string>): Response {
+  for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+  return res;
+}

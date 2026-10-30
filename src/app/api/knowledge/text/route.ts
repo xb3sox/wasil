@@ -1,8 +1,10 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { handleApiError, parseBody, jsonOk } from "@/lib/server/http";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { createKnowledgeSource } from "@/lib/server/knowledge";
+import { rateLimit } from "@/lib/server/ratelimit";
+import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
   title: z.string().min(1).max(200),
@@ -13,6 +15,8 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("AGENT_MANAGER");
+    const rl = rateLimit(`kadd:${ctx.userId}`, 20, 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات الإضافة — انتظر قليلًا", 429);
     const data = await parseBody(req, schema);
     const src = await createKnowledgeSource({
       orgId: ctx.orgId, userId: ctx.userId, userName: ctx.userName,

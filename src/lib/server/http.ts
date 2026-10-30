@@ -27,6 +27,13 @@ export async function parseBody<T>(req: NextRequest, schema: ZodType<T>): Promis
   if (!req.headers.get("content-type")?.includes("application/json")) {
     throw new HttpError(API_ERROR_CODES.VALIDATION, "Unsupported Media Type", 415);
   }
+  // Memory-DoS guard: reject oversized bodies BEFORE buffering them. The
+  // largest legitimate payload is a 4 000-char playground message — 1 MB is a
+  // generous ceiling that still blocks multi-GB unauthenticated uploads.
+  const contentLength = Number(req.headers.get("content-length") ?? "0");
+  if (contentLength > 1024 * 1024) {
+    throw new HttpError(API_ERROR_CODES.VALIDATION, "Payload too large", 413);
+  }
   let raw: unknown;
   try {
     raw = await req.json();
@@ -48,5 +55,5 @@ export function handleApiError(err: unknown) {
     return jsonError(err.code, err.message, err.status, err.details);
   }
   console.error("[api] unhandled", err);
-  return jsonError(API_ERROR_CODES.INTERNAL, "Something went wrong", 500);
+  return jsonError(API_ERROR_CODES.INTERNAL, "حدث خطأ داخلي — حاول مجددًا", 500);
 }

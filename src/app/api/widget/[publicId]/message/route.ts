@@ -5,7 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { runChatTurn, sseStream } from "@/lib/server/chat-engine";
 import { assertMessageQuota } from "@/lib/server/usage";
-import { assertAllowedOrigin } from "@/lib/server/agent-utils";
+import { assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -13,6 +13,16 @@ const schema = z.object({
   conversationId: z.string().max(64).nullish(),
   message: z.string().min(1).max(2000),
 });
+
+/** CORS preflight for cross-site widget embedding. */
+export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
+  const { publicId } = await params;
+  const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } });
+  return new Response(null, {
+    status: 204,
+    headers: widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req),
+  });
+}
 
 /** Public widget chat — rate-limited, quota-enforced, tenant-isolated, SSE streaming. */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
@@ -31,6 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const agent = await db.agent.findUnique({ where: { publicId } });
     if (!agent || agent.status !== "ACTIVE") throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
     assertAllowedOrigin(agent.allowedOrigins, req);
+    const cors = widgetCorsHeaders(agent.allowedOrigins, req);
 
     await assertMessageQuota(agent.orgId);
 
@@ -55,14 +66,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       message,
       stream: true,
     });
-    return new Response(sseStream(gen), {
-      headers: {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-cache, no-transform",
-        connection: "keep-alive",
-      },
-    });
+    return withCors(
+      new Response(sseStream(gen), {
+        headers: {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+        },
+      }),
+      cors,
+    );
   } catch (e) {
-    return handleApiError(e);
+    const { publicId } = await params;
+    const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } }).catch(() => null);
+    return withCors(handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
   }
 }

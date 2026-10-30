@@ -66,7 +66,7 @@ export function BillingView() {
       <Alert className="border-warning/40 bg-warning/10 text-warning">
         <ShieldAlert className="text-warning" />
         <AlertTitle>{t("bl.sandboxTitle")}</AlertTitle>
-        <AlertDescription className="text-warning/90">{t("bl.sandboxDesc")}</AlertDescription>
+        <AlertDescription className="text-warning">{t("bl.sandboxDesc")}</AlertDescription>
       </Alert>
 
       {/* Current plan */}
@@ -162,7 +162,7 @@ export function BillingView() {
               </div>
               <ul className="mt-4 flex-1 space-y-2">
                 {featuresOf(p).map((f) => (
-                  <li key={f} className="flex items-start gap-2 text-[13px] text-muted-foreground">
+                  <li key={f} className="flex items-start gap-2 text-sm text-muted-foreground">
                     <Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
                     {f}
                   </li>
@@ -189,7 +189,7 @@ export function BillingView() {
         {/* Enterprise */}
         <section className="flex flex-col rounded-xl border border-dashed bg-card p-5" aria-label={t("bl.enterpriseTitle")}>
           <h3 className="text-sm font-semibold">{t("bl.enterpriseTitle")}</h3>
-          <p className="mt-2 flex-1 text-[13px] leading-relaxed text-muted-foreground">{t("bl.enterpriseDesc")}</p>
+          <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">{t("bl.enterpriseDesc")}</p>
           <Button className="mt-4 w-full" variant="outline" asChild>
             <a href="mailto:sales@wasil.ai">{t("bl.contactUs")}</a>
           </Button>

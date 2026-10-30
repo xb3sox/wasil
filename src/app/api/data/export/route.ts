@@ -23,7 +23,9 @@ export async function GET() {
       db.auditEvent.findMany({ where: { orgId: ctx.orgId }, orderBy: { occurredAt: "desc" }, take: 500 }),
     ]);
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.DATA_EXPORT });
-    return jsonOk({
+    // Contract: the client downloads `res.json` as the export file — serialize
+    // here so the file is valid JSON (not the string "undefined").
+    const payload = {
       exportedAt: new Date().toISOString(),
       org,
       agents,
@@ -34,7 +36,8 @@ export async function GET() {
       usageRecords: usage,
       auditEvents: audits,
       note: "بيانات مساحة عملك كاملة بصيغة JSON — أُنشئت بطلب من صاحب البيانات (سجل تدقيق).",
-    });
+    };
+    return jsonOk({ json: JSON.stringify(payload, null, 2) });
   } catch (e) {
     return handleApiError(e);
   }

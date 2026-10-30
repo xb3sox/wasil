@@ -51,11 +51,13 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
   const [deleteTarget, setDeleteTarget] = React.useState<KnowledgeSourceDTO | null>(null);
 
   const effectiveAgentId = agentId ?? (agentFilter !== "all" ? agentFilter : undefined);
-  const qKey = agentId ?? "org";
+  // Org-wide view: the agent filter must drive BOTH the cache key and the
+  // query — otherwise the dropdown renders but the list never changes.
+  const qKey = agentId ?? agentFilter;
 
   const sourcesQ = useQuery({
     queryKey: ["knowledge", qKey],
-    queryFn: () => api.knowledge.list(agentId ? { agentId } : undefined),
+    queryFn: () => api.knowledge.list(effectiveAgentId ? { agentId: effectiveAgentId } : undefined),
     refetchInterval: (q) => (q.state.data?.some((s) => s.status === "PENDING" || s.status === "PROCESSING") ? 3000 : false),
   });
 
@@ -280,7 +282,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
                 <TableRow key={s.id}>
                   <TableCell className="max-w-52">
                     <div className="flex items-start gap-2">
-                      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <TypeIcon type={s.type} />
                       </span>
                       <div className="min-w-0">
@@ -418,7 +420,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
           <AlertDialogFooter>
             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
               disabled={removeMut.isPending}
               onClick={(e) => {
                 e.preventDefault();

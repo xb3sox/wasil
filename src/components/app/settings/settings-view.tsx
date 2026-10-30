@@ -85,7 +85,7 @@ export function SettingsView() {
 /* ─────────────────────────── Workspace ─────────────────────────── */
 
 function WorkspaceTab() {
-  const { t, lang } = useI18n();
+  const { t, lang, setLang } = useI18n();
   const { activeOrg, activeRole, setActiveOrg } = useApp();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -150,7 +150,14 @@ function WorkspaceTab() {
               <Label htmlFor="ws-locale">{t("st.wsLocale")}</Label>
               <Select
                 value={activeOrg.locale}
-                onValueChange={(v) => isAdmin && update.mutate({ locale: v })}
+                onValueChange={(v) => {
+                  if (!isAdmin) return;
+                  // This control is labeled "Interface language" — it must
+                  // actually switch the UI language, not just persist the org
+                  // default for new members.
+                  if (v === "ar" || v === "en") setLang(v);
+                  update.mutate({ locale: v });
+                }}
                 disabled={!isAdmin}
               >
                 <SelectTrigger id="ws-locale" className="w-full">
@@ -437,7 +444,7 @@ function TeamTab() {
                             <AlertDialogFooter>
                               <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                               <AlertDialogAction
-                                className="bg-destructive text-white hover:bg-destructive/90"
+                                className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
                                 disabled={remove.isPending}
                                 onClick={() => remove.mutate(m.id)}
                               >
@@ -503,6 +510,9 @@ function DataTab() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const isAdmin = can(activeRole, "ADMIN");
+  // Server enforces OWNER for org deletion — gating the UI on ADMIN would let
+  // non-owners reach an enabled danger zone that always 403s.
+  const isOwner = activeRole === "OWNER";
   const [confirmName, setConfirmName] = useState("");
   const [dangerOpen, setDangerOpen] = useState(false);
 
@@ -534,7 +544,9 @@ function DataTab() {
   });
 
   const deleteAll = useMutation({
-    mutationFn: () => api.data.deleteAll(),
+    // The typed confirmation must be transmitted — the server rejects an empty
+    // body with 400 before any role check.
+    mutationFn: (name: string) => api.data.deleteAll(name),
     onSuccess: () => {
       toast({ description: t("st.dangerToast") });
       setConfirmName("");
@@ -597,7 +609,7 @@ function DataTab() {
           </div>
           <AlertDialog open={dangerOpen} onOpenChange={setDangerOpen}>
             <AlertDialogTrigger asChild>
-              <Button variant="destructive" disabled={!isAdmin}>
+              <Button variant="destructive" disabled={!isOwner}>
                 <Trash2 className="size-4" />
                 {t("st.dangerConfirm")}
               </Button>
@@ -616,15 +628,16 @@ function DataTab() {
                   placeholder={activeOrg.name}
                   autoComplete="off"
                 />
+                {!isOwner && <p className="text-xs text-destructive">{t("st.dangerOwnerOnly")}</p>}
               </div>
               <AlertDialogFooter>
                 <AlertDialogCancel onClick={() => setConfirmName("")}>{t("common.cancel")}</AlertDialogCancel>
                 <AlertDialogAction
-                  className="bg-destructive text-white hover:bg-destructive/90"
-                  disabled={confirmName !== activeOrg.name || deleteAll.isPending}
+                  className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+                  disabled={!isOwner || confirmName !== activeOrg.name || deleteAll.isPending}
                   onClick={(e) => {
                     e.preventDefault();
-                    deleteAll.mutate();
+                    deleteAll.mutate(confirmName);
                   }}
                 >
                   {deleteAll.isPending ? t("common.loading") : t("st.dangerConfirm")}

@@ -10,9 +10,26 @@ import { API_ERROR_CODES } from "@/lib/types";
 export async function GET(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
-    const status = req.nextUrl.searchParams.get("status");
+    const sp = req.nextUrl.searchParams;
+    const status = sp.get("status") ?? undefined;
+    const q = (sp.get("q") ?? "").trim();
     const leads = await db.lead.findMany({
-      where: { orgId: ctx.orgId, ...(status ? { status } : {}) },
+      where: {
+        orgId: ctx.orgId,
+        ...(status ? { status } : {}),
+        // Text search across the lead's visible fields — the UI search box
+        // sends `q` and expects server-side filtering.
+        ...(q
+          ? {
+              OR: [
+                { name: { contains: q } },
+                { phone: { contains: q } },
+                { email: { contains: q } },
+                { interest: { contains: q } },
+              ],
+            }
+          : {}),
+      },
       include: { assignedTo: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
       take: 200,

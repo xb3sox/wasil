@@ -43,6 +43,7 @@ export function AgentsView() {
   const [filter, setFilter] = React.useState<StatusFilter>("ALL");
   const [wizardOpen, setWizardOpen] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<AgentDTO | null>(null);
+  const [togglingId, setTogglingId] = React.useState<string | null>(null);
 
   const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
   const agents = agentsQ.data ?? [];
@@ -116,7 +117,7 @@ export function AgentsView() {
             onClick={() => setFilter(f)}
             aria-pressed={filter === f}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               filter === f ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:text-foreground",
             )}
           >
@@ -161,8 +162,13 @@ export function AgentsView() {
               agent={a}
               canManage={canManage}
               onOpen={() => navigate("agent-detail", { agentId: a.id })}
-              onToggle={(action) => toggleMut.mutate({ id: a.id, action })}
-              toggling={toggleMut.isPending}
+              onToggle={(action) => {
+                // Track the in-flight agent so only ITS actions disable — a
+                // global isPending froze every other card mid-toggle.
+                setTogglingId(a.id);
+                toggleMut.mutate({ id: a.id, action }, { onSettled: () => setTogglingId(null) });
+              }}
+              toggling={togglingId === a.id}
               onDelete={() => setDeleteTarget(a)}
             />
           ))}
@@ -181,7 +187,7 @@ export function AgentsView() {
           <AlertDialogFooter>
             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
               disabled={removeMut.isPending}
               onClick={(e) => {
                 e.preventDefault();

@@ -24,8 +24,10 @@ export async function POST(req: NextRequest) {
     const user = await requireUser();
     const data = await parseBody(req, schema);
 
-    // Workspace cap per user (sandbox abuse guard).
-    const owned = await db.membership.count({ where: { userId: user.id } });
+    // Workspace cap per user (sandbox abuse guard) — counts ORGANIZATIONS the
+    // user OWNS, not memberships: being invited to other orgs must not consume
+    // the user's ability to create their own workspace.
+    const owned = await db.membership.count({ where: { userId: user.id, role: "OWNER" } });
     if (owned >= 5) {
       throw new HttpError(API_ERROR_CODES.VALIDATION, "وصلت للحد الأقصى من مساحات العمل — 5", 403);
     }

@@ -5,6 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireAuth } from "@/lib/server/guard";
 import { runChatTurn } from "@/lib/server/chat-engine";
 import { assertMessageQuota } from "@/lib/server/usage";
+import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -19,6 +20,10 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
+    // Full AI turn per call — a runaway client could burn the monthly quota in
+    // seconds, so rate-limit per user like the other AI entry points.
+    const rl = rateLimit(`sim:${ctx.userId}`, 10, 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر دقيقة ثم أعد", 429);
     const { from, text } = await parseBody(req, schema);
     await assertMessageQuota(ctx.orgId);
 
@@ -52,7 +57,10 @@ export async function POST(req: NextRequest) {
         if (ev.action === "escalated") escalated = true;
       }
       if (ev.type === "error") {
-        throw new HttpError("INTERNAL", ev.message ?? "تعذرت معالجة الرسالة", 500);
+        // Engine errors are client-fixable states (paused agent, human
+        // handling, exhausted quota) — surface them as 409/429, not 500.
+        const status = ev.code === "QUOTA_EXCEEDED" ? 429 : ev.code === "INTERNAL" ? 500 : 409;
+        throw new HttpError(ev.code ?? "INTERNAL", ev.message ?? "تعذرت معالجة الرسالة", status);
       }
     }
     return jsonOk({ conversationId, leadCreated, appointmentCreated, escalated });

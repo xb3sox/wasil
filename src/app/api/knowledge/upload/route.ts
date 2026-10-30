@@ -22,6 +22,12 @@ export async function POST(req: NextRequest) {
     const ctx = await requireAuth("AGENT_MANAGER");
     const rl = rateLimit(`upload:${ctx.orgId}`, 20, 5 * 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات الرفع — انتظر قليلًا ثم أعد المحاولة", 429);
+    // formData() spools the whole body into memory before we can check the
+    // file size — gate on the request-level length first (10 MB body ceiling).
+    const contentLength = Number(req.headers.get("content-length") ?? "0");
+    if (contentLength > MAX_SIZE + 64 * 1024) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "حجم الملف يتجاوز 10 ميجابايت", 413);
+    }
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File)) throw new HttpError(API_ERROR_CODES.VALIDATION, "لم يتم إرفاق ملف", 400);

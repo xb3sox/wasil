@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { riyadhDayKey } from "@/lib/tz";
+import { getEntitlements } from "@/lib/server/usage";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { AnalyticsOverview } from "@/lib/types";
 
@@ -110,13 +111,22 @@ export async function GET(req: NextRequest) {
       }),
     );
 
+    // Plan cap comes straight from entitlements — the client previously got a
+    // hardcoded 0 here and rendered "42 / 0" with a full red usage bar.
+    let limitMessages = 0;
+    try {
+      limitMessages = (await getEntitlements(ctx.orgId)).messagesPerMonth;
+    } catch {
+      /* org missing — keep 0 */
+    }
+
     const usage = {
       usedMessages: usageAgg._sum.billableUnits ?? 0,
       inputTokens: usageAgg._sum.inputTokens ?? 0,
       outputTokens: usageAgg._sum.outputTokens ?? 0,
       providerCost: usageAgg._sum.providerCost ?? 0,
       billableUnits: usageAgg._sum.billableUnits ?? 0,
-      limitMessages: 0, // filled by client from usage summary when needed
+      limitMessages,
       periodStart: start.toISOString(),
     };
 

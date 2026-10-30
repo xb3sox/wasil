@@ -6,6 +6,7 @@ import { requireAuth } from "@/lib/server/guard";
 import { getOrgAgent } from "@/lib/server/agent-utils";
 import { runChatTurn, sseStream } from "@/lib/server/chat-engine";
 import { assertMessageQuota } from "@/lib/server/usage";
+import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -19,13 +20,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { id } = await params;
     const agent = await getOrgAgent(ctx.orgId, id);
     if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
+    const rl = rateLimit(`pg:${ctx.userId}`, 30, 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من الرسائل — انتظر دقيقة ثم أعد", 429);
     const { message, conversationId } = await parseBody(req, schema);
     await assertMessageQuota(ctx.orgId);
+
+    // Bind the supplied conversation to THIS agent (same rule as the widget
+    // route): a playground session started with agent A must never be
+    // continued under agent B — mixed history and misattributed usage.
+    let activeConversationId = conversationId ?? null;
+    if (activeConversationId) {
+      const conv = await db.conversation.findFirst({
+        where: { id: activeConversationId, orgId: ctx.orgId, agentId: id, channel: "PLAYGROUND" },
+        select: { id: true },
+      });
+      if (!conv) activeConversationId = null; // stale/foreign id → start a fresh thread
+    }
 
     const gen = runChatTurn({
       orgId: ctx.orgId,
       agentId: id,
-      conversationId: conversationId ?? null,
+      conversationId: activeConversationId,
       channel: "PLAYGROUND",
       message,
       stream: true,

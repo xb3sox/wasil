@@ -25,6 +25,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -61,7 +62,9 @@
   --card-foreground: oklch(0.235 0.022 252);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.235 0.022 252);
-  --primary: oklch(0.515 0.079 195);
+  /* Deep teal brand — 0.49L keeps text-primary/10-tint pairings (sidebar nav,
+     filter chips) at ≥4.5:1 in light mode; solid buttons improve as well. */
+  --primary: oklch(0.49 0.082 195);
   --primary-foreground: oklch(0.985 0.005 95);
   --secondary: oklch(0.955 0.008 100);
   --secondary-foreground: oklch(0.3 0.02 252);
@@ -71,15 +74,15 @@
   --accent-foreground: oklch(0.35 0.06 195);
   --destructive: oklch(0.55 0.19 27);
   --destructive-foreground: oklch(0.99 0 0);
-  --success: oklch(0.55 0.12 155);
+  --success: oklch(0.52 0.12 155);
   --success-foreground: oklch(0.99 0 0);
   /* Same lightness as destructive/success so `text-warning` passes WCAG AA
-     (≥4.5:1) on light surfaces; the foreground stays light for solid-badges. */
-  --warning: oklch(0.55 0.12 65);
+     (≥4.5:1) on light surfaces (incl. /10 tints); foreground stays light for solid-badges. */
+  --warning: oklch(0.52 0.12 65);
   --warning-foreground: oklch(0.99 0 0);
   --border: oklch(0.9 0.008 100);
   --input: oklch(0.9 0.008 100);
-  --ring: oklch(0.515 0.079 195 / 0.55);
+  --ring: oklch(0.49 0.082 195 / 0.7);
   --chart-1: oklch(0.515 0.079 195);
   --chart-2: oklch(0.62 0.12 165);
   --chart-3: oklch(0.72 0.13 85);
@@ -87,12 +90,12 @@
   --chart-5: oklch(0.45 0.06 250);
   --sidebar: oklch(0.975 0.006 100);
   --sidebar-foreground: oklch(0.28 0.02 252);
-  --sidebar-primary: oklch(0.515 0.079 195);
+  --sidebar-primary: oklch(0.49 0.082 195);
   --sidebar-primary-foreground: oklch(0.985 0.005 95);
   --sidebar-accent: oklch(0.94 0.02 178);
   --sidebar-accent-foreground: oklch(0.35 0.06 195);
   --sidebar-border: oklch(0.905 0.008 100);
-  --sidebar-ring: oklch(0.515 0.079 195 / 0.55);
+  --sidebar-ring: oklch(0.49 0.082 195 / 0.7);
 }
 
 .dark {
@@ -110,7 +113,9 @@
   --muted-foreground: oklch(0.68 0.015 250);
   --accent: oklch(0.3 0.035 195);
   --accent-foreground: oklch(0.88 0.05 185);
-  --destructive: oklch(0.62 0.19 27);
+  /* 0.68L: `text-destructive` on card / /10 tints clears WCAG AA in dark mode
+     (0.62L measured 3.9–4.3:1 on the error banners used across views). */
+  --destructive: oklch(0.68 0.16 25);
   --destructive-foreground: oklch(0.99 0 0);
   --success: oklch(0.7 0.13 158);
   --success-foreground: oklch(0.18 0.03 220);
@@ -118,7 +123,7 @@
   --warning-foreground: oklch(0.2 0.04 70);
   --border: oklch(0.31 0.018 250);
   --input: oklch(0.31 0.018 250);
-  --ring: oklch(0.72 0.1 185 / 0.5);
+  --ring: oklch(0.72 0.1 185 / 0.6);
   --chart-1: oklch(0.72 0.1 185);
   --chart-2: oklch(0.7 0.12 165);
   --chart-3: oklch(0.78 0.13 85);
@@ -131,7 +136,7 @@
   --sidebar-accent: oklch(0.27 0.025 195);
   --sidebar-accent-foreground: oklch(0.9 0.04 185);
   --sidebar-border: oklch(0.28 0.016 250);
-  --sidebar-ring: oklch(0.72 0.1 185 / 0.5);
+  --sidebar-ring: oklch(0.72 0.1 185 / 0.6);
 }
 
 @layer base {

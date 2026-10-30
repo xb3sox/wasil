@@ -1,9 +1,49 @@
 # Wasil AI — واصل AI — PROGRESS.md
 
 ## Current phase
-**Phase 12 (round-2 review: code + UX/UI + design system) — complete, browser-verified.**
+**Phase 13 (round-3 review: code + UX/UI + design system) — complete, browser-verified.**
 
-## Round-2 review (latest session) — issues found & fixed
+## Round-3 review (latest session) — issues found & fixed
+Backend (P1):
+1. **Invite deep-links never joined the org** — client register sent `invite`, server schema expects `inviteToken`; zod silently stripped it. Fixed both sides; invites are also now **email-bound** (a forwarded token can't grant membership).
+2. **PDPL data export downloaded `"undefined"`** — server returned the payload bare, client reads `res.json`. Fixed: server wraps `{ json: JSON.stringify(payload) }`.
+3. **Widget could never work on customer sites** — relative fetch URLs hit the customer's origin, and no CORS headers anywhere. Fixed: API base derived from `script.src` origin in widget.js + `widgetCorsHeaders()`/OPTIONS preflight on all three `/api/widget/[publicId]/*` routes (same origin-allowlist policy).
+4. **Unbounded body buffering (memory DoS)** — 1 MB `content-length` gate in `parseBody`, 1 MB in the WhatsApp webhook (before HMAC buffering), 10 MB on knowledge upload.
+
+Backend (P2):
+5. Duplicate-agent no longer bypasses the knowledge-source quota; copies count against the plan cap.
+6. Re-inviting an email refreshes the PENDING invite (token/role) instead of stacking quota-eating duplicates; revokes are audited as `team.revoke` (own label).
+7. `reprocess` maps fetch failures to the URL_ERRORS dictionary and returns a 200/FAILED DTO on ingest failure (no more raw 500s); chunk-overlap is stripped when rebuilding text so reprocessing no longer grows content.
+8. i18n: `assertMessageQuota`/org-not-found/500 fallback now Arabic (consistent with the in-stream quota message).
+9. `sseStream` guards every enqueue — client disconnects no longer crash the stream; the turn still drains to completion so replies + billable usage persist.
+10. AI stays suspended on `ESCALATED` conversations (previously kept answering after "تم تحويل المحادثة لموظف").
+11. Message table gained `@@index([orgId, createdAt])` (analytics counts/series were full scans).
+12. Rate limits: playground 30/min·user, inbound simulator 10/min·user, human replies 60/min·user, knowledge add 20/min·user (text/FAQ/URL).
+13. Webhook HMAC now `timingSafeEqual`; playground conversationId is bound to the agent (no cross-agent history/usage mixing); org workspace cap counts OWNED orgs (invites no longer consume it); demo-seed race guard uses a deterministic publicId (P2002 actually arbitrates); expired sessions swept on login; conversations GET validates its filter params.
+
+Frontend (P1):
+14. **"Delete all data" could never succeed** — client sent no body and the UI gated on ADMIN while the server demands OWNER. Fixed: typed confirmation is transmitted, gate + hint are OWNER-aware.
+15. **Leads search box did nothing** — server now filters name/phone/email/interest by `q`.
+16. **Analytics usage meter showed "X / 0" + full red bar** — server fills `limitMessages` from entitlements (verified "85 / 5,000").
+17. **Knowledge agent filter was dead UI** — the dropdown now drives both the cache key and the query (verified 8 → 1 rows).
+18. **Widget preview worked once per session** — channels preview now resets `__wasilWidgetLoaded` + bumps `__wasilWidgetGen` (module-scope boot/sweep helpers run from an effect; sweep on unmount), verified across two previews.
+19. Widget honors the agent's saved **position** (`--w-end/--w-start` CSS vars) and brand color on send-button/typing-dots/focus; close button has aria-label; Escape closes; focus returns to launcher; history capped at 50 entries.
+20. Billing rendered "SAR 149 / /month" in English — EN `bl.perMonth` fixed to "month".
+
+Frontend (P2):
+21. Inbox: appointments card got an error+retry row (no longer lies "no requests"); chat header got an error branch (no endless skeleton); WAITING dot is amber (was gray = looked RESOLVED).
+22. Audit log: added missing labels (`knowledge.add`, `knowledge.reprocess`, `conversation.resume_ai`, `billing.plan_change`, `appointment.create`, `team.revoke`) — no more raw machine keys.
+23. Settings "Interface language" now actually switches the UI (setLang) in addition to persisting the org default.
+24. `errorMessage()` localizes Arabic server errors for EN users via a code→EN map (auth failures, permissions, quota, rate limits…).
+25. Add-lead dialog no longer resurrects the abandoned draft on cancel; agent pause/resume only disables the card in flight (not every card).
+
+Design system:
+26. Token contrast (WCAG AA verified both modes): light `--warning`/`--success` → 0.52L (tints now pass), light `--primary`/`--ring`/`--sidebar-*` → 0.49L/0.7α (sidebar nav + chips pass), dark `--destructive` → 0.68L (error banners pass), `--ring` alphas up to 3:1.
+27. `--color-destructive-foreground` registered in `@theme inline` (was a no-op class — destructive toasts had 3.1:1 text).
+28. Legacy toast component: RTL-aware exit animation (`slide-out-to-start-full`), raw `red-*` classes replaced with token-based ones.
+29. Consistency: filter chips unified (`px-3 py-1.5` + focus-visible rings everywhere), row/list buttons got branded focus-visible rings, agent-detail title/typography tiers normalized, `p-3.5` off-rhythms → `p-4`, header card `p-4 sm:p-6`, icon chips `size-8 rounded-lg`, channels empty state uses the shared `EmptyState`, CONNECTED badge `/15` → `/10` tint, topbar `bg-card` (no-op backdrop-blur removed), dark-mode solid destructive buttons get `dark:bg-destructive/60`.
+
+## Round-2 review (previous session) — issues found & fixed
 Backend (P0/P1):
 1. **WhatsApp webhook never executed turns (P0)** — `await runChatTurn(...)` on an async *generator* resolves immediately; the body never ran (no reply, no usage). Fixed: drain with `for await`, isolate per-message errors, tolerate `P2002` from concurrent Meta retries.
 2. **Webhook bypassed the monthly quota (P1)** — every other entry point pre-checks `assertMessageQuota`; the webhook didn't. Fixed: engine-level guard `chatQuotaViolation()` inside `runChatTurn` (org plan cap **and** the previously-dead per-agent `usageLimitMessages` cap) before any billable work — no future caller can forget it.

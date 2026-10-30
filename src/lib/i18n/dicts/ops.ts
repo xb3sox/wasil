@@ -253,6 +253,7 @@ export const ops = {
       dangerTitle: "حذف جميع البيانات",
       dangerDesc: "سيتم حذف المحادثات والعملاء المحتملين والمواعيد وبيانات الاستخدام نهائيًا. لا يمكن التراجع عن هذا الإجراء.",
       dangerType: "اكتب اسم المساحة للتأكيد",
+      dangerOwnerOnly: "حذف جميع البيانات متاح لصاحب المساحة (المالك) فقط",
       dangerConfirm: "حذف نهائي",
       dangerToast: "تم حذف جميع البيانات",
       pdpl: "مبادئ حماية البيانات الشخصية السعودية (PDPL): تقليل البيانات، حد للاحتفاظ، حق الحذف — النصوص القانونية النهائية قيد المراجعة.",
@@ -276,6 +277,8 @@ export const ops = {
         },
         knowledge: {
           create: "إضافة مصدر معرفة",
+          add: "إضافة مصدر معرفة",
+          reprocess: "إعادة معالجة مصدر معرفة",
           update: "تعديل مصدر معرفة",
           delete: "حذف مصدر معرفة",
         },
@@ -283,6 +286,7 @@ export const ops = {
           escalate: "تحويل محادثة لموظف",
           assign: "إسناد محادثة",
           takeover: "استلام محادثة",
+          resume_ai: "استئناف الردود الآلية",
           resolve: "إغلاق محادثة",
         },
         lead: {
@@ -290,6 +294,7 @@ export const ops = {
           update: "تحديث عميل محتمل",
         },
         appointment: {
+          create: "طلب موعد جديد",
           update: "تحديث طلب موعد",
         },
         channel: {
@@ -308,6 +313,7 @@ export const ops = {
         },
         billing: {
           subscribe: "تفعيل خطة",
+          plan_change: "تغيير الخطة",
         },
         data: {
           export: "تصدير البيانات",
@@ -419,7 +425,9 @@ export const ops = {
       currentPlan: "Current plan",
       currentBadge: "Your current plan",
       freePlan: "Free plan",
-      perMonth: "/month",
+      // Billing view prefixes this with " / " — a leading slash here would
+      // render the double slash "SAR 149 / /month".
+      perMonth: "month",
       renews: "Subscription renews automatically at the start of each month (Riyadh time)",
       meterMessages: "Messages",
       meterAgents: "Agents",
@@ -558,6 +566,7 @@ export const ops = {
       dangerTitle: "Delete all data",
       dangerDesc: "Conversations, leads, appointments, and usage data will be permanently deleted. This cannot be undone.",
       dangerType: "Type the workspace name to confirm",
+      dangerOwnerOnly: "Deleting all data is restricted to the workspace owner",
       dangerConfirm: "Delete permanently",
       dangerToast: "All data deleted",
       pdpl: "Saudi Personal Data Protection Law (PDPL) principles: data minimization, retention limits, right to deletion — final legal text under review.",
@@ -580,6 +589,8 @@ export const ops = {
         },
         knowledge: {
           create: "Knowledge source added",
+          add: "Knowledge source added",
+          reprocess: "Knowledge source reprocessed",
           update: "Knowledge source updated",
           delete: "Knowledge source deleted",
         },
@@ -587,6 +598,7 @@ export const ops = {
           escalate: "Conversation escalated",
           assign: "Conversation assigned",
           takeover: "Conversation taken over",
+          resume_ai: "AI replies resumed",
           resolve: "Conversation resolved",
         },
         lead: {
@@ -594,6 +606,7 @@ export const ops = {
           update: "Lead updated",
         },
         appointment: {
+          create: "Appointment requested",
           update: "Appointment updated",
         },
         channel: {
@@ -612,6 +625,7 @@ export const ops = {
         },
         billing: {
           subscribe: "Plan activated",
+          plan_change: "Plan changed",
         },
         data: {
           export: "Data exported",

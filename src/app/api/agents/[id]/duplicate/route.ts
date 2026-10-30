@@ -19,6 +19,19 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     if (e.usedAgents >= e.agents) {
       throw new HttpError(API_ERROR_CODES.QUOTA, `خطتك تسمح بـ ${e.agents} وكلاء — قم بالترقية أو أرشف وكيلاً`, 429);
     }
+    const sources = await db.knowledgeSource.findMany({
+      where: { agentId: id, status: "READY" },
+      include: { chunks: true },
+    });
+    // Knowledge-source quota applies to copies too — otherwise duplicating an
+    // agent with N sources repeatedly inflates the org past the plan cap.
+    if (e.usedSources + sources.length > e.knowledgeSources) {
+      throw new HttpError(
+        API_ERROR_CODES.QUOTA,
+        `نسخ مصادر المعرفة ستتجاوز حد خطتك (${e.knowledgeSources} مصدر) — قم بالترقية أو احذف مصادر أولًا`,
+        429,
+      );
+    }
     const copy = await db.agent.create({
       data: {
         orgId: ctx.orgId,
@@ -42,10 +55,6 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       },
     });
     // duplicate READY knowledge sources
-    const sources = await db.knowledgeSource.findMany({
-      where: { agentId: id, status: "READY" },
-      include: { chunks: true },
-    });
     for (const s of sources) {
       const ns = await db.knowledgeSource.create({
         data: { orgId: ctx.orgId, agentId: copy.id, type: s.type, title: s.title, location: s.location, status: "PENDING" },

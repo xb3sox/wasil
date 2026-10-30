@@ -31,7 +31,7 @@ export interface Entitlements {
 
 export async function getEntitlements(orgId: string): Promise<Entitlements> {
   const org = await db.organization.findUnique({ where: { id: orgId } });
-  if (!org) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "Organization not found", 404);
+  if (!org) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "المساحة غير موجودة", 404);
   const plan = planOf(org.plan);
   const periodStart = currentPeriodStart();
   const [usedMessages, usedAgents, usedMembers, usedSources] = await Promise.all([
@@ -59,7 +59,7 @@ export async function assertMessageQuota(orgId: string) {
   if (e.usedMessages >= e.messagesPerMonth) {
     throw new HttpError(
       API_ERROR_CODES.QUOTA,
-      "Monthly AI message allowance exhausted — upgrade the plan to continue.",
+      "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار.",
       429,
       { used: e.usedMessages, limit: e.messagesPerMonth },
     );

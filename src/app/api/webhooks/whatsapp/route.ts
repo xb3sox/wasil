@@ -63,10 +63,17 @@ export async function POST(req: NextRequest) {
     let body: WaPayload;
     const signature = req.headers.get("x-hub-signature-256");
     if (!signature) return new Response("Unauthorized", { status: 401 });
-    const { createHmac } = await import("node:crypto");
+    // Memory-DoS guard: Meta payloads are small JSON — refuse oversized bodies
+    // before buffering them for the HMAC check.
+    const contentLength = Number(req.headers.get("content-length") ?? "0");
+    if (contentLength > 1024 * 1024) return new Response("Payload too large", { status: 413 });
+    const { createHmac, timingSafeEqual } = await import("node:crypto");
     const raw = await req.text();
     const expected = "sha256=" + createHmac("sha256", secret).update(raw).digest("hex");
-    if (signature !== expected) return new Response("Unauthorized", { status: 401 });
+    // Constant-time comparison — same class of hardening as password verify.
+    const a = Buffer.from(signature, "utf8");
+    const b = Buffer.from(expected, "utf8");
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return new Response("Unauthorized", { status: 401 });
     body = JSON.parse(raw) as WaPayload;
 
     for (const entry of body.entry ?? []) {
