@@ -15,7 +15,7 @@ export async function POST(req: Request) {
 
     await ensureDemoData();
     const user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
-    if (!user) return jsonOk({ error: "INTERNAL" }, { status: 500 });
+    if (!user) throw new HttpError(API_ERROR_CODES.INTERNAL, "تعذر تجهيز بيئة العرض التجريبي — أعد المحاولة", 500);
 
     const membership = await db.membership.findFirst({ where: { userId: user.id } });
     const token = await createSession(user.id);

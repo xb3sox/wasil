@@ -24,6 +24,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const lead = await db.lead.findUnique({ where: { id } });
     if (!lead || lead.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "العميل المحتمل غير موجود", 404);
     const data = await parseBody(req, schema);
+    if (data.assignedUserId) {
+      // Assignee must be an actual member of this organization.
+      const member = await db.membership.findUnique({
+        where: { userId_orgId: { userId: data.assignedUserId, orgId: ctx.orgId } },
+      });
+      if (!member) throw new HttpError(API_ERROR_CODES.VALIDATION, "المستخدم غير موجود في هذه المساحة", 400);
+    }
     const updated = await db.lead.update({ where: { id }, data, include: { assignedTo: { select: { name: true } } } });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.LEAD_UPDATE, resourceRef: id, metadata: data as Record<string, unknown> });
     return jsonOk(toLeadDTO(updated));

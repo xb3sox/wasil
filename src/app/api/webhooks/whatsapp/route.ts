@@ -1,7 +1,10 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { parseJson } from "@/lib/server/json";
+import { jsonError } from "@/lib/server/http";
 import { runChatTurn } from "@/lib/server/chat-engine";
+import { rateLimit, clientIp } from "@/lib/server/ratelimit";
+import { API_ERROR_CODES } from "@/lib/types";
 
 /**
  * WhatsApp Cloud API webhook (spec §11).
@@ -9,9 +12,9 @@ import { runChatTurn } from "@/lib/server/chat-engine";
  * GET  = Meta verification handshake (hub.mode/hub.verify_token/hub.challenge).
  * POST = signed event ingestion with idempotency (providerMessageId unique check).
  *
- * LIVE STATUS: signature validation uses WHATSAPP_APP_SECRET; without it we
- * reject unsigned POSTs in production and accept only when app-secret is unset
- * (sandbox). Real Cloud API credentials remain an external blocker.
+ * LIVE STATUS: signature validation uses WHATSAPP_APP_SECRET; POSTs without it
+ * are refused with 503 (WEBHOOK_NOT_CONFIGURED) — unsigned ingestion is never
+ * accepted. Real Cloud API credentials remain an external blocker.
  */
 
 export async function GET(req: NextRequest) {
@@ -47,20 +50,24 @@ interface WaPayload {
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = rateLimit(`wa-hook:${clientIp(req)}`, 60, 60_000);
+    if (!rl.ok) return jsonError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات التسليم — حاول لاحقًا", 429);
+
     // Signature verification (X-Hub-Signature-256) when app secret configured.
+    // Without the secret the webhook cannot be authenticated at all — refuse
+    // ingestion (503) instead of blindly accepting unsigned payloads.
     const secret = process.env.WHATSAPP_APP_SECRET;
-    let body: WaPayload;
-    if (secret) {
-      const signature = req.headers.get("x-hub-signature-256");
-      if (!signature) return new Response("Unauthorized", { status: 401 });
-      const { createHmac } = await import("node:crypto");
-      const raw = await req.text();
-      const expected = "sha256=" + createHmac("sha256", secret).update(raw).digest("hex");
-      if (signature !== expected) return new Response("Unauthorized", { status: 401 });
-      body = JSON.parse(raw) as WaPayload;
-    } else {
-      body = (await req.json()) as WaPayload;
+    if (!secret) {
+      return jsonError("WEBHOOK_NOT_CONFIGURED", "قناة واتساب غير مهيأة — أضف WHATSAPP_APP_SECRET", 503);
     }
+    let body: WaPayload;
+    const signature = req.headers.get("x-hub-signature-256");
+    if (!signature) return new Response("Unauthorized", { status: 401 });
+    const { createHmac } = await import("node:crypto");
+    const raw = await req.text();
+    const expected = "sha256=" + createHmac("sha256", secret).update(raw).digest("hex");
+    if (signature !== expected) return new Response("Unauthorized", { status: 401 });
+    body = JSON.parse(raw) as WaPayload;
 
     for (const entry of body.entry ?? []) {
       for (const change of entry.changes ?? []) {
@@ -72,7 +79,20 @@ export async function POST(req: NextRequest) {
           if (dupe) continue;
 
           const phone = msg.from.startsWith("+") ? msg.from : `+${msg.from}`;
-          const conn = await db.channelConnection.findFirst({
+          // Tenant resolution: prefer the channel whose config carries the
+          // phone_number_id Meta reports in value.metadata (multi-tenant safe);
+          // fall back to the most recent WhatsApp connection.
+          const phoneNumberId = value?.metadata?.phone_number_id;
+          let conn: { id: string; orgId: string } | null = null;
+          if (phoneNumberId) {
+            const candidates = await db.channelConnection.findMany({
+              where: { channelType: "WHATSAPP", status: { in: ["CONNECTED", "PENDING"] } },
+              orderBy: { createdAt: "desc" },
+              take: 25,
+            });
+            conn = candidates.find((c) => parseJson<{ phoneNumberId?: string | null }>(c.config, {}).phoneNumberId === phoneNumberId) ?? null;
+          }
+          conn ??= await db.channelConnection.findFirst({
             where: { channelType: "WHATSAPP", status: { in: ["CONNECTED", "PENDING"] } },
             orderBy: { createdAt: "desc" },
           });
@@ -84,6 +104,10 @@ export async function POST(req: NextRequest) {
             orderBy: { createdAt: "asc" },
           });
           if (!agent) continue;
+
+          // Last-moment dedupe — shrink the replay race window before any work.
+          const lastDupe = await db.message.findFirst({ where: { providerMessageId: msg.id } });
+          if (lastDupe) continue;
 
           await runChatTurn({
             orgId: conn.orgId,

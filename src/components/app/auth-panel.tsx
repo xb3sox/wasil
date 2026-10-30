@@ -4,7 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Sparkles, Loader2 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sparkles, Loader2, Eye, EyeOff } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
@@ -14,12 +15,25 @@ export function AuthPanel() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const { setUser, setActiveOrg } = useApp();
-  const [mode, setMode] = React.useState<"signin" | "signup">("signin");
+  // Invite deep-link (?invite=TOKEN): jump straight to sign-up and pass the
+  // token through registration so the invite is consumed on account creation.
+  const [inviteToken] = React.useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("invite");
+    } catch {
+      return null;
+    }
+  });
+  const [mode, setMode] = React.useState<"signin" | "signup">(inviteToken ? "signup" : "signin");
   const [form, setForm] = React.useState({ email: "", password: "", name: "", orgName: "" });
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [showPw, setShowPw] = React.useState(false);
 
-  const applyMe = (me: MeResponse) => {
+  const applyMe = async (me: MeResponse) => {
+    // Cancel any stale in-flight ["me"] fetch first — if it resolved after this
+    // setQueryData it would overwrite the fresh session and bounce the user out.
+    await qc.cancelQueries({ queryKey: ["me"] });
     qc.setQueryData(["me"], me);
     setUser(me.user);
     const m = me.memberships?.find((x) => x.org.id === me.activeOrgId) ?? me.memberships?.[0];
@@ -32,7 +46,7 @@ export function AuthPanel() {
     setError(null);
     try {
       await fn();
-      applyMe(await api.auth.me());
+      await applyMe(await api.auth.me());
     } catch (e) {
       setError(errorMessage(e, t("common.error")));
     } finally {
@@ -46,7 +60,15 @@ export function AuthPanel() {
       finish(() => api.auth.login(form.email.trim(), form.password));
     } else {
       if (form.password.length < 8) return setError(t("auth.weakPassword"));
-      finish(() => api.auth.register({ email: form.email.trim(), password: form.password, name: form.name.trim() || form.email.split("@")[0], orgName: form.orgName.trim() || undefined }));
+      finish(() =>
+        api.auth.register({
+          email: form.email.trim(),
+          password: form.password,
+          name: form.name.trim() || form.email.split("@")[0],
+          orgName: form.orgName.trim() || undefined,
+          invite: inviteToken ?? undefined,
+        }),
+      );
     }
   };
 
@@ -54,6 +76,12 @@ export function AuthPanel() {
     <div className="w-full max-w-sm">
       <h2 className="text-xl font-bold">{mode === "signin" ? t("auth.signInTitle") : t("auth.signUpTitle")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{mode === "signin" ? t("auth.signInSub") : t("auth.signUpSub")}</p>
+
+      {mode === "signup" && inviteToken && (
+        <p className="mt-3 rounded-lg bg-primary/10 px-3 py-2 text-sm text-primary" role="status">
+          {t("auth.inviteHint")}
+        </p>
+      )}
 
       <form onSubmit={submit} className="mt-6 space-y-4">
         {mode === "signup" && (
@@ -70,15 +98,51 @@ export function AuthPanel() {
         )}
         <div className="space-y-1.5">
           <Label htmlFor="auth-email">{t("auth.email")}</Label>
-          <Input id="auth-email" type="email" required dir="ltr" autoComplete="email" className="text-start" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@company.sa" />
+          <Input
+            id="auth-email"
+            type="email"
+            required
+            dir="ltr"
+            autoComplete="email"
+            className="text-start"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            placeholder="name@company.sa"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "auth-error" : undefined}
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="auth-password">{t("auth.password")}</Label>
-          <Input id="auth-password" type="password" required dir="ltr" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={mode === "signup" ? 8 : undefined} className="text-start" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="••••••••" />
+          <div className="relative">
+            <Input
+              id="auth-password"
+              type={showPw ? "text" : "password"}
+              required
+              dir="ltr"
+              autoComplete={mode === "signin" ? "current-password" : "new-password"}
+              minLength={mode === "signup" ? 8 : undefined}
+              className="text-start pe-10"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              placeholder="••••••••"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "auth-error" : undefined}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((v) => !v)}
+              className="absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+              aria-label={t("auth.togglePassword")}
+              aria-pressed={showPw}
+            >
+              {showPw ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+            </button>
+          </div>
         </div>
 
         {error && (
-          <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <p id="auth-error" role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {error}
           </p>
         )}
@@ -117,16 +181,26 @@ export function CreateOrgPanel() {
   const [industry, setIndustry] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // Once the org creation succeeds we must never call create again —
+  // re-submits only retry the ["me"] fetch.
+  const createdRef = React.useRef(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
     setBusy(true);
+    setError(null);
     try {
-      await api.org.create({ name: name.trim(), industry: industry || undefined });
-      const me = await api.auth.me();
+      if (!createdRef.current) {
+        await api.org.create({ name: name.trim(), industry: industry || undefined });
+        createdRef.current = true;
+        await qc.invalidateQueries({ queryKey: ["me"] });
+      }
+      // First submit (or retry after a failed me fetch) — never re-creates the org.
+      const me = await qc.fetchQuery({ queryKey: ["me"], queryFn: () => api.auth.me() });
+      await qc.cancelQueries({ queryKey: ["me"] });
       qc.setQueryData(["me"], me);
-      const m = me.memberships?.[0];
+      const m = me.memberships?.find((x) => x.org.id === me.activeOrgId) ?? me.memberships?.[0];
       setActiveOrgClientId(me.activeOrgId ?? null);
       setActiveOrg(m?.org ?? null, m?.role ?? null);
     } catch (err) {
@@ -146,20 +220,19 @@ export function CreateOrgPanel() {
         <Input id="org-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder={t("auth.orgNamePh")} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="org-industry">النشاط (اختياري)</Label>
-        <select
-          id="org-industry"
-          value={industry}
-          onChange={(e) => setIndustry(e.target.value)}
-          className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-        >
-          <option value="">—</option>
-          <option value="ECOMMERCE">تجارة إلكترونية</option>
-          <option value="REAL_ESTATE">عقارات</option>
-          <option value="SERVICES">خدمات مهنية</option>
-          <option value="APPOINTMENTS">مواعيد وحجوزات</option>
-          <option value="OTHER">أخرى</option>
-        </select>
+        <Label htmlFor="org-industry">{t("auth.industry")}</Label>
+        <Select value={industry} onValueChange={setIndustry}>
+          <SelectTrigger id="org-industry" className="w-full" aria-label={t("auth.industry")}>
+            <SelectValue placeholder="—" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ECOMMERCE">{t("auth.industryEcommerce")}</SelectItem>
+            <SelectItem value="REAL_ESTATE">{t("auth.industryRealEstate")}</SelectItem>
+            <SelectItem value="SERVICES">{t("auth.industryServices")}</SelectItem>
+            <SelectItem value="APPOINTMENTS">{t("auth.industryAppointments")}</SelectItem>
+            <SelectItem value="OTHER">{t("auth.industryOther")}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
       <Button type="submit" className="w-full" size="lg" disabled={busy || !name.trim()}>

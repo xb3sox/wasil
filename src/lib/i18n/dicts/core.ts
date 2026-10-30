@@ -64,6 +64,7 @@ export const core = {
       upgrade: "ترقية الخطة",
       message: "رسالة",
       messages: "رسائل",
+      internalNote: "ملاحظة داخلية",
     },
     status: {
       DRAFT: "مسودة",
@@ -130,9 +131,28 @@ export const core = {
       emailTaken: "هذا البريد مستخدم مسبقًا",
       weakPassword: "كلمة المرور يجب ألا تقل عن ٨ أحرف",
       welcome: "مرحبًا {name} 👋",
+      inviteHint: "تمت دعوتك للانضمام إلى مساحة عمل — أنشئ حسابك للمتابعة",
+      togglePassword: "إظهار/إخفاء كلمة المرور",
+      industry: "النشاط (اختياري)",
+      industryEcommerce: "تجارة إلكترونية",
+      industryRealEstate: "عقارات",
+      industryServices: "خدمات مهنية",
+      industryAppointments: "مواعيد وحجوزات",
+      industryOther: "أخرى",
       creatingOrg: "أنشئ مساحة عمل لنشاطك التجاري",
       orgNamePh: "مثال: متجر الرياض للعطور",
       createOrg: "إنشاء مساحة العمل",
+    },
+    me: {
+      errorTitle: "تعذر تحميل بياناتك",
+      errorDesc: "حدث خطأ أثناء جلب بيانات حسابك — تحقق من اتصالك ثم أعد المحاولة",
+    },
+    org: {
+      switched: "تم التبديل إلى {name}",
+      switchFailed: "تعذر تبديل مساحة العمل",
+    },
+    plan: {
+      free: "خطة مجانية",
     },
     overview: {
       title: "نظرة عامة",
@@ -177,6 +197,7 @@ export const core = {
       ofLimit: "{used} من {limit}",
       resetNote: "يتجدد الرصيد مع بداية كل شهر (بتوقيت الرياض)",
       costNote: "تقدير داخلي لاستهلاك مزود النموذج — لأغراض الشفافية",
+      upgrade: "ترقية الخطة",
     },
     a11y: {
       mainNav: "التنقل الرئيسي",
@@ -184,6 +205,7 @@ export const core = {
       switchLang: "التبديل بين العربية والإنجليزية",
       toggleTheme: "التبديل بين الوضع الفاتح والداكن",
       userMenu: "قائمة المستخدم",
+      switchOrg: "تبديل مساحة العمل",
     },
   },
   en: {
@@ -247,6 +269,7 @@ export const core = {
       upgrade: "Upgrade plan",
       message: "message",
       messages: "messages",
+      internalNote: "Internal note",
     },
     status: {
       DRAFT: "Draft",
@@ -313,9 +336,28 @@ export const core = {
       emailTaken: "This email is already registered",
       weakPassword: "Password must be at least 8 characters",
       welcome: "Welcome, {name} 👋",
+      inviteHint: "You've been invited to join a workspace — create your account to continue",
+      togglePassword: "Show/hide password",
+      industry: "Industry (optional)",
+      industryEcommerce: "E-commerce",
+      industryRealEstate: "Real estate",
+      industryServices: "Professional services",
+      industryAppointments: "Bookings & appointments",
+      industryOther: "Other",
       creatingOrg: "Create a workspace for your business",
       orgNamePh: "e.g. Riyadh Perfumes Store",
       createOrg: "Create workspace",
+    },
+    me: {
+      errorTitle: "Couldn't load your account",
+      errorDesc: "Something went wrong while loading your session — check your connection and try again",
+    },
+    org: {
+      switched: "Switched to {name}",
+      switchFailed: "Couldn't switch workspace",
+    },
+    plan: {
+      free: "Free plan",
     },
     overview: {
       title: "Overview",
@@ -360,6 +402,7 @@ export const core = {
       ofLimit: "{used} of {limit}",
       resetNote: "Allowance renews at the start of each month (Riyadh time)",
       costNote: "Internal estimate of model provider consumption — for transparency",
+      upgrade: "Upgrade plan",
     },
     a11y: {
       mainNav: "Main navigation",
@@ -367,6 +410,7 @@ export const core = {
       switchLang: "Switch between Arabic and English",
       toggleTheme: "Toggle light/dark theme",
       userMenu: "User menu",
+      switchOrg: "Switch workspace",
     },
   },
 } as const;

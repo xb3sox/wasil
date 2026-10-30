@@ -37,7 +37,7 @@ export function Hero({ onAuth }: { onAuth: () => void }) {
           </Badge>
 
           <h1
-            className="animate-in-up mt-5 text-4xl font-extrabold text-balance md:text-6xl"
+            className="animate-in-up mt-5 text-4xl font-bold text-balance md:text-6xl"
             style={{ animationDelay: "0.08s", lineHeight: isAr ? 1.35 : 1.15 }}
           >
             {t("landing.heroTitle1")}{" "}

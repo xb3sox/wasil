@@ -80,12 +80,15 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
   yield { type: "meta", conversationId: conversation.id, sources: citations };
 
   const org = await db.organization.findUnique({ where: { id: orgId } });
+  // Latest 16 turns (newest-first query, then chronological) — "asc" + take
+  // would grab the OLDEST messages of a long conversation instead.
   const history = await db.message.findMany({
     where: { conversationId: conversation.id, senderType: { in: ["VISITOR", "AI", "AGENT"] } },
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "desc" },
     take: 16,
   });
   const hist = history
+    .reverse()
     .filter((m) => m.id !== visitorMsg.id)
     .map((m) => ({ role: (m.senderType === "VISITOR" ? "user" : "assistant") as "user" | "assistant", content: m.content }));
 
@@ -95,15 +98,31 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
   let failed = false;
 
   // Directive scrubber: never stream "[[LEAD]]"-style machine directives to the client.
+  // Complete "[[...]]" pairs are dropped mid-stream; a possibly-partial "[[" is
+  // held back until it resolves either way. Visible text after a directive must
+  // keep streaming (the old hold-everything-from-the-first-[" logic swallowed it).
   let pending = "";
   const scrubYield = function* (buf: string): Generator<StreamEvent> {
     pending += buf;
-    const idx = pending.indexOf("[");
-    const safeUpTo = idx >= 0 ? idx : Math.max(0, pending.length - 2); // hold back possible partial "[["
-    if (safeUpTo > 0) {
-      const emit = pending.slice(0, safeUpTo);
-      if (emit) yield { type: "delta", text: emit };
-      pending = pending.slice(safeUpTo);
+    for (;;) {
+      const idx = pending.indexOf("[[");
+      if (idx < 0) {
+        // No directive — emit all but the last 2 chars (possible partial "[[").
+        const safeUpTo = Math.max(0, pending.length - 2);
+        const emit = pending.slice(0, safeUpTo);
+        if (emit) yield { type: "delta", text: emit };
+        pending = pending.slice(safeUpTo);
+        return;
+      }
+      if (idx > 0) {
+        // Text before the directive is always safe to stream.
+        yield { type: "delta", text: pending.slice(0, idx) };
+        pending = pending.slice(idx);
+      }
+      const end = pending.indexOf("]]", 2);
+      if (end < 0) return; // directive incomplete — hold until more text arrives
+      // Drop the whole "[[...]]" directive and keep scanning the remainder.
+      pending = pending.slice(end + 2);
     }
   };
 
@@ -138,12 +157,22 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
   }
 
   const { clean, lead, appointment, escalate } = parseDirectives(full);
-  const visibleText = clean || full;
-  // Flush safe tail of streamed text (bracketed single tokens like [مصدر] are visible; "[[" directives are dropped).
-  if (pending && !pending.includes("[[")) {
-    yield { type: "delta", text: pending };
+  // End of turn: apply the same cleanup to whatever is still held — remove all
+  // complete "[[...]]" directives and drop an unterminated trailing "[[..."
+  // (bracketed single tokens like [مصدر] remain visible).
+  let tail = pending;
+  for (;;) {
+    const idx = tail.indexOf("[[");
+    if (idx < 0) break;
+    const end = tail.indexOf("]]", idx + 2);
+    if (end < 0) {
+      tail = tail.slice(0, idx);
+      break;
+    }
+    tail = tail.slice(0, idx) + tail.slice(end + 2);
   }
-  void visibleText;
+  pending = "";
+  if (tail) yield { type: "delta", text: tail };
   const actions: AgentActions = agentDto.actions ?? {};
 
   const aiMsg = await db.message.create({
@@ -168,19 +197,23 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
 
   // ── Deterministic business actions (audited) ──
   if (lead && actions.captureLead) {
-    const contact = conversation.contactId
-      ? null
-      : await db.contact.create({ data: { orgId, name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, channel, visitorId: params.visitorId ?? null } });
-    await db.lead.create({
-      data: {
-        orgId, contactId: conversation.contactId ?? contact?.id ?? null, conversationId: conversation.id,
-        name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, interest: message.slice(0, 120), status: "NEW", source: channel,
-      },
-    });
-    if (contact) await db.conversation.update({ where: { id: conversation.id }, data: { contactId: contact.id } });
-    await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "lead_created", entityRef: conversation.id } });
-    await audit({ orgId, actorType: "SYSTEM", action: AUDIT_ACTIONS.LEAD_CREATE, resourceRef: conversation.id, metadata: { channel } });
-    yield { type: "action", action: "lead_created" };
+    // One lead per conversation — the model may re-emit [[LEAD]] on later turns.
+    const existingLead = await db.lead.findFirst({ where: { conversationId: conversation.id } });
+    if (!existingLead) {
+      const contact = conversation.contactId
+        ? null
+        : await db.contact.create({ data: { orgId, name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, channel, visitorId: params.visitorId ?? null } });
+      await db.lead.create({
+        data: {
+          orgId, contactId: conversation.contactId ?? contact?.id ?? null, conversationId: conversation.id,
+          name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, interest: message.slice(0, 120), status: "NEW", source: channel,
+        },
+      });
+      if (contact) await db.conversation.update({ where: { id: conversation.id }, data: { contactId: contact.id } });
+      await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "lead_created", entityRef: conversation.id } });
+      await audit({ orgId, actorType: "SYSTEM", action: AUDIT_ACTIONS.LEAD_CREATE, resourceRef: conversation.id, metadata: { channel } });
+      yield { type: "action", action: "lead_created" };
+    }
   }
 
   if (appointment && actions.appointmentBooking && /^\d{4}-\d{2}-\d{2}$/.test(appointment.date) && /^\d{1,2}:\d{2}$/.test(appointment.time)) {

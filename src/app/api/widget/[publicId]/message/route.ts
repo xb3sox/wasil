@@ -19,7 +19,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const { publicId } = await params;
     const { visitorId, conversationId, message } = await parseBody(req, schema);
 
-    const rl = rateLimit(`wmsg:${visitorId}:${clientIp(req)}`, 20, 5 * 60_000);
+    const rl = rateLimit(`wmsg:${clientIp(req)}`, 30, 5 * 60_000); // IP-only key: visitorId is client-controlled
     if (!rl.ok) {
       return jsonOk(
         { code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الرسائل — انتظر قليلًا ثم أعد المحاولة." },
@@ -32,10 +32,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
 
     await assertMessageQuota(agent.orgId);
 
+    // Visitor binding: a supplied conversationId may only be reused by the same
+    // visitor — otherwise treat as not found and start a fresh conversation.
+    let activeConversationId = conversationId ?? null;
+    if (activeConversationId) {
+      const conv = await db.conversation.findFirst({ where: { id: activeConversationId, orgId: agent.orgId } });
+      if (!conv || (conv.visitorId && conv.visitorId !== visitorId)) activeConversationId = null;
+    }
+
     const gen = runChatTurn({
       orgId: agent.orgId,
       agentId: agent.id,
-      conversationId: conversationId ?? null,
+      conversationId: activeConversationId,
       visitorId,
       channel: "WIDGET",
       message,

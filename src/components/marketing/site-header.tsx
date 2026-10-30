@@ -1,8 +1,17 @@
 "use client";
 // Sticky glass header — brand, anchor navigation, language toggle, and auth CTAs.
+// Mobile users get the same anchors via a hamburger + Sheet (direction-aware side).
 
-import { Sparkles } from "lucide-react";
+import * as React from "react";
+import { Menu, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { useI18n } from "@/lib/i18n";
 import { scrollToSection } from "./sections";
 
@@ -14,10 +23,24 @@ const NAV_ITEMS = [
   { id: "faq", key: "landing.navFaq" },
 ] as const;
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 export function SiteHeader({ onAuth }: { onAuth: () => void }) {
   const { t, lang, setLang } = useI18n();
+  const [navOpen, setNavOpen] = React.useState(false);
 
-  const scrollTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  const scrollTop = () =>
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+
+  const goSection = (id: string) => {
+    setNavOpen(false);
+    scrollToSection(id);
+  };
 
   return (
     <header className="glass sticky top-0 z-50 border-b">
@@ -30,7 +53,7 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
           <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
             <Sparkles className="size-5" aria-hidden />
           </span>
-          <span className="text-lg font-extrabold tracking-tight">{t("brand")}</span>
+          <span className="text-lg font-bold tracking-tight">{t("brand")}</span>
         </button>
 
         <nav aria-label={t("landing.a11yMainNav")} className="hidden items-center gap-1 md:flex">
@@ -62,6 +85,51 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
           <Button size="sm" className="font-bold" onClick={onAuth}>
             {t("landing.navStart")}
           </Button>
+
+          {/* Mobile navigation — same anchors, direction-aware sheet side */}
+          <Sheet open={navOpen} onOpenChange={setNavOpen}>
+            <SheetTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="md:hidden"
+                aria-label={t("landing.a11yMainNav")}
+              >
+                <Menu className="size-5" aria-hidden />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side={lang === "ar" ? "right" : "left"} className="w-80">
+              <SheetHeader>
+                <SheetTitle className="text-lg font-bold">{t("brand")}</SheetTitle>
+              </SheetHeader>
+              <nav aria-label={t("landing.a11yMainNav")} className="flex flex-col gap-1 px-4">
+                {NAV_ITEMS.map((item) => (
+                  <a
+                    key={item.id}
+                    href={`#${item.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      goSection(item.id);
+                    }}
+                    className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+                  >
+                    {t(item.key)}
+                  </a>
+                ))}
+              </nav>
+              <div className="px-4 pb-4">
+                <Button
+                  className="w-full font-bold"
+                  onClick={() => {
+                    setNavOpen(false);
+                    onAuth();
+                  }}
+                >
+                  {t("landing.navStart")}
+                </Button>
+              </div>
+            </SheetContent>
+          </Sheet>
         </div>
       </div>
     </header>

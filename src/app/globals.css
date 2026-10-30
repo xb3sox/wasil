@@ -50,6 +50,10 @@
 
 :root {
   --radius: 0.75rem;
+  /* Brand type stacks — IBM Plex Sans Arabic loads via the Google Fonts <link>
+     in layout.tsx; Inter covers Latin, system fonts are the fallback. */
+  --font-wasil: "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-geist-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   /* Warm paper background, charcoal-navy ink, deep teal brand */
   --background: oklch(0.984 0.004 95);
   --foreground: oklch(0.235 0.022 252);

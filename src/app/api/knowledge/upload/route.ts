@@ -1,9 +1,10 @@
 import { NextRequest } from "next/server";
-import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
+import { getOrgAgent } from "@/lib/server/agent-utils";
 import { createKnowledgeSource } from "@/lib/server/knowledge";
 import { extractFromFile } from "@/lib/server/ingest";
+import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const MAX_SIZE = 10 * 1024 * 1024; // 10MB
@@ -19,6 +20,8 @@ const FILE_ERRORS: Record<string, string> = {
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("AGENT_MANAGER");
+    const rl = rateLimit(`upload:${ctx.orgId}`, 20, 5 * 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات الرفع — انتظر قليلًا ثم أعد المحاولة", 429);
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File)) throw new HttpError(API_ERROR_CODES.VALIDATION, "لم يتم إرفاق ملف", 400);
@@ -26,7 +29,14 @@ export async function POST(req: NextRequest) {
     if (!ALLOWED.test(file.name)) {
       throw new HttpError(API_ERROR_CODES.VALIDATION, "صيغة غير مدعومة — المدعوم: PDF، TXT، MD، DOCX، CSV، JSON", 400);
     }
-    const agentId = (form.get("agentId") as string | null) || undefined;
+    // form.get returns string | File | null — only accept a non-empty string id.
+    const agentIdRaw = form.get("agentId");
+    const agentId = typeof agentIdRaw === "string" && agentIdRaw ? agentIdRaw : undefined;
+    if (agentId) {
+      // Same tenant check as the other knowledge routes.
+      const agent = await getOrgAgent(ctx.orgId, agentId);
+      if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
+    }
 
     const buf = Buffer.from(await file.arrayBuffer());
     let text = "";
@@ -43,7 +53,6 @@ export async function POST(req: NextRequest) {
       agentId, type, title: file.name.replace(/\.[^.]+$/, "").slice(0, 180),
       text, sizeBytes: file.size,
     });
-    void db; // keep import used
     return jsonOk(src, { status: 201 });
   } catch (e) {
     return handleApiError(e);

@@ -1,25 +1,22 @@
 "use client";
-import * as React from "react";
 import { cn } from "@/lib/utils";
 import { textDirection } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import { Bot, User, StickyNote, Info } from "lucide-react";
 import type { Citation, SenderType } from "@/lib/types";
 
 export function ChatBubble({
   senderType,
   content,
-  createdAt,
   citations,
   simulate,
-  compact,
 }: {
   senderType: SenderType;
   content: string;
-  createdAt?: string;
   citations?: Citation[];
   simulate?: boolean;
-  compact?: boolean;
 }) {
+  const { t } = useI18n();
   const isVisitor = senderType === "VISITOR";
   const isNote = senderType === "NOTE";
   const isSystem = senderType === "SYSTEM";
@@ -42,7 +39,7 @@ export function ChatBubble({
         <div className="max-w-[85%] rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
           <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-warning-foreground">
             <StickyNote className="size-3" />
-            ملاحظة داخلية
+            {t("common.internalNote")}
           </div>
           <p className="whitespace-pre-wrap text-sm leading-relaxed">{content}</p>
         </div>
@@ -61,7 +58,7 @@ export function ChatBubble({
         <div
           className={cn(
             "rounded-2xl px-3.5 py-2 text-sm leading-relaxed",
-            isVisitor ? "rounded-bs-sm bg-muted text-foreground" : "rounded-be-sm bg-primary text-primary-foreground",
+            isVisitor ? "rounded-es-sm bg-muted text-foreground" : "rounded-ee-sm bg-primary text-primary-foreground",
           )}
           dir={dir}
           style={isVisitor ? undefined : { textAlign: "start" }}
@@ -80,10 +77,9 @@ export function ChatBubble({
         )}
         {simulate && (
           <span className="mt-0.5 block text-[10px] text-muted-foreground" dir={dir}>
-            محاكاة واتساب
+            {t("inbox.simulatedTag")}
           </span>
         )}
-        {createdAt && !compact ? null : null}
       </div>
       {isVisitor && (
         <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground" aria-hidden>

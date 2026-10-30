@@ -221,7 +221,7 @@ export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<Strea
       const parts = full.match(/[\s\S]{1,24}/g) ?? [];
       for (const p of parts) {
         yield { type: "delta", text: p };
-        await new Promise((r) => setTimeout(r, 12));
+        await new Promise((r) => setTimeout(r, 4));
       }
     }
   } catch (err) {

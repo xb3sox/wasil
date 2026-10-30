@@ -13,6 +13,13 @@
   if (window.__wasilWidgetLoaded) return;
   window.__wasilWidgetLoaded = true;
 
+  // Generation token: the host SPA bumps window.__wasilWidgetGen whenever the
+  // page that requested the widget is mounted/unmounted. We capture the value
+  // at script start and re-check right before creating the root DOM — if the
+  // generation moved on (e.g. the visitor signed in while this script was still
+  // loading) we abort silently instead of resurrecting the launcher.
+  var gen = window.__wasilWidgetGen;
+
   var script =
     document.currentScript ||
     document.querySelector('script[data-agent][src*="widget.js"]');
@@ -104,6 +111,7 @@
   var root, panel, msgs, input, sendBtn, typing, conversationId = null, history = [], streaming = false;
 
   function init() {
+    if (gen !== window.__wasilWidgetGen) return; // stale generation — the host page moved on
     var style = document.createElement("style");
     style.textContent = css;
     document.head.appendChild(style);

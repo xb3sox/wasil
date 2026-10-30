@@ -2,17 +2,20 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
-import { api } from "@/lib/api";
+import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
 import { useApp, can, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/shared/ui-bits";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useToast } from "@/hooks/use-toast";
+import type { MembershipDTO, Role } from "@/lib/types";
 import {
-  Bot, BookOpen, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
-  Settings, LayoutDashboard, LogOut, Languages, Moon, Sun, ChevronDown, Building2, Sparkles,
+  Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
+  Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2, Sparkles,
 } from "lucide-react";
 import { OverviewView } from "./overview/overview-view";
 import { AgentsView } from "./agents/agents-view";
@@ -56,11 +59,20 @@ const GROUP_LABEL: Record<NavItem["group"], string> = {
   admin: "nav.groupAdmin",
 };
 
+const ROLE_KEY: Record<Role, string> = {
+  OWNER: "st.roleOwner",
+  ADMIN: "st.roleAdmin",
+  AGENT_MANAGER: "st.roleAgentManager",
+  SUPPORT_AGENT: "st.roleSupportAgent",
+  VIEWER: "st.roleViewer",
+};
+
 export function AppShell() {
   const { t, lang, setLang } = useI18n();
   const { theme, setTheme } = useTheme();
-  const { view, navigate, user, activeOrg, activeRole, sidebarOpen, setSidebarOpen } = useApp();
+  const { view, navigate, user, activeOrg, activeRole, sidebarOpen, setSidebarOpen, setActiveOrg } = useApp();
   const qc = useQueryClient();
+  const { toast } = useToast();
 
   const usage = useQuery({
     queryKey: ["usage-summary"],
@@ -68,9 +80,33 @@ export function AppShell() {
     staleTime: 30_000,
   });
 
+  const membershipsQ = useQuery({
+    queryKey: ["memberships"],
+    queryFn: () => api.org.memberships(),
+    enabled: true,
+    staleTime: 60_000,
+  });
+  const memberships = membershipsQ.data ?? [];
+
+  const switchOrg = async (m: MembershipDTO) => {
+    if (m.org.id === activeOrg?.id) return;
+    try {
+      await api.org.switch(m.org.id);
+      setActiveOrgClientId(m.org.id);
+      setActiveOrg(m.org, m.role);
+      // Refetch everything — every view is scoped to the active org.
+      await qc.invalidateQueries();
+      toast({ title: t("org.switched", { name: m.org.name }) });
+    } catch (err) {
+      // On failure nothing is reverted — the current org stays active.
+      toast({ title: t("org.switchFailed"), description: errorMessage(err), variant: "destructive" });
+    }
+  };
+
   const items = NAV.filter((n) => can(activeRole, n.minRole));
   const groups: NavItem["group"][] = ["work", "intelligence", "business", "admin"];
   const plan = activeOrg ? planOf(activeOrg.plan) : null;
+  const usageRatio = usage.data ? usage.data.usedMessages / Math.max(1, usage.data.limitMessages) : 0;
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -78,9 +114,44 @@ export function AppShell() {
         <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
           <Sparkles className="size-4.5" />
         </span>
-        <div className="min-w-0">
-          <div className="truncate text-sm font-bold">{t("brand")}</div>
-          <div className="truncate text-[11px] text-muted-foreground">{activeOrg?.name}</div>
+        <div className="min-w-0 flex-1">
+          {memberships.length > 1 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent"
+                  aria-label={t("a11y.switchOrg")}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold">{t("brand")}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground">{activeOrg?.name}</span>
+                  </span>
+                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                <DropdownMenuLabel>{t("a11y.switchOrg")}</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {memberships.map((m) => (
+                  <DropdownMenuItem key={m.org.id} onSelect={() => void switchOrg(m)}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{m.org.name}</span>
+                      <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-[10px]">
+                        {t(ROLE_KEY[m.role])}
+                      </Badge>
+                    </span>
+                    {m.org.id === activeOrg?.id ? <Check className="size-4 shrink-0 text-primary" aria-hidden /> : null}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <>
+              <div className="truncate text-sm font-bold">{t("brand")}</div>
+              <div className="truncate text-[11px] text-muted-foreground">{activeOrg?.name}</div>
+            </>
+          )}
         </div>
       </div>
       <nav className="scroll-slim flex-1 space-y-4 overflow-y-auto px-3 pb-4" aria-label={t("a11y.mainNav")}>
@@ -99,7 +170,7 @@ export function AppShell() {
                         onClick={() => navigate(item.view)}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+                          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13px] font-medium transition-colors",
                           active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                         )}
                       >
@@ -122,13 +193,24 @@ export function AppShell() {
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">
             <div
-              className={cn("h-full rounded-full", usage.data.usedMessages / Math.max(1, usage.data.limitMessages) > 0.85 ? "bg-destructive" : "bg-primary")}
-              style={{ width: `${Math.min(100, (usage.data.usedMessages / Math.max(1, usage.data.limitMessages)) * 100)}%` }}
+              className={cn("h-full rounded-full", usageRatio > 0.85 ? "bg-destructive" : "bg-primary")}
+              style={{ width: `${Math.min(100, usageRatio * 100)}%` }}
             />
           </div>
           <div className="mt-1 text-[10px] text-muted-foreground">
-            {plan && plan.priceSAR > 0 ? `${plan.nameAr} · ${plan.messagesPerMonth.toLocaleString()} ${t("common.perMonth")}` : "خطة مجانية"}
+            {plan && plan.priceSAR > 0
+              ? `${lang === "en" ? plan.nameEn : plan.nameAr} · ${fmtNumber(plan.messagesPerMonth, lang)} ${t("common.perMonth")}`
+              : t("plan.free")}
           </div>
+          {usageRatio > 0.85 && (
+            <button
+              type="button"
+              onClick={() => navigate("billing")}
+              className="mt-1.5 text-[11px] font-medium text-primary hover:underline"
+            >
+              {t("usage.upgrade")}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -155,7 +237,7 @@ export function AppShell() {
             onClick={() => setSidebarOpen(true)}
             aria-label={t("a11y.toggleSidebar")}
           >
-            <LayoutDashboard className="size-5" />
+            <Menu className="size-5" />
           </button>
           <div className="lg:hidden">
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -197,11 +279,20 @@ export function AppShell() {
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={async () => {
-                  await api.auth.logout();
-                  qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
-                  useApp.getState().setUser(null);
-                  useApp.getState().setActiveOrg(null, null);
-                  useApp.getState().navigate("overview");
+                  try {
+                    await api.auth.logout();
+                  } catch (err) {
+                    toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+                  } finally {
+                    // Always clear local state — never keep the previous
+                    // account's cached data (agents, usage, …) around.
+                    qc.clear();
+                    qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
+                    setActiveOrgClientId(null);
+                    useApp.getState().setUser(null);
+                    useApp.getState().setActiveOrg(null, null);
+                    useApp.getState().navigate("overview");
+                  }
                 }}
               >
                 <LogOut className="size-4" />

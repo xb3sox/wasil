@@ -23,6 +23,7 @@ import {
   Pricing,
   SiteFooter,
   Solutions,
+  TrustStrip,
 } from "./sections";
 import { useI18n } from "@/lib/i18n";
 
@@ -49,6 +50,7 @@ export function Landing() {
       <main className="flex-1">
         <Hero onAuth={openAuth} />
         <FactsBand />
+        <TrustStrip />
         <Features />
         <HowItWorks />
         <Solutions />

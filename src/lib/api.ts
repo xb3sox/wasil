@@ -65,6 +65,16 @@ export function setActiveOrgClientId(orgId: string | null) {
   writeStore(ORG_KEY, orgId);
 }
 
+/** Called when a mid-session 401 drops the session — lets the UI reset to the signed-out state. */
+let unauthorizedHandler: (() => void) | null = null;
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  unauthorizedHandler = fn;
+}
+
+// Endpoints whose 401 means "wrong credentials", not "session expired" —
+// they must not trigger the global unauthorized reset.
+const AUTH_EXEMPT_PATHS = ["/api/auth/login", "/api/auth/register", "/api/auth/demo-login"];
+
 function authHeaders(): Record<string, string> {
   const h: Record<string, string> = {};
   const token = getSessionToken();
@@ -88,8 +98,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const b = body as { code?: string; message?: string; details?: unknown } | null;
     // Invalid/expired session — drop the stale bearer token so the UI
-    // falls back to the signed-out state instead of looping on 401s.
-    if (res.status === 401) setSessionToken(null);
+    // falls back to the signed-out state instead of looping on 401s,
+    // and notify the app so it can reset cached state (not for auth endpoints,
+    // where a 401 simply means wrong credentials).
+    if (res.status === 401) {
+      setSessionToken(null);
+      if (!AUTH_EXEMPT_PATHS.some((p) => path.startsWith(p))) unauthorizedHandler?.();
+    }
     throw new ApiError(b?.code ?? "INTERNAL", b?.message ?? res.statusText, res.status, b?.details);
   }
   return body as T;
@@ -126,10 +141,22 @@ export function streamChat(
           message = j.message ?? message;
         } catch { /* noop */ }
         onEvent({ type: "error", code, message });
+        onEvent({ type: "end" }); // consumers clear streaming state safely
         return;
       }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
+      const processLine = (line: string) => {
+        const t = line.trim();
+        if (!t.startsWith("data:")) return;
+        const payload = t.slice(5).trim();
+        if (!payload) return;
+        try {
+          onEvent(JSON.parse(payload));
+        } catch {
+          /* skip malformed */
+        }
+      };
       let buffer = "";
       for (;;) {
         const { done, value } = await reader.read();
@@ -137,20 +164,21 @@ export function streamChat(
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          const t = line.trim();
-          if (!t.startsWith("data:")) continue;
-          const payload = t.slice(5).trim();
-          if (!payload) continue;
-          try {
-            onEvent(JSON.parse(payload));
-          } catch {
-            /* skip malformed */
-          }
-        }
+        for (const line of lines) processLine(line);
       }
+      // A final `data:` line with no trailing newline would otherwise be
+      // silently discarded — process it exactly like an in-loop line.
+      buffer += decoder.decode();
+      if (buffer.trim()) processLine(buffer);
+      // Guarantee a terminal event so consumers never stay in "streaming" state
+      // when the stream ends without an explicit done/error event.
+      onEvent({ type: "end" });
     } catch (e) {
-      if ((e as Error).name !== "AbortError") onEvent({ type: "error", code: "NETWORK", message: "Network error" });
+      if ((e as Error).name !== "AbortError") {
+        onEvent({ type: "error", code: "NETWORK", message: "Network error" });
+        // Safety net: after an error, consumers should also leave streaming state.
+        onEvent({ type: "end" });
+      }
     }
   })();
   return () => controller.abort();
@@ -166,7 +194,7 @@ export const api = {
       setSessionToken(r.token);
       return r.user;
     },
-    register: async (data: { email: string; password: string; name: string; orgName?: string }) => {
+    register: async (data: { email: string; password: string; name: string; orgName?: string; invite?: string }) => {
       const r = await post<{ user: AuthUser; token: string }>("/api/auth/register", data);
       setSessionToken(r.token);
       return r.user;
@@ -236,7 +264,10 @@ export const api = {
       const res = await fetch("/api/knowledge/upload", { method: "POST", body: fd, headers: authHeaders() });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        if (res.status === 401) setSessionToken(null);
+        if (res.status === 401) {
+          setSessionToken(null);
+          unauthorizedHandler?.();
+        }
         throw new ApiError(j.code ?? "INTERNAL", j.message ?? "Upload failed", res.status, j.details);
       }
       return (await res.json()) as KnowledgeSourceDTO;

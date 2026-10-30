@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { handleApiError, parseBody, jsonOk } from "@/lib/server/http";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toLeadDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { API_ERROR_CODES } from "@/lib/types";
 
 export async function GET(req: NextRequest) {
   try {
@@ -34,6 +35,11 @@ export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
     const data = await parseBody(req, createSchema);
+    if (data.conversationId) {
+      // Tenant check: the referenced conversation must belong to this org.
+      const conv = await db.conversation.findFirst({ where: { id: data.conversationId, orgId: ctx.orgId } });
+      if (!conv) throw new HttpError(API_ERROR_CODES.VALIDATION, "المحادثة غير موجودة", 400);
+    }
     const lead = await db.lead.create({
       data: {
         orgId: ctx.orgId,

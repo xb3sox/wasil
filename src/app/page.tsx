@@ -1,14 +1,15 @@
 "use client";
 import * as React from "react";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { I18nProvider } from "@/lib/i18n";
-import { api, setActiveOrgClientId } from "@/lib/api";
+import { I18nProvider, useI18n } from "@/lib/i18n";
+import { api, setUnauthorizedHandler, setActiveOrgClientId } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { AppShell } from "@/components/app/app-shell";
 import { AuthPanel, CreateOrgPanel } from "@/components/app/auth-panel";
 import { Landing } from "@/components/marketing/landing";
-import { Loader2, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { AlertTriangle, Loader2, RefreshCw, Sparkles } from "lucide-react";
 
 function FullScreenLoader({ label }: { label?: string }) {
   return (
@@ -22,12 +23,25 @@ function FullScreenLoader({ label }: { label?: string }) {
 }
 
 function AppGate() {
-  const { data, isLoading } = useQuery({
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["me"],
     queryFn: () => api.auth.me(),
     staleTime: 60_000,
   });
   const { user, activeOrg, setUser, setActiveOrg } = useApp();
+
+  // A mid-session 401 drops the token inside api.request — reset the cached
+  // session here so the UI actually returns to the signed-out state.
+  React.useEffect(() => {
+    setUnauthorizedHandler(() => {
+      qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
+      useApp.getState().setUser(null);
+      useApp.getState().setActiveOrg(null, null);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [qc]);
 
   React.useEffect(() => {
     if (!data) return;
@@ -38,6 +52,22 @@ function AppGate() {
   }, [data, setUser, setActiveOrg]);
 
   if (isLoading) return <FullScreenLoader />;
+  if (isError)
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
+        <div className="w-full max-w-sm rounded-xl border bg-card p-6 text-center">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
+            <AlertTriangle className="size-6" aria-hidden />
+          </span>
+          <h2 className="mt-4 text-lg font-bold">{t("me.errorTitle")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("me.errorDesc")}</p>
+          <Button className="mt-4" onClick={() => void refetch()}>
+            <RefreshCw className="size-4" aria-hidden />
+            {t("common.retry")}
+          </Button>
+        </div>
+      </div>
+    );
   if (!user) return <LandingWithDemo />;
   if (!activeOrg)
     return (
@@ -52,6 +82,13 @@ function PublicDemoWidget() {
   // Loads the real embeddable widget against the public demo agent so visitors
   // on the landing page chat with an actual AI employee.
   React.useEffect(() => {
+    // Generation token: every mount/cleanup bumps it so an already-downloaded
+    // widget.js that executes late can detect the landing page is gone and abort
+    // instead of resurrecting the launcher on the dashboard.
+    const w = window as unknown as { __wasilWidgetGen?: number };
+    w.__wasilWidgetGen = (w.__wasilWidgetGen || 0) + 1;
+    const gen = w.__wasilWidgetGen;
+
     let disposed = false;
     const el = document.createElement("script");
     el.src = "/widget.js";
@@ -77,6 +114,7 @@ function PublicDemoWidget() {
     return () => {
       disposed = true;
       window.clearTimeout(late);
+      w.__wasilWidgetGen = (w.__wasilWidgetGen || 0) + 1; // invalidate in-flight widget.js
       sweep();
     };
   }, []);

@@ -13,6 +13,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     const { id } = await params;
     const agent = await getOrgAgent(ctx.orgId, id);
     if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
+    if (agent.status !== "ACTIVE") {
+      throw new HttpError(API_ERROR_CODES.CONFLICT, "الوكيل ليس نشطًا", 409);
+    }
     const updated = await db.agent.update({ where: { id }, data: { status: "PAUSED" } });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.AGENT_PAUSE, resourceRef: id });
     return jsonOk(toAgentDTO(updated));

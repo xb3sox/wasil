@@ -1,8 +1,10 @@
 import { NextRequest } from "next/server";
+import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { getOrgAgent } from "@/lib/server/agent-utils";
+import { getEntitlements } from "@/lib/server/usage";
 import { toAgentDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -12,10 +14,15 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     const { id } = await params;
     const agent = await getOrgAgent(ctx.orgId, id);
     if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
+    // Same agent-quota entitlements as POST /api/agents — duplication creates a new agent.
+    const e = await getEntitlements(ctx.orgId);
+    if (e.usedAgents >= e.agents) {
+      throw new HttpError(API_ERROR_CODES.QUOTA, `خطتك تسمح بـ ${e.agents} وكلاء — قم بالترقية أو أرشف وكيلاً`, 429);
+    }
     const copy = await db.agent.create({
       data: {
         orgId: ctx.orgId,
-        publicId: `dup-${agent.publicId.slice(0, 8)}-${Date.now().toString(36).slice(-4)}`,
+        publicId: `dup-${agent.publicId.slice(0, 8)}-${randomBytes(6).toString("hex")}`,
         name: `${agent.name} (نسخة)`,
         description: agent.description,
         purpose: agent.purpose,
@@ -43,11 +50,12 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       const ns = await db.knowledgeSource.create({
         data: { orgId: ctx.orgId, agentId: copy.id, type: s.type, title: s.title, location: s.location, status: "PENDING" },
       });
-      for (const c of s.chunks) {
-        await db.knowledgeChunk.create({
-          data: { sourceId: ns.id, orgId: ctx.orgId, agentId: copy.id, idx: c.idx, content: c.content, embedding: c.embedding, terms: c.terms, hash: c.hash },
-        });
-      }
+      await db.knowledgeChunk.createMany({
+        data: s.chunks.map((c) => ({
+          sourceId: ns.id, orgId: ctx.orgId, agentId: copy.id,
+          idx: c.idx, content: c.content, embedding: c.embedding, terms: c.terms, hash: c.hash,
+        })),
+      });
       await db.knowledgeSource.update({ where: { id: ns.id }, data: { status: "READY", charCount: s.charCount, language: s.language, lastProcessedAt: new Date() } });
     }
     await import("@/lib/server/audit").then((m) => m.audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: m.AUDIT_ACTIONS.AGENT_DUPLICATE, resourceRef: copy.id }));

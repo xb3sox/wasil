@@ -48,6 +48,7 @@ export const ops = {
       // Recent conversations
       recent: "أحدث المحادثات",
       viewInbox: "عرض الصندوق",
+      openInbox: "افتح الصندوق",
       visitor: "زائر",
       noConversations: "لا توجد محادثات بعد — انشر الويدجت لتبدأ العملاء بالدردشة",
       // Quick actions
@@ -362,6 +363,7 @@ export const ops = {
       channelPlayground: "Playground",
       recent: "Recent conversations",
       viewInbox: "View inbox",
+      openInbox: "Open inbox",
       visitor: "Visitor",
       noConversations: "No conversations yet — publish the widget so customers can start chatting",
       quick: "Quick actions",

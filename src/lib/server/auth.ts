@@ -39,6 +39,24 @@ export function slugify(input: string): string {
   return `${base || "org"}-${hash}`;
 }
 
+/**
+ * Dual-mode cookie flags, derived from the serving protocol:
+ * - HTTPS (embedded preview iframes): SameSite=None + Secure — modern browsers
+ *   drop Lax cookies inside cross-site third-party iframe contexts.
+ * - Plain HTTP (local dev / HTTP deployments): SameSite=Lax + no Secure —
+ *   browsers silently reject Secure/None cookies over HTTP, which broke login.
+ */
+async function cookieFlags(): Promise<{ sameSite: "none" | "lax"; secure: boolean }> {
+  try {
+    const h = await headers();
+    const proto = (h.get("x-forwarded-proto") ?? "http").split(",")[0]?.trim() ?? "http";
+    if (proto === "https") return { sameSite: "none", secure: true };
+  } catch {
+    /* headers() unavailable outside request scope — fall through to HTTP-safe flags */
+  }
+  return { sameSite: "lax", secure: false };
+}
+
 export async function createSession(userId: string): Promise<string> {
   const token = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 3600 * 1000);
@@ -46,11 +64,7 @@ export async function createSession(userId: string): Promise<string> {
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    // SameSite=None keeps the session alive inside cross-site preview iframes
-    // (modern browsers drop Lax cookies for embedded third-party contexts).
-    // Requires Secure per the cookie spec — always set it when served over TLS.
-    sameSite: "none",
-    secure: true,
+    ...(await cookieFlags()),
     expires: expiresAt,
     path: "/",
   });
@@ -85,6 +99,7 @@ export async function destroySession() {
   }
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
+  jar.delete(ACTIVE_ORG_COOKIE);
 }
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
@@ -138,8 +153,7 @@ export async function setActiveOrg(orgId: string) {
   const jar = await cookies();
   jar.set(ACTIVE_ORG_COOKIE, orgId, {
     httpOnly: true,
-    sameSite: "none",
-    secure: true,
+    ...(await cookieFlags()),
     maxAge: 60 * 60 * 24 * 365,
     path: "/",
   });

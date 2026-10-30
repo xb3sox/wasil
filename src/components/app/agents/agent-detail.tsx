@@ -610,6 +610,7 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
   const [displayName, setDisplayName] = React.useState(agent.widgetConfig?.displayName ?? "");
   const [origin, setOrigin] = React.useState("");
   const [copied, setCopied] = React.useState(false);
+  const copyTimerRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     setColor(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
@@ -621,6 +622,14 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
   React.useEffect(() => {
     setOrigin(window.location.origin);
   }, []);
+
+  // Clear the "copied" timeout on unmount so it never fires on a dead component.
+  React.useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
 
   const saveMut = useMutation({
     mutationFn: (cfg: WidgetConfig) => api.agents.update(agent.id, { widgetConfig: cfg }),
@@ -638,7 +647,8 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
       await navigator.clipboard.writeText(snippet);
       setCopied(true);
       toast({ title: t("common.copied") });
-      window.setTimeout(() => setCopied(false), 1500);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
     } catch {
       toast({ title: t("common.error"), description: t("agents.chCopy") });
     }
@@ -742,7 +752,9 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
         name: name.trim(),
         description: description.trim() || null,
         purpose,
-        usageLimitMessages: limitRaw.trim() === "" ? null : Math.max(1, Math.floor(Number(limitRaw))),
+        // null explicitly clears the limit — sending undefined would leave the
+        // stored value untouched (the API PATCH ignores missing fields).
+        usageLimitMessages: limitRaw.trim() === "" ? null : Math.floor(Number(limitRaw)),
       }),
     onSuccess: () => {
       toast({ title: t("agents.savedToast") });
@@ -751,6 +763,19 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
     },
     onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
   });
+
+  const save = () => {
+    const trimmed = limitRaw.trim();
+    if (trimmed !== "") {
+      const n = Number(trimmed);
+      // NaN/0/negatives previously slipped through as null (unlimited) — reject them.
+      if (!Number.isFinite(n) || n < 1) {
+        toast({ title: t("common.error"), description: t("agents.setUsageLimitInvalid"), variant: "destructive" });
+        return;
+      }
+    }
+    saveMut.mutate();
+  };
 
   const removeMut = useMutation({
     mutationFn: () => api.agents.remove(agent.id),
@@ -804,7 +829,7 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
             />
             <p className="text-xs text-muted-foreground">{t("agents.setUsageLimitHint")}</p>
           </div>
-          <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending || !name.trim()}>
+          <Button onClick={save} disabled={!canManage || saveMut.isPending || !name.trim()}>
             {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
             {t("common.save")}
           </Button>

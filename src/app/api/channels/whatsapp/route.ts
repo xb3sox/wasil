@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
     const existing = await db.channelConnection.findFirst({
       where: { orgId: ctx.orgId, channelType: "WHATSAPP" },
     });
-    const verifyToken = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    const verifyToken = randomBytes(16).toString("hex"); // cryptographically strong, not Math.random()
     const config = JSON.stringify({
       phone: data.phone,
       displayName: data.displayName ?? null,

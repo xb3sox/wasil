@@ -249,6 +249,13 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
             <Skeleton key={i} className="h-10 w-full" />
           ))}
         </div>
+      ) : sourcesQ.isError ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
+          <span className="flex-1">{errorMessage(sourcesQ.error)}</span>
+          <Button variant="outline" size="sm" onClick={() => void sourcesQ.refetch()}>
+            {t("common.retry")}
+          </Button>
+        </div>
       ) : sources.length === 0 ? (
         <EmptyState icon={BookOpen} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
       ) : filtered.length === 0 ? (
@@ -476,7 +483,7 @@ function AddSourceDialog({
   const pickFile = (f: File | undefined | null) => {
     if (!f) return;
     if (f.size > MAX_FILE_BYTES) {
-      toast({ title: t("common.error"), description: t("agents.smFileTypes") });
+      toast({ title: t("common.error"), description: t("agents.fileTooLarge") });
       return;
     }
     setFile(f);

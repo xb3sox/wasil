@@ -124,6 +124,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
 
   const createSources = async (agent: AgentDTO) => {
     let done = 0;
+    let okCount = 0;
     const prog = toast({ title: t("agents.creating") });
     for (const s of pending) {
       done += 1;
@@ -132,12 +133,13 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
         if (s.kind === "TEXT") await api.knowledge.addText({ title: s.title, text: s.text ?? "", agentId: agent.id, type: "TEXT" });
         else if (s.kind === "URL") await api.knowledge.addUrl({ url: s.url ?? "", agentId: agent.id });
         else if (s.kind === "FAQ") await api.knowledge.addFaq({ question: s.question ?? "", answer: s.answer ?? "", agentId: agent.id });
+        okCount += 1; // only successful adds count toward the knowledge summary
       } catch (err) {
         toast({ title: t("common.error"), description: errorMessage(err) });
       }
     }
     prog.dismiss();
-    setKnCount((c) => c + pending.length);
+    if (okCount > 0) setKnCount((c) => c + okCount);
     setPending([]);
     qc.invalidateQueries({ queryKey: ["knowledge", agent.id] });
     qc.invalidateQueries({ queryKey: ["knowledge", "org"] });
@@ -664,7 +666,7 @@ function KnowledgeStep({
                   <span className="block truncate text-xs font-medium">{s.title}</span>
                   <span className="text-[10px] text-muted-foreground">{t(`agents.type${s.kind}`)}</span>
                 </span>
-                <button type="button" onClick={() => onRemove(s.key)} className="text-muted-foreground transition-colors hover:text-destructive" aria-label={t("common.remove")}>
+                <button type="button" onClick={() => onRemove(s.key)} className="-m-1.5 p-1.5 text-muted-foreground transition-colors hover:text-destructive" aria-label={t("common.remove")}>
                   <X className="size-3.5" aria-hidden />
                 </button>
               </li>

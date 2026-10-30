@@ -11,13 +11,13 @@ import { API_ERROR_CODES } from "@/lib/types";
 
 const createSchema = z.object({
   name: z.string().min(1).max(120),
-  description: z.string().max(2000).optional(),
+  description: z.string().max(2000).nullable().optional(),
   purpose: z.enum(["SUPPORT", "SALES", "APPOINTMENTS", "GENERAL"]).default("SUPPORT"),
   defaultLanguage: z.enum(["ar", "en"]).default("ar"),
   tone: z.enum(["PROFESSIONAL", "FRIENDLY", "CONCISE", "SAUDI"]).default("PROFESSIONAL"),
   responseLength: z.enum(["CONCISE", "BALANCED", "DETAILED"]).default("BALANCED"),
-  greeting: z.string().max(500).optional(),
-  instructions: z.string().max(8000).optional(),
+  greeting: z.string().max(500).nullable().optional(),
+  instructions: z.string().max(8000).nullable().optional(),
   widgetConfig: z.record(z.string(), z.unknown()).optional(),
   actions: z.record(z.string(), z.unknown()).optional(),
 });

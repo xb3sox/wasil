@@ -1,5 +1,5 @@
 import { handleApiError, jsonOk } from "@/lib/server/http";
-import { requireAuth } from "@/lib/server/guard";
+import { requireAuth, roleAtLeast } from "@/lib/server/guard";
 import { db } from "@/lib/db";
 import { toMemberDTO, toInviteDTO } from "@/lib/server/serialize";
 
@@ -10,7 +10,12 @@ export async function GET() {
       db.membership.findMany({ where: { orgId: ctx.orgId }, include: { user: true }, orderBy: { createdAt: "asc" } }),
       db.invite.findMany({ where: { orgId: ctx.orgId, status: "PENDING" }, orderBy: { createdAt: "desc" } }),
     ]);
-    return jsonOk({ members: members.map(toMemberDTO), invites: invites.map(toInviteDTO) });
+    // Invite tokens are admin secrets — only ADMIN/OWNER may see the raw value.
+    const visibleInvites = invites.map((i) => {
+      const dto = toInviteDTO(i);
+      return roleAtLeast(ctx.role, "ADMIN") ? dto : { ...dto, token: null };
+    });
+    return jsonOk({ members: members.map(toMemberDTO), invites: visibleInvites });
   } catch (e) {
     return handleApiError(e);
   }

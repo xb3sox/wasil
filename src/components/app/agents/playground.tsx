@@ -43,6 +43,7 @@ export function Playground({
   const conversationRef = React.useRef<string | null>(null);
   const cancelRef = React.useRef<(() => void) | null>(null);
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const inputRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   React.useEffect(() => () => cancelRef.current?.(), []);
 
@@ -55,11 +56,23 @@ export function Playground({
     const text = (raw ?? input).trim();
     if (!text || streaming) return;
     setInput("");
+    // Reset the auto-resize height so the empty textarea shrinks back to one row.
+    requestAnimationFrame(() => {
+      if (inputRef.current) inputRef.current.style.height = "auto";
+    });
     setMessages((m) => [...m, { id: nextId(), senderType: "VISITOR", content: text }]);
     setStreaming(true);
     setStreamText("");
     let acc = "";
     let citations: Citation[] | undefined;
+    let finished = false;
+    const commit = (finalText: string) => {
+      if (finished) return; // done/end/error are terminal — never double-commit
+      finished = true;
+      setMessages((m) => (finalText ? [...m, { id: nextId(), senderType: "AI", content: finalText, citations }] : m));
+      setStreamText("");
+      setStreaming(false);
+    };
     cancelRef.current = streamChat(`/api/agents/${agentId}/playground`, { message: text, conversationId: conversationRef.current }, (evt) => {
       if (evt.type === "meta") {
         const cid = evt.conversationId ?? evt.conversation_id;
@@ -74,10 +87,12 @@ export function Playground({
           acc.trim() ||
           (typeof evt.message === "string" ? evt.message.trim() : "") ||
           (typeof evt.content === "string" ? evt.content.trim() : "");
-        setMessages((m) => (finalText ? [...m, { id: nextId(), senderType: "AI", content: finalText, citations }] : m));
-        setStreamText("");
-        setStreaming(false);
+        commit(finalText);
+      } else if (evt.type === "end") {
+        // Stream ended without an explicit done — commit whatever accumulated.
+        commit(acc.trim());
       } else if (evt.type === "error") {
+        finished = true;
         const msg = typeof evt.message === "string" && evt.message ? evt.message : t("agents.pgError");
         toast({ title: t("common.error"), description: msg });
         setMessages((m) => [...m, { id: nextId(), senderType: "SYSTEM", content: msg }]);
@@ -95,6 +110,7 @@ export function Playground({
     setStreamText("");
     setStreaming(false);
     setInput("");
+    if (inputRef.current) inputRef.current.style.height = "auto";
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -182,6 +198,7 @@ export function Playground({
             <TooltipContent>{t("agents.pgNew")}</TooltipContent>
           </Tooltip>
           <Textarea
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}

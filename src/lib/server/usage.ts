@@ -38,7 +38,7 @@ export async function getEntitlements(orgId: string): Promise<Entitlements> {
     db.usageRecord.aggregate({ where: { orgId, createdAt: { gte: periodStart }, operation: "CHAT" }, _sum: { billableUnits: true } }),
     db.agent.count({ where: { orgId, status: { not: "ARCHIVED" } } }),
     db.membership.count({ where: { orgId } }),
-    db.knowledgeSource.count({ where: { orgId } }),
+    db.knowledgeSource.count({ where: { orgId, status: { not: "FAILED" } } }),
   ]);
   return {
     plan: org.plan,

@@ -2,14 +2,14 @@
 // Billing — current plan with entitlement meters, plan grid with sandbox subscribe, usage ledger, ZATCA note.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BadgeCheck, Check, RefreshCw, ShieldAlert } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Check, Receipt, RefreshCw, ShieldAlert } from "lucide-react";
 import type { PlanId } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf, type PlanDef } from "@/lib/plans";
 import { fmtCost, fmtDateTime, fmtNumber, fmtSAR } from "@/lib/format";
-import { SectionCard, UsageMeter } from "@/components/shared/ui-bits";
+import { EmptyState, PageHeader, SectionCard, UsageMeter } from "@/components/shared/ui-bits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -60,10 +60,7 @@ export function BillingView() {
   return (
     <div className="space-y-6" data-view="billing">
       {/* Header */}
-      <div className="min-w-0">
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("bl.title")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("bl.subtitle")}</p>
-      </div>
+      <PageHeader title={t("bl.title")} subtitle={t("bl.subtitle")} />
 
       {/* Sandbox billing notice */}
       <Alert className="border-warning/40 bg-warning/10 text-warning-foreground">
@@ -208,7 +205,9 @@ export function BillingView() {
             </Button>
           </div>
         ) : !records.data?.length ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">{t("bl.emptyLedger")}</p>
+          <div className="p-4">
+            <EmptyState icon={Receipt} title={t("bl.emptyLedger")} />
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <Table>

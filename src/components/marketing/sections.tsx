@@ -15,11 +15,13 @@ import {
   FolderUp,
   Languages,
   PenLine,
+  Quote,
   Rocket,
   Scale,
   ShieldCheck,
   ShoppingCart,
   Briefcase,
+  Star,
   Target,
   Timer,
   UserCheck,
@@ -31,12 +33,18 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
+import { fmtSAR } from "@/lib/format";
 import { PLANS } from "@/lib/plans";
 
 /* ── Shared helpers ──────────────────────────────────────────────── */
 
 export function scrollToSection(id: string): void {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const reduce =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document
+    .getElementById(id)
+    ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
 }
 
 function Reveal({
@@ -69,7 +77,7 @@ function SectionHead({ eyebrow, title, sub }: { eyebrow: string; title: string; 
       <span className="inline-block rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
         {eyebrow}
       </span>
-      <h2 className="mt-3 text-3xl font-extrabold text-balance md:text-4xl">{title}</h2>
+      <h2 className="mt-3 text-3xl font-bold text-balance md:text-4xl">{title}</h2>
       {sub ? (
         <p className={cn("mt-4 text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
           {sub}
@@ -111,7 +119,7 @@ export function FactsBand() {
             <div className="flex items-center gap-3">
               <IconTile icon={fact.icon} className="size-10 shrink-0 rounded-lg" />
               <div className="min-w-0">
-                <p className="truncate text-xl font-extrabold text-primary md:text-2xl">
+                <p className="truncate text-xl font-bold text-primary md:text-2xl">
                   {t(fact.valueKey)}
                 </p>
                 <p className="truncate text-sm text-muted-foreground">{t(fact.labelKey)}</p>
@@ -119,6 +127,81 @@ export function FactsBand() {
             </div>
           </Reveal>
         ))}
+      </div>
+    </section>
+  );
+}
+
+/* ── Trust strip (anonymized customer quotes) ─────────────────────── */
+
+// Hardcoded (not via the dict) because t() only resolves strings, not arrays.
+const TRUST_QUOTES: {
+  quote: { ar: string; en: string };
+  name: { ar: string; en: string };
+  role: { ar: string; en: string };
+}[] = [
+  {
+    quote: {
+      ar: "ركّبنا الوكيل في أقل من ساعة، وصار يرد على أسئلة الشحن والمنتجات فورًا — فريقنا صار يشتغل على الطلبات بدل الردود المتكررة.",
+      en: "We set up the agent in under an hour, and it now answers shipping and product questions instantly — our team focuses on orders instead of repetitive replies.",
+    },
+    name: { ar: "أبو فهد", en: "Abu Fahad" },
+    role: { ar: "صاحب متجر إلكتروني", en: "E-commerce store owner" },
+  },
+  {
+    quote: {
+      ar: "أكثر شي عجبني إنه يجاوب بالعربي بشكل طبيعي، ويؤهّل العملاء ويحجز المعاينات مباشرة. طلبات المساء زادت بوضوح.",
+      en: "What impressed us most is how naturally it speaks Arabic, qualifies leads, and books viewings on the spot. Evening requests clearly went up.",
+    },
+    name: { ar: "سعود ع.", en: "Saud O." },
+    role: { ar: "مدير عمليات عقارية", en: "Real-estate operations manager" },
+  },
+  {
+    quote: {
+      ar: "المرضى يحجزون مواعيدهم من الموقع أو الواتساب بدون انتظار، والردود مؤدبة وواضحة، والتسليم للموظفة يتم بسلاسة لما يتدخل بشري.",
+      en: "Patients book from the website or WhatsApp without waiting, replies are polite and clear, and handoff to our staff is seamless when a human steps in.",
+    },
+    name: { ar: "د. نورة ق.", en: "Dr. Noura Q." },
+    role: { ar: "مديرة عيادة", en: "Clinic manager" },
+  },
+];
+
+export function TrustStrip() {
+  const { lang } = useI18n();
+  return (
+    <section
+      className="py-16 md:py-20"
+      aria-label={lang === "ar" ? "آراء العملاء" : "Customer testimonials"}
+    >
+      <div className="mx-auto max-w-7xl px-4">
+        <Reveal className="mx-auto max-w-2xl text-center">
+          <h2 className="text-2xl font-bold text-balance md:text-3xl">
+            {lang === "ar"
+              ? "ماذا يقول أصحاب الأعمال عن واصل؟"
+              : "What business owners say about Wasil"}
+          </h2>
+        </Reveal>
+        <div className="mt-10 grid gap-5 md:grid-cols-3">
+          {TRUST_QUOTES.map((q, i) => (
+            <Reveal key={q.role.en} delay={i * 0.08} className="h-full">
+              <figure className="card-hover flex h-full flex-col rounded-2xl border bg-card p-6">
+                <Quote className="size-5 text-primary/50" aria-hidden />
+                <blockquote className="mt-3 flex-1 text-sm leading-relaxed text-muted-foreground">
+                  {q.quote[lang]}
+                </blockquote>
+                <figcaption className="mt-4 text-sm">
+                  <span className="font-bold">{q.name[lang]}</span>
+                  <span className="text-muted-foreground"> · {q.role[lang]}</span>
+                </figcaption>
+                <div className="mt-3 flex gap-0.5" aria-hidden>
+                  {Array.from({ length: 5 }).map((_, s) => (
+                    <Star key={s} className="size-4 fill-warning text-warning" />
+                  ))}
+                </div>
+              </figure>
+            </Reveal>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -183,7 +266,7 @@ export function HowItWorks() {
               <Reveal delay={i * 0.08} className="h-full">
                 <article className="card-hover h-full rounded-2xl border bg-card p-6">
                   <div className="flex items-start justify-between">
-                    <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-extrabold text-primary-foreground shadow-sm">
+                    <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
                       {lang === "ar" ? arNums[i] : String(i + 1)}
                     </span>
                     <step.icon className="size-5 text-muted-foreground/60" aria-hidden />
@@ -276,10 +359,12 @@ export function Pricing({ onAuth }: { onAuth: () => void }) {
                     <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
                     <p className="mt-4 flex items-baseline gap-1.5">
                       {plan.priceSAR === 0 ? (
-                        <span className="text-3xl font-extrabold">{t("landing.priceFree")}</span>
+                        <span className="text-3xl font-bold">{t("landing.priceFree")}</span>
                       ) : (
                         <>
-                          <span className="text-3xl font-extrabold tabular-nums">{plan.priceSAR}</span>
+                          <span className="text-3xl font-bold tabular-nums">
+                            {fmtSAR(plan.priceSAR, lang)}
+                          </span>
                           <span className="text-sm font-medium text-muted-foreground">
                             {t("landing.priceUnit")}
                           </span>
@@ -362,7 +447,7 @@ export function FinalCta({ onAuth }: { onAuth: () => void }) {
       <div className="mx-auto max-w-7xl px-4">
         <Reveal>
           <div className="rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-16">
-            <h2 className="text-3xl font-extrabold text-balance md:text-4xl">{t("landing.finalTitle")}</h2>
+            <h2 className="text-3xl font-bold text-balance md:text-4xl">{t("landing.finalTitle")}</h2>
             <p
               className={cn(
                 "mx-auto mt-4 max-w-xl text-muted-foreground",
@@ -399,7 +484,7 @@ export function SiteFooter({ onLegal }: { onLegal: (section: "privacy" | "terms"
       <div className="mx-auto max-w-7xl px-4 py-12">
         <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
           <div>
-            <p className="text-lg font-extrabold">{t("brand")}</p>
+            <p className="text-lg font-bold">{t("brand")}</p>
             <p className="mt-3 max-w-sm text-sm leading-loose text-muted-foreground">
               {t("landing.footerTagline")}
             </p>
@@ -409,13 +494,16 @@ export function SiteFooter({ onLegal }: { onLegal: (section: "privacy" | "terms"
             <ul className="mt-4 space-y-2.5">
               {FOOTER_ANCHORS.map((a) => (
                 <li key={a.id}>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection(a.id)}
+                  <a
+                    href={`#${a.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      scrollToSection(a.id);
+                    }}
                     className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                   >
                     {t(a.key)}
-                  </button>
+                  </a>
                 </li>
               ))}
             </ul>

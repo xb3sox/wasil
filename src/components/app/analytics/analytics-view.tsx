@@ -13,7 +13,7 @@ import type { AnalyticsRange } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
-import { EmptyState, SectionCard, StatCard, UsageMeter } from "@/components/shared/ui-bits";
+import { EmptyState, PageHeader, SectionCard, StatCard, UsageMeter } from "@/components/shared/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -79,49 +79,51 @@ export function AnalyticsView() {
   return (
     <div className="space-y-6" data-view="analytics">
       {/* Header + range chips */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("an.title")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("an.subtitle")}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-card p-1.5">
-          {RANGES.map((r) => (
-            <Button
-              key={r.key}
-              size="sm"
-              variant={range.key === r.key ? "default" : "ghost"}
-              className="h-8 px-3 text-xs"
-              onClick={() => setRange({ key: r.key })}
-            >
-              {t(r.labelKey)}
-            </Button>
-          ))}
-          <Popover open={customOpen} onOpenChange={setCustomOpen}>
-            <PopoverTrigger asChild>
+      <PageHeader
+        title={t("an.title")}
+        subtitle={t("an.subtitle")}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-card p-1.5">
+            {RANGES.map((r) => (
               <Button
+                key={r.key}
                 size="sm"
-                variant={range.key === "custom" ? "default" : "ghost"}
+                variant={range.key === r.key ? "default" : "ghost"}
                 className="h-8 px-3 text-xs"
+                onClick={() => setRange({ key: r.key })}
               >
-                {range.key === "custom" && range.from && range.to
-                  ? `${range.from} ← ${range.to}`
-                  : t("an.custom")}
+                {t(r.labelKey)}
               </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-72 space-y-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground" htmlFor="an-from">{t("an.customFrom")}</label>
-                <Input id="an-from" type="date" dir="ltr" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground" htmlFor="an-to">{t("an.customTo")}</label>
-                <Input id="an-to" type="date" dir="ltr" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
-              </div>
-              <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
-            </PopoverContent>
-          </Popover>
-        </div>
-      </div>
+            ))}
+            <Popover open={customOpen} onOpenChange={setCustomOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  size="sm"
+                  variant={range.key === "custom" ? "default" : "ghost"}
+                  className="h-8 px-3 text-xs"
+                >
+                  {range.key === "custom" && range.from && range.to ? (
+                    <span dir="ltr">{range.from} → {range.to}</span>
+                  ) : (
+                    t("an.custom")
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-72 space-y-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-muted-foreground" htmlFor="an-from">{t("an.customFrom")}</label>
+                  <Input id="an-from" type="date" dir="ltr" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-muted-foreground" htmlFor="an-to">{t("an.customTo")}</label>
+                  <Input id="an-to" type="date" dir="ltr" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+                </div>
+                <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
+              </PopoverContent>
+            </Popover>
+          </div>
+        }
+      />
 
       {/* KPI grid */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

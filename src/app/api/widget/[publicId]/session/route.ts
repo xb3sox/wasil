@@ -12,7 +12,7 @@ const schema = z.object({ visitorId: z.string().min(8).max(64) });
 export async function POST(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
   try {
     const { publicId } = await params;
-    const rl = rateLimit(`wsession:${clientIp(req)}`, 30, 60_000);
+    const rl = rateLimit(`wsession:${clientIp(req)}`, 10, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "rate_limited", 429);
 
     const { visitorId } = await parseBody(req, schema);

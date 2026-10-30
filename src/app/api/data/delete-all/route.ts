@@ -18,8 +18,10 @@ export async function POST(req: NextRequest) {
     if (confirmName.trim() !== org.name.trim()) {
       throw new HttpError(API_ERROR_CODES.VALIDATION, "اسم التأكيد غير مطابق لاسم المساحة", 400);
     }
+    // Resolve the acting user before deletion for a attributable audit record.
+    const actor = await db.user.findUnique({ where: { id: ctx.userId }, select: { email: true } });
     await db.organization.delete({ where: { id: ctx.orgId } }); // all children cascade
-    await audit({ actorType: "SYSTEM", action: AUDIT_ACTIONS.DATA_DELETE, metadata: { org: org.name } });
+    await audit({ actorType: "SYSTEM", actorRef: actor?.email ?? ctx.userName, action: AUDIT_ACTIONS.DATA_DELETE, metadata: { org: org.name } });
     return jsonOk({ ok: true });
   } catch (e) {
     return handleApiError(e);

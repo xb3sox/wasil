@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SectionCard } from "@/components/shared/ui-bits";
+import { PageHeader, SectionCard } from "@/components/shared/ui-bits";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,10 +30,7 @@ export function ChannelsView() {
 
   return (
     <div className="space-y-6" data-view="channels">
-      <div className="min-w-0">
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("ch.title")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("ch.subtitle")}</p>
-      </div>
+      <PageHeader title={t("ch.title")} subtitle={t("ch.subtitle")} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <WebsiteCard agentsQ={agentsQ} />

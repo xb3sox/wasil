@@ -22,6 +22,11 @@ export class HttpError extends Error {
 }
 
 export async function parseBody<T>(req: NextRequest, schema: ZodType<T>): Promise<T> {
+  // CSRF hardening: text/plain (or missing) content types are rejected so a
+  // cross-site "simple request" can never reach the JSON parser.
+  if (!req.headers.get("content-type")?.includes("application/json")) {
+    throw new HttpError(API_ERROR_CODES.VALIDATION, "Unsupported Media Type", 415);
+  }
   let raw: unknown;
   try {
     raw = await req.json();

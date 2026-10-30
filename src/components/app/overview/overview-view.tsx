@@ -355,7 +355,18 @@ export function OverviewView() {
               ) : recent.isError ? (
                 <ErrRetry onRetry={() => recent.refetch()} />
               ) : !recent.data?.length ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">{t("ov.noConversations")}</p>
+                <div className="p-4">
+                  <EmptyState
+                    icon={Inbox}
+                    title={t("ov.noConversations")}
+                    action={
+                      <Button onClick={() => navigate("inbox")}>
+                        <Inbox className="size-4" aria-hidden />
+                        {t("ov.openInbox")}
+                      </Button>
+                    }
+                  />
+                </div>
               ) : (
                 <ul className="divide-y">
                   {recent.data.map((c) => (

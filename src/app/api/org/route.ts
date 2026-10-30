@@ -1,12 +1,14 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { handleApiError, parseBody, jsonOk } from "@/lib/server/http";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireUser } from "@/lib/server/guard";
 import { slugify } from "@/lib/server/auth";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toOrgDTO } from "@/lib/server/serialize";
 import { setActiveOrg } from "@/lib/server/auth";
+import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
   name: z.string().min(1).max(160),
@@ -21,10 +23,27 @@ export async function POST(req: NextRequest) {
     // "no active organization" check.
     const user = await requireUser();
     const data = await parseBody(req, schema);
-    const org = await db.organization.create({
-      data: { name: data.name, slug: slugify(data.name), industry: data.industry, website: data.website },
+
+    // Workspace cap per user (sandbox abuse guard).
+    const owned = await db.membership.count({ where: { userId: user.id } });
+    if (owned >= 5) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "وصلت للحد الأقصى من مساحات العمل — 5", 403);
+    }
+
+    // Atomic: org + OWNER membership land together or not at all.
+    const org = await db.$transaction(async (tx) => {
+      const created = await tx.organization.create({
+        data: { name: data.name, slug: slugify(data.name), industry: data.industry, website: data.website },
+      });
+      await tx.membership.create({ data: { userId: user.id, orgId: created.id, role: "OWNER" } });
+      return created;
+    }).catch((err) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new HttpError(API_ERROR_CODES.CONFLICT, "تعذر إنشاء مساحة العمل — تعارض في المعرف، أعد المحاولة", 409);
+      }
+      throw err;
     });
-    await db.membership.create({ data: { userId: user.id, orgId: org.id, role: "OWNER" } });
+
     await setActiveOrg(org.id);
     await audit({ orgId: org.id, actorRef: user.email, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: { created: true } });
     const withRel = await db.organization.findUnique({ where: { id: org.id } });

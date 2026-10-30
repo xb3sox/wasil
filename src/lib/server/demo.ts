@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { hashPassword, slugify } from "./auth";
 import { buildEmbedding, hashContent } from "./rag";
 import { AUDIT_ACTIONS } from "./audit";
@@ -63,7 +64,24 @@ async function seedChunks(sourceId: string, orgId: string, agentId: string | nul
   }
 }
 
+/**
+ * Idempotent entry point — concurrent calls (multiple demo logins) can race on
+ * unique constraints; settle by re-querying instead of surfacing a 500.
+ */
 export async function ensureDemoData(): Promise<{ orgId: string; userId: string }> {
+  try {
+    return await seedDemoData();
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      const org = await db.organization.findUnique({ where: { slug: DEMO_SLUG } });
+      const user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
+      if (org && user) return { orgId: org.id, userId: user.id };
+    }
+    throw err;
+  }
+}
+
+async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
   let org = await db.organization.findUnique({ where: { slug: DEMO_SLUG } });
   let user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
 
@@ -345,23 +363,27 @@ export async function ensureDemoData(): Promise<{ orgId: string; userId: string 
   }
 
   // ── Usage history (30 days, aligned with analytics) ──
+  // Built as arrays and written with createMany — ~700 sequential inserts took
+  // tens of seconds on SQLite.
+  const usageRows: Prisma.UsageRecordCreateManyInput[] = [];
+  const analyticsRows: Prisma.AnalyticsEventCreateManyInput[] = [];
   for (let d = 29; d >= 0; d--) {
     const perDay = 3 + Math.floor(Math.abs(Math.sin(d * 7.3)) * 14);
     for (let m = 0; m < perDay; m++) {
       const at = new Date(Date.now() - d * 24 * 3600 * 1000 - m * 37 * 60_000);
       const inTok = 400 + Math.floor(Math.random() * 900);
       const outTok = 80 + Math.floor(Math.random() * 260);
-      await db.usageRecord.create({
-        data: {
-          orgId: org.id, agentId: Math.random() > 0.3 ? agent1.id : agent2.id, operation: "CHAT",
-          model: "auto", inputTokens: inTok, outputTokens: outTok,
-          providerCost: Math.round(((inTok / 1e6) * 0.06 + (outTok / 1e6) * 0.24) * 1e6) / 1e6,
-          billableUnits: 1, createdAt: at,
-        },
+      usageRows.push({
+        orgId: org.id, agentId: Math.random() > 0.3 ? agent1.id : agent2.id, operation: "CHAT",
+        model: "auto", inputTokens: inTok, outputTokens: outTok,
+        providerCost: Math.round(((inTok / 1e6) * 0.06 + (outTok / 1e6) * 0.24) * 1e6) / 1e6,
+        billableUnits: 1, createdAt: at,
       });
-      await db.analyticsEvent.create({ data: { orgId: org.id, eventType: "message_sent", occurredAt: at } });
+      analyticsRows.push({ orgId: org.id, eventType: "message_sent", occurredAt: at });
     }
   }
+  await db.usageRecord.createMany({ data: usageRows });
+  await db.analyticsEvent.createMany({ data: analyticsRows });
 
   // ── Audit trail ──
   await db.auditEvent.create({ data: { orgId: org.id, actorRef: DEMO_EMAIL, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: JSON.stringify({ created: true }), occurredAt: new Date(Date.now() - 30 * 24 * 3600 * 1000) } });
@@ -410,17 +432,28 @@ export async function seedDemoIntoOrg(orgId: string) {
   // Copy the public demo agent knowledge into this org as a starter agent.
   const existingAgent = await db.agent.findFirst({ where: { orgId, name: { contains: "سالم" } } });
   if (existingAgent) return;
-  const agent = await db.agent.create({
-    data: {
-      orgId, publicId: `demo-${slugify(orgId.slice(0, 10))}`, name: "سالم — مساعد المتجر (تجريبي)",
-      description: "وكيل تجريبي جاهز بمعرفة متجر الرياض للعطور — جرّبه وعدّل معرفته بحرية.",
-      purpose: "SUPPORT", status: "ACTIVE", defaultLanguage: "ar", tone: "SAUDI", responseLength: "BALANCED",
-      greeting: "حياك الله! كيف أقدر أخدمك اليوم؟",
-      instructions: "أنت مساعد خدمة عملاء لمتجر عطور. أجب من المعرفة المرفقة فقط.",
-      actions: JSON.stringify({ captureLead: true, escalateOnUnknown: true }),
-      widgetConfig: JSON.stringify({ color: "#0f766e", position: "end", welcomeMessage: "حياك الله! اسألني عن أي شي 🌟", displayName: "سالم" }),
-    },
-  });
+  // Race-tolerant create: two concurrent seeds can pass the guard above; the
+  // publicId unique constraint arbitrates — loser adopts the winner's agent.
+  const agent = await db.agent
+    .create({
+      data: {
+        orgId, publicId: `demo-${slugify(orgId.slice(0, 10))}`, name: "سالم — مساعد المتجر (تجريبي)",
+        description: "وكيل تجريبي جاهز بمعرفة متجر الرياض للعطور — جرّبه وعدّل معرفته بحرية.",
+        purpose: "SUPPORT", status: "ACTIVE", defaultLanguage: "ar", tone: "SAUDI", responseLength: "BALANCED",
+        greeting: "حياك الله! كيف أقدر أخدمك اليوم؟",
+        instructions: "أنت مساعد خدمة عملاء لمتجر عطور. أجب من المعرفة المرفقة فقط.",
+        actions: JSON.stringify({ captureLead: true, escalateOnUnknown: true }),
+        widgetConfig: JSON.stringify({ color: "#0f766e", position: "end", welcomeMessage: "حياك الله! اسألني عن أي شي 🌟", displayName: "سالم" }),
+      },
+    })
+    .catch(async (err) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const winner = await db.agent.findFirst({ where: { orgId, name: { contains: "سالم" } } });
+        if (winner) return null; // the concurrent request seeds knowledge for it
+      }
+      throw err;
+    });
+  if (!agent) return;
   for (const [title, text] of [
     ["نبذة عن المتجر والمنتجات", STORE_ABOUT],
     ["سياسة الشحن والتوصيل", SHIPPING_FAQ],

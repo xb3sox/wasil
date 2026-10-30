@@ -194,6 +194,17 @@ export function UsageMeter({
   );
 }
 
+// Curated dark-enough avatar backgrounds — white text keeps ≥ 4.5:1 contrast
+// (hue-random light tones like yellow failed badly).
+const AVATAR_COLORS = [
+  "oklch(0.45 0.09 195)",
+  "oklch(0.42 0.08 260)",
+  "oklch(0.40 0.09 150)",
+  "oklch(0.42 0.10 25)",
+  "oklch(0.40 0.08 310)",
+  "oklch(0.38 0.05 80)",
+];
+
 export function Avatar({ name, className }: { name: string; className?: string }) {
   const initials = name
     .split(/\s+/)
@@ -201,11 +212,11 @@ export function Avatar({ name, className }: { name: string; className?: string }
     .map((w) => w[0])
     .join("")
     .toUpperCase();
-  const hue = [...name].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
+  const idx = [...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
   return (
     <span
       className={cn("flex size-9 shrink-0 select-none items-center justify-center rounded-full text-xs font-bold text-white", className)}
-      style={{ background: `oklch(0.55 0.1 ${hue})` }}
+      style={{ background: AVATAR_COLORS[idx] }}
       aria-hidden
     >
       {initials}

@@ -119,20 +119,23 @@ export function InboxView() {
   const [channelF, setChannelF] = React.useState<ChannelFilter>("ALL");
 
   const convs = useQuery({
-    queryKey: ["conversations", { status: statusF, channel: channelF, q: dq }],
+    // Channel filtering is client-side only (WHATSAPP has no server param and
+    // WIDGET is filtered below) so all channel filters share one cache.
+    queryKey: ["conversations", { status: statusF, q: dq }],
     queryFn: () =>
       api.conversations.list({
         status: statusF === "ALL" ? undefined : statusF,
-        channel: channelF === "WIDGET" ? "WIDGET" : undefined,
         q: dq || undefined,
       }),
     refetchInterval: 4000,
+    refetchIntervalInBackground: false,
   });
 
   const list = React.useMemo(() => {
     const data = convs.data ?? [];
-    if (channelF !== "WHATSAPP") return data;
-    return data.filter((c) => c.channel === "WHATSAPP" || c.channel === "WHATSAPP_SIM");
+    if (channelF === "WIDGET") return data.filter((c) => c.channel === "WIDGET");
+    if (channelF === "WHATSAPP") return data.filter((c) => c.channel === "WHATSAPP" || c.channel === "WHATSAPP_SIM");
+    return data;
   }, [convs.data, channelF]);
 
   const convQ = useQuery({
@@ -140,6 +143,7 @@ export function InboxView() {
     queryFn: () => api.conversations.get(selectedId as string),
     enabled: !!selectedId,
     refetchInterval: 4000,
+    refetchIntervalInBackground: false,
   });
   const conv = convQ.data ?? null;
 
@@ -148,6 +152,7 @@ export function InboxView() {
     queryFn: () => api.conversations.messages(selectedId as string),
     enabled: !!selectedId,
     refetchInterval: 4000,
+    refetchIntervalInBackground: false,
   });
   const messages = React.useMemo(() => msgsQ.data ?? [], [msgsQ.data]);
 
@@ -287,7 +292,7 @@ export function InboxView() {
           "min-h-0 w-full shrink-0 flex-col border-e lg:w-80",
           pane === "list" ? "flex" : "hidden md:flex",
         )}
-        aria-label={t("inbox.searchPh")}
+        aria-label={t("nav.inbox")}
       >
         <div className="space-y-2 border-b p-3">
           <div className="relative">
@@ -375,11 +380,11 @@ export function InboxView() {
                         <span className="truncate text-[13px] font-semibold">
                           {contactTitle(c, t("inbox.guest"))}
                         </span>
-                        <span className="ms-auto shrink-0 text-[10px] text-muted-foreground">
+                        <span className="ms-auto shrink-0 text-xs text-muted-foreground">
                           {fmtRelative(c.lastMessageAt, lang)}
                         </span>
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                         <span
                           className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status])}
                           aria-hidden
@@ -436,7 +441,7 @@ export function InboxView() {
                   <Avatar name={contactTitle(conv, t("inbox.guest"))} className="size-9" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <ChannelIcon channel={conv.channel} />
                       {conv.agentName ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5">
@@ -550,8 +555,8 @@ export function InboxView() {
                   }
                 />
               ) : messages.length === 0 ? (
-                <div className="flex h-full items-center justify-center">
-                  <p className="text-sm text-muted-foreground">{t("inbox.noMessages")}</p>
+                <div className="flex h-full items-center justify-center p-4">
+                  <EmptyState icon={MessagesSquare} title={t("inbox.noMessages")} description={t("inbox.noMessagesHint")} />
                 </div>
               ) : (
                 messages.map((m: MessageDTO) => (
@@ -730,6 +735,14 @@ export function InboxView() {
                 <div className="space-y-2">
                   <Skeleton className="h-4 w-1/2" />
                   <Skeleton className="h-8 w-full" />
+                </div>
+              ) : leadsQ.isError ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert">
+                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 flex-1">{errorMessage(leadsQ.error)}</span>
+                  <Button size="sm" variant="outline" onClick={() => void leadsQ.refetch()}>
+                    {t("common.retry")}
+                  </Button>
                 </div>
               ) : lead ? (
                 <div className="space-y-3">

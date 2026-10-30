@@ -12,7 +12,7 @@ import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { planOf } from "@/lib/plans";
 import { fmtDateTime } from "@/lib/format";
-import { Avatar, SectionCard } from "@/components/shared/ui-bits";
+import { Avatar, PageHeader, SectionCard } from "@/components/shared/ui-bits";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -57,10 +57,7 @@ export function SettingsView() {
   const { t } = useI18n();
   return (
     <div className="space-y-6" data-view="settings">
-      <div className="min-w-0">
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("st.title")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("st.subtitle")}</p>
-      </div>
+      <PageHeader title={t("st.title")} subtitle={t("st.subtitle")} />
       <Tabs defaultValue="workspace">
         <TabsList className="h-auto w-full flex-wrap justify-start sm:w-auto sm:flex-nowrap">
           <TabsTrigger value="workspace">{t("st.tabWorkspace")}</TabsTrigger>

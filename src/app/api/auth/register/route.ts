@@ -1,8 +1,10 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { createSession, hashPassword, slugify } from "@/lib/server/auth";
+import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 
@@ -11,29 +13,70 @@ const schema = z.object({
   password: z.string().min(8).max(200),
   name: z.string().min(1).max(120),
   orgName: z.string().min(1).max(160).optional(),
+  inviteToken: z.string().max(200).optional(),
 });
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = rateLimit(`register:${clientIp(req)}`, 8, 10 * 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة", 429);
+
     const data = await parseBody(req, schema);
     const email = data.email.toLowerCase();
     const existing = await db.user.findUnique({ where: { email } });
     if (existing) throw new HttpError(API_ERROR_CODES.CONFLICT, "هذا البريد مستخدم مسبقًا", 409);
 
-    const user = await db.user.create({
-      data: { email, name: data.name, passwordHash: hashPassword(data.password) },
+    // Atomic signup: user + org + membership land together or not at all.
+    const result = await db.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: { email, name: data.name, passwordHash: hashPassword(data.password) },
+      });
+
+      let orgId: string | null = null;
+      if (data.orgName) {
+        const org = await tx.organization.create({
+          data: { name: data.orgName, slug: slugify(data.orgName), plan: "TRIAL" },
+        });
+        await tx.membership.create({ data: { userId: user.id, orgId: org.id, role: "OWNER" } });
+        orgId = org.id;
+      }
+
+      // Optional invite acceptance — invalid/unknown tokens are ignored silently
+      // (registration must not fail because of a stale invite link).
+      if (data.inviteToken) {
+        const invite = await tx.invite.findUnique({
+          where: { token: data.inviteToken },
+          include: { org: true },
+        });
+        if (invite && invite.status === "PENDING" && invite.org) {
+          try {
+            await tx.membership.create({ data: { userId: user.id, orgId: invite.orgId, role: invite.role } });
+            await tx.invite.update({ where: { id: invite.id }, data: { status: "ACCEPTED" } });
+          } catch (err) {
+            // Already a member (userId_orgId unique) — accept silently.
+            if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+          }
+        }
+      }
+
+      return { user, orgId };
+    }).catch((err) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        throw new HttpError(API_ERROR_CODES.CONFLICT, "هذا البريد مستخدم مسبقًا", 409);
+      }
+      throw err;
     });
 
-    if (data.orgName) {
-      const org = await db.organization.create({
-        data: { name: data.orgName, slug: slugify(data.orgName), plan: "TRIAL" },
-      });
-      await db.membership.create({ data: { userId: user.id, orgId: org.id, role: "OWNER" } });
-      await audit({ orgId: org.id, actorRef: user.email, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: { created: true } });
+    // Audit runs after the transaction (audit() uses the global db client).
+    if (result.orgId) {
+      await audit({ orgId: result.orgId, actorRef: result.user.email, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: { created: true } });
     }
 
-    const token = await createSession(user.id);
-    return jsonOk({ user: { id: user.id, email: user.email, name: user.name, locale: user.locale }, token });
+    const token = await createSession(result.user.id);
+    return jsonOk({
+      user: { id: result.user.id, email: result.user.email, name: result.user.name, locale: result.user.locale },
+      token,
+    });
   } catch (e) {
     return handleApiError(e);
   }

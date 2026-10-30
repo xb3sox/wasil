@@ -132,6 +132,13 @@ export function AgentsView() {
             <Skeleton key={i} className="h-44 rounded-xl" />
           ))}
         </div>
+      ) : agentsQ.isError ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
+          <span className="flex-1">{errorMessage(agentsQ.error)}</span>
+          <Button variant="outline" size="sm" onClick={() => void agentsQ.refetch()}>
+            {t("common.retry")}
+          </Button>
+        </div>
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={Bot}
