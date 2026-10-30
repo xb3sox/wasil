@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sparkles, Loader2 } from "lucide-react";
-import { api, errorMessage } from "@/lib/api";
+import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
 import type { AuthUser, MeResponse } from "@/lib/types";
@@ -22,11 +22,12 @@ export function AuthPanel() {
   const applyMe = (me: MeResponse) => {
     qc.setQueryData(["me"], me);
     setUser(me.user);
-    const m = me.memberships?.[0];
+    const m = me.memberships?.find((x) => x.org.id === me.activeOrgId) ?? me.memberships?.[0];
+    setActiveOrgClientId(me.activeOrgId ?? null);
     setActiveOrg(m?.org ?? null, m?.role ?? null);
   };
 
-  const finish = async (fn: () => Promise<{ user: AuthUser }>) => {
+  const finish = async (fn: () => Promise<AuthUser>) => {
     setBusy(true);
     setError(null);
     try {
@@ -73,7 +74,7 @@ export function AuthPanel() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="auth-password">{t("auth.password")}</Label>
-          <Input id="auth-password" type="password" required dir="ltr" minLength={8} autoComplete={mode === "signin" ? "current-password" : "new-password"} className="text-start" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="••••••••" />
+          <Input id="auth-password" type="password" required dir="ltr" autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={mode === "signup" ? 8 : undefined} className="text-start" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="••••••••" />
         </div>
 
         {error && (
@@ -126,6 +127,7 @@ export function CreateOrgPanel() {
       const me = await api.auth.me();
       qc.setQueryData(["me"], me);
       const m = me.memberships?.[0];
+      setActiveOrgClientId(me.activeOrgId ?? null);
       setActiveOrg(m?.org ?? null, m?.role ?? null);
     } catch (err) {
       setError(errorMessage(err));

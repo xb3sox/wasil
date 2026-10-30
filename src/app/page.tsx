@@ -3,7 +3,7 @@ import * as React from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { I18nProvider } from "@/lib/i18n";
-import { api } from "@/lib/api";
+import { api, setActiveOrgClientId } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { AppShell } from "@/components/app/app-shell";
 import { AuthPanel, CreateOrgPanel } from "@/components/app/auth-panel";
@@ -33,6 +33,7 @@ function AppGate() {
     if (!data) return;
     setUser(data.user);
     const m = data.memberships?.find((x) => x.org.id === data.activeOrgId) ?? data.memberships?.[0];
+    setActiveOrgClientId(data.activeOrgId ?? null);
     setActiveOrg(m?.org ?? null, m?.role ?? null);
   }, [data, setUser, setActiveOrg]);
 
@@ -51,14 +52,32 @@ function PublicDemoWidget() {
   // Loads the real embeddable widget against the public demo agent so visitors
   // on the landing page chat with an actual AI employee.
   React.useEffect(() => {
+    let disposed = false;
     const el = document.createElement("script");
     el.src = "/widget.js";
     el.async = true;
     el.setAttribute("data-agent", "public-demo");
     document.body.appendChild(el);
-    return () => {
+
+    // widget.js executes asynchronously — it may run *after* this cleanup
+    // (e.g. user logs in while the script is still loading), resurrecting the
+    // launcher on the dashboard. Sweep immediately AND once more on a delay to
+    // catch that race, and reset its load-guard so it re-initializes when the
+    // landing page remounts later in the SPA session.
+    const sweep = () => {
       document.getElementById("wasil-widget-root")?.remove();
-      el.remove();
+      document.head.querySelectorAll("style").forEach((s) => {
+        if ((s.textContent ?? "").includes("#wasil-widget-root")) s.remove();
+      });
+      (window as unknown as { __wasilWidgetLoaded?: boolean }).__wasilWidgetLoaded = false;
+    };
+    const late = window.setTimeout(() => {
+      if (disposed) sweep();
+    }, 250);
+    return () => {
+      disposed = true;
+      window.clearTimeout(late);
+      sweep();
     };
   }, []);
   return null;

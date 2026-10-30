@@ -17,10 +17,67 @@ export class ApiError extends Error {
   }
 }
 
+// ───────────────────────── Session token (bearer fallback) ─────────────────────────
+// The httpOnly session cookie is the primary mechanism, but embedded contexts
+// (preview iframes) block third-party cookies entirely. The server therefore
+// also accepts `Authorization: Bearer <token>`; we persist the token issued at
+// login so the session survives in both contexts.
+const TOKEN_KEY = "wasil_token";
+const ORG_KEY = "wasil_org_id";
+
+let cachedToken: string | null = null;
+let cachedOrg: string | null = null;
+
+function readStore(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStore(key: string, value: string | null) {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    /* private mode */
+  }
+}
+
+export function getSessionToken(): string | null {
+  if (cachedToken === null) cachedToken = readStore(TOKEN_KEY);
+  return cachedToken;
+}
+
+function setSessionToken(token: string | null) {
+  cachedToken = token;
+  writeStore(TOKEN_KEY, token);
+}
+
+export function getActiveOrgClientId(): string | null {
+  if (cachedOrg === null) cachedOrg = readStore(ORG_KEY);
+  return cachedOrg;
+}
+
+export function setActiveOrgClientId(orgId: string | null) {
+  cachedOrg = orgId;
+  writeStore(ORG_KEY, orgId);
+}
+
+function authHeaders(): Record<string, string> {
+  const h: Record<string, string> = {};
+  const token = getSessionToken();
+  if (token) h["authorization"] = `Bearer ${token}`;
+  const org = getActiveOrgClientId();
+  if (org) h["x-active-org"] = org;
+  return h;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) },
   });
   let body: unknown = null;
   try {
@@ -30,6 +87,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const b = body as { code?: string; message?: string; details?: unknown } | null;
+    // Invalid/expired session — drop the stale bearer token so the UI
+    // falls back to the signed-out state instead of looping on 401s.
+    if (res.status === 401) setSessionToken(null);
     throw new ApiError(b?.code ?? "INTERNAL", b?.message ?? res.statusText, res.status, b?.details);
   }
   return body as T;
@@ -53,7 +113,7 @@ export function streamChat(
     try {
       const res = await fetch(path, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...authHeaders() },
         body: JSON.stringify(body),
         signal: controller.signal,
       });
@@ -101,17 +161,40 @@ export function streamChat(
 export const api = {
   auth: {
     me: () => get<MeResponse>("/api/auth/me"),
-    login: (email: string, password: string) => post<{ user: AuthUser }>("/api/auth/login", { email, password }),
-    register: (data: { email: string; password: string; name: string; orgName?: string }) =>
-      post<{ user: AuthUser }>("/api/auth/register", data),
-    logout: () => post<{ ok: true }>("/api/auth/logout"),
-    demoLogin: () => post<{ user: AuthUser }>("/api/auth/demo-login"),
+    login: async (email: string, password: string) => {
+      const r = await post<{ user: AuthUser; token: string }>("/api/auth/login", { email, password });
+      setSessionToken(r.token);
+      return r.user;
+    },
+    register: async (data: { email: string; password: string; name: string; orgName?: string }) => {
+      const r = await post<{ user: AuthUser; token: string }>("/api/auth/register", data);
+      setSessionToken(r.token);
+      return r.user;
+    },
+    logout: async () => {
+      try {
+        await post<{ ok: true }>("/api/auth/logout");
+      } finally {
+        setSessionToken(null);
+        setActiveOrgClientId(null);
+      }
+      return { ok: true as const };
+    },
+    demoLogin: async () => {
+      const r = await post<{ user: AuthUser; token: string }>("/api/auth/demo-login");
+      setSessionToken(r.token);
+      return r.user;
+    },
   },
   org: {
     create: (data: { name: string; industry?: string; website?: string }) => post<{ org: MembershipDTO["org"] }>("/api/org", data),
     update: (data: Partial<{ name: string; industry: string; website: string; description: string; locale: string; dataRetentionDays: number; onboardingDismissed: boolean }>) =>
       patch<{ org: MembershipDTO["org"] }>("/api/org/settings", data),
-    switch: (orgId: string) => post<{ ok: true }>("/api/org/switch", { orgId }),
+    switch: async (orgId: string) => {
+      const r = await post<{ ok: true }>("/api/org/switch", { orgId });
+      setActiveOrgClientId(orgId);
+      return r;
+    },
     memberships: () => get<MembershipDTO[]>("/api/org/memberships"),
   },
   team: {
@@ -150,9 +233,10 @@ export const api = {
       const fd = new FormData();
       fd.append("file", file);
       if (agentId) fd.append("agentId", agentId);
-      const res = await fetch("/api/knowledge/upload", { method: "POST", body: fd });
+      const res = await fetch("/api/knowledge/upload", { method: "POST", body: fd, headers: authHeaders() });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
+        if (res.status === 401) setSessionToken(null);
         throw new ApiError(j.code ?? "INTERNAL", j.message ?? "Upload failed", res.status, j.details);
       }
       return (await res.json()) as KnowledgeSourceDTO;

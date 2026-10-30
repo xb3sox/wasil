@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk } from "@/lib/server/http";
-import { requireAuth } from "@/lib/server/guard";
+import { requireUser } from "@/lib/server/guard";
 import { slugify } from "@/lib/server/auth";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toOrgDTO } from "@/lib/server/serialize";
@@ -16,14 +16,17 @@ const schema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await requireAuth("VIEWER");
+    // requireUser (not requireAuth): a brand-new signup may have no membership
+    // yet — creating their FIRST organization must not be blocked by the
+    // "no active organization" check.
+    const user = await requireUser();
     const data = await parseBody(req, schema);
     const org = await db.organization.create({
       data: { name: data.name, slug: slugify(data.name), industry: data.industry, website: data.website },
     });
-    await db.membership.create({ data: { userId: user.userId, orgId: org.id, role: "OWNER" } });
+    await db.membership.create({ data: { userId: user.id, orgId: org.id, role: "OWNER" } });
     await setActiveOrg(org.id);
-    await audit({ orgId: org.id, actorRef: user.userName, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: { created: true } });
+    await audit({ orgId: org.id, actorRef: user.email, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: { created: true } });
     const withRel = await db.organization.findUnique({ where: { id: org.id } });
     return jsonOk({ org: toOrgDTO(withRel!) });
   } catch (e) {

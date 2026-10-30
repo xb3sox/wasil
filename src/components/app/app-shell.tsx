@@ -201,6 +201,7 @@ export function AppShell() {
                   qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
                   useApp.getState().setUser(null);
                   useApp.getState().setActiveOrg(null, null);
+                  useApp.getState().navigate("overview");
                 }}
               >
                 <LogOut className="size-4" />

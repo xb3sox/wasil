@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 import type { AuthUser } from "@/lib/types";
 
@@ -46,26 +46,49 @@ export async function createSession(userId: string): Promise<string> {
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    // SameSite=None keeps the session alive inside cross-site preview iframes
+    // (modern browsers drop Lax cookies for embedded third-party contexts).
+    // Requires Secure per the cookie spec — always set it when served over TLS.
+    sameSite: "none",
+    secure: true,
     expires: expiresAt,
     path: "/",
   });
   return token;
 }
 
-export async function destroySession() {
+/**
+ * Dual-mode session resolution.
+ * 1) `Authorization: Bearer <token>` — used when the app runs inside embedded
+ *    browsers (preview iframes) that block or partition cookies entirely.
+ * 2) httpOnly cookie — standard same-site deployment.
+ */
+export async function getSessionToken(): Promise<string | null> {
+  try {
+    const h = await headers();
+    const auth = h.get("authorization");
+    if (auth && auth.toLowerCase().startsWith("bearer ")) {
+      const token = auth.slice(7).trim();
+      if (token) return token;
+    }
+  } catch {
+    /* headers() unavailable outside request scope — ignore */
+  }
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+  return jar.get(SESSION_COOKIE)?.value ?? null;
+}
+
+export async function destroySession() {
+  const token = await getSessionToken();
   if (token) {
     await db.session.deleteMany({ where: { token } });
   }
+  const jar = await cookies();
   jar.delete(SESSION_COOKIE);
 }
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+  const token = await getSessionToken();
   if (!token) return null;
   const session = await db.session.findUnique({
     where: { token },
@@ -84,6 +107,20 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 }
 
 export async function getActiveOrgId(userId: string): Promise<string | null> {
+  // 1) Explicit header (bearer mode — cookies may be unavailable).
+  try {
+    const h = await headers();
+    const headerOrg = h.get("x-active-org");
+    if (headerOrg) {
+      const m = await db.membership.findUnique({
+        where: { userId_orgId: { userId, orgId: headerOrg } },
+      });
+      if (m) return headerOrg;
+    }
+  } catch {
+    /* headers() unavailable — ignore */
+  }
+  // 2) Cookie (standard same-site context).
   const jar = await cookies();
   const cookieOrg = jar.get(ACTIVE_ORG_COOKIE)?.value;
   if (cookieOrg) {
@@ -92,6 +129,7 @@ export async function getActiveOrgId(userId: string): Promise<string | null> {
     });
     if (m) return cookieOrg;
   }
+  // 3) Fall back to the user's first membership.
   const first = await db.membership.findFirst({ where: { userId }, orderBy: { createdAt: "asc" } });
   return first?.orgId ?? null;
 }
@@ -100,8 +138,8 @@ export async function setActiveOrg(orgId: string) {
   const jar = await cookies();
   jar.set(ACTIVE_ORG_COOKIE, orgId, {
     httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    sameSite: "none",
+    secure: true,
     maxAge: 60 * 60 * 24 * 365,
     path: "/",
   });

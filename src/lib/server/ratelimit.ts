@@ -23,7 +23,15 @@ export function rateLimit(key: string, limit: number, windowMs: number): { ok: b
 }
 
 export function clientIp(req: Request): string {
+  // x-real-ip is set by our trusted gateway (last hop) and cannot be spoofed
+  // by appending to x-forwarded-for. Fall back to the LAST XFF entry (also
+  // appended by the gateway) — never the first, which clients control.
+  const real = req.headers.get("x-real-ip");
+  if (real) return real.trim();
   const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "local";
+  if (fwd) {
+    const parts = fwd.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
+  }
+  return "local";
 }

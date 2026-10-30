@@ -32,8 +32,8 @@ export async function POST(req: NextRequest) {
       await audit({ orgId: org.id, actorRef: user.email, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: { created: true } });
     }
 
-    await createSession(user.id);
-    return jsonOk({ user: { id: user.id, email: user.email, name: user.name, locale: user.locale } });
+    const token = await createSession(user.id);
+    return jsonOk({ user: { id: user.id, email: user.email, name: user.name, locale: user.locale }, token });
   } catch (e) {
     return handleApiError(e);
   }

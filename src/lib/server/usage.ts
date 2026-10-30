@@ -33,7 +33,7 @@ export async function getEntitlements(orgId: string): Promise<Entitlements> {
   const org = await db.organization.findUnique({ where: { id: orgId } });
   if (!org) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "Organization not found", 404);
   const plan = planOf(org.plan);
-  const periodStart = currentPeriodStart(org.planActivatedAt ?? undefined) === undefined ? undefined : currentPeriodStart();
+  const periodStart = currentPeriodStart();
   const [usedMessages, usedAgents, usedMembers, usedSources] = await Promise.all([
     db.usageRecord.aggregate({ where: { orgId, createdAt: { gte: periodStart }, operation: "CHAT" }, _sum: { billableUnits: true } }),
     db.agent.count({ where: { orgId, status: { not: "ARCHIVED" } } }),

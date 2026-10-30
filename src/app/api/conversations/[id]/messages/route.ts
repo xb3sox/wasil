@@ -60,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       where: { id },
       data: {
         handlingMode: "HUMAN",
-        status: conv.status === "RESOLVED" ? "HUMAN_HANDLING" : conv.status === "ESCALATED" ? "HUMAN_HANDLING" : "HUMAN_HANDLING",
+        status: "HUMAN_HANDLING",
         assignedUserId: ctx.userId,
         lastMessageAt: new Date(),
       },
