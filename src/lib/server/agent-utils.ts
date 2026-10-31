@@ -1,9 +1,36 @@
 import "server-only";
+import { z } from "zod";
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
 import { API_ERROR_CODES } from "@/lib/types";
 import { parseJson } from "./json";
 import type { AgentActions, WidgetConfig } from "@/lib/types";
+
+/**
+ * Typed shapes for the agent config blobs. `z.record(z.unknown())` previously
+ * allowed up to the 1 MB body cap of arbitrary JSON — including unbounded
+ * `appointmentServices`, which is injected verbatim into the LLM system prompt
+ * (token burn / latency self-DoS). These schemas bound both size and shape;
+ * unknown keys are stripped, and PATCH merges via spread so existing rows stay
+ * backward-compatible.
+ */
+export const agentActionsSchema = z
+  .object({
+    captureLead: z.boolean().optional(),
+    appointmentBooking: z.boolean().optional(),
+    appointmentServices: z.array(z.string().min(1).max(120)).max(50).optional(),
+    escalateOnUnknown: z.boolean().optional(),
+  })
+  .optional();
+
+export const agentWidgetConfigSchema = z
+  .object({
+    color: z.string().max(32).optional(),
+    position: z.enum(["start", "end"]).optional(),
+    welcomeMessage: z.string().max(300).optional(),
+    displayName: z.string().max(60).optional(),
+  })
+  .optional();
 
 export interface ValidAgentConfig {
   name: string;

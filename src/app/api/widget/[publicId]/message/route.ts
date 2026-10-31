@@ -16,12 +16,18 @@ const schema = z.object({
 
 /** CORS preflight for cross-site widget embedding. */
 export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
-  const { publicId } = await params;
-  const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } });
-  return new Response(null, {
-    status: 204,
-    headers: widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req),
-  });
+  // Contract consistency: a DB hiccup must not turn the preflight into an
+  // opaque 500 — degrade to a bodyless 204 (browsers only need the headers).
+  try {
+    const { publicId } = await params;
+    const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } });
+    return new Response(null, {
+      status: 204,
+      headers: widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req),
+    });
+  } catch {
+    return new Response(null, { status: 204, headers: widgetCorsHeaders("[]", req) });
+  }
 }
 
 /** Public widget chat — rate-limited, quota-enforced, tenant-isolated, SSE streaming. */

@@ -18,22 +18,29 @@ import { API_ERROR_CODES } from "@/lib/types";
  */
 
 export async function GET(req: NextRequest) {
-  const sp = req.nextUrl.searchParams;
-  const mode = sp.get("hub.mode");
-  const token = sp.get("hub.verify_token");
-  const challenge = sp.get("hub.challenge");
-  if (mode === "subscribe" && token) {
-    const conn = await db.channelConnection.findFirst({
-      where: { channelType: "WHATSAPP" },
-      orderBy: { createdAt: "desc" },
-    });
-    if (!conn) return new Response("Forbidden", { status: 403 });
-    const cfg = parseJson<{ verifyToken?: string }>(conn.config, {});
-    if (cfg.verifyToken && token === cfg.verifyToken) {
-      return new Response(challenge ?? "", { status: 200 });
+  try {
+    const sp = req.nextUrl.searchParams;
+    const mode = sp.get("hub.mode");
+    const token = sp.get("hub.verify_token");
+    const challenge = sp.get("hub.challenge");
+    if (mode === "subscribe" && token) {
+      // Multi-tenant match: scan every live connection's verifyToken — matching
+      // only the globally newest org would break Meta verification for all
+      // tenants connected before it (same class as the POST misrouting fix).
+      const candidates = await db.channelConnection.findMany({
+        where: { channelType: "WHATSAPP", status: { in: ["CONNECTED", "PENDING"] } },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      });
+      if (candidates.some((c) => parseJson<{ verifyToken?: string }>(c.config, {}).verifyToken === token)) {
+        return new Response(challenge ?? "", { status: 200 });
+      }
     }
+    return new Response("Forbidden", { status: 403 });
+  } catch (e) {
+    console.error("[wa-webhook] verify handshake failed", e);
+    return new Response("Forbidden", { status: 403 });
   }
-  return new Response("Forbidden", { status: 403 });
 }
 
 interface WaPayload {

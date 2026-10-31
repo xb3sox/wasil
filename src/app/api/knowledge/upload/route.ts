@@ -1,63 +1,87 @@
 import { NextRequest } from "next/server";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
-import { getOrgAgent } from "@/lib/server/agent-utils";
 import { createKnowledgeSource } from "@/lib/server/knowledge";
 import { extractFromFile } from "@/lib/server/ingest";
 import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 
-const MAX_SIZE = 10 * 1024 * 1024; // 10MB
-const ALLOWED = /\.(txt|md|markdown|csv|pdf|docx|json)$/i;
+/**
+ * File upload ingestion (PDF / DOCX / TXT / MD / CSV / JSON).
+ * Multipart endpoint — parseBody's JSON gate deliberately does not apply here,
+ * so the guards below (size cap + extension allowlist) are the security boundary.
+ */
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
-const FILE_ERRORS: Record<string, string> = {
-  PDF_PARSE_FAILED: "تعذر قراءة ملف PDF (قد يكون ممسوحًا ضوئيًا بدون نص). جرّب ملفًا نصيًا أو الصق المحتوى.",
-  DOCX_PARSE_FAILED: "تعذر قراءة ملف Word. جرّب حفظه كـ TXT أو PDF نصي.",
-  NO_TEXT: "لم نجد نصًا قابلًا للقراءة داخل الملف",
-  TOO_LARGE: "محتوى الملف يتجاوز الحد المسموح",
+const EXT_TO_TYPE: Record<string, "PDF" | "DOCX" | "TXT" | "MD"> = {
+  pdf: "PDF",
+  docx: "DOCX",
+  txt: "TXT",
+  md: "MD",
+  markdown: "MD",
+  csv: "TXT",
+  json: "TXT",
 };
+
+const SUPPORTED_HINT = "صيغة الملف غير مدعومة — الصيغ المدعومة: PDF، DOCX، TXT، MD، CSV، JSON";
 
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("AGENT_MANAGER");
-    const rl = rateLimit(`upload:${ctx.orgId}`, 20, 5 * 60_000);
-    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات الرفع — انتظر قليلًا ثم أعد المحاولة", 429);
-    // formData() spools the whole body into memory before we can check the
-    // file size — gate on the request-level length first (10 MB body ceiling).
+    // Same bucket as text/faq/url adds — one shared "knowledge add" budget.
+    const rl = rateLimit(`kadd:${ctx.userId}`, 20, 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات الإضافة — انتظر قليلًا", 429);
+
+    // Memory-DoS guard before buffering: multipart bodies are bounded by the
+    // declared content-length when present (reject early), and by the parsed
+    // file size below (authoritative check).
     const contentLength = Number(req.headers.get("content-length") ?? "0");
-    if (contentLength > MAX_SIZE + 64 * 1024) {
-      throw new HttpError(API_ERROR_CODES.VALIDATION, "حجم الملف يتجاوز 10 ميجابايت", 413);
+    if (contentLength > MAX_UPLOAD_BYTES + 64 * 1024) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "حجم الملف يتجاوز الحد المسموح (10 ميجابايت)", 413);
     }
-    const form = await req.formData();
+
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "طلب رفع غير صالح", 400);
+    }
+
     const file = form.get("file");
-    if (!(file instanceof File)) throw new HttpError(API_ERROR_CODES.VALIDATION, "لم يتم إرفاق ملف", 400);
-    if (file.size > MAX_SIZE) throw new HttpError(API_ERROR_CODES.VALIDATION, "حجم الملف يتجاوز 10 ميجابايت", 400);
-    if (!ALLOWED.test(file.name)) {
-      throw new HttpError(API_ERROR_CODES.VALIDATION, "صيغة غير مدعومة — المدعوم: PDF، TXT، MD، DOCX، CSV، JSON", 400);
+    if (!(file instanceof File) || file.size === 0) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "لم يتم إرفاق ملف", 400);
     }
-    // form.get returns string | File | null — only accept a non-empty string id.
+    if (file.size > MAX_UPLOAD_BYTES) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "حجم الملف يتجاوز الحد المسموح (10 ميجابايت)", 413);
+    }
+
+    const name = (file.name || "upload").trim();
+    const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+    const type = EXT_TO_TYPE[ext] ?? (file.type === "text/plain" ? "TXT" : null);
+    if (!type) throw new HttpError(API_ERROR_CODES.VALIDATION, SUPPORTED_HINT, 415);
+
     const agentIdRaw = form.get("agentId");
-    const agentId = typeof agentIdRaw === "string" && agentIdRaw ? agentIdRaw : undefined;
-    if (agentId) {
-      // Same tenant check as the other knowledge routes.
-      const agent = await getOrgAgent(ctx.orgId, agentId);
-      if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
-    }
+    const agentId = typeof agentIdRaw === "string" && agentIdRaw.trim() ? agentIdRaw.trim().slice(0, 64) : undefined;
 
     const buf = Buffer.from(await file.arrayBuffer());
-    let text = "";
+    let text: string;
     try {
-      text = await extractFromFile(file.name, buf, file.name.toLowerCase().endsWith(".pdf") ? "PDF" : file.name.toLowerCase().endsWith(".docx") ? "DOCX" : "TXT");
+      text = await extractFromFile(name, buf, type);
     } catch (err) {
       const code = err instanceof Error ? err.message : "PARSE_FAILED";
-      throw new HttpError(API_ERROR_CODES.VALIDATION, FILE_ERRORS[code] ?? "تعذر قراءة الملف", 400);
+      const msg =
+        code === "PDF_PARSE_FAILED"
+          ? "تعذر قراءة ملف PDF — تأكد أنه غير محمي بكلمة مرور وأن نصه قابل للاستخراج"
+          : code === "DOCX_PARSE_FAILED"
+            ? "تعذر قراءة ملف DOCX — تأكد أن الملف سليم"
+            : "تعذر قراءة الملف — جرّب صيغة أخرى أو الصق المحتوى يدويًا";
+      throw new HttpError(API_ERROR_CODES.VALIDATION, msg, 400);
     }
 
-    const type = file.name.toLowerCase().endsWith(".pdf") ? "PDF" : file.name.toLowerCase().endsWith(".docx") ? "DOCX" : file.name.toLowerCase().endsWith(".md") || file.name.toLowerCase().endsWith(".markdown") ? "MD" : "TXT";
+    const title = name.replace(/\.[^.]+$/, "").slice(0, 200) || name.slice(0, 200);
     const src = await createKnowledgeSource({
       orgId: ctx.orgId, userId: ctx.userId, userName: ctx.userName,
-      agentId, type, title: file.name.replace(/\.[^.]+$/, "").slice(0, 180),
-      text, sizeBytes: file.size,
+      agentId, type, title, text, location: name, sizeBytes: file.size,
     });
     return jsonOk(src, { status: 201 });
   } catch (e) {

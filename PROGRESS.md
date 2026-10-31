@@ -1,9 +1,38 @@
 # Wasil AI — واصل AI — PROGRESS.md
 
 ## Current phase
-**Phase 13 (round-3 review: code + UX/UI + design system) — complete, browser-verified.**
+**Phase 14 (round-4 review: code + UX + design system) — complete, browser-verified.**
 
-## Round-3 review (latest session) — issues found & fixed
+## Round-4 review (latest session) — issues found & fixed
+Backend (P1):
+1. **WhatsApp webhook GET handshake only matched the newest org's verify token** — Meta verification broke for every tenant except the globally latest connection. Fixed: scan all live connections' verifyTokens (mirrors the POST tenant-resolution policy); handshake wrapped in try/catch.
+
+Backend (P2):
+2. **Knowledge file upload was completely broken (never shipped)** — `api.knowledge.uploadFile` posted to `/api/knowledge/upload`, which matched the `[id]` dynamic route (405). New route: multipart 10 MB dual gate, extension allowlist (PDF/DOCX/TXT/MD/CSV/JSON), shared `kadd` rate bucket, parse-failure → actionable Arabic messages, `createKnowledgeSource` conventions (quota/audit/ingest). Verified E2E: TXT → READY (1 chunk), `.exe` → 415.
+3. **Empty-string FKs in leads → raw 500s** — `assignedUserId:""` / `conversationId:""` skipped the guard and hit P2003. Fixed with `min(1)` on both zod fields (clean 400).
+4. **Demo seed bypassed entitlements** — "تحميل بيانات تجريبية" created 1 agent + 5 sources past plan caps. Now enforces both quotas with QUOTA 429s.
+5. **`knowledge/[id]/reprocess` had no rate limit** — same expensive outbound-fetch+re-ingest class as siblings; added the shared `kadd` 20/min bucket.
+6. **Agent `actions`/`widgetConfig` were unconstrained `z.record(z.unknown())`** — up to 1 MB of arbitrary JSON, with `appointmentServices` injected verbatim into the system prompt. Replaced with typed schemas (≤50 services × 120 chars, bounded widget fields); PATCH merge stays backward-compatible.
+7. **Pending-invite race** — `@@unique([orgId, email])` added (schema pushed); P2002 on concurrent invite now falls back to the refresh path instead of failing.
+8. `appointments`/`leads` GET status params now zod-bounded; widget OPTIONS preflights degrade to 204 on DB errors instead of opaque 500s.
+9. `UsageRecord` gained `@@index([orgId, agentId, createdAt])` — the per-agent quota aggregate runs on every chat turn.
+
+Frontend (P2):
+10. **Inbox draft survived conversation switch** — an un-flushed reply for conversation A would be delivered to B. Fixed: composer text + note mode reset in `selectConversation` (browser-verified).
+11. **Settings workspace form went stale after org switch** — Save would overwrite the NEW org's profile. Fixed: `WorkspaceTab key={activeOrg?.id}` remount (no setState-in-effect; passes the new react-hooks lint rule).
+12. **Agent-detail ⋯ menu delete executed instantly** — now reuses the confirm AlertDialog (same as the danger zone); verified dialog opens + cancels.
+
+Frontend (P3):
+13. `errorMessage()` no longer leaks Arabic fallback into the EN UI for non-ApiError rejections; `NETWORK` code localized both ways; `streamChat` no longer hardcodes EN "Network error" (playground falls back to dict copy).
+14. `fmtRelative`: "قبل ٢ أيام" → "قبل يومين" (Arabic dual form).
+15. Appointments REJECTED/CANCELLED (terminal) now confirm first (dialog verified, appointment untouched on cancel).
+16. Analytics custom range rejects from > to with a readable toast (new `an.customRangeInvalid` key).
+17. Inbox/leads debounced search keeps previous rows (`keepPreviousData`) — no full-skeleton flash per keystroke.
+18. Knowledge view shares the `["knowledge","all"]` cache with SourceManager — one fetch instead of two.
+19. widget.js: self-removing Escape listener (no leak per re-boot), typing indicator re-appended under the latest bubble, IME `isComposing` guard on Enter (widget send + AI reply verified E2E in-browser).
+20. Auth panel name placeholder localized (`auth.namePh` AR/EN).
+
+## Round-3 review (previous session) — issues found & fixed
 Backend (P1):
 1. **Invite deep-links never joined the org** — client register sent `invite`, server schema expects `inviteToken`; zod silently stripped it. Fixed both sides; invites are also now **email-bound** (a forwarded token can't grant membership).
 2. **PDPL data export downloaded `"undefined"`** — server returned the payload bare, client reads `res.json`. Fixed: server wraps `{ json: JSON.stringify(payload) }`.

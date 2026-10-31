@@ -17,6 +17,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -91,6 +92,10 @@ export function AppointmentsView() {
     onError: (err) =>
       toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
+
+  // REJECTED/CANCELLED are terminal — one stray click must not permanently
+  // decide a customer's request, so these two route through a confirm dialog.
+  const [confirmTarget, setConfirmTarget] = React.useState<{ id: string; status: AppointmentStatus } | null>(null);
 
   return (
     <div className="space-y-4">
@@ -240,7 +245,10 @@ export function AppointmentsView() {
                                     <DropdownMenuSeparator />
                                   )}
                                   <DropdownMenuItem
-                                    onClick={() => updateMut.mutate({ id: a.id, status: s })}
+                                    onClick={() => {
+                                      if (s === "REJECTED" || s === "CANCELLED") setConfirmTarget({ id: a.id, status: s });
+                                      else updateMut.mutate({ id: a.id, status: s });
+                                    }}
                                     disabled={updateMut.isPending}
                                     className={cn(
                                       (s === "REJECTED" || s === "CANCELLED") &&
@@ -274,6 +282,37 @@ export function AppointmentsView() {
           </div>
         </div>
       )}
+
+      {/* Terminal-transition confirmation (reject / cancel) */}
+      <AlertDialog
+        open={confirmTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmTarget?.status === "REJECTED" ? t("biz.appointments.reject") : t("biz.appointments.cancelAppt")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("biz.appointments.terminalHint")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setConfirmTarget(null)}>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive/60"
+              disabled={updateMut.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (confirmTarget) updateMut.mutate(confirmTarget);
+                setConfirmTarget(null);
+              }}
+            >
+              {confirmTarget?.status === "REJECTED" ? t("biz.appointments.reject") : t("biz.appointments.cancelAppt")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -3,7 +3,7 @@
 // lg: list | chat | details · md: list | chat · mobile: single pane with back navigation.
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
@@ -129,6 +129,9 @@ export function InboxView() {
         status: statusF === "ALL" ? undefined : statusF,
         q: dq || undefined,
       }),
+    // Debounced search creates a new key per keystroke — keep the previous
+    // list visible instead of flashing a full skeleton while typing.
+    placeholderData: keepPreviousData,
     refetchInterval: 4000,
     refetchIntervalInBackground: false,
   });
@@ -279,6 +282,11 @@ export function InboxView() {
     setSelectedId(id);
     setPane("chat");
     stickRef.current = true;
+    // Never carry a draft across conversations — an un-flushed reply typed for
+    // conversation A would otherwise be delivered to B on the next Enter
+    // (sendMut posts to the currently selected id). The note toggle too.
+    setText("");
+    setNoteMode(false);
   };
 
   return (

@@ -55,6 +55,7 @@ const RETENTION_OPTIONS = [90, 180, 365];
 
 export function SettingsView() {
   const { t } = useI18n();
+  const { activeOrg } = useApp();
   return (
     <div className="space-y-6" data-view="settings">
       <PageHeader title={t("st.title")} subtitle={t("st.subtitle")} />
@@ -66,7 +67,9 @@ export function SettingsView() {
           <TabsTrigger value="audit">{t("st.tabAudit")}</TabsTrigger>
         </TabsList>
         <TabsContent value="workspace" className="mt-4">
-          <WorkspaceTab />
+          {/* key: remount per org — local form state can never carry a stale
+              org's profile into a Save after switching workspaces. */}
+          <WorkspaceTab key={activeOrg?.id ?? "none"} />
         </TabsContent>
         <TabsContent value="team" className="mt-4">
           <TeamTab />
@@ -95,6 +98,8 @@ function WorkspaceTab() {
   const [industry, setIndustry] = useState(activeOrg?.industry ?? "");
   const [website, setWebsite] = useState(activeOrg?.website ?? "");
   const [description, setDescription] = useState(activeOrg?.description ?? "");
+  // (Org-switch staleness is handled by the parent's key={orgId} remount —
+  // the form reseeds from the newly active org without an effect.)
 
   const update = useMutation({
     mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),

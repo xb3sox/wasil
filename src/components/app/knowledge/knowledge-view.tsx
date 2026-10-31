@@ -14,7 +14,9 @@ export function KnowledgeView() {
   const { t, lang } = useI18n();
 
   const sourcesQ = useQuery({
-    queryKey: ["knowledge", "org"],
+    // Same key SourceManager uses for the unfiltered list — one fetch + one
+    // cache entry instead of two identical GETs that could briefly disagree.
+    queryKey: ["knowledge", "all"],
     queryFn: () => api.knowledge.list(),
     refetchInterval: (q) => (q.state.data?.some((s) => s.status === "PENDING" || s.status === "PROCESSING") ? 3000 : false),
   });

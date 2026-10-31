@@ -60,6 +60,8 @@ export function fmtRelative(d: string | Date, lang: string): string {
   if (hr < 24) return lang === "ar" ? `قبل ${hr} س` : `${hr}h ago`;
   const day = Math.floor(hr / 24);
   if (day === 1) return lang === "ar" ? "أمس" : "yesterday";
+  // Arabic dual form: "قبل 2 أيام" is ungrammatical — "قبل يومين" is correct.
+  if (day === 2) return lang === "ar" ? "قبل يومين" : "2d ago";
   if (day < 7) return lang === "ar" ? `قبل ${day} أيام` : `${day}d ago`;
   return fmtDate(date, lang);
 }

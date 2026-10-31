@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
@@ -53,9 +54,27 @@ export async function POST(req: NextRequest) {
       return jsonOk({ invite: toInviteDTO(invite) });
     }
 
-    const invite = await db.invite.create({
-      data: { orgId: ctx.orgId, email: normalized, role, token: newToken(), invitedBy: ctx.userName },
-    });
+    const invite = await db.invite
+      .create({
+        data: { orgId: ctx.orgId, email: normalized, role, token: newToken(), invitedBy: ctx.userName },
+      })
+      .catch(async (err) => {
+        // Two concurrent invites for the same email raced the pending-check —
+        // the @@unique([orgId,email]) constraint arbitrates: refresh the row
+        // that won instead of failing the request.
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          const winner = await db.invite.findUnique({
+            where: { orgId_email: { orgId: ctx.orgId, email: normalized } },
+          });
+          if (winner) {
+            return db.invite.update({
+              where: { id: winner.id },
+              data: { role, token: newToken(), invitedBy: ctx.userName, status: "PENDING" },
+            });
+          }
+        }
+        throw err;
+      });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_INVITE, resourceRef: invite.id, metadata: { email: normalized, role } });
     return jsonOk({ invite: toInviteDTO(invite) });
   } catch (e) {

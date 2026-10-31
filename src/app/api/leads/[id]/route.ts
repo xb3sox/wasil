@@ -14,7 +14,9 @@ const schema = z.object({
   interest: z.string().max(500).nullable().optional(),
   status: z.enum(["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"]).optional(),
   notes: z.string().max(4000).nullable().optional(),
-  assignedUserId: z.string().max(64).nullable().optional(),
+  // min(1): an empty string would skip the membership guard below and hit a
+  // FK constraint as a raw 500 — zod turns it into a clean 400 instead.
+  assignedUserId: z.string().min(1).max(64).nullable().optional(),
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

@@ -102,6 +102,10 @@ export function AgentDetail() {
     onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
   });
 
+  // Header ⋯ menu delete must confirm first — same irreversible action as the
+  // settings-tab danger zone, so it gets the same guard dialog.
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+
   if (!agentId) return <LoadingBlock />;
 
   if (agentQ.isLoading) {
@@ -193,7 +197,7 @@ export function AgentDetail() {
                     </DropdownMenuItem>
                   ) : null}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onClick={() => removeMut.mutate(agent.id)}>
+                  <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
                     <Trash2 className="size-4" aria-hidden />
                     {t("agents.menuDelete")}
                   </DropdownMenuItem>
@@ -212,6 +216,30 @@ export function AgentDetail() {
           </div>
         </div>
       </section>
+
+      {/* Delete confirmation (header ⋯ menu) */}
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("agents.deleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("agents.deleteDesc", { name: agent.name })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive/60"
+              disabled={removeMut.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                removeMut.mutate(agent.id);
+              }}
+            >
+              {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+              {t("agents.menuDelete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Tabs */}
       <Tabs defaultValue="overview" className="gap-4">

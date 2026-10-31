@@ -88,7 +88,7 @@ export function AuthPanel() {
           <>
             <div className="space-y-1.5">
               <Label htmlFor="auth-name">{t("auth.name")}</Label>
-              <Input id="auth-name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="سارة العتيبي" />
+              <Input id="auth-name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("auth.namePh")} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="auth-org">{t("auth.orgName")}</Label>

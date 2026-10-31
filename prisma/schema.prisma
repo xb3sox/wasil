@@ -94,6 +94,9 @@ model Invite {
   createdAt DateTime @default(now())
   org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
+  // One live invite per org+email — concurrent re-invites race the check-then-act
+  // guard in /api/team/invite; the constraint arbitrates (P2002 → refresh path).
+  @@unique([orgId, email])
   @@index([orgId])
 }
 
@@ -322,6 +325,9 @@ model UsageRecord {
   agent Agent?      @relation(fields: [agentId], references: [id], onDelete: SetNull)
 
   @@index([orgId, createdAt])
+  // chatQuotaViolation runs the per-agent cap aggregate on EVERY chat turn —
+  // the [orgId, createdAt] index cannot serve the agentId filter as a prefix.
+  @@index([orgId, agentId, createdAt])
 }
 
 model AnalyticsEvent {

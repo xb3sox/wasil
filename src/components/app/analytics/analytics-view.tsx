@@ -59,6 +59,12 @@ export function AnalyticsView() {
       toast({ description: t("an.customFrom") + " / " + t("an.customTo"), variant: "destructive" });
       return;
     }
+    // from > to would silently render an all-zero period — block it with a
+    // readable message instead.
+    if (new Date(customFrom) > new Date(customTo)) {
+      toast({ description: t("an.customRangeInvalid"), variant: "destructive" });
+      return;
+    }
     setRange({ key: "custom", from: customFrom, to: customTo });
     setCustomOpen(false);
   };

@@ -45,7 +45,9 @@ const createSchema = z.object({
   phone: z.string().max(40).optional(),
   email: z.string().max(200).optional(),
   interest: z.string().max(500).optional(),
-  conversationId: z.string().max(64).optional(),
+  // min(1): empty string would skip the tenant check below and surface a raw
+  // FK 500 — zod rejects it as a clean 400.
+  conversationId: z.string().min(1).max(64).optional(),
 });
 
 export async function POST(req: NextRequest) {

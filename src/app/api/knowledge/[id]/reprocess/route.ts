@@ -5,6 +5,7 @@ import { requireAuth } from "@/lib/server/guard";
 import { ingestSource, fetchPublicPage } from "@/lib/server/ingest";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toKnowledgeDTO } from "@/lib/server/serialize";
+import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const URL_ERRORS: Record<string, string> = {
@@ -21,6 +22,10 @@ const URL_ERRORS: Record<string, string> = {
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireAuth("AGENT_MANAGER");
+    // Reprocess performs the same expensive work as the sibling add routes
+    // (outbound fetch for URL sources + full re-ingest) — share their budget.
+    const rl = rateLimit(`kadd:${ctx.userId}`, 20, 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من العمليات — انتظر قليلًا", 429);
     const { id } = await params;
     const source = await db.knowledgeSource.findUnique({ where: { id } });
     if (!source || source.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "المصدر غير موجود", 404);

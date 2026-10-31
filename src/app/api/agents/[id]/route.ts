@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
-import { getOrgAgent } from "@/lib/server/agent-utils";
+import { getOrgAgent, agentActionsSchema, agentWidgetConfigSchema } from "@/lib/server/agent-utils";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toAgentDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -19,8 +19,8 @@ const updateSchema = z.object({
   instructions: z.string().max(8000).nullable().optional(),
   escalationRules: z.string().max(4000).nullable().optional(),
   temperature: z.number().min(0).max(1).optional(),
-  widgetConfig: z.record(z.string(), z.unknown()).optional(),
-  actions: z.record(z.string(), z.unknown()).optional(),
+  widgetConfig: agentWidgetConfigSchema,
+  actions: agentActionsSchema,
   allowedOrigins: z.array(z.string().max(200)).max(20).optional(),
   usageLimitMessages: z.number().int().min(1).max(100000).nullable().optional(),
 });

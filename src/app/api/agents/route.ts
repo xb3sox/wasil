@@ -5,7 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireAuth } from "@/lib/server/guard";
 import { getEntitlements } from "@/lib/server/usage";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
-import { genPublicId } from "@/lib/server/agent-utils";
+import { genPublicId, agentActionsSchema, agentWidgetConfigSchema } from "@/lib/server/agent-utils";
 import { toAgentDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -18,8 +18,8 @@ const createSchema = z.object({
   responseLength: z.enum(["CONCISE", "BALANCED", "DETAILED"]).default("BALANCED"),
   greeting: z.string().max(500).nullable().optional(),
   instructions: z.string().max(8000).nullable().optional(),
-  widgetConfig: z.record(z.string(), z.unknown()).optional(),
-  actions: z.record(z.string(), z.unknown()).optional(),
+  widgetConfig: agentWidgetConfigSchema,
+  actions: agentActionsSchema,
 });
 
 export async function GET() {

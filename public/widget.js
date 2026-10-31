@@ -168,7 +168,9 @@
     input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
     input.setAttribute("aria-label", RTL ? "اكتب رسالتك" : "Type a message");
     input.onkeydown = function (e) {
-      if (e.key === "Enter" && !e.shiftKey) {
+      // isComposing: an IME confirm-Enter (Arabic/Japanese keyboards) must not
+      // post the half-composed text — same guard as the in-app composers.
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         send();
       }
@@ -184,10 +186,17 @@
     typing.style.display = "none";
     typing.innerHTML = "<i></i><i></i><i></i>";
 
-    // Escape closes the panel (keyboard a11y)
-    document.addEventListener("keydown", function (e) {
+    // Escape closes the panel (keyboard a11y). Self-removing: the host may
+    // legitimately re-execute this script (SPA re-entry), and an anonymous
+    // listener would leak one handler + detached DOM per boot.
+    var onKey = function (e) {
+      if (!root || !root.isConnected) {
+        document.removeEventListener("keydown", onKey);
+        return;
+      }
       if (e.key === "Escape" && panel && panel.classList.contains("open")) toggle();
-    });
+    };
+    document.addEventListener("keydown", onKey);
 
     boot();
   }
@@ -278,6 +287,7 @@
     pushHistory({ who: "user", text: text });
     streaming = true;
     sendBtn.disabled = true;
+    msgs.appendChild(typing); // stay under the latest bubble — history/greeting append after it
     typing.style.display = "flex";
     msgs.scrollTop = msgs.scrollHeight;
 

@@ -175,7 +175,9 @@ export function streamChat(
       onEvent({ type: "end" });
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
-        onEvent({ type: "error", code: "NETWORK", message: "Network error" });
+        // No localized message here — consumers render their own dict copy for
+        // the NETWORK code (a hardcoded EN string leaked into the AR-first UI).
+        onEvent({ type: "error", code: "NETWORK" });
         // Safety net: after an error, consumers should also leave streaming state.
         onEvent({ type: "end" });
       }
@@ -373,8 +375,10 @@ function uiLang(): "ar" | "en" {
   }
 }
 
-export function errorMessage(err: unknown, fallback = "حدث خطأ — حاول مجددًا"): string {
+export function errorMessage(err: unknown, fallback?: string): string {
   const lang = uiLang();
+  const defaultFallback = lang === "en" ? ERROR_MESSAGES_EN.INTERNAL : "حدث خطأ — حاول مجددًا";
+  const fb = fallback ?? defaultFallback;
   if (err instanceof ApiError) {
     if (err.code === "QUOTA_EXCEEDED")
       return lang === "en"
@@ -382,14 +386,18 @@ export function errorMessage(err: unknown, fallback = "حدث خطأ — حاو�
         : "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار";
     if (err.code === "RATE_LIMIT")
       return lang === "en" ? ERROR_MESSAGES_EN.RATE_LIMIT : "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة";
-    const msg = err.message || fallback;
+    if (err.code === "NETWORK")
+      return lang === "en" ? "Network error — check your connection" : "خطأ في الشبكة — تحقق من اتصالك";
+    const msg = err.message || fb;
     // Arabic server message in an English UI → map by code (generic EN copy).
     if (lang === "en" && /[\u0600-\u06FF]/.test(msg)) {
       return ERROR_MESSAGES_EN[err.code] ?? ERROR_MESSAGES_EN.INTERNAL;
     }
     return msg;
   }
-  return fallback;
+  // Non-ApiError rejections (offline TypeError, etc.) must not leak an Arabic
+  // fallback into the EN UI.
+  return fb;
 }
 
 export type { Citation };

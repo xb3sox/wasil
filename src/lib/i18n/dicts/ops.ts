@@ -67,6 +67,7 @@ export const ops = {
       custom: "مخصص",
       customFrom: "من تاريخ",
       customTo: "إلى تاريخ",
+      customRangeInvalid: "تاريخ البداية يجب أن يكون قبل تاريخ النهاية أو نفسه",
       apply: "تطبيق",
       // KPIs
       kpiConversations: "المحادثات",
@@ -387,6 +388,7 @@ export const ops = {
       custom: "Custom",
       customFrom: "From date",
       customTo: "To date",
+      customRangeInvalid: "The start date must be on or before the end date",
       apply: "Apply",
       kpiConversations: "Conversations",
       kpiMessages: "Messages",

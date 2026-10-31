@@ -4,7 +4,9 @@ import { Prisma } from "@prisma/client";
 import { hashPassword } from "./auth";
 import { buildEmbedding, hashContent } from "./rag";
 import { AUDIT_ACTIONS } from "./audit";
-import type { AgentActions } from "@/lib/types";
+import { getEntitlements } from "./usage";
+import { HttpError } from "./http";
+import { API_ERROR_CODES, type AgentActions } from "@/lib/types";
 
 /**
  * Demo dataset — realistic Saudi business content for instant product evaluation.
@@ -432,6 +434,15 @@ export async function seedDemoIntoOrg(orgId: string) {
   // Copy the public demo agent knowledge into this org as a starter agent.
   const existingAgent = await db.agent.findFirst({ where: { orgId, name: { contains: "سالم" } } });
   if (existingAgent) return;
+  // Entitlement enforcement — the seed creates 1 agent + 5 knowledge sources,
+  // so it must respect the plan caps like every other creation path.
+  const e = await getEntitlements(orgId);
+  if (e.usedAgents >= e.agents) {
+    throw new HttpError(API_ERROR_CODES.QUOTA, `خطتك تسمح بـ ${e.agents} وكلاء — قم بالترقية أو احذف وكيلًا لإضافة البيانات التجريبية`, 429);
+  }
+  if (e.usedSources + 5 > e.knowledgeSources) {
+    throw new HttpError(API_ERROR_CODES.QUOTA, `تحتاج ${5 - Math.max(0, e.knowledgeSources - e.usedSources)} مصادر معرفة متاحة إضافية لتحميل البيانات التجريبية — قم بالترقية أو احذف مصدرًا`, 429);
+  }
   // Race-tolerant create: two concurrent seeds can pass the guard above; the
   // publicId unique constraint arbitrates — loser adopts the winner's agent.
   // The publicId must be DETERMINISTIC per org (no timestamp hash) so both

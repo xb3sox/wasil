@@ -2,7 +2,7 @@
 // Leads — captured prospects table with details sheet + manual add (Task 2-c).
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
@@ -81,6 +81,9 @@ export function LeadsView() {
         status: statusF === "ALL" ? undefined : statusF,
         q: dq || undefined,
       }),
+    // Debounced search — show the previous rows while the new key loads
+    // instead of flashing skeletons on every keystroke.
+    placeholderData: keepPreviousData,
   });
   const leads = leadsQ.data ?? [];
   const sheetLead = leads.find((l) => l.id === sheetId) ?? null;
