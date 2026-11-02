@@ -184,11 +184,20 @@ export function AppointmentsView() {
           }
         />
       ) : appts.length === 0 ? (
-        <EmptyState
-          icon={CalendarDays}
-          title={t("biz.appointments.empty")}
-          description={t("biz.appointments.emptyHint")}
-        />
+        filter !== "ALL" ? (
+          // Filtered empty — the onboarding state would lie about why it's empty.
+          <EmptyState
+            icon={CalendarDays}
+            title={t("biz.appointments.noMatch")}
+            description={t("biz.appointments.noMatchHint")}
+          />
+        ) : (
+          <EmptyState
+            icon={CalendarDays}
+            title={t("biz.appointments.empty")}
+            description={t("biz.appointments.emptyHint")}
+          />
+        )
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
           <div className="scroll-slim overflow-x-auto">

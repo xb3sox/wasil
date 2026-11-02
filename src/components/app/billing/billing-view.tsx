@@ -37,7 +37,9 @@ export function BillingView() {
   const summary = useQuery({ queryKey: ["usage-summary"], queryFn: () => api.usage.summary() });
   const plans = useQuery({ queryKey: ["plans"], queryFn: () => api.billing.plans() });
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
-  const knowledge = useQuery({ queryKey: ["knowledge"], queryFn: () => api.knowledge.list() });
+  // Reuse the org-wide cache entry the knowledge view owns — a bare
+  // ["knowledge"] key issued a second full GET just for a count.
+  const knowledge = useQuery({ queryKey: ["knowledge", "all"], queryFn: () => api.knowledge.list() });
   const records = useQuery({ queryKey: ["usage-records"], queryFn: () => api.usage.records(50) });
 
   const subscribe = useMutation({

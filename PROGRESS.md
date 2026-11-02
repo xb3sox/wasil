@@ -1,9 +1,65 @@
 # Wasil AI — واصل AI — PROGRESS.md
 
 ## Current phase
-**Phase 15 (round-5 review: code + UX + design system) — complete, browser-verified.**
+**Phase 16 (round-6 review: code + UX + design system) — complete, browser-verified.**
 
-## Round-5 review (latest session) — issues found & fixed
+## Round-6 review (latest session) — issues found & fixed
+Backend (P1):
+1. **Visitor messages on HUMAN/ESCALATED threads were silently discarded** — the engine's human-handling guard returned BEFORE persisting the inbound message (widget showed an error, WhatsApp webhook dropped the text; the human who took over never learned what the customer said). Now the visitor message is persisted FIRST, `lastMessageAt` bumps (inbound activity reorders the inbox even on error paths), and only then is the AI suspended with the HUMAN_HANDLING event.
+
+Backend (P2):
+2. **No per-conversation turn serialization** — two concurrent messages on one thread (visitor double-send, Meta retry + fresh message) interleaved history reads and double-replied/billed. Whole turn body now runs under an in-process per-conversation mutex (`acquireTurnLock`: publish-own-gate → await-previous-gate; first implementation deadlocked by awaiting its own gate — caught in E2E, fixed, abandonment-safe).
+3. **In-flight turns ignored takeover/pause/resolve** — an AI reply generated during a staff takeover still landed with a fresh `lastMessageAt`, and an in-flight `[[ESCALATE]]` clobbered HUMAN_HANDLING back to ESCALATED. Fix: state re-read before persisting (unstreamed reply dropped + no usage billed; streamed reply persisted since the visitor already saw it), and the escalate transition is now a conditional `updateMany` (`handlingMode:"AI"`, status ≠ ESCALATED).
+4. **Persisted AI content diverged from the scrubbed stream** — the stream scrubber dropped `[[...]]` pairs anywhere while `parseDirectives` only stripped line-anchored ones (mid-line directives + the `clean || full` fallback leaked raw machine tokens on reload). Replaced with a single `createDirectiveScrubber` state machine used for BOTH the live stream and the persisted row; directive tokens now swallow their whole line; directive-only replies persist nothing.
+5. **Widget poll "priming" permanently swallowed replies** — the first poll marked the whole latest-50 window as seen without rendering, so staff replies that arrived while the panel was closed (or after storage eviction) were never displayed. Priming removed; streamed replies persist their `done` messageId in history so restores seed `seenIds`; poll re-checks `streaming` (in-flight response during an active stream is a duplicate).
+6. **URL ingestion buffered the entire body before the 2 MB cap** — OOM DoS via a huge origin; now content-length pre-check + bounded streaming reader that aborts mid-read.
+7. **Agent duplicate dropped `usageLimitMessages`** — the owner's per-agent monthly cap silently vanished on copy.
+8. **PDPL export omitted entire PII categories** — Contact (names/phones/emails/visitorIds), memberships, invites, agent versions, knowledge chunk text and analytics events were missing; unbounded queries elsewhere; silent truncation. Now complete (bounded, declared caps + `truncated` counters computed from real totals).
+9. **WhatsApp webhook rate-limit key collision** — all tenants' Meta deliveries share egress IPs, so the global IP bucket throttled the whole platform at 60 msg/min combined. Removed the pre-HMAC IP limiter (all traffic past the HMAC gate is signature-verified); per-connection 240/min limits bound each tenant individually.
+10. **One malformed webhook message aborted the whole payload** — per-message pre-processing moved inside the per-message try/catch; messages lacking from/id are skipped explicitly.
+
+Backend (P3):
+11. Login user-enumeration timing side-channel closed (dummy scrypt verify when the email doesn't exist).
+12. RESOLVED AI-handled conversations reopen to AI_HANDLING when the visitor writes again (previously the AI answered "under" a RESOLVED row and the status never left RESOLVED).
+13. Simulate endpoint now requires CONNECTED/PENDING channel (409 otherwise, mirroring the webhook path).
+14. Human replies to non-widget threads are persisted as deliveryStatus PENDING (outbound WhatsApp isn't wired — previously claimed SENT while undeliverable).
+15. `messages30d` in agent stats filtered on conversation.createdAt (over/under-counted); now message.createdAt.
+16. `[[APPT]]` date/time validated semantically (2025-13-45 no longer accepted).
+17. Escalation reasons: prompt asks the model to tag `[[ESCALATE:REASON]]`; reasons map to localized labels (dead `ESCALATION_REASONS` enum now used; triage by reason is meaningful).
+18. Lead anti-fabrication: `[[LEAD]]` is honored only when the captured name/phone actually appeared in visitor messages — an echoed/imitated directive can no longer fabricate CRM records.
+19. Stale `conversation.contactId` created two contacts when `[[LEAD]]` + `[[APPT]]` fired in one turn (in-memory row now synced).
+20. Knowledge re-ingest swaps the chunk index atomically (old chunks deleted only inside the final transaction — a failure no longer loses TEXT/FAQ sources that can't be re-extracted).
+21. `withIdleTimeout` tears the provider stream down on watchdog/early-exit (`it.return()`), instead of orphaning the socket + generation.
+
+Frontend (P1):
+22. **Inbox composer never cleared after sending** — the "guarded flush" compared against the store's `conversationId`, which is only set by deep links and cleared on consume, so the condition was always false and the sent text stayed in the composer (inviting duplicate sends). The target id now travels with the mutation and is compared against the live selection ref. Verified in-browser: reply → composer empty.
+
+Frontend (P2):
+23. Sidebar "upgrade" CTA is now role-gated (ADMIN+) like the billing nav — SUPPORT_AGENT/VIEWER no longer route into views that 403 and silently render 0-used meters.
+24. All pollers (inbox ×3, knowledge ×2) stop after repeated failures instead of hammering a dead endpoint every 3–4 s forever (focus/invalidation refetch resumes them).
+25. Channels preview now honors the full zombie-launcher contract (data-gen stamp on the script tag, cleanup bumps generation + resets load-guard + delayed sweep) — a late-executing preview script can no longer resurrect the launcher on dashboard views. Verified: boot ✓, navigate away → swept ✓.
+
+Frontend (P3):
+26. AddLeadDialog Cancel button uses the same draft-reset path as Esc/overlay cancel (raw `onOpenChange(false)` used to resurrect the typed draft).
+27. Lead sheet status Select rolls back optimistically on server rejection (the snapshot lead never re-synced, leaving the wrong status displayed).
+28. Leads/Appointments filtered no-match shows a dedicated "no results" empty state (the onboarding "get started" state with add-CTA used to lie under active filters).
+29. Agent-detail forms reseed only on agent-id change (publish/pause/duplicate refetches no longer wipe unsaved edits mid-typing).
+30. Billing reuses the shared `["knowledge","all"]` cache entry (a bare `["knowledge"]` key issued a second full org-wide GET for a count).
+31. Mobile nav defers section scrolling until the Sheet unlocks (the Radix scroll-lock swallowed the first tap).
+32. `SSE_ERROR_CODES` union added to types.ts and StreamEvent.code typed with it (engine codes now a shared contract).
+33. Landing plan copy says "رسالة/messages per month" — the enforced entitlement counts messages, not conversations (~5× overstatement).
+
+Widget (public/widget.js):
+34. Poll interval self-clears when the host sweeps the root (previously one zombie poller per boot leaked for the page's lifetime, hitting the API even after unmount).
+35. Boot failures are distinct and actionable (404 → wrong data-agent, 403 → domain not allowlisted, 429 → server copy verbatim) instead of one "reload the page" lie.
+36. System messages carry the content-derived direction (`dir`); Arabic server copy no longer renders LTR-based in the EN widget.
+37. A stale-generation script resets `__wasilWidgetLoaded` on abort — previously the next legitimate script early-returned and the demo widget never booted again.
+38. Storage-blocked contexts memoize the fallback visitorId (each call used to mint a new one: every send created a new thread, every poll 404ed).
+39. SSE provider errors are not rendered twice (the poll skips the identical SYSTEM row once already shown live).
+
+Verified (round 6): `bunx tsc --noEmit` 0 errors (project code) · `bun run lint` 0 errors · E2E curl: HUMAN_HANDLING persists visitor message + responds in 0.3s · AI turn streams + persists clean text (0 directive leaks) · legit lead capture passes anti-fabrication (فهد العتيبي / 0551234567 → NEW) · escalation → ESCALATED + reason label + SYSTEM message · resolve → visitor message reopens to AI_HANDLING (73 deltas) · export includes contacts/memberships/invites + truncation markers · Browser E2E: landing → demo login → dashboard → inbox reply (composer clears) → channels preview boot + zombie sweep → sign-out → landing demo widget boots → 390px no overflow → footer pushes down naturally on long page.
+
+## Round-5 review (previous session) — issues found & fixed
 Backend (P1):
 1. **Knowledge file upload route was missing from the tree again** (regression of the round-4 fix — `api/knowledge/upload` had vanished, so the UI's Upload button 405ed against the `[id]` route). Restored: multipart 10 MB dual gate (header + actual bytes), extension allowlist (PDF/DOCX/TXT/MD/CSV/JSON — CSV/JSON added to the `KnowledgeType` union), shared `kadd` bucket, actionable Arabic parse errors, `createKnowledgeSource` pipeline. Verified E2E: TXT → READY (1 chunk), `.exe` → 415.
 

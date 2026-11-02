@@ -213,18 +213,24 @@ export function LeadsView() {
           }
         />
       ) : leads.length === 0 ? (
-        <EmptyState
-          title={t("biz.leads.empty")}
-          description={t("biz.leads.emptyHint")}
-          action={
-            canAgent ? (
-              <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
-                <UserPlus />
-                {t("biz.leads.addManual")}
-              </Button>
-            ) : undefined
-          }
-        />
+        statusF !== "ALL" || dq ? (
+          // Filtered/searched empty — the "get started" state with the add CTA
+          // would lie about why the list is empty.
+          <EmptyState title={t("biz.leads.noMatch")} description={t("biz.leads.noMatchHint")} />
+        ) : (
+          <EmptyState
+            title={t("biz.leads.empty")}
+            description={t("biz.leads.emptyHint")}
+            action={
+              canAgent ? (
+                <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
+                  <UserPlus />
+                  {t("biz.leads.addManual")}
+                </Button>
+              ) : undefined
+            }
+          />
+        )
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
           <div className="scroll-slim overflow-x-auto">
@@ -360,8 +366,13 @@ function LeadSheetBody({
       qc.invalidateQueries({ queryKey: ["leads"] });
       toast({ title: t("biz.leads.statusUpdated") });
     },
-    onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => {
+      // The Select updated optimistically — roll it back so the sheet doesn't
+      // keep showing a status the server rejected (the snapshot lead never
+      // re-syncs from the list).
+      setStatus(lead.status);
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+    },
   });
 
   const notesMut = useMutation({
@@ -535,19 +546,21 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
+  const closeWithReset = (o: boolean) => {
+    // Cancelling discards the draft — reopening must not resurrect it.
+    if (!o) {
+      setName("");
+      setPhone("");
+      setEmail("");
+      setInterest("");
+    }
+    onOpenChange(o);
+  };
+
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => {
-        // Cancelling discards the draft — reopening must not resurrect it.
-        if (!o) {
-          setName("");
-          setPhone("");
-          setEmail("");
-          setInterest("");
-        }
-        onOpenChange(o);
-      }}
+      onOpenChange={closeWithReset}
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
@@ -588,7 +601,9 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          {/* Same reset path as overlay/Esc cancel — a raw onOpenChange(false)
+              here would resurrect the typed draft on reopen. */}
+          <Button variant="outline" onClick={() => closeWithReset(false)}>
             {t("common.cancel")}
           </Button>
           <Button onClick={() => createMut.mutate()} disabled={!name.trim() || createMut.isPending}>

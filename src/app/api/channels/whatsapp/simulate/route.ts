@@ -29,6 +29,11 @@ export async function POST(req: NextRequest) {
 
     const channel = await db.channelConnection.findFirst({ where: { orgId: ctx.orgId, channelType: "WHATSAPP" } });
     if (!channel) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "اربط قناة واتساب أولًا", 404);
+    // Mirror the webhook path (CONNECTED|PENDING only) — simulating turns on a
+    // disconnected channel misleads staff testing the integration.
+    if (channel.status !== "CONNECTED" && channel.status !== "PENDING") {
+      throw new HttpError(API_ERROR_CODES.CONFLICT, "قناة واتساب غير متصلة — أعد الاتصال أولًا", 409);
+    }
 
     const agent = await db.agent.findFirst({ where: { orgId: ctx.orgId, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
     if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "لا يوجد وكيل نشط لاستقبال الرسالة", 404);

@@ -206,7 +206,7 @@ export function AppShell() {
               ? `${lang === "en" ? plan.nameEn : plan.nameAr} · ${fmtNumber(plan.messagesPerMonth, lang)} ${t("common.perMonth")}`
               : t("plan.free")}
           </div>
-          {usageRatio > 0.85 && (
+          {usageRatio > 0.85 && can(activeRole, "ADMIN") && (
             <button
               type="button"
               onClick={() => navigate("billing")}

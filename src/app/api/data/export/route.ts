@@ -7,20 +7,52 @@ import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 export async function GET() {
   try {
     const ctx = await requireAuth("ADMIN");
-    const [org, agents, knowledge, conversations, leads, appointments, usage, audits] = await Promise.all([
+    const [
+      org, members, invites, agents, agentVersions, knowledge, conversations,
+      contacts, leads, appointments, usage, analytics, audits,
+      convTotal, usageTotal, auditTotal, analyticsTotal, agentVersionTotal, leadTotal, apptTotal,
+    ] = await Promise.all([
       db.organization.findUnique({ where: { id: ctx.orgId } }),
+      // PII of the data subject's team — previously missing entirely.
+      db.membership.findMany({
+        where: { orgId: ctx.orgId },
+        select: { role: true, createdAt: true, user: { select: { name: true, email: true } } },
+      }),
+      db.invite.findMany({
+        where: { orgId: ctx.orgId },
+        select: { email: true, role: true, status: true, createdAt: true },
+      }),
       db.agent.findMany({ where: { orgId: ctx.orgId } }),
-      db.knowledgeSource.findMany({ where: { orgId: ctx.orgId }, select: { id: true, type: true, title: true, status: true, createdAt: true } }),
+      db.agentVersion.findMany({
+        where: { agent: { orgId: ctx.orgId } },
+        orderBy: { publishedAt: "desc" },
+        take: 500,
+      }),
+      db.knowledgeSource.findMany({
+        where: { orgId: ctx.orgId },
+        select: { id: true, type: true, title: true, status: true, createdAt: true, chunks: { select: { idx: true, content: true }, orderBy: { idx: "asc" } } },
+      }),
       db.conversation.findMany({
         where: { orgId: ctx.orgId },
-        include: { messages: { select: { senderType: true, content: true, createdAt: true }, orderBy: { createdAt: "asc" } } },
+        include: { messages: { select: { senderType: true, content: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 500 } },
         orderBy: { createdAt: "desc" },
         take: 1000,
       }),
-      db.lead.findMany({ where: { orgId: ctx.orgId } }),
-      db.appointmentRequest.findMany({ where: { orgId: ctx.orgId } }),
+      // The richest PII table (visitor names/phones/emails/visitorIds) —
+      // previously missing entirely from the "full" export.
+      db.contact.findMany({ where: { orgId: ctx.orgId } }),
+      db.lead.findMany({ where: { orgId: ctx.orgId }, orderBy: { createdAt: "desc" }, take: 5000 }),
+      db.appointmentRequest.findMany({ where: { orgId: ctx.orgId }, orderBy: { createdAt: "desc" }, take: 5000 }),
       db.usageRecord.findMany({ where: { orgId: ctx.orgId }, orderBy: { createdAt: "desc" }, take: 1000 }),
+      db.analyticsEvent.findMany({ where: { orgId: ctx.orgId }, orderBy: { occurredAt: "desc" }, take: 2000 }),
       db.auditEvent.findMany({ where: { orgId: ctx.orgId }, orderBy: { occurredAt: "desc" }, take: 500 }),
+      db.conversation.count({ where: { orgId: ctx.orgId } }),
+      db.usageRecord.count({ where: { orgId: ctx.orgId } }),
+      db.auditEvent.count({ where: { orgId: ctx.orgId } }),
+      db.analyticsEvent.count({ where: { orgId: ctx.orgId } }),
+      db.agentVersion.count({ where: { agent: { orgId: ctx.orgId } } }),
+      db.lead.count({ where: { orgId: ctx.orgId } }),
+      db.appointmentRequest.count({ where: { orgId: ctx.orgId } }),
     ]);
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.DATA_EXPORT });
     // Contract: the client downloads `res.json` as the export file — serialize
@@ -28,13 +60,30 @@ export async function GET() {
     const payload = {
       exportedAt: new Date().toISOString(),
       org,
+      memberships: members,
+      invites,
       agents,
+      agentVersions: agentVersions,
       knowledgeSources: knowledge,
+      contacts,
       conversations,
       leads,
       appointments,
       usageRecords: usage,
+      analyticsEvents: analytics,
       auditEvents: audits,
+      // Caps are declared in the payload — a "full" export must not truncate
+      // silently (a data-subject request would be answered incompletely).
+      truncated: {
+        conversations: Math.max(0, convTotal - 1000),
+        messagesPerConversation: 500,
+        usageRecords: Math.max(0, usageTotal - 1000),
+        analyticsEvents: Math.max(0, analyticsTotal - 2000),
+        auditEvents: Math.max(0, auditTotal - 500),
+        agentVersions: Math.max(0, agentVersionTotal - 500),
+        leads: Math.max(0, leadTotal - leads.length),
+        appointments: Math.max(0, apptTotal - appointments.length),
+      },
       note: "بيانات مساحة عملك كاملة بصيغة JSON — أُنشئت بطلب من صاحب البيانات (سجل تدقيق).",
     };
     return jsonOk({ json: JSON.stringify(payload, null, 2) });

@@ -58,7 +58,12 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
   const sourcesQ = useQuery({
     queryKey: ["knowledge", qKey],
     queryFn: () => api.knowledge.list(effectiveAgentId ? { agentId: effectiveAgentId } : undefined),
-    refetchInterval: (q) => (q.state.data?.some((s) => s.status === "PENDING" || s.status === "PROCESSING") ? 3000 : false),
+    // Poll only while something is actually processing — and never hammer a
+    // failing endpoint (the 3s tick + retry:1 would double-fire forever).
+    refetchInterval: (q) => {
+      if (q.state.error || !q.state.data) return false;
+      return q.state.data.some((s) => s.status === "PENDING" || s.status === "PROCESSING") ? 3000 : false;
+    },
   });
 
   const agentsQ = useQuery({

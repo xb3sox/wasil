@@ -28,14 +28,14 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
     knowledgeSources: 5,
     featuresAr: [
       "وكيلان ذكيان",
-      "100 محادثة شهريًا",
+      "100 رسالة شهريًا",
       "5 مصادر معرفة",
       "ويدجت الموقع + وضع تجريبي للواتساب",
       "صندوق وارد مشترك",
     ],
     featuresEn: [
       "2 AI agents",
-      "100 conversations / month",
+      "100 messages / month",
       "5 knowledge sources",
       "Website widget + WhatsApp sandbox",
       "Shared inbox",
@@ -52,12 +52,12 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
     knowledgeSources: 25,
     featuresAr: [
       "3 وكلاء أذكياء",
-      "1,000 محادثة شهريًا",
+      "1,000 رسالة شهريًا",
       "25 مصدر معرفة",
       "تقارير أساسية",
       "3 أعضاء فريق",
     ],
-    featuresEn: ["3 AI agents", "1,000 conversations / month", "25 knowledge sources", "Basic analytics", "3 team members"],
+    featuresEn: ["3 AI agents", "1,000 messages / month", "25 knowledge sources", "Basic analytics", "3 team members"],
   },
   GROWTH: {
     id: "GROWTH",
@@ -71,7 +71,7 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
     popular: true,
     featuresAr: [
       "10 وكلاء أذكياء",
-      "5,000 محادثة شهريًا",
+      "5,000 رسالة شهريًا",
       "100 مصدر معرفة",
       "تحليلات متقدمة وقياس الأداء",
       "إجراءات أعمال (عملاء محتملين + مواعيد)",
@@ -79,7 +79,7 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
     ],
     featuresEn: [
       "10 AI agents",
-      "5,000 conversations / month",
+      "5,000 messages / month",
       "100 knowledge sources",
       "Advanced analytics",
       "Business actions (leads + appointments)",
@@ -97,7 +97,7 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
     knowledgeSources: 400,
     featuresAr: [
       "25 وكيلًا ذكيًا",
-      "20,000 محادثة شهريًا",
+      "20,000 رسالة شهريًا",
       "400 مصدر معرفة",
       "سجل تدقيق كامل",
       "أولوية دعم",
@@ -105,7 +105,7 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
     ],
     featuresEn: [
       "25 AI agents",
-      "20,000 conversations / month",
+      "20,000 messages / month",
       "400 knowledge sources",
       "Full audit log",
       "Priority support",

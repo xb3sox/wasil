@@ -3,7 +3,7 @@ import ZAI from "z-ai-web-dev-sdk";
 import { db } from "@/lib/db";
 import { retrieve, citationsOf, type RetrievedChunk } from "./rag";
 import { parseJson } from "./json";
-import type { AgentDTO, MessageMeta, WidgetConfig, AgentActions } from "@/lib/types";
+import type { AgentDTO, MessageMeta, WidgetConfig, AgentActions, SseErrorCode } from "@/lib/types";
 import type { UsageSummary } from "@/lib/types";
 
 let _zai: Awaited<ReturnType<typeof ZAI.create>> | null = null;
@@ -108,8 +108,8 @@ export function buildSystemPrompt(opts: {
   }
   lines.push(
     ar
-      ? `\n## التحويل للبشر\nحوّل المحادثة لموظف بشري فورًا إذا: طلب العميل التحدث مع شخص، أو أبدى انزعاجًا واضحًا، أو طلب إجراءً خارصًا عن صلاحياتك، أو تكرر فشلك في فهم طلبه. عند التحويل قل: «سأحولك الآن لأحد زملائنا من الفريق لخدمتك بشكل أفضل» ثم اختم رسالتك بالسطر: [[ESCALATE]]`
-      : `\n## Human handoff\nEscalate immediately if: the customer asks for a person, is clearly frustrated, requests actions beyond your permissions, or you repeatedly fail to understand. Say you're transferring them and end with: [[ESCALATE]]`,
+      ? `\n## التحويل للبشر\nحوّل المحادثة لموظف بشري فورًا إذا: طلب العميل التحدث مع شخص، أو أبدى انزعاجًا واضحًا، أو طلب إجراءً خارصًا عن صلاحياتك، أو تكرر فشلك في فهم طلبه. عند التحويل قل: «سأحولك الآن لأحد زملائنا من الفريق لخدمتك بشكل أفضل» ثم اختم رسالتك بالسطر: [[ESCALATE]] — وإن عرفت السبب حدّده: [[ESCALATE:CUSTOMER_REQUEST]] لطلب العميل شخصًا، [[ESCALATE:INSUFFICIENT_INFO]] لمعلومة غير متوفرة، [[ESCALATE:BUSINESS_RULE]] لطلب خارج صلاحياتك، [[ESCALATE:REPEATED_UNRESOLVED]] لتعذر الفهم المتكرر.`
+      : `\n## Human handoff\nEscalate immediately if: the customer asks for a person, is clearly frustrated, requests actions beyond your permissions, or you repeatedly fail to understand. Say you're transferring them and end with: [[ESCALATE]] — tag the cause when known: [[ESCALATE:CUSTOMER_REQUEST]], [[ESCALATE:INSUFFICIENT_INFO]], [[ESCALATE:BUSINESS_RULE]] or [[ESCALATE:REPEATED_UNRESOLVED]].`,
   );
 
   if (knowledgeBlock) {
@@ -136,7 +136,7 @@ export interface StreamEvent {
   text?: string;
   messageId?: string;
   usage?: { inputTokens: number; outputTokens: number };
-  code?: string;
+  code?: SseErrorCode;
   message?: string;
 }
 
@@ -171,17 +171,27 @@ function withTimeout<T>(p: Promise<T>, ms: number = AI_TIMEOUT_MS): Promise<T> {
  */
 async function* withIdleTimeout<T>(iter: AsyncIterable<T>, ms: number = AI_TIMEOUT_MS): AsyncGenerator<T> {
   const it = iter[Symbol.asyncIterator]();
-  for (;;) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const watchdog = new Promise<never>((_, rej) => {
-      timer = setTimeout(() => rej(new Error("AI_TIMEOUT")), ms);
-    });
+  try {
+    for (;;) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const watchdog = new Promise<never>((_, rej) => {
+        timer = setTimeout(() => rej(new Error("AI_TIMEOUT")), ms);
+      });
+      try {
+        const { done, value } = await Promise.race([it.next(), watchdog]);
+        if (done) return;
+        yield value;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  } finally {
+    // Watchdog abort or consumer early-return must tear the provider stream
+    // down — otherwise the socket and the generation keep running orphaned.
     try {
-      const { done, value } = await Promise.race([it.next(), watchdog]);
-      if (done) return;
-      yield value;
-    } finally {
-      clearTimeout(timer);
+      await it.return?.();
+    } catch {
+      /* provider stream already closed */
     }
   }
 }
@@ -277,35 +287,46 @@ export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<Strea
   yield { type: "done", text: full, usage: { inputTokens: estTokens(system + ctx.userMessage), outputTokens } };
 }
 
-/** Parses directive lines the model may emit, returning cleaned text + directives. */
+/**
+ * Parses directive tokens the model may emit — line-anchored or mid-line —
+ * returning cleaned text + directives. The engine persists the directive
+ * scrubber's output (identical rule as the live stream); this function only
+ * extracts the action payloads.
+ */
 export function parseDirectives(text: string): {
   clean: string;
   lead?: { name?: string; phone?: string };
   appointment?: { service: string; date: string; time: string };
   escalate?: boolean;
+  escalateReason?: string;
 } {
   let lead: { name?: string; phone?: string } | undefined;
   let appointment: { service: string; date: string; time: string } | undefined;
   let escalate = false;
-  const lines = text.split("\n");
+  let escalateReason: string | undefined;
   const kept: string[] = [];
-  for (const line of lines) {
-    const t = line.trim();
-    if (t.startsWith("[[LEAD]]")) {
-      const rest = t.slice(8).trim();
+  for (const line of text.split("\n")) {
+    const m = line.match(/\[\[(LEAD|APPT|ESCALATE(?::([A-Z_]+))?)\]\]/);
+    if (!m) {
+      kept.push(line);
+      continue;
+    }
+    const rest = line.slice((m.index ?? 0) + m[0].length).trim();
+    if (m[1] === "LEAD") {
       const [name, phone] = rest.split("|").map((s) => s.trim());
       lead = { name: name || undefined, phone: phone || undefined };
-    } else if (t.startsWith("[[APPT]]")) {
-      const rest = t.slice(8).trim();
+    } else if (m[1] === "APPT") {
       const [service, date, time] = rest.split("|").map((s) => s.trim());
       if (service) appointment = { service, date: date || "", time: time || "" };
-    } else if (t.startsWith("[[ESCALATE]]")) {
-      escalate = true;
     } else {
-      kept.push(line);
+      escalate = true;
+      if (m[2] && Object.values(ESCALATION_REASONS).includes(m[2] as never)) escalateReason = m[2];
     }
+    // Keep any text BEFORE the token so a mid-line directive doesn't eat the reply.
+    const before = line.slice(0, m.index ?? 0).trim();
+    if (before) kept.push(before);
   }
-  return { clean: kept.join("\n").trim(), lead, appointment, escalate };
+  return { clean: kept.join("\n").trim(), lead, appointment, escalate, escalateReason };
 }
 
 export { citationsOf };

@@ -311,6 +311,24 @@ export const API_ERROR_CODES = {
   EXTERNAL: "EXTERNAL_DEPENDENCY",
 } as const;
 
+/**
+ * Turn-level SSE error codes emitted by the chat engine (and mirrored by the
+ * client streamChat NETWORK fallback). Clients branch/localize on these —
+ * keep in sync with src/lib/server/chat-engine.ts + ai.ts.
+ */
+export const SSE_ERROR_CODES = {
+  NOT_FOUND: "NOT_FOUND",
+  AGENT_PAUSED: "AGENT_PAUSED",
+  AGENT_ARCHIVED: "AGENT_ARCHIVED",
+  QUOTA_EXCEEDED: "QUOTA_EXCEEDED",
+  HUMAN_HANDLING: "HUMAN_HANDLING",
+  AI_PROVIDER: "AI_PROVIDER",
+  AI_EMPTY: "AI_EMPTY",
+  NETWORK: "NETWORK",
+  INTERNAL: "INTERNAL",
+} as const;
+export type SseErrorCode = (typeof SSE_ERROR_CODES)[keyof typeof SSE_ERROR_CODES];
+
 export interface ApiError {
   code: string;
   message: string;

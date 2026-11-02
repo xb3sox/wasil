@@ -28,29 +28,32 @@ export async function ingestSource(sourceId: string, rawText: string, meta: { si
     if (!text || text.length < 10) throw new Error("NO_TEXT");
     if (text.length > 400_000) throw new Error("TOO_LARGE");
 
-    // Idempotent re-processing: clear previous chunks first
-    await db.knowledgeChunk.deleteMany({ where: { sourceId } });
-
     const pieces = chunkText(text);
     if (pieces.length === 0) throw new Error("NO_TEXT");
 
-    await db.$transaction(
-      pieces.map((content, idx) => {
-        const { vector, terms } = buildEmbedding(content);
-        return db.knowledgeChunk.create({
-          data: {
-            sourceId,
-            orgId: source.orgId,
-            agentId: source.agentId,
-            idx,
-            content,
-            embedding: JSON.stringify(vector),
-            terms,
-            hash: hashContent(content),
-          },
-        });
-      }),
-    );
+    // Build every chunk payload BEFORE touching the existing index — a failure
+    // here (embedding, hashing, allocation) must leave the previous READY
+    // chunks intact: TEXT/FAQ sources store no raw text, so reprocess could
+    // never recover them after a half-failed re-ingest.
+    const rows = pieces.map((content, idx) => {
+      const { vector, terms } = buildEmbedding(content);
+      return {
+        sourceId,
+        orgId: source.orgId,
+        agentId: source.agentId,
+        idx,
+        content,
+        embedding: JSON.stringify(vector),
+        terms,
+        hash: hashContent(content),
+      };
+    });
+
+    // Idempotent re-processing: swap the old index for the new one atomically.
+    await db.$transaction([
+      db.knowledgeChunk.deleteMany({ where: { sourceId } }),
+      db.knowledgeChunk.createMany({ data: rows }),
+    ]);
 
     const language = detectLang(text);
     await db.knowledgeSource.update({
@@ -223,9 +226,33 @@ export async function fetchPublicPage(rawUrl: string): Promise<{ title: string; 
       if (!res.ok) throw new Error(`FETCH_${res.status}`);
       const ct = res.headers.get("content-type") ?? "";
       if (!/text\/html|text\/plain|application\/xhtml/.test(ct)) throw new Error("UNSUPPORTED_CONTENT");
-      const buf = await res.arrayBuffer();
-      if (buf.byteLength > 2_000_000) throw new Error("TOO_LARGE");
-      const html = new TextDecoder("utf-8").decode(buf);
+      // Stream the body with a hard byte cap — buffering the whole response
+      // first (arrayBuffer) lets a huge origin OOM the server before the size
+      // check ever runs.
+      const MAX_BYTES = 2_000_000;
+      const declared = Number(res.headers.get("content-length") ?? "0");
+      if (declared > MAX_BYTES) throw new Error("TOO_LARGE");
+      if (!res.body) throw new Error("FETCH_FAILED");
+      const reader = res.body.getReader();
+      const parts: Uint8Array[] = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new Error("TOO_LARGE");
+        }
+        parts.push(value);
+      }
+      const bodyBytes = new Uint8Array(total);
+      let off = 0;
+      for (const p of parts) {
+        bodyBytes.set(p, off);
+        off += p.byteLength;
+      }
+      const html = new TextDecoder("utf-8").decode(bodyBytes);
       const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       const title = titleMatch ? titleMatch[1].trim().slice(0, 200) : u.hostname;
       return { title, text: htmlToText(html) };

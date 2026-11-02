@@ -57,10 +57,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     // Human reply → suspend AI automation, assign to replying staff (spec §12).
+    // Sandbox honesty: outbound WhatsApp sending isn't wired yet (external
+    // blocker) — non-widget replies are marked PENDING instead of pretending
+    // SENT (the visitor poll endpoint is WIDGET-scoped, so those threads can't
+    // receive them).
+    const outboundWired = conv.channel === "WIDGET" || conv.channel === "PLAYGROUND";
     const msg = await db.message.create({
       data: {
         conversationId: id, orgId: ctx.orgId, senderType: "AGENT", senderRef: ctx.userId,
-        content, deliveryStatus: "SENT",
+        content, deliveryStatus: outboundWired ? "SENT" : "PENDING",
       },
     });
     await db.conversation.update({

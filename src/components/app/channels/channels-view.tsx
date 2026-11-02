@@ -65,6 +65,11 @@ function bootPreviewWidget(publicId: string) {
   el.src = "/widget.js";
   el.async = true;
   el.setAttribute("data-agent", publicId);
+  // Stamp the generation on the script tag: an async script executing AFTER
+  // the preview unmounts would otherwise read the already-bumped global at
+  // execution time, pass the staleness check and resurrect the launcher on
+  // dashboard views (same zombie-launcher race the landing page fixed).
+  el.setAttribute("data-gen", String(w.__wasilWidgetGen));
   document.body.appendChild(el);
 }
 
@@ -102,10 +107,24 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
     if (!previewTick || !publicId) return;
     bootPreviewWidget(publicId);
     // Leaving the view (or re-previewing another agent) must never leak the
-    // launcher onto other views.
-    return () => {
+    // launcher onto other views. widget.js executes asynchronously — it may
+    // run AFTER this cleanup, so bump the generation to invalidate it, reset
+    // its load-guard, and sweep again on a delay to catch that race.
+    const w = window as unknown as { __wasilWidgetLoaded?: boolean; __wasilWidgetGen?: number };
+    const sweep = () => {
       sweepPreviewWidget();
       document.querySelectorAll<HTMLScriptElement>("script[data-agent]").forEach((x) => x.remove());
+      w.__wasilWidgetLoaded = false;
+    };
+    let disposed = false;
+    const late = window.setTimeout(() => {
+      if (disposed) sweep();
+    }, 250);
+    return () => {
+      disposed = true;
+      window.clearTimeout(late);
+      w.__wasilWidgetGen = (w.__wasilWidgetGen || 0) + 1; // invalidate in-flight widget.js
+      sweep();
     };
   }, [previewTick, publicId]);
 

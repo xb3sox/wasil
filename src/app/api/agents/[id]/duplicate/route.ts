@@ -51,6 +51,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         actions: agent.actions,
         widgetConfig: agent.widgetConfig,
         allowedOrigins: agent.allowedOrigins,
+        // The per-agent monthly cap is an entitlement safeguard — an
+        // unconstrained duplicate would silently bill past the owner's limit.
+        usageLimitMessages: agent.usageLimitMessages,
         createdBy: ctx.userId,
       },
     });

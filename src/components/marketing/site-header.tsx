@@ -39,7 +39,13 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
 
   const goSection = (id: string) => {
     setNavOpen(false);
-    scrollToSection(id);
+    // Defer until after the mobile Sheet unlocks scrolling — scrolling while
+    // the Radix scroll-lock is still engaged swallows the first nav tap.
+    if (navOpen) {
+      window.setTimeout(() => scrollToSection(id), 350);
+    } else {
+      scrollToSection(id);
+    }
   };
 
   return (

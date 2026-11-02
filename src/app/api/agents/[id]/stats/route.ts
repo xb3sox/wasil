@@ -15,7 +15,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const since30 = new Date(Date.now() - 30 * 24 * 3600 * 1000);
     const [convs, msgs, escalations, leads, appointments, readySources, totalSources] = await Promise.all([
       db.conversation.count({ where: { orgId: ctx.orgId, agentId: id, createdAt: { gte: since30 } } }),
-      db.message.count({ where: { orgId: ctx.orgId, senderType: { in: ["VISITOR", "AI"] }, conversation: { agentId: id, createdAt: { gte: since30 } } } }),
+      // Count MESSAGES sent in the window (message.createdAt) — filtering on
+      // the conversation's createdAt counted every message of new threads
+      // (even months later) and missed messages inside older threads.
+      db.message.count({ where: { orgId: ctx.orgId, senderType: { in: ["VISITOR", "AI"] }, conversation: { agentId: id }, createdAt: { gte: since30 } } }),
       db.analyticsEvent.count({ where: { orgId: ctx.orgId, agentId: id, eventType: "escalated", occurredAt: { gte: since30 } } }),
       db.lead.count({ where: { orgId: ctx.orgId, conversation: { agentId: id }, createdAt: { gte: since30 } } }),
       db.appointmentRequest.count({ where: { orgId: ctx.orgId, conversation: { agentId: id }, createdAt: { gte: since30 } } }),

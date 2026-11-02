@@ -50,19 +50,28 @@
   var LS_CONV = "wasil_conv_" + PUBLIC_ID;
   var LS_HISTORY = "wasil_hist_" + PUBLIC_ID;
 
+  var cachedVisitorId = null;
+
   function uid() {
     return "v-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
   }
   function getVisitorId() {
+    // Storage-blocked contexts (Safari private mode, embedded webviews) used to
+    // regenerate a fresh id on EVERY call — each send() then bound to a
+    // different visitor and every poll 404ed. Memoize the fallback so at least
+    // one session stays consistent.
+    if (cachedVisitorId) return cachedVisitorId;
     try {
       var v = localStorage.getItem(LS_VISITOR);
       if (!v) {
         v = uid() + uid();
         localStorage.setItem(LS_VISITOR, v);
       }
+      cachedVisitorId = v;
       return v;
     } catch (e) {
-      return uid() + uid();
+      cachedVisitorId = uid() + uid();
+      return cachedVisitorId;
     }
   }
   function store(k, v) {
@@ -141,7 +150,9 @@
   var booted = false;
   var pendingCites = null;
   var seenIds = {};
-  var pollPrimed = false;
+  var pollTimer = null; // module scope — poll() must be able to clear it
+  var lastSseError = null; // dedupes the SYSTEM row the engine persists for an error already shown live
+  var lastDoneId = null; // done-event message id — persisted with the history entry so restores seed seenIds
 
   function applyConfig() {
     if (!root) return;
@@ -152,7 +163,13 @@
   }
 
   function init() {
-    if (gen !== window.__wasilWidgetGen) return; // stale generation — the host page moved on
+    if (gen !== window.__wasilWidgetGen) {
+      // Stale generation — the host page moved on. MUST clear the load-guard
+      // before returning: leaving it set would make the NEXT legitimate script
+      // early-return and the widget never boots again for this SPA session.
+      window.__wasilWidgetLoaded = false;
+      return;
+    }
     var style = document.createElement("style");
     style.textContent = css;
     document.head.appendChild(style);
@@ -255,7 +272,9 @@
 
     // Staff-reply polling: completes the human-handoff loop (agent replies are
     // persisted server-side; without polling the escalated visitor never saw them).
-    setInterval(poll, 4000);
+    // Self-cleaning: when the host sweeps the root (SPA navigation), the
+    // interval stops instead of leaking one poller per boot forever.
+    pollTimer = setInterval(poll, 4000);
 
     boot();
   }
@@ -273,7 +292,9 @@
     c.textContent = cite;
   }
   function sysMsg(text) {
-    el("div", "w-sys", msgs).textContent = text;
+    var d = el("div", "w-sys", msgs);
+    d.dir = dirOf(text); // Arabic server copy in an EN widget needs an RTL base direction
+    d.textContent = text;
     msgs.scrollTop = msgs.scrollHeight;
   }
 
@@ -285,7 +306,6 @@
   }
 
   function boot() {
-    var saved = store(LS_CONV);
     var hist = store(LS_HISTORY) || [];
     history = hist.slice(-MAX_HISTORY);
     history.forEach(function (m) {
@@ -297,7 +317,19 @@
       body: JSON.stringify({ visitorId: getVisitorId() }),
     })
       .then(function (r) {
-        if (!r.ok) throw new Error("bad");
+        if (!r.ok) {
+          // Distinct, actionable boot failures — "reload the page" never fixes
+          // a wrong publicId (404) or a non-allowlisted domain (403).
+          return r
+            .json()
+            .catch(function () { return null; })
+            .then(function (j) {
+              var err = new Error((j && j.message) || "");
+              err.status = r.status;
+              err.handled = true;
+              throw err;
+            });
+        }
         return r.json();
       })
       .then(function (s) {
@@ -325,7 +357,7 @@
           });
         }
       })
-      .catch(function () {
+      .catch(function (err) {
         // Boot failure must be visible AND block the composer — a silent
         // dead-send (typing into a void) is the worst possible feedback.
         booted = false;
@@ -334,19 +366,37 @@
           input.placeholder = RTL ? "المحادثة غير متاحة الآن" : "Chat unavailable";
         }
         if (sendBtn) sendBtn.disabled = true;
-        sysMsg(RTL ? "تعذر تحميل المحادثة — أعد تحميل الصفحة" : "Could not load chat — reload the page");
+        var msg = RTL ? "تعذر تحميل المحادثة — أعد تحميل الصفحة" : "Could not load chat — reload the page";
+        if (err && err.handled) {
+          if (err.status === 404) msg = RTL
+            ? "رقم الوكيل في كود التضمين غير صحيح — راجع data-agent"
+            : "Invalid agent id — check the data-agent value in the embed snippet";
+          else if (err.status === 403) msg = RTL
+            ? "هذا النطاق غير مصرح له بهذا الوكيل — أضِفه إلى قائمة النطاقات المسموحة"
+            : "This domain is not allowlisted for this agent";
+          else if (err.status === 429 && err.message) msg = err.message;
+          else if (err.message) msg = err.message;
+        }
+        sysMsg(msg);
       });
   }
 
   /**
    * Polls visitor-visible messages (AGENT replies + SYSTEM notices). Internal
-   * staff NOTEs are never returned by the endpoint. The first poll primes the
-   * seen-set silently (history already renders the stored window); subsequent
-   * polls append only new messages.
+   * staff NOTEs are never returned by the endpoint. Every row not already seen
+   * renders — silent priming previously marked whole history windows as seen
+   * WITHOUT rendering them, permanently swallowing staff replies that arrived
+   * while the panel was closed.
    */
   function poll() {
     if (!booted || !conversationId || streaming || document.hidden) return;
     if (!panel || !panel.classList.contains("open")) return;
+    if (!root || !root.isConnected) {
+      // Host swept the widget root (SPA navigation) — stop the poller instead
+      // of leaking one interval per boot for the page's lifetime.
+      clearInterval(pollTimer);
+      return;
+    }
     fetch(
       API_BASE + "/api/widget/" + PUBLIC_ID + "/messages?conversationId=" + encodeURIComponent(conversationId) +
         "&visitorId=" + encodeURIComponent(getVisitorId()),
@@ -356,17 +406,19 @@
         return r.json();
       })
       .then(function (d) {
-        var rows = d.messages || [];
-        if (!pollPrimed) {
-          rows.forEach(function (m) {
-            seenIds[m.id] = 1;
-          });
-          pollPrimed = true;
-          return;
-        }
-        rows.forEach(function (m) {
+        // The response may land while a send() stream is active — rows it
+        // carries are the in-flight reply and would duplicate the streaming
+        // bubble (the stream only marks them seen on its done event).
+        if (streaming) return;
+        (d.messages || []).forEach(function (m) {
           if (seenIds[m.id]) return;
           if (m.senderType !== "AGENT" && m.senderType !== "SYSTEM" && m.senderType !== "AI") return;
+          if (m.senderType === "SYSTEM" && lastSseError && m.content === lastSseError) {
+            // Already shown live by the SSE error event — don't render it twice.
+            lastSseError = null;
+            seenIds[m.id] = 1;
+            return;
+          }
           seenIds[m.id] = 1;
           if (m.senderType === "SYSTEM") {
             sysMsg(m.content);
@@ -455,12 +507,18 @@
                   botBubble.dir = dirOf(acc);
                   msgs.scrollTop = msgs.scrollHeight;
                 }
-                if (ev.type === "done" && ev.messageId) seenIds[ev.messageId] = 1;
+                if (ev.type === "done") {
+                  if (ev.messageId) {
+                    seenIds[ev.messageId] = 1;
+                    lastDoneId = ev.messageId; // kept with history so a restore won't re-render it
+                  }
+                }
                 if (ev.type === "action" && ev.action === "escalated") {
                   sysMsg(RTL ? "تم تحويلك لأحد أعضاء الفريق 🤝" : "Transferring you to our team 🤝");
                 }
                 if (ev.type === "error") {
                   typing.style.display = "none";
+                  lastSseError = ev.message || null; // the poll must not render the same error again
                   sysMsg(ev.message || (RTL ? "خطأ" : "Error"));
                 }
               } catch (e) {}
@@ -495,9 +553,10 @@
           if (titles.length) citeText = (RTL ? "المصادر: " : "Sources: ") + titles.join(RTL ? "، " : ", ");
         }
         if (botBubble && citeText) appendCite(botBubble, citeText);
-        pushHistory({ who: "bot", text: acc, cite: citeText || undefined });
+        pushHistory({ who: "bot", text: acc, cite: citeText || undefined, id: lastDoneId || undefined });
       }
       pendingCites = null;
+      lastDoneId = null;
       streaming = false;
       sendBtn.disabled = false;
       msgs.scrollTop = msgs.scrollHeight;

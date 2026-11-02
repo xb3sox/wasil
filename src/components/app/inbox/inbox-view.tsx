@@ -114,11 +114,24 @@ export function InboxView() {
     navigate("inbox"); // clears conversationId without leaving the view
   }, [deepId, navigate]);
 
+  // Latest selection for async callbacks — the store's conversationId is only
+  // set by deep links (and cleared on consume), so mutation callbacks must
+  // compare against the live selection, not the store.
+  const selectedIdRef = React.useRef<string | null>(deepId);
+  React.useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
   // List filters
   const [q, setQ] = React.useState("");
   const dq = useDebounced(q, 300);
   const [statusF, setStatusF] = React.useState<StatusFilter>("ALL");
   const [channelF, setChannelF] = React.useState<ChannelFilter>("ALL");
+
+  // Polling bails out after repeated failures — a dead endpoint must not be
+  // hammered every 4s forever (focus/invalidation refetches resume it).
+  const pollInterval = (q: { state: { error: unknown; fetchFailureCount: number } }) =>
+    q.state.error && q.state.fetchFailureCount > 2 ? false : 4000;
 
   const convs = useQuery({
     // Channel filtering is client-side only (WHATSAPP has no server param and
@@ -132,7 +145,7 @@ export function InboxView() {
     // Debounced search creates a new key per keystroke — keep the previous
     // list visible instead of flashing a full skeleton while typing.
     placeholderData: keepPreviousData,
-    refetchInterval: 4000,
+    refetchInterval: pollInterval,
     refetchIntervalInBackground: false,
   });
 
@@ -147,7 +160,7 @@ export function InboxView() {
     queryKey: ["conversation", selectedId],
     queryFn: () => api.conversations.get(selectedId as string),
     enabled: !!selectedId,
-    refetchInterval: 4000,
+    refetchInterval: pollInterval,
     refetchIntervalInBackground: false,
   });
   const conv = convQ.data ?? null;
@@ -156,7 +169,7 @@ export function InboxView() {
     queryKey: ["messages", selectedId],
     queryFn: () => api.conversations.messages(selectedId as string),
     enabled: !!selectedId,
-    refetchInterval: 4000,
+    refetchInterval: pollInterval,
     refetchIntervalInBackground: false,
   });
   const messages = React.useMemo(() => msgsQ.data ?? [], [msgsQ.data]);
@@ -207,18 +220,22 @@ export function InboxView() {
   const [text, setText] = React.useState("");
   const [noteMode, setNoteMode] = React.useState(false);
   const sendMut = useMutation({
-    mutationFn: (v: { content: string; asNote: boolean }) =>
-      api.conversations.send(selectedId as string, { content: v.content, asNote: v.asNote || undefined }),
+    // Target conversation travels with the mutation — onSuccess must compare
+    // THAT id against the current selection (the previous store.conversationId
+    // check was always false after the deep-link consume, so the composer
+    // never cleared and invited duplicate sends).
+    mutationFn: (v: { id: string; content: string; asNote: boolean }) =>
+      api.conversations.send(v.id, { content: v.content, asNote: v.asNote || undefined }),
     onSuccess: (_d, v) => {
-      // Only flush the composer if this conversation is STILL selected — on a
-      // slow link the success callback fires after the user may have switched
-      // conversations and started a new draft (which must not be erased).
-      if (useApp.getState().conversationId === selectedId) {
+      // Only flush the composer if the user is STILL on the conversation the
+      // reply was sent to — on a slow link the success callback fires after
+      // the user may have switched conversations and started a new draft.
+      if (selectedIdRef.current === v.id) {
         setText("");
         stickRef.current = true;
       }
-      qc.invalidateQueries({ queryKey: ["messages", selectedId] });
-      invalidateConv(selectedId);
+      qc.invalidateQueries({ queryKey: ["messages", v.id] });
+      invalidateConv(v.id);
       toast({ title: t(v.asNote ? "inbox.toastNoteAdded" : "inbox.toastReplySent") });
     },
     onError: (err) =>
@@ -228,7 +245,7 @@ export function InboxView() {
   const doSend = () => {
     const content = text.trim();
     if (!content || !selectedId || sendMut.isPending) return;
-    sendMut.mutate({ content, asNote: noteMode });
+    sendMut.mutate({ id: selectedId, content, asNote: noteMode });
   };
 
   // Details-pane data: linked lead + appointment requests of the conversation.

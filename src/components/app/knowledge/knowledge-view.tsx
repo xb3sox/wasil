@@ -18,7 +18,11 @@ export function KnowledgeView() {
     // cache entry instead of two identical GETs that could briefly disagree.
     queryKey: ["knowledge", "all"],
     queryFn: () => api.knowledge.list(),
-    refetchInterval: (q) => (q.state.data?.some((s) => s.status === "PENDING" || s.status === "PROCESSING") ? 3000 : false),
+    // Poll only while something is processing; never hammer a failing endpoint.
+    refetchInterval: (q) => {
+      if (q.state.error || !q.state.data) return false;
+      return q.state.data.some((s) => s.status === "PENDING" || s.status === "PROCESSING") ? 3000 : false;
+    },
   });
 
   const sources = sourcesQ.data ?? [];

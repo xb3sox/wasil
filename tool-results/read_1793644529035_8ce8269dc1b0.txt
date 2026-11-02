@@ -1,0 +1,902 @@
+     1→"use client";
+     2→// AgentDetail — full agent workspace: overview, playground, knowledge, instructions, actions, channels, settings.
+     3→import * as React from "react";
+     4→import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+     5→import { api, errorMessage } from "@/lib/api";
+     6→import { useApp, can } from "@/lib/store";
+     7→import { useI18n } from "@/lib/i18n";
+     8→import { fmtNumber, percent } from "@/lib/format";
+     9→import type { AgentDTO, AgentPurpose, ResponseLength, Tone, WidgetConfig } from "@/lib/types";
+    10→import { useToast } from "@/hooks/use-toast";
+    11→import { cn } from "@/lib/utils";
+    12→import { Button } from "@/components/ui/button";
+    13→import { Input } from "@/components/ui/input";
+    14→import { Label } from "@/components/ui/label";
+    15→import { Textarea } from "@/components/ui/textarea";
+    16→import { Switch } from "@/components/ui/switch";
+    17→import { Badge } from "@/components/ui/badge";
+    18→import { Skeleton } from "@/components/ui/skeleton";
+    19→import { Progress } from "@/components/ui/progress";
+    20→import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+    21→import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+    22→import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+    23→import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+    24→import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+    25→import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+    26→import { StatCard, StatusBadge, EmptyState, SectionCard, LoadingBlock } from "@/components/shared/ui-bits";
+    27→import { SourceManager } from "@/components/app/agents/source-manager";
+    28→import { Playground } from "@/components/app/agents/playground";
+    29→import {
+    30→  Archive, ArrowLeft, Bot, CalendarDays, Check, Copy, Ellipsis, Headphones, MessageCircle,
+    31→  MessagesSquare, Pause, Play, Rocket, Sparkles, Trash2, TrendingUp,
+    32→  UserPlus, UserRoundCog,
+    33→} from "lucide-react";
+    34→
+    35→const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?: string }>> = {
+    36→  SUPPORT: Headphones,
+    37→  SALES: TrendingUp,
+    38→  APPOINTMENTS: CalendarDays,
+    39→  GENERAL: Sparkles,
+    40→};
+    41→
+    42→const WIDGET_COLORS = ["#0f766e", "#059669", "#d97706", "#e11d48", "#475569", "#7c3aed"];
+    43→type StatusAction = "publish" | "pause" | "resume" | "archive" | "duplicate";
+    44→
+    45→export function AgentDetail() {
+    46→  const { t } = useI18n();
+    47→  const { toast } = useToast();
+    48→  const qc = useQueryClient();
+    49→  const agentId = useApp((s) => s.agentId);
+    50→  const navigate = useApp((s) => s.navigate);
+    51→  const activeRole = useApp((s) => s.activeRole);
+    52→  const canManage = can(activeRole, "AGENT_MANAGER");
+    53→
+    54→  const agentQ = useQuery({
+    55→    queryKey: ["agent", agentId],
+    56→    queryFn: () => api.agents.get(agentId as string),
+    57→    enabled: !!agentId,
+    58→  });
+    59→  const statsQ = useQuery({
+    60→    queryKey: ["agent-stats", agentId],
+    61→    queryFn: () => api.agents.stats(agentId as string),
+    62→    enabled: !!agentId,
+    63→    staleTime: 30_000,
+    64→  });
+    65→
+    66→  React.useEffect(() => {
+    67→    if (!agentId) navigate("agents");
+    68→  }, [agentId, navigate]);
+    69→
+    70→  const invalidateAgent = React.useCallback(() => {
+    71→    qc.invalidateQueries({ queryKey: ["agent", agentId] });
+    72→    qc.invalidateQueries({ queryKey: ["agents"] });
+    73→  }, [qc, agentId]);
+    74→
+    75→  const statusMut = useMutation({
+    76→    mutationFn: (action: StatusAction) => {
+    77→      const id = agentId as string;
+    78→      if (action === "publish") return api.agents.publish(id);
+    79→      if (action === "pause") return api.agents.pause(id);
+    80→      if (action === "resume") return api.agents.resume(id);
+    81→      if (action === "archive") return api.agents.archive(id);
+    82→      return api.agents.duplicate(id);
+    83→    },
+    84→    onSuccess: (_d, action) => {
+    85→      invalidateAgent();
+    86→      if (action === "publish") toast({ title: t("agents.published"), description: t("agents.publishedDesc") });
+    87→      else if (action === "pause") toast({ title: t("agents.pausedToast") });
+    88→      else if (action === "resume") toast({ title: t("agents.resumedToast") });
+    89→      else if (action === "archive") toast({ title: t("agents.archivedToast") });
+    90→      else toast({ title: t("agents.duplicatedToast") });
+    91→    },
+    92→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    93→  });
+    94→
+    95→  const removeMut = useMutation({
+    96→    mutationFn: (id: string) => api.agents.remove(id),
+    97→    onSuccess: () => {
+    98→      qc.invalidateQueries({ queryKey: ["agents"] });
+    99→      toast({ title: t("agents.deletedToast") });
+   100→      navigate("agents");
+   101→    },
+   102→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   103→  });
+   104→
+   105→  // Header ⋯ menu delete must confirm first — same irreversible action as the
+   106→  // settings-tab danger zone, so it gets the same guard dialog.
+   107→  const [confirmDelete, setConfirmDelete] = React.useState(false);
+   108→
+   109→  if (!agentId) return <LoadingBlock />;
+   110→
+   111→  if (agentQ.isLoading) {
+   112→    return (
+   113→      <div className="space-y-4">
+   114→        <Skeleton className="h-24 rounded-xl" />
+   115→        <Skeleton className="h-9 w-full max-w-xl rounded-lg" />
+   116→        <LoadingBlock />
+   117→      </div>
+   118→    );
+   119→  }
+   120→
+   121→  if (agentQ.isError || !agentQ.data) {
+   122→    return (
+   123→      <EmptyState
+   124→        icon={Bot}
+   125→        title={t("common.error")}
+   126→        description={errorMessage(agentQ.error)}
+   127→        action={
+   128→          <Button variant="outline" onClick={() => void agentQ.refetch()}>
+   129→            {t("common.retry")}
+   130→          </Button>
+   131→        }
+   132→      />
+   133→    );
+   134→  }
+   135→
+   136→  const agent = agentQ.data;
+   137→  const Icon = PURPOSE_ICON[agent.purpose] ?? Sparkles;
+   138→
+   139→  return (
+   140→    <div className="space-y-4">
+   141→      {/* Header card */}
+   142→      <section className="rounded-xl border bg-card p-4 sm:p-6" aria-label={agent.name}>
+   143→        <div className="flex flex-wrap items-start gap-3">
+   144→          <Button variant="ghost" size="icon" className="-ms-2 shrink-0" onClick={() => navigate("agents")} aria-label={t("common.back")}>
+   145→            <ArrowLeft className="flip-rtl size-4" aria-hidden />
+   146→          </Button>
+   147→          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
+   148→            <Icon className="size-5.5" />
+   149→          </span>
+   150→          <div className="min-w-0 flex-1">
+   151→            <div className="flex flex-wrap items-center gap-2">
+   152→              <h1 className="truncate text-xl font-bold sm:text-2xl">{agent.name}</h1>
+   153→              <StatusBadge status={agent.status} />
+   154→              <code dir="ltr" className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+   155→                {agent.publicId}
+   156→              </code>
+   157→            </div>
+   158→            {agent.description ? <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{agent.description}</p> : null}
+   159→          </div>
+   160→
+   161→          <div className="flex flex-wrap items-center gap-2">
+   162→            {agent.status === "DRAFT" ? (
+   163→              <GatedButton allowed={canManage} busy={statusMut.isPending} label={t("agents.noPermission")} onClick={() => statusMut.mutate("publish")}>
+   164→                {statusMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <Rocket className="size-4" aria-hidden />}
+   165→                {t("agents.publish")}
+   166→              </GatedButton>
+   167→            ) : null}
+   168→            {agent.status === "ACTIVE" ? (
+   169→              <GatedButton allowed={canManage} busy={statusMut.isPending} variant="outline" label={t("agents.noPermission")} onClick={() => statusMut.mutate("pause")}>
+   170→                <Pause className="size-4" aria-hidden />
+   171→                {t("agents.menuPause")}
+   172→              </GatedButton>
+   173→            ) : null}
+   174→            {agent.status === "PAUSED" ? (
+   175→              <GatedButton allowed={canManage} busy={statusMut.isPending} variant="outline" label={t("agents.noPermission")} onClick={() => statusMut.mutate("resume")}>
+   176→                <Play className="size-4" aria-hidden />
+   177→                {t("agents.menuResume")}
+   178→              </GatedButton>
+   179→            ) : null}
+   180→
+   181→            {canManage ? (
+   182→              <DropdownMenu>
+   183→                <DropdownMenuTrigger asChild>
+   184→                  <Button variant="outline" size="icon" aria-label={t("common.actions")}>
+   185→                    <Ellipsis className="size-4" aria-hidden />
+   186→                  </Button>
+   187→                </DropdownMenuTrigger>
+   188→                <DropdownMenuContent align="end" className="w-44">
+   189→                  <DropdownMenuItem disabled={statusMut.isPending} onClick={() => statusMut.mutate("duplicate")}>
+   190→                    <Copy className="size-4" aria-hidden />
+   191→                    {t("agents.menuDuplicate")}
+   192→                  </DropdownMenuItem>
+   193→                  {agent.status !== "ARCHIVED" ? (
+   194→                    <DropdownMenuItem disabled={statusMut.isPending} onClick={() => statusMut.mutate("archive")}>
+   195→                      <Archive className="size-4" aria-hidden />
+   196→                      {t("agents.menuArchive")}
+   197→                    </DropdownMenuItem>
+   198→                  ) : null}
+   199→                  <DropdownMenuSeparator />
+   200→                  <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+   201→                    <Trash2 className="size-4" aria-hidden />
+   202→                    {t("agents.menuDelete")}
+   203→                  </DropdownMenuItem>
+   204→                </DropdownMenuContent>
+   205→              </DropdownMenu>
+   206→            ) : (
+   207→              <Tooltip>
+   208→                <TooltipTrigger asChild>
+   209→                  <Button variant="outline" size="icon" disabled aria-label={t("common.actions")}>
+   210→                    <Ellipsis className="size-4" aria-hidden />
+   211→                  </Button>
+   212→                </TooltipTrigger>
+   213→                <TooltipContent>{t("agents.noPermission")}</TooltipContent>
+   214→              </Tooltip>
+   215→            )}
+   216→          </div>
+   217→        </div>
+   218→      </section>
+   219→
+   220→      {/* Delete confirmation (header ⋯ menu) */}
+   221→      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+   222→        <AlertDialogContent>
+   223→          <AlertDialogHeader>
+   224→            <AlertDialogTitle>{t("agents.deleteTitle")}</AlertDialogTitle>
+   225→            <AlertDialogDescription>{t("agents.deleteDesc", { name: agent.name })}</AlertDialogDescription>
+   226→          </AlertDialogHeader>
+   227→          <AlertDialogFooter>
+   228→            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+   229→            <AlertDialogAction
+   230→              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive/60"
+   231→              disabled={removeMut.isPending}
+   232→              onClick={(e) => {
+   233→                e.preventDefault();
+   234→                removeMut.mutate(agent.id);
+   235→              }}
+   236→            >
+   237→              {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+   238→              {t("agents.menuDelete")}
+   239→            </AlertDialogAction>
+   240→          </AlertDialogFooter>
+   241→        </AlertDialogContent>
+   242→      </AlertDialog>
+   243→
+   244→      {/* Tabs */}
+   245→      <Tabs defaultValue="overview" className="gap-4">
+   246→        <TabsList className="h-auto w-full flex-wrap justify-start gap-0.5">
+   247→          <TabsTrigger value="overview">{t("agents.tabOverview")}</TabsTrigger>
+   248→          <TabsTrigger value="playground">{t("agents.tabPlayground")}</TabsTrigger>
+   249→          <TabsTrigger value="knowledge">{t("agents.tabKnowledge")}</TabsTrigger>
+   250→          <TabsTrigger value="instructions">{t("agents.tabInstructions")}</TabsTrigger>
+   251→          <TabsTrigger value="actions">{t("agents.tabActions")}</TabsTrigger>
+   252→          <TabsTrigger value="channels">{t("agents.tabChannels")}</TabsTrigger>
+   253→          <TabsTrigger value="settings">{t("agents.tabSettings")}</TabsTrigger>
+   254→        </TabsList>
+   255→
+   256→        <TabsContent value="overview" className="space-y-3 outline-none">
+   257→          <OverviewTab agent={agent} stats={statsQ.data} loading={statsQ.isLoading} />
+   258→        </TabsContent>
+   259→
+   260→        <TabsContent value="playground" className="outline-none">
+   261→          <Playground agentId={agent.id} agentName={agent.name} greeting={agent.greeting} />
+   262→        </TabsContent>
+   263→
+   264→        <TabsContent value="knowledge" className="outline-none">
+   265→          <SourceManager agentId={agent.id} />
+   266→        </TabsContent>
+   267→
+   268→        <TabsContent value="instructions" className="outline-none">
+   269→          <InstructionsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} />
+   270→        </TabsContent>
+   271→
+   272→        <TabsContent value="actions" className="outline-none">
+   273→          <ActionsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} />
+   274→        </TabsContent>
+   275→
+   276→        <TabsContent value="channels" className="outline-none">
+   277→          <ChannelsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} />
+   278→        </TabsContent>
+   279→
+   280→        <TabsContent value="settings" className="outline-none">
+   281→          <SettingsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} />
+   282→        </TabsContent>
+   283→      </Tabs>
+   284→    </div>
+   285→  );
+   286→}
+   287→
+   288→/** Primary/outline button that is disabled with an explanatory tooltip when the role is insufficient. */
+   289→function GatedButton({
+   290→  allowed,
+   291→  busy,
+   292→  label,
+   293→  onClick,
+   294→  variant = "default",
+   295→  children,
+   296→}: {
+   297→  allowed: boolean;
+   298→  busy: boolean;
+   299→  label: string;
+   300→  onClick: () => void;
+   301→  variant?: "default" | "outline" | "secondary" | "ghost" | "destructive";
+   302→  children: React.ReactNode;
+   303→}) {
+   304→  const btn = (
+   305→    <Button size="sm" variant={variant} disabled={!allowed || busy} onClick={onClick}>
+   306→      {children}
+   307→    </Button>
+   308→  );
+   309→  if (allowed) return btn;
+   310→  return (
+   311→    <Tooltip>
+   312→      <TooltipTrigger asChild>
+   313→        <span tabIndex={0} className="inline-block rounded-md">
+   314→          {btn}
+   315→        </span>
+   316→      </TooltipTrigger>
+   317→      <TooltipContent>{label}</TooltipContent>
+   318→    </Tooltip>
+   319→  );
+   320→}
+   321→
+   322→/* ─────────────────────────── Overview tab ─────────────────────────── */
+   323→
+   324→function OverviewTab({
+   325→  agent,
+   326→  stats,
+   327→  loading,
+   328→}: {
+   329→  agent: AgentDTO;
+   330→  stats?: { conversations30d: number; messages30d: number; escalations30d: number; leads30d: number; appointments30d: number; coverage: number };
+   331→  loading: boolean;
+   332→}) {
+   333→  const { t, lang } = useI18n();
+   334→  const cov = Math.max(0, Math.min(1, typeof stats?.coverage === "number" ? (stats.coverage <= 1 ? stats.coverage : stats.coverage / 100) : 0));
+   335→
+   336→  const actionChips = [
+   337→    agent.actions?.captureLead ? t("agents.actCaptureLead") : null,
+   338→    agent.actions?.appointmentBooking ? t("agents.actAppointment") : null,
+   339→    agent.actions?.escalateOnUnknown ? t("agents.actEscalate") : null,
+   340→  ].filter((x): x is string => Boolean(x));
+   341→
+   342→  return (
+   343→    <>
+   344→      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+   345→        <StatCard label={t("agents.statConversations")} value={fmtNumber(stats?.conversations30d ?? 0, lang)} icon={MessagesSquare} loading={loading} />
+   346→        <StatCard label={t("agents.statMessages")} value={fmtNumber(stats?.messages30d ?? 0, lang)} icon={MessageCircle} loading={loading} tone="primary" />
+   347→        <StatCard label={t("agents.statEscalations")} value={fmtNumber(stats?.escalations30d ?? 0, lang)} icon={UserRoundCog} loading={loading} tone="warning" />
+   348→        <StatCard label={t("agents.statLeads")} value={fmtNumber(stats?.leads30d ?? 0, lang)} icon={UserPlus} loading={loading} tone="success" />
+   349→      </div>
+   350→
+   351→      <div className="rounded-xl border bg-card p-4">
+   352→        <div className="flex items-center justify-between gap-2">
+   353→          <span className="text-[13px] font-medium text-muted-foreground">{t("agents.coverage")}</span>
+   354→          <span className="text-sm font-bold tabular-nums text-primary">{percent(cov)}</span>
+   355→        </div>
+   356→        <Progress value={cov * 100} className="mt-2 h-2" aria-label={t("agents.coverage")} />
+   357→        <p className="mt-1.5 text-xs text-muted-foreground">{t("agents.coverageHint", { percent: percent(cov) })}</p>
+   358→      </div>
+   359→
+   360→      <SectionCard title={t("agents.cfgTitle")}>
+   361→        <div>
+   362→          <CfgRow label={t("agents.cfgPurpose")}>{t(`agents.purpose${agent.purpose}`)}</CfgRow>
+   363→          <CfgRow label={t("agents.cfgTone")}>{t(`agents.tone${agent.tone}`)}</CfgRow>
+   364→          <CfgRow label={t("agents.cfgLanguage")}>{agent.defaultLanguage === "en" ? t("agents.langEn") : t("agents.langAr")}</CfgRow>
+   365→          <CfgRow label={t("agents.cfgLength")}>{t(`agents.rl${agent.responseLength}`)}</CfgRow>
+   366→          <CfgRow label={t("agents.cfgActions")}>
+   367→            {actionChips.length > 0 ? (
+   368→              actionChips.map((chip) => (
+   369→                <Badge key={chip} variant="secondary" className="gap-1">
+   370→                  <Check className="size-3" aria-hidden />
+   371→                  {chip}
+   372→                </Badge>
+   373→              ))
+   374→            ) : (
+   375→              <span className="text-muted-foreground">{t("agents.cfgNoActions")}</span>
+   376→            )}
+   377→          </CfgRow>
+   378→        </div>
+   379→      </SectionCard>
+   380→    </>
+   381→  );
+   382→}
+   383→
+   384→function CfgRow({ label, children }: { label: string; children: React.ReactNode }) {
+   385→  return (
+   386→    <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 [&:not(:last-child)]:border-b">
+   387→      <span className="text-sm text-muted-foreground">{label}</span>
+   388→      <div className="flex flex-wrap items-center justify-end gap-1.5 text-sm font-medium">{children}</div>
+   389→    </div>
+   390→  );
+   391→}
+   392→
+   393→/* ───────────────────────── Instructions tab ───────────────────────── */
+   394→
+   395→function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+   396→  const { t } = useI18n();
+   397→  const { toast } = useToast();
+   398→
+   399→  const [instructions, setInstructions] = React.useState(agent.instructions ?? "");
+   400→  const [escalationRules, setEscalationRules] = React.useState(agent.escalationRules ?? "");
+   401→  const [tone, setTone] = React.useState<Tone>(agent.tone);
+   402→  const [responseLength, setResponseLength] = React.useState<ResponseLength>(agent.responseLength);
+   403→  const [greeting, setGreeting] = React.useState(agent.greeting ?? "");
+   404→  const [language, setLanguage] = React.useState(agent.defaultLanguage === "en" ? "en" : "ar");
+   405→
+   406→  React.useEffect(() => {
+   407→    setInstructions(agent.instructions ?? "");
+   408→    setEscalationRules(agent.escalationRules ?? "");
+   409→    setTone(agent.tone);
+   410→    setResponseLength(agent.responseLength);
+   411→    setGreeting(agent.greeting ?? "");
+   412→    setLanguage(agent.defaultLanguage === "en" ? "en" : "ar");
+   413→  }, [agent.id, agent.updatedAt, agent.instructions, agent.escalationRules, agent.tone, agent.responseLength, agent.greeting, agent.defaultLanguage]);
+   414→
+   415→  const saveMut = useMutation({
+   416→    mutationFn: () =>
+   417→      api.agents.update(agent.id, {
+   418→        instructions: instructions.trim() || null,
+   419→        escalationRules: escalationRules.trim() || null,
+   420→        tone,
+   421→        responseLength,
+   422→        greeting: greeting.trim() || null,
+   423→        defaultLanguage: language,
+   424→      }),
+   425→    onSuccess: () => {
+   426→      toast({ title: t("agents.savedToast") });
+   427→      invalidate();
+   428→    },
+   429→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   430→  });
+   431→
+   432→  return (
+   433→    <SectionCard title={t("agents.insTitle")} subtitle={t("agents.insSub")}>
+   434→      <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+   435→        <div className="space-y-1.5">
+   436→          <Label htmlFor="ag-instructions">{t("agents.insInstructions")}</Label>
+   437→          <Textarea id="ag-instructions" rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t("agents.insInstructionsHint")} className="scroll-slim" />
+   438→          <p className="text-xs text-muted-foreground">{t("agents.insInstructionsHint")}</p>
+   439→        </div>
+   440→        <div className="space-y-1.5">
+   441→          <Label htmlFor="ag-escalation">{t("agents.insEscalation")}</Label>
+   442→          <Textarea id="ag-escalation" rows={3} value={escalationRules} onChange={(e) => setEscalationRules(e.target.value)} placeholder={t("agents.insEscalationHint")} className="scroll-slim" />
+   443→          <p className="text-xs text-muted-foreground">{t("agents.insEscalationHint")}</p>
+   444→        </div>
+   445→        <div className="grid gap-4 sm:grid-cols-2">
+   446→          <div className="space-y-1.5">
+   447→            <Label>{t("agents.insTone")}</Label>
+   448→            <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
+   449→              <SelectTrigger aria-label={t("agents.insTone")}>
+   450→                <SelectValue />
+   451→              </SelectTrigger>
+   452→              <SelectContent>
+   453→                <SelectItem value="PROFESSIONAL">{t("agents.tonePROFESSIONAL")}</SelectItem>
+   454→                <SelectItem value="FRIENDLY">{t("agents.toneFRIENDLY")}</SelectItem>
+   455→                <SelectItem value="CONCISE">{t("agents.toneCONCISE")}</SelectItem>
+   456→                <SelectItem value="SAUDI">{t("agents.toneSAUDI")}</SelectItem>
+   457→              </SelectContent>
+   458→            </Select>
+   459→          </div>
+   460→          <div className="space-y-1.5">
+   461→            <Label>{t("agents.insLength")}</Label>
+   462→            <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} className="flex flex-wrap gap-2">
+   463→              {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
+   464→                <Label
+   465→                  key={rl}
+   466→                  htmlFor={`ins-rl-${rl}`}
+   467→                  className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition", responseLength === rl ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+   468→                >
+   469→                  <RadioGroupItem id={`ins-rl-${rl}`} value={rl} />
+   470→                  {t(`agents.rl${rl}`)}
+   471→                </Label>
+   472→              ))}
+   473→            </RadioGroup>
+   474→          </div>
+   475→        </div>
+   476→        <div className="space-y-1.5">
+   477→          <Label htmlFor="ag-greeting">{t("agents.insGreeting")}</Label>
+   478→          <Textarea id="ag-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
+   479→        </div>
+   480→        <div className="space-y-1.5">
+   481→          <Label>{t("agents.insLanguage")}</Label>
+   482→          <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} className="flex flex-wrap gap-2">
+   483→            {(["ar", "en"] as const).map((l) => (
+   484→              <Label
+   485→                key={l}
+   486→                htmlFor={`ins-lang-${l}`}
+   487→                className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition", language === l ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+   488→              >
+   489→                <RadioGroupItem id={`ins-lang-${l}`} value={l} />
+   490→                {t(l === "ar" ? "agents.langAr" : "agents.langEn")}
+   491→              </Label>
+   492→            ))}
+   493→          </RadioGroup>
+   494→        </div>
+   495→        <div className="flex items-center gap-2">
+   496→          <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending}>
+   497→            {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+   498→            {t("common.save")}
+   499→          </Button>
+   500→          {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
+   501→        </div>
+   502→      </fieldset>
+   503→    </SectionCard>
+   504→  );
+   505→}
+   506→
+   507→/* ─────────────────────────── Actions tab ──────────────────────────── */
+   508→
+   509→function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+   510→  const { t } = useI18n();
+   511→  const { toast } = useToast();
+   512→
+   513→  const [captureLead, setCaptureLead] = React.useState(Boolean(agent.actions?.captureLead));
+   514→  const [appointmentBooking, setAppointmentBooking] = React.useState(Boolean(agent.actions?.appointmentBooking));
+   515→  const [escalateOnUnknown, setEscalateOnUnknown] = React.useState(agent.actions?.escalateOnUnknown !== false);
+   516→  const [services, setServices] = React.useState<string[]>(agent.actions?.appointmentServices ?? []);
+   517→  const [serviceInput, setServiceInput] = React.useState("");
+   518→
+   519→  React.useEffect(() => {
+   520→    setCaptureLead(Boolean(agent.actions?.captureLead));
+   521→    setAppointmentBooking(Boolean(agent.actions?.appointmentBooking));
+   522→    setEscalateOnUnknown(agent.actions?.escalateOnUnknown !== false);
+   523→    setServices(agent.actions?.appointmentServices ?? []);
+   524→  }, [agent.id, agent.updatedAt, agent.actions]);
+   525→
+   526→  const saveMut = useMutation({
+   527→    mutationFn: () =>
+   528→      api.agents.update(agent.id, {
+   529→        actions: { captureLead, appointmentBooking, appointmentServices: appointmentBooking ? services : [], escalateOnUnknown },
+   530→      }),
+   531→    onSuccess: () => {
+   532→      toast({ title: t("agents.savedToast") });
+   533→      invalidate();
+   534→    },
+   535→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   536→  });
+   537→
+   538→  const addService = () => {
+   539→    const s = serviceInput.trim();
+   540→    if (!s || services.includes(s)) {
+   541→      setServiceInput("");
+   542→      return;
+   543→    }
+   544→    setServices((prev) => [...prev, s]);
+   545→    setServiceInput("");
+   546→  };
+   547→
+   548→  return (
+   549→    <SectionCard title={t("agents.actTitle")} subtitle={t("agents.actSub")}>
+   550→      <div className="space-y-3">
+   551→        <fieldset disabled={!canManage} className="space-y-3 disabled:opacity-70">
+   552→          <ActionRow
+   553→            checked={captureLead}
+   554→            onCheckedChange={setCaptureLead}
+   555→            title={t("agents.actCaptureLeadTitle")}
+   556→            desc={t("agents.actCaptureLeadDesc")}
+   557→          />
+   558→          <ActionRow
+   559→            checked={appointmentBooking}
+   560→            onCheckedChange={setAppointmentBooking}
+   561→            title={t("agents.actAppointmentTitle")}
+   562→            desc={t("agents.actAppointmentDesc")}
+   563→          />
+   564→          {appointmentBooking ? (
+   565→            <div className="space-y-2 rounded-xl border p-4">
+   566→              <Label htmlFor="ag-services">{t("agents.actServices")}</Label>
+   567→              <Input
+   568→                id="ag-services"
+   569→                value={serviceInput}
+   570→                onChange={(e) => setServiceInput(e.target.value)}
+   571→                onKeyDown={(e) => {
+   572→                  if (e.key === "Enter") {
+   573→                    e.preventDefault();
+   574→                    addService();
+   575→                  }
+   576→                }}
+   577→                placeholder={t("agents.actServicesPh")}
+   578→              />
+   579→              {services.length > 0 ? (
+   580→                <div className="flex flex-wrap gap-1.5">
+   581→                  {services.map((s) => (
+   582→                    <Badge key={s} variant="secondary" className="gap-1 py-1 ps-2.5">
+   583→                      {s}
+   584→                      <button
+   585→                        type="button"
+   586→                        onClick={() => setServices((prev) => prev.filter((x) => x !== s))}
+   587→                        className="text-muted-foreground transition-colors hover:text-destructive"
+   588→                        aria-label={`${t("common.remove")}: ${s}`}
+   589→                      >
+   590→                        ×
+   591→                      </button>
+   592→                    </Badge>
+   593→                  ))}
+   594→                </div>
+   595→              ) : null}
+   596→            </div>
+   597→          ) : null}
+   598→          <ActionRow
+   599→            checked={escalateOnUnknown}
+   600→            onCheckedChange={setEscalateOnUnknown}
+   601→            title={t("agents.actEscalateTitle")}
+   602→            desc={t("agents.actEscalateDesc")}
+   603→          />
+   604→        </fieldset>
+   605→        <div className="flex items-center gap-2">
+   606→          <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending}>
+   607→            {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+   608→            {t("common.save")}
+   609→          </Button>
+   610→          {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
+   611→        </div>
+   612→      </div>
+   613→    </SectionCard>
+   614→  );
+   615→}
+   616→
+   617→function ActionRow({ checked, onCheckedChange, title, desc }: { checked: boolean; onCheckedChange: (v: boolean) => void; title: string; desc: string }) {
+   618→  return (
+   619→    <div className="flex items-start justify-between gap-3 rounded-xl border p-4">
+   620→      <div className="min-w-0">
+   621→        <div className="text-sm font-semibold">{title}</div>
+   622→        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{desc}</p>
+   623→      </div>
+   624→      <Switch checked={checked} onCheckedChange={onCheckedChange} aria-label={title} className="mt-0.5 shrink-0" />
+   625→    </div>
+   626→  );
+   627→}
+   628→
+   629→/* ─────────────────────────── Channels tab ─────────────────────────── */
+   630→
+   631→function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+   632→  const { t } = useI18n();
+   633→  const { toast } = useToast();
+   634→
+   635→  const [color, setColor] = React.useState(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
+   636→  const [position, setPosition] = React.useState<"start" | "end">(agent.widgetConfig?.position ?? "end");
+   637→  const [welcomeMessage, setWelcomeMessage] = React.useState(agent.widgetConfig?.welcomeMessage ?? "");
+   638→  const [displayName, setDisplayName] = React.useState(agent.widgetConfig?.displayName ?? "");
+   639→  const [origin, setOrigin] = React.useState("");
+   640→  const [copied, setCopied] = React.useState(false);
+   641→  const copyTimerRef = React.useRef<number | null>(null);
+   642→
+   643→  React.useEffect(() => {
+   644→    setColor(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
+   645→    setPosition(agent.widgetConfig?.position ?? "end");
+   646→    setWelcomeMessage(agent.widgetConfig?.welcomeMessage ?? "");
+   647→    setDisplayName(agent.widgetConfig?.displayName ?? "");
+   648→  }, [agent.id, agent.updatedAt, agent.widgetConfig]);
+   649→
+   650→  React.useEffect(() => {
+   651→    setOrigin(window.location.origin);
+   652→  }, []);
+   653→
+   654→  // Clear the "copied" timeout on unmount so it never fires on a dead component.
+   655→  React.useEffect(
+   656→    () => () => {
+   657→      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+   658→    },
+   659→    [],
+   660→  );
+   661→
+   662→  const saveMut = useMutation({
+   663→    mutationFn: (cfg: WidgetConfig) => api.agents.update(agent.id, { widgetConfig: cfg }),
+   664→    onSuccess: () => {
+   665→      toast({ title: t("agents.savedToast") });
+   666→      invalidate();
+   667→    },
+   668→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   669→  });
+   670→
+   671→  const snippet = `<script src="${origin}/widget.js" data-agent="${agent.publicId}" defer></script>`;
+   672→
+   673→  const copySnippet = async () => {
+   674→    try {
+   675→      await navigator.clipboard.writeText(snippet);
+   676→      setCopied(true);
+   677→      toast({ title: t("common.copied") });
+   678→      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+   679→      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
+   680→    } catch {
+   681→      toast({ title: t("common.error"), description: t("agents.chCopy") });
+   682→    }
+   683→  };
+   684→
+   685→  return (
+   686→    <div className="grid gap-4 lg:grid-cols-2">
+   687→      <SectionCard title={t("agents.chTitle")} subtitle={t("agents.chSub")}>
+   688→        <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+   689→          <div className="space-y-1.5">
+   690→            <Label>{t("agents.chColor")}</Label>
+   691→            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t("agents.chColor")}>
+   692→              {WIDGET_COLORS.map((c) => (
+   693→                <button
+   694→                  key={c}
+   695→                  type="button"
+   696→                  role="radio"
+   697→                  aria-checked={color === c}
+   698→                  aria-label={`${t("agents.chColor")} ${c}`}
+   699→                  onClick={() => setColor(c)}
+   700→                  className={cn("size-8 rounded-full border border-black/10 transition", color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:scale-105")}
+   701→                  style={{ backgroundColor: c }}
+   702→                />
+   703→              ))}
+   704→            </div>
+   705→          </div>
+   706→          <div className="space-y-1.5">
+   707→            <Label>{t("agents.chPosition")}</Label>
+   708→            <RadioGroup value={position} onValueChange={(v) => setPosition(v as "start" | "end")} className="grid grid-cols-2 gap-2">
+   709→              {(["start", "end"] as const).map((p) => (
+   710→                <Label
+   711→                  key={p}
+   712→                  htmlFor={`ch-pos-${p}`}
+   713→                  className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", position === p ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+   714→                >
+   715→                  <RadioGroupItem id={`ch-pos-${p}`} value={p} />
+   716→                  {t(p === "start" ? "agents.chPosStart" : "agents.chPosEnd")}
+   717→                </Label>
+   718→              ))}
+   719→            </RadioGroup>
+   720→          </div>
+   721→          <div className="space-y-1.5">
+   722→            <Label htmlFor="ch-welcome">{t("agents.chWelcome")}</Label>
+   723→            <Input id="ch-welcome" value={welcomeMessage} onChange={(e) => setWelcomeMessage(e.target.value)} placeholder={t("agents.chWelcomePh")} />
+   724→          </div>
+   725→          <div className="space-y-1.5">
+   726→            <Label htmlFor="ch-display">{t("agents.chDisplayName")}</Label>
+   727→            <Input id="ch-display" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t("agents.chDisplayNamePh")} />
+   728→          </div>
+   729→          <Button
+   730→            onClick={() => saveMut.mutate({ ...agent.widgetConfig, color, position, welcomeMessage, displayName })}
+   731→            disabled={!canManage || saveMut.isPending}
+   732→          >
+   733→            {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+   734→            {t("common.save")}
+   735→          </Button>
+   736→        </fieldset>
+   737→      </SectionCard>
+   738→
+   739→      <SectionCard
+   740→        title={t("agents.chEmbed")}
+   741→        actions={
+   742→          <Button variant="outline" size="sm" onClick={() => void copySnippet()}>
+   743→            <Copy className="size-4" aria-hidden />
+   744→            {copied ? t("common.copied") : t("agents.chCopy")}
+   745→          </Button>
+   746→        }
+   747→      >
+   748→        <pre dir="ltr" className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 text-start text-xs leading-relaxed">
+   749→          <code>{snippet}</code>
+   750→        </pre>
+   751→        <p className="mt-2 text-xs text-muted-foreground">{t("agents.chEmbedNote")}</p>
+   752→      </SectionCard>
+   753→    </div>
+   754→  );
+   755→}
+   756→
+   757→/* ─────────────────────────── Settings tab ─────────────────────────── */
+   758→
+   759→function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+   760→  const { t } = useI18n();
+   761→  const { toast } = useToast();
+   762→  const qc = useQueryClient();
+   763→  const navigate = useApp((s) => s.navigate);
+   764→
+   765→  const [name, setName] = React.useState(agent.name);
+   766→  const [description, setDescription] = React.useState(agent.description ?? "");
+   767→  const [purpose, setPurpose] = React.useState<AgentPurpose>(agent.purpose);
+   768→  const [limitRaw, setLimitRaw] = React.useState(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
+   769→
+   770→  React.useEffect(() => {
+   771→    setName(agent.name);
+   772→    setDescription(agent.description ?? "");
+   773→    setPurpose(agent.purpose);
+   774→    setLimitRaw(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
+   775→  }, [agent.id, agent.updatedAt, agent.name, agent.description, agent.purpose, agent.usageLimitMessages]);
+   776→
+   777→  const saveMut = useMutation({
+   778→    mutationFn: () =>
+   779→      api.agents.update(agent.id, {
+   780→        name: name.trim(),
+   781→        description: description.trim() || null,
+   782→        purpose,
+   783→        // null explicitly clears the limit — sending undefined would leave the
+   784→        // stored value untouched (the API PATCH ignores missing fields).
+   785→        usageLimitMessages: limitRaw.trim() === "" ? null : Math.floor(Number(limitRaw)),
+   786→      }),
+   787→    onSuccess: () => {
+   788→      toast({ title: t("agents.savedToast") });
+   789→      invalidate();
+   790→      qc.invalidateQueries({ queryKey: ["agents"] });
+   791→    },
+   792→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   793→  });
+   794→
+   795→  const save = () => {
+   796→    const trimmed = limitRaw.trim();
+   797→    if (trimmed !== "") {
+   798→      const n = Number(trimmed);
+   799→      // NaN/0/negatives previously slipped through as null (unlimited) — reject them.
+   800→      if (!Number.isFinite(n) || n < 1) {
+   801→        toast({ title: t("common.error"), description: t("agents.setUsageLimitInvalid"), variant: "destructive" });
+   802→        return;
+   803→      }
+   804→    }
+   805→    saveMut.mutate();
+   806→  };
+   807→
+   808→  const removeMut = useMutation({
+   809→    mutationFn: () => api.agents.remove(agent.id),
+   810→    onSuccess: () => {
+   811→      qc.invalidateQueries({ queryKey: ["agents"] });
+   812→      toast({ title: t("agents.deletedToast") });
+   813→      navigate("agents");
+   814→    },
+   815→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   816→  });
+   817→
+   818→  return (
+   819→    <div className="space-y-4">
+   820→      <SectionCard title={t("agents.setTitle")} subtitle={t("agents.setSub")}>
+   821→        <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+   822→          <div className="grid gap-4 sm:grid-cols-2">
+   823→            <div className="space-y-1.5">
+   824→              <Label htmlFor="set-name">{t("agents.setName")}</Label>
+   825→              <Input id="set-name" value={name} onChange={(e) => setName(e.target.value)} />
+   826→            </div>
+   827→            <div className="space-y-1.5">
+   828→              <Label>{t("agents.setPurpose")}</Label>
+   829→              <Select value={purpose} onValueChange={(v) => setPurpose(v as AgentPurpose)}>
+   830→                <SelectTrigger aria-label={t("agents.setPurpose")}>
+   831→                  <SelectValue />
+   832→                </SelectTrigger>
+   833→                <SelectContent>
+   834→                  <SelectItem value="SUPPORT">{t("agents.purposeSUPPORT")}</SelectItem>
+   835→                  <SelectItem value="SALES">{t("agents.purposeSALES")}</SelectItem>
+   836→                  <SelectItem value="APPOINTMENTS">{t("agents.purposeAPPOINTMENTS")}</SelectItem>
+   837→                  <SelectItem value="GENERAL">{t("agents.purposeGENERAL")}</SelectItem>
+   838→                </SelectContent>
+   839→              </Select>
+   840→            </div>
+   841→          </div>
+   842→          <div className="space-y-1.5">
+   843→            <Label htmlFor="set-desc">{t("agents.setDesc")}</Label>
+   844→            <Textarea id="set-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("agents.bizDescPh")} className="scroll-slim" />
+   845→          </div>
+   846→          <div className="space-y-1.5 sm:max-w-xs">
+   847→            <Label htmlFor="set-limit">{t("agents.setUsageLimit")}</Label>
+   848→            <Input
+   849→              id="set-limit"
+   850→              type="number"
+   851→              min={1}
+   852→              inputMode="numeric"
+   853→              dir="ltr"
+   854→              value={limitRaw}
+   855→              onChange={(e) => setLimitRaw(e.target.value)}
+   856→              placeholder={t("agents.setUsageLimitPh")}
+   857→            />
+   858→            <p className="text-xs text-muted-foreground">{t("agents.setUsageLimitHint")}</p>
+   859→          </div>
+   860→          <Button onClick={save} disabled={!canManage || saveMut.isPending || !name.trim()}>
+   861→            {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+   862→            {t("common.save")}
+   863→          </Button>
+   864→        </fieldset>
+   865→      </SectionCard>
+   866→
+   867→      <section className="rounded-xl border border-destructive/50 bg-destructive/5 p-4" aria-label={t("agents.dangerTitle")}>
+   868→        <h2 className="text-sm font-bold text-destructive">{t("agents.dangerTitle")}</h2>
+   869→        <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">{t("agents.dangerDesc")}</p>
+   870→        <AlertDialog>
+   871→          <AlertDialogTrigger asChild>
+   872→            <Button variant="destructive" size="sm" className="mt-3" disabled={!canManage || removeMut.isPending}>
+   873→              {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <Trash2 className="size-4" aria-hidden />}
+   874→              {t("agents.dangerDelete")}
+   875→            </Button>
+   876→          </AlertDialogTrigger>
+   877→          <AlertDialogContent>
+   878→            <AlertDialogHeader>
+   879→              <AlertDialogTitle>{t("agents.deleteTitle")}</AlertDialogTitle>
+   880→              <AlertDialogDescription>{t("agents.deleteDesc", { name: agent.name })}</AlertDialogDescription>
+   881→            </AlertDialogHeader>
+   882→            <AlertDialogFooter>
+   883→              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+   884→              <AlertDialogAction
+   885→                className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+   886→                disabled={removeMut.isPending}
+   887→                onClick={(e) => {
+   888→                  e.preventDefault();
+   889→                  removeMut.mutate();
+   890→                }}
+   891→              >
+   892→                {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+   893→                {t("agents.dangerDelete")}
+   894→              </AlertDialogAction>
+   895→            </AlertDialogFooter>
+   896→          </AlertDialogContent>
+   897→        </AlertDialog>
+   898→      </section>
+   899→    </div>
+   900→  );
+   901→}
+   902→

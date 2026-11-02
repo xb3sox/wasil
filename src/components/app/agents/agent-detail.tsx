@@ -403,14 +403,20 @@ function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; ca
   const [greeting, setGreeting] = React.useState(agent.greeting ?? "");
   const [language, setLanguage] = React.useState(agent.defaultLanguage === "en" ? "en" : "ar");
 
+  // Reseed ONLY when the agent id changes. Re-seeding on agent.updatedAt
+  // (previously) wiped unsaved edits whenever any header action (publish/
+  // pause/duplicate) refetched the agent mid-edit.
+  const seededIdRef = React.useRef<string | null>(null);
   React.useEffect(() => {
+    if (seededIdRef.current === agent.id) return;
+    seededIdRef.current = agent.id;
     setInstructions(agent.instructions ?? "");
     setEscalationRules(agent.escalationRules ?? "");
     setTone(agent.tone);
     setResponseLength(agent.responseLength);
     setGreeting(agent.greeting ?? "");
     setLanguage(agent.defaultLanguage === "en" ? "en" : "ar");
-  }, [agent.id, agent.updatedAt, agent.instructions, agent.escalationRules, agent.tone, agent.responseLength, agent.greeting, agent.defaultLanguage]);
+  }, [agent.id, agent.instructions, agent.escalationRules, agent.tone, agent.responseLength, agent.greeting, agent.defaultLanguage]);
 
   const saveMut = useMutation({
     mutationFn: () =>
@@ -516,12 +522,15 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
   const [services, setServices] = React.useState<string[]>(agent.actions?.appointmentServices ?? []);
   const [serviceInput, setServiceInput] = React.useState("");
 
+  const seededActionsRef = React.useRef<string | null>(null);
   React.useEffect(() => {
+    if (seededActionsRef.current === agent.id) return;
+    seededActionsRef.current = agent.id;
     setCaptureLead(Boolean(agent.actions?.captureLead));
     setAppointmentBooking(Boolean(agent.actions?.appointmentBooking));
     setEscalateOnUnknown(agent.actions?.escalateOnUnknown !== false);
     setServices(agent.actions?.appointmentServices ?? []);
-  }, [agent.id, agent.updatedAt, agent.actions]);
+  }, [agent.id, agent.actions]);
 
   const saveMut = useMutation({
     mutationFn: () =>
@@ -640,12 +649,15 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
   const [copied, setCopied] = React.useState(false);
   const copyTimerRef = React.useRef<number | null>(null);
 
+  const seededWidgetRef = React.useRef<string | null>(null);
   React.useEffect(() => {
+    if (seededWidgetRef.current === agent.id) return;
+    seededWidgetRef.current = agent.id;
     setColor(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
     setPosition(agent.widgetConfig?.position ?? "end");
     setWelcomeMessage(agent.widgetConfig?.welcomeMessage ?? "");
     setDisplayName(agent.widgetConfig?.displayName ?? "");
-  }, [agent.id, agent.updatedAt, agent.widgetConfig]);
+  }, [agent.id, agent.widgetConfig]);
 
   React.useEffect(() => {
     setOrigin(window.location.origin);
@@ -767,12 +779,15 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
   const [purpose, setPurpose] = React.useState<AgentPurpose>(agent.purpose);
   const [limitRaw, setLimitRaw] = React.useState(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
 
+  const seededMetaRef = React.useRef<string | null>(null);
   React.useEffect(() => {
+    if (seededMetaRef.current === agent.id) return;
+    seededMetaRef.current = agent.id;
     setName(agent.name);
     setDescription(agent.description ?? "");
     setPurpose(agent.purpose);
     setLimitRaw(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
-  }, [agent.id, agent.updatedAt, agent.name, agent.description, agent.purpose, agent.usageLimitMessages]);
+  }, [agent.id, agent.name, agent.description, agent.purpose, agent.usageLimitMessages]);
 
   const saveMut = useMutation({
     mutationFn: () =>
