@@ -6,7 +6,7 @@ import { requireAuth } from "@/lib/server/guard";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { API_ERROR_CODES } from "@/lib/types";
 
-const schema = z.object({ confirmName: z.string().min(1) });
+const schema = z.object({ confirmName: z.string().min(1).max(160) });
 
 /** Privacy control: destructive deletion of all org data (cascades). Audited. */
 export async function POST(req: NextRequest) {

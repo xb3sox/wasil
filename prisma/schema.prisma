@@ -29,13 +29,17 @@ model User {
 
 model Session {
   id        String   @id @default(cuid())
-  token     String   @unique
+  // SHA-256 of the opaque token — the raw bearer/cookie token NEVER touches
+  // the database, so a leaked DB file/backups cannot be replayed as live
+  // credentials. Lookup is by hash; raw tokens exist only in cookie/header.
+  tokenHash String   @unique
   userId    String
   expiresAt DateTime
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([expiresAt]) // per-login lazy sweep deletes expired rows
 }
 
 model Organization {
@@ -224,6 +228,10 @@ model Conversation {
   handlingMode     String    @default("AI") // AI | HUMAN
   assignedUserId   String?
   visitorId        String?
+  // Server-generated capability token binding a widget visitor to THIS thread.
+  // Polling/send must present it — prevents conversationId+visitorId (both
+  // client-known, URL-logged) from being replayed to read a private thread.
+  sessionToken     String?  @unique
   escalationReason String?
   title            String?
   lastMessageAt    DateTime  @default(now())
@@ -241,6 +249,7 @@ model Conversation {
   @@index([orgId, status, lastMessageAt])
   @@index([agentId])
   @@index([visitorId])
+  @@index([orgId, createdAt]) // analytics series bucketing scans org+time
 }
 
 model Message {
@@ -285,6 +294,7 @@ model Lead {
   assignedTo   User?         @relation("LeadAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
 
   @@index([orgId, status])
+  @@index([orgId, createdAt]) // analytics series bucketing scans org+time
 }
 
 model AppointmentRequest {
@@ -306,6 +316,7 @@ model AppointmentRequest {
   conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
   @@index([orgId, status])
+  @@index([orgId, createdAt]) // analytics series bucketing scans org+time
 }
 
 // ───────────────────────── Metering, Analytics, Audit ─────────────────────────
@@ -372,7 +383,12 @@ model ChannelConnection {
   channelType   String // WEBSITE | WHATSAPP
   status        String   @default("DISCONNECTED") // CONNECTED | PENDING | DISCONNECTED | ERROR
   displayName   String?
-  config        String   @default("{}") // JSON (WhatsApp: phone, wabaId, phoneNumberId, verifyToken; sandbox flag)
+  config        String   @default("{}") // JSON (WhatsApp: phone, wabaId, verifyToken; sandbox flag)
+  // Promoted from config JSON to indexed columns: the webhook resolves the
+  // tenant on EVERY inbound delivery / verify handshake — JSON can't be
+  // indexed in SQLite, which forced full scans capped at 25 rows.
+  phoneNumberId String?  @unique
+  verifyToken   String?
   sandbox       Boolean  @default(false)
   connectedAt   DateTime?
   createdAt     DateTime @default(now())
@@ -381,4 +397,5 @@ model ChannelConnection {
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId, channelType])
+  @@index([channelType, status]) // cross-tenant webhook lookups filter type+status
 }

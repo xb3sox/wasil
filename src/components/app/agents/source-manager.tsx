@@ -6,6 +6,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useApp, can } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber, fmtRelative } from "@/lib/format";
+import { isValidHttpUrl } from "@/lib/utils";
 import type { KnowledgeSourceDTO, KnowledgeType } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -330,7 +331,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
                     {canManage ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="size-8" aria-label={t("common.actions")}>
+                          <Button variant="ghost" size="icon" className="size-9" aria-label={t("common.actions")}>
                             <Ellipsis className="size-4" aria-hidden />
                           </Button>
                         </DropdownMenuTrigger>
@@ -354,7 +355,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <span tabIndex={0} className="inline-block rounded-md">
-                            <Button variant="ghost" size="icon" className="size-8" disabled aria-label={t("common.actions")}>
+                            <Button variant="ghost" size="icon" className="size-9" disabled aria-label={t("common.actions")}>
                               <Ellipsis className="size-4" aria-hidden />
                             </Button>
                           </span>
@@ -519,8 +520,10 @@ function AddSourceDialog({
       return;
     }
     if (kind === "url") {
-      const u = url.trim();
-      if (u.length < 4 || !u.includes(".")) return;
+      const raw = url.trim();
+      // Auto-prepend https:// for protocol-less input — parity with the wizard.
+      const u = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw) ? raw : `https://${raw}`;
+      if (!isValidHttpUrl(u)) return;
       onUrl(u);
       return;
     }

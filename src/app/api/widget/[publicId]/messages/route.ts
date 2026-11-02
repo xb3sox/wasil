@@ -1,14 +1,19 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { API_ERROR_CODES } from "@/lib/types";
 
-const querySchema = z.object({
+const bodySchema = z.object({
   conversationId: z.string().min(1).max(64),
-  visitorId: z.string().min(8).max(64),
+  // Server-issued capability token from the session handshake — NOT the
+  // client-chosen visitorId. The previous pair (conversationId + visitorId)
+  // travelled in GET query params (proxies/logs routinely capture URLs), so
+  // anyone who learned it could replay it from anywhere and read the visitor's
+  // whole thread, including staff replies and any PII the visitor typed.
+  sessionToken: z.string().min(32).max(64),
 });
 
 /** CORS preflight for cross-site widget embedding. */
@@ -31,10 +36,11 @@ export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ 
  * any widget endpoint, leaving escalated visitors in a silent thread.
  *
  * Privacy: internal NOTEs are NEVER returned (staff-only by contract).
- * Auth: the conversation must belong to this agent's widget surface AND the
- * requesting visitorId — a mismatched pair returns 404 (no existence leak).
+ * Auth: POST body (never logged URLs) carries the capability pair — the
+ * conversation must belong to this agent's widget surface AND match the
+ * server-issued sessionToken; a mismatch returns 404 (no existence leak).
  */
-export async function GET(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
   try {
     const { publicId } = await params;
     const agent = await db.agent.findUnique({ where: { publicId } });
@@ -47,15 +53,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
       return withCors(jsonOk({ code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الطلبات" }, { status: 429 }), cors);
     }
 
-    const parsed = querySchema.safeParse({
-      conversationId: req.nextUrl.searchParams.get("conversationId") ?? "",
-      visitorId: req.nextUrl.searchParams.get("visitorId") ?? "",
-    });
-    if (!parsed.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "معاملات غير صالحة", 400);
-    const { conversationId, visitorId } = parsed.data;
+    const { conversationId, sessionToken } = await parseBody(req, bodySchema);
 
     const conv = await db.conversation.findFirst({
-      where: { id: conversationId, orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", visitorId },
+      where: { id: conversationId, orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", sessionToken },
       select: { id: true, status: true, handlingMode: true },
     });
     if (!conv) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);

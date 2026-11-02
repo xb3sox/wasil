@@ -278,7 +278,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
 
         {channelsQ.isLoading ? (
           <Skeleton className="h-24 w-full rounded-lg" />
-        ) : disconnected ? (
+        ) : channelsQ.isError ? null : disconnected ? (
           /* Connect form */
           <form
             className="space-y-3"

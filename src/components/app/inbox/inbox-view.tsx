@@ -321,7 +321,10 @@ export function InboxView() {
       {/* ── Pane 1: conversation list ─────────────────────────────────────── */}
       <aside
         className={cn(
-          "min-h-0 w-full shrink-0 flex-col border-e lg:w-80",
+          // md:w-72 — previously w-full all the way to lg, which (with shrink-0)
+          // collapsed the chat pane to zero width on tablets: picking a
+          // conversation appeared to do nothing in the 768–1023px range.
+          "min-h-0 w-full shrink-0 flex-col border-e md:w-72 lg:w-80",
           pane === "list" ? "flex" : "hidden md:flex",
         )}
         aria-label={t("nav.inbox")}
@@ -443,7 +446,12 @@ export function InboxView() {
 
       {/* ── Pane 2: chat ──────────────────────────────────────────────────── */}
       <section
-        className={cn("min-h-0 min-w-0 flex-1 flex-col", pane === "chat" ? "flex" : "hidden md:flex")}
+        // md: hide the chat pane while the details sub-view is open (it takes
+        // the chat's slot); lg+ keeps all three columns visible.
+        className={cn(
+          "min-h-0 min-w-0 flex-1 flex-col",
+          pane === "chat" ? "flex" : pane === "details" ? "hidden lg:flex" : "hidden md:flex",
+        )}
         aria-label={t("inbox.selectChat")}
       >
         {!selectedId ? (
@@ -543,7 +551,7 @@ export function InboxView() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="md:hidden"
+                      className="lg:hidden"
                       onClick={() => setPane("details")}
                       aria-label={t("inbox.detailsBtn")}
                     >
@@ -701,7 +709,10 @@ export function InboxView() {
       {/* ── Pane 3: details ───────────────────────────────────────────────── */}
       <aside
         className={cn(
-          "scroll-slim min-h-0 w-full shrink-0 flex-col overflow-y-auto border-s lg:w-80",
+          // md: details REPLACES the chat pane as a wide sub-view (nothing on
+          // md could previously set pane="details" — the info button was
+          // md:hidden — so tablet users had no access to contact/lead info).
+          "scroll-slim min-h-0 w-full shrink-0 flex-col overflow-y-auto border-s md:w-auto md:min-w-0 md:flex-1 lg:w-80 lg:flex-none",
           pane === "details" ? "flex" : "hidden lg:flex",
         )}
         aria-label={t("inbox.details")}

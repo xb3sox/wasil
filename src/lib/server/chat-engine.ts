@@ -12,6 +12,9 @@ export interface ChatEngineParams {
   agentId: string;
   conversationId?: string | null;
   visitorId?: string | null;
+  // Server-issued capability token (widget sessions) — stamped onto NEWLY
+  // created conversations so the fallback create path stays bound too.
+  sessionToken?: string | null;
   channel: "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND";
   message: string;
   contactId?: string | null;
@@ -191,6 +194,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       data: {
         orgId, agentId, channel,
         visitorId: params.visitorId ?? null,
+        sessionToken: params.sessionToken ?? null,
         contactId: params.contactId ?? null,
         status: "AI_HANDLING", handlingMode: "AI",
       },

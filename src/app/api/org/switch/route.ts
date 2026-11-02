@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/server/guard";
 import { setActiveOrg } from "@/lib/server/auth";
 import { API_ERROR_CODES } from "@/lib/types";
 
-const schema = z.object({ orgId: z.string().min(1) });
+const schema = z.object({ orgId: z.string().min(1).max(64) });
 
 export async function POST(req: NextRequest) {
   try {

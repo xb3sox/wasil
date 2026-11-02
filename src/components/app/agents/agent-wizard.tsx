@@ -7,7 +7,7 @@ import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import type { AgentDTO, AgentPurpose, ResponseLength, Tone } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
-import { cn } from "@/lib/utils";
+import { cn, isValidHttpUrl } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -579,8 +579,12 @@ function KnowledgeStep({
       return;
     }
     if (tab === "url") {
-      const u = url.trim();
-      if (u.length < 4 || !u.includes(".")) {
+      const raw = url.trim();
+      // Auto-prepend https:// for protocol-less input ("example.com") — the
+      // server requires an absolute URL, so the old loose check only moved
+      // the failure to a late server error.
+      const u = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw) ? raw : `https://${raw}`;
+      if (!isValidHttpUrl(u)) {
         setErr(t("agents.knUrlRequired"));
         return;
       }
@@ -671,7 +675,7 @@ function KnowledgeStep({
                   <span className="block truncate text-xs font-medium">{s.title}</span>
                   <span className="text-[10px] text-muted-foreground">{t(`agents.type${s.kind}`)}</span>
                 </span>
-                <button type="button" onClick={() => onRemove(s.key)} className="-m-1.5 p-1.5 text-muted-foreground transition-colors hover:text-destructive" aria-label={t("common.remove")}>
+                <button type="button" onClick={() => onRemove(s.key)} className="-m-1.5 p-2.5 text-muted-foreground transition-colors hover:text-destructive" aria-label={t("common.remove")}>
                   <X className="size-3.5" aria-hidden />
                 </button>
               </li>

@@ -48,12 +48,24 @@
 
   var LS_VISITOR = "wasil_visitor_id";
   var LS_CONV = "wasil_conv_" + PUBLIC_ID;
+  var LS_STOKEN = "wasil_stoken_" + PUBLIC_ID;
   var LS_HISTORY = "wasil_hist_" + PUBLIC_ID;
 
   var cachedVisitorId = null;
 
   function uid() {
-    return "v-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    // Cryptographically random visitor id — Math.random() (xorshift128+) is
+    // predictable from a few observed outputs on the same page.
+    try {
+      var cryptoObj = window.crypto || window.msCrypto;
+      var bytes = new Uint8Array(16);
+      cryptoObj.getRandomValues(bytes);
+      var hex = "";
+      for (var i = 0; i < bytes.length; i++) hex += ("0" + bytes[i].toString(16)).slice(-2);
+      return "v-" + hex;
+    } catch (e) {
+      return "v-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
   }
   function getVisitorId() {
     // Storage-blocked contexts (Safari private mode, embedded webviews) used to
@@ -63,14 +75,17 @@
     if (cachedVisitorId) return cachedVisitorId;
     try {
       var v = localStorage.getItem(LS_VISITOR);
-      if (!v) {
-        v = uid() + uid();
+      // One 128-bit crypto id is plenty — the legacy uid()+uid() concatenation
+      // produced 68–70-char ids that fail the server's max(64) validation
+      // (self-heal: regenerate oversized stored ids instead of failing forever).
+      if (!v || v.length > 64 || v.length < 8) {
+        v = uid();
         localStorage.setItem(LS_VISITOR, v);
       }
       cachedVisitorId = v;
       return v;
     } catch (e) {
-      cachedVisitorId = uid() + uid();
+      cachedVisitorId = uid();
       return cachedVisitorId;
     }
   }
@@ -88,6 +103,44 @@
     var ar = (String(text).match(/[\u0600-\u06FF]/g) || []).length;
     var la = (String(text).match(/[A-Za-z]/g) || []).length;
     return ar >= la ? "rtl" : "ltr";
+  }
+
+  // Localized error copy keyed on the SERVER error code. The server's message
+  // strings are Arabic-only — trusting them verbatim leaked Arabic copy into
+  // English host sites (and vice versa). Unknown codes fall back to the
+  // server message, then the generic line. Keep codes in sync with
+  // src/lib/types.ts (API_ERROR_CODES + SSE_ERROR_CODES).
+  var ERR_COPY = {
+    ar: {
+      RATE_LIMIT: "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة",
+      QUOTA_EXCEEDED: "وصل هذا الوكيل إلى حد رسائله الشهري — حاول لاحقًا",
+      AGENT_PAUSED: "هذا الوكيل متوقف مؤقتًا — جرّب لاحقًا",
+      AGENT_ARCHIVED: "هذا الوكيل لم يعد متاحًا",
+      HUMAN_HANDLING: "أحد أعضاء فريقنا سيرد عليك هنا قريبًا",
+      NOT_FOUND: "المحادثة غير متاحة الآن",
+      VALIDATION: "الرسالة غير صالحة",
+      AI_PROVIDER: "تعذر توليد الرد الآن — حاول مرة أخرى",
+      AI_EMPTY: "لم يتم توليد رد — أعد المحاولة",
+      NETWORK: "انقطع الاتصال أثناء الإرسال",
+      INTERNAL: "حدث خطأ غير متوقع — أعد المحاولة",
+    },
+    en: {
+      RATE_LIMIT: "Too many attempts — wait a moment and try again",
+      QUOTA_EXCEEDED: "This agent reached its monthly message limit — try later",
+      AGENT_PAUSED: "This agent is paused — try again later",
+      AGENT_ARCHIVED: "This agent is no longer available",
+      HUMAN_HANDLING: "One of our team members will reply here shortly",
+      NOT_FOUND: "This conversation is no longer available",
+      VALIDATION: "That message is not valid",
+      AI_PROVIDER: "Could not generate a reply — please try again",
+      AI_EMPTY: "No reply was generated — please try again",
+      NETWORK: "Connection interrupted while sending",
+      INTERNAL: "Something went wrong — please try again",
+    },
+  };
+  function errText(code, serverMessage) {
+    var copy = ERR_COPY[LANG] && code ? ERR_COPY[LANG][code] : null;
+    return copy || serverMessage || (RTL ? "حدث خطأ — أعد المحاولة" : "Something went wrong — please try again");
   }
 
   var el = function (tag, cls, parent) {
@@ -148,6 +201,7 @@
 
   var root, panel, msgs, input, sendBtn, typing, conversationId = null, history = [], streaming = false;
   var booted = false;
+  var sessionToken = null; // server-issued capability token (poll/send auth pair)
   var pendingCites = null;
   var seenIds = {};
   var pollTimer = null; // module scope — poll() must be able to clear it
@@ -276,6 +330,8 @@
     // interval stops instead of leaking one poller per boot forever.
     pollTimer = setInterval(poll, 4000);
 
+    // Resume any previous thread's capability token before the session call.
+    sessionToken = store(LS_STOKEN);
     boot();
   }
 
@@ -338,6 +394,8 @@
         DISPLAY_NAME = s.displayName || DISPLAY_NAME;
         POSITION = s.position === "start" ? "start" : "end";
         conversationId = s.conversationId;
+        sessionToken = s.sessionToken || sessionToken;
+        if (sessionToken) store(LS_STOKEN, sessionToken);
         store(LS_CONV, s.conversationId);
         applyConfig();
         var launcher = root.querySelector(".w-launcher");
@@ -389,18 +447,22 @@
    * while the panel was closed.
    */
   function poll() {
-    if (!booted || !conversationId || streaming || document.hidden) return;
-    if (!panel || !panel.classList.contains("open")) return;
+    // Disconnect check FIRST — the previous placement (after the panel/hidden
+    // guards) never ran while the panel was closed, the normal state, so a
+    // swept widget leaked its 4s interval for the page's lifetime.
     if (!root || !root.isConnected) {
-      // Host swept the widget root (SPA navigation) — stop the poller instead
-      // of leaking one interval per boot for the page's lifetime.
       clearInterval(pollTimer);
       return;
     }
-    fetch(
-      API_BASE + "/api/widget/" + PUBLIC_ID + "/messages?conversationId=" + encodeURIComponent(conversationId) +
-        "&visitorId=" + encodeURIComponent(getVisitorId()),
-    )
+    if (!booted || !conversationId || !sessionToken || streaming || document.hidden) return;
+    if (!panel || !panel.classList.contains("open")) return;
+    // POST (not GET): the capability pair must stay out of URLs — proxies,
+    // access logs and analytics routinely capture query strings.
+    fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ conversationId: conversationId, sessionToken: sessionToken }),
+    })
       .then(function (r) {
         if (!r.ok) throw new Error("bad");
         return r.json();
@@ -447,12 +509,16 @@
 
   function send() {
     var text = (input.value || "").trim();
-    if (!text || streaming || !booted || !conversationId) return;
+    if (!text || streaming || !booted || !conversationId || !sessionToken) return;
     input.value = "";
     bubble(text, "user");
     pushHistory({ who: "user", text: text });
     streaming = true;
     sendBtn.disabled = true;
+    // Screen readers would otherwise re-announce the growing bubble on every
+    // SSE delta (aria-live="polite" on the log) — mark the region busy until
+    // the stream finishes and announce the completed message once.
+    msgs.setAttribute("aria-busy", "true");
     msgs.appendChild(typing); // stay under the latest bubble — history/greeting append after it
     typing.style.display = "flex";
     msgs.scrollTop = msgs.scrollHeight;
@@ -462,18 +528,20 @@
     fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/message", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ visitorId: getVisitorId(), conversationId: conversationId, message: text }),
+      body: JSON.stringify({ visitorId: getVisitorId(), sessionToken: sessionToken, conversationId: conversationId, message: text }),
     })
       .then(function (res) {
         if (!res.ok || !res.body) {
-          // Surface the server's own message (rate limits, quota, …) instead of
-          // misreporting every rejection as a network failure.
+          // Surface a LOCALIZED server rejection (rate limits, quota, …) — the
+          // server copy is Arabic-only and would leak into EN host sites.
           return res
             .json()
             .catch(function () { return null; })
             .then(function (j) {
-              var err = new Error((j && j.message) || "");
+              var err = new Error("");
               err.handled = true;
+              err.code = j && j.code;
+              err.serverMessage = j && j.message;
               throw err;
             });
         }
@@ -519,7 +587,7 @@
                 if (ev.type === "error") {
                   typing.style.display = "none";
                   lastSseError = ev.message || null; // the poll must not render the same error again
-                  sysMsg(ev.message || (RTL ? "خطأ" : "Error"));
+                  sysMsg(errText(ev.code, ev.message));
                 }
               } catch (e) {}
             });
@@ -531,16 +599,18 @@
       .catch(function (err) {
         typing.style.display = "none";
         sysMsg(
-          (err && err.handled && err.message) ||
+          (err && err.handled && errText(err.code, err.serverMessage)) ||
             (RTL ? "تعذر الإرسال — تحقق من اتصالك" : "Send failed — check connection"),
         );
         streaming = false;
         sendBtn.disabled = false;
+        msgs.removeAttribute("aria-busy");
         msgs.scrollTop = msgs.scrollHeight;
       });
 
     function finish() {
       typing.style.display = "none";
+      msgs.removeAttribute("aria-busy");
       if (acc) {
         var citeText = "";
         if (pendingCites && pendingCites.length) {

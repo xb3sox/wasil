@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
+import { newToken } from "@/lib/server/auth";
 import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -43,13 +44,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     });
     if (!conversation) {
       conversation = await db.conversation.create({
-        data: { orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", visitorId, status: "AI_HANDLING", handlingMode: "AI" },
+        data: { orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", visitorId, sessionToken: newToken(), status: "AI_HANDLING", handlingMode: "AI" },
+      });
+    } else if (!conversation.sessionToken) {
+      // Legacy/pre-token threads: backfill once on resume so polling/send can
+      // bind to the server-issued capability instead of visitorId alone.
+      conversation = await db.conversation.update({
+        where: { id: conversation.id },
+        data: { sessionToken: newToken() },
       });
     }
     const pub = publicAgentData(agent);
     return withCors(
       jsonOk({
         conversationId: conversation.id,
+        sessionToken: conversation.sessionToken,
         displayName: pub.displayName,
         greeting: pub.welcomeMessage,
         color: pub.color,

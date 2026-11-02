@@ -30,6 +30,14 @@ export function newToken(): string {
   return randomBytes(32).toString("hex");
 }
 
+/**
+ * Sessions store only SHA-256(token) — a leaked DB file/backups yield useless
+ * hashes, while the raw token lives solely in the cookie / Authorization header.
+ */
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
 export function slugify(input: string): string {
   const base = input
     .toLowerCase()
@@ -63,7 +71,7 @@ export async function createSession(userId: string): Promise<string> {
   // Opportunistic sweep: expired sessions are only deleted lazily on access,
   // so abandoned sessions would otherwise grow the table unbounded.
   await db.session.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => {});
-  await db.session.create({ data: { token, userId, expiresAt } });
+  await db.session.create({ data: { tokenHash: hashToken(token), userId, expiresAt } });
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -98,7 +106,7 @@ export async function getSessionToken(): Promise<string | null> {
 export async function destroySession() {
   const token = await getSessionToken();
   if (token) {
-    await db.session.deleteMany({ where: { token } });
+    await db.session.deleteMany({ where: { tokenHash: hashToken(token) } });
   }
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
@@ -109,7 +117,7 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   const token = await getSessionToken();
   if (!token) return null;
   const session = await db.session.findUnique({
-    where: { token },
+    where: { tokenHash: hashToken(token) },
     include: { user: true },
   });
   if (!session || session.expiresAt < new Date()) {

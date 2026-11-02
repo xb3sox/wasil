@@ -132,7 +132,7 @@ export function AuthPanel() {
             <button
               type="button"
               onClick={() => setShowPw((v) => !v)}
-              className="absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+              className="absolute end-0.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
               aria-label={t("auth.togglePassword")}
               aria-pressed={showPw}
             >

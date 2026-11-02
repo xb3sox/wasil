@@ -10,6 +10,9 @@ import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
   visitorId: z.string().min(8).max(64),
+  // Server-issued capability token — binds the caller to THIS thread (see
+  // messages route). Replaces conversationId+visitorId as the auth pair.
+  sessionToken: z.string().min(32).max(64),
   conversationId: z.string().max(64).nullish(),
   message: z.string().min(1).max(2000),
 });
@@ -54,19 +57,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       );
     }
 
-    const { visitorId, conversationId, message } = await parseBody(req, schema);
+    const { visitorId, sessionToken, conversationId, message } = await parseBody(req, schema);
     await assertMessageQuota(agent.orgId);
 
-    // Visitor binding: a supplied conversationId may only be reused by the same
-    // visitor AND only within this agent's own widget conversations — never a
-    // same-org conversation of another agent, and never a WhatsApp thread
-    // (visitorId is null there, which would make the visitor check vacuous).
-    let activeConversationId = conversationId ?? null;
-    if (activeConversationId) {
+    // Visitor binding: a supplied conversationId may only be used with the
+    // server-issued sessionToken for it — never a same-org conversation of
+    // another agent, and never a WhatsApp thread (sessionToken is null there,
+    // which would make the token check vacuous). The visitorId equality check
+    // stays as defense-in-depth.
+    let activeConversationId: string | null = null;
+    if (conversationId) {
       const conv = await db.conversation.findFirst({
-        where: { id: activeConversationId, orgId: agent.orgId, agentId: agent.id, channel: "WIDGET" },
+        where: { id: conversationId, orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", sessionToken },
       });
-      if (!conv || (conv.visitorId && conv.visitorId !== visitorId)) activeConversationId = null;
+      if (conv && (!conv.visitorId || conv.visitorId === visitorId)) activeConversationId = conv.id;
     }
 
     const gen = runChatTurn({
@@ -74,6 +78,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       agentId: agent.id,
       conversationId: activeConversationId,
       visitorId,
+      sessionToken: activeConversationId ? null : sessionToken, // fallback-create path stamps the capability
       channel: "WIDGET",
       message,
       stream: true,

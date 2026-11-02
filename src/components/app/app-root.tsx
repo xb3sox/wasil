@@ -30,7 +30,12 @@ function AppGate() {
     queryFn: () => api.auth.me(),
     staleTime: 60_000,
   });
-  const { user, activeOrg, setUser, setActiveOrg } = useApp();
+  // Selector form: subscribing to the whole store re-rendered the gate (and
+  // everything under it) on ANY state change — sidebar toggles, nav, etc.
+  const user = useApp((s) => s.user);
+  const activeOrg = useApp((s) => s.activeOrg);
+  const setUser = useApp((s) => s.setUser);
+  const setActiveOrg = useApp((s) => s.setActiveOrg);
 
   // A mid-session 401 drops the token inside api.request — reset the cached
   // session here so the UI actually returns to the signed-out state.

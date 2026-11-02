@@ -1,12 +1,18 @@
-import { handleApiError, jsonOk } from "@/lib/server/http";
+import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
+import { rateLimit } from "@/lib/server/ratelimit";
 import { db } from "@/lib/db";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { API_ERROR_CODES } from "@/lib/types";
 
 /** Privacy control: full JSON export of the organization's data (PDPL data-subject workflow). */
 export async function GET() {
   try {
     const ctx = await requireAuth("ADMIN");
+    // Heavy multi-table serialization (1000 conversations × 500 messages) —
+    // a compromised/replayed admin session must not be able to hammer it.
+    const rl = rateLimit(`export:${ctx.orgId}`, 5, 60 * 60_000);
+    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات التصدير — حاول بعد ساعة", 429);
     const [
       org, members, invites, agents, agentVersions, knowledge, conversations,
       contacts, leads, appointments, usage, analytics, audits,

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
+import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { parseJson } from "@/lib/server/json";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -26,6 +27,12 @@ export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
   try {
     const { publicId } = await params;
+    // Last public widget route without a limit — unauthenticated DB lookups on
+    // every page load of a customer site must still be bounded per IP.
+    const rl = rateLimit(`wcfg:${clientIp(req)}`, 30, 60_000);
+    if (!rl.ok) {
+      return withCors(jsonOk({ code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الطلبات" }, { status: 429 }), widgetCorsHeaders("[]", req));
+    }
     const agent = await db.agent.findUnique({ where: { publicId } });
     if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
 

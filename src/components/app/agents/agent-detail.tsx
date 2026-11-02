@@ -638,7 +638,7 @@ function ActionRow({ checked, onCheckedChange, title, desc }: { checked: boolean
 /* ─────────────────────────── Channels tab ─────────────────────────── */
 
 function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { toast } = useToast();
 
   const [color, setColor] = React.useState(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
@@ -690,7 +690,12 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      toast({ title: t("common.error"), description: t("agents.chCopy") });
+      // Real failure copy — "نسخ الكود" was a label, not a message.
+      toast({
+        title: t("common.error"),
+        description: lang === "en" ? "Couldn't access the clipboard — copy the snippet manually" : "تعذر الوصول للحافظة — انسخ الكود يدويًا",
+        variant: "destructive",
+      });
     }
   };
 

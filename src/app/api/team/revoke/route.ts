@@ -6,7 +6,7 @@ import { requireAuth } from "@/lib/server/guard";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { API_ERROR_CODES } from "@/lib/types";
 
-const schema = z.object({ inviteId: z.string().min(1) });
+const schema = z.object({ inviteId: z.string().min(1).max(64) });
 
 export async function POST(req: NextRequest) {
   try {

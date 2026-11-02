@@ -1,9 +1,46 @@
 # Wasil AI — واصل AI — PROGRESS.md
 
 ## Current phase
-**Phase 16 (round-6 review: code + UX + design system) — complete, browser-verified.**
+**Phase 17 (round-7 review: security hardening + UX/a11y/i18n) — complete, browser-verified.**
 
-## Round-6 review (latest session) — issues found & fixed
+## Round-7 review (latest session) — issues found & fixed
+Backend (P1):
+1. **Session tokens stored in plaintext in the DB** — a leaked `db/custom.db` (backups, file reads) yielded live 30-day credentials for every user. Schema now stores only `tokenHash` (SHA-256 of the opaque token); raw tokens live solely in the cookie/bearer header. Lookup by hash in `createSession/destroySession/getCurrentUser`. (Migration: sessions invalidated once — users re-login.)
+
+Backend (P2):
+2. **Widget thread reading rested on a URL-logged capability pair** — `conversationId + visitorId` travelled as GET query params (proxies/logs capture URLs) and both are client-known: replaying them from anywhere read the visitor's whole thread. Now the session handshake issues a server-generated 256-bit `sessionToken` (Conversation column, unique, backfilled on resume of legacy threads); polling moved GET → POST with the token in the body; the chat-send route validates the token pair too (wrong token → fresh thread, never the victim's). `visitorId` switched to `crypto.getRandomValues` (Math.random is predictable), with a self-heal for oversized legacy ids (old `uid()+uid()` produced 68–70-char ids that failed `max(64)` — caught live in browser E2E).
+3. **WhatsApp webhook tenant resolution scanned 25 rows per delivery and fell back to "newest connection"** — with >25 tenants older verify handshakes 403'd and payloads without `phone_number_id` were delivered to whichever org connected last (cross-tenant misrouting by construction). Promoted `phoneNumberId` (@unique) and `verifyToken` to real indexed columns on ChannelConnection (connect route writes both); webhook does direct indexed lookups; the newest-connection fallback is removed (unroutable payloads are skipped).
+4. **Hot-path indexes missing** — analytics/stats filter `orgId + createdAt` on Conversation/Lead/AppointmentRequest with no supporting index (full scans as data grows): added `@@index([orgId, createdAt])` to all three; `@@index([channelType, status])` on ChannelConnection (cross-tenant webhook lookups); `@@index([expiresAt])` on Session (per-login sweep).
+5. **Remaining public/unbounded endpoints** — widget `config` GET was the only public widget route without a rate limit (added 30/min/IP); webhook GET verify handshake (30/min/IP); `data/export` (heavy multi-table serialization, added 5/hour/org).
+6. **`agents/[id]` PATCH JSON.parse'd stored blobs raw** — a corrupted row turned PATCH into a 500; now `parseJson(..., {})` fallback (parity with the rest of the codebase).
+7. **Zod gaps** — leads GET `status`/`q` went unvalidated into the where-clause (enum-bounded + length-capped now); `orgId`/`inviteId`/`confirmName` got `max()` bounds.
+8. **Leftover `GET /api` "Hello, world!" scaffold** — replaced with a proper `jsonOk` health probe; `next.config.ts` now sets `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS (no X-Frame-Options — the app is intentionally iframe-embeddable).
+
+Frontend (P1):
+9. **Auth dialog clipped on small viewports** — stock DialogContent has no max-height; the ~650px sign-up panel hid the demo-login button and mode toggle on phones/landscape with no scroll. Wrapped in `max-h-[75dvh] overflow-y-auto scroll-slim` (same treatment as the legal dialog).
+10. **Arabic server copy leaked into the EN UI via SSE errors** — playground rendered `evt.message` verbatim (paused/quota/human-handling paths are Arabic-only); widget did the same. Added `sseErrorMessage()` in lib/api.ts (code→localized copy mirroring SSE_ERROR_CODES) and an `ERR_COPY` table in widget.js (per-LANG, falls back to the server message for unknown codes).
+
+Frontend (P2):
+11. **Inbox was broken across the whole md range (768–1023px)** — the list pane was `w-full` + `shrink-0` until lg, so (a) picking a conversation collapsed the chat pane to 0px and (b) nothing could ever set `pane="details"` (info button was `md:hidden`): contact/lead/appointment details were unreachable on tablets. Fixed: list `md:w-72 lg:w-80`, chat hides at md while details is open, details becomes a wide sub-view at md (`md:flex-1`) / a 3rd column at lg, info button `lg:hidden`. Verified at 900px E2E (list → chat → details → back).
+12. **Channels showed the WhatsApp connect form AND the error banner together** — form is now gated off while `channelsQ.isError`.
+13. **Agent-card DRAFT pseudo-CTA** — Rocket + "نشر الوكيل" looked like a button but only opened the card; now a muted passive hint (`agents.draftHint` new key).
+14. **Invite deep-links invisible** — `/?invite=TOKEN` now auto-opens the auth dialog on landing.
+15. **Meaningless error copy** — clipboard-failure toast said "نسخ الكود" (a label); analytics missing-dates toast said "من تاريخ / إلى تاريخ". Real sentences now (`an.customRequired` key added; clipboard copy localized inline).
+16. **URL validation** — duplicated "has a dot" heuristic accepted `a.b` and only failed at the server; both wizard + source-manager now share `isValidHttpUrl()` (lib/utils) with https:// auto-prepend for protocol-less input.
+17. **Chart tooltips hardcoded RTL** — overview + analytics `TOOLTIP_STYLE.direction: "rtl"` forced RTL tooltips in EN; now derived from `lang`.
+18. **TrustStrip heading/aria hardcoded** — moved to dicts (`landing.trustTitle/trustAria`).
+
+A11y:
+19. Overview recent-list status dot had `aria-label` without a role (ignored by most SRs) → `role="img"` (parity with inbox).
+20. Sidebar usage meter was a bare div → `role="progressbar"` + aria-value* semantics (mirrors the shared UsageMeter).
+21. Touch targets bumped: agent card menu / source rows / member remove `size-8→size-9`, password toggle `size-7→size-9`, wizard pending-source remove `p-1.5→p-2.5`.
+22. Widget: screen readers re-announced the growing bubble on every SSE delta (aria-live on the log) → `aria-busy` while streaming; poll-interval leak fixed (disconnect check moved to the TOP of `poll()` — it never ran while the panel was closed, the normal state, so swept widgets leaked a 4s interval for the page's lifetime).
+
+Design system:
+23. Billing plan cards `p-5/rounded-xl` → `p-6/rounded-2xl` (matches the marketing pricing card rhythm).
+24. Dead code sweep: 28 unused `common.*` keys, `brandLatin`, `auth.invalid/emailTaken/welcome`, `biz.leads.details`, `bl.features`, `agents.backToAgents/smEmptyCta/smFileSelected/pubSummary/pubChannel`, `store.leadFocusId`, unreachable `APPT_TOAST.REQUESTED` — removed from both languages; new keys added (`agents.draftHint`, `an.customRequired`, `landing.trustTitle/trustAria`). Verified with a repo-wide used-key↔dict cross-check: **all used keys resolve in ar+en** (caught and fixed a `common.perMonth` drop in the process, verified visually in the browser).
+
+## Round-6 review (previous session) — issues found & fixed
 Backend (P1):
 1. **Visitor messages on HUMAN/ESCALATED threads were silently discarded** — the engine's human-handling guard returned BEFORE persisting the inbound message (widget showed an error, WhatsApp webhook dropped the text; the human who took over never learned what the customer said). Now the visitor message is persisted FIRST, `lastMessageAt` bumps (inbound activity reorders the inbox even on error paths), and only then is the AI suspended with the HUMAN_HANDLING event.
 

@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { jsonOk } from "@/lib/server/http";
 
+// Health/contract probe — replaces the framework-scaffold "Hello, world!" stub.
 export async function GET() {
-  return NextResponse.json({ message: "Hello, world!" });
+  return jsonOk({ ok: true, service: "wasil-ai" });
 }

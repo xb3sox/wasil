@@ -22,7 +22,6 @@ interface AppState {
   view: View;
   agentId: string | null;
   conversationId: string | null;
-  leadFocusId: string | null;
   sidebarOpen: boolean;
   orgSelectorOpen: boolean;
   setUser: (u: AuthUser | null) => void;
@@ -39,7 +38,6 @@ export const useApp = create<AppState>((set) => ({
   view: "overview",
   agentId: null,
   conversationId: null,
-  leadFocusId: null,
   sidebarOpen: false,
   orgSelectorOpen: false,
   setUser: (user) => set({ user }),

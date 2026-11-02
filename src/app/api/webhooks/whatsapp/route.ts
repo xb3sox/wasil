@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { parseJson } from "@/lib/server/json";
 import { jsonError } from "@/lib/server/http";
 import { runChatTurn } from "@/lib/server/chat-engine";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
@@ -23,16 +22,17 @@ export async function GET(req: NextRequest) {
     const mode = sp.get("hub.mode");
     const token = sp.get("hub.verify_token");
     const challenge = sp.get("hub.challenge");
-    if (mode === "subscribe" && token) {
-      // Multi-tenant match: scan every live connection's verifyToken — matching
-      // only the globally newest org would break Meta verification for all
-      // tenants connected before it (same class as the POST misrouting fix).
-      const candidates = await db.channelConnection.findMany({
-        where: { channelType: "WHATSAPP", status: { in: ["CONNECTED", "PENDING"] } },
-        orderBy: { createdAt: "desc" },
-        take: 25,
+    // Public endpoint — bound unauthenticated hammering (each attempt used to
+    // scan connection rows).
+    const rl = rateLimit(`wa-verify:${clientIp(req)}`, 30, 60_000);
+    if (rl.ok && mode === "subscribe" && token) {
+      // Direct indexed lookup on the promoted verifyToken column — previously a
+      // 25-row JSON scan that silently dropped tenants beyond the cap.
+      const match = await db.channelConnection.findFirst({
+        where: { channelType: "WHATSAPP", verifyToken: token, status: { in: ["CONNECTED", "PENDING"] } },
+        select: { id: true },
       });
-      if (candidates.some((c) => parseJson<{ verifyToken?: string }>(c.config, {}).verifyToken === token)) {
+      if (match) {
         return new Response(challenge ?? "", { status: 200 });
       }
     }
@@ -102,28 +102,19 @@ export async function POST(req: NextRequest) {
             if (dupe) continue;
 
             const phone = msg.from.startsWith("+") ? msg.from : `+${msg.from}`;
-            // Tenant resolution: match the channel whose config carries the
-            // phone_number_id Meta reports in value.metadata. Only when the
-            // payload omits it entirely do we fall back to the most recent
-            // connection — a *present but unmatched* phone_number_id must skip
-            // (never route to another org's agent).
+            // Tenant resolution: direct indexed match on the promoted
+            // phoneNumberId column. A payload WITHOUT phone_number_id is
+            // unroutable cross-tenant — it is skipped (the previous
+            // "newest connection" fallback delivered signed payloads to
+            // whichever org connected last). Present-but-unmatched ids also
+            // skip: never route another org's messages.
             const phoneNumberId = value?.metadata?.phone_number_id;
-            let conn: { id: string; orgId: string } | null = null;
-            if (phoneNumberId) {
-              const candidates = await db.channelConnection.findMany({
-                where: { channelType: "WHATSAPP", status: { in: ["CONNECTED", "PENDING"] } },
-                orderBy: { createdAt: "desc" },
-                take: 25,
-              });
-              conn = candidates.find((c) => parseJson<{ phoneNumberId?: string | null }>(c.config, {}).phoneNumberId === phoneNumberId) ?? null;
-              if (!conn) continue; // unknown phone_number_id → not ours (or misconfigured) — never misroute
-            } else {
-              conn = await db.channelConnection.findFirst({
-                where: { channelType: "WHATSAPP", status: { in: ["CONNECTED", "PENDING"] } },
-                orderBy: { createdAt: "desc" },
-              });
-            }
-            if (!conn) continue;
+            if (!phoneNumberId) continue;
+            const conn = await db.channelConnection.findFirst({
+              where: { channelType: "WHATSAPP", phoneNumberId, status: { in: ["CONNECTED", "PENDING"] } },
+              select: { id: true, orgId: true },
+            });
+            if (!conn) continue; // unknown phone_number_id → not ours (or misconfigured) — never misroute
 
             // Per-connection throttle — bounds each tenant's inbound delivery
             // rate individually (Meta retries with backoff on sustained 429s).

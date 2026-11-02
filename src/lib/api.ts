@@ -407,4 +407,53 @@ export function errorMessage(err: unknown, fallback?: string): string {
   return fb;
 }
 
+/**
+ * Localized copy for SSE turn errors (chat engine / streamChat fallback).
+ * Engine messages are Arabic-only; rendering them verbatim leaked Arabic copy
+ * into the English UI (playground toast + system bubble). Unknown codes fall
+ * back to the server message, then the generic line — mirrors the widget's
+ * ERR_COPY table. Keep codes in sync with SSE_ERROR_CODES (src/lib/types.ts).
+ */
+const SSE_ERROR_MESSAGES: Record<string, { ar: string; en: string }> = {
+  NOT_FOUND: {
+    ar: "المحادثة غير متاحة — ابدأ محادثة جديدة",
+    en: "This conversation is unavailable — start a new one",
+  },
+  AGENT_PAUSED: {
+    ar: "هذا الوكيل متوقف مؤقتًا — قم بتشغيله لإجراء الاختبار",
+    en: "This agent is paused — resume it to test",
+  },
+  AGENT_ARCHIVED: {
+    ar: "هذا الوكيل مؤرشف — استرجعه لإجراء الاختبار",
+    en: "This agent is archived — restore it to test",
+  },
+  HUMAN_HANDLING: {
+    ar: "المحادثة محوّلة لعضو الفريق — استأنف الذكاء الاصطناعي للمتابعة",
+    en: "This conversation is handled by staff — resume AI to continue",
+  },
+  AI_PROVIDER: {
+    ar: "تعذّر توليد الرد الآن — حاول مرة أخرى",
+    en: "Could not generate a reply right now — please try again",
+  },
+  AI_EMPTY: {
+    ar: "لم يصل رد من النموذج — أعد المحاولة",
+    en: "The model returned no reply — please try again",
+  },
+};
+
+export function sseErrorMessage(code: unknown, fallback?: string): string {
+  const lang = uiLang();
+  const key = typeof code === "string" ? code : "";
+  const entry = SSE_ERROR_MESSAGES[key];
+  if (entry) return entry[lang];
+  if (typeof fallback === "string" && fallback) {
+    // Arabic server copy in an EN UI → generic code map, else generic line.
+    if (lang === "en" && /[\u0600-\u06FF]/.test(fallback)) {
+      return ERROR_MESSAGES_EN[key] ?? ERROR_MESSAGES_EN.INTERNAL;
+    }
+    return fallback;
+  }
+  return lang === "en" ? ERROR_MESSAGES_EN.INTERNAL : "حدث خطأ — حاول مجددًا";
+}
+
 export type { Citation };

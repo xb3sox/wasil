@@ -142,7 +142,7 @@ export function BillingView() {
             <section
               key={id}
               className={cn(
-                "relative flex flex-col rounded-xl border bg-card p-5",
+                "relative flex flex-col rounded-2xl border bg-card p-6",
                 p.popular && "border-primary shadow-sm",
                 isCurrent && "ring-1 ring-primary/40",
               )}
@@ -189,7 +189,7 @@ export function BillingView() {
         })}
 
         {/* Enterprise */}
-        <section className="flex flex-col rounded-xl border border-dashed bg-card p-5" aria-label={t("bl.enterpriseTitle")}>
+        <section className="flex flex-col rounded-2xl border border-dashed bg-card p-6" aria-label={t("bl.enterpriseTitle")}>
           <h3 className="text-sm font-semibold">{t("bl.enterpriseTitle")}</h3>
           <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">{t("bl.enterpriseDesc")}</p>
           <Button className="mt-4 w-full" variant="outline" asChild>

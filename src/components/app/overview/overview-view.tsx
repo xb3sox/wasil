@@ -24,8 +24,10 @@ const TOOLTIP_STYLE = {
   border: "1px solid var(--border)",
   borderRadius: 12,
   fontSize: 12,
-  direction: "rtl" as const,
 };
+// Tooltip direction follows the UI language — a module const forced RTL
+// layout on English users' hover tooltips.
+const tooltipStyle = (lang: string) => ({ ...TOOLTIP_STYLE, direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" });
 const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
 const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
 
@@ -315,7 +317,7 @@ export function OverviewView() {
                       <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="day" tick={TICK} tickFormatter={(d: string) => fmtDayLabel(d, lang)} tickLine={false} axisLine={false} minTickGap={24} />
                       <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
-                      <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => fmtDayLabel(String(d), lang)} />
+                      <Tooltip contentStyle={tooltipStyle(lang)} labelFormatter={(d) => fmtDayLabel(String(d), lang)} />
                       <Area type="monotone" dataKey="conversations" name={t("ov.seriesConversations")} stroke="var(--chart-1)" strokeWidth={2} fill="url(#ovGradConv)" />
                       <Area type="monotone" dataKey="messages" name={t("ov.seriesMessages")} stroke="var(--chart-2)" strokeWidth={2} fill="url(#ovGradMsg)" />
                     </AreaChart>
@@ -337,7 +339,7 @@ export function OverviewView() {
                             <Cell key={d.key} fill={d.fill} />
                           ))}
                         </Pie>
-                        <Tooltip contentStyle={TOOLTIP_STYLE} />
+                        <Tooltip contentStyle={tooltipStyle(lang)} />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
@@ -406,7 +408,7 @@ export function OverviewView() {
                           <span className="block truncate text-sm font-medium">{c.title || c.contactName || t("ov.visitor")}</span>
                           <span className="block truncate text-xs text-muted-foreground">{c.agentName}</span>
                         </span>
-                        <span className={`size-2 shrink-0 rounded-full ${STATUS_DOT[c.status] ?? "bg-muted-foreground/40"}`} aria-label={t(`status.${c.status}`)} />
+                        <span role="img" aria-label={t(`status.${c.status}`)} className={`size-2 shrink-0 rounded-full ${STATUS_DOT[c.status] ?? "bg-muted-foreground/40"}`} />
                         <span className="w-16 shrink-0 text-end text-xs tabular-nums text-muted-foreground">{fmtRelative(c.lastMessageAt, lang)}</span>
                       </button>
                     </li>

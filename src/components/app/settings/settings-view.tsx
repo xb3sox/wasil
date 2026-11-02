@@ -437,7 +437,7 @@ function TeamTab() {
                       {isAdmin && m.role !== "OWNER" && m.userId !== user?.id ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-destructive" aria-label={t("st.removeMember")}>
+                            <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-destructive" aria-label={t("st.removeMember")}>
                               <Trash2 className="size-4" />
                             </Button>
                           </AlertDialogTrigger>

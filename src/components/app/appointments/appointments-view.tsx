@@ -29,8 +29,9 @@ import {
 
 const APPT_STATUSES: AppointmentStatus[] = ["REQUESTED", "CONFIRMED", "COMPLETED", "REJECTED", "CANCELLED"];
 
-const APPT_TOAST: Record<AppointmentStatus, string> = {
-  REQUESTED: "biz.appointments.toastConfirmed",
+const APPT_TOAST: Partial<Record<AppointmentStatus, string>> = {
+  // REQUESTED is never a transition target (the API rejects it) — mapping it
+  // to "confirmed" was unreachable dead copy.
   CONFIRMED: "biz.appointments.toastConfirmed",
   REJECTED: "biz.appointments.toastRejected",
   CANCELLED: "biz.appointments.toastCancelled",
@@ -87,7 +88,8 @@ export function AppointmentsView() {
       api.appointments.update(v.id, { status: v.status }),
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ["appointments"] });
-      toast({ title: t(APPT_TOAST[v.status]) });
+      const key = APPT_TOAST[v.status];
+      if (key) toast({ title: t(key) });
     },
     onError: (err) =>
       toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),

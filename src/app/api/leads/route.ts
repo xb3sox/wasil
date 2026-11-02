@@ -11,8 +11,12 @@ export async function GET(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
     const sp = req.nextUrl.searchParams;
-    const status = sp.get("status") ?? undefined;
-    const q = (sp.get("q") ?? "").trim();
+    // Enum-bounded status + length-capped q — unvalidated query params went
+    // straight into the where-clause (contract inconsistency with the
+    // conversations GET, which bounds both).
+    const statusRaw = sp.get("status") ?? undefined;
+    const status = statusRaw && ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"].includes(statusRaw) ? statusRaw : undefined;
+    const q = (sp.get("q") ?? "").trim().slice(0, 100);
     const leads = await db.lead.findMany({
       where: {
         orgId: ctx.orgId,

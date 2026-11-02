@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { parseJson } from "@/lib/server/json";
 import { requireAuth } from "@/lib/server/guard";
 import { getOrgAgent, agentActionsSchema, agentWidgetConfigSchema } from "@/lib/server/agent-utils";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
@@ -59,10 +60,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         ...(data.escalationRules !== undefined ? { escalationRules: data.escalationRules } : {}),
         ...(data.temperature !== undefined ? { temperature: data.temperature } : {}),
         ...(data.widgetConfig !== undefined
-          ? { widgetConfig: JSON.stringify({ ...(JSON.parse(existing.widgetConfig) as object), ...data.widgetConfig }) }
+          ? { widgetConfig: JSON.stringify({ ...parseJson<Record<string, unknown>>(existing.widgetConfig, {}), ...data.widgetConfig }) }
           : {}),
         ...(data.actions !== undefined
-          ? { actions: JSON.stringify({ ...(JSON.parse(existing.actions) as object), ...data.actions }) }
+          ? { actions: JSON.stringify({ ...parseJson<Record<string, unknown>>(existing.actions, {}), ...data.actions }) }
           : {}),
         ...(data.allowedOrigins !== undefined ? { allowedOrigins: JSON.stringify(data.allowedOrigins) } : {}),
         ...(data.usageLimitMessages !== undefined ? { usageLimitMessages: data.usageLimitMessages } : {}),

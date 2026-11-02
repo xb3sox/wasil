@@ -43,13 +43,13 @@ export async function POST(req: NextRequest) {
     if (existing) {
       channel = await db.channelConnection.update({
         where: { id: existing.id },
-        data: { config, status: "PENDING", displayName: data.displayName ?? null, sandbox: true },
+        data: { config, verifyToken, phoneNumberId: null, status: "PENDING", displayName: data.displayName ?? null, sandbox: true },
       });
     } else {
       channel = await db.channelConnection.create({
         data: {
           orgId: ctx.orgId, channelType: "WHATSAPP", status: "PENDING", sandbox: true,
-          displayName: data.displayName ?? null, config,
+          displayName: data.displayName ?? null, config, verifyToken, phoneNumberId: null,
         },
       });
     }

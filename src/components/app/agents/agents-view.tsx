@@ -256,7 +256,7 @@ function AgentCard({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-8"
+                  className="size-9"
                   aria-label={t("common.actions")}
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -317,9 +317,11 @@ function AgentCard({
       <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground">
         <span>{t("agents.created", { time: fmtRelative(agent.createdAt, lang) })}</span>
         {agent.status === "DRAFT" ? (
-          <span className="inline-flex items-center gap-1 font-medium text-primary">
+          // Passive hint, NOT a CTA — the Rocket + "publish" label read as a
+          // button but only opened the card; publishing lives in agent-detail.
+          <span className="inline-flex items-center gap-1">
             <Rocket className="size-3" aria-hidden />
-            {t("agents.publish")}
+            {t("agents.draftHint")}
           </span>
         ) : null}
       </div>

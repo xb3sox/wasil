@@ -70,7 +70,17 @@ const ROLE_KEY: Record<Role, string> = {
 export function AppShell() {
   const { t, lang, setLang } = useI18n();
   const { theme, setTheme } = useTheme();
-  const { view, navigate, user, activeOrg, activeRole, sidebarOpen, setSidebarOpen, setActiveOrg } = useApp();
+  // Selector form: the shell re-rendered on EVERY store change (sidebar,
+  // nav, org-selector flag…), re-rendering the entire mounted view tree.
+  // Actions are stable create-time references — safe to select directly.
+  const view = useApp((s) => s.view);
+  const user = useApp((s) => s.user);
+  const activeOrg = useApp((s) => s.activeOrg);
+  const activeRole = useApp((s) => s.activeRole);
+  const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const navigate = useApp((s) => s.navigate);
+  const setSidebarOpen = useApp((s) => s.setSidebarOpen);
+  const setActiveOrg = useApp((s) => s.setActiveOrg);
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -195,7 +205,16 @@ export function AppShell() {
             <span className="font-semibold">{t("usage.messages")}</span>
             <span className="tabular-nums text-muted-foreground">{fmtNumber(usage.data.usedMessages, lang)}</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+          {/* Mirror the shared UsageMeter semantics (ui-bits) — a bare div
+              gives screen readers nothing. */}
+          <div
+            className="h-1.5 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-label={t("usage.messages")}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(Math.min(100, usageRatio * 100))}
+          >
             <div
               className={cn("h-full rounded-full", usageRatio > 0.85 ? "bg-destructive" : "bg-primary")}
               style={{ width: `${Math.min(100, usageRatio * 100)}%` }}

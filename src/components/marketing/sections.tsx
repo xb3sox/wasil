@@ -167,18 +167,16 @@ const TRUST_QUOTES: {
 ];
 
 export function TrustStrip() {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <section
       className="py-16 md:py-24"
-      aria-label={lang === "ar" ? "آراء العملاء" : "Customer testimonials"}
+      aria-label={t("landing.trustAria")}
     >
       <div className="mx-auto max-w-7xl px-4">
         <Reveal className="mx-auto max-w-2xl text-center">
           <h2 className="text-2xl font-bold text-balance md:text-3xl">
-            {lang === "ar"
-              ? "ماذا يقول أصحاب الأعمال عن واصل؟"
-              : "What business owners say about Wasil"}
+            {t("landing.trustTitle")}
           </h2>
         </Reveal>
         <div className="mt-10 grid gap-5 md:grid-cols-3">

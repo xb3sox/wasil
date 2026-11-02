@@ -38,6 +38,19 @@ export function Landing() {
   const openLegal = React.useCallback((section: LegalSection) => setLegal(section), []);
   const closeLegal = React.useCallback(() => setLegal(null), []);
 
+  // Team invite deep-links (/?invite=TOKEN) used to land on the generic
+  // marketing page with the token silently unread — the invitee had no idea
+  // what the link was for. Auto-open the auth panel so the invite flow starts
+  // immediately.
+  React.useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("invite")) setAuthOpen(true);
+    } catch {
+      /* no window (SSR guard) — ignore */
+    }
+  }, []);
+
   const legalTitle =
     legal === "privacy" ? t("landing.legalPrivacyTitle") : t("landing.legalTermsTitle");
   const legalBody =
@@ -61,13 +74,18 @@ export function Landing() {
 
       <SiteFooter onLegal={openLegal} />
 
-      {/* Sign in / sign up */}
+      {/* Sign in / sign up — internal scroll container: the sign-up panel is
+          ~650px tall and stock DialogContent has no max-height, so on phones
+          in portrait/landscape the demo button + mode toggle were clipped and
+          unreachable (same treatment as the legal dialog below). */}
       <Dialog open={authOpen} onOpenChange={setAuthOpen}>
         <DialogContent className="max-w-md">
-          <DialogTitle className="sr-only">{t("landing.authDialogTitle")}</DialogTitle>
-          <DialogDescription className="sr-only">{t("landing.authDialogDesc")}</DialogDescription>
-          <div className="flex justify-center">
-            <AuthPanel />
+          <div className="max-h-[75dvh] overflow-y-auto scroll-slim">
+            <DialogTitle className="sr-only">{t("landing.authDialogTitle")}</DialogTitle>
+            <DialogDescription className="sr-only">{t("landing.authDialogDesc")}</DialogDescription>
+            <div className="flex justify-center">
+              <AuthPanel />
+            </div>
           </div>
         </DialogContent>
       </Dialog>

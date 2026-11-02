@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useToast } from "@/hooks/use-toast";
 import { useI18n } from "@/lib/i18n";
-import { streamChat } from "@/lib/api";
+import { streamChat, sseErrorMessage } from "@/lib/api";
 import type { Citation } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -93,7 +93,9 @@ export function Playground({
         commit(acc.trim());
       } else if (evt.type === "error") {
         finished = true;
-        const msg = typeof evt.message === "string" && evt.message ? evt.message : t("agents.pgError");
+        // Localize by code — the engine's message strings are Arabic-only and
+        // leaked into the EN UI (paused agent / quota / human-handling paths).
+        const msg = sseErrorMessage(evt.code, typeof evt.message === "string" ? evt.message : undefined);
         toast({ title: t("common.error"), description: msg });
         setMessages((m) => [...m, { id: nextId(), senderType: "SYSTEM", content: msg }]);
         setStreamText("");

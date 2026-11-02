@@ -28,8 +28,9 @@ const TOOLTIP_STYLE = {
   border: "1px solid var(--border)",
   borderRadius: 12,
   fontSize: 12,
-  direction: "rtl" as const,
 };
+// Tooltip direction follows the UI language (was hardcoded RTL).
+const tooltipStyle = (lang: string) => ({ ...TOOLTIP_STYLE, direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" });
 const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
 
 const RANGES: { key: Exclude<AnalyticsRange["key"], "custom">; labelKey: string }[] = [
@@ -56,7 +57,9 @@ export function AnalyticsView() {
 
   const applyCustom = () => {
     if (!customFrom || !customTo) {
-      toast({ description: t("an.customFrom") + " / " + t("an.customTo"), variant: "destructive" });
+      // Proper sentence copy — the label pair ("From date / To date") wasn't
+      // an actionable message.
+      toast({ description: t("an.customRequired"), variant: "destructive" });
       return;
     }
     // from > to would silently render an all-zero period — block it with a
@@ -193,7 +196,7 @@ export function AnalyticsView() {
                     minTickGap={24}
                   />
                   <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => fmtDayLabel(String(d), lang)} />
+                  <Tooltip contentStyle={tooltipStyle(lang)} labelFormatter={(d) => fmtDayLabel(String(d), lang)} />
                   <Line type="monotone" dataKey="conversations" name={t("an.seriesConversations")} stroke="var(--chart-1)" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="leads" name={t("an.seriesLeads")} stroke="var(--chart-3)" strokeWidth={2} strokeDasharray="6 4" dot={false} />
                 </LineChart>
@@ -214,7 +217,7 @@ export function AnalyticsView() {
                   <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={false} interval={0} />
                   <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "var(--muted)" }} />
+                  <Tooltip contentStyle={tooltipStyle(lang)} cursor={{ fill: "var(--muted)" }} />
                   <Bar dataKey="count" name={t("an.count")} fill="var(--chart-2)" radius={[6, 6, 0, 0]} maxBarSize={48} />
                 </BarChart>
               </ResponsiveContainer>
