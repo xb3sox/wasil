@@ -114,7 +114,8 @@ export const marketing = {
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "مجانًا",
-      priceUnit: "ر.س / شهريًا",
+      // fmtSAR already renders the currency ("449 ر.س") — the unit adds only the cadence.
+      priceUnit: "/ شهريًا",
       popularBadge: "الأكثر اختيارًا",
       pricingCta: "ابدأ الآن",
       pricingNote:
@@ -275,7 +276,8 @@ export const marketing = {
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "Free",
-      priceUnit: "SAR / month",
+      // fmtSAR already renders the currency ("SAR 449") — the unit adds only the cadence.
+      priceUnit: "/ month",
       popularBadge: "Most popular",
       pricingCta: "Get started",
       pricingNote:

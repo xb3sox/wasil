@@ -10,7 +10,7 @@ import {
   Inbox, MessageSquare, RefreshCw, Sparkles, UserPlus, Users,
 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
-import { useApp, type View } from "@/lib/store";
+import { useApp, can, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, fmtRelative, percent } from "@/lib/format";
 import { Avatar, EmptyState, SectionCard, StatCard } from "@/components/shared/ui-bits";
@@ -38,6 +38,21 @@ const STEP_TARGET: Record<string, View> = {
   publishWidget: "channels",
   connectWhatsapp: "channels",
   inviteTeam: "settings",
+};
+
+/** Mirrors the sidebar NAV table — overview CTAs must not route lesser roles into 403 views. */
+const VIEW_MIN_ROLE: Record<View, "VIEWER" | "SUPPORT_AGENT" | "AGENT_MANAGER" | "ADMIN"> = {
+  overview: "VIEWER",
+  inbox: "SUPPORT_AGENT",
+  agents: "AGENT_MANAGER",
+  "agent-detail": "AGENT_MANAGER",
+  knowledge: "AGENT_MANAGER",
+  leads: "SUPPORT_AGENT",
+  appointments: "SUPPORT_AGENT",
+  analytics: "VIEWER",
+  channels: "ADMIN",
+  billing: "ADMIN",
+  settings: "ADMIN",
 };
 
 const STEP_LABEL: Record<string, string> = {
@@ -81,7 +96,7 @@ function ErrRetry({ onRetry }: { onRetry: () => void }) {
 
 export function OverviewView() {
   const { t, lang } = useI18n();
-  const { user, navigate } = useApp();
+  const { user, navigate, activeRole } = useApp();
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -107,6 +122,9 @@ export function OverviewView() {
     queryKey: ["conversations-recent"],
     queryFn: () => api.conversations.list(),
     select: (rows) => rows.slice(0, 5),
+    // /api/conversations requires SUPPORT_AGENT — a VIEWER's overview must not
+    // mount a query that 403s into a permanent error card.
+    enabled: can(activeRole, "SUPPORT_AGENT"),
   });
 
   const setDismissed = useMutation({
@@ -195,6 +213,7 @@ export function OverviewView() {
               {steps.map((step) => {
                 const target = STEP_TARGET[step.key] ?? "agents";
                 const labelKey = STEP_LABEL[step.key];
+                const canOpen = can(activeRole, VIEW_MIN_ROLE[target]);
                 return (
                   <li key={step.key} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -207,13 +226,13 @@ export function OverviewView() {
                         {labelKey ? t(labelKey) : step.key}
                       </span>
                     </div>
-                    {!step.done ? (
+                    {!step.done && canOpen ? (
                       <Button variant="outline" size="sm" onClick={() => navigate(target)}>
                         {t("ov.start")}
                       </Button>
-                    ) : (
+                    ) : step.done ? (
                       <span className="text-xs text-success">{t("ov.done")}</span>
-                    )}
+                    ) : null}
                   </li>
                 );
               })}
@@ -233,16 +252,22 @@ export function OverviewView() {
           title={t("ov.heroTitle")}
           description={t("ov.heroDesc")}
           action={
-            <div className="flex flex-col items-center gap-2 sm:flex-row">
-              <Button onClick={() => navigate("agents")}>
-                <Bot className="size-4" />
-                {t("ov.heroCta")}
-              </Button>
-              <Button variant="outline" disabled={seed.isPending} onClick={() => seed.mutate()}>
-                <Sparkles className="size-4" />
-                {seed.isPending ? t("common.loading") : t("ov.heroSeed")}
-              </Button>
-            </div>
+            can(activeRole, "AGENT_MANAGER") || can(activeRole, "ADMIN") ? (
+              <div className="flex flex-col items-center gap-2 sm:flex-row">
+                {can(activeRole, "AGENT_MANAGER") ? (
+                  <Button onClick={() => navigate("agents")}>
+                    <Bot className="size-4" />
+                    {t("ov.heroCta")}
+                  </Button>
+                ) : null}
+                {can(activeRole, "ADMIN") ? (
+                  <Button variant="outline" disabled={seed.isPending} onClick={() => seed.mutate()}>
+                    <Sparkles className="size-4" />
+                    {seed.isPending ? t("common.loading") : t("ov.heroSeed")}
+                  </Button>
+                ) : null}
+              </div>
+            ) : undefined
           }
         />
       ) : (
@@ -332,16 +357,17 @@ export function OverviewView() {
 
           {/* Bottom row */}
           <div className="grid gap-4 lg:grid-cols-3">
-            <SectionCard
-              title={t("ov.recent")}
-              className="lg:col-span-2"
-              contentClassName="p-0"
-              actions={
-                <Button variant="ghost" size="sm" onClick={() => navigate("inbox")}>
-                  {t("ov.viewInbox")}
-                </Button>
-              }
-            >
+            {can(activeRole, "SUPPORT_AGENT") ? (
+              <SectionCard
+                title={t("ov.recent")}
+                className="lg:col-span-2"
+                contentClassName="p-0"
+                actions={
+                  <Button variant="ghost" size="sm" onClick={() => navigate("inbox")}>
+                    {t("ov.viewInbox")}
+                  </Button>
+                }
+              >
               {recent.isLoading ? (
                 <div className="space-y-3 p-4">
                   {Array.from({ length: 4 }).map((_, i) => (
@@ -387,32 +413,43 @@ export function OverviewView() {
                   ))}
                 </ul>
               )}
-            </SectionCard>
+              </SectionCard>
+            ) : null}
 
-            <SectionCard title={t("ov.quick")}>
-              <div className="grid grid-cols-2 gap-3">
-                <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("agents")}>
-                  <Bot className="size-5 text-primary" />
-                  <span className="text-xs font-medium">{t("ov.qaAgents")}</span>
-                </Button>
-                <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("knowledge")}>
-                  <BookOpen className="size-5 text-primary" />
-                  <span className="text-xs font-medium">{t("ov.qaKnowledge")}</span>
-                </Button>
-                <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("inbox")}>
-                  <Inbox className="size-5 text-primary" />
-                  <span className="text-xs font-medium">{t("ov.qaInbox")}</span>
-                </Button>
-                <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("settings")}>
-                  <UserPlus className="size-5 text-primary" />
-                  <span className="text-xs font-medium">{t("ov.qaInvite")}</span>
-                </Button>
-              </div>
-              <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <CalendarCheck className="size-3.5" />
-                {t("ov.kpiAppointments")}: {fmtNumber(totals?.appointments ?? 0, lang)}
-              </p>
-            </SectionCard>
+            {can(activeRole, "AGENT_MANAGER") || can(activeRole, "SUPPORT_AGENT") || can(activeRole, "ADMIN") ? (
+              <SectionCard title={t("ov.quick")}>
+                <div className="grid grid-cols-2 gap-3">
+                  {can(activeRole, "AGENT_MANAGER") ? (
+                    <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("agents")}>
+                      <Bot className="size-5 text-primary" />
+                      <span className="text-xs font-medium">{t("ov.qaAgents")}</span>
+                    </Button>
+                  ) : null}
+                  {can(activeRole, "AGENT_MANAGER") ? (
+                    <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("knowledge")}>
+                      <BookOpen className="size-5 text-primary" />
+                      <span className="text-xs font-medium">{t("ov.qaKnowledge")}</span>
+                    </Button>
+                  ) : null}
+                  {can(activeRole, "SUPPORT_AGENT") ? (
+                    <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("inbox")}>
+                      <Inbox className="size-5 text-primary" />
+                      <span className="text-xs font-medium">{t("ov.qaInbox")}</span>
+                    </Button>
+                  ) : null}
+                  {can(activeRole, "ADMIN") ? (
+                    <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("settings")}>
+                      <UserPlus className="size-5 text-primary" />
+                      <span className="text-xs font-medium">{t("ov.qaInvite")}</span>
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <CalendarCheck className="size-3.5" />
+                  {t("ov.kpiAppointments")}: {fmtNumber(totals?.appointments ?? 0, lang)}
+                </p>
+              </SectionCard>
+            ) : null}
           </div>
         </>
       )}

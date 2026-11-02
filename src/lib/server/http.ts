@@ -21,6 +21,35 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * Reads the request body with a hard byte cap enforced DURING streaming.
+ * The content-length header gate alone is bypassable via chunked transfer
+ * encoding (no content-length header) — this bounds the actual bytes read.
+ */
+async function readBoundedText(req: NextRequest, maxBytes: number): Promise<string> {
+  const reader = req.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let received = 0;
+  let out = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > maxBytes) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* stream already gone */
+      }
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "Payload too large", 413);
+    }
+    out += decoder.decode(value, { stream: true });
+  }
+  out += decoder.decode();
+  return out;
+}
+
 export async function parseBody<T>(req: NextRequest, schema: ZodType<T>): Promise<T> {
   // CSRF hardening: text/plain (or missing) content types are rejected so a
   // cross-site "simple request" can never reach the JSON parser.
@@ -30,14 +59,23 @@ export async function parseBody<T>(req: NextRequest, schema: ZodType<T>): Promis
   // Memory-DoS guard: reject oversized bodies BEFORE buffering them. The
   // largest legitimate payload is a 4 000-char playground message — 1 MB is a
   // generous ceiling that still blocks multi-GB unauthenticated uploads.
-  const contentLength = Number(req.headers.get("content-length") ?? "0");
-  if (contentLength > 1024 * 1024) {
-    throw new HttpError(API_ERROR_CODES.VALIDATION, "Payload too large", 413);
-  }
+  // Requests without a content-length header (chunked encoding) fall back to
+  // the bounded reader so the cap holds on the actual bytes.
+  const MAX_JSON_BYTES = 1024 * 1024;
+  const lengthHeader = req.headers.get("content-length");
   let raw: unknown;
   try {
-    raw = await req.json();
-  } catch {
+    if (lengthHeader !== null && lengthHeader !== "") {
+      if (Number(lengthHeader) > MAX_JSON_BYTES) {
+        throw new HttpError(API_ERROR_CODES.VALIDATION, "Payload too large", 413);
+      }
+      raw = await req.json();
+    } else {
+      const text = await readBoundedText(req, MAX_JSON_BYTES);
+      raw = text ? JSON.parse(text) : {};
+    }
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
     throw new HttpError(API_ERROR_CODES.VALIDATION, "Invalid JSON body", 400);
   }
   try {

@@ -140,6 +140,13 @@ export function streamChat(
           code = j.code ?? code;
           message = j.message ?? message;
         } catch { /* noop */ }
+        // Mirror request(): an expired session during streaming must drop the
+        // stale bearer token and reset the app to the signed-out state, instead
+        // of surfacing a generic error while "still signed in".
+        if (res.status === 401) {
+          setSessionToken(null);
+          unauthorizedHandler?.();
+        }
         onEvent({ type: "error", code, message });
         onEvent({ type: "end" }); // consumers clear streaming state safely
         return;

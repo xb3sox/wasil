@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 
@@ -16,21 +17,20 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({
+/**
+ * The saved UI language lives in the wasil_lang cookie (written by setLang),
+ * so the server renders the correct lang/dir with no post-paint flip.
+ */
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const saved = (await cookies()).get("wasil_lang")?.value;
+  const lang: "ar" | "en" = saved === "en" ? "en" : "ar";
   return (
-    <html lang="ar" dir="rtl" suppressHydrationWarning>
+    <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"} suppressHydrationWarning>
       <head>
-        {/* Pre-paint direction: restore saved language before first paint so
-            EN users don't get an RTL flash followed by a hydration flip. */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `try{var l=localStorage.getItem("wasil_lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr"}}catch(e){}`,
-          }}
-        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

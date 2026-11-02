@@ -71,7 +71,10 @@ export function LeadsView() {
   const [q, setQ] = React.useState("");
   const dq = useDebounced(q, 300);
   const [statusF, setStatusF] = React.useState<"ALL" | LeadStatus>("ALL");
-  const [sheetId, setSheetId] = React.useState<string | null>(null);
+  // Snapshot the selected lead — deriving it from the filtered list closed the
+  // sheet mid-interaction whenever a status change moved the lead out of the
+  // active filter (and dropped any unsaved notes with it).
+  const [sheetLead, setSheetLead] = React.useState<LeadDTO | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
 
   const leadsQ = useQuery({
@@ -86,7 +89,6 @@ export function LeadsView() {
     placeholderData: keepPreviousData,
   });
   const leads = leadsQ.data ?? [];
-  const sheetLead = leads.find((l) => l.id === sheetId) ?? null;
 
   const statusMut = useMutation({
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
@@ -242,14 +244,14 @@ export function LeadsView() {
                   <TableRow
                     key={lead.id}
                     className="cursor-pointer hover:bg-accent/50"
-                    onClick={() => setSheetId(lead.id)}
+                    onClick={() => setSheetLead(lead)}
                   >
                     <TableCell>
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSheetId(lead.id);
+                          setSheetLead(lead);
                         }}
                         className="flex items-center gap-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card rounded-md"
                         aria-label={`${t("biz.leads.viewAria")}: ${lead.name}`}
@@ -316,7 +318,7 @@ export function LeadsView() {
       )}
 
       {/* Details sheet */}
-      <Sheet open={!!sheetLead} onOpenChange={(o) => !o && setSheetId(null)}>
+      <Sheet open={!!sheetLead} onOpenChange={(o) => !o && setSheetLead(null)}>
         <SheetContent
           side={dir === "rtl" ? "left" : "right"}
           className="scroll-slim w-full overflow-y-auto sm:max-w-sm"
@@ -347,6 +349,10 @@ function LeadSheetBody({
   const { toast } = useToast();
 
   const [notes, setNotes] = React.useState(lead.notes ?? "");
+  // Local status mirror: the sheet lead is a snapshot (so filter changes can't
+  // close the sheet mid-edit), so the Select must track the picked value here
+  // instead of waiting for the list refetch.
+  const [status, setStatus] = React.useState<LeadStatus>(lead.status);
 
   const statusMut = useMutation({
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
@@ -429,8 +435,11 @@ function LeadSheetBody({
           <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colStatus")}</p>
           {canAgent ? (
             <Select
-              value={lead.status}
-              onValueChange={(v) => statusMut.mutate({ id: lead.id, status: v as LeadStatus })}
+              value={status}
+              onValueChange={(v) => {
+                setStatus(v as LeadStatus);
+                statusMut.mutate({ id: lead.id, status: v as LeadStatus });
+              }}
               disabled={statusMut.isPending}
             >
               <SelectTrigger size="sm" className="w-full" aria-label={t("biz.leads.colStatus")}>

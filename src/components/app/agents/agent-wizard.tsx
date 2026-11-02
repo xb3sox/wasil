@@ -142,7 +142,10 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
     if (okCount > 0) setKnCount((c) => c + okCount);
     setPending([]);
     qc.invalidateQueries({ queryKey: ["knowledge", agent.id] });
-    qc.invalidateQueries({ queryKey: ["knowledge", "org"] });
+    // The org-wide list (KnowledgeView + SourceManager's "all" filter) is keyed
+    // ["knowledge","all"] — "org" was a key nothing reads, so those views kept
+    // stale counts after wizard-created sources.
+    qc.invalidateQueries({ queryKey: ["knowledge", "all"] });
   };
 
   /** Creates the DRAFT agent on first entry to the preview step (or syncs persona edits later). */

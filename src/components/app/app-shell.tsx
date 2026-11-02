@@ -94,6 +94,10 @@ export function AppShell() {
       await api.org.switch(m.org.id);
       setActiveOrgClientId(m.org.id);
       setActiveOrg(m.org, m.role);
+      // Reset navigation BEFORE invalidating: agent-detail/inbox selections
+      // point at the previous org's rows — their org-scoped queries would 404
+      // and leave permanent retry-forever error screens.
+      useApp.getState().navigate("overview");
       // Refetch everything — every view is scoped to the active org.
       await qc.invalidateQueries();
       toast({ title: t("org.switched", { name: m.org.name }) });

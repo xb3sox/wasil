@@ -34,21 +34,27 @@ export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
   try {
     const { publicId } = await params;
-    const { visitorId, conversationId, message } = await parseBody(req, schema);
-
-    const rl = rateLimit(`wmsg:${clientIp(req)}`, 30, 5 * 60_000); // IP-only key: visitorId is client-controlled
-    if (!rl.ok) {
-      return jsonOk(
-        { code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الرسائل — انتظر قليلًا ثم أعد المحاولة." },
-        { status: 429 },
-      );
-    }
-
+    // Agent + CORS first: every response from this point (including the 429)
+    // must carry the allowlist CORS headers or cross-site customers can't read it.
     const agent = await db.agent.findUnique({ where: { publicId } });
     if (!agent || agent.status !== "ACTIVE") throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
     assertAllowedOrigin(agent.allowedOrigins, req);
     const cors = widgetCorsHeaders(agent.allowedOrigins, req);
 
+    // Rate limit BEFORE body parsing — the one fully-public chat endpoint must
+    // never buffer unauthenticated bodies for requests it is about to reject.
+    const rl = rateLimit(`wmsg:${clientIp(req)}`, 30, 5 * 60_000); // IP-only key: visitorId is client-controlled
+    if (!rl.ok) {
+      return withCors(
+        jsonOk(
+          { code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الرسائل — انتظر قليلًا ثم أعد المحاولة." },
+          { status: 429 },
+        ),
+        cors,
+      );
+    }
+
+    const { visitorId, conversationId, message } = await parseBody(req, schema);
     await assertMessageQuota(agent.orgId);
 
     // Visitor binding: a supplied conversationId may only be reused by the same

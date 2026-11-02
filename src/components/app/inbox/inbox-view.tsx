@@ -210,8 +210,13 @@ export function InboxView() {
     mutationFn: (v: { content: string; asNote: boolean }) =>
       api.conversations.send(selectedId as string, { content: v.content, asNote: v.asNote || undefined }),
     onSuccess: (_d, v) => {
-      setText("");
-      stickRef.current = true;
+      // Only flush the composer if this conversation is STILL selected — on a
+      // slow link the success callback fires after the user may have switched
+      // conversations and started a new draft (which must not be erased).
+      if (useApp.getState().conversationId === selectedId) {
+        setText("");
+        stickRef.current = true;
+      }
       qc.invalidateQueries({ queryKey: ["messages", selectedId] });
       invalidateConv(selectedId);
       toast({ title: t(v.asNote ? "inbox.toastNoteAdded" : "inbox.toastReplySent") });

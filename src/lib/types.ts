@@ -8,7 +8,7 @@ export type AgentPurpose = "SUPPORT" | "SALES" | "APPOINTMENTS" | "GENERAL";
 export type Tone = "PROFESSIONAL" | "FRIENDLY" | "CONCISE" | "SAUDI";
 export type ResponseLength = "CONCISE" | "BALANCED" | "DETAILED";
 
-export type KnowledgeType = "PDF" | "TXT" | "MD" | "DOCX" | "URL" | "FAQ" | "TEXT";
+export type KnowledgeType = "PDF" | "TXT" | "MD" | "DOCX" | "CSV" | "JSON" | "URL" | "FAQ" | "TEXT";
 export type KnowledgeStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED";
 
 export type Channel = "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND";

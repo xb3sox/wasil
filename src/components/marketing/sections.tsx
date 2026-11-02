@@ -170,7 +170,7 @@ export function TrustStrip() {
   const { lang } = useI18n();
   return (
     <section
-      className="py-16 md:py-20"
+      className="py-16 md:py-24"
       aria-label={lang === "ar" ? "آراء العملاء" : "Customer testimonials"}
     >
       <div className="mx-auto max-w-7xl px-4">

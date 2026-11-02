@@ -48,17 +48,36 @@ interface I18nCtx {
 
 const Ctx = createContext<I18nCtx | null>(null);
 
-export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("ar");
+export function I18nProvider({ children, initialLang = "ar" }: { children: React.ReactNode; initialLang?: Lang }) {
+  // The server resolves the language from the wasil_lang cookie (page.tsx +
+  // layout.tsx) so SSR already renders the right strings and direction —
+  // no RTL flash, no post-hydration flip for saved-EN visitors.
+  const [lang, setLangState] = useState<Lang>(initialLang);
 
+  // Legacy migration: versions before the cookie stored the choice in
+  // localStorage only. Adopt it once, then persist to the cookie for SSR.
+  const migrated = React.useRef(false);
   useEffect(() => {
-    const saved = typeof window !== "undefined" ? (localStorage.getItem("wasil_lang") as Lang | null) : null;
-    if (saved === "ar" || saved === "en") {
-      // defer restore (avoids sync setState in effect and hydration mismatch)
-      const id = window.setTimeout(() => setLangState(saved), 0);
+    if (migrated.current) return;
+    migrated.current = true;
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage.getItem("wasil_lang");
+    } catch {
+      /* private mode */
+    }
+    if ((saved === "ar" || saved === "en") && saved !== initialLang) {
+      const id = window.setTimeout(() => {
+        setLangState(saved as Lang);
+        try {
+          document.cookie = `wasil_lang=${saved}; path=/; max-age=31536000; samesite=lax`;
+        } catch {
+          /* ignore */
+        }
+      }, 0);
       return () => window.clearTimeout(id);
     }
-  }, []);
+  }, [initialLang]);
 
   useEffect(() => {
     const dir = lang === "ar" ? "rtl" : "ltr";
@@ -72,6 +91,11 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem("wasil_lang", l);
     } catch {
       /* private mode */
+    }
+    try {
+      document.cookie = `wasil_lang=${l}; path=/; max-age=31536000; samesite=lax`;
+    } catch {
+      /* ignore */
     }
   }, []);
 

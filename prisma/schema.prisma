@@ -133,6 +133,7 @@ model Agent {
   knowledge     KnowledgeSource[]
   conversations Conversation[]
   usage         UsageRecord[]
+  analyticsEvents AnalyticsEvent[]
 
   @@index([orgId, status])
 }
@@ -339,7 +340,11 @@ model AnalyticsEvent {
   metadata   String?
   occurredAt DateTime @default(now())
 
-  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  // Without the relation, agent hard-deletes left dangling agentIds: org-level
+  // event counts kept including the deleted agent while per-agent views
+  // dropped it — the two surfaces silently disagreed.
+  agent Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
 
   @@index([orgId, eventType, occurredAt])
 }

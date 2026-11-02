@@ -396,6 +396,17 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
           <div className="scroll-slim flex-1 space-y-2 overflow-y-auto p-4">
             {previewQ.isLoading ? (
               [0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)
+            ) : previewQ.isError ? (
+              <div className="flex flex-col items-center gap-2 py-6">
+                <p className="flex items-center gap-1.5 text-sm text-destructive">
+                  <CircleAlert className="size-4" aria-hidden />
+                  {t("common.error")}
+                </p>
+                <Button variant="outline" size="sm" onClick={() => void previewQ.refetch()}>
+                  <RotateCcw className="size-3.5" aria-hidden />
+                  {t("common.retry")}
+                </Button>
+              </div>
             ) : (previewQ.data?.chunks ?? []).length === 0 ? (
               <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">{t("agents.smNoChunks")}</p>
             ) : (

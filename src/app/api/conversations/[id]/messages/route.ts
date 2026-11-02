@@ -20,12 +20,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const ctx = await requireAuth("SUPPORT_AGENT");
     const { id } = await params;
     await getOrgConversation(ctx.orgId, id);
+    // Newest window, chronologically ordered — "asc" + take returned the
+    // OLDEST 300, silently hiding the most recent turns of long threads.
     const messages = await db.message.findMany({
       where: { conversationId: id },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take: 300,
     });
-    return jsonOk(messages.map(toMessageDTO));
+    return jsonOk(messages.reverse().map(toMessageDTO));
   } catch (e) {
     return handleApiError(e);
   }

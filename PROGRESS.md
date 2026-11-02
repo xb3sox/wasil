@@ -1,9 +1,50 @@
 # Wasil AI — واصل AI — PROGRESS.md
 
 ## Current phase
-**Phase 14 (round-4 review: code + UX + design system) — complete, browser-verified.**
+**Phase 15 (round-5 review: code + UX + design system) — complete, browser-verified.**
 
-## Round-4 review (latest session) — issues found & fixed
+## Round-5 review (latest session) — issues found & fixed
+Backend (P1):
+1. **Knowledge file upload route was missing from the tree again** (regression of the round-4 fix — `api/knowledge/upload` had vanished, so the UI's Upload button 405ed against the `[id]` route). Restored: multipart 10 MB dual gate (header + actual bytes), extension allowlist (PDF/DOCX/TXT/MD/CSV/JSON — CSV/JSON added to the `KnowledgeType` union), shared `kadd` bucket, actionable Arabic parse errors, `createKnowledgeSource` pipeline. Verified E2E: TXT → READY (1 chunk), `.exe` → 415.
+
+Backend (P2):
+2. **Org-level knowledge sources (`agentId = null`) were invisible to every agent** — the engine always filtered chunks by the concrete agentId, so org-wide sources passed quota, ingested to READY, then never answered a question. `retrieve()` now matches `{ agentId } OR { agentId: null }`.
+3. **Widget message route parsed bodies before rate-limiting** — the one fully-public chat endpoint buffered unauthenticated JSON first, and the 1 MB content-length gate was bypassable via chunked encoding. Reordered (agent lookup → CORS → rate limit → body) and `parseBody` now enforces the cap DURING streaming with a bounded reader when no content-length header exists. The 429 also carries CORS headers now (cross-site customers could never read it before).
+4. **AI provider calls had no timeout** — a stalled provider stream hung the SSE response / webhook loop forever. `withTimeout` (60 s total) + `withIdleTimeout` (60 s per-chunk watchdog) now wrap provider calls; aborts surface as the existing `AI_PROVIDER` error event.
+5. **Human takeover replies could never reach a widget visitor** — staff replies were persisted but no widget endpoint exposed them (visitor thread went silent from both sides). New visitor-scoped poll endpoint `GET /api/widget/[publicId]/messages` (conversation+visitor bound, NOTEs never returned, CORS + rate limit) and the widget polls every 4 s while open, priming the seen-set on the first pass. **Verified E2E cross-tab: staff reply delivered to the visitor's widget in <5 s.**
+
+Backend (P3):
+6. Inbox messages endpoint returned the *oldest* 300 of long threads — flipped to newest-300 (desc + reverse), same pattern as the engine history.
+7. Analytics overview: custom range hard-capped at 366 days (the series bucketing is range-proportional); the usage meter numerator now covers the same monthly billing period as its denominator (was range-scoped 7d vs monthly limit — deceptively low bar).
+8. Invite acceptance at registration re-checks the plan member cap (fail-soft: registration always succeeds, over-cap acceptance is skipped) — a stale invite could previously push membership past the plan limit.
+9. `AnalyticsEvent.agentId` gained a real relation with `onDelete: SetNull` (agent hard-deletes previously left dangling ids — org-level and per-agent analytics disagreed).
+
+Frontend (P2):
+10. **Org switch stranded the current view on the previous org's resources** → permanent 404/retry screens (agent-detail, inbox selection). `switchOrg` now resets navigation to overview before invalidating queries.
+11. **Overview was role-unaware** — VIEWERs got a permanent error card ("Recent conversations" 403s) and hero/checklist/quick-action CTAs routed non-managers into 403 views. All overview queries + CTAs now respect the same NAV min-role table (`VIEW_MIN_ROLE`), with cards hidden when nothing is permitted.
+12. **Lead detail Sheet self-closed when a status change moved the lead out of the active filter** (dropping unsaved notes). The sheet now holds a snapshot lead; the status Select mirrors changes locally (`status` state) so it doesn't visually revert. Verified in-browser: change status under an active filter → sheet stays open, shows the new status.
+13. **EN-mode restore was defeated on mount** — the provider's mount effect flipped saved-EN visitors back to Arabic/RTL for a paint (undoing the pre-paint script), and SSR always rendered Arabic. Durable fix: the saved language now lives in the `wasil_lang` cookie — layout + page read it server-side (correct lang/dir/strings on first paint, no flash), the provider initializes from it, `setLang` writes it, and legacy localStorage preferences migrate once. Verified: `wasil_lang=en` → SSR `lang=en dir=ltr` + English content.
+14. `streamChat` now mirrors `request()`'s 401 handling (drop bearer + global sign-out reset) instead of leaving the app "signed in" with a dead session during playground streams.
+15. Inbox composer flush is guarded by "still selected" — a slow reply from conversation A can no longer erase a draft typed in conversation B.
+16. Knowledge preview Sheet shows an error+retry state on fetch failure (previously claimed "no chunks yet").
+17. Agent wizard invalidates the real org-wide cache key `["knowledge","all"]` (was `["knowledge","org"]`, a key nothing reads).
+
+Widget (public/widget.js):
+18. **Bot bubbles were white-on-white** (~1:1 — the chat looked empty): `.w-msg.bot` now carries `background: var(--w-color)`. Verified in-browser (teal).
+19. **Locale detection was a tautology** (`"ar" : "ar"`) — every English string was dead code and EN host sites were forced RTL. Proper navigator detection; bubble direction now uses the app's Arabic≥Latin counting rule (the old dead-branch heuristic is gone).
+20. A11y pass: panel `role="dialog"` + `aria-modal` + dynamic label, messages `role="log" aria-live="polite"`, typing indicator `role="status"` with a real label, minimal Tab focus trap (fullscreen mobile panel no longer swallows keyboard users), brand credit is a real link (the CSS for `.w-brand a` previously targeted nothing).
+21. iOS Safari auto-zoom: input font-size 16px on ≤480px (fullscreen panel previously zoomed ~1.6× on tap, clipping header/composer).
+22. Error states: server messages (rate limit/quota) are surfaced verbatim instead of a generic "network" lie; boot failure disables the composer with a visible system message (no more silent dead-send).
+23. Citation parity: `meta.sources` are collected and rendered as a sources line under the AI bubble (the landing hero mock advertises a citation chip; the real widget never showed one). Verified live: "Sources: …" under a grounded answer.
+24. **Zombie-launcher race fixed for real** — a late-executing widget.js read the *current* `__wasilWidgetGen` at execution time and always passed the staleness check (found live: launcher survived onto the dashboard). The host now stamps its generation on the script tag (`data-gen`) and the script compares against that.
+
+Marketing/design system:
+25. Pricing cards showed the currency twice ("SAR 449 SAR / month") — `priceUnit` is now cadence-only ("/ month" / "/ شهريًا") since `fmtSAR` already embeds the currency.
+26. Hero chat mock had sides/colors inverted vs both real surfaces (customer in brand color at the wrong side) — swapped to match the widget/inbox convention; typing indicator uses the unused `landing.chatTyping` key instead of announcing literal "…".
+27. TrustStrip vertical rhythm aligned to the rest of the landing (`md:py-24`).
+28. Deleted the dead Tailwind v3 `tailwind.config.ts` (never loaded under v4 CSS-first config; its `hsl(var(--…))` wrappers would produce garbage if ever reactivated).
+
+## Round-4 review (previous session) — issues found & fixed
 Backend (P1):
 1. **WhatsApp webhook GET handshake only matched the newest org's verify token** — Meta verification broke for every tenant except the globally latest connection. Fixed: scan all live connections' verifyTokens (mirrors the POST tenant-resolution policy); handshake wrapped in try/catch.
 

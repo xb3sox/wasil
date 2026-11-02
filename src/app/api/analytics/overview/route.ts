@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { riyadhDayKey } from "@/lib/tz";
-import { getEntitlements } from "@/lib/server/usage";
+import { getEntitlements, currentPeriodStart } from "@/lib/server/usage";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { AnalyticsOverview } from "@/lib/types";
 
@@ -19,6 +19,11 @@ function rangeToDates(range: string, from?: string, to?: string): { start: Date;
     const end = new Date(`${to}T23:59:59+03:00`);
     if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) {
       throw new HttpError("VALIDATION", "نطاق تاريخ غير صالح", 400);
+    }
+    // The series bucketing loads every row's createdAt in range — a 10-year
+    // span is a self-DoS. Hard-cap at 366 days.
+    if (end.getTime() - start.getTime() > 366 * 24 * 3600 * 1000) {
+      throw new HttpError("VALIDATION", "النطاق المخصص يتجاوز 366 يومًا", 400);
     }
     return { start, end, key: "custom" };
   }
@@ -120,8 +125,16 @@ export async function GET(req: NextRequest) {
       /* org missing — keep 0 */
     }
 
+    // The meter pairs "used / monthly limit", so the numerator must cover the
+    // SAME billing period as the denominator — a range-scoped sum (default 7d)
+    // under-reported quota consumption and showed a deceptively low bar.
+    const monthAgg = await db.usageRecord.aggregate({
+      where: { orgId: ctx.orgId, createdAt: { gte: currentPeriodStart() }, operation: "CHAT" },
+      _sum: { billableUnits: true, inputTokens: true, outputTokens: true, providerCost: true },
+    });
+
     const usage = {
-      usedMessages: usageAgg._sum.billableUnits ?? 0,
+      usedMessages: monthAgg._sum.billableUnits ?? 0,
       inputTokens: usageAgg._sum.inputTokens ?? 0,
       outputTokens: usageAgg._sum.outputTokens ?? 0,
       providerCost: usageAgg._sum.providerCost ?? 0,

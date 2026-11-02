@@ -61,9 +61,11 @@ function Bubble({
       transition={bubbleMotion}
       className={cn(
         "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
+        // Match the real surfaces: visitor (customer) sits at inline-start in a
+        // neutral bubble; the agent/bot sits at inline-end in the brand color.
         isCustomer
-          ? "self-end rounded-ee-md bg-primary text-primary-foreground"
-          : "self-start rounded-es-md border bg-card text-card-foreground",
+          ? "self-start rounded-es-md border bg-card text-card-foreground"
+          : "self-end rounded-ee-md bg-primary text-primary-foreground",
       )}
     >
       {children}
@@ -72,13 +74,14 @@ function Bubble({
 }
 
 function TypingBubble({ side }: { side: Side }) {
+  const { t } = useI18n();
   return (
     <div
       role="status"
-      aria-label="…"
+      aria-label={t("landing.chatTyping")}
       className={cn(
         "flex items-center gap-1.5 rounded-2xl border bg-card px-3.5 py-3 shadow-sm",
-        side === "customer" ? "self-end rounded-ee-md" : "self-start rounded-es-md",
+        side === "customer" ? "self-start rounded-es-md" : "self-end rounded-ee-md",
       )}
     >
       <span className="typing-dot size-1.5 rounded-full bg-muted-foreground" />

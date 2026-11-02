@@ -151,6 +151,41 @@ export interface AgentTurnContext {
   stream: boolean;
 }
 
+const AI_TIMEOUT_MS = 60_000;
+
+/** Rejects if the provider promise doesn't settle within the budget. */
+function withTimeout<T>(p: Promise<T>, ms: number = AI_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, rej) => {
+      timer = setTimeout(() => rej(new Error("AI_TIMEOUT")), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Wraps a provider stream with an IDLE watchdog: every chunk resets the timer,
+ * so a stalled connection (headers received, then silence) aborts the turn
+ * instead of hanging the SSE response / webhook loop forever.
+ */
+async function* withIdleTimeout<T>(iter: AsyncIterable<T>, ms: number = AI_TIMEOUT_MS): AsyncGenerator<T> {
+  const it = iter[Symbol.asyncIterator]();
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const watchdog = new Promise<never>((_, rej) => {
+      timer = setTimeout(() => rej(new Error("AI_TIMEOUT")), ms);
+    });
+    try {
+      const { done, value } = await Promise.race([it.next(), watchdog]);
+      if (done) return;
+      yield value;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<StreamEvent> {
   const system = buildSystemPrompt(ctx);
   // Per SDK skill docs: system prompt is the first message with role 'assistant',
@@ -169,12 +204,14 @@ export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<Strea
   let full = "";
   try {
     if (ctx.stream) {
-      const stream = await z.chat.completions.create(
-        { messages: messages as never, thinking: { type: "disabled" }, stream: true } as never,
+      const stream = await withTimeout(
+        z.chat.completions.create(
+          { messages: messages as never, thinking: { type: "disabled" }, stream: true } as never,
+        ),
       );
       const decoder = new TextDecoder();
       let buf = "";
-      for await (const chunk of stream as unknown as AsyncIterable<Uint8Array | number[]>) {
+      for await (const chunk of withIdleTimeout(stream as unknown as AsyncIterable<Uint8Array | number[]>)) {
         const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(Object.values(chunk as unknown as Record<string, number>));
         buf += decoder.decode(bytes, { stream: true });
         const lines = buf.split("\n");
@@ -214,7 +251,9 @@ export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<Strea
         }
       }
     } else {
-      const completion = await z.chat.completions.create({ messages: messages as never, thinking: { type: "disabled" } } as never);
+      const completion = await withTimeout(
+        z.chat.completions.create({ messages: messages as never, thinking: { type: "disabled" } } as never),
+      );
       full = completion.choices[0]?.message?.content ?? "";
       if (!full) throw new Error("empty completion");
       // emit in word chunks for a smooth typing feel

@@ -15,15 +15,17 @@
   window.__wasilWidgetLoaded = true;
 
   // Generation token: the host SPA bumps window.__wasilWidgetGen whenever the
-  // page that requested the widget is mounted/unmounted. We capture the value
-  // at script start and re-check right before creating the root DOM — if the
-  // generation moved on (e.g. the visitor signed in while this script was still
-  // loading) we abort silently instead of resurrecting the launcher.
-  var gen = window.__wasilWidgetGen;
-
+  // page that requested the widget is mounted/unmounted. The requesting page
+  // stamps ITS generation on the script tag (data-gen) — an async script that
+  // executes late must compare that stamp against the CURRENT value; reading
+  // window.__wasilWidgetGen directly here would always yield the latest
+  // generation and defeat the stale-check for zombie boots.
   var script =
     document.currentScript ||
     document.querySelector('script[data-agent][src*="widget.js"]');
+  var gen = script && script.hasAttribute("data-gen")
+    ? Number(script.getAttribute("data-gen"))
+    : window.__wasilWidgetGen;
   var PUBLIC_ID = (script && script.getAttribute("data-agent")) || window.WasilAgentId || "public-demo";
 
   // The widget is served from OUR origin but embedded on customer sites, so
@@ -34,11 +36,13 @@
     if (script && script.src) API_BASE = new URL(script.src).origin;
   } catch (e) { /* relative src — stay same-origin */ }
 
-  var LANG = (navigator.language || "ar").indexOf("ar") === 0 ? "ar" : "ar"; // Arabic-first
+  // Real locale detection (the previous ternary returned "ar" in both branches,
+  // making every English string unreachable and forcing RTL on EN host sites).
+  var LANG = ((navigator.language || "ar").toLowerCase().indexOf("ar") === 0) ? "ar" : "en";
   var RTL = LANG === "ar";
   var COLOR = "#0f766e";
   var POSITION = "end";
-  var DISPLAY_NAME = "المساعد الذكي";
+  var DISPLAY_NAME = RTL ? "المساعد الذكي" : "AI Assistant";
   var GREETING = RTL ? "مرحبًا! كيف أقدر أخدمك اليوم؟" : "Hi! How can I help you today?";
   var MAX_HISTORY = 50;
 
@@ -67,6 +71,14 @@
       localStorage.setItem(k, JSON.stringify(v));
     } catch (e) {}
     return null;
+  }
+
+  // Direction heuristic — matches the in-app composer rule (Arabic char count
+  // vs Latin char count), so mixed sentences render identically everywhere.
+  function dirOf(text) {
+    var ar = (String(text).match(/[\u0600-\u06FF]/g) || []).length;
+    var la = (String(text).match(/[A-Za-z]/g) || []).length;
+    return ar >= la ? "rtl" : "ltr";
   }
 
   var el = function (tag, cls, parent) {
@@ -98,7 +110,9 @@
     "#wasil-widget-root .w-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#fafaf8}",
     "#wasil-widget-root .w-msg{max-width:82%;padding:9px 12px;border-radius:14px;font-size:13.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word}",
     "#wasil-widget-root .w-msg.user{align-self:flex-start;background:#eef1ef;color:#1f2a2a;border-start-end-radius:4px}", /* RTL: visitor on start side */
-    "#wasil-widget-root .w-msg.bot{align-self:flex-end;color:#fff;border-start-start-radius:4px}",
+    // Bot bubbles MUST carry the brand background — white text without it was
+    // invisible on the white panel (~1:1 contrast).
+    "#wasil-widget-root .w-msg.bot{align-self:flex-end;background:var(--w-color);color:#fff;border-start-start-radius:4px}",
     "#wasil-widget-root .w-msg .w-cite{display:block;margin-top:6px;font-size:10px;opacity:.75}",
     "#wasil-widget-root .w-sys{align-self:center;font-size:11px;color:#8a8a83;background:#f0efe9;border-radius:999px;padding:4px 10px}",
     "#wasil-widget-root .w-typing{align-self:flex-end;display:flex;gap:3px;padding:12px 14px;background:#e7f0ee;border-radius:14px}",
@@ -114,7 +128,9 @@
     "#wasil-widget-root .w-send:disabled{opacity:.5;cursor:default}",
     "#wasil-widget-root .w-brand{font-size:9.5px;text-align:center;padding:4px;color:#999;background:#fff;flex-shrink:0}",
     "#wasil-widget-root .w-brand a{color:inherit;text-decoration:none}",
-    "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;inset-inline-end:0;inset-inline-start:0;width:100vw;height:100dvh;border-radius:0}}",
+    // iOS Safari auto-zooms the viewport when an input's font-size is <16px —
+    // on the fullscreen mobile panel that clipped the header/composer.
+    "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;inset-inline-end:0;inset-inline-start:0;width:100vw;height:100dvh;border-radius:0}#wasil-widget-root .w-input{font-size:16px}}",
   ].join("");
 
   var botIcon = '<svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h3a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h3V5.73A2 2 0 0 1 12 2zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';
@@ -122,6 +138,10 @@
   var chatIcon = '<svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM7 9h10v2H7V9zm0-4h10v2H7V5zm0 8h7v2H7v-2z"/></svg>';
 
   var root, panel, msgs, input, sendBtn, typing, conversationId = null, history = [], streaming = false;
+  var booted = false;
+  var pendingCites = null;
+  var seenIds = {};
+  var pollPrimed = false;
 
   function applyConfig() {
     if (!root) return;
@@ -149,6 +169,9 @@
     launcher.onclick = toggle;
 
     panel = el("div", "w-panel", root);
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", DISPLAY_NAME);
     var head = el("div", "w-head", panel);
     head.style.background = COLOR;
     var ava = el("div", "w-ava", head);
@@ -163,6 +186,9 @@
     close.onclick = toggle;
 
     msgs = el("div", "w-msgs", panel);
+    msgs.setAttribute("role", "log");
+    msgs.setAttribute("aria-live", "polite");
+    msgs.setAttribute("aria-label", RTL ? "سجل المحادثة" : "Conversation log");
     var foot = el("div", "w-foot", panel);
     input = el("input", "w-input", foot);
     input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
@@ -180,37 +206,71 @@
     sendBtn.setAttribute("aria-label", RTL ? "إرسال" : "Send");
     sendBtn.onclick = send;
 
-    el("div", "w-brand", panel).innerHTML = 'مدعوم بواصل AI';
+    // Attribution is a real link (the CSS rule for .w-brand a previously
+    // referenced an anchor that never existed).
+    var brand = el("div", "w-brand", panel);
+    var brandLink = document.createElement("a");
+    brandLink.href = (API_BASE || "/") + "/";
+    brandLink.target = "_blank";
+    brandLink.rel = "noopener noreferrer";
+    brandLink.textContent = RTL ? "مدعوم بواصل AI" : "Powered by Wasil AI";
+    brand.appendChild(brandLink);
 
     typing = el("div", "w-typing", msgs);
     typing.style.display = "none";
+    typing.setAttribute("role", "status");
+    typing.setAttribute("aria-label", RTL ? "يكتب الآن…" : "Typing…");
     typing.innerHTML = "<i></i><i></i><i></i>";
 
-    // Escape closes the panel (keyboard a11y). Self-removing: the host may
-    // legitimately re-execute this script (SPA re-entry), and an anonymous
-    // listener would leak one handler + detached DOM per boot.
+    // Escape closes the panel (keyboard a11y) + a minimal focus trap so Tab
+    // cannot fall through the fullscreen/mobile dialog into the host page.
+    // Self-removing: the host may legitimately re-execute this script (SPA
+    // re-entry), and an anonymous listener would leak one handler + detached
+    // DOM per boot.
     var onKey = function (e) {
       if (!root || !root.isConnected) {
         document.removeEventListener("keydown", onKey);
         return;
       }
-      if (e.key === "Escape" && panel && panel.classList.contains("open")) toggle();
+      if (!panel || !panel.classList.contains("open")) return;
+      if (e.key === "Escape") {
+        toggle();
+        return;
+      }
+      if (e.key === "Tab") {
+        var focusables = panel.querySelectorAll("button:not([disabled]), input:not([disabled]), a[href]");
+        if (!focusables.length) return;
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     document.addEventListener("keydown", onKey);
+
+    // Staff-reply polling: completes the human-handoff loop (agent replies are
+    // persisted server-side; without polling the escalated visitor never saw them).
+    setInterval(poll, 4000);
 
     boot();
   }
 
   function bubble(text, who, cite) {
     var b = el("div", "w-msg " + who, msgs);
-    b.dir = /[\u0600-\u06FF]/.test(text) && !/[A-Za-z]{3,}/.test(text.replace(/[\u0600-\u06FF\s\d\p{P}]/gu, "")) ? "rtl" : (/[\u0600-\u06FF]/.test(text) ? "rtl" : "ltr");
+    b.dir = dirOf(text);
     b.textContent = text;
-    if (cite) {
-      var c = el("span", "w-cite", b);
-      c.textContent = cite;
-    }
+    if (cite) appendCite(b, cite);
     msgs.scrollTop = msgs.scrollHeight;
     return b;
+  }
+  function appendCite(bubbleEl, cite) {
+    var c = el("span", "w-cite", bubbleEl);
+    c.textContent = cite;
   }
   function sysMsg(text) {
     el("div", "w-sys", msgs).textContent = text;
@@ -228,6 +288,9 @@
     var saved = store(LS_CONV);
     var hist = store(LS_HISTORY) || [];
     history = hist.slice(-MAX_HISTORY);
+    history.forEach(function (m) {
+      if (m.id) seenIds[m.id] = 1;
+    });
     fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/session", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -238,6 +301,7 @@
         return r.json();
       })
       .then(function (s) {
+        booted = true;
         COLOR = s.color || COLOR;
         DISPLAY_NAME = s.displayName || DISPLAY_NAME;
         POSITION = s.position === "start" ? "start" : "end";
@@ -249,6 +313,7 @@
         if (launcher) launcher.style.background = COLOR;
         if (head) head.style.background = COLOR;
         root.querySelector(".w-name").textContent = DISPLAY_NAME;
+        if (panel) panel.setAttribute("aria-label", DISPLAY_NAME);
         var greeting = s.greeting || GREETING;
         if (!history.length) {
           bubble(greeting, "bot");
@@ -256,13 +321,62 @@
           store(LS_HISTORY, history);
         } else {
           history.forEach(function (m) {
-            bubble(m.text, m.who);
+            bubble(m.text, m.who, m.cite);
           });
         }
       })
       .catch(function () {
+        // Boot failure must be visible AND block the composer — a silent
+        // dead-send (typing into a void) is the worst possible feedback.
+        booted = false;
+        if (input) {
+          input.disabled = true;
+          input.placeholder = RTL ? "المحادثة غير متاحة الآن" : "Chat unavailable";
+        }
+        if (sendBtn) sendBtn.disabled = true;
         sysMsg(RTL ? "تعذر تحميل المحادثة — أعد تحميل الصفحة" : "Could not load chat — reload the page");
       });
+  }
+
+  /**
+   * Polls visitor-visible messages (AGENT replies + SYSTEM notices). Internal
+   * staff NOTEs are never returned by the endpoint. The first poll primes the
+   * seen-set silently (history already renders the stored window); subsequent
+   * polls append only new messages.
+   */
+  function poll() {
+    if (!booted || !conversationId || streaming || document.hidden) return;
+    if (!panel || !panel.classList.contains("open")) return;
+    fetch(
+      API_BASE + "/api/widget/" + PUBLIC_ID + "/messages?conversationId=" + encodeURIComponent(conversationId) +
+        "&visitorId=" + encodeURIComponent(getVisitorId()),
+    )
+      .then(function (r) {
+        if (!r.ok) throw new Error("bad");
+        return r.json();
+      })
+      .then(function (d) {
+        var rows = d.messages || [];
+        if (!pollPrimed) {
+          rows.forEach(function (m) {
+            seenIds[m.id] = 1;
+          });
+          pollPrimed = true;
+          return;
+        }
+        rows.forEach(function (m) {
+          if (seenIds[m.id]) return;
+          if (m.senderType !== "AGENT" && m.senderType !== "SYSTEM" && m.senderType !== "AI") return;
+          seenIds[m.id] = 1;
+          if (m.senderType === "SYSTEM") {
+            sysMsg(m.content);
+          } else {
+            bubble(m.content, "bot");
+            pushHistory({ who: "bot", text: m.content, id: m.id });
+          }
+        });
+      })
+      .catch(function () { /* transient — next tick retries */ });
   }
 
   function toggle() {
@@ -281,7 +395,7 @@
 
   function send() {
     var text = (input.value || "").trim();
-    if (!text || streaming || !conversationId) return;
+    if (!text || streaming || !booted || !conversationId) return;
     input.value = "";
     bubble(text, "user");
     pushHistory({ who: "user", text: text });
@@ -299,7 +413,18 @@
       body: JSON.stringify({ visitorId: getVisitorId(), conversationId: conversationId, message: text }),
     })
       .then(function (res) {
-        if (!res.ok || !res.body) throw new Error("bad");
+        if (!res.ok || !res.body) {
+          // Surface the server's own message (rate limits, quota, …) instead of
+          // misreporting every rejection as a network failure.
+          return res
+            .json()
+            .catch(function () { return null; })
+            .then(function (j) {
+              var err = new Error((j && j.message) || "");
+              err.handled = true;
+              throw err;
+            });
+        }
         var reader = res.body.getReader();
         var decoder = new TextDecoder();
         var buf = "";
@@ -316,7 +441,10 @@
               if (!payload || payload === "[DONE]") return;
               try {
                 var ev = JSON.parse(payload);
-                if (ev.type === "meta" && ev.conversationId) conversationId = ev.conversationId;
+                if (ev.type === "meta") {
+                  if (ev.conversationId) conversationId = ev.conversationId;
+                  pendingCites = ev.sources || null;
+                }
                 if (ev.type === "delta") {
                   if (!botBubble) {
                     typing.style.display = "none";
@@ -324,15 +452,16 @@
                   }
                   acc += ev.text || "";
                   botBubble.textContent = acc;
-                  botBubble.dir = /[\u0600-\u06FF]/.test(acc) ? "rtl" : "ltr";
+                  botBubble.dir = dirOf(acc);
                   msgs.scrollTop = msgs.scrollHeight;
                 }
+                if (ev.type === "done" && ev.messageId) seenIds[ev.messageId] = 1;
                 if (ev.type === "action" && ev.action === "escalated") {
                   sysMsg(RTL ? "تم تحويلك لأحد أعضاء الفريق 🤝" : "Transferring you to our team 🤝");
                 }
                 if (ev.type === "error") {
                   typing.style.display = "none";
-                  sysMsg(ev.message || "خطأ");
+                  sysMsg(ev.message || (RTL ? "خطأ" : "Error"));
                 }
               } catch (e) {}
             });
@@ -341,18 +470,34 @@
         }
         return pump();
       })
-      .catch(function () {
+      .catch(function (err) {
         typing.style.display = "none";
-        sysMsg(RTL ? "تعذر الإرسال — تحقق من اتصالك" : "Send failed — check connection");
+        sysMsg(
+          (err && err.handled && err.message) ||
+            (RTL ? "تعذر الإرسال — تحقق من اتصالك" : "Send failed — check connection"),
+        );
         streaming = false;
         sendBtn.disabled = false;
+        msgs.scrollTop = msgs.scrollHeight;
       });
 
     function finish() {
       typing.style.display = "none";
       if (acc) {
-        pushHistory({ who: "bot", text: acc });
+        var citeText = "";
+        if (pendingCites && pendingCites.length) {
+          // Citation parity with the in-app surfaces — the landing hero mock
+          // advertises a citation chip, so the real widget must show sources.
+          var titles = [];
+          for (var i = 0; i < pendingCites.length && titles.length < 3; i++) {
+            if (pendingCites[i] && pendingCites[i].title) titles.push(pendingCites[i].title);
+          }
+          if (titles.length) citeText = (RTL ? "المصادر: " : "Sources: ") + titles.join(RTL ? "، " : ", ");
+        }
+        if (botBubble && citeText) appendCite(botBubble, citeText);
+        pushHistory({ who: "bot", text: acc, cite: citeText || undefined });
       }
+      pendingCites = null;
       streaming = false;
       sendBtn.disabled = false;
       msgs.scrollTop = msgs.scrollHeight;

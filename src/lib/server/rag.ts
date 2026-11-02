@@ -159,7 +159,10 @@ function expandQueryTokens(text: string): string[] {
 /** Tenant-scoped retrieval over an agent's knowledge (agentId=null → all org sources). */
 export async function retrieve(orgId: string, agentId: string | null, query: string, topK = 5, minScore = 0.06): Promise<RetrievedChunk[]> {
   const qVec = buildEmbeddingFromTokens(expandQueryTokens(query));
-  const where = { orgId, ...(agentId ? { agentId } : {}) };
+  // An agent's turns see its own sources PLUS org-level sources (agentId=null).
+  // Previously the filter was `{ orgId, agentId }`, which permanently hid
+  // org-wide sources from every agent even though the UI creates them.
+  const where = agentId ? { orgId, OR: [{ agentId }, { agentId: null }] } : { orgId };
   const chunks = await db.knowledgeChunk.findMany({
     where,
     select: { id: true, sourceId: true, idx: true, content: true, embedding: true },

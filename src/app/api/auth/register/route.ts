@@ -6,6 +6,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { createSession, hashPassword, slugify } from "@/lib/server/auth";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
+import { PLANS } from "@/lib/plans";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 
 const schema = z.object({
@@ -52,8 +53,17 @@ export async function POST(req: NextRequest) {
         });
         if (invite && invite.status === "PENDING" && invite.org && invite.email.toLowerCase() === email) {
           try {
-            await tx.membership.create({ data: { userId: user.id, orgId: invite.orgId, role: invite.role } });
-            await tx.invite.update({ where: { id: invite.id }, data: { status: "ACCEPTED" } });
+            // The cap was enforced when the invite was CREATED — a stale invite
+            // accepted months later could push membership past the plan limit
+            // (cap only counts memberships, pending invites re-checked at
+            // invite time). Fail soft: registration always succeeds; a
+            // cap-exceeded acceptance is skipped so the admin can re-invite.
+            const memberCount = await tx.membership.count({ where: { orgId: invite.orgId } });
+            const cap = PLANS[(invite.org.plan as keyof typeof PLANS) ?? "TRIAL"]?.members ?? PLANS.TRIAL.members;
+            if (memberCount < cap) {
+              await tx.membership.create({ data: { userId: user.id, orgId: invite.orgId, role: invite.role } });
+              await tx.invite.update({ where: { id: invite.id }, data: { status: "ACCEPTED" } });
+            }
           } catch (err) {
             // Already a member (userId_orgId unique) — accept silently.
             if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
