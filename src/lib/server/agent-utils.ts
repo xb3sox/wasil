@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
@@ -87,9 +88,14 @@ export function publicAgentData(agent: { publicId: string; name: string; greetin
 }
 
 export function genPublicId(): string {
+  // crypto.randomBytes, not Math.random — publicId gates the PUBLIC widget
+  // endpoints (config/session/message), so it must be unguessable:
+  // Math.random is not a CSPRNG and its output is predictable from a few
+  // observed values. 12 chars of base32 alphabet from 60 bits of CSPRNG entropy.
   const chars = "abcdefghijklmnopqrstuvwxyz234567";
+  const bytes = randomBytes(12);
   let s = "";
-  for (let i = 0; i < 12; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 12; i++) s += chars[bytes[i] % chars.length];
   return s;
 }
 
@@ -97,7 +103,17 @@ export function genPublicId(): string {
  * Enforce the agent's origin allowlist on public widget endpoints (config,
  * session, message). Policy: empty allowlist = allow all; non-browser clients
  * that send neither Origin nor Referer (server integrations) are allowed; a
- * present Origin/Referer must match an allowlisted host.
+ * present Origin/Referer must match an allowlisted host (a present-but-
+ * unparseable Origin — e.g. sandboxed "null" — fails closed with 403).
+ *
+ * Tradeoff note: the empty-allowlist default is intentionally permissive
+ * because the widget is a PUBLIC EMBED — a restrictive default would break
+ * every customer install, and Origin/Referer headers are trivially spoofable
+ * by non-browser clients anyway. This check is therefore UX-level hardening
+ * (misconfigured embeds, casual hotlinking), NOT the abuse boundary: the real
+ * defense against widget flooding is the per-IP daily ceiling + per-org daily
+ * cap + plan quota enforced in the widget message route (see
+ * /api/widget/[publicId]/message).
  */
 export function assertAllowedOrigin(
   allowedOrigins: string,

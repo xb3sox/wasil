@@ -76,7 +76,9 @@ const CHANNEL_LABEL: Record<string, string> = {
 const STATUS_DOT: Record<string, string> = {
   OPEN: "bg-primary",
   AI_HANDLING: "bg-primary",
-  HUMAN_HANDLING: "bg-primary",
+  // Amber in the inbox list too — the same status must not read as "resolved"
+  // (muted) or "AI active" (primary) on different screens.
+  HUMAN_HANDLING: "bg-warning",
   WAITING: "bg-warning",
   ESCALATED: "bg-destructive",
   RESOLVED: "bg-muted-foreground/40",
@@ -85,11 +87,13 @@ const STATUS_DOT: Record<string, string> = {
 function ErrRetry({ onRetry }: { onRetry: () => void }) {
   const { t } = useI18n();
   return (
-    <div className="flex items-center justify-center gap-2 py-8 text-sm text-destructive">
-      <AlertTriangle className="size-4" />
+    // role="alert" matches the agents-view error banner — screen readers
+    // announce the failure instead of silently showing a dead card.
+    <div role="alert" className="flex items-center justify-center gap-2 py-8 text-sm text-destructive">
+      <AlertTriangle className="size-4" aria-hidden />
       <span>{t("common.error")}</span>
       <Button variant="outline" size="sm" onClick={onRetry}>
-        <RefreshCw className="size-3.5" />
+        <RefreshCw className="size-3.5" aria-hidden />
         {t("common.retry")}
       </Button>
     </div>

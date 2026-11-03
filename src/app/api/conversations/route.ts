@@ -6,6 +6,9 @@ import { requireAuth } from "@/lib/server/guard";
 import { toConversationDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES } from "@/lib/types";
 
+// Page size + one extra row so `hasMore` can be derived without a count query.
+const PAGE_SIZE = 100;
+
 export async function GET(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
@@ -28,7 +31,7 @@ export async function GET(req: NextRequest) {
     if (!parsed.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "معايير تصفية غير صالحة", 400);
     const { status, channel, agentId, q } = parsed.data;
 
-    const conversations = await db.conversation.findMany({
+    const rows = await db.conversation.findMany({
       where: {
         orgId: ctx.orgId,
         ...(status ? { status } : {}),
@@ -52,9 +55,12 @@ export async function GET(req: NextRequest) {
         _count: { select: { messages: true } },
       },
       orderBy: { lastMessageAt: "desc" },
-      take: 100,
+      take: PAGE_SIZE + 1,
     });
-    return jsonOk(conversations.map(toConversationDTO));
+    // take+1 probe: hasMore without a second COUNT query; slice BEFORE mapping.
+    const hasMore = rows.length > PAGE_SIZE;
+    const page = rows.slice(0, PAGE_SIZE);
+    return jsonOk({ conversations: page.map(toConversationDTO), hasMore });
   } catch (e) {
     return handleApiError(e);
   }

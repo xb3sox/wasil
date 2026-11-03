@@ -27,17 +27,56 @@ export async function POST(req: NextRequest) {
     const existing = await db.user.findUnique({ where: { email } });
     if (existing) throw new HttpError(API_ERROR_CODES.CONFLICT, "هذا البريد مستخدم مسبقًا", 409);
 
+    // Invite expiry gate: a PENDING invite past its 7-day TTL is dead — reject
+    // the acceptance explicitly (the invitee must request a fresh invite).
+    // Unknown tokens / email mismatches keep the legacy silent-skip contract.
+    if (data.inviteToken) {
+      const stale = await db.invite.findUnique({ where: { token: data.inviteToken } });
+      if (
+        stale &&
+        stale.status === "PENDING" &&
+        stale.expiresAt &&
+        stale.expiresAt.getTime() < Date.now()
+      ) {
+        throw new HttpError(API_ERROR_CODES.VALIDATION, "انتهت صلاحية الدعوة — اطلب دعوة جديدة من مسؤول الفريق", 400);
+      }
+    }
+
     // Atomic signup: user + org + membership land together or not at all.
     const result = await db.$transaction(async (tx) => {
       const user = await tx.user.create({
-        data: { email, name: data.name, passwordHash: hashPassword(data.password) },
+        data: { email, name: data.name, passwordHash: await hashPassword(data.password) },
       });
 
       let orgId: string | null = null;
       if (data.orgName) {
-        const org = await tx.organization.create({
-          data: { name: data.orgName, slug: slugify(data.orgName), plan: "TRIAL" },
-        });
+        // Slug-conflict retry: slugify already appends a time-derived suffix, so
+        // a collision is rare — but concurrent signups with identical names can
+        // land in the same millisecond. On P2002(slug) regenerate the suffix and
+        // retry up to 3 times before surfacing the conflict.
+        let org: { id: string } | null = null;
+        for (let attempt = 0; attempt < 3 && !org; attempt++) {
+          try {
+            const created = await tx.organization.create({
+              data: {
+                name: data.orgName,
+                // First attempt keeps the canonical slug; retries mix the
+                // attempt counter into the hash input so the suffix changes.
+                slug: attempt === 0 ? slugify(data.orgName) : slugify(`${data.orgName} ${attempt}`),
+                plan: "TRIAL",
+              },
+              select: { id: true },
+            });
+            org = created;
+          } catch (err) {
+            const target = err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002"
+              ? String((err.meta as { target?: unknown } | null)?.target ?? "")
+              : "";
+            const isSlugConflict = err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002" && target.includes("slug");
+            if (!isSlugConflict || attempt === 2) throw err;
+          }
+        }
+        if (!org) throw new HttpError(API_ERROR_CODES.CONFLICT, "تعذر إنشاء المساحة — تعارض في المعرف، أعد المحاولة", 409);
         await tx.membership.create({ data: { userId: user.id, orgId: org.id, role: "OWNER" } });
         orgId = org.id;
       }
@@ -51,7 +90,10 @@ export async function POST(req: NextRequest) {
           where: { token: data.inviteToken },
           include: { org: true },
         });
-        if (invite && invite.status === "PENDING" && invite.org && invite.email.toLowerCase() === email) {
+        // Expired PENDING invites are rejected up-front above; this re-check is
+        // defense-in-depth for the invite lapsing between the gate and here.
+        const inviteExpired = !!invite?.expiresAt && invite.expiresAt.getTime() < Date.now();
+        if (invite && invite.status === "PENDING" && !inviteExpired && invite.org && invite.email.toLowerCase() === email) {
           try {
             // The cap was enforced when the invite was CREATED — a stale invite
             // accepted months later could push membership past the plan limit

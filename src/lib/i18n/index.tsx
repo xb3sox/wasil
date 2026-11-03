@@ -39,6 +39,19 @@ function lookup(dict: Dict, path: string): string | undefined {
   return typeof cur === "string" ? cur : undefined;
 }
 
+/**
+ * Arabic noun-number agreement for counts. Arabic picks the noun form by band:
+ * 1 → singular ("عميل واحد" style copy), 3–10 → plural noun ("عملاء"), and
+ * 0/2/11+ → singular noun ("عميل"). English has a single form, so callers pass
+ * the base string for both `one` and `many` there. Pairs with `…Few` dict keys
+ * (e.g. csat.rated / csat.ratedFew).
+ */
+export function pluralAr(n: number, forms: { one: string; few: string; many: string }): string {
+  if (n === 1) return forms.one;
+  if (n >= 3 && n <= 10) return forms.few;
+  return forms.many;
+}
+
 interface I18nCtx {
   lang: Lang;
   dir: "rtl" | "ltr";

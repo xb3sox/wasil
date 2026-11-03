@@ -11,21 +11,34 @@ const schema = z.object({ email: z.string().email().max(200), password: z.string
 // Precomputed hash — equalizes the scrypt CPU cost of a failed login so
 // response timing can't distinguish "unknown email" (which previously skipped
 // the ~50-100ms scrypt verify) from "wrong password", closing the user-
-// enumeration side-channel.
-const DUMMY_HASH = hashPassword("wasil-timing-equalizer");
+// enumeration side-channel. Hashing is now async (promisified scrypt), so the
+// dummy hash is computed lazily once and memoized as a promise.
+let dummyHashPromise: Promise<string> | null = null;
+function dummyHash(): Promise<string> {
+  dummyHashPromise ??= hashPassword("wasil-timing-equalizer");
+  return dummyHashPromise;
+}
 
 export async function POST(req: NextRequest) {
   try {
-    const rl = rateLimit(`login:${clientIp(req)}`, 10, 5 * 60_000);
-    if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — حاول بعد قليل", 429);
+    // Per-IP bucket — bounds brute force from one machine.
+    const ipRl = rateLimit(`login:${clientIp(req)}`, 10, 5 * 60_000);
+    if (!ipRl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — حاول بعد قليل", 429);
 
     const { email, password } = await parseBody(req, schema);
+    // Per-email bucket — header rotation (XFF spoofing, proxies) defeats any
+    // IP key, so one account must also be protected in its own right
+    // (10 attempts / 5 min / email). Generic 429 copy — never leak whether
+    // the account exists.
+    const emailRl = rateLimit(`login:email:${email.toLowerCase()}`, 10, 5 * 60_000);
+    if (!emailRl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — حاول بعد قليل", 429);
+
     const user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
     if (!user) {
-      verifyPassword(password, DUMMY_HASH);
+      await verifyPassword(password, await dummyHash());
       throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "بيانات الدخول غير صحيحة", 401);
     }
-    if (!verifyPassword(password, user.passwordHash)) {
+    if (!(await verifyPassword(password, user.passwordHash))) {
       throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "بيانات الدخول غير صحيحة", 401);
     }
     const token = await createSession(user.id);

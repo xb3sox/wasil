@@ -24,6 +24,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         content: `انضم ${ctx.userName} من فريق خدمة العملاء — الردود الآلية متوقفة الآن`,
       },
     });
+    // Match chat-engine behavior: every appended message bumps lastMessageAt,
+    // otherwise the inbox (sorted by lastMessageAt) buries the thread a human
+    // just took over.
+    await db.conversation.update({ where: { id }, data: { lastMessageAt: new Date() } });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id });
     createNotifications(ctx.orgId, [{ type: "ESCALATION", title: `${ctx.userName} استلم محادثة`, body: "تم إيقاف الردود الآلية لهذه المحادثة", resourceRef: id }]);
     emitWebhooks(ctx.orgId, "conversation.escalated", { conversationId: id, reason: "HUMAN_TAKEOVER", takenOverBy: ctx.userName });

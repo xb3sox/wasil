@@ -6,20 +6,30 @@ import { requireAuth } from "@/lib/server/guard";
 import { toAppointmentDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES } from "@/lib/types";
 
+// Same enum set the PATCH route validates transitions against — free strings
+// went straight into the Prisma where-clause before (.max(40) was the only gate).
+const STATUS_QUERY = z.enum(["REQUESTED", "CONFIRMED", "REJECTED", "CANCELLED", "COMPLETED"]).optional();
+
+// Page size + one extra row so `hasMore` can be derived without a count query.
+const PAGE_SIZE = 200;
+
 export async function GET(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
-    // Validate the filter param like conversations GET — free strings go into
-    // the Prisma where-clause, so bound them instead of trusting raw input.
-    const status = z.string().max(40).optional().safeParse(req.nextUrl.searchParams.get("status") ?? undefined);
+    // Validate the filter param like conversations GET — unbounded values must
+    // never reach the Prisma where-clause.
+    const status = STATUS_QUERY.safeParse(req.nextUrl.searchParams.get("status") || undefined);
     if (!status.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "قيمة الحالة غير صالحة", 400);
-    const appts = await db.appointmentRequest.findMany({
+    const rows = await db.appointmentRequest.findMany({
       where: { orgId: ctx.orgId, ...(status.data ? { status: status.data } : {}) },
       include: { contact: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
-      take: 200,
+      take: PAGE_SIZE + 1,
     });
-    return jsonOk(appts.map(toAppointmentDTO));
+    // take+1 probe: hasMore without a second COUNT query; slice BEFORE mapping.
+    const hasMore = rows.length > PAGE_SIZE;
+    const page = rows.slice(0, PAGE_SIZE);
+    return jsonOk({ appointments: page.map(toAppointmentDTO), hasMore });
   } catch (e) {
     return handleApiError(e);
   }

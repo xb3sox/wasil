@@ -1,5 +1,6 @@
 import "server-only";
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 import type { AuthUser } from "@/lib/types";
@@ -8,17 +9,26 @@ export const SESSION_COOKIE = "wasil_session";
 export const ACTIVE_ORG_COOKIE = "wasil_org";
 const SESSION_DAYS = 30;
 
-export function hashPassword(password: string): string {
+// Promisified scrypt — the sync variant (~50-100ms of CPU) blocked the event
+// loop on every login/register/password-check, stalling ALL concurrent
+// requests on the node. The async form yields the thread while the KDF runs.
+const scrypt = promisify(scryptCb) as (
+  password: string,
+  salt: string,
+  keylen: number,
+) => Promise<Buffer>;
+
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
-  const hash = scryptSync(password, salt, 64).toString("hex");
+  const hash = (await scrypt(password, salt, 64)).toString("hex");
   return `${salt}:${hash}`;
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   try {
     const [salt, hash] = stored.split(":");
     if (!salt || !hash) return false;
-    const candidate = scryptSync(password, salt, 64);
+    const candidate = await scrypt(password, salt, 64);
     const expected = Buffer.from(hash, "hex");
     return candidate.length === expected.length && timingSafeEqual(candidate, expected);
   } catch {

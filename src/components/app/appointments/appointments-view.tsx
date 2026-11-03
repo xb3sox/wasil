@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
-import { fmtDate, fmtRelative } from "@/lib/format";
+import { fmtDate, fmtPreferredTime, fmtRelative } from "@/lib/format";
 import type { AppointmentDTO, AppointmentStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -48,17 +48,6 @@ function actionsFor(status: AppointmentStatus): AppointmentStatus[] {
     default:
       return [];
   }
-}
-
-/** Formats a raw "HH:mm" preferred-time string safely (it is not a full date). */
-function fmtPreferredTime(time: string, lang: string): string {
-  const m = /^(\d{1,2}):(\d{2})/.exec(time.trim());
-  if (!m) return time;
-  const d = new Date(2000, 0, 1, Number(m[1]), Number(m[2]));
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
 }
 
 function ActionIcon({ status, className }: { status: AppointmentStatus; className?: string }) {

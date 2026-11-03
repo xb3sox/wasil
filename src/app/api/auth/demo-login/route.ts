@@ -8,6 +8,13 @@ import { API_ERROR_CODES } from "@/lib/types";
 /** One-click demo login — provisions the demo workspace idempotently. */
 export async function POST(req: Request) {
   try {
+    // Demo endpoints are a sandbox/demo affordance, not a production surface —
+    // they mint a known-credential session (demo1234) and seed fake data. In
+    // production they must 404 unless the operator explicitly opts in with
+    // ALLOW_DEMO=true (dev keeps working: NODE_ENV=development here).
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO !== "true") {
+      throw new HttpError(API_ERROR_CODES.NOT_FOUND, "غير موجود", 404);
+    }
     const rl = rateLimit(`demo:${clientIp(req as Request)}`, 12, 10 * 60_000);
     if (!rl.ok) {
       throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة", 429);

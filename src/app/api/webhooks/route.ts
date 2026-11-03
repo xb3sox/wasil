@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
+import { assertSafeWebhookUrl } from "@/lib/server/ingest";
 import { audit } from "@/lib/server/audit";
 import { toWebhookDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES, WEBHOOK_EVENTS } from "@/lib/types";
@@ -39,20 +40,28 @@ export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("ADMIN");
     const { url, events, description } = await parseBody(req, schema);
+    // SSRF gate: the URL is stored and later dereferenced by the SERVER on
+    // every matching event — localhost/private/metadata targets must never be
+    // registrable (see assertSafeWebhookUrl for the exact policy).
+    assertSafeWebhookUrl(url);
 
-    const activeCount = await db.webhookEndpoint.count({ where: { orgId: ctx.orgId, active: true } });
-    if (activeCount >= MAX_ACTIVE_WEBHOOKS) {
-      throw new HttpError(API_ERROR_CODES.QUOTA, "وصلت الحد الأقصى لعدد الويب هوكس", 429);
-    }
-
-    const webhook = await db.webhookEndpoint.create({
-      data: {
-        orgId: ctx.orgId,
-        url,
-        events: JSON.stringify([...new Set(events)]),
-        description,
-        secret: `whsec_${randomBytes(24).toString("hex")}`,
-      },
+    // Quota TOCTOU: the count-check and the create run inside one transaction
+    // (SQLite serializes writes) so N concurrent creates can't all pass the
+    // cap check and overshoot MAX_ACTIVE_WEBHOOKS.
+    const webhook = await db.$transaction(async (tx) => {
+      const activeCount = await tx.webhookEndpoint.count({ where: { orgId: ctx.orgId, active: true } });
+      if (activeCount >= MAX_ACTIVE_WEBHOOKS) {
+        throw new HttpError(API_ERROR_CODES.QUOTA, "وصلت الحد الأقصى لعدد الويب هوكس", 429);
+      }
+      return tx.webhookEndpoint.create({
+        data: {
+          orgId: ctx.orgId,
+          url,
+          events: JSON.stringify([...new Set(events)]),
+          description,
+          secret: `whsec_${randomBytes(24).toString("hex")}`,
+        },
+      });
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_WEBHOOK_CREATE, resourceRef: webhook.id, metadata: { url, events } });
     return jsonOk({ webhook: toWebhookDTO(webhook), secret: webhook.secret }, { status: 201 });

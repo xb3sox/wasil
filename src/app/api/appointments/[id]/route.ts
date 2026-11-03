@@ -30,6 +30,29 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (data.status && !TRANSITIONS[appt.status]?.includes(data.status)) {
       throw new HttpError("VALIDATION", `لا يمكن تغيير حالة الطلب من "${appt.status}" إلى "${data.status}"`, 400);
     }
+    // Double-booking guard: confirming a slot that another REQUESTED/CONFIRMED
+    // request already holds for the same service+date+time would book two
+    // customers into one slot. Reject with 409 before the transition.
+    if (data.status === "CONFIRMED" && appt.status === "REQUESTED") {
+      const clash = await db.appointmentRequest.findFirst({
+        where: {
+          orgId: ctx.orgId,
+          service: appt.service,
+          preferredDate: appt.preferredDate,
+          preferredTime: appt.preferredTime,
+          id: { not: appt.id },
+          status: { in: ["REQUESTED", "CONFIRMED"] },
+        },
+        select: { id: true },
+      });
+      if (clash) {
+        throw new HttpError(
+          API_ERROR_CODES.CONFLICT,
+          "يوجد موعد آخر لنفس الخدمة في نفس التاريخ والوقت — اختر وقتًا مختلفًا",
+          409,
+        );
+      }
+    }
     const updated = await db.appointmentRequest.update({
       where: { id },
       data,

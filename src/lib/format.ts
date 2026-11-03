@@ -50,6 +50,17 @@ export function fmtTime(d: string | Date, lang: string): string {
   }).format(date);
 }
 
+/** Formats a raw "HH:mm" (or "HH:mm:ss") preferred-time string safely (it is not a full date). */
+export function fmtPreferredTime(time: string, lang: string): string {
+  const m = /^(\d{1,2}):(\d{2})/.exec(time.trim());
+  if (!m) return time;
+  const d = new Date(2000, 0, 1, Number(m[1]), Number(m[2]));
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
 export function fmtRelative(d: string | Date, lang: string): string {
   const date = typeof d === "string" ? new Date(d) : d;
   const diff = Date.now() - date.getTime();

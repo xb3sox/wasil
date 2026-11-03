@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
+import { assertSafeWebhookUrl } from "@/lib/server/ingest";
 import { audit } from "@/lib/server/audit";
 import { toWebhookDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES, WEBHOOK_EVENTS } from "@/lib/types";
@@ -28,6 +29,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     const existing = await db.webhookEndpoint.findFirst({ where: { id, orgId: ctx.orgId } });
     if (!existing) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الويب هوك غير موجود", 404);
+
+    // SSRF gate — updates must clear the same bar create does, or the guard is
+    // bypassable by registering a safe URL then PATCHing it to an internal one.
+    if (url !== undefined) assertSafeWebhookUrl(url);
 
     const data: { active?: boolean; url?: string; events?: string; description?: string | null } = {};
     if (active !== undefined) data.active = active;

@@ -53,13 +53,19 @@ const FAQS: [string, string][] = [
   ["أبي أستبدل عطر ماذا أفعل؟", "الاستبدال متاح خلال 7 أيام من الاستلام بشرط أن يكون المنتج بحالته الأصلية وغير مفتوح. تواصل معنا وسنرتب عملية الاستبدال."],
 ];
 
-async function seedChunks(sourceId: string, orgId: string, agentId: string | null, text: string) {
+async function seedChunks(
+  client: Prisma.TransactionClient | typeof db,
+  sourceId: string,
+  orgId: string,
+  agentId: string | null,
+  text: string,
+) {
   const parts = text.split("\n\n").flatMap((p) => (p.trim().length > 600 ? [p.slice(0, 600), p.slice(600)] : [p]));
   let idx = 0;
   for (const content of parts) {
     if (content.trim().length < 20) continue;
     const { vector, terms } = buildEmbedding(content);
-    await db.knowledgeChunk.create({
+    await client.knowledgeChunk.create({
       data: { sourceId, orgId, agentId, idx, content: content.trim(), embedding: JSON.stringify(vector), terms, hash: hashContent(content) },
     });
     idx++;
@@ -100,7 +106,7 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
 
   if (!user) {
     user = await db.user.create({
-      data: { email: DEMO_EMAIL, name: "عبدالله الراشد", passwordHash: hashPassword("demo1234"), locale: "ar" },
+      data: { email: DEMO_EMAIL, name: "عبدالله الراشد", passwordHash: await hashPassword("demo1234"), locale: "ar" },
     });
   }
 
@@ -121,7 +127,7 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
 
   const staff = await db.user.upsert({
     where: { email: "noura@wasil.ai" },
-    create: { email: "noura@wasil.ai", name: "نورة القحطاني", passwordHash: hashPassword("demo-staff") },
+    create: { email: "noura@wasil.ai", name: "نورة القحطاني", passwordHash: await hashPassword("demo-staff") },
     update: {},
   });
   await db.membership.upsert({
@@ -185,19 +191,19 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
 
   // ── Knowledge ──
   const k1 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "TEXT", title: "نبذة عن المتجر والمنتجات", status: "PENDING" } });
-  await seedChunks(k1.id, org.id, agent1.id, STORE_ABOUT);
+  await seedChunks(db, k1.id, org.id, agent1.id, STORE_ABOUT);
   const k2 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "TEXT", title: "سياسة الشحن والتوصيل", status: "PENDING" } });
-  await seedChunks(k2.id, org.id, agent1.id, SHIPPING_FAQ);
+  await seedChunks(db, k2.id, org.id, agent1.id, SHIPPING_FAQ);
   const k3 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "TEXT", title: "سياسة الإرجاع والاستبدال", status: "PENDING" } });
-  await seedChunks(k3.id, org.id, agent1.id, RETURNS_FAQ);
+  await seedChunks(db, k3.id, org.id, agent1.id, RETURNS_FAQ);
   const k4 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "TEXT", title: "طرق الدفع والفواتير", status: "PENDING" } });
-  await seedChunks(k4.id, org.id, agent1.id, PAYMENT_FAQ);
+  await seedChunks(db, k4.id, org.id, agent1.id, PAYMENT_FAQ);
   for (const [q, a] of FAQS) {
     const ks = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "FAQ", title: q, status: "PENDING" } });
-    await seedChunks(ks.id, org.id, agent1.id, `السؤال: ${q}\nالجواب: ${a}`);
+    await seedChunks(db, ks.id, org.id, agent1.id, `السؤال: ${q}\nالجواب: ${a}`);
   }
   const k5 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent2.id, type: "TEXT", title: "خدمات وورش المتجر", status: "PENDING" } });
-  await seedChunks(k5.id, org.id, agent2.id, SERVICES_DOC);
+  await seedChunks(db, k5.id, org.id, agent2.id, SERVICES_DOC);
 
   const readyAt = new Date(Date.now() - 25 * 24 * 3600 * 1000);
   await db.knowledgeSource.updateMany({ where: { orgId: org.id, status: "PENDING" }, data: { status: "READY", lastProcessedAt: readyAt, language: "ar" } });
@@ -422,7 +428,7 @@ async function ensurePublicDemoAgent(orgId: string) {
     ["خدمات وورش المتجر", SERVICES_DOC],
   ] as const) {
     const ks = await db.knowledgeSource.create({ data: { orgId, agentId: agent.id, type: "TEXT", title, status: "PENDING" } });
-    await seedChunks(ks.id, orgId, agent.id, text);
+    await seedChunks(db, ks.id, orgId, agent.id, text);
   }
   await db.knowledgeSource.updateMany({ where: { agentId: agent.id }, data: { status: "READY", lastProcessedAt: new Date(), language: "ar" } });
 }
@@ -443,40 +449,45 @@ export async function seedDemoIntoOrg(orgId: string) {
   if (e.usedSources + 5 > e.knowledgeSources) {
     throw new HttpError(API_ERROR_CODES.QUOTA, `تحتاج ${5 - Math.max(0, e.knowledgeSources - e.usedSources)} مصادر معرفة متاحة إضافية لتحميل البيانات التجريبية — قم بالترقية أو احذف مصدرًا`, 429);
   }
-  // Race-tolerant create: two concurrent seeds can pass the guard above; the
-  // publicId unique constraint arbitrates — loser adopts the winner's agent.
-  // The publicId must be DETERMINISTIC per org (no timestamp hash) so both
-  // racers actually collide on the same row.
-  const agent = await db.agent
-    .create({
-      data: {
-        orgId, publicId: `demo-${orgId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 24)}`, name: "سالم — مساعد المتجر (تجريبي)",
-        description: "وكيل تجريبي جاهز بمعرفة متجر الرياض للعطور — جرّبه وعدّل معرفته بحرية.",
-        purpose: "SUPPORT", status: "ACTIVE", defaultLanguage: "ar", tone: "SAUDI", responseLength: "BALANCED",
-        greeting: "حياك الله! كيف أقدر أخدمك اليوم؟",
-        instructions: "أنت مساعد خدمة عملاء لمتجر عطور. أجب من المعرفة المرفقة فقط.",
-        actions: JSON.stringify({ captureLead: true, escalateOnUnknown: true }),
-        widgetConfig: JSON.stringify({ color: "#0f766e", position: "end", welcomeMessage: "حياك الله! اسألني عن أي شي 🌟", displayName: "سالم" }),
-      },
-    })
-    .catch(async (err) => {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-        const winner = await db.agent.findFirst({ where: { orgId, name: { contains: "سالم" } } });
-        if (winner) return null; // the concurrent request seeds knowledge for it
-      }
-      throw err;
-    });
-  if (!agent) return;
-  for (const [title, text] of [
-    ["نبذة عن المتجر والمنتجات", STORE_ABOUT],
-    ["سياسة الشحن والتوصيل", SHIPPING_FAQ],
-    ["سياسة الإرجاع والاستبدال", RETURNS_FAQ],
-    ["طرق الدفع والفواتير", PAYMENT_FAQ],
-    ["خدمات وورش المتجر", SERVICES_DOC],
-  ] as const) {
-    const ks = await db.knowledgeSource.create({ data: { orgId, agentId: agent.id, type: "TEXT", title, status: "PENDING" } });
-    await seedChunks(ks.id, orgId, agent.id, text);
-  }
-  await db.knowledgeSource.updateMany({ where: { agentId: agent.id }, data: { status: "READY", lastProcessedAt: new Date(), language: "ar" } });
-  await db.auditEvent.create({ data: { orgId, action: "demo.seed", actorType: "SYSTEM" } });
+  // The WHOLE post-guard creation (agent + 5 sources + chunks + audit) runs in
+  // ONE interactive transaction: a mid-seed failure (OOM, restart, constraint)
+  // previously left an orphan half-seeded agent whose re-seed was blocked by
+  // the `existingAgent` guard above. Rolled-back rows make re-seeding possible.
+  // Race-tolerant: two concurrent seeds can pass the guards; the publicId
+  // unique constraint arbitrates — the loser commits an empty transaction and
+  // adopts the winner's agent (it seeds its own knowledge concurrently).
+  await db.$transaction(async (tx) => {
+    const agent = await tx.agent
+      .create({
+        data: {
+          orgId, publicId: `demo-${orgId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 24)}`, name: "سالم — مساعد المتجر (تجريبي)",
+          description: "وكيل تجريبي جاهز بمعرفة متجر الرياض للعطور — جرّبه وعدّل معرفته بحرية.",
+          purpose: "SUPPORT", status: "ACTIVE", defaultLanguage: "ar", tone: "SAUDI", responseLength: "BALANCED",
+          greeting: "حياك الله! كيف أقدر أخدمك اليوم؟",
+          instructions: "أنت مساعد خدمة عملاء لمتجر عطور. أجب من المعرفة المرفقة فقط.",
+          actions: JSON.stringify({ captureLead: true, escalateOnUnknown: true }),
+          widgetConfig: JSON.stringify({ color: "#0f766e", position: "end", welcomeMessage: "حياك الله! اسألني عن أي شي 🌟", displayName: "سالم" }),
+        },
+      })
+      .catch(async (err) => {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          const winner = await tx.agent.findFirst({ where: { orgId, name: { contains: "سالم" } } });
+          if (winner) return null; // the concurrent request seeds knowledge for it
+        }
+        throw err;
+      });
+    if (!agent) return;
+    for (const [title, text] of [
+      ["نبذة عن المتجر والمنتجات", STORE_ABOUT],
+      ["سياسة الشحن والتوصيل", SHIPPING_FAQ],
+      ["سياسة الإرجاع والاستبدال", RETURNS_FAQ],
+      ["طرق الدفع والفواتير", PAYMENT_FAQ],
+      ["خدمات وورش المتجر", SERVICES_DOC],
+    ] as const) {
+      const ks = await tx.knowledgeSource.create({ data: { orgId, agentId: agent.id, type: "TEXT", title, status: "PENDING" } });
+      await seedChunks(tx, ks.id, orgId, agent.id, text);
+    }
+    await tx.knowledgeSource.updateMany({ where: { agentId: agent.id }, data: { status: "READY", lastProcessedAt: new Date(), language: "ar" } });
+    await tx.auditEvent.create({ data: { orgId, action: "demo.seed", actorType: "SYSTEM" } });
+  });
 }

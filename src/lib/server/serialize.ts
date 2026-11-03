@@ -146,10 +146,23 @@ export function toMemberDTO(m: Membership & { user: User }): TeamMemberDTO {
   };
 }
 
-export function toInviteDTO(i: Invite): { id: string; email: string; role: Role; status: string; token: string; createdAt: string } {
+export function toInviteDTO(i: Invite): {
+  id: string;
+  email: string;
+  role: Role;
+  status: string;
+  token: string;
+  createdAt: string;
+  expiresAt: string | null;
+  expired: boolean;
+} {
   return {
     id: i.id, email: i.email, role: i.role as Role, status: i.status, token: i.token,
     createdAt: i.createdAt.toISOString(),
+    // Expiry surfaced to the team UI: a 7-day-old link is dead even while its
+    // row is still PENDING (register rejects acceptance with the same rule).
+    expiresAt: i.expiresAt?.toISOString() ?? null,
+    expired: i.status === "PENDING" && !!i.expiresAt && i.expiresAt.getTime() < Date.now(),
   };
 }
 

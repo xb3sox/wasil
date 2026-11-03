@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { handleApiError, parseBody, jsonOk } from "@/lib/server/http";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toOrgDTO } from "@/lib/server/serialize";
+import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
   name: z.string().min(1).max(160).optional(),
@@ -32,7 +33,10 @@ export async function GET() {
   try {
     const ctx = await requireAuth("VIEWER");
     const org = await db.organization.findUnique({ where: { id: ctx.orgId } });
-    return jsonOk({ org: toOrgDTO(org!) });
+    // Standard 404 pattern — the `org!` non-null assertion crashed with a raw
+    // TypeError (500) if the org vanished mid-session.
+    if (!org) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "المساحة غير موجودة", 404);
+    return jsonOk({ org: toOrgDTO(org) });
   } catch (e) {
     return handleApiError(e);
   }

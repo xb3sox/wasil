@@ -194,6 +194,35 @@ export function streamChat(
   return () => controller.abort();
 }
 
+// ───────────────────────── Paged list helpers ─────────────────────────
+// List endpoints return an envelope `{ items, hasMore }` (server probes with
+// take+1 — no COUNT query). `list()` unwraps to the plain array so existing
+// consumers keep working; `listPage()` exposes hasMore for load-more UIs.
+
+const listConversationsPage = (params?: { status?: string; channel?: string; agentId?: string; q?: string }) => {
+  const sp = new URLSearchParams();
+  if (params?.status) sp.set("status", params.status);
+  if (params?.channel) sp.set("channel", params.channel);
+  if (params?.agentId) sp.set("agentId", params.agentId);
+  if (params?.q) sp.set("q", params.q);
+  const qs = sp.toString();
+  return get<{ conversations: ConversationDTO[]; hasMore: boolean }>(`/api/conversations${qs ? `?${qs}` : ""}`);
+};
+
+const listLeadsPage = (params?: { status?: string; q?: string }) => {
+  const sp = new URLSearchParams();
+  if (params?.status) sp.set("status", params.status);
+  if (params?.q) sp.set("q", params.q);
+  const qs = sp.toString();
+  return get<{ leads: LeadDTO[]; hasMore: boolean }>(`/api/leads${qs ? `?${qs}` : ""}`);
+};
+
+const listAppointmentsPage = (params?: { status?: string }) =>
+  get<{ appointments: AppointmentDTO[]; hasMore: boolean }>(`/api/appointments${params?.status ? `?status=${params.status}` : ""}`);
+
+const listKnowledgePage = (params?: { agentId?: string }) =>
+  get<{ sources: KnowledgeSourceDTO[]; hasMore: boolean }>(`/api/knowledge${params?.agentId ? `?agentId=${params.agentId}` : ""}`);
+
 // ───────────────────────── Auth / Org ─────────────────────────
 
 export const api = {
@@ -262,7 +291,9 @@ export const api = {
       ),
   },
   knowledge: {
-    list: (params?: { agentId?: string }) => get<KnowledgeSourceDTO[]>(`/api/knowledge${params?.agentId ? `?agentId=${params.agentId}` : ""}`),
+    /** @deprecated array view — use {@link listPage} when wiring load-more. */
+    list: (params?: { agentId?: string }) => listKnowledgePage(params).then((p) => p.sources),
+    listPage: listKnowledgePage,
     addText: (data: { title: string; text: string; agentId?: string; type?: "TEXT" | "FAQ" }) =>
       post<KnowledgeSourceDTO>("/api/knowledge/text", data),
     addFaq: (data: { question: string; answer: string; agentId?: string }) => post<KnowledgeSourceDTO>("/api/knowledge/faq", data),
@@ -287,15 +318,10 @@ export const api = {
     remove: (id: string) => del<{ ok: true }>(`/api/knowledge/${id}`),
   },
   conversations: {
-    list: (params?: { status?: string; channel?: string; agentId?: string; q?: string }) => {
-      const sp = new URLSearchParams();
-      if (params?.status) sp.set("status", params.status);
-      if (params?.channel) sp.set("channel", params.channel);
-      if (params?.agentId) sp.set("agentId", params.agentId);
-      if (params?.q) sp.set("q", params.q);
-      const qs = sp.toString();
-      return get<ConversationDTO[]>(`/api/conversations${qs ? `?${qs}` : ""}`);
-    },
+    /** @deprecated array view — use {@link listPage} when wiring load-more. */
+    list: (params?: { status?: string; channel?: string; agentId?: string; q?: string }) =>
+      listConversationsPage(params).then((p) => p.conversations),
+    listPage: listConversationsPage,
     get: (id: string) => get<ConversationDTO>(`/api/conversations/${id}`),
     messages: (id: string) => get<MessageDTO[]>(`/api/conversations/${id}/messages`),
     send: (id: string, data: { content: string; asNote?: boolean }) =>
@@ -306,20 +332,18 @@ export const api = {
     resolve: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resolve`),
   },
   leads: {
-    list: (params?: { status?: string; q?: string }) => {
-      const sp = new URLSearchParams();
-      if (params?.status) sp.set("status", params.status);
-      if (params?.q) sp.set("q", params.q);
-      const qs = sp.toString();
-      return get<LeadDTO[]>(`/api/leads${qs ? `?${qs}` : ""}`);
-    },
+    /** @deprecated array view — use {@link listPage} when wiring load-more. */
+    list: (params?: { status?: string; q?: string }) => listLeadsPage(params).then((p) => p.leads),
+    listPage: listLeadsPage,
     create: (data: { name: string; phone?: string; email?: string; interest?: string; conversationId?: string }) =>
       post<LeadDTO>("/api/leads", data),
     update: (id: string, data: Partial<{ status: string; notes: string; interest: string; assignedUserId: string; name: string; phone: string; email: string }>) =>
       patch<LeadDTO>(`/api/leads/${id}`, data),
   },
   appointments: {
-    list: (params?: { status?: string }) => get<AppointmentDTO[]>(`/api/appointments${params?.status ? `?status=${params.status}` : ""}`),
+    /** @deprecated array view — use {@link listPage} when wiring load-more. */
+    list: (params?: { status?: string }) => listAppointmentsPage(params).then((p) => p.appointments),
+    listPage: listAppointmentsPage,
     update: (id: string, data: { status?: string; notes?: string }) => patch<AppointmentDTO>(`/api/appointments/${id}`, data),
   },
   analytics: {
@@ -370,7 +394,8 @@ export const api = {
   },
   data: {
     exportAll: () => get<{ json: string }>("/api/data/export"),
-    deleteAll: (confirmName: string) => post<{ ok: true }>("/api/data/delete-all", { confirmName }),
+    /** Destructive wipe — requires the OWNER's password as re-auth proof. */
+    deleteAll: (orgName: string, password: string) => post<{ ok: true }>("/api/data/delete-all", { confirmName: orgName, password }),
   },
   demo: {
     seed: () => post<{ ok: true }>("/api/demo/seed"),

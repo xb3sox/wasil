@@ -27,6 +27,38 @@ export interface ChatEngineParams {
 
 const LEAD_FIELDS = ["name", "phone", "email"];
 
+/**
+ * WhatsApp conversation continuity (webhook + simulator).
+ *
+ * Every inbound WhatsApp message used to call `runChatTurn` WITHOUT a
+ * conversationId, so the engine's fallback-create path spawned a NEW
+ * conversation per message — one customer chat became dozens of inbox threads.
+ * Resolve the contact's most recent still-open thread (any non-RESOLVED
+ * status: AI_HANDLING / ESCALATED / HUMAN_HANDLING / WAITING / legacy OPEN)
+ * for the same channel, or create one once per contact — mirroring the widget
+ * session route. RESOLVED threads are deliberately excluded: a resolved
+ * conversation gets a fresh thread (and the engine reopens AI-handled ones
+ * when a conversationId IS passed, which this helper never does for them).
+ */
+export async function resolveWhatsAppConversation(params: {
+  orgId: string;
+  agentId: string;
+  contactId: string;
+  channel: "WHATSAPP" | "WHATSAPP_SIM";
+}): Promise<string> {
+  const { orgId, agentId, contactId, channel } = params;
+  const open = await db.conversation.findFirst({
+    where: { orgId, contactId, channel, status: { not: "RESOLVED" } },
+    orderBy: { lastMessageAt: "desc" },
+    select: { id: true },
+  });
+  if (open) return open.id;
+  const created = await db.conversation.create({
+    data: { orgId, agentId, contactId, channel, status: "AI_HANDLING", handlingMode: "AI" },
+  });
+  return created.id;
+}
+
 /** Localized labels for the escalation reason enum (inbox displays these). */
 const ESCALATION_LABELS: Record<string, [string, string]> = {
   [ESCALATION_REASONS.CUSTOMER_REQUEST]: ["طلب العميل التحدث مع موظف", "Customer requested a human"],

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { AnalyticsRange } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
+import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, PageHeader, SectionCard, StatCard, UsageMeter } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
@@ -186,9 +186,13 @@ export function AnalyticsView() {
                     {csat.scorePct != null ? `${Math.round(csat.scorePct)}%` : "—"}
                   </div>
                   <p className="mt-1.5 text-sm text-muted-foreground">
-                    {t("csat.score").replace("{pct}", String(csat.scorePct != null ? Math.round(csat.scorePct) : 0))}
+                    {t("csat.score", { pct: fmtNumber(csat.scorePct != null ? Math.round(csat.scorePct) : 0, lang) })}
                     {" · "}
-                    {t("csat.rated").replace("{n}", String(csat.total))}
+                    {pluralAr(csat.total, {
+                      one: t("csat.rated", { n: fmtNumber(csat.total, lang) }),
+                      few: t("csat.ratedFew", { n: fmtNumber(csat.total, lang) }),
+                      many: t("csat.rated", { n: fmtNumber(csat.total, lang) }),
+                    })}
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-sm font-medium">

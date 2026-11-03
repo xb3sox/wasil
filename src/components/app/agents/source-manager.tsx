@@ -4,7 +4,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { useApp, can } from "@/lib/store";
-import { useI18n } from "@/lib/i18n";
+import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtNumber, fmtRelative } from "@/lib/format";
 import { isValidHttpUrl } from "@/lib/utils";
 import type { KnowledgeSourceDTO, KnowledgeType } from "@/lib/types";
@@ -22,7 +22,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { StatusBadge, EmptyState } from "@/components/shared/ui-bits";
+import { StatusBadge, EmptyState, destructiveDialogAction } from "@/components/shared/ui-bits";
 import {
   BookOpen, CircleAlert, Ellipsis, Eye, FileText, FileType2, FolderUp, Link as LinkIcon,
   MessageSquareQuote, Paperclip, Plus, RotateCcw, Search, Trash2, X,
@@ -394,7 +394,13 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
               <div className="flex items-center gap-2 pt-1">
                 <StatusBadge status={previewQ.data.status} />
                 {typeof previewQ.data.charCount === "number" ? (
-                  <span className="text-xs text-muted-foreground">{t("agents.smChars", { count: fmtNumber(previewQ.data.charCount, lang) })}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {pluralAr(previewQ.data.charCount, {
+                      one: t("agents.smChars", { count: fmtNumber(previewQ.data.charCount, lang) }),
+                      few: t("agents.smCharsFew", { count: fmtNumber(previewQ.data.charCount, lang) }),
+                      many: t("agents.smChars", { count: fmtNumber(previewQ.data.charCount, lang) }),
+                    })}
+                  </span>
                 ) : null}
               </div>
             ) : null}
@@ -437,7 +443,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
           <AlertDialogFooter>
             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+              className={destructiveDialogAction}
               disabled={removeMut.isPending}
               onClick={(e) => {
                 e.preventDefault();

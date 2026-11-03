@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PageHeader, SectionCard, EmptyState } from "@/components/shared/ui-bits";
+import { PageHeader, SectionCard, EmptyState, destructiveDialogAction } from "@/components/shared/ui-bits";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -392,7 +392,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 <AlertDialogFooter>
                   <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                   <AlertDialogAction
-                    className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+                    className={destructiveDialogAction}
                     disabled={disconnect.isPending}
                     onClick={() => disconnect.mutate(wa.id)}
                   >

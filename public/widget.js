@@ -260,9 +260,12 @@
     launcher.style.background = COLOR;
     launcher.innerHTML = chatIcon;
     launcher.setAttribute("aria-label", RTL ? "افتح المحادثة" : "Open chat");
+    launcher.setAttribute("aria-expanded", "false"); // kept in sync by toggle()
+    launcher.setAttribute("aria-controls", "wasil-widget-panel");
     launcher.onclick = toggle;
 
     panel = el("div", "w-panel", root);
+    panel.id = "wasil-widget-panel";
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
     panel.setAttribute("aria-label", DISPLAY_NAME);
@@ -471,8 +474,9 @@
           if (!r.ok) throw new Error("rate-rejected");
           while (row.firstChild) row.removeChild(row.firstChild);
           var thanks = el("span", "w-rate-thanks", row);
-          thanks.textContent = "شكرًا لتقييمك";
-          thanks.dir = "rtl";
+          // Localized — the hardcoded Arabic string leaked into EN host sites.
+          thanks.textContent = RTL ? "شكرًا لتقييمك" : "Thanks for your feedback!";
+          thanks.dir = RTL ? "rtl" : "ltr";
         })
         .catch(function () {
           // Non-2xx / network — keep the controls usable, show nothing.
@@ -654,6 +658,10 @@
 
   function toggle() {
     var open = panel.classList.toggle("open");
+    // Keep the launcher's expanded state truthful for AT — it is the control
+    // that owns the dialog.
+    var launcher = root && root.querySelector(".w-launcher");
+    if (launcher) launcher.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) {
       msgs.scrollTop = msgs.scrollHeight;
       input.focus();

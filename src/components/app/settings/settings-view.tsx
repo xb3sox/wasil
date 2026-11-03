@@ -15,7 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, PageHeader, SectionCard } from "@/components/shared/ui-bits";
+import { Avatar, PageHeader, SectionCard, destructiveDialogAction } from "@/components/shared/ui-bits";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -367,8 +367,17 @@ function TeamTab() {
                 <>
                   <DialogHeader>
                     <DialogTitle>{t("st.inviteTitle")}</DialogTitle>
+                    <DialogDescription>{t("st.inviteDesc")}</DialogDescription>
                   </DialogHeader>
-                  <div className="space-y-3">
+                  {/* Form so Enter submits — the send button alone ignored it. */}
+                  <form
+                    className="space-y-3"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!inviteEmailOk || invite.isPending) return;
+                      invite.mutate();
+                    }}
+                  >
                     <div className="space-y-1.5">
                       <Label htmlFor="inv-email">{t("st.inviteEmail")}</Label>
                       <Input
@@ -396,13 +405,13 @@ function TeamTab() {
                         </SelectContent>
                       </Select>
                     </div>
-                  </div>
-                  <DialogFooter>
-                    <Button variant="outline" onClick={() => closeInvite(false)}>{t("common.cancel")}</Button>
-                    <Button disabled={invite.isPending || !inviteEmailOk} onClick={() => invite.mutate()}>
-                      {invite.isPending ? t("common.loading") : t("st.inviteSend")}
-                    </Button>
-                  </DialogFooter>
+                    <DialogFooter>
+                      <Button type="button" variant="outline" onClick={() => closeInvite(false)}>{t("common.cancel")}</Button>
+                      <Button type="submit" disabled={invite.isPending || !inviteEmailOk}>
+                        {invite.isPending ? t("common.loading") : t("st.inviteSend")}
+                      </Button>
+                    </DialogFooter>
+                  </form>
                 </>
               )}
             </DialogContent>
@@ -489,7 +498,7 @@ function TeamTab() {
                             <AlertDialogFooter>
                               <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                               <AlertDialogAction
-                                className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+                                className={destructiveDialogAction}
                                 disabled={remove.isPending}
                                 onClick={() => remove.mutate(m.id)}
                               >
@@ -559,6 +568,7 @@ function DataTab() {
   // non-owners reach an enabled danger zone that always 403s.
   const isOwner = activeRole === "OWNER";
   const [confirmName, setConfirmName] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [dangerOpen, setDangerOpen] = useState(false);
 
   const update = useMutation({
@@ -589,12 +599,14 @@ function DataTab() {
   });
 
   const deleteAll = useMutation({
-    // The typed confirmation must be transmitted — the server rejects an empty
-    // body with 400 before any role check.
-    mutationFn: (name: string) => api.data.deleteAll(name),
+    // The typed confirmation AND the session password must be transmitted —
+    // the server rejects an empty body with 400 before any role check.
+    mutationFn: ({ name, password }: { name: string; password: string }) =>
+      api.data.deleteAll(name, password),
     onSuccess: () => {
       toast({ description: t("st.dangerToast") });
       setConfirmName("");
+      setConfirmPassword("");
       setDangerOpen(false);
       qc.invalidateQueries();
     },
@@ -659,7 +671,10 @@ function DataTab() {
               // Reset on EVERY close (ESC/overlay included, not just Cancel):
               // reopening must never show the org name pre-typed with the
               // destructive button already armed.
-              if (!o) setConfirmName("");
+              if (!o) {
+                setConfirmName("");
+                setConfirmPassword("");
+              }
             }}
           >
             <AlertDialogTrigger asChild>
@@ -682,16 +697,36 @@ function DataTab() {
                   placeholder={activeOrg.name}
                   autoComplete="off"
                 />
+                <Label htmlFor="danger-password">{t("st.dangerPassword")}</Label>
+                <Input
+                  id="danger-password"
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="current-password"
+                />
                 {!isOwner && <p className="text-xs text-destructive">{t("st.dangerOwnerOnly")}</p>}
               </div>
               <AlertDialogFooter>
-                <AlertDialogCancel onClick={() => setConfirmName("")}>{t("common.cancel")}</AlertDialogCancel>
+                <AlertDialogCancel
+                  onClick={() => {
+                    setConfirmName("");
+                    setConfirmPassword("");
+                  }}
+                >
+                  {t("common.cancel")}
+                </AlertDialogCancel>
                 <AlertDialogAction
-                  className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
-                  disabled={!isOwner || confirmName !== activeOrg.name || deleteAll.isPending}
+                  className={destructiveDialogAction}
+                  disabled={
+                    !isOwner ||
+                    confirmName !== activeOrg.name ||
+                    !confirmPassword ||
+                    deleteAll.isPending
+                  }
                   onClick={(e) => {
                     e.preventDefault();
-                    deleteAll.mutate(confirmName);
+                    deleteAll.mutate({ name: confirmName, password: confirmPassword });
                   }}
                 >
                   {deleteAll.isPending ? t("common.loading") : t("st.dangerConfirm")}
@@ -954,7 +989,7 @@ function IntegrationsTab() {
                           <AlertDialogFooter>
                             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                             <AlertDialogAction
-                              className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+                              className={destructiveDialogAction}
                               disabled={revokeKey.isPending}
                               onClick={() => revokeKey.mutate(k.id)}
                             >
@@ -990,7 +1025,15 @@ function IntegrationsTab() {
                 <DialogTitle>{t("integrations.addWebhook")}</DialogTitle>
                 <DialogDescription>{t("integrations.webhooksSub")}</DialogDescription>
               </DialogHeader>
-              <div className="space-y-3">
+              {/* Form so Enter submits — the create button alone ignored it. */}
+              <form
+                className="space-y-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!whUrlOk || whEvents.length === 0 || createWebhook.isPending) return;
+                  createWebhook.mutate();
+                }}
+              >
                 <div className="space-y-1.5">
                   <Label htmlFor="wh-url">{t("integrations.webhookUrl")}</Label>
                   <Input
@@ -1028,18 +1071,18 @@ function IntegrationsTab() {
                   <Label htmlFor="wh-desc">{t("integrations.webhookDesc")}</Label>
                   <Input id="wh-desc" value={whDesc} onChange={(e) => setWhDesc(e.target.value)} maxLength={200} />
                 </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => closeWh(false)}>
-                  {t("common.cancel")}
-                </Button>
-                <Button
-                  disabled={createWebhook.isPending || !whUrlOk || whEvents.length === 0}
-                  onClick={() => createWebhook.mutate()}
-                >
-                  {createWebhook.isPending ? t("common.loading") : t("common.create")}
-                </Button>
-              </DialogFooter>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => closeWh(false)}>
+                    {t("common.cancel")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={createWebhook.isPending || !whUrlOk || whEvents.length === 0}
+                  >
+                    {createWebhook.isPending ? t("common.loading") : t("common.create")}
+                  </Button>
+                </DialogFooter>
+              </form>
             </DialogContent>
           </Dialog>
         }
@@ -1140,7 +1183,7 @@ function IntegrationsTab() {
                           <AlertDialogFooter>
                             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                             <AlertDialogAction
-                              className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+                              className={destructiveDialogAction}
                               disabled={removeWebhook.isPending}
                               onClick={() => removeWebhook.mutate(w.id)}
                             >

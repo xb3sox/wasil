@@ -118,6 +118,7 @@ export const core = {
     },
     org: {
       switched: "تم التبديل إلى {name}",
+      switching: "جارٍ تبديل مساحة العمل…",
       switchFailed: "تعذر تبديل مساحة العمل",
     },
     plan: {
@@ -178,6 +179,7 @@ export const core = {
       title: "رضا العملاء",
       score: "{pct}% رضا",
       rated: "{n} تقييم",
+      ratedFew: "{n} تقييمات",
       noRatings: "لا توجد تقييمات بعد — تقييمات الزوار من الويدجت تظهر هنا",
     },
     topics: {
@@ -231,6 +233,7 @@ export const core = {
       toggleTheme: "التبديل بين الوضع الفاتح والداكن",
       userMenu: "قائمة المستخدم",
       switchOrg: "تبديل مساحة العمل",
+      skipToContent: "تجاوز إلى المحتوى",
     },
   },
   en: {
@@ -348,6 +351,7 @@ export const core = {
     },
     org: {
       switched: "Switched to {name}",
+      switching: "Switching workspace…",
       switchFailed: "Couldn't switch workspace",
     },
     plan: {
@@ -408,6 +412,7 @@ export const core = {
       title: "Customer satisfaction",
       score: "{pct}% satisfied",
       rated: "{n} ratings",
+      ratedFew: "{n} ratings",
       noRatings: "No ratings yet — visitor ratings from the widget appear here",
     },
     topics: {
@@ -461,6 +466,7 @@ export const core = {
       toggleTheme: "Toggle light/dark theme",
       userMenu: "User menu",
       switchOrg: "Switch workspace",
+      skipToContent: "Skip to content",
     },
   },
 } as const;

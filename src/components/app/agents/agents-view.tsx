@@ -6,7 +6,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useApp, can } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtRelative } from "@/lib/format";
-import type { AgentDTO, AgentPurpose, AgentStatus } from "@/lib/types";
+import type { AgentDTO, AgentStatus } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -14,19 +14,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { PageHeader, StatusBadge, EmptyState } from "@/components/shared/ui-bits";
+import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction } from "@/components/shared/ui-bits";
 import { AgentWizard } from "@/components/app/agents/agent-wizard";
 import {
-  Archive, Bot, CalendarDays, Copy, Ellipsis, Headphones, Pause,
-  Pencil, Play, Plus, Rocket, Sparkles, Trash2, TrendingUp,
+  Archive, Bot, Copy, Ellipsis, Pause,
+  Pencil, Play, Plus, Rocket, Sparkles, Trash2,
 } from "lucide-react";
-
-export const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?: string }>> = {
-  SUPPORT: Headphones,
-  SALES: TrendingUp,
-  APPOINTMENTS: CalendarDays,
-  GENERAL: Sparkles,
-};
 
 type StatusFilter = "ALL" | AgentStatus;
 type ToggleAction = "pause" | "resume" | "archive" | "duplicate";
@@ -187,7 +180,7 @@ export function AgentsView() {
           <AlertDialogFooter>
             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+              className={destructiveDialogAction}
               disabled={removeMut.isPending}
               onClick={(e) => {
                 e.preventDefault();

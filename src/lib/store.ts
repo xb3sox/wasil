@@ -34,6 +34,21 @@ export function isView(v: string | null | undefined): v is View {
 }
 
 /**
+ * UI language for pre-React contexts (the navigate() confirm runs outside the
+ * i18n provider). Reads the same wasil_lang cookie the provider writes —
+ * localStorage is not consulted because the cookie is the SSR source of truth.
+ */
+function wasilLang(): "ar" | "en" {
+  try {
+    const m = /(?:^|;\s*)wasil_lang=(ar|en)/.exec(document.cookie);
+    if (m) return m[1] as "ar" | "en";
+  } catch {
+    /* non-browser */
+  }
+  return "ar";
+}
+
+/**
  * Query-string mirror of the dashboard view: `?view=inbox&conv=cuid…`.
  * Gives every dashboard view a refreshable, shareable URL — previously a
  * refresh (or a browser Back) always dumped the user back on Overview.
@@ -105,8 +120,12 @@ export const useApp = create<AppState>((set, get) => ({
       s.user &&
       s.activeOrg &&
       typeof window !== "undefined" &&
+      // Single-language message — the previous mixed AR+EN string leaked the
+      // other language into whichever UI was active.
       !window.confirm(
-        "لديك تغييرات غير محفوظة في الإعدادات — المغادرة دون حفظ؟\nYou have unsaved settings changes — leave without saving?",
+        wasilLang() === "ar"
+          ? "لديك تغييرات غير محفوظة في الإعدادات — المغادرة دون حفظ؟"
+          : "You have unsaved settings changes — leave without saving?",
       )
     ) {
       return; // aborted — stay on settings

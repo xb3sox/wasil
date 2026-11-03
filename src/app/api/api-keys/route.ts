@@ -38,20 +38,26 @@ export async function POST(req: NextRequest) {
     const ctx = await requireAuth("ADMIN");
     const { name } = await parseBody(req, schema);
 
-    const activeCount = await db.apiKey.count({ where: { orgId: ctx.orgId, revokedAt: null } });
-    if (activeCount >= MAX_ACTIVE_KEYS) {
-      throw new HttpError(API_ERROR_CODES.QUOTA, "وصلت الحد الأقصى لعدد المفاتيح", 429);
-    }
-
+    // Quota TOCTOU: count-check + create inside one transaction (SQLite
+    // serializes writes) so concurrent creates can't overshoot the cap.
     const { raw, hash, prefix } = newApiKeySecret();
-    const key = await db.apiKey.create({
-      data: {
-        orgId: ctx.orgId,
-        name,
-        keyHash: hash,
-        prefix,
-        createdBy: ctx.userId,
-      },
+    const key = await db.$transaction(async (tx) => {
+      const activeCount = await tx.apiKey.count({ where: { orgId: ctx.orgId, revokedAt: null } });
+      if (activeCount >= MAX_ACTIVE_KEYS) {
+        throw new HttpError(API_ERROR_CODES.QUOTA, "وصلت الحد الأقصى لعدد المفاتيح", 429);
+      }
+      return tx.apiKey.create({
+        data: {
+          orgId: ctx.orgId,
+          name,
+          keyHash: hash,
+          prefix,
+          // Explicit scope stamp — the public API only exposes messages:send
+          // today; requireApiKey enforces this list per endpoint.
+          scopes: JSON.stringify(["messages:send"]),
+          createdBy: ctx.userId,
+        },
+      });
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_APIKEY_CREATE, resourceRef: key.id, metadata: { name, prefix } });
     return jsonOk({ key: toApiKeyDTO(key), secret: raw }, { status: 201 });

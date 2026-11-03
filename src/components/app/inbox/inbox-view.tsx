@@ -7,7 +7,8 @@ import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tansta
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
-import { fmtDateTime, fmtDate, fmtRelative } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtPreferredTime, fmtRelative } from "@/lib/format";
+import { useDebounced } from "@/lib/hooks";
 import type {
   AppointmentDTO, Channel, ConversationDTO, ConversationStatus, LeadStatus, MessageDTO,
 } from "@/lib/types";
@@ -36,15 +37,6 @@ import {
 } from "lucide-react";
 
 // ── local helpers ─────────────────────────────────────────────────────────────
-
-function useDebounced<T>(value: T, delay = 300): T {
-  const [v, setV] = React.useState(value);
-  React.useEffect(() => {
-    const id = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(id);
-  }, [value, delay]);
-  return v;
-}
 
 type StatusFilter = "ALL" | ConversationStatus;
 type ChannelFilter = "ALL" | "WIDGET" | "WHATSAPP";
@@ -77,17 +69,6 @@ function channelLabelKey(channel: Channel): string {
   if (channel === "WIDGET") return "inbox.channelWidget";
   if (channel === "PLAYGROUND") return "inbox.channelPlayground";
   return "inbox.channelWhatsapp";
-}
-
-/** Formats a raw "HH:mm" (or "HH:mm:ss") preferred-time string safely. */
-function fmtPreferredTime(time: string, lang: string): string {
-  const m = /^(\d{1,2}):(\d{2})/.exec(time.trim());
-  if (!m) return time;
-  const d = new Date(2000, 0, 1, Number(m[1]), Number(m[2]));
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
 }
 
 function contactTitle(c: ConversationDTO, guest: string): string {
@@ -315,6 +296,10 @@ export function InboxView() {
     <div
       className={cn(
         "flex min-h-[520px] w-full overflow-hidden rounded-2xl border bg-card shadow-sm",
+        // Height nit (QA): the calc is exactly topbar (h-14 = 3.5rem) + main
+        // padding (p-4 = 1rem top + 1rem bottom, p-6 = 1.5rem×2 on sm+), so
+        // the card fills the scroll container without a second scrollbar —
+        // verified arithmetically; left unchanged pending E2E.
         "h-[calc(100dvh-5.5rem)] sm:h-[calc(100dvh-6.5rem)]",
       )}
     >
@@ -726,7 +711,7 @@ export function InboxView() {
             size="icon"
             className="lg:hidden"
             onClick={() => setPane("chat")}
-            aria-label={t("inbox.backToList")}
+            aria-label={t("inbox.backToChat")}
           >
             <ArrowLeft className="flip-rtl" />
           </Button>
@@ -741,7 +726,7 @@ export function InboxView() {
             <SectionCard title={t("inbox.contact")} contentClassName="space-y-2 p-4">
               <p className="text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</p>
               {conv.contactPhone && (
-                <p className="text-sm text-muted-foreground" dir="ltr">
+                <p className="text-sm text-muted-foreground text-start" dir="ltr">
                   {conv.contactPhone}
                 </p>
               )}
@@ -806,7 +791,7 @@ export function InboxView() {
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">{lead.name}</p>
                       {lead.phone && (
-                        <p className="text-xs text-muted-foreground" dir="ltr">
+                        <p className="text-xs text-muted-foreground text-start" dir="ltr">
                           {lead.phone}
                         </p>
                       )}
@@ -934,7 +919,8 @@ function LeadCreateInline({
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="mt-3 space-y-2">
+        {/* Form so Enter in any field submits — the plain button ignored it. */}
+        <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           <div className="space-y-1">
             <Label htmlFor="lead-name" className="text-xs">
               {t("common.name")}
@@ -970,15 +956,10 @@ function LeadCreateInline({
               className="h-8 text-sm"
             />
           </div>
-          <Button
-            size="sm"
-            className="w-full"
-            onClick={() => void submit()}
-            disabled={!name.trim() || pending || submitting}
-          >
+          <Button type="submit" size="sm" className="w-full" disabled={!name.trim() || pending || submitting}>
             {t("common.create")}
           </Button>
-        </div>
+        </form>
       </CollapsibleContent>
     </Collapsible>
   );

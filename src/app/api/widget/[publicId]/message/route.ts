@@ -5,7 +5,8 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { hashToken } from "@/lib/server/auth";
 import { runChatTurn, sseStream } from "@/lib/server/chat-engine";
-import { assertMessageQuota } from "@/lib/server/usage";
+import { getEntitlements } from "@/lib/server/usage";
+import { riyadhDayKey } from "@/lib/tz";
 import { assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -17,6 +18,15 @@ const schema = z.object({
   conversationId: z.string().max(64).nullish(),
   message: z.string().min(1).max(2000),
 });
+
+// ── Widget flood caps (the REAL defense — see assertAllowedOrigin's note) ──
+// The burst limiter below stops seconds-scale hammering; these two DAILY
+// ceilings (Riyadh-day buckets) stop slow-drip extraction of the org's monthly
+// quota: 100 msgs/day/IP, and per-org max(100, monthlyQuota/30) so a fleet of
+// rotating IPs can't drain more than one day's fair share of the plan budget.
+const DAILY_WINDOW_MS = 24 * 3600 * 1000;
+const PER_IP_DAILY_LIMIT = 100;
+const PER_ORG_DAILY_FLOOR = 100;
 
 /** CORS preflight for cross-site widget embedding. */
 export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
@@ -59,7 +69,44 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     }
 
     const { visitorId, sessionToken, conversationId, message } = await parseBody(req, schema);
-    await assertMessageQuota(agent.orgId);
+
+    // Per-IP daily ceiling — visitorId is client-controlled, the IP is the only
+    // stable caller identity (keyed per Riyadh day).
+    const dayKey = riyadhDayKey(new Date());
+    const ipDaily = rateLimit(`wmsg:${clientIp(req)}:${dayKey}`, PER_IP_DAILY_LIMIT, DAILY_WINDOW_MS);
+    if (!ipDaily.ok) {
+      return withCors(
+        jsonOk(
+          { code: API_ERROR_CODES.RATE_LIMIT, message: "تم تجاوز الحد اليومي للرسائل من هذا الجهاز — حاول مجددًا غدًا." },
+          { status: 429 },
+        ),
+        cors,
+      );
+    }
+
+    // Monthly plan quota + per-org daily cap — entitlements are loaded once and
+    // reused for both checks (assertMessageQuota would re-query them).
+    const ents = await getEntitlements(agent.orgId);
+    if (ents.usedMessages >= ents.messagesPerMonth) {
+      return withCors(
+        jsonOk(
+          { code: API_ERROR_CODES.QUOTA, message: "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار." },
+          { status: 429 },
+        ),
+        cors,
+      );
+    }
+    const orgDailyCap = Math.max(PER_ORG_DAILY_FLOOR, Math.ceil(ents.messagesPerMonth / 30));
+    const orgDaily = rateLimit(`worg:${agent.orgId}:${dayKey}`, orgDailyCap, DAILY_WINDOW_MS);
+    if (!orgDaily.ok) {
+      return withCors(
+        jsonOk(
+          { code: API_ERROR_CODES.RATE_LIMIT, message: "تم تجاوز الحد اليومي لرسائل هذه المساحة — حاول مجددًا غدًا." },
+          { status: 429 },
+        ),
+        cors,
+      );
+    }
 
     // Visitor binding: a supplied conversationId may only be used with the
     // server-issued sessionToken for it — never a same-org conversation of

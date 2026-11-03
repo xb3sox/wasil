@@ -33,7 +33,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { fmtSAR } from "@/lib/format";
+import { fmtNumber, fmtSAR } from "@/lib/format";
 import { PLANS } from "@/lib/plans";
 
 /* ── Shared helpers ──────────────────────────────────────────────── */
@@ -253,7 +253,6 @@ const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
 
 export function HowItWorks() {
   const { t, lang } = useI18n();
-  const arNums = ["١", "٢", "٣", "٤"];
   return (
     <section id="how" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
       <div className="mx-auto max-w-7xl px-4">
@@ -265,13 +264,12 @@ export function HowItWorks() {
                 <article className="card-hover h-full rounded-2xl border bg-card p-6">
                   <div className="flex items-start justify-between">
                     <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
-                      {lang === "ar" ? arNums[i] : String(i + 1)}
+                      {fmtNumber(i + 1, lang)}
                     </span>
                     <step.icon className="size-5 text-muted-foreground/60" aria-hidden />
                   </div>
                   <h3 className="mt-4 text-lg font-bold">
-                    {lang === "ar" ? `${arNums[i]}. ` : `${i + 1}. `}
-                    {t(step.titleKey)}
+                    {fmtNumber(i + 1, lang)}. {t(step.titleKey)}
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
                 </article>

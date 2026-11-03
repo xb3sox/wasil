@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DirectionProvider } from "@radix-ui/react-direction";
 import { ThemeProvider } from "next-themes";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { CloseLabelContext } from "@/components/ui/close-label";
@@ -27,6 +28,16 @@ function FullScreenLoader({ label }: { label?: string }) {
 function CloseLabelBridge({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   return <CloseLabelContext.Provider value={t("common.close")}>{children}</CloseLabelContext.Provider>;
+}
+
+/**
+ * Bridges the i18n direction into Radix primitives — dropdowns, selects and
+ * popovers read the DirectionProvider (not document.dir) to pick their
+ * collision/flip side, so they must follow the UI language explicitly.
+ */
+function RadixDirectionBridge({ children }: { children: React.ReactNode }) {
+  const { dir } = useI18n();
+  return <DirectionProvider dir={dir}>{children}</DirectionProvider>;
 }
 
 function AppGate() {
@@ -170,9 +181,11 @@ export default function AppRoot({ initialLang }: { initialLang: "ar" | "en" }) {
     <QueryClientProvider client={qc}>
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange>
         <I18nProvider initialLang={initialLang}>
-          <CloseLabelBridge>
-            <AppGate />
-          </CloseLabelBridge>
+          <RadixDirectionBridge>
+            <CloseLabelBridge>
+              <AppGate />
+            </CloseLabelBridge>
+          </RadixDirectionBridge>
         </I18nProvider>
       </ThemeProvider>
     </QueryClientProvider>

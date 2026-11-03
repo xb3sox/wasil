@@ -23,21 +23,14 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { StatCard, StatusBadge, EmptyState, SectionCard, LoadingBlock } from "@/components/shared/ui-bits";
+import { StatCard, StatusBadge, EmptyState, SectionCard, LoadingBlock, PURPOSE_ICON, destructiveDialogAction } from "@/components/shared/ui-bits";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
 import {
-  Archive, ArrowLeft, Bot, CalendarDays, Check, Copy, Ellipsis, Headphones, MessageCircle,
-  MessagesSquare, Pause, Play, Plus, Rocket, Sparkles, Trash2, TrendingUp, X,
+  Archive, ArrowLeft, Bot, Check, Copy, Ellipsis, MessageCircle,
+  MessagesSquare, Pause, Play, Plus, Rocket, Sparkles, Trash2, X,
   UserPlus, UserRoundCog,
 } from "lucide-react";
-
-const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?: string }>> = {
-  SUPPORT: Headphones,
-  SALES: TrendingUp,
-  APPOINTMENTS: CalendarDays,
-  GENERAL: Sparkles,
-};
 
 const WIDGET_COLORS = ["#0f766e", "#059669", "#d97706", "#e11d48", "#475569", "#7c3aed"];
 // Prompt starters (Chatbase-style chips) — hard cap shown in the UI and enforced on save.
@@ -728,7 +721,7 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
                   aria-checked={color === c}
                   aria-label={`${t("agents.chColor")} ${c}`}
                   onClick={() => setColor(c)}
-                  className={cn("size-8 rounded-full border border-black/10 transition", color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:scale-105")}
+                  className={cn("size-8 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:scale-105")}
                   style={{ backgroundColor: c }}
                 />
               ))}
@@ -958,7 +951,7 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
             <AlertDialogFooter>
               <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
               <AlertDialogAction
-                className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+                className={destructiveDialogAction}
                 disabled={removeMut.isPending}
                 onClick={(e) => {
                   e.preventDefault();

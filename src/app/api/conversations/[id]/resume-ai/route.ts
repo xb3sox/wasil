@@ -20,6 +20,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         content: "استؤنفت الردود الآلية للوكيل الذكي",
       },
     });
+    // Match chat-engine behavior: every appended message bumps lastMessageAt,
+    // otherwise the inbox (sorted by lastMessageAt) buries the thread.
+    await db.conversation.update({ where: { id }, data: { lastMessageAt: new Date() } });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_RESUME_AI, resourceRef: id });
 
     const fresh = await db.conversation.findUnique({

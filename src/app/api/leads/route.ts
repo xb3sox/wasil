@@ -8,6 +8,9 @@ import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { createNotifications, emitWebhooks } from "@/lib/server/integrations";
 import { API_ERROR_CODES } from "@/lib/types";
 
+// Page size + one extra row so `hasMore` can be derived without a count query.
+const PAGE_SIZE = 200;
+
 export async function GET(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
@@ -18,7 +21,7 @@ export async function GET(req: NextRequest) {
     const statusRaw = sp.get("status") ?? undefined;
     const status = statusRaw && ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"].includes(statusRaw) ? statusRaw : undefined;
     const q = (sp.get("q") ?? "").trim().slice(0, 100);
-    const leads = await db.lead.findMany({
+    const rows = await db.lead.findMany({
       where: {
         orgId: ctx.orgId,
         ...(status ? { status } : {}),
@@ -37,9 +40,12 @@ export async function GET(req: NextRequest) {
       },
       include: { assignedTo: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
-      take: 200,
+      take: PAGE_SIZE + 1,
     });
-    return jsonOk(leads.map(toLeadDTO));
+    // take+1 probe: hasMore without a second COUNT query; slice BEFORE mapping.
+    const hasMore = rows.length > PAGE_SIZE;
+    const page = rows.slice(0, PAGE_SIZE);
+    return jsonOk({ leads: page.map(toLeadDTO), hasMore });
   } catch (e) {
     return handleApiError(e);
   }

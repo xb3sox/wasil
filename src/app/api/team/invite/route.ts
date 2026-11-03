@@ -16,6 +16,10 @@ const schema = z.object({
   role: z.enum(["ADMIN", "AGENT_MANAGER", "SUPPORT_AGENT", "VIEWER"]),
 });
 
+// Invite links lapse after 7 days — enforced on accept (register route) and
+// surfaced as `expired` in the team list DTO. Refreshed on every re-invite.
+const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
+
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("ADMIN");
@@ -48,7 +52,7 @@ export async function POST(req: NextRequest) {
     if (pending) {
       const invite = await db.invite.update({
         where: { id: pending.id },
-        data: { role, token: newToken(), invitedBy: ctx.userName },
+        data: { role, token: newToken(), invitedBy: ctx.userName, expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
       });
       await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_INVITE, resourceRef: invite.id, metadata: { email: normalized, role, reinvited: true } });
       return jsonOk({ invite: toInviteDTO(invite) });
@@ -56,7 +60,14 @@ export async function POST(req: NextRequest) {
 
     const invite = await db.invite
       .create({
-        data: { orgId: ctx.orgId, email: normalized, role, token: newToken(), invitedBy: ctx.userName },
+        data: {
+          orgId: ctx.orgId,
+          email: normalized,
+          role,
+          token: newToken(),
+          invitedBy: ctx.userName,
+          expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+        },
       })
       .catch(async (err) => {
         // Two concurrent invites for the same email raced the pending-check —
@@ -69,7 +80,13 @@ export async function POST(req: NextRequest) {
           if (winner) {
             return db.invite.update({
               where: { id: winner.id },
-              data: { role, token: newToken(), invitedBy: ctx.userName, status: "PENDING" },
+              data: {
+                role,
+                token: newToken(),
+                invitedBy: ctx.userName,
+                status: "PENDING",
+                expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+              },
             });
           }
         }

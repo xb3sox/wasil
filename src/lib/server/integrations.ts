@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
+import { parseJson } from "./json";
 import { API_ERROR_CODES, type NotificationType, type WebhookEvent } from "@/lib/types";
 
 // ───────────────────────── Public API keys ─────────────────────────
@@ -19,8 +20,16 @@ export function hashApiKey(raw: string): string {
  * Resolves `Authorization: Bearer wasil_…` to a live API key + its org.
  * Throws 401/403 with the standard error contract. Bumps lastUsedAt lazily
  * (at most once per minute per key) to avoid a write on every call.
+ *
+ * `requiredScope` enforces the key's scope list (e.g. "messages:send" for
+ * POST /api/v1/messages). Keys created with an EMPTY/legacy scope array are
+ * allowed everywhere (back-compat — scopes were introduced after launch);
+ * once a key declares scopes, a missing scope is a 403.
  */
-export async function requireApiKey(req: Request): Promise<{ orgId: string; keyId: string }> {
+export async function requireApiKey(
+  req: Request,
+  requiredScope?: string,
+): Promise<{ orgId: string; keyId: string }> {
   const auth = req.headers.get("authorization") ?? "";
   if (!auth.toLowerCase().startsWith("bearer wasil_")) {
     throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "مفتاح API مفقود أو غير صالح", 401);
@@ -32,6 +41,14 @@ export async function requireApiKey(req: Request): Promise<{ orgId: string; keyI
   const key = await db.apiKey.findUnique({ where: { keyHash: hashApiKey(raw) } });
   if (!key || key.revokedAt) {
     throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "مفتاح API غير موجود أو ملغى", 401);
+  }
+  if (requiredScope) {
+    const scopes = parseJson<string[]>(key.scopes, []);
+    // Legacy/empty scope list = unrestricted (back-compat). Declared scopes
+    // must include the required one — fail closed.
+    if (scopes.length > 0 && !scopes.includes(requiredScope)) {
+      throw new HttpError(API_ERROR_CODES.FORBIDDEN, "مفتاح API لا يملك صلاحية `" + requiredScope + "`", 403);
+    }
   }
   if (!key.lastUsedAt || Date.now() - key.lastUsedAt.getTime() > 60_000) {
     await db.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});

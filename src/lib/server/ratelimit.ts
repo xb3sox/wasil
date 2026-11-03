@@ -23,6 +23,11 @@ export function rateLimit(key: string, limit: number, windowMs: number): { ok: b
 }
 
 export function clientIp(req: Request): string {
+  // PROXY TRUST MODEL: x-real-ip / x-forwarded-for are trusted because Caddy is
+  // the ONLY ingress — it overwrites both headers per request, so a client
+  // cannot spoof its IP by appending to XFF. If this app is ever exposed
+  // directly (no Caddy in front), set TRUST_PROXY=false and gate these header
+  // reads on it — otherwise every rate-limit key here becomes client-controlled.
   // x-real-ip is set by our trusted gateway (last hop) and cannot be spoofed
   // by appending to x-forwarded-for. Fall back to the LAST XFF entry (also
   // appended by the gateway) — never the first, which clients control.

@@ -5,8 +5,9 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
-import { useI18n } from "@/lib/i18n";
+import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtDateTime, fmtRelative } from "@/lib/format";
+import { useDebounced } from "@/lib/hooks";
 import type { LeadDTO, LeadStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -33,15 +34,6 @@ import { Avatar, EmptyState, PageHeader, StatusBadge } from "@/components/shared
 import { CalendarClock, Mail, MessageSquareText, Phone, Plus, Search, UserPlus } from "lucide-react";
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
-
-function useDebounced<T>(value: T, delay = 300): T {
-  const [v, setV] = React.useState(value);
-  React.useEffect(() => {
-    const id = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(id);
-  }, [value, delay]);
-  return v;
-}
 
 function sourceLabel(lead: LeadDTO, t: (k: string) => string): string {
   switch (lead.source) {
@@ -112,7 +104,11 @@ export function LeadsView() {
         actions={
           <>
             <Badge variant="secondary" className="tabular-nums">
-              {t("biz.leads.count", { count: leads.length })}
+              {pluralAr(leads.length, {
+                one: t("biz.leads.count", { count: leads.length }),
+                few: t("biz.leads.countFew", { count: leads.length }),
+                many: t("biz.leads.count", { count: leads.length }),
+              })}
             </Badge>
             {canAgent && (
               <Button size="sm" onClick={() => setAddOpen(true)}>
@@ -567,7 +563,15 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           <DialogTitle>{t("biz.leads.addTitle")}</DialogTitle>
           <DialogDescription>{t("biz.leads.addDesc")}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        {/* Form so Enter submits — the create button alone ignored it. */}
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name.trim() || createMut.isPending) return;
+            createMut.mutate();
+          }}
+        >
           <div className="space-y-1.5">
             <Label htmlFor="add-lead-name">{t("common.name")}</Label>
             <Input id="add-lead-name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -599,18 +603,18 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <Label htmlFor="add-lead-interest">{t("biz.leads.interest")}</Label>
             <Input id="add-lead-interest" value={interest} onChange={(e) => setInterest(e.target.value)} />
           </div>
-        </div>
-        <DialogFooter>
-          {/* Same reset path as overlay/Esc cancel — a raw onOpenChange(false)
-              here would resurrect the typed draft on reopen. */}
-          <Button variant="outline" onClick={() => closeWithReset(false)}>
-            {t("common.cancel")}
-          </Button>
-          <Button onClick={() => createMut.mutate()} disabled={!name.trim() || createMut.isPending}>
-            <UserPlus />
-            {t("common.create")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            {/* Same reset path as overlay/Esc cancel — a raw onOpenChange(false)
+                here would resurrect the typed draft on reopen. */}
+            <Button type="button" variant="outline" onClick={() => closeWithReset(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={!name.trim() || createMut.isPending}>
+              <UserPlus />
+              {t("common.create")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

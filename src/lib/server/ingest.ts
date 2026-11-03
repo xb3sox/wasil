@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { chunkText, buildEmbedding, hashContent, tokenize } from "./rag";
+import { HttpError } from "./http";
+import { API_ERROR_CODES } from "@/lib/types";
 
 export interface IngestResult {
   charCount: number;
@@ -165,6 +167,44 @@ function isPrivateIp(ip: string): boolean {
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
   return false;
+}
+
+/**
+ * Synchronous SSRF guard for USER-REGISTERED webhook endpoint URLs (create +
+ * update). Webhook URLs are stored and later dereferenced by the SERVER
+ * (emitWebhooks/testWebhook), so a registered `http://169.254.169.254/…` or
+ * `http://localhost:8080/admin` would let any ADMIN-privileged user pivot into
+ * the internal network from the delivery path.
+ *
+ * Unlike `fetchPublicPage` (which re-validates every resolved hop at fetch
+ * time), this is a hostname-RANGE check only: it rejects non-HTTP(S) schemes,
+ * localhost/`.local`/`metadata.*` hostnames and private/loopback/link-local/
+ * CGNAT/metadata IP literals (incl. IPv4-mapped IPv6). Full DNS resolution at
+ * registration is deliberately optional (DNS is mutable — the durable defense
+ * stays the per-hop fetch check); this baseline is the required synchronous
+ * gate both webhook routes call before persisting a URL.
+ */
+export function assertSafeWebhookUrl(rawUrl: string): void {
+  let u: URL;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    throw new HttpError(API_ERROR_CODES.VALIDATION, "عنوان الويب هوك غير صالح", 400);
+  }
+  if (!/^https?:$/.test(u.protocol)) {
+    throw new HttpError(API_ERROR_CODES.VALIDATION, "روابط الويب هوك يجب أن تستخدم HTTP أو HTTPS فقط", 400);
+  }
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (
+    BLOCKED_HOST_PATTERNS.some((p) => p.test(host)) ||
+    (isIP(host) === 4 || isIP(host) === 6 ? isPrivateIp(host) : false)
+  ) {
+    throw new HttpError(
+      API_ERROR_CODES.VALIDATION,
+      "روابط الويب هوك يجب أن تشير إلى نطاق عام — العناوين الداخلية أو المحلية غير مسموحة",
+      400,
+    );
+  }
 }
 
 /**

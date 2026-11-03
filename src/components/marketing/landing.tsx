@@ -58,9 +58,16 @@ export function Landing() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
+      {/* Skip link — first focusable element, visible only on focus. */}
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-md"
+      >
+        {t("a11y.skipToContent")}
+      </a>
       <SiteHeader onAuth={openAuth} />
 
-      <main className="flex-1">
+      <main id="main" className="flex-1">
         <Hero onAuth={openAuth} />
         <FactsBand />
         <TrustStrip />

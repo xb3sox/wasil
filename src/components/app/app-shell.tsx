@@ -178,8 +178,12 @@ export function AppShell() {
     return () => window.removeEventListener("popstate", applyFromLocation);
   }, []);
 
+  // One switch at a time — double-clicking two memberships races two POSTs
+  // and two full-cache invalidations against each other.
+  const [switchingOrg, setSwitchingOrg] = React.useState(false);
   const switchOrg = async (m: MembershipDTO) => {
-    if (m.org.id === activeOrg?.id) return;
+    if (m.org.id === activeOrg?.id || switchingOrg) return;
+    setSwitchingOrg(true);
     try {
       await api.org.switch(m.org.id);
       setActiveOrgClientId(m.org.id);
@@ -194,6 +198,8 @@ export function AppShell() {
     } catch (err) {
       // On failure nothing is reverted — the current org stays active.
       toast({ title: t("org.switchFailed"), description: errorMessage(err), variant: "destructive" });
+    } finally {
+      setSwitchingOrg(false);
     }
   };
 
@@ -214,21 +220,23 @@ export function AppShell() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent"
+                  className="group flex w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent"
                   aria-label={t("a11y.switchOrg")}
+                  aria-busy={switchingOrg}
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-bold">{t("brand")}</span>
                     <span className="block truncate text-[11px] text-muted-foreground">{activeOrg?.name}</span>
                   </span>
-                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  {/* Flips on open; direction-neutral chevron reads correctly in RTL too. */}
+                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" aria-hidden />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56">
-                <DropdownMenuLabel>{t("a11y.switchOrg")}</DropdownMenuLabel>
+                <DropdownMenuLabel>{switchingOrg ? t("org.switching") : t("a11y.switchOrg")}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {memberships.map((m) => (
-                  <DropdownMenuItem key={m.org.id} onSelect={() => void switchOrg(m)}>
+                  <DropdownMenuItem key={m.org.id} disabled={switchingOrg} onSelect={() => void switchOrg(m)}>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{m.org.name}</span>
                       <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-[10px]">
@@ -246,6 +254,16 @@ export function AppShell() {
               <div className="truncate text-[11px] text-muted-foreground">{activeOrg?.name}</div>
             </>
           )}
+          {membershipsQ.isError && (
+            <button
+              type="button"
+              onClick={() => void membershipsQ.refetch()}
+              className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-destructive hover:underline"
+            >
+              <AlertTriangle className="size-3 shrink-0" aria-hidden />
+              {t("common.retry")}
+            </button>
+          )}
         </div>
       </div>
       <nav className="scroll-slim flex-1 space-y-4 overflow-y-auto px-3 pb-4" aria-label={t("a11y.mainNav")}>
@@ -254,7 +272,7 @@ export function AppShell() {
           if (!gItems.length) return null;
           return (
             <div key={g}>
-              <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/70">{t(GROUP_LABEL[g])}</div>
+              <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t(GROUP_LABEL[g])}</div>
               <ul className="space-y-0.5">
                 {gItems.map((item) => {
                   const active = view === item.view || (view === "agent-detail" && item.view === "agents");
@@ -279,7 +297,21 @@ export function AppShell() {
           );
         })}
       </nav>
-      {usage.data && (
+      {usage.isError ? (
+        <div className="mx-3 mb-4 flex items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs">
+          <span className="flex min-w-0 items-center gap-1.5 text-destructive">
+            <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+            {t("common.error")}
+          </span>
+          <button
+            type="button"
+            onClick={() => void usage.refetch()}
+            className="shrink-0 font-medium text-primary hover:underline"
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      ) : usage.data && (
         <div className="mx-3 mb-4 rounded-xl border bg-card p-3">
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-semibold">{t("usage.messages")}</span>
@@ -321,6 +353,13 @@ export function AppShell() {
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background">
+      {/* Skip link — first focusable element, visible only on focus. */}
+      <a
+        href="#main-scroll"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-md"
+      >
+        {t("a11y.skipToContent")}
+      </a>
       {/* Desktop sidebar */}
       <aside className="hidden w-60 shrink-0 border-e bg-sidebar lg:block">{sidebar}</aside>
 
@@ -352,12 +391,10 @@ export function AppShell() {
 
           <Button variant="ghost" size="icon" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
             <Languages className="size-4.5" />
-            <span className="sr-only">{t("a11y.switchLang")}</span>
           </Button>
           <Button variant="ghost" size="icon" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")}>
             <Sun className="size-4.5 dark:hidden" />
             <Moon className="hidden size-4.5 dark:block" />
-            <span className="sr-only">{t("a11y.toggleTheme")}</span>
           </Button>
 
           {/* Notification bell — unread badge sits visually in the icon's end
@@ -374,7 +411,6 @@ export function AppShell() {
                     {unreadCount > 9 ? "9+" : unreadCount}
                   </span>
                 )}
-                <span className="sr-only">{t("notif.a11yBell")}</span>
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80 p-0">
@@ -396,6 +432,16 @@ export function AppShell() {
                     {Array.from({ length: 3 }).map((_, i) => (
                       <Skeleton key={i} className="h-11 w-full rounded-lg" />
                     ))}
+                  </div>
+                ) : notifQ.isError ? (
+                  <div className="flex items-center justify-between gap-2 px-4 py-4 text-sm text-destructive" role="alert">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                      {t("common.error")}
+                    </span>
+                    <Button size="sm" variant="outline" onClick={() => void notifQ.refetch()}>
+                      {t("common.retry")}
+                    </Button>
                   </div>
                 ) : !notifications.length ? (
                   <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("notif.empty")}</p>
@@ -423,7 +469,7 @@ export function AppShell() {
                               {n.body ? (
                                 <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{n.body}</span>
                               ) : null}
-                              <span className="mt-1 block text-[11px] text-muted-foreground/80">{fmtRelative(n.createdAt, lang)}</span>
+                              <span className="mt-1 block text-[11px] text-muted-foreground">{fmtRelative(n.createdAt, lang)}</span>
                             </span>
                             {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />}
                           </button>

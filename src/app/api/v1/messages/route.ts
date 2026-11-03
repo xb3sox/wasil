@@ -38,7 +38,9 @@ const STATUS_BY_CODE: Record<string, number> = {
  */
 export async function POST(req: NextRequest) {
   try {
-    const { orgId } = await requireApiKey(req);
+    // Scope gate: the key must explicitly carry `messages:send` (keys created
+    // with an empty/legacy scope list are grandfathered — see requireApiKey).
+    const { orgId } = await requireApiKey(req, "messages:send");
     // IP-keyed: the key id would correlate shared integrations behind one NAT.
     const rl = rateLimit(`apiv1:${clientIp(req)}`, 30, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من الطلبات — انتظر قليلًا ثم أعد المحاولة", 429);

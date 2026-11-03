@@ -4,7 +4,7 @@ import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
-import { useI18n } from "@/lib/i18n";
+import { pluralAr, useI18n } from "@/lib/i18n";
 import type { AgentDTO, AgentPurpose, ResponseLength, Tone } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { cn, isValidHttpUrl } from "@/lib/utils";
@@ -17,18 +17,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { PURPOSE_ICON } from "@/components/shared/ui-bits";
 import { Playground } from "@/components/app/agents/playground";
 import {
-  CalendarDays, Check, CircleAlert, Headphones, Link as LinkIcon, MessageSquareQuote,
-  Rocket, Sparkles, TrendingUp, X,
+  Check, CircleAlert, Link as LinkIcon, MessageSquareQuote,
+  Rocket, Sparkles, X,
 } from "lucide-react";
-
-const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?: string }>> = {
-  SUPPORT: Headphones,
-  SALES: TrendingUp,
-  APPOINTMENTS: CalendarDays,
-  GENERAL: Sparkles,
-};
 
 interface PendingSource {
   key: string;
@@ -284,7 +278,13 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="wz-biz-name">{t("agents.bizName")}</Label>
-                <Input id="wz-biz-name" value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder={t("agents.bizNamePh")} />
+                <Input
+                  id="wz-biz-name"
+                  value={businessName}
+                  onChange={(e) => setBusinessName(e.target.value)}
+                  placeholder={t("agents.bizNamePh")}
+                  aria-describedby={stepError ? "wz-step-error" : undefined}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>{t("agents.bizIndustry")}</Label>
@@ -310,7 +310,15 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 <Label htmlFor="wz-biz-desc">
                   {t("agents.bizDesc")} <span className="text-destructive">*</span>
                 </Label>
-                <Textarea id="wz-biz-desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("agents.bizDescPh")} className="scroll-slim" />
+                <Textarea
+                  id="wz-biz-desc"
+                  rows={4}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={t("agents.bizDescPh")}
+                  className="scroll-slim"
+                  aria-describedby={stepError ? "wz-step-error" : undefined}
+                />
               </div>
             </div>
           ) : null}
@@ -473,7 +481,11 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 </div>
                 <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5 text-sm">
                   <span className="text-muted-foreground">{t("agents.pubKnowledge")}</span>
-                  <span className="font-medium">{t("agents.pubKnowledgeCount", { count: knCount })}</span>
+                  <span className="font-medium">{pluralAr(knCount, {
+                    one: t("agents.pubKnowledgeCount", { count: knCount }),
+                    few: t("agents.pubKnowledgeCountFew", { count: knCount }),
+                    many: t("agents.pubKnowledgeCount", { count: knCount }),
+                  })}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
                   <span className="text-muted-foreground">{t("agents.pubTone")}</span>
@@ -496,7 +508,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
         </div>
 
         {stepError ? (
-          <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <p id="wz-step-error" role="alert" aria-live="assertive" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {stepError}
           </p>
         ) : null}
@@ -615,47 +627,54 @@ function KnowledgeStep({
           <TabsTrigger value="faq" className="flex-1">{t("agents.knTabFaq")}</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="text" className="space-y-3 pt-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="wz-kn-title">{t("agents.knTextTitle")}</Label>
-            <Input id="wz-kn-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="wz-kn-text">{t("agents.knTextContent")}</Label>
-            <Textarea id="wz-kn-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" />
-          </div>
-          <Button type="button" size="sm" variant="secondary" onClick={add}>
-            {t("common.add")}
-          </Button>
+        <TabsContent value="text" className="pt-3">
+          {/* Form so Enter adds the source — the plain button ignored it. */}
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
+            <div className="space-y-1.5">
+              <Label htmlFor="wz-kn-title">{t("agents.knTextTitle")}</Label>
+              <Input id="wz-kn-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} aria-describedby={err ? "wz-kn-error" : undefined} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="wz-kn-text">{t("agents.knTextContent")}</Label>
+              <Textarea id="wz-kn-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" aria-describedby={err ? "wz-kn-error" : undefined} />
+            </div>
+            <Button type="submit" size="sm" variant="secondary">
+              {t("common.add")}
+            </Button>
+          </form>
         </TabsContent>
 
-        <TabsContent value="url" className="space-y-3 pt-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="wz-kn-url">{t("agents.knUrlLabel")}</Label>
-            <Input id="wz-kn-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} />
-          </div>
-          <Button type="button" size="sm" variant="secondary" onClick={add}>
-            {t("common.add")}
-          </Button>
+        <TabsContent value="url" className="pt-3">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
+            <div className="space-y-1.5">
+              <Label htmlFor="wz-kn-url">{t("agents.knUrlLabel")}</Label>
+              <Input id="wz-kn-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} aria-describedby={err ? "wz-kn-error" : undefined} />
+            </div>
+            <Button type="submit" size="sm" variant="secondary">
+              {t("common.add")}
+            </Button>
+          </form>
         </TabsContent>
 
-        <TabsContent value="faq" className="space-y-3 pt-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="wz-kn-q">{t("agents.knFaqQ")}</Label>
-            <Input id="wz-kn-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("agents.knFaqQPh")} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="wz-kn-a">{t("agents.knFaqA")}</Label>
-            <Textarea id="wz-kn-a" rows={3} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("agents.knFaqAPh")} className="scroll-slim" />
-          </div>
-          <Button type="button" size="sm" variant="secondary" onClick={add}>
-            {t("common.add")}
-          </Button>
+        <TabsContent value="faq" className="pt-3">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
+            <div className="space-y-1.5">
+              <Label htmlFor="wz-kn-q">{t("agents.knFaqQ")}</Label>
+              <Input id="wz-kn-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("agents.knFaqQPh")} aria-describedby={err ? "wz-kn-error" : undefined} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="wz-kn-a">{t("agents.knFaqA")}</Label>
+              <Textarea id="wz-kn-a" rows={3} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("agents.knFaqAPh")} className="scroll-slim" aria-describedby={err ? "wz-kn-error" : undefined} />
+            </div>
+            <Button type="submit" size="sm" variant="secondary">
+              {t("common.add")}
+            </Button>
+          </form>
         </TabsContent>
       </Tabs>
 
       {err ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p id="wz-kn-error" role="alert" className="text-xs text-destructive">
           {err}
         </p>
       ) : null}

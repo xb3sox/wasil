@@ -131,6 +131,10 @@ export function planOf(plan: string): PlanDef {
 }
 
 export function isSandboxBilling(): boolean {
-  // Live payments require a verified Saudi payment provider (Moyasar/PayTabs/Tap) — credentials pending.
+  // SANDBOX-ONLY BILLING: self-serve plan upgrades currently activate without
+  // a real charge. Live payments require a verified Saudi payment provider
+  // (Moyasar/PayTabs/Tap) — credentials pending. This MUST be gated (disable
+  // the subscribe path or require offline activation) before any paid launch,
+  // otherwise every org can self-upgrade to ENTERPRISE for free.
   return true;
 }

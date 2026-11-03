@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
-import { runChatTurn } from "@/lib/server/chat-engine";
+import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engine";
 import { assertMessageQuota } from "@/lib/server/usage";
 import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -38,14 +38,28 @@ export async function POST(req: NextRequest) {
     const agent = await db.agent.findFirst({ where: { orgId: ctx.orgId, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
     if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "لا يوجد وكيل نشط لاستقبال الرسالة", 404);
 
-    const contact = await db.contact.findFirst({ where: { orgId: ctx.orgId, phone: from.startsWith("+") ? from : `+${from}` } });
+    // Contact + conversation continuity — mirror the real webhook path: without
+    // a resolved conversationId every simulated message spawned a NEW
+    // conversation instead of continuing the contact's open thread.
+    const phone = from.startsWith("+") ? from : `+${from}`;
+    let contact = await db.contact.findFirst({ where: { orgId: ctx.orgId, phone } });
+    if (!contact) {
+      contact = await db.contact.create({ data: { orgId: ctx.orgId, phone, channel: "WHATSAPP_SIM" } });
+    }
+    const threadId = await resolveWhatsAppConversation({
+      orgId: ctx.orgId,
+      agentId: agent.id,
+      contactId: contact.id,
+      channel: "WHATSAPP_SIM",
+    });
 
     const gen = runChatTurn({
       orgId: ctx.orgId,
       agentId: agent.id,
+      conversationId: threadId,
       channel: "WHATSAPP_SIM",
       message: text,
-      contactId: contact?.id ?? null,
+      contactId: contact.id,
       visitorId: null,
       stream: false,
     });

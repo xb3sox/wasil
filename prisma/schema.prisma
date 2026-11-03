@@ -99,6 +99,7 @@ model Invite {
   status    String       @default("PENDING") // PENDING | ACCEPTED | REVOKED
   invitedBy String?
   createdAt DateTime     @default(now())
+  expiresAt DateTime?    // invite links lapse after 7 days (checked on accept/list)
   org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   // One live invite per org+email — concurrent re-invites race the check-then-act
@@ -153,6 +154,9 @@ model AgentVersion {
   publishedAt DateTime @default(now())
   agent       Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
 
+  // Arbitrates concurrent publishes: both readers of version N try to insert N+1;
+  // the loser gets P2002 and retries instead of silently duplicating a snapshot.
+  @@unique([agentId, version])
   @@index([agentId])
 }
 
@@ -304,6 +308,7 @@ model Lead {
 
   @@index([orgId, status])
   @@index([orgId, createdAt]) // analytics series bucketing scans org+time
+  @@index([conversationId]) // per-chat-turn lead lookup
 }
 
 model AppointmentRequest {
@@ -325,6 +330,7 @@ model AppointmentRequest {
   conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
   @@index([orgId, status])
+  @@index([conversationId]) // per-chat-turn appointment lookup
   @@index([orgId, createdAt]) // analytics series bucketing scans org+time
 }
 

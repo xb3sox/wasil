@@ -60,7 +60,13 @@ function rangeToDates(range: string, from?: string, to?: string): { start: Date;
     return { start, end, key: "custom" };
   }
   const days = range === "7d" ? 7 : 30;
-  return { start: new Date(now.getTime() - days * 24 * 3600 * 1000), end: now, key: range };
+  // Normalize N-day windows to Riyadh DAY boundaries like the today/custom
+  // branches: a raw `now - N days` cutoff starts mid-day, so the first series
+  // bucket was a partial day (and the totals window disagreed with the bucket
+  // sums). start = Riyadh midnight of (N-1) days ago → exactly N day buckets
+  // ending "now" (today's bucket stays partial by definition of "last N days").
+  const startDayKey = riyadhDayKey(new Date(now.getTime() - (days - 1) * 24 * 3600 * 1000));
+  return { start: new Date(`${startDayKey}T00:00:00+03:00`), end: now, key: range };
 }
 
 export async function GET(req: NextRequest) {
@@ -176,6 +182,12 @@ export async function GET(req: NextRequest) {
     };
 
     // ── CSAT: visitor thumbs on AI replies, rated within the same range ──
+    // NOTE: the Message table has no rating-timestamp column (schema frozen),
+    // so "rated at" cannot be isolated from "message created at". The window
+    // therefore scans only the RATED subset (rating "UP"/"DOWN" implies
+    // non-null — unrated messages are filtered by the index) and counts
+    // ratings on messages created in range, the closest available proxy for
+    // the rating event's time.
     const [csatUp, csatDown] = await Promise.all([
       db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", rating: "UP", createdAt: { gte: start, lte: end } } }),
       db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", rating: "DOWN", createdAt: { gte: start, lte: end } } }),
@@ -189,9 +201,14 @@ export async function GET(req: NextRequest) {
     };
 
     // ── Topics: most frequent tokens across visitor questions in range ──
+    // Bounded scan: ≤500 most recent messages, content column only — the full
+    // table scan used to load EVERY visitor message's content into memory on
+    // a 30d window for a token-frequency summary.
     const visitorMsgs = await db.message.findMany({
       where: { orgId: ctx.orgId, senderType: "VISITOR", createdAt: { gte: start, lte: end } },
       select: { content: true },
+      orderBy: { createdAt: "desc" },
+      take: 500,
     });
     const topics = topTopics(visitorMsgs.map((m) => m.content));
 

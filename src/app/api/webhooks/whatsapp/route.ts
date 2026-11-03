@@ -1,7 +1,7 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import { db } from "@/lib/db";
 import { jsonError } from "@/lib/server/http";
-import { runChatTurn } from "@/lib/server/chat-engine";
+import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engine";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -56,6 +56,22 @@ interface WaPayload {
 }
 
 export async function POST(req: NextRequest) {
+  // AI turn drains are DEFERRED until after the 200 response is sent (see
+  // `after` below): Meta requires a fast ack and retries non-200s with
+  // backoff, so the up-to-60s generation must never delay the response.
+  // Redeliveries while a drain is still queued are absorbed by the
+  // providerMessageId unique constraint (the losing insert P2002s and is
+  // skipped), so deferral stays idempotent. Registered BEFORE any work so the
+  // queued turns also drain on the error exit path.
+  const deferredTurns: Array<() => Promise<void>> = [];
+  after(async () => {
+    // Sequential (not Promise.all) so multi-message payloads keep their chat
+    // order inside the conversation.
+    for (const drain of deferredTurns) {
+      await drain();
+    }
+  });
+
   try {
     // NOTE: no global IP-keyed rate limit here — every tenant's deliveries
     // arrive from Meta's shared egress pool, so one IP bucket throttled the
@@ -91,7 +107,7 @@ export async function POST(req: NextRequest) {
         const value = change.value;
         for (const msg of value?.messages ?? []) {
           // Per-message isolation: from the pre-processing lookups to the turn
-          // drain, any failure (malformed entry, missing fields, P2002 retry
+          // enqueue, any failure (malformed entry, missing fields, P2002 retry
           // race) must skip THIS message only — previously one bad message
           // aborted every later entry/change/messages item in the payload.
           try {
@@ -121,12 +137,32 @@ export async function POST(req: NextRequest) {
             const rl = rateLimit(`wa-hook:${conn.id}`, 240, 60_000);
             if (!rl.ok) continue;
 
-            const contact = await db.contact.findFirst({ where: { orgId: conn.orgId, phone } });
             const agent = await db.agent.findFirst({
               where: { orgId: conn.orgId, status: "ACTIVE" },
               orderBy: { createdAt: "asc" },
             });
             if (!agent) continue;
+
+            // Contact continuity: resolve the sender's contact (stamping the
+            // WhatsApp profile name when we must create one) so every message
+            // from the same number lands on the SAME thread instead of
+            // spawning a fresh conversation per message.
+            const profileName = value?.contacts?.find((c) => c.wa_id === msg.from)?.profile?.name ?? null;
+            let contact = await db.contact.findFirst({ where: { orgId: conn.orgId, phone } });
+            if (!contact) {
+              contact = await db.contact.create({
+                data: { orgId: conn.orgId, phone, name: profileName, channel: "WHATSAPP" },
+              });
+            }
+
+            // Conversation continuity: one open thread per contact+channel
+            // (created on first contact), then every turn runs against it.
+            const conversationId = await resolveWhatsAppConversation({
+              orgId: conn.orgId,
+              agentId: agent.id,
+              contactId: contact.id,
+              channel: "WHATSAPP",
+            });
 
             // Last-moment dedupe — shrink the replay race window before any work.
             const lastDupe = await db.message.findFirst({ where: { providerMessageId: msg.id } });
@@ -136,21 +172,34 @@ export async function POST(req: NextRequest) {
             // (A bare `await runChatTurn(...)` resolves immediately and the whole
             // turn silently never runs.) Quota checks, idempotency conflicts and
             // per-turn failures surface as error events or throws — isolated by
-            // the per-message catch above.
-            for await (const ev of runChatTurn({
+            // the per-turn catch below. The drain itself runs AFTER the 200 via
+            // `after()`; payload order is preserved by draining sequentially.
+            const turn = {
               orgId: conn.orgId,
               agentId: agent.id,
-              channel: "WHATSAPP",
+              conversationId,
+              channel: "WHATSAPP" as const,
               message: msg.text.body,
-              contactId: contact?.id ?? null,
+              contactId: contact.id,
               visitorId: null,
               waMessageId: msg.id,
               stream: false,
-            })) {
-              if (ev.type === "error") {
-                console.warn("[wa-webhook] turn error:", ev.code, ev.message);
+            };
+            deferredTurns.push(async () => {
+              try {
+                for await (const ev of runChatTurn(turn)) {
+                  if (ev.type === "error") {
+                    console.warn("[wa-webhook] turn error:", ev.code, ev.message);
+                  }
+                }
+              } catch (msgErr) {
+                // Concurrent Meta retries can race the unique providerMessageId —
+                // the losing insert throws and must not fail the whole webhook.
+                const code = (msgErr as { code?: string })?.code;
+                if (code === "P2002") return;
+                console.error("[wa-webhook] message failed:", msgErr);
               }
-            }
+            });
           } catch (msgErr) {
             // Concurrent Meta retries can race the unique providerMessageId —
             // the losing insert throws and must not fail the whole webhook.
@@ -161,6 +210,10 @@ export async function POST(req: NextRequest) {
         }
       }
     }
+
+    // (Turn drains run via the `after()` hook registered above — the 200 is
+    // flushed to Meta first, then the queued turns execute in payload order.)
+
     // Always 200 quickly — Meta retries on non-200
     return Response.json({ received: true });
   } catch (e) {

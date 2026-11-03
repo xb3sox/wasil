@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/i18n";
-import { Inbox, type LucideIcon } from "lucide-react";
+import type { AgentPurpose } from "@/lib/types";
+import { CalendarDays, Headphones, Inbox, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
@@ -17,6 +18,18 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
     </div>
   );
 }
+
+/** Purpose → icon used by agent cards, the wizard purpose picker, and the detail header. */
+export const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?: string }>> = {
+  SUPPORT: Headphones,
+  SALES: TrendingUp,
+  APPOINTMENTS: CalendarDays,
+  GENERAL: Sparkles,
+};
+
+/** Shared destructive confirm-button styling (AlertDialogAction) — was duplicated 8×. */
+export const destructiveDialogAction =
+  "bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive/60";
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline" | "success" | "warning"> = {
   ACTIVE: "success",
