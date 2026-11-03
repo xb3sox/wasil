@@ -1,9 +1,40 @@
 # Wasil AI — واصل AI — PROGRESS.md
 
 ## Current phase
-**Phase 17 (round-7 review: security hardening + UX/a11y/i18n) — complete, browser-verified.**
+**Phase 18 (round-8 review: broken upload route restored + CSRF gate + capability hashing + UX hardening) — complete, browser-verified.**
 
-## Round-7 review (latest session) — issues found & fixed
+## Round-8 review (latest session) — issues found & fixed
+Backend (P1):
+1. **`/api/knowledge/upload` route missing — file upload 405'd on every attempt** (regression: the route documented as fixed in an earlier round had vanished from the tree while `api.knowledge.uploadFile` + the "إضافة ملف" dialog still POST to it). Restored: multipart-only, 10 MB dual gate (content-length pre-gate + parsed size), extension allowlist (PDF/DOCX/TXT/MD/CSV/JSON), shared `kadd` rate-limit bucket, extraction BEFORE row creation (an unparseable file fails fast with an actionable Arabic message instead of leaving a FAILED row that reprocess can never fix).
+
+Backend (P2):
+2. **CSRF on bodyless cookie-authenticated POSTs** — the session cookie is `SameSite=None; Secure` (embedded-iframe requirement), so cross-site requests carry it; `parseBody`'s JSON-only gate covered body-taking routes but `conversations/[id]/{takeover,resolve,assign,resume-ai}`, `agents/[id]/{publish,pause,archive,…}`, `knowledge/[id]/reprocess`, `channels/[id]/disconnect`, `auth/logout`, `demo/seed` accepted plain cross-site POSTs. New `assertSameOrigin()` (Sec-Fetch-Site proof, else Origin≈host with gateway-aware x-forwarded-host) enforced inside `requireAuth`/`requireUser` — every cookie-authenticated route inherits it; public widget routes (cross-site by contract) untouched. Verified: evil Origin → 403, same-origin → passes.
+3. **Widget capability token stored in plaintext** (`Conversation.sessionToken`) — defeated the round-7 hashing rationale (leaked db file yielded usable thread capabilities). Now `sessionTokenHash` (SHA-256) with an **echo-verify handshake**: the widget re-presents its stored (conversationId, sessionToken) pair at boot; a valid pair echoes the same capability (idempotent, multi-tab safe), anything else gets a FRESH thread — a capability is never re-issued without proof and the raw token never touches the DB again. (Migration: old widget threads lost resumability — visitors start fresh threads; staff inbox rows persist.)
+4. **Fallback-create could 500 on the sessionToken unique constraint** (stale localStorage pair colliding) — the engine now treats hash-collision as "capability exists → resume that thread" (the token IS the capability); impossible-to-resolve collisions surface cleanly instead of opaque 500s.
+
+Backend (P3):
+5. **Quota check/metering TOCTOU** — N concurrent turns across conversations all passed the pre-generation SUM check and overshot the monthly cap by full generation windows (≤60 s each). `runChatTurn` now reserves 1 billable unit BEFORE generation (visible to every concurrent check), settles the row with actual token counts on success, and releases it on every failure path via the turn's `finally` (failed turns still never bill; a process crash leaves ≤1 conservative unit).
+6. **Admin self-demote lockout** — server now rejects role changes targeting your own membership (403) alongside the UI guard.
+
+Frontend (P2):
+7. **RTL password toggle misaligned** (auth panel) — the LTR input's `pe-10` reserved space on the right while the RTL-inherited `end-0.5` eye button sat on the left, overlapping the typed password. Wrapper now carries `dir="ltr"` so both resolve against the same direction.
+
+Frontend (P3):
+8. **Playground scroll-jacking** — the log forced `scrollTop = scrollHeight` on every stream delta, yanking back users who scrolled up; ported the inbox's stick-only-when-near-bottom rule (send always re-sticks).
+9. **Playground suggestion chips clipped** — textarea auto-resize ran on `onInput` only, which never fires for programmatic `setInput` from a chip; resize is now an effect keyed on the value (chips also focus the input).
+10. **Inbox message log silent to screen readers** — added `role="log"` + `aria-live="polite"` + localized label (matching the playground).
+11. **Audit log showed raw key `team.role_change`** — dict had `team.role`; renamed key to match the server action (ar+en).
+12. **Danger-dialog typed confirmation survived ESC/overlay dismiss** — reopening showed the org name pre-typed with the destructive button armed; `onOpenChange` now resets on every close.
+13. **Invite dialog accepted malformed emails** — input not in a `<form>`, so native validation never ran; send button now gates on a real email shape.
+14. **Billing meters read 0/limit while loading or on error** — indistinguishable from "actually empty"; meters now show skeletons while loading and a retry line on error.
+15. **Stock dialog/sheet sr-only "Close" was English-only** — new `CloseLabelContext` bridged from i18n; screen readers announce «إغلاق» in Arabic UI (en fallback preserved).
+16. **No URL/history sync for dashboard views** — refresh or Back always dumped the user on Overview. Views now mirror to `?view=…&agent=…&conv=…` (pushState on navigate → Back/Forward walk the visit history; boot restore reopens deep links; popstate is push-free via `applyNavigation`; InboxView keyed on the deep-linked conversation so its consume logic reruns). Re-clicking the active nav item is a no-op that only closes the sidebar.
+17. **Unsaved settings edits silently discarded on navigation** — WorkspaceTab reports dirty state; `navigate()` asks before leaving settings (logout/org-switch bypass: they clear the user first).
+
+Deferred by design (documented, not bugs):
+- Widget double-tab concurrent first-handshake can create two threads for one visitor — benign (both usable), and a `(agentId, visitorId, channel)` unique constraint would break partially-cleared-localStorage flows with 500s. Trade-off recorded in DECISIONS D8.
+
+## Round-7 review (previous session) — issues found & fixed
 Backend (P1):
 1. **Session tokens stored in plaintext in the DB** — a leaked `db/custom.db` (backups, file reads) yielded live 30-day credentials for every user. Schema now stores only `tokenHash` (SHA-256 of the opaque token); raw tokens live solely in the cookie/bearer header. Lookup by hash in `createSession/destroySession/getCurrentUser`. (Migration: sessions invalidated once — users re-login.)
 

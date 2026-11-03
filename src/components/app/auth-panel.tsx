@@ -114,7 +114,12 @@ export function AuthPanel() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="auth-password">{t("auth.password")}</Label>
-          <div className="relative">
+          {/* dir="ltr" on the wrapper: the input inside is LTR, so the eye
+              button's `end-*` and the input's `pe-*` must resolve against the
+              same direction — under page RTL they used to disagree (padding
+              reserved on the right, button rendered at the left, overlapping
+              the typed password). */}
+          <div className="relative" dir="ltr">
             <Input
               id="auth-password"
               type={showPw ? "text" : "password"}

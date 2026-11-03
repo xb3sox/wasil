@@ -330,8 +330,11 @@
     // interval stops instead of leaking one poller per boot forever.
     pollTimer = setInterval(poll, 4000);
 
-    // Resume any previous thread's capability token before the session call.
+    // Resume any previous thread's capability pair before the session call —
+    // the handshake now echo-verifies (conversationId + sessionToken); a
+    // missing/invalid pair simply yields a fresh thread.
     sessionToken = store(LS_STOKEN);
+    conversationId = store(LS_CONV) || null;
     boot();
   }
 
@@ -370,7 +373,14 @@
     fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/session", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ visitorId: getVisitorId() }),
+      // Echo-verify resume: re-present the stored capability pair so the
+      // server can verify it (hash-at-rest — the raw token is never stored
+      // server-side). No provable pair ⇒ a fresh thread is issued.
+      body: JSON.stringify({
+        visitorId: getVisitorId(),
+        conversationId: conversationId || undefined,
+        sessionToken: sessionToken || undefined,
+      }),
     })
       .then(function (r) {
         if (!r.ok) {
@@ -562,7 +572,10 @@
               try {
                 var ev = JSON.parse(payload);
                 if (ev.type === "meta") {
-                  if (ev.conversationId) conversationId = ev.conversationId;
+                  if (ev.conversationId) {
+                    conversationId = ev.conversationId;
+                    store(LS_CONV, conversationId); // fallback-create path: keep storage in sync with the new thread
+                  }
                   pendingCites = ev.sources || null;
                 }
                 if (ev.type === "delta") {

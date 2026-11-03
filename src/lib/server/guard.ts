@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { getCurrentUser, getActiveOrgId } from "./auth";
-import { HttpError } from "./http";
+import { HttpError, assertSameOrigin } from "./http";
 import { API_ERROR_CODES, type Role } from "@/lib/types";
 
 // Role hierarchy — higher number includes lower capabilities.
@@ -30,6 +30,7 @@ export interface AuthContext {
  * supplying an organization id — it always comes from the server-side session.
  */
 export async function requireAuth(minRole: Role = "VIEWER"): Promise<AuthContext> {
+  await assertSameOrigin(); // CSRF proof for every cookie-authenticated route
   const user = await getCurrentUser();
   if (!user) throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "Authentication required", 401);
   const orgId = await getActiveOrgId(user.id);
@@ -47,6 +48,7 @@ export async function requireAuth(minRole: Role = "VIEWER"): Promise<AuthContext
 
 /** Lightweight auth for endpoints that only need the user (no org). */
 export async function requireUser() {
+  await assertSameOrigin(); // CSRF proof (login CSRF, bodyless logout POST, …)
   const user = await getCurrentUser();
   if (!user) throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "Authentication required", 401);
   return user;

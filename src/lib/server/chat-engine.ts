@@ -2,7 +2,8 @@ import "server-only";
 import { db } from "@/lib/db";
 import { retrieve, citationsOf } from "./rag";
 import { runAgentTurn, parseDirectives, detectLanguage, ESCALATION_REASONS, type StreamEvent } from "./ai";
-import { recordUsage, estimateCost, chatQuotaViolation } from "./usage";
+import { estimateCost, chatQuotaViolation } from "./usage";
+import { hashToken } from "./auth";
 import { audit, AUDIT_ACTIONS } from "./audit";
 import { toAgentDTO } from "./serialize";
 import type { MessageMeta, AgentActions } from "@/lib/types";
@@ -12,8 +13,9 @@ export interface ChatEngineParams {
   agentId: string;
   conversationId?: string | null;
   visitorId?: string | null;
-  // Server-issued capability token (widget sessions) — stamped onto NEWLY
-  // created conversations so the fallback create path stays bound too.
+  // Server-issued capability token (widget sessions) — stamped as a SHA-256
+  // hash onto NEWLY created conversations so the fallback create path stays
+  // bound too (raw token never touches the DB — same policy as Session rows).
   sessionToken?: string | null;
   channel: "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND";
   message: string;
@@ -186,19 +188,66 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     return;
   }
 
+  // ── Usage reservation (TOCTOU fix) ──
+  // The quota check above reads a SUM; N concurrent turns across different
+  // conversations all used to pass it and overshoot the monthly cap by the
+  // full generation window (up to 60 s each). Reserving the one billable unit
+  // BEFORE generation makes every concurrent turn visible to the next check —
+  // overshoot shrinks to the check→reserve window (ms). On success the row is
+  // settled with the actual token counts; on failure it is released (failed
+  // turns never billed here). A process crash leaves ≤1 conservative unit.
+  const reservation = await db.usageRecord.create({
+    data: { orgId, agentId, operation: "CHAT", billableUnits: 1 },
+  });
+  let settled = false;
+  const settleReservation = async (actual?: { inputTokens: number; outputTokens: number }) => {
+    if (settled) return;
+    settled = true;
+    try {
+      if (actual) {
+        await db.usageRecord.update({
+          where: { id: reservation.id },
+          data: {
+            inputTokens: actual.inputTokens,
+            outputTokens: actual.outputTokens,
+            providerCost: estimateCost(actual.inputTokens, actual.outputTokens),
+          },
+        });
+      } else {
+        await db.usageRecord.delete({ where: { id: reservation.id } });
+      }
+    } catch {
+      /* reservation already gone — conservative either way */
+    }
+  };
+
   let conversation = params.conversationId
     ? await db.conversation.findFirst({ where: { id: params.conversationId, orgId } })
     : null;
   if (!conversation) {
-    conversation = await db.conversation.create({
-      data: {
-        orgId, agentId, channel,
-        visitorId: params.visitorId ?? null,
-        sessionToken: params.sessionToken ?? null,
-        contactId: params.contactId ?? null,
-        status: "AI_HANDLING", handlingMode: "AI",
-      },
-    });
+    const convData = {
+      orgId,
+      agentId,
+      channel,
+      visitorId: params.visitorId ?? null,
+      sessionTokenHash: params.sessionToken ? hashToken(params.sessionToken) : null,
+      contactId: params.contactId ?? null,
+      status: "AI_HANDLING",
+      handlingMode: "AI",
+    };
+    try {
+      conversation = await db.conversation.create({ data: convData });
+    } catch (e) {
+      // Unique collision on sessionTokenHash: the capability already exists on
+      // a thread (concurrent fallback-creates with the same stale token). The
+      // token IS the capability — whoever presents it may resume that thread.
+      if (params.sessionToken) {
+        conversation = await db.conversation.findFirst({
+          where: { orgId, agentId, channel: "WIDGET", sessionTokenHash: hashToken(params.sessionToken) },
+        });
+      }
+      if (!conversation) throw e;
+    }
   }
   yield { type: "meta", conversationId: conversation.id };
 
@@ -355,12 +404,10 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       await db.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
     }
 
-    await recordUsage({
-      orgId, agentId, operation: "CHAT",
-      inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-      providerCost: estimateCost(usage.inputTokens, usage.outputTokens),
-      billableUnits: 1,
-    });
+    // Settle the usage reservation with the actual token counts (billable unit
+    // stays 1 — reserved before generation; the finally below releases it on
+    // any failure path that never reaches this line).
+    await settleReservation({ inputTokens: usage.inputTokens, outputTokens: usage.outputTokens });
     if (aiMsgId) {
       await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "message_sent", entityRef: aiMsgId } });
     }
@@ -436,6 +483,10 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     yield { type: "done", messageId: aiMsgId, conversationId: conversation.id, usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens } };
   } finally {
     releaseTurn();
+    // Catch-all: every early return (human-handling, provider failure, empty
+    // reply, consumer abort) lands here — release the reservation unless the
+    // success path already settled it.
+    await settleReservation();
   }
 }
 

@@ -1,6 +1,40 @@
 import { NextRequest } from "next/server";
+import { headers } from "next/headers";
 import { ZodError, ZodType } from "zod";
 import { API_ERROR_CODES } from "@/lib/types";
+
+/**
+ * CSRF proof for cookie-authenticated mutating routes. The session cookie is
+ * `SameSite=None; Secure` by design (embedded iframe support), so cross-site
+ * requests DO carry it — `parseBody`'s JSON-only gate covers body-taking
+ * routes, but bodyless POSTs (publish, takeover, logout, …) had no defense.
+ *
+ * Proof chain (browser-controlled headers only):
+ *  1. `Sec-Fetch-Site` — same-origin/same-site pass; any other value fails.
+ *  2. `Origin` — must match the request host (gateway-aware via
+ *     x-forwarded-host). Missing both headers ⇒ non-browser client (curl,
+ *     tests) — allowed; bearer-token clients are CSRF-immune anyway.
+ *
+ * Scope: called from requireAuth/requireUser only — public widget routes
+ * (cross-site by contract) never go through the guard.
+ */
+export async function assertSameOrigin(): Promise<void> {
+  const h = await headers();
+  const fetchSite = h.get("sec-fetch-site");
+  if (fetchSite) {
+    if (fetchSite === "same-origin" || fetchSite === "same-site" || fetchSite === "none") return;
+    throw new HttpError(API_ERROR_CODES.FORBIDDEN, "Cross-site request blocked", 403);
+  }
+  const origin = h.get("origin");
+  if (!origin) return; // non-browser client
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  try {
+    if (host && new URL(origin).host === host) return;
+  } catch {
+    /* malformed origin — fall through to rejection */
+  }
+  throw new HttpError(API_ERROR_CODES.FORBIDDEN, "Cross-site request blocked", 403);
+}
 
 export function jsonOk<T>(data: T, init?: ResponseInit) {
   return Response.json(data as object, init);

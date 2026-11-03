@@ -3,11 +3,19 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
-import { newToken } from "@/lib/server/auth";
+import { newToken, hashToken } from "@/lib/server/auth";
 import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { API_ERROR_CODES } from "@/lib/types";
 
-const schema = z.object({ visitorId: z.string().min(8).max(64) });
+const schema = z.object({
+  visitorId: z.string().min(8).max(64),
+  // Echo-verify resume pair: the widget stores both and re-presents them on
+  // boot. A valid pair keeps its capability (idempotent handshake, multi-tab
+  // safe); anything else gets a FRESH thread — an existing thread's capability
+  // is never re-issued without proof (hash-at-rest means it can't be either).
+  conversationId: z.string().max(64).optional(),
+  sessionToken: z.string().min(32).max(64).optional(),
+});
 
 /** CORS preflight for cross-site widget embedding. */
 export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
@@ -32,33 +40,61 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const rl = rateLimit(`wsession:${clientIp(req)}`, 10, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا", 429);
 
-    const { visitorId } = await parseBody(req, schema);
+    const { visitorId, conversationId, sessionToken } = await parseBody(req, schema);
     const agent = await db.agent.findUnique({ where: { publicId } });
     if (!agent || agent.status !== "ACTIVE") throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
     assertAllowedOrigin(agent.allowedOrigins, req);
     const cors = widgetCorsHeaders(agent.allowedOrigins, req);
 
-    let conversation = await db.conversation.findFirst({
-      where: { agentId: agent.id, visitorId, channel: "WIDGET" },
-      orderBy: { lastMessageAt: "desc" },
-    });
-    if (!conversation) {
-      conversation = await db.conversation.create({
-        data: { orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", visitorId, sessionToken: newToken(), status: "AI_HANDLING", handlingMode: "AI" },
+    // Echo-verify resume: the presented capability must hash-match THIS thread
+    // (widget channel only — WhatsApp threads carry no capability) and the
+    // visitorId must agree. On success the SAME token is echoed back — the
+    // server stores only its hash and never needs the raw value again.
+    if (conversationId && sessionToken) {
+      const conv = await db.conversation.findFirst({
+        where: {
+          id: conversationId,
+          orgId: agent.orgId,
+          agentId: agent.id,
+          channel: "WIDGET",
+          sessionTokenHash: hashToken(sessionToken),
+        },
       });
-    } else if (!conversation.sessionToken) {
-      // Legacy/pre-token threads: backfill once on resume so polling/send can
-      // bind to the server-issued capability instead of visitorId alone.
-      conversation = await db.conversation.update({
-        where: { id: conversation.id },
-        data: { sessionToken: newToken() },
-      });
+      if (conv && (!conv.visitorId || conv.visitorId === visitorId)) {
+        const pub = publicAgentData(agent);
+        return withCors(
+          jsonOk({
+            conversationId: conv.id,
+            sessionToken,
+            displayName: pub.displayName,
+            greeting: pub.welcomeMessage,
+            color: pub.color,
+            position: pub.position,
+            status: conv.status,
+          }),
+          cors,
+        );
+      }
     }
+
+    // No provable resume → fresh thread with a fresh capability.
+    const token = newToken();
+    const conversation = await db.conversation.create({
+      data: {
+        orgId: agent.orgId,
+        agentId: agent.id,
+        channel: "WIDGET",
+        visitorId,
+        sessionTokenHash: hashToken(token),
+        status: "AI_HANDLING",
+        handlingMode: "AI",
+      },
+    });
     const pub = publicAgentData(agent);
     return withCors(
       jsonOk({
         conversationId: conversation.id,
-        sessionToken: conversation.sessionToken,
+        sessionToken: token,
         displayName: pub.displayName,
         greeting: pub.welcomeMessage,
         color: pub.color,

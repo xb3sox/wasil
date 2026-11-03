@@ -1,5 +1,6 @@
 "use client";
 // Settings — workspace profile, team management, data & privacy, audit log.
+import * as React from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -89,7 +90,7 @@ export function SettingsView() {
 
 function WorkspaceTab() {
   const { t, lang, setLang } = useI18n();
-  const { activeOrg, activeRole, setActiveOrg } = useApp();
+  const { activeOrg, activeRole, setActiveOrg, setSettingsDirty } = useApp();
   const qc = useQueryClient();
   const { toast } = useToast();
   const isAdmin = can(activeRole, "ADMIN");
@@ -100,6 +101,19 @@ function WorkspaceTab() {
   const [description, setDescription] = useState(activeOrg?.description ?? "");
   // (Org-switch staleness is handled by the parent's key={orgId} remount —
   // the form reseeds from the newly active org without an effect.)
+
+  // Report unsaved edits to the shell: navigating away unmounts this view and
+  // would silently drop typed input — navigate() now asks before discarding.
+  const dirty =
+    !!activeOrg &&
+    (name !== (activeOrg.name ?? "") ||
+      industry !== (activeOrg.industry ?? "") ||
+      website !== (activeOrg.website ?? "") ||
+      description !== (activeOrg.description ?? ""));
+  React.useEffect(() => {
+    setSettingsDirty(dirty);
+    return () => setSettingsDirty(false);
+  }, [dirty, setSettingsDirty]);
 
   const update = useMutation({
     mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
@@ -232,6 +246,11 @@ function TeamTab() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("SUPPORT_AGENT");
   const [invited, setInvited] = useState<InviteDTO | null>(null);
+  // The email input is not inside a <form>, so native type=email validation
+  // never runs — gate the send button on a real shape instead of just
+  // non-emptiness (the server rejects malformed emails, but the round-trip
+  // and error toast are avoidable friction).
+  const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(inviteEmail.trim());
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["team"] });
 
@@ -363,7 +382,7 @@ function TeamTab() {
                   </div>
                   <DialogFooter>
                     <Button variant="outline" onClick={() => closeInvite(false)}>{t("common.cancel")}</Button>
-                    <Button disabled={invite.isPending || !inviteEmail.trim()} onClick={() => invite.mutate()}>
+                    <Button disabled={invite.isPending || !inviteEmailOk} onClick={() => invite.mutate()}>
                       {invite.isPending ? t("common.loading") : t("st.inviteSend")}
                     </Button>
                   </DialogFooter>
@@ -418,7 +437,11 @@ function TeamTab() {
                       <Select
                         value={m.role}
                         onValueChange={(v) => setRole.mutate({ membershipId: m.id, role: v })}
-                        disabled={!isAdmin || m.role === "OWNER"}
+                        // OWNER rows are immutable; your own row is locked too —
+                        // demoting yourself strips your permissions mid-session
+                        // with no one guaranteed able to undo it (also enforced
+                        // server-side by team/role).
+                        disabled={!isAdmin || m.role === "OWNER" || m.userId === user?.id}
                       >
                         <SelectTrigger className="w-36">
                           <SelectValue />
@@ -612,7 +635,16 @@ function DataTab() {
             <h2 className="text-sm font-semibold text-destructive">{t("st.dangerTitle")}</h2>
             <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("st.dangerDesc")}</p>
           </div>
-          <AlertDialog open={dangerOpen} onOpenChange={setDangerOpen}>
+          <AlertDialog
+            open={dangerOpen}
+            onOpenChange={(o) => {
+              setDangerOpen(o);
+              // Reset on EVERY close (ESC/overlay included, not just Cancel):
+              // reopening must never show the org name pre-typed with the
+              // destructive button already armed.
+              if (!o) setConfirmName("");
+            }}
+          >
             <AlertDialogTrigger asChild>
               <Button variant="destructive" disabled={!isOwner}>
                 <Trash2 className="size-4" />

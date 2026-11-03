@@ -15,6 +15,37 @@ export type View =
   | "billing"
   | "settings";
 
+const VIEWS: View[] = [
+  "overview",
+  "agents",
+  "agent-detail",
+  "knowledge",
+  "inbox",
+  "leads",
+  "appointments",
+  "analytics",
+  "channels",
+  "billing",
+  "settings",
+];
+
+export function isView(v: string | null | undefined): v is View {
+  return !!v && (VIEWS as string[]).includes(v);
+}
+
+/**
+ * Query-string mirror of the dashboard view: `?view=inbox&conv=cuid…`.
+ * Gives every dashboard view a refreshable, shareable URL — previously a
+ * refresh (or a browser Back) always dumped the user back on Overview.
+ */
+export function viewToQuery(view: View, agentId?: string | null, conversationId?: string | null): string {
+  const sp = new URLSearchParams();
+  sp.set("view", view);
+  if (view === "agent-detail" && agentId) sp.set("agent", agentId);
+  if (view === "inbox" && conversationId) sp.set("conv", conversationId);
+  return `?${sp.toString()}`;
+}
+
 interface AppState {
   user: AuthUser | null;
   activeOrg: OrgDTO | null;
@@ -24,14 +55,20 @@ interface AppState {
   conversationId: string | null;
   sidebarOpen: boolean;
   orgSelectorOpen: boolean;
+  // Workspace settings form reports unsaved edits; navigate() asks before
+  // discarding them (view switches unmount views, silently dropping input).
+  settingsDirty: boolean;
   setUser: (u: AuthUser | null) => void;
   setActiveOrg: (org: OrgDTO | null, role: Role | null) => void;
   navigate: (view: View, opts?: { agentId?: string; conversationId?: string }) => void;
+  /** Raw state transition — no dirty check, no history push (popstate/boot restore). */
+  applyNavigation: (view: View, opts?: { agentId?: string; conversationId?: string }) => void;
+  setSettingsDirty: (dirty: boolean) => void;
   setSidebarOpen: (open: boolean) => void;
   setOrgSelectorOpen: (open: boolean) => void;
 }
 
-export const useApp = create<AppState>((set) => ({
+export const useApp = create<AppState>((set, get) => ({
   user: null,
   activeOrg: null,
   activeRole: null,
@@ -40,10 +77,58 @@ export const useApp = create<AppState>((set) => ({
   conversationId: null,
   sidebarOpen: false,
   orgSelectorOpen: false,
+  settingsDirty: false,
   setUser: (user) => set({ user }),
   setActiveOrg: (activeOrg, activeRole) => set({ activeOrg, activeRole }),
-  navigate: (view, opts) =>
-    set({ view, agentId: opts?.agentId ?? (view === "agent-detail" ? useApp.getState().agentId : null), conversationId: opts?.conversationId ?? null, sidebarOpen: false }),
+  applyNavigation: (view, opts) =>
+    set({
+      view,
+      agentId: opts?.agentId ?? (view === "agent-detail" ? get().agentId : null),
+      conversationId: opts?.conversationId ?? null,
+      sidebarOpen: false,
+    }),
+  navigate: (view, opts) => {
+    const s = get();
+    // Re-activating the current view without a target (nav item re-click):
+    // keep view state — selected conversation, open tabs — and just close the
+    // mobile sidebar. (Also prevents the keyed InboxView from remounting.)
+    if (view === s.view && opts?.agentId === undefined && opts?.conversationId === undefined) {
+      set({ sidebarOpen: false });
+      return;
+    }
+    // Unsaved-changes guard — only for signed-in in-app navigations that leave
+    // settings (logout/org-switch clear the user first, so they pass through).
+    if (
+      s.view === "settings" &&
+      view !== "settings" &&
+      s.settingsDirty &&
+      s.user &&
+      s.activeOrg &&
+      typeof window !== "undefined" &&
+      !window.confirm(
+        "لديك تغييرات غير محفوظة في الإعدادات — المغادرة دون حفظ؟\nYou have unsaved settings changes — leave without saving?",
+      )
+    ) {
+      return; // aborted — stay on settings
+    }
+    const agentId = opts?.agentId ?? (view === "agent-detail" ? s.agentId : null);
+    const conversationId = opts?.conversationId ?? null;
+    set({ view, agentId, conversationId, sidebarOpen: false });
+    // History mirror — only for real in-app navigations. pushState (not
+    // replace) so browser Back walks back through dashboard views; the URL
+    // comparison keeps popstate-driven navigations from double-pushing.
+    if (typeof window !== "undefined" && s.user && s.activeOrg) {
+      const url = viewToQuery(view, agentId, conversationId);
+      if (window.location.search !== url) {
+        try {
+          window.history.pushState({ wasilView: true }, "", url);
+        } catch {
+          /* opaque origin — navigation still works, only the mirror is lost */
+        }
+      }
+    }
+  },
+  setSettingsDirty: (settingsDirty) => set({ settingsDirty }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setOrgSelectorOpen: (orgSelectorOpen) => set({ orgSelectorOpen }),
 }));

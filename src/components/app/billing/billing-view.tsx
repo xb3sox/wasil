@@ -27,6 +27,28 @@ function opLabel(op: string, t: (k: string) => string): string {
   return op;
 }
 
+/** Same footprint as UsageMeter — swaps in cleanly while a meter's query loads. */
+function MeterSkeleton({ label }: { label: string }) {
+  return (
+    <div aria-busy="true">
+      <div className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</div>
+      <Skeleton className="h-2 w-full rounded-full" />
+    </div>
+  );
+}
+
+function MeterError({ label, onRetry, retryText }: { label: string; onRetry: () => void; retryText: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs text-destructive" role="alert">
+      <span className="min-w-0 truncate font-medium">{label}</span>
+      <Button variant="outline" size="sm" className="h-7 px-2" onClick={onRetry}>
+        <RefreshCw className="size-3" aria-hidden />
+        {retryText}
+      </Button>
+    </div>
+  );
+}
+
 export function BillingView() {
   const { t, lang } = useI18n();
   const { activeOrg, activeRole } = useApp();
@@ -115,18 +137,23 @@ export function BillingView() {
                 limit={summary.data?.limitMessages ?? 0}
                 lang={lang}
               />
-              <UsageMeter
-                label={t("bl.meterAgents")}
-                used={agents.data?.length ?? 0}
-                limit={currentPlan?.agents ?? 0}
-                lang={lang}
-              />
-              <UsageMeter
-                label={t("bl.meterKnowledge")}
-                used={knowledge.data?.length ?? 0}
-                limit={currentPlan?.knowledgeSources ?? 0}
-                lang={lang}
-              />
+              {/* The agents/knowledge meters render 0/limit while loading and on
+                  error — indistinguishable from "actually empty", which reads as
+                  a wrong plan. Skeleton while loading, retry line on error. */}
+              {agents.isLoading ? (
+                <MeterSkeleton label={t("bl.meterAgents")} />
+              ) : agents.isError ? (
+                <MeterError label={t("bl.meterAgents")} onRetry={() => void agents.refetch()} retryText={t("common.retry")} />
+              ) : (
+                <UsageMeter label={t("bl.meterAgents")} used={agents.data?.length ?? 0} limit={currentPlan?.agents ?? 0} lang={lang} />
+              )}
+              {knowledge.isLoading ? (
+                <MeterSkeleton label={t("bl.meterKnowledge")} />
+              ) : knowledge.isError ? (
+                <MeterError label={t("bl.meterKnowledge")} onRetry={() => void knowledge.refetch()} retryText={t("common.retry")} />
+              ) : (
+                <UsageMeter label={t("bl.meterKnowledge")} used={knowledge.data?.length ?? 0} limit={currentPlan?.knowledgeSources ?? 0} lang={lang} />
+              )}
             </div>
           </>
         )}

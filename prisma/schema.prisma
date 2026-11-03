@@ -231,7 +231,11 @@ model Conversation {
   // Server-generated capability token binding a widget visitor to THIS thread.
   // Polling/send must present it — prevents conversationId+visitorId (both
   // client-known, URL-logged) from being replayed to read a private thread.
-  sessionToken     String?  @unique
+  // Stored as SHA-256 hash only (same policy as Session.tokenHash): a leaked
+  // db file yields no usable capabilities; the raw token lives solely in the
+  // visitor's localStorage. Resume works by echo-verify (client presents its
+  // token, server matches the hash) — the raw token is never recoverable.
+  sessionTokenHash String?  @unique
   escalationReason String?
   title            String?
   lastMessageAt    DateTime  @default(now())

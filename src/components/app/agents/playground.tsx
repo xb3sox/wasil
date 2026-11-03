@@ -47,19 +47,38 @@ export function Playground({
 
   React.useEffect(() => () => cancelRef.current?.(), []);
 
+  // Stick-to-bottom only while the reader is already at (or near) the bottom —
+  // same rule as the inbox log. Unconditionally forcing scrollTop on every
+  // delta used to yank the user back down while they scrolled up a long reply.
+  const stickRef = React.useRef(true);
+  const onMessagesScroll = React.useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  }, []);
+
   React.useEffect(() => {
+    if (!stickRef.current) return;
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, streamText, streaming]);
+
+  // Auto-resize keyed on the VALUE, not the native input event: suggestion
+  // chips set the textarea programmatically (no input event fires), which
+  // used to leave a wrapped suggestion clipped to one row.
+  React.useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [input]);
 
   const send = (raw?: string) => {
     const text = (raw ?? input).trim();
     if (!text || streaming) return;
     setInput("");
-    // Reset the auto-resize height so the empty textarea shrinks back to one row.
-    requestAnimationFrame(() => {
-      if (inputRef.current) inputRef.current.style.height = "auto";
-    });
+    // A fresh send always means the user wants to follow the reply.
+    stickRef.current = true;
     setMessages((m) => [...m, { id: nextId(), senderType: "VISITOR", content: text }]);
     setStreaming(true);
     setStreamText("");
@@ -143,6 +162,7 @@ export function Playground({
       {/* Messages */}
       <div
         ref={scrollRef}
+        onScroll={onMessagesScroll}
         className={cn("scroll-slim flex flex-1 flex-col gap-3 overflow-y-auto p-4", compact ? "h-[300px]" : "h-[420px]")}
         role="log"
         aria-live="polite"
@@ -184,7 +204,10 @@ export function Playground({
               <button
                 key={s}
                 type="button"
-                onClick={() => setInput(s)}
+                onClick={() => {
+                  setInput(s);
+                  inputRef.current?.focus();
+                }}
                 className="rounded-full border bg-background px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
               >
                 {s}
@@ -210,11 +233,6 @@ export function Playground({
             aria-label={t("agents.pgPlaceholder")}
             rows={1}
             className="scroll-slim min-h-9 flex-1 resize-none"
-            onInput={(e) => {
-              const el = e.currentTarget;
-              el.style.height = "auto";
-              el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-            }}
           />
           <Button type="button" size="icon" onClick={() => send()} disabled={streaming || !input.trim()} aria-label={t("agents.pgSend")} className="shrink-0">
             {streaming ? (

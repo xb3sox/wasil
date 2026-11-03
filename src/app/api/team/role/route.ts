@@ -22,6 +22,12 @@ export async function PATCH(req: NextRequest) {
     if (membership.role === "OWNER") {
       throw new HttpError(API_ERROR_CODES.FORBIDDEN, "لا يمكن تغيير دور مالك المساحة", 403);
     }
+    // Self-lockout guard: an ADMIN picking a lower role for their own row
+    // would instantly strip their own permissions with no one to undo it
+    // (role changes are audited but not self-revertible below OWNER).
+    if (membership.userId === ctx.userId) {
+      throw new HttpError(API_ERROR_CODES.FORBIDDEN, "لا يمكنك تغيير دورك الخاص — اطلب ذلك من مالك المساحة", 403);
+    }
     await db.membership.update({ where: { id: membershipId }, data: { role } });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_ROLE_CHANGE, resourceRef: membershipId, metadata: { role } });
     return jsonOk({ ok: true });

@@ -583,6 +583,9 @@ export function InboxView() {
             <div
               ref={scrollRef}
               onScroll={onMessagesScroll}
+              role="log"
+              aria-live="polite"
+              aria-label={t("inbox.logLabel")}
               className="scroll-slim min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-4"
             >
               {msgsQ.isLoading ? (

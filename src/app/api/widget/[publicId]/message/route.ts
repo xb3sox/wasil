@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
+import { hashToken } from "@/lib/server/auth";
 import { runChatTurn, sseStream } from "@/lib/server/chat-engine";
 import { assertMessageQuota } from "@/lib/server/usage";
 import { assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
@@ -62,13 +63,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
 
     // Visitor binding: a supplied conversationId may only be used with the
     // server-issued sessionToken for it — never a same-org conversation of
-    // another agent, and never a WhatsApp thread (sessionToken is null there,
-    // which would make the token check vacuous). The visitorId equality check
-    // stays as defense-in-depth.
+    // another agent, and never a WhatsApp thread (sessionTokenHash is null
+    // there, which would make the token check vacuous). The visitorId equality
+    // check stays as defense-in-depth.
     let activeConversationId: string | null = null;
     if (conversationId) {
       const conv = await db.conversation.findFirst({
-        where: { id: conversationId, orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", sessionToken },
+        where: { id: conversationId, orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", sessionTokenHash: hashToken(sessionToken) },
       });
       if (conv && (!conv.visitorId || conv.visitorId === visitorId)) activeConversationId = conv.id;
     }

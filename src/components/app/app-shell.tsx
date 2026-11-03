@@ -3,7 +3,7 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
-import { useApp, can, type View } from "@/lib/store";
+import { useApp, can, isView, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
@@ -78,6 +78,7 @@ export function AppShell() {
   const activeOrg = useApp((s) => s.activeOrg);
   const activeRole = useApp((s) => s.activeRole);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const deepConversationId = useApp((s) => s.conversationId);
   const navigate = useApp((s) => s.navigate);
   const setSidebarOpen = useApp((s) => s.setSidebarOpen);
   const setActiveOrg = useApp((s) => s.setActiveOrg);
@@ -97,6 +98,29 @@ export function AppShell() {
     staleTime: 60_000,
   });
   const memberships = membershipsQ.data ?? [];
+
+  // URL ⇄ view sync: a hard refresh (or shared link) on ?view=… reopens that
+  // view; browser Back/Forward walk through the dashboard views the user
+  // visited. applyNavigation is popstate-safe (no push, no dirty check).
+  React.useEffect(() => {
+    const applyFromLocation = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const v = sp.get("view");
+      const s = useApp.getState();
+      if (!isView(v)) {
+        // Popped (or landed) on a bare URL — Overview is the dashboard root.
+        if (s.view !== "overview") s.applyNavigation("overview");
+        return;
+      }
+      const agentId = sp.get("agent");
+      const conversationId = sp.get("conv");
+      if (s.view === v && s.agentId === (agentId ?? null) && s.conversationId === (conversationId ?? null)) return;
+      s.applyNavigation(v, { agentId: agentId ?? undefined, conversationId: conversationId ?? undefined });
+    };
+    applyFromLocation();
+    window.addEventListener("popstate", applyFromLocation);
+    return () => window.removeEventListener("popstate", applyFromLocation);
+  }, []);
 
   const switchOrg = async (m: MembershipDTO) => {
     if (m.org.id === activeOrg?.id) return;
@@ -332,7 +356,10 @@ export function AppShell() {
             {view === "agents" && <AgentsView />}
             {view === "agent-detail" && <AgentDetail />}
             {view === "knowledge" && <KnowledgeView />}
-            {view === "inbox" && <InboxView />}
+            {/* key: a Back/Forward into inbox with a different ?conv remounts
+                the view so its deep-link consume runs exactly like a fresh
+                cross-view navigation. */}
+            {view === "inbox" && <InboxView key={deepConversationId ?? "inbox"} />}
             {view === "leads" && <LeadsView />}
             {view === "appointments" && <AppointmentsView />}
             {view === "analytics" && <AnalyticsView />}

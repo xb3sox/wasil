@@ -75,6 +75,8 @@ Saudi-first Arabic AI-agent SaaS platform. Statuses: `[x]` done+verified, `[~]` 
 - API E2E (curl): auth/demo-login/me, agents CRUD, knowledge add (text/url/faq/upload), conversations + handoff actions, leads, appointments, analytics, usage, billing subscribe, channels + WhatsApp simulate, audit, onboarding → all 200 with correct tenant scoping
 - Streaming E2E: widget + playground SSE — Arabic delta streaming verified char-perfect after decoder/line-buffering fixes
 - Browser E2E (Agent Browser): landing → auth dialog → demo login → onboarding → inbox → escalation takeover → human reply → agent detail → playground → analytics → channels → mobile (390px, no overflow) → sign-out
+- Round-8 E2E (curl): upload TXT → 201 READY (Arabic extracted) / `.exe` → 415; CSRF evil-Origin → 403, same-origin → passes; widget echo-resume → same thread, wrong token → fresh thread, poll right 200 / wrong 404; DB: 0 raw tokens, hash present; self-role-change → 403; SSE turn → usage settled with actual tokens
+- Round-8 Browser E2E: URL sync (?view=… Back/Forward + refresh restore + agent deep link) → real UI file upload → جاهز row → playground chip focus/resize + no scroll-yank → settings dirty-guard (dismiss keeps edits, accept navigates) → takeover/resume-ai under CSRF gate → sign-out clears ?view → widget echo-verify handshake + grounded reply (450 ريال) + same-thread resume after reload → mobile 390px clean
 - AI quality: grounded prices (450/120/890 SAR) match knowledge verbatim; English query answered in English; lead directive → lead row created; missing-info → honest fallback
 
 ## Blocked (external prerequisites)

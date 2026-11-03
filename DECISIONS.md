@@ -58,3 +58,19 @@ Recorded decisions with rationale. Each entry states alternatives considered and
 ## D13 — Rate limiting
 - **Decision:** In-memory sliding-window limiter (login, demo login, widget sessions, widget messages).
 - **Consequence:** Single-node appropriate; interface (`rateLimit(key, limit, windowMs)`) is Redis-swappable.
+
+## D14 — Widget capability tokens: hash-at-rest + echo-verify handshake
+- **Decision:** `Conversation.sessionTokenHash` stores SHA-256 only (matching `Session.tokenHash` policy). The boot handshake accepts the client's stored (conversationId, sessionToken) pair and verifies by hash: a valid pair echoes the same capability back (idempotent, multi-tab safe); any other input creates a FRESH thread — capabilities are never re-issued without proof and raw tokens never touch the DB.
+- **Consequence:** A leaked db file yields no usable widget capabilities. Legacy (plaintext) threads became unresumable once — visitors start fresh threads, staff inbox rows persist.
+
+## D15 — CSRF: same-origin proof inside the auth guard
+- **Decision:** `assertSameOrigin()` (Sec-Fetch-Site, else Origin≈host with x-forwarded-host awareness) enforced in `requireAuth`/`requireUser` — every cookie-authenticated route inherits it, including bodyless POSTs that `parseBody`'s JSON gate never covered. Public widget routes stay outside (cross-site by contract).
+- **Consequence:** Non-browser clients (no Origin/Sec-Fetch headers) still pass; bearer-token clients are CSRF-immune regardless.
+
+## D16 — Quota enforcement: reserve → settle → release
+- **Decision:** `runChatTurn` inserts a 1-unit CHAT reservation before generation, settles it with actual token counts on success, and releases it in the turn's `finally` on any failure. Concurrent turns across conversations now see each other's reservations.
+- **Consequence:** TOCTOU overshoot shrinks from full generation windows to the check→reserve window (ms). A crashed process leaves ≤1 conservative unit. Failed turns still never bill.
+
+## D17 — Widget thread multiplicity: allowed, bounded by handshake design
+- **Decision:** No `(agentId, visitorId, channel)` unique constraint. Two concurrent first-handshakes (double tab open) may create two threads.
+- **Why:** A unique constraint turns partially-cleared-localStorage resumes and stale-token fallbacks into 500s or forced token rotation (which a hash-at-rest store can't do without breaking multi-tab). Two benign threads beat a brittle invariant; each thread is independently usable and visible in the shared inbox.

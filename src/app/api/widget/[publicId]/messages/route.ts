@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
+import { hashToken } from "@/lib/server/auth";
 import { assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const { conversationId, sessionToken } = await parseBody(req, bodySchema);
 
     const conv = await db.conversation.findFirst({
-      where: { id: conversationId, orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", sessionToken },
+      where: { id: conversationId, orgId: agent.orgId, agentId: agent.id, channel: "WIDGET", sessionTokenHash: hashToken(sessionToken) },
       select: { id: true, status: true, handlingMode: true },
     });
     if (!conv) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);

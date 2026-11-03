@@ -3,6 +3,7 @@ import * as React from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { I18nProvider, useI18n } from "@/lib/i18n";
+import { CloseLabelContext } from "@/components/ui/close-label";
 import { api, setUnauthorizedHandler, setActiveOrgClientId } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { AppShell } from "@/components/app/app-shell";
@@ -20,6 +21,12 @@ function FullScreenLoader({ label }: { label?: string }) {
       {label ? <p className="text-sm text-muted-foreground">{label}</p> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
     </div>
   );
+}
+
+/** Bridges the i18n locale into the stock dialog/sheet sr-only close label. */
+function CloseLabelBridge({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
+  return <CloseLabelContext.Provider value={t("common.close")}>{children}</CloseLabelContext.Provider>;
 }
 
 function AppGate() {
@@ -54,6 +61,16 @@ function AppGate() {
     const m = data.memberships?.find((x) => x.org.id === data.activeOrgId) ?? data.memberships?.[0];
     setActiveOrgClientId(data.activeOrgId ?? null);
     setActiveOrg(m?.org ?? null, m?.role ?? null);
+    // A signed-out state must not keep the previous session's ?view=… in the
+    // URL — the next login would otherwise boot-restore into that view
+    // instead of Overview (stale cross-session deep link).
+    if (!data.user && typeof window !== "undefined" && window.location.search) {
+      try {
+        window.history.replaceState(null, "", window.location.pathname);
+      } catch {
+        /* non-blocking cosmetic */
+      }
+    }
   }, [data, setUser, setActiveOrg]);
 
   if (isLoading) return <FullScreenLoader />;
@@ -153,7 +170,9 @@ export default function AppRoot({ initialLang }: { initialLang: "ar" | "en" }) {
     <QueryClientProvider client={qc}>
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange>
         <I18nProvider initialLang={initialLang}>
-          <AppGate />
+          <CloseLabelBridge>
+            <AppGate />
+          </CloseLabelBridge>
         </I18nProvider>
       </ThemeProvider>
     </QueryClientProvider>

@@ -305,7 +305,7 @@ export const ops = {
         },
         team: {
           invite: "دعوة عضو",
-          role: "تغيير دور عضو",
+          role_change: "تغيير دور عضو",
           remove: "إزالة عضو",
           revoke: "إلغاء دعوة",
         },
@@ -618,7 +618,7 @@ export const ops = {
         },
         team: {
           invite: "Member invited",
-          role: "Member role changed",
+          role_change: "Member role changed",
           remove: "Member removed",
           revoke: "Invite revoked",
         },
