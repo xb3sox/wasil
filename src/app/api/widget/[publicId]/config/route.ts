@@ -54,6 +54,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
         color: cfg.color || "#0f766e",
         position: cfg.position || "end",
         defaultLanguage: agent.defaultLanguage,
+        // Prompt starters: up to 4 non-empty strings — the widgetConfig blob is
+        // parsed untyped from JSON, so the runtime shape check stays defensive.
+        suggestedPrompts: (cfg.suggestedPrompts ?? [])
+          .filter((s) => typeof s === "string" && s.trim())
+          .slice(0, 4),
+        // White-label flag — the "Powered by واصل" badge shows unless explicitly off.
+        showBranding: cfg.showBranding !== false,
       }),
       cors,
     );

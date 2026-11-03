@@ -5,6 +5,7 @@ import { runAgentTurn, parseDirectives, detectLanguage, ESCALATION_REASONS, type
 import { estimateCost, chatQuotaViolation } from "./usage";
 import { hashToken } from "./auth";
 import { audit, AUDIT_ACTIONS } from "./audit";
+import { createNotifications, emitWebhooks } from "./integrations";
 import { toAgentDTO } from "./serialize";
 import type { MessageMeta, AgentActions } from "@/lib/types";
 
@@ -434,6 +435,8 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
         }
         await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "lead_created", entityRef: conversation.id } });
         await audit({ orgId, actorType: "SYSTEM", action: AUDIT_ACTIONS.LEAD_CREATE, resourceRef: conversation.id, metadata: { channel } });
+        createNotifications(orgId, [{ type: "LEAD", title: `عميل محتمل جديد: ${lead.name ?? "بدون اسم"}`, body: lead.phone ?? undefined, resourceRef: conversation.id }]);
+        emitWebhooks(orgId, "lead.created", { leadId: conversation.id, name: lead.name ?? null, phone: lead.phone ?? null, conversationId: conversation.id, source: channel });
         yield { type: "action", action: "lead_created" };
       }
     }
@@ -455,6 +458,8 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       }
       await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "appointment_requested", entityRef: conversation.id } });
       await audit({ orgId, actorType: "SYSTEM", action: AUDIT_ACTIONS.APPOINTMENT_CREATE, resourceRef: conversation.id });
+      createNotifications(orgId, [{ type: "APPOINTMENT", title: `طلب موعد جديد: ${appointment.service.slice(0, 60)}`, body: `${appointment.date} ${appointment.time}`, resourceRef: conversation.id }]);
+      emitWebhooks(orgId, "appointment.created", { conversationId: conversation.id, service: appointment.service, date: appointment.date, time: appointment.time });
       yield { type: "action", action: "appointment_created" };
     }
 
@@ -476,6 +481,8 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
           },
         });
         await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "escalated", entityRef: conversation.id } });
+        createNotifications(orgId, [{ type: "ESCALATION", title: "محادثة تحتاج تدخل فريق البشر", body: arLabel, resourceRef: conversation.id }]);
+        emitWebhooks(orgId, "conversation.escalated", { conversationId: conversation.id, reason: reasonKey });
         yield { type: "action", action: "escalated" };
       }
     }

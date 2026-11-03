@@ -28,7 +28,7 @@ import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
 import {
   Archive, ArrowLeft, Bot, CalendarDays, Check, Copy, Ellipsis, Headphones, MessageCircle,
-  MessagesSquare, Pause, Play, Rocket, Sparkles, Trash2, TrendingUp,
+  MessagesSquare, Pause, Play, Plus, Rocket, Sparkles, Trash2, TrendingUp, X,
   UserPlus, UserRoundCog,
 } from "lucide-react";
 
@@ -40,6 +40,8 @@ const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?: strin
 };
 
 const WIDGET_COLORS = ["#0f766e", "#059669", "#d97706", "#e11d48", "#475569", "#7c3aed"];
+// Prompt starters (Chatbase-style chips) — hard cap shown in the UI and enforced on save.
+const MAX_PROMPTS = 4;
 type StatusAction = "publish" | "pause" | "resume" | "archive" | "duplicate";
 
 export function AgentDetail() {
@@ -645,6 +647,12 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
   const [position, setPosition] = React.useState<"start" | "end">(agent.widgetConfig?.position ?? "end");
   const [welcomeMessage, setWelcomeMessage] = React.useState(agent.widgetConfig?.welcomeMessage ?? "");
   const [displayName, setDisplayName] = React.useState(agent.widgetConfig?.displayName ?? "");
+  // Prompt starters always render at least one (possibly blank) row — blank rows
+  // are dropped on save. Branding is on by default when absent.
+  const [prompts, setPrompts] = React.useState<string[]>(
+    agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""],
+  );
+  const [showBranding, setShowBranding] = React.useState(agent.widgetConfig?.showBranding ?? true);
   const [origin, setOrigin] = React.useState("");
   const [copied, setCopied] = React.useState(false);
   const copyTimerRef = React.useRef<number | null>(null);
@@ -657,6 +665,8 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
     setPosition(agent.widgetConfig?.position ?? "end");
     setWelcomeMessage(agent.widgetConfig?.welcomeMessage ?? "");
     setDisplayName(agent.widgetConfig?.displayName ?? "");
+    setPrompts(agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""]);
+    setShowBranding(agent.widgetConfig?.showBranding ?? true);
   }, [agent.id, agent.widgetConfig]);
 
   React.useEffect(() => {
@@ -679,6 +689,10 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
     },
     onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
   });
+
+  const updatePrompt = (i: number, v: string) => setPrompts((prev) => prev.map((p, j) => (j === i ? v : p)));
+  const removePrompt = (i: number) => setPrompts((prev) => (prev.length <= 1 ? [""] : prev.filter((_, j) => j !== i)));
+  const addPrompt = () => setPrompts((prev) => (prev.length >= MAX_PROMPTS ? prev : [...prev, ""]));
 
   const snippet = `<script src="${origin}/widget.js" data-agent="${agent.publicId}" defer></script>`;
 
@@ -743,8 +757,50 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
             <Label htmlFor="ch-display">{t("agents.chDisplayName")}</Label>
             <Input id="ch-display" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t("agents.chDisplayNamePh")} />
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ch-prompt-0">{t("widgetCfg.promptsTitle")}</Label>
+            <p className="text-xs text-muted-foreground">{t("widgetCfg.promptsSub")}</p>
+            <div className="space-y-2" role="list" aria-label={t("widgetCfg.promptsTitle")}>
+              {prompts.map((p, i) => (
+                <div key={i} role="listitem" className="flex items-center gap-2">
+                  <Input
+                    id={`ch-prompt-${i}`}
+                    value={p}
+                    onChange={(e) => updatePrompt(i, e.target.value)}
+                    placeholder={t("widgetCfg.promptsPh")}
+                    maxLength={120}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    disabled={prompts.length <= 1}
+                    onClick={() => removePrompt(i)}
+                    aria-label={t("common.remove")}
+                  >
+                    <X className="size-4" aria-hidden />
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={addPrompt} disabled={prompts.length >= MAX_PROMPTS}>
+              <Plus className="size-4" aria-hidden />
+              {t("widgetCfg.addPrompt")}
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
+            <Label htmlFor="ch-branding" className="text-sm font-semibold">{t("widgetCfg.branding")}</Label>
+            <Switch id="ch-branding" checked={showBranding} onCheckedChange={setShowBranding} className="shrink-0" />
+          </div>
           <Button
-            onClick={() => saveMut.mutate({ ...agent.widgetConfig, color, position, welcomeMessage, displayName })}
+            onClick={() => {
+              // Blank/whitespace rows are dropped, trimmed and capped at 4; the
+              // rest of widgetConfig (color/position/welcome/displayName) is
+              // merged as before so nothing previously saved is lost.
+              const suggestedPrompts = prompts.map((p) => p.trim()).filter(Boolean).slice(0, MAX_PROMPTS);
+              saveMut.mutate({ ...agent.widgetConfig, color, position, welcomeMessage, displayName, suggestedPrompts, showBranding });
+            }}
             disabled={!canManage || saveMut.isPending}
           >
             {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}

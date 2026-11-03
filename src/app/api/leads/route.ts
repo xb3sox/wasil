@@ -5,6 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireAuth } from "@/lib/server/guard";
 import { toLeadDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { createNotifications, emitWebhooks } from "@/lib/server/integrations";
 import { API_ERROR_CODES } from "@/lib/types";
 
 export async function GET(req: NextRequest) {
@@ -76,6 +77,8 @@ export async function POST(req: NextRequest) {
       },
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.LEAD_CREATE, resourceRef: lead.id, metadata: { manual: true } });
+    createNotifications(ctx.orgId, [{ type: "LEAD", title: `عميل محتمل جديد: ${lead.name}`, body: lead.phone ?? lead.email ?? undefined, resourceRef: lead.id }]);
+    emitWebhooks(ctx.orgId, "lead.created", { leadId: lead.id, name: lead.name, phone: lead.phone, email: lead.email, source: "MANUAL" });
     return jsonOk(toLeadDTO(lead), { status: 201 });
   } catch (e) {
     return handleApiError(e);

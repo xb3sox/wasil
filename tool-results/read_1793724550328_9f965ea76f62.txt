@@ -1,0 +1,655 @@
+     1→/**
+     2→ * Wasil AI — Website Chat Widget (واصل AI)
+     3→ * Embed: <script src="https://YOUR-DOMAIN/widget.js" data-agent="PUBLIC_ID" defer></script>
+     4→ *
+     5→ * Security notes:
+     6→ * - Public identifier only — no secrets in the snippet.
+     7→ * - All model/agent resolution happens server-side.
+     8→ * - Rate limited + quota-enforced server-side.
+     9→ * - Sandboxed styles under #wasil-widget-root (no host page interference).
+    10→ * - All dynamic content is rendered with textContent (no HTML injection).
+    11→ */
+    12→(function () {
+    13→  "use strict";
+    14→  if (window.__wasilWidgetLoaded) return;
+    15→  window.__wasilWidgetLoaded = true;
+    16→
+    17→  // Generation token: the host SPA bumps window.__wasilWidgetGen whenever the
+    18→  // page that requested the widget is mounted/unmounted. The requesting page
+    19→  // stamps ITS generation on the script tag (data-gen) — an async script that
+    20→  // executes late must compare that stamp against the CURRENT value; reading
+    21→  // window.__wasilWidgetGen directly here would always yield the latest
+    22→  // generation and defeat the stale-check for zombie boots.
+    23→  var script =
+    24→    document.currentScript ||
+    25→    document.querySelector('script[data-agent][src*="widget.js"]');
+    26→  var gen = script && script.hasAttribute("data-gen")
+    27→    ? Number(script.getAttribute("data-gen"))
+    28→    : window.__wasilWidgetGen;
+    29→  var PUBLIC_ID = (script && script.getAttribute("data-agent")) || window.WasilAgentId || "public-demo";
+    30→
+    31→  // The widget is served from OUR origin but embedded on customer sites, so
+    32→  // API calls must target the script's own origin — a relative URL would hit
+    33→  // the customer's domain and 404.
+    34→  var API_BASE = "";
+    35→  try {
+    36→    if (script && script.src) API_BASE = new URL(script.src).origin;
+    37→  } catch (e) { /* relative src — stay same-origin */ }
+    38→
+    39→  // Real locale detection (the previous ternary returned "ar" in both branches,
+    40→  // making every English string unreachable and forcing RTL on EN host sites).
+    41→  var LANG = ((navigator.language || "ar").toLowerCase().indexOf("ar") === 0) ? "ar" : "en";
+    42→  var RTL = LANG === "ar";
+    43→  var COLOR = "#0f766e";
+    44→  var POSITION = "end";
+    45→  var DISPLAY_NAME = RTL ? "المساعد الذكي" : "AI Assistant";
+    46→  var GREETING = RTL ? "مرحبًا! كيف أقدر أخدمك اليوم؟" : "Hi! How can I help you today?";
+    47→  var MAX_HISTORY = 50;
+    48→
+    49→  var LS_VISITOR = "wasil_visitor_id";
+    50→  var LS_CONV = "wasil_conv_" + PUBLIC_ID;
+    51→  var LS_STOKEN = "wasil_stoken_" + PUBLIC_ID;
+    52→  var LS_HISTORY = "wasil_hist_" + PUBLIC_ID;
+    53→
+    54→  var cachedVisitorId = null;
+    55→
+    56→  function uid() {
+    57→    // Cryptographically random visitor id — Math.random() (xorshift128+) is
+    58→    // predictable from a few observed outputs on the same page.
+    59→    try {
+    60→      var cryptoObj = window.crypto || window.msCrypto;
+    61→      var bytes = new Uint8Array(16);
+    62→      cryptoObj.getRandomValues(bytes);
+    63→      var hex = "";
+    64→      for (var i = 0; i < bytes.length; i++) hex += ("0" + bytes[i].toString(16)).slice(-2);
+    65→      return "v-" + hex;
+    66→    } catch (e) {
+    67→      return "v-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    68→    }
+    69→  }
+    70→  function getVisitorId() {
+    71→    // Storage-blocked contexts (Safari private mode, embedded webviews) used to
+    72→    // regenerate a fresh id on EVERY call — each send() then bound to a
+    73→    // different visitor and every poll 404ed. Memoize the fallback so at least
+    74→    // one session stays consistent.
+    75→    if (cachedVisitorId) return cachedVisitorId;
+    76→    try {
+    77→      var v = localStorage.getItem(LS_VISITOR);
+    78→      // One 128-bit crypto id is plenty — the legacy uid()+uid() concatenation
+    79→      // produced 68–70-char ids that fail the server's max(64) validation
+    80→      // (self-heal: regenerate oversized stored ids instead of failing forever).
+    81→      if (!v || v.length > 64 || v.length < 8) {
+    82→        v = uid();
+    83→        localStorage.setItem(LS_VISITOR, v);
+    84→      }
+    85→      cachedVisitorId = v;
+    86→      return v;
+    87→    } catch (e) {
+    88→      cachedVisitorId = uid();
+    89→      return cachedVisitorId;
+    90→    }
+    91→  }
+    92→  function store(k, v) {
+    93→    try {
+    94→      if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null");
+    95→      localStorage.setItem(k, JSON.stringify(v));
+    96→    } catch (e) {}
+    97→    return null;
+    98→  }
+    99→
+   100→  // Direction heuristic — matches the in-app composer rule (Arabic char count
+   101→  // vs Latin char count), so mixed sentences render identically everywhere.
+   102→  function dirOf(text) {
+   103→    var ar = (String(text).match(/[\u0600-\u06FF]/g) || []).length;
+   104→    var la = (String(text).match(/[A-Za-z]/g) || []).length;
+   105→    return ar >= la ? "rtl" : "ltr";
+   106→  }
+   107→
+   108→  // Localized error copy keyed on the SERVER error code. The server's message
+   109→  // strings are Arabic-only — trusting them verbatim leaked Arabic copy into
+   110→  // English host sites (and vice versa). Unknown codes fall back to the
+   111→  // server message, then the generic line. Keep codes in sync with
+   112→  // src/lib/types.ts (API_ERROR_CODES + SSE_ERROR_CODES).
+   113→  var ERR_COPY = {
+   114→    ar: {
+   115→      RATE_LIMIT: "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة",
+   116→      QUOTA_EXCEEDED: "وصل هذا الوكيل إلى حد رسائله الشهري — حاول لاحقًا",
+   117→      AGENT_PAUSED: "هذا الوكيل متوقف مؤقتًا — جرّب لاحقًا",
+   118→      AGENT_ARCHIVED: "هذا الوكيل لم يعد متاحًا",
+   119→      HUMAN_HANDLING: "أحد أعضاء فريقنا سيرد عليك هنا قريبًا",
+   120→      NOT_FOUND: "المحادثة غير متاحة الآن",
+   121→      VALIDATION: "الرسالة غير صالحة",
+   122→      AI_PROVIDER: "تعذر توليد الرد الآن — حاول مرة أخرى",
+   123→      AI_EMPTY: "لم يتم توليد رد — أعد المحاولة",
+   124→      NETWORK: "انقطع الاتصال أثناء الإرسال",
+   125→      INTERNAL: "حدث خطأ غير متوقع — أعد المحاولة",
+   126→    },
+   127→    en: {
+   128→      RATE_LIMIT: "Too many attempts — wait a moment and try again",
+   129→      QUOTA_EXCEEDED: "This agent reached its monthly message limit — try later",
+   130→      AGENT_PAUSED: "This agent is paused — try again later",
+   131→      AGENT_ARCHIVED: "This agent is no longer available",
+   132→      HUMAN_HANDLING: "One of our team members will reply here shortly",
+   133→      NOT_FOUND: "This conversation is no longer available",
+   134→      VALIDATION: "That message is not valid",
+   135→      AI_PROVIDER: "Could not generate a reply — please try again",
+   136→      AI_EMPTY: "No reply was generated — please try again",
+   137→      NETWORK: "Connection interrupted while sending",
+   138→      INTERNAL: "Something went wrong — please try again",
+   139→    },
+   140→  };
+   141→  function errText(code, serverMessage) {
+   142→    var copy = ERR_COPY[LANG] && code ? ERR_COPY[LANG][code] : null;
+   143→    return copy || serverMessage || (RTL ? "حدث خطأ — أعد المحاولة" : "Something went wrong — please try again");
+   144→  }
+   145→
+   146→  var el = function (tag, cls, parent) {
+   147→    var n = document.createElement(tag);
+   148→    if (cls) n.className = cls;
+   149→    if (parent) parent.appendChild(n);
+   150→    return n;
+   151→  };
+   152→
+   153→  // ─────────── Styles (scoped) ───────────
+   154→  // --w-color / --w-end / --w-start are set on the root at boot from the
+   155→  // agent's saved config (brand color + launcher position) — defaults keep the
+   156→  // pre-config render consistent.
+   157→  var css = [
+   158→    "#wasil-widget-root{all:initial;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;direction:", RTL ? "rtl" : "ltr", ";--w-color:", COLOR, ";--w-end:20px;--w-start:auto;}",
+   159→    "#wasil-widget-root *{box-sizing:border-box;margin:0;padding:0}",
+   160→    "#wasil-widget-root .w-launcher{position:fixed;bottom:20px;inset-inline-end:var(--w-end);inset-inline-start:var(--w-start);width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;box-shadow:0 10px 30px -8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:2147483000;transition:transform .2s ease}",
+   161→    "#wasil-widget-root .w-launcher:hover{transform:scale(1.08)}",
+   162→    "#wasil-widget-root .w-launcher svg{width:28px;height:28px;fill:#fff}",
+   163→    "#wasil-widget-root .w-panel{position:fixed;bottom:94px;inset-inline-end:var(--w-end);inset-inline-start:var(--w-start);width:min(380px,calc(100vw - 32px));height:min(600px,calc(100dvh - 130px));background:#fff;border-radius:18px;box-shadow:0 24px 70px -12px rgba(2,44,44,.35);display:none;flex-direction:column;overflow:hidden;z-index:2147483001;border:1px solid rgba(0,0,0,.06)}",
+   164→    "#wasil-widget-root .w-panel.open{display:flex;animation:w-pop .25s cubic-bezier(.22,1,.36,1)}",
+   165→    "@keyframes w-pop{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}",
+   166→    "#wasil-widget-root .w-head{padding:14px 16px;color:#fff;display:flex;align-items:center;gap:10px;flex-shrink:0}",
+   167→    "#wasil-widget-root .w-head .w-ava{width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;flex-shrink:0}",
+   168→    "#wasil-widget-root .w-head .w-ava svg{width:20px;height:20px;fill:#fff}",
+   169→    "#wasil-widget-root .w-head .w-name{font-size:14px;font-weight:700}",
+   170→    "#wasil-widget-root .w-head .w-sub{font-size:11px;opacity:.85}",
+   171→    "#wasil-widget-root .w-close{margin-inline-start:auto;background:rgba(255,255,255,.15);border:none;color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:15px}",
+   172→    "#wasil-widget-root .w-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#fafaf8}",
+   173→    "#wasil-widget-root .w-msg{max-width:82%;padding:9px 12px;border-radius:14px;font-size:13.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word}",
+   174→    "#wasil-widget-root .w-msg.user{align-self:flex-start;background:#eef1ef;color:#1f2a2a;border-start-end-radius:4px}", /* RTL: visitor on start side */
+   175→    // Bot bubbles MUST carry the brand background — white text without it was
+   176→    // invisible on the white panel (~1:1 contrast).
+   177→    "#wasil-widget-root .w-msg.bot{align-self:flex-end;background:var(--w-color);color:#fff;border-start-start-radius:4px}",
+   178→    "#wasil-widget-root .w-msg .w-cite{display:block;margin-top:6px;font-size:10px;opacity:.75}",
+   179→    "#wasil-widget-root .w-sys{align-self:center;font-size:11px;color:#8a8a83;background:#f0efe9;border-radius:999px;padding:4px 10px}",
+   180→    "#wasil-widget-root .w-typing{align-self:flex-end;display:flex;gap:3px;padding:12px 14px;background:#e7f0ee;border-radius:14px}",
+   181→    "#wasil-widget-root .w-typing i{width:6px;height:6px;border-radius:50%;background:var(--w-color);animation:w-b 1.2s infinite}",
+   182→    "#wasil-widget-root .w-typing i:nth-child(2){animation-delay:.15s}",
+   183→    "#wasil-widget-root .w-typing i:nth-child(3){animation-delay:.3s}",
+   184→    "@keyframes w-b{0%,60%,100%{transform:none;opacity:.4}30%{transform:translateY(-4px);opacity:1}}",
+   185→    "#wasil-widget-root .w-foot{padding:10px;border-top:1px solid #eee;display:flex;gap:8px;flex-shrink:0;background:#fff}",
+   186→    "#wasil-widget-root .w-input{flex:1;border:1px solid #ddd;border-radius:10px;padding:9px 12px;font-size:13.5px;outline:none;font-family:inherit;background:#fafaf8}",
+   187→    "#wasil-widget-root .w-input:focus{border-color:var(--w-color)}",
+   188→    "#wasil-widget-root .w-send{border:none;background:var(--w-color);color:#fff;border-radius:10px;padding:0 14px;cursor:pointer;display:flex;align-items:center;justify-content:center}",
+   189→    "#wasil-widget-root .w-send svg{width:16px;height:16px;fill:#fff}",
+   190→    "#wasil-widget-root .w-send:disabled{opacity:.5;cursor:default}",
+   191→    "#wasil-widget-root .w-brand{font-size:9.5px;text-align:center;padding:4px;color:#999;background:#fff;flex-shrink:0}",
+   192→    "#wasil-widget-root .w-brand a{color:inherit;text-decoration:none}",
+   193→    // iOS Safari auto-zooms the viewport when an input's font-size is <16px —
+   194→    // on the fullscreen mobile panel that clipped the header/composer.
+   195→    "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;inset-inline-end:0;inset-inline-start:0;width:100vw;height:100dvh;border-radius:0}#wasil-widget-root .w-input{font-size:16px}}",
+   196→  ].join("");
+   197→
+   198→  var botIcon = '<svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h3a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h3V5.73A2 2 0 0 1 12 2zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';
+   199→  var sendIcon = '<svg viewBox="0 0 24 24"><path d="M2 21 23 12 2 3v7l15 2-15 2z"/></svg>';
+   200→  var chatIcon = '<svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM7 9h10v2H7V9zm0-4h10v2H7V5zm0 8h7v2H7v-2z"/></svg>';
+   201→
+   202→  var root, panel, msgs, input, sendBtn, typing, conversationId = null, history = [], streaming = false;
+   203→  var booted = false;
+   204→  var sessionToken = null; // server-issued capability token (poll/send auth pair)
+   205→  var pendingCites = null;
+   206→  var seenIds = {};
+   207→  var pollTimer = null; // module scope — poll() must be able to clear it
+   208→  var lastSseError = null; // dedupes the SYSTEM row the engine persists for an error already shown live
+   209→  var lastDoneId = null; // done-event message id — persisted with the history entry so restores seed seenIds
+   210→
+   211→  function applyConfig() {
+   212→    if (!root) return;
+   213→    root.style.setProperty("--w-color", COLOR);
+   214→    var isStart = POSITION === "start";
+   215→    root.style.setProperty("--w-end", isStart ? "auto" : "20px");
+   216→    root.style.setProperty("--w-start", isStart ? "20px" : "auto");
+   217→  }
+   218→
+   219→  function init() {
+   220→    if (gen !== window.__wasilWidgetGen) {
+   221→      // Stale generation — the host page moved on. MUST clear the load-guard
+   222→      // before returning: leaving it set would make the NEXT legitimate script
+   223→      // early-return and the widget never boots again for this SPA session.
+   224→      window.__wasilWidgetLoaded = false;
+   225→      return;
+   226→    }
+   227→    var style = document.createElement("style");
+   228→    style.textContent = css;
+   229→    document.head.appendChild(style);
+   230→
+   231→    root = el("div");
+   232→    root.id = "wasil-widget-root";
+   233→    document.body.appendChild(root);
+   234→    applyConfig();
+   235→
+   236→    var launcher = el("button", "w-launcher", root);
+   237→    launcher.style.background = COLOR;
+   238→    launcher.innerHTML = chatIcon;
+   239→    launcher.setAttribute("aria-label", RTL ? "افتح المحادثة" : "Open chat");
+   240→    launcher.onclick = toggle;
+   241→
+   242→    panel = el("div", "w-panel", root);
+   243→    panel.setAttribute("role", "dialog");
+   244→    panel.setAttribute("aria-modal", "true");
+   245→    panel.setAttribute("aria-label", DISPLAY_NAME);
+   246→    var head = el("div", "w-head", panel);
+   247→    head.style.background = COLOR;
+   248→    var ava = el("div", "w-ava", head);
+   249→    ava.innerHTML = botIcon;
+   250→    var nameWrap = el("div", "", head);
+   251→    var nameEl = el("div", "w-name", nameWrap);
+   252→    nameEl.textContent = DISPLAY_NAME;
+   253→    el("div", "w-sub", nameWrap).textContent = RTL ? "يرد فورًا · مدعوم بالذكاء الاصطناعي" : "Instant replies · AI powered";
+   254→    var close = el("button", "w-close", head);
+   255→    close.textContent = "×";
+   256→    close.setAttribute("aria-label", RTL ? "إغلاق المحادثة" : "Close chat");
+   257→    close.onclick = toggle;
+   258→
+   259→    msgs = el("div", "w-msgs", panel);
+   260→    msgs.setAttribute("role", "log");
+   261→    msgs.setAttribute("aria-live", "polite");
+   262→    msgs.setAttribute("aria-label", RTL ? "سجل المحادثة" : "Conversation log");
+   263→    var foot = el("div", "w-foot", panel);
+   264→    input = el("input", "w-input", foot);
+   265→    input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
+   266→    input.setAttribute("aria-label", RTL ? "اكتب رسالتك" : "Type a message");
+   267→    input.onkeydown = function (e) {
+   268→      // isComposing: an IME confirm-Enter (Arabic/Japanese keyboards) must not
+   269→      // post the half-composed text — same guard as the in-app composers.
+   270→      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+   271→        e.preventDefault();
+   272→        send();
+   273→      }
+   274→    };
+   275→    sendBtn = el("button", "w-send", foot);
+   276→    sendBtn.innerHTML = sendIcon;
+   277→    sendBtn.setAttribute("aria-label", RTL ? "إرسال" : "Send");
+   278→    sendBtn.onclick = send;
+   279→
+   280→    // Attribution is a real link (the CSS rule for .w-brand a previously
+   281→    // referenced an anchor that never existed).
+   282→    var brand = el("div", "w-brand", panel);
+   283→    var brandLink = document.createElement("a");
+   284→    brandLink.href = (API_BASE || "/") + "/";
+   285→    brandLink.target = "_blank";
+   286→    brandLink.rel = "noopener noreferrer";
+   287→    brandLink.textContent = RTL ? "مدعوم بواصل AI" : "Powered by Wasil AI";
+   288→    brand.appendChild(brandLink);
+   289→
+   290→    typing = el("div", "w-typing", msgs);
+   291→    typing.style.display = "none";
+   292→    typing.setAttribute("role", "status");
+   293→    typing.setAttribute("aria-label", RTL ? "يكتب الآن…" : "Typing…");
+   294→    typing.innerHTML = "<i></i><i></i><i></i>";
+   295→
+   296→    // Escape closes the panel (keyboard a11y) + a minimal focus trap so Tab
+   297→    // cannot fall through the fullscreen/mobile dialog into the host page.
+   298→    // Self-removing: the host may legitimately re-execute this script (SPA
+   299→    // re-entry), and an anonymous listener would leak one handler + detached
+   300→    // DOM per boot.
+   301→    var onKey = function (e) {
+   302→      if (!root || !root.isConnected) {
+   303→        document.removeEventListener("keydown", onKey);
+   304→        return;
+   305→      }
+   306→      if (!panel || !panel.classList.contains("open")) return;
+   307→      if (e.key === "Escape") {
+   308→        toggle();
+   309→        return;
+   310→      }
+   311→      if (e.key === "Tab") {
+   312→        var focusables = panel.querySelectorAll("button:not([disabled]), input:not([disabled]), a[href]");
+   313→        if (!focusables.length) return;
+   314→        var first = focusables[0];
+   315→        var last = focusables[focusables.length - 1];
+   316→        if (e.shiftKey && document.activeElement === first) {
+   317→          e.preventDefault();
+   318→          last.focus();
+   319→        } else if (!e.shiftKey && document.activeElement === last) {
+   320→          e.preventDefault();
+   321→          first.focus();
+   322→        }
+   323→      }
+   324→    };
+   325→    document.addEventListener("keydown", onKey);
+   326→
+   327→    // Staff-reply polling: completes the human-handoff loop (agent replies are
+   328→    // persisted server-side; without polling the escalated visitor never saw them).
+   329→    // Self-cleaning: when the host sweeps the root (SPA navigation), the
+   330→    // interval stops instead of leaking one poller per boot forever.
+   331→    pollTimer = setInterval(poll, 4000);
+   332→
+   333→    // Resume any previous thread's capability pair before the session call —
+   334→    // the handshake now echo-verifies (conversationId + sessionToken); a
+   335→    // missing/invalid pair simply yields a fresh thread.
+   336→    sessionToken = store(LS_STOKEN);
+   337→    conversationId = store(LS_CONV) || null;
+   338→    boot();
+   339→  }
+   340→
+   341→  function bubble(text, who, cite) {
+   342→    var b = el("div", "w-msg " + who, msgs);
+   343→    b.dir = dirOf(text);
+   344→    b.textContent = text;
+   345→    if (cite) appendCite(b, cite);
+   346→    msgs.scrollTop = msgs.scrollHeight;
+   347→    return b;
+   348→  }
+   349→  function appendCite(bubbleEl, cite) {
+   350→    var c = el("span", "w-cite", bubbleEl);
+   351→    c.textContent = cite;
+   352→  }
+   353→  function sysMsg(text) {
+   354→    var d = el("div", "w-sys", msgs);
+   355→    d.dir = dirOf(text); // Arabic server copy in an EN widget needs an RTL base direction
+   356→    d.textContent = text;
+   357→    msgs.scrollTop = msgs.scrollHeight;
+   358→  }
+   359→
+   360→  /** Append + persist, trimming to the last MAX_HISTORY entries (storage never grows unbounded). */
+   361→  function pushHistory(entry) {
+   362→    history.push(entry);
+   363→    if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+   364→    store(LS_HISTORY, history);
+   365→  }
+   366→
+   367→  function boot() {
+   368→    var hist = store(LS_HISTORY) || [];
+   369→    history = hist.slice(-MAX_HISTORY);
+   370→    history.forEach(function (m) {
+   371→      if (m.id) seenIds[m.id] = 1;
+   372→    });
+   373→    fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/session", {
+   374→      method: "POST",
+   375→      headers: { "content-type": "application/json" },
+   376→      // Echo-verify resume: re-present the stored capability pair so the
+   377→      // server can verify it (hash-at-rest — the raw token is never stored
+   378→      // server-side). No provable pair ⇒ a fresh thread is issued.
+   379→      body: JSON.stringify({
+   380→        visitorId: getVisitorId(),
+   381→        conversationId: conversationId || undefined,
+   382→        sessionToken: sessionToken || undefined,
+   383→      }),
+   384→    })
+   385→      .then(function (r) {
+   386→        if (!r.ok) {
+   387→          // Distinct, actionable boot failures — "reload the page" never fixes
+   388→          // a wrong publicId (404) or a non-allowlisted domain (403).
+   389→          return r
+   390→            .json()
+   391→            .catch(function () { return null; })
+   392→            .then(function (j) {
+   393→              var err = new Error((j && j.message) || "");
+   394→              err.status = r.status;
+   395→              err.handled = true;
+   396→              throw err;
+   397→            });
+   398→        }
+   399→        return r.json();
+   400→      })
+   401→      .then(function (s) {
+   402→        booted = true;
+   403→        COLOR = s.color || COLOR;
+   404→        DISPLAY_NAME = s.displayName || DISPLAY_NAME;
+   405→        POSITION = s.position === "start" ? "start" : "end";
+   406→        conversationId = s.conversationId;
+   407→        sessionToken = s.sessionToken || sessionToken;
+   408→        if (sessionToken) store(LS_STOKEN, sessionToken);
+   409→        store(LS_CONV, s.conversationId);
+   410→        applyConfig();
+   411→        var launcher = root.querySelector(".w-launcher");
+   412→        var head = root.querySelector(".w-head");
+   413→        if (launcher) launcher.style.background = COLOR;
+   414→        if (head) head.style.background = COLOR;
+   415→        root.querySelector(".w-name").textContent = DISPLAY_NAME;
+   416→        if (panel) panel.setAttribute("aria-label", DISPLAY_NAME);
+   417→        var greeting = s.greeting || GREETING;
+   418→        if (!history.length) {
+   419→          bubble(greeting, "bot");
+   420→          history = [{ who: "bot", text: greeting }];
+   421→          store(LS_HISTORY, history);
+   422→        } else {
+   423→          history.forEach(function (m) {
+   424→            bubble(m.text, m.who, m.cite);
+   425→          });
+   426→        }
+   427→      })
+   428→      .catch(function (err) {
+   429→        // Boot failure must be visible AND block the composer — a silent
+   430→        // dead-send (typing into a void) is the worst possible feedback.
+   431→        booted = false;
+   432→        if (input) {
+   433→          input.disabled = true;
+   434→          input.placeholder = RTL ? "المحادثة غير متاحة الآن" : "Chat unavailable";
+   435→        }
+   436→        if (sendBtn) sendBtn.disabled = true;
+   437→        var msg = RTL ? "تعذر تحميل المحادثة — أعد تحميل الصفحة" : "Could not load chat — reload the page";
+   438→        if (err && err.handled) {
+   439→          if (err.status === 404) msg = RTL
+   440→            ? "رقم الوكيل في كود التضمين غير صحيح — راجع data-agent"
+   441→            : "Invalid agent id — check the data-agent value in the embed snippet";
+   442→          else if (err.status === 403) msg = RTL
+   443→            ? "هذا النطاق غير مصرح له بهذا الوكيل — أضِفه إلى قائمة النطاقات المسموحة"
+   444→            : "This domain is not allowlisted for this agent";
+   445→          else if (err.status === 429 && err.message) msg = err.message;
+   446→          else if (err.message) msg = err.message;
+   447→        }
+   448→        sysMsg(msg);
+   449→      });
+   450→  }
+   451→
+   452→  /**
+   453→   * Polls visitor-visible messages (AGENT replies + SYSTEM notices). Internal
+   454→   * staff NOTEs are never returned by the endpoint. Every row not already seen
+   455→   * renders — silent priming previously marked whole history windows as seen
+   456→   * WITHOUT rendering them, permanently swallowing staff replies that arrived
+   457→   * while the panel was closed.
+   458→   */
+   459→  function poll() {
+   460→    // Disconnect check FIRST — the previous placement (after the panel/hidden
+   461→    // guards) never ran while the panel was closed, the normal state, so a
+   462→    // swept widget leaked its 4s interval for the page's lifetime.
+   463→    if (!root || !root.isConnected) {
+   464→      clearInterval(pollTimer);
+   465→      return;
+   466→    }
+   467→    if (!booted || !conversationId || !sessionToken || streaming || document.hidden) return;
+   468→    if (!panel || !panel.classList.contains("open")) return;
+   469→    // POST (not GET): the capability pair must stay out of URLs — proxies,
+   470→    // access logs and analytics routinely capture query strings.
+   471→    fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/messages", {
+   472→      method: "POST",
+   473→      headers: { "content-type": "application/json" },
+   474→      body: JSON.stringify({ conversationId: conversationId, sessionToken: sessionToken }),
+   475→    })
+   476→      .then(function (r) {
+   477→        if (!r.ok) throw new Error("bad");
+   478→        return r.json();
+   479→      })
+   480→      .then(function (d) {
+   481→        // The response may land while a send() stream is active — rows it
+   482→        // carries are the in-flight reply and would duplicate the streaming
+   483→        // bubble (the stream only marks them seen on its done event).
+   484→        if (streaming) return;
+   485→        (d.messages || []).forEach(function (m) {
+   486→          if (seenIds[m.id]) return;
+   487→          if (m.senderType !== "AGENT" && m.senderType !== "SYSTEM" && m.senderType !== "AI") return;
+   488→          if (m.senderType === "SYSTEM" && lastSseError && m.content === lastSseError) {
+   489→            // Already shown live by the SSE error event — don't render it twice.
+   490→            lastSseError = null;
+   491→            seenIds[m.id] = 1;
+   492→            return;
+   493→          }
+   494→          seenIds[m.id] = 1;
+   495→          if (m.senderType === "SYSTEM") {
+   496→            sysMsg(m.content);
+   497→          } else {
+   498→            bubble(m.content, "bot");
+   499→            pushHistory({ who: "bot", text: m.content, id: m.id });
+   500→          }
+   501→        });
+   502→      })
+   503→      .catch(function () { /* transient — next tick retries */ });
+   504→  }
+   505→
+   506→  function toggle() {
+   507→    var open = panel.classList.toggle("open");
+   508→    if (open) {
+   509→      msgs.scrollTop = msgs.scrollHeight;
+   510→      input.focus();
+   511→    } else {
+   512→      launcherFocus();
+   513→    }
+   514→  }
+   515→  function launcherFocus() {
+   516→    var l = root && root.querySelector(".w-launcher");
+   517→    if (l) l.focus();
+   518→  }
+   519→
+   520→  function send() {
+   521→    var text = (input.value || "").trim();
+   522→    if (!text || streaming || !booted || !conversationId || !sessionToken) return;
+   523→    input.value = "";
+   524→    bubble(text, "user");
+   525→    pushHistory({ who: "user", text: text });
+   526→    streaming = true;
+   527→    sendBtn.disabled = true;
+   528→    // Screen readers would otherwise re-announce the growing bubble on every
+   529→    // SSE delta (aria-live="polite" on the log) — mark the region busy until
+   530→    // the stream finishes and announce the completed message once.
+   531→    msgs.setAttribute("aria-busy", "true");
+   532→    msgs.appendChild(typing); // stay under the latest bubble — history/greeting append after it
+   533→    typing.style.display = "flex";
+   534→    msgs.scrollTop = msgs.scrollHeight;
+   535→
+   536→    var botBubble = null;
+   537→    var acc = "";
+   538→    fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/message", {
+   539→      method: "POST",
+   540→      headers: { "content-type": "application/json" },
+   541→      body: JSON.stringify({ visitorId: getVisitorId(), sessionToken: sessionToken, conversationId: conversationId, message: text }),
+   542→    })
+   543→      .then(function (res) {
+   544→        if (!res.ok || !res.body) {
+   545→          // Surface a LOCALIZED server rejection (rate limits, quota, …) — the
+   546→          // server copy is Arabic-only and would leak into EN host sites.
+   547→          return res
+   548→            .json()
+   549→            .catch(function () { return null; })
+   550→            .then(function (j) {
+   551→              var err = new Error("");
+   552→              err.handled = true;
+   553→              err.code = j && j.code;
+   554→              err.serverMessage = j && j.message;
+   555→              throw err;
+   556→            });
+   557→        }
+   558→        var reader = res.body.getReader();
+   559→        var decoder = new TextDecoder();
+   560→        var buf = "";
+   561→        function pump() {
+   562→          return reader.read().then(function (r) {
+   563→            if (r.done) return finish();
+   564→            buf += decoder.decode(r.value, { stream: true });
+   565→            var lines = buf.split("\n");
+   566→            buf = lines.pop() || "";
+   567→            lines.forEach(function (line) {
+   568→              line = line.trim();
+   569→              if (line.indexOf("data:") !== 0) return;
+   570→              var payload = line.slice(5).trim();
+   571→              if (!payload || payload === "[DONE]") return;
+   572→              try {
+   573→                var ev = JSON.parse(payload);
+   574→                if (ev.type === "meta") {
+   575→                  if (ev.conversationId) {
+   576→                    conversationId = ev.conversationId;
+   577→                    store(LS_CONV, conversationId); // fallback-create path: keep storage in sync with the new thread
+   578→                  }
+   579→                  pendingCites = ev.sources || null;
+   580→                }
+   581→                if (ev.type === "delta") {
+   582→                  if (!botBubble) {
+   583→                    typing.style.display = "none";
+   584→                    botBubble = bubble("", "bot");
+   585→                  }
+   586→                  acc += ev.text || "";
+   587→                  botBubble.textContent = acc;
+   588→                  botBubble.dir = dirOf(acc);
+   589→                  msgs.scrollTop = msgs.scrollHeight;
+   590→                }
+   591→                if (ev.type === "done") {
+   592→                  if (ev.messageId) {
+   593→                    seenIds[ev.messageId] = 1;
+   594→                    lastDoneId = ev.messageId; // kept with history so a restore won't re-render it
+   595→                  }
+   596→                }
+   597→                if (ev.type === "action" && ev.action === "escalated") {
+   598→                  sysMsg(RTL ? "تم تحويلك لأحد أعضاء الفريق 🤝" : "Transferring you to our team 🤝");
+   599→                }
+   600→                if (ev.type === "error") {
+   601→                  typing.style.display = "none";
+   602→                  lastSseError = ev.message || null; // the poll must not render the same error again
+   603→                  sysMsg(errText(ev.code, ev.message));
+   604→                }
+   605→              } catch (e) {}
+   606→            });
+   607→            return pump();
+   608→          });
+   609→        }
+   610→        return pump();
+   611→      })
+   612→      .catch(function (err) {
+   613→        typing.style.display = "none";
+   614→        sysMsg(
+   615→          (err && err.handled && errText(err.code, err.serverMessage)) ||
+   616→            (RTL ? "تعذر الإرسال — تحقق من اتصالك" : "Send failed — check connection"),
+   617→        );
+   618→        streaming = false;
+   619→        sendBtn.disabled = false;
+   620→        msgs.removeAttribute("aria-busy");
+   621→        msgs.scrollTop = msgs.scrollHeight;
+   622→      });
+   623→
+   624→    function finish() {
+   625→      typing.style.display = "none";
+   626→      msgs.removeAttribute("aria-busy");
+   627→      if (acc) {
+   628→        var citeText = "";
+   629→        if (pendingCites && pendingCites.length) {
+   630→          // Citation parity with the in-app surfaces — the landing hero mock
+   631→          // advertises a citation chip, so the real widget must show sources.
+   632→          var titles = [];
+   633→          for (var i = 0; i < pendingCites.length && titles.length < 3; i++) {
+   634→            if (pendingCites[i] && pendingCites[i].title) titles.push(pendingCites[i].title);
+   635→          }
+   636→          if (titles.length) citeText = (RTL ? "المصادر: " : "Sources: ") + titles.join(RTL ? "، " : ", ");
+   637→        }
+   638→        if (botBubble && citeText) appendCite(botBubble, citeText);
+   639→        pushHistory({ who: "bot", text: acc, cite: citeText || undefined, id: lastDoneId || undefined });
+   640→      }
+   641→      pendingCites = null;
+   642→      lastDoneId = null;
+   643→      streaming = false;
+   644→      sendBtn.disabled = false;
+   645→      msgs.scrollTop = msgs.scrollHeight;
+   646→    }
+   647→  }
+   648→
+   649→  if (document.readyState === "loading") {
+   650→    document.addEventListener("DOMContentLoaded", init);
+   651→  } else {
+   652→    init();
+   653→  }
+   654→})();
+   655→

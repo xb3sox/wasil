@@ -10,12 +10,15 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/shared/ui-bits";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
-import type { MembershipDTO, Role } from "@/lib/types";
+import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/lib/types";
 import {
   Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
   Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2, Sparkles,
+  AlertTriangle, Bell, CalendarClock, Info, UserPlus,
 } from "lucide-react";
 import { OverviewView } from "./overview/overview-view";
 import { AgentsView } from "./agents/agents-view";
@@ -29,7 +32,7 @@ import { ChannelsView } from "./channels/channels-view";
 import { BillingView } from "./billing/billing-view";
 import { SettingsView } from "./settings/settings-view";
 import { planOf } from "@/lib/plans";
-import { fmtNumber } from "@/lib/format";
+import { fmtNumber, fmtRelative } from "@/lib/format";
 
 interface NavItem {
   view: View;
@@ -67,6 +70,22 @@ const ROLE_KEY: Record<Role, string> = {
   VIEWER: "st.roleViewer",
 };
 
+// Notification rows reuse the nav-item icon slot contract — token colors only
+// (warning/primary/muted) so both themes stay readable.
+const NOTIF_ICON: Record<NotificationType, React.ComponentType<{ className?: string }>> = {
+  ESCALATION: AlertTriangle,
+  LEAD: UserPlus,
+  APPOINTMENT: CalendarClock,
+  SYSTEM: Info,
+};
+
+const NOTIF_ICON_CLS: Record<NotificationType, string> = {
+  ESCALATION: "bg-warning/15 text-warning",
+  LEAD: "bg-primary/10 text-primary",
+  APPOINTMENT: "bg-secondary text-secondary-foreground",
+  SYSTEM: "bg-muted text-muted-foreground",
+};
+
 export function AppShell() {
   const { t, lang, setLang } = useI18n();
   const { theme, setTheme } = useTheme();
@@ -98,6 +117,43 @@ export function AppShell() {
     staleTime: 60_000,
   });
   const memberships = membershipsQ.data ?? [];
+
+  // ── Notification bell ────────────────────────────────────────────────────
+  // Polls every 20s while signed in. Failures stay silent (empty bell) — a
+  // broken feed must never block the dashboard; polling reconciles later.
+  const [notifOpen, setNotifOpen] = React.useState(false);
+  const notifQ = useQuery({
+    queryKey: ["notifications"],
+    queryFn: () => api.notifications.list(),
+    refetchInterval: 20_000,
+    enabled: !!user,
+  });
+  const notifications = notifQ.data?.notifications ?? [];
+  const unreadCount = notifQ.data?.unreadCount ?? 0;
+
+  const markAllNotificationsRead = async () => {
+    try {
+      await api.notifications.markRead(undefined, true);
+      await qc.invalidateQueries({ queryKey: ["notifications"] });
+    } catch {
+      /* silent — refetch on next poll reconciles */
+    }
+  };
+
+  const openNotification = async (n: NotificationDTO) => {
+    setNotifOpen(false);
+    if (!n.read) {
+      try {
+        await api.notifications.markRead([n.id]);
+        await qc.invalidateQueries({ queryKey: ["notifications"] });
+      } catch {
+        /* silent — navigation still proceeds */
+      }
+    }
+    // LEAD/ESCALATION/APPOINTMENT rows carry a conversation id in resourceRef;
+    // deep-link the inbox through the store (mirrors ?view=inbox&conv=…).
+    if (n.resourceRef) navigate("inbox", { conversationId: n.resourceRef });
+  };
 
   // URL ⇄ view sync: a hard refresh (or shared link) on ?view=… reopens that
   // view; browser Back/Forward walk through the dashboard views the user
@@ -303,6 +359,82 @@ export function AppShell() {
             <Moon className="hidden size-4.5 dark:block" />
             <span className="sr-only">{t("a11y.toggleTheme")}</span>
           </Button>
+
+          {/* Notification bell — unread badge sits visually in the icon's end
+              corner; -end-* keeps it on the trailing side in RTL and LTR. */}
+          <Popover open={notifOpen} onOpenChange={setNotifOpen}>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon" className="relative" aria-label={t("notif.a11yBell")} title={t("notif.a11yBell")}>
+                <Bell className="size-4.5" />
+                {unreadCount > 0 && (
+                  <span
+                    className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-white tabular-nums"
+                    aria-hidden
+                  >
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+                <span className="sr-only">{t("notif.a11yBell")}</span>
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80 p-0">
+              <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
+                <span className="text-sm font-semibold">{t("notif.title")}</span>
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void markAllNotificationsRead()}
+                    className="text-xs font-medium text-primary hover:underline"
+                  >
+                    {t("notif.markAllRead")}
+                  </button>
+                )}
+              </div>
+              <div className="scroll-slim max-h-96 overflow-y-auto">
+                {notifQ.isLoading ? (
+                  <div className="space-y-2 p-3">
+                    {Array.from({ length: 3 }).map((_, i) => (
+                      <Skeleton key={i} className="h-11 w-full rounded-lg" />
+                    ))}
+                  </div>
+                ) : !notifications.length ? (
+                  <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("notif.empty")}</p>
+                ) : (
+                  <ul>
+                    {notifications.map((n) => {
+                      const NotifIcon = NOTIF_ICON[n.type];
+                      return (
+                        <li key={n.id}>
+                          <button
+                            type="button"
+                            onClick={() => void openNotification(n)}
+                            className={cn(
+                              "flex w-full items-start gap-2.5 px-3 py-2.5 text-start transition-colors hover:bg-accent",
+                              !n.read && "bg-muted/40",
+                            )}
+                          >
+                            <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg", NOTIF_ICON_CLS[n.type])}>
+                              <NotifIcon className="size-4" aria-hidden />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className={cn("block truncate text-[13px] text-foreground", n.read ? "font-medium" : "font-semibold")}>
+                                {n.title}
+                              </span>
+                              {n.body ? (
+                                <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{n.body}</span>
+                              ) : null}
+                              <span className="mt-1 block text-[11px] text-muted-foreground/80">{fmtRelative(n.createdAt, lang)}</span>
+                            </span>
+                            {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

@@ -29,6 +29,10 @@ export const agentWidgetConfigSchema = z
     position: z.enum(["start", "end"]).optional(),
     welcomeMessage: z.string().max(300).optional(),
     displayName: z.string().max(60).optional(),
+    // Prompt starters (Chatbase parity) — max 4, each trimmed to 120 chars.
+    suggestedPrompts: z.array(z.string().min(1).max(120)).max(4).optional(),
+    // White-label toggle — absent = show "مدعوم بواسطة واصل" badge.
+    showBranding: z.boolean().optional(),
   })
   .optional();
 

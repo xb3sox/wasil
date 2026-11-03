@@ -101,6 +101,10 @@ export interface WidgetConfig {
   position?: "start" | "end";
   welcomeMessage?: string;
   displayName?: string;
+  /** Chatbase-style prompt starters shown under the greeting (max 4). */
+  suggestedPrompts?: string[];
+  /** "Powered by واصل" badge — on by default; can be disabled (white-label). */
+  showBranding?: boolean;
 }
 
 export interface KnowledgeSourceDTO {
@@ -128,6 +132,8 @@ export interface MessageDTO {
   content: string;
   deliveryStatus: string;
   meta?: MessageMeta | null;
+  rating?: "UP" | "DOWN" | null;
+  ratingNote?: string | null;
   createdAt: string;
 }
 
@@ -140,6 +146,48 @@ export interface MessageMeta {
   note?: boolean;
   direction?: "rtl" | "ltr";
 }
+
+// ───────────────────────── Chatbase-parity additions ─────────────────────────
+
+export type NotificationType = "ESCALATION" | "LEAD" | "APPOINTMENT" | "SYSTEM";
+
+export interface NotificationDTO {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body?: string | null;
+  resourceRef?: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface ApiKeyDTO {
+  id: string;
+  name: string;
+  prefix: string;
+  lastUsedAt?: string | null;
+  revokedAt?: string | null;
+  createdAt: string;
+}
+
+export interface WebhookEndpointDTO {
+  id: string;
+  url: string;
+  description?: string | null;
+  events: string[];
+  active: boolean;
+  lastStatus?: number | null;
+  lastDeliveryAt?: string | null;
+  failCount: number;
+  createdAt: string;
+}
+
+export const WEBHOOK_EVENTS = [
+  "lead.created",
+  "conversation.escalated",
+  "appointment.created",
+] as const;
+export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
 export interface ConversationDTO {
   id: string;
@@ -259,6 +307,12 @@ export interface AnalyticsOverview {
     coverage: number;
   }[];
   usage: UsageSummary;
+  /** Visitor CSAT on AI replies (rating applied within the selected range). */
+  csat?: { up: number; down: number; total: number; scorePct: number | null };
+  /** Top question themes — most frequent tokens across visitor messages in range. */
+  topics?: { token: string; count: number }[];
+  /** Conversations that never got an answer: escalated or still open in range. */
+  unanswered?: { escalations: number; unresolved: number };
 }
 
 export interface TeamMemberDTO {

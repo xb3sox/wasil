@@ -1,13 +1,14 @@
 import "server-only";
 import { parseJson } from "./json";
 import type {
-  AppointmentRequest, AuditEvent, ChannelConnection, Conversation, Message,
-  Invite, KnowledgeSource, Lead, Membership, Organization, UsageRecord, User,
+  ApiKey, AppointmentRequest, AuditEvent, ChannelConnection, Conversation, Message,
+  Invite, KnowledgeSource, Lead, Membership, Notification, Organization, UsageRecord, User,
+  WebhookEndpoint,
 } from "@prisma/client";
 import type {
-  AgentActions, AgentDTO, AgentPurpose, AgentStatus, AnalyticsOverview, AppointmentDTO, AuditDTO,
-  ChannelDTO, ConversationDTO, KnowledgeSourceDTO, LeadDTO, MessageDTO, ResponseLength, Role, Tone,
-  UsageRecordDTO, WidgetConfig, TeamMemberDTO,
+  AgentActions, AgentDTO, AgentPurpose, AgentStatus, AnalyticsOverview, ApiKeyDTO, AppointmentDTO, AuditDTO,
+  ChannelDTO, ConversationDTO, KnowledgeSourceDTO, LeadDTO, MessageDTO, NotificationDTO, ResponseLength, Role, Tone,
+  UsageRecordDTO, WebhookEndpointDTO, WidgetConfig, TeamMemberDTO,
 } from "@/lib/types";
 type PrismaAgent = {
   id: string; orgId: string; publicId: string; name: string; description: string | null;
@@ -48,6 +49,33 @@ export function toMessageDTO(m: Message): MessageDTO {
     id: m.id, conversationId: m.conversationId, senderType: m.senderType as MessageDTO["senderType"],
     senderRef: m.senderRef, content: m.content, deliveryStatus: m.deliveryStatus,
     meta: parseJson(m.meta, null), createdAt: m.createdAt.toISOString(),
+    rating: (m.rating as "UP" | "DOWN" | null) ?? null,
+    ratingNote: m.ratingNote,
+  };
+}
+
+export function toNotificationDTO(n: Notification): NotificationDTO {
+  return {
+    id: n.id, type: n.type as NotificationDTO["type"], title: n.title, body: n.body,
+    resourceRef: n.resourceRef, read: n.readAt != null, createdAt: n.createdAt.toISOString(),
+  };
+}
+
+export function toApiKeyDTO(k: ApiKey): ApiKeyDTO {
+  return {
+    id: k.id, name: k.name, prefix: k.prefix,
+    lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
+    revokedAt: k.revokedAt?.toISOString() ?? null,
+    createdAt: k.createdAt.toISOString(),
+  };
+}
+
+export function toWebhookDTO(w: WebhookEndpoint): WebhookEndpointDTO {
+  return {
+    id: w.id, url: w.url, description: w.description,
+    events: parseJson<string[]>(w.events, []), active: w.active,
+    lastStatus: w.lastStatus, lastDeliveryAt: w.lastDeliveryAt?.toISOString() ?? null,
+    failCount: w.failCount, createdAt: w.createdAt.toISOString(),
   };
 }
 

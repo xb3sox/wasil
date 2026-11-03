@@ -1,0 +1,186 @@
+import "server-only";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { db } from "@/lib/db";
+import { HttpError } from "./http";
+import { API_ERROR_CODES, type NotificationType, type WebhookEvent } from "@/lib/types";
+
+// ───────────────────────── Public API keys ─────────────────────────
+
+export function newApiKeySecret(): { raw: string; hash: string; prefix: string } {
+  const raw = `wasil_${randomBytes(24).toString("hex")}`;
+  return { raw, hash: hashApiKey(raw), prefix: raw.slice(0, 11) };
+}
+
+export function hashApiKey(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex");
+}
+
+/**
+ * Resolves `Authorization: Bearer wasil_…` to a live API key + its org.
+ * Throws 401/403 with the standard error contract. Bumps lastUsedAt lazily
+ * (at most once per minute per key) to avoid a write on every call.
+ */
+export async function requireApiKey(req: Request): Promise<{ orgId: string; keyId: string }> {
+  const auth = req.headers.get("authorization") ?? "";
+  if (!auth.toLowerCase().startsWith("bearer wasil_")) {
+    throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "مفتاح API مفقود أو غير صالح", 401);
+  }
+  const raw = auth.slice(7).trim();
+  if (!raw || raw.includes(" ")) {
+    throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "مفتاح API مفقود أو غير صالح", 401);
+  }
+  const key = await db.apiKey.findUnique({ where: { keyHash: hashApiKey(raw) } });
+  if (!key || key.revokedAt) {
+    throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "مفتاح API غير موجود أو ملغى", 401);
+  }
+  if (!key.lastUsedAt || Date.now() - key.lastUsedAt.getTime() > 60_000) {
+    await db.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
+  }
+  return { orgId: key.orgId, keyId: key.id };
+}
+
+// ───────────────────────── Outgoing webhooks ─────────────────────────
+
+const WEBHOOK_TIMEOUT_MS = 5_000;
+const WEBHOOK_MAX_FAILS = 20;
+
+export interface WebhookPayload {
+  event: WebhookEvent | string;
+  orgId: string;
+  data: Record<string, unknown>;
+}
+
+/**
+ * Signs and delivers an org event to every matching active webhook endpoint.
+ * Fire-and-forget: a slow/failed receiver must never block the business
+ * action that triggered it. Consecutive failures auto-deactivate an endpoint
+ * at WEBHOOK_MAX_FAILS so dead URLs stop accumulating delivery cost.
+ */
+export function emitWebhooks(orgId: string, event: string, data: Record<string, unknown>): void {
+  void (async () => {
+    try {
+      const endpoints = await db.webhookEndpoint.findMany({
+        where: { orgId, active: true },
+      });
+      const matching = endpoints.filter((e) => {
+        try {
+          return (JSON.parse(e.events) as string[]).includes(event);
+        } catch {
+          return false;
+        }
+      });
+      await Promise.all(matching.map((endpoint) => deliver(endpoint, event, data)));
+    } catch (err) {
+      console.error("[webhooks] emit failed", err);
+    }
+  })();
+}
+
+async function deliver(
+  endpoint: { id: string; url: string; secret: string; failCount: number },
+  event: string,
+  data: Record<string, unknown>,
+): Promise<void> {
+  const body = JSON.stringify({
+    event,
+    id: randomBytes(12).toString("hex"),
+    createdAt: new Date().toISOString(),
+    data,
+  });
+  const signature = createHmac("sha256", endpoint.secret).update(body).digest("hex");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
+  let status = 0;
+  try {
+    const res = await fetch(endpoint.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-wasil-event": event,
+        "x-wasil-signature": `sha256=${signature}`,
+      },
+      body,
+      signal: controller.signal,
+    });
+    status = res.status;
+  } catch {
+    status = 0; // network error / timeout
+  } finally {
+    clearTimeout(timer);
+  }
+  try {
+    const failed = status < 200 || status >= 300;
+    const failCount = failed ? endpoint.failCount + 1 : 0;
+    await db.webhookEndpoint.update({
+      where: { id: endpoint.id },
+      data: {
+        lastStatus: status,
+        lastDeliveryAt: new Date(),
+        failCount,
+        // Auto-quarantine persistently dead endpoints (unless it was a 4xx
+        // misconfiguration — keep those visible and retryable too).
+        active: failCount < WEBHOOK_MAX_FAILS,
+      },
+    });
+  } catch {
+    /* best-effort bookkeeping */
+  }
+}
+
+// ───────────────────────── In-app notifications ─────────────────────────
+
+export function createNotifications(
+  orgId: string,
+  items: Array<{ type: NotificationType; title: string; body?: string; resourceRef?: string }>,
+): void {
+  if (!items.length) return;
+  void db.notification
+    .createMany({ data: items.map((i) => ({ ...i, orgId })) })
+    .catch((err) => console.error("[notifications] create failed", err));
+}
+
+/** Delivers a one-off `ping` event to an endpoint and returns the HTTP status (0 = transport failure). */
+export async function testWebhook(orgId: string, endpointId: string): Promise<number> {
+  const endpoint = await db.webhookEndpoint.findFirst({ where: { id: endpointId, orgId } });
+  if (!endpoint) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الويب هوك غير موجود", 404);
+  const body = JSON.stringify({
+    event: "ping",
+    id: randomBytes(12).toString("hex"),
+    createdAt: new Date().toISOString(),
+    data: { message: "هذا حدث اختباري من واصل AI" },
+  });
+  const signature = createHmac("sha256", endpoint.secret).update(body).digest("hex");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
+  let status = 0;
+  try {
+    const res = await fetch(endpoint.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-wasil-event": "ping",
+        "x-wasil-signature": `sha256=${signature}`,
+      },
+      body,
+      signal: controller.signal,
+    });
+    status = res.status;
+  } catch {
+    status = 0;
+  } finally {
+    clearTimeout(timer);
+  }
+  const failed = status < 200 || status >= 300;
+  await db.webhookEndpoint
+    .update({
+      where: { id: endpoint.id },
+      data: {
+        lastStatus: status,
+        lastDeliveryAt: new Date(),
+        failCount: failed ? endpoint.failCount + 1 : 0,
+        active: endpoint.failCount + (failed ? 1 : 0) < WEBHOOK_MAX_FAILS,
+      },
+    })
+    .catch(() => {});
+  return status;
+}

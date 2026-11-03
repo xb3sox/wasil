@@ -2,8 +2,9 @@
 // Typed API client — the single source of truth for frontend ↔ backend contracts.
 import type {
   AgentDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
-  ChannelDTO, Citation, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
-  MeResponse, MembershipDTO, MessageDTO, OnboardingStep, PlanId, TeamMemberDTO, UsageRecordDTO, UsageSummary,
+  ApiKeyDTO, ChannelDTO, Citation, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
+  MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlanId, TeamMemberDTO,
+  UsageRecordDTO, UsageSummary, WebhookEndpointDTO, WebhookEvent,
 } from "./types";
 
 export class ApiError extends Error {
@@ -347,6 +348,25 @@ export const api = {
   },
   audit: {
     list: (limit = 100) => get<AuditDTO[]>(`/api/audit?limit=${limit}`),
+  },
+  notifications: {
+    list: () => get<{ notifications: NotificationDTO[]; unreadCount: number }>("/api/notifications"),
+    markRead: (ids?: string[], all?: boolean) =>
+      patch<{ ok: true }>("/api/notifications", all ? { all: true } : { ids }),
+  },
+  apiKeys: {
+    list: () => get<{ keys: ApiKeyDTO[] }>("/api/api-keys"),
+    create: (name: string) => post<{ key: ApiKeyDTO; secret: string }>("/api/api-keys", { name }),
+    revoke: (id: string) => del<{ ok: true }>(`/api/api-keys/${id}`),
+  },
+  webhooks: {
+    list: () => get<{ webhooks: WebhookEndpointDTO[] }>("/api/webhooks"),
+    create: (data: { url: string; events: WebhookEvent[]; description?: string }) =>
+      post<{ webhook: WebhookEndpointDTO; secret: string }>("/api/webhooks", data),
+    update: (id: string, data: Partial<{ active: boolean; url: string; events: WebhookEvent[]; description: string }>) =>
+      patch<WebhookEndpointDTO>(`/api/webhooks/${id}`, data),
+    remove: (id: string) => del<{ ok: true }>(`/api/webhooks/${id}`),
+    test: (id: string) => post<{ ok: boolean; status: number }>(`/api/webhooks/${id}/test`),
   },
   data: {
     exportAll: () => get<{ json: string }>("/api/data/export"),

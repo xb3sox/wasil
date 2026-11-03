@@ -7,13 +7,14 @@ import {
 } from "recharts";
 import {
   AlertTriangle, Bot, CalendarDays, CheckCircle2, Coins, MessageSquare, MessagesSquare,
-  RefreshCw, UserPlus, Users,
+  RefreshCw, ThumbsDown, ThumbsUp, UserPlus, Users,
 } from "lucide-react";
 import type { AnalyticsRange } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, PageHeader, SectionCard, StatCard, UsageMeter } from "@/components/shared/ui-bits";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -74,6 +75,9 @@ export function AnalyticsView() {
 
   const data = analytics.data;
   const totals = data?.totals;
+  const csat = data?.csat;
+  const topics = data?.topics ?? [];
+  const unanswered = data?.unanswered;
   const growthSeries = (data?.series ?? []).map((p) => ({
     day: p.day,
     conversations: p.conversations,
@@ -166,6 +170,75 @@ export function AnalyticsView() {
           loading={analytics.isLoading && !data}
           tone="primary"
         />
+      </div>
+
+      {/* CSAT + trending topics — optional overview fields, rendered only once
+          the shared query resolves so the KPI skeleton covers both grids. */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <SectionCard title={t("csat.title")}>
+          {analytics.isLoading && !data ? (
+            <Skeleton className="h-16 w-full rounded-lg" />
+          ) : csat && csat.total > 0 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <div className="text-3xl font-bold leading-none text-primary tabular-nums">
+                    {csat.scorePct != null ? `${Math.round(csat.scorePct)}%` : "—"}
+                  </div>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    {t("csat.score").replace("{pct}", String(csat.scorePct != null ? Math.round(csat.scorePct) : 0))}
+                    {" · "}
+                    {t("csat.rated").replace("{n}", String(csat.total))}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 text-sm font-medium">
+                  <span className="flex items-center gap-1.5 text-primary">
+                    <ThumbsUp className="size-4" aria-hidden />
+                    {fmtNumber(csat.up, lang)}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <ThumbsDown className="size-4" aria-hidden />
+                    {fmtNumber(csat.down, lang)}
+                  </span>
+                </div>
+              </div>
+              {/* Subtle satisfaction meter — same scale as the coverage bar in
+                  the agents table. */}
+              <Progress value={csat.scorePct ?? 0} className="h-1.5" aria-label={t("csat.title")} />
+            </div>
+          ) : (
+            <p className="py-6 text-center text-sm text-muted-foreground">{t("csat.noRatings")}</p>
+          )}
+        </SectionCard>
+
+        <SectionCard title={t("topics.title")}>
+          {analytics.isLoading && !data ? (
+            <Skeleton className="h-16 w-full rounded-lg" />
+          ) : topics.length ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {topics.map((tp) => (
+                  <Badge key={tp.token} variant="secondary" className="max-w-full">
+                    <span className="truncate">{tp.token}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">×{fmtNumber(tp.count, lang)}</span>
+                  </Badge>
+                ))}
+              </div>
+              {unanswered ? (
+                <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span>
+                    {t("topics.escalations")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(unanswered.escalations, lang)}</span>
+                  </span>
+                  <span>
+                    {t("topics.unanswered")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(unanswered.unresolved, lang)}</span>
+                  </span>
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="py-6 text-center text-sm text-muted-foreground">{t("topics.empty")}</p>
+          )}
+        </SectionCard>
       </div>
 
       {/* Charts */}

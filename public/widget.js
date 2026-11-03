@@ -188,8 +188,25 @@
     "#wasil-widget-root .w-send{border:none;background:var(--w-color);color:#fff;border-radius:10px;padding:0 14px;cursor:pointer;display:flex;align-items:center;justify-content:center}",
     "#wasil-widget-root .w-send svg{width:16px;height:16px;fill:#fff}",
     "#wasil-widget-root .w-send:disabled{opacity:.5;cursor:default}",
-    "#wasil-widget-root .w-brand{font-size:9.5px;text-align:center;padding:4px;color:#999;background:#fff;flex-shrink:0}",
+    // Attribution footer — sits between the log and the composer (below
+    // messages, above input), hidden entirely for white-label agents.
+    "#wasil-widget-root .w-brand{font-size:11px;text-align:center;padding:3px 4px;color:#8a8a83;background:#fafaf8;flex-shrink:0;direction:rtl}",
     "#wasil-widget-root .w-brand a{color:inherit;text-decoration:none}",
+    "#wasil-widget-root .w-brand b{color:var(--w-color);font-weight:700}",
+    // Suggested-prompt starter chips — same side as the greeting bubble, wrap
+    // like pills, accent wash via inline rgba (tint()) so no color-mix needed.
+    "#wasil-widget-root .w-chips{align-self:flex-end;display:flex;flex-wrap:wrap;gap:6px;max-width:88%}",
+    "#wasil-widget-root .w-chip{border:1px solid transparent;border-radius:999px;padding:5px 12px;font-size:12px;line-height:1.6;font-family:inherit;cursor:pointer;max-width:100%;text-align:start}",
+    "#wasil-widget-root .w-chip:hover{border-color:currentColor}",
+    // CSAT row under a completed AI answer — muted icons, accent on hover/active.
+    "#wasil-widget-root .w-rate{align-self:flex-end;display:flex;align-items:center;gap:2px}",
+    "#wasil-widget-root .w-rate-btn{border:none;background:none;padding:2px;cursor:pointer;color:#8a8a83;border-radius:6px;display:flex}",
+    "#wasil-widget-root .w-rate-btn:hover{color:var(--w-color)}",
+    "#wasil-widget-root .w-rate-btn.active{color:var(--w-color)}",
+    "#wasil-widget-root .w-rate-btn:disabled{cursor:default}",
+    "#wasil-widget-root .w-rate-btn:disabled:not(.active){opacity:.4}",
+    "#wasil-widget-root .w-rate-btn svg{width:16px;height:16px;fill:currentColor;display:block}",
+    "#wasil-widget-root .w-rate-thanks{font-size:11px;color:#8a8a83;line-height:1.7}",
     // iOS Safari auto-zooms the viewport when an input's font-size is <16px —
     // on the fullscreen mobile panel that clipped the header/composer.
     "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;inset-inline-end:0;inset-inline-start:0;width:100vw;height:100dvh;border-radius:0}#wasil-widget-root .w-input{font-size:16px}}",
@@ -198,6 +215,8 @@
   var botIcon = '<svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h3a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h3V5.73A2 2 0 0 1 12 2zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';
   var sendIcon = '<svg viewBox="0 0 24 24"><path d="M2 21 23 12 2 3v7l15 2-15 2z"/></svg>';
   var chatIcon = '<svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM7 9h10v2H7V9zm0-4h10v2H7V5zm0 8h7v2H7v-2z"/></svg>';
+  var thumbUpIcon = '<svg viewBox="0 0 24 24"><path d="M1 21h4V9H1v12zM23 10c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.58 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>';
+  var thumbDownIcon = '<svg viewBox="0 0 24 24"><path d="M15 3H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.58-6.59c.36-.36.58-.86.58-1.41V5c0-1.1-.9-2-2-2zm4 0v12h4V3h-4z"/></svg>';
 
   var root, panel, msgs, input, sendBtn, typing, conversationId = null, history = [], streaming = false;
   var booted = false;
@@ -207,6 +226,10 @@
   var pollTimer = null; // module scope — poll() must be able to clear it
   var lastSseError = null; // dedupes the SYSTEM row the engine persists for an error already shown live
   var lastDoneId = null; // done-event message id — persisted with the history entry so restores seed seenIds
+  var suggestedPrompts = []; // server prompt starters (max 4) — served by the public config route
+  var chipsWrap = null; // starter chips row — fresh conversations only, removed on the first message
+  var SHOW_BRANDING = true; // white-label toggle — config may omit it (defaults on)
+  var brandEl = null; // attribution footer element (hidden when the agent is white-labeled)
 
   function applyConfig() {
     if (!root) return;
@@ -260,6 +283,20 @@
     msgs.setAttribute("role", "log");
     msgs.setAttribute("aria-live", "polite");
     msgs.setAttribute("aria-label", RTL ? "سجل المحادثة" : "Conversation log");
+
+    // Attribution lives between the log and the composer (below messages,
+    // above input). Config may white-label it away via showBranding:false.
+    brandEl = el("div", "w-brand", panel);
+    brandEl.dir = "rtl"; // Arabic-only line — keep bidi stable on EN host sites
+    var brandLink = document.createElement("a");
+    brandLink.href = "https://wasil.ai";
+    brandLink.target = "_blank";
+    brandLink.rel = "noopener noreferrer";
+    brandLink.appendChild(document.createTextNode("مدعوم بواسطة "));
+    var brandName = el("b", null, brandLink);
+    brandName.textContent = "واصل AI";
+    brandEl.appendChild(brandLink);
+
     var foot = el("div", "w-foot", panel);
     input = el("input", "w-input", foot);
     input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
@@ -276,16 +313,6 @@
     sendBtn.innerHTML = sendIcon;
     sendBtn.setAttribute("aria-label", RTL ? "إرسال" : "Send");
     sendBtn.onclick = send;
-
-    // Attribution is a real link (the CSS rule for .w-brand a previously
-    // referenced an anchor that never existed).
-    var brand = el("div", "w-brand", panel);
-    var brandLink = document.createElement("a");
-    brandLink.href = (API_BASE || "/") + "/";
-    brandLink.target = "_blank";
-    brandLink.rel = "noopener noreferrer";
-    brandLink.textContent = RTL ? "مدعوم بواصل AI" : "Powered by Wasil AI";
-    brand.appendChild(brandLink);
 
     typing = el("div", "w-typing", msgs);
     typing.style.display = "none";
@@ -336,6 +363,9 @@
     sessionToken = store(LS_STOKEN);
     conversationId = store(LS_CONV) || null;
     boot();
+    // Public config (prompt starters + white-label flag) — independent of the
+    // session handshake, so branding/chips settle even while boot() streams in.
+    loadConfig();
   }
 
   function bubble(text, who, cite) {
@@ -362,6 +392,121 @@
     history.push(entry);
     if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
     store(LS_HISTORY, history);
+  }
+
+  // Hex → rgba tint (the ~12% accent wash behind starter chips). Returns null
+  // for non-hex config colors so callers can fall back to a neutral surface —
+  // color-mix() would silently produce no background on older webviews.
+  function tint(hex, alpha) {
+    var h = String(hex || "").replace("#", "");
+    if (/^[0-9a-fA-F]{3}$/.test(h)) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    var n = parseInt(h, 16);
+    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + alpha + ")";
+  }
+
+  /** Starter chips — rendered only while the conversation has no visitor turn yet. */
+  function renderChips() {
+    if (!msgs || chipsWrap || !booted || !suggestedPrompts.length) return;
+    for (var i = 0; i < history.length; i++) {
+      if (history[i] && history[i].who === "user") return; // a visitor message already exists
+    }
+    chipsWrap = el("div", "w-chips", msgs);
+    suggestedPrompts.forEach(function (text) {
+      var chip = el("button", "w-chip", chipsWrap);
+      chip.type = "button";
+      chip.textContent = text;
+      chip.dir = dirOf(text);
+      chip.style.background = tint(COLOR, 0.12) || "#f0efe9";
+      chip.style.color = COLOR;
+      // Reuse the input's exact send path — the composer value IS the channel
+      // (same validation, bubble, history and stream handling as typing it).
+      chip.onclick = function () {
+        if (!input) return;
+        input.value = text;
+        send();
+        if (input.value === text) input.value = ""; // send() no-op'd — don't leave stray text behind
+      };
+    });
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  function hideChips() {
+    if (chipsWrap && chipsWrap.parentNode) chipsWrap.parentNode.removeChild(chipsWrap);
+    chipsWrap = null;
+  }
+
+  /** Rating row under a COMPLETED AI answer. Silent on any failure — never nags, never retries. */
+  function attachRating(bubbleEl, messageId) {
+    // The rate route validates the capability pair exactly like the messages
+    // route — controls that would 403 must never render (fresh handshake).
+    if (!bubbleEl || !messageId || !conversationId || !sessionToken) return;
+    var row = el("div", "w-rate", msgs);
+    var up = el("button", "w-rate-btn", row);
+    up.type = "button";
+    up.setAttribute("aria-label", RTL ? "إجابة مفيدة" : "Helpful answer");
+    up.innerHTML = thumbUpIcon;
+    var down = el("button", "w-rate-btn", row);
+    down.type = "button";
+    down.setAttribute("aria-label", RTL ? "إجابة غير مفيدة" : "Unhelpful answer");
+    down.innerHTML = thumbDownIcon;
+    var sent = false;
+    function rate(rating) {
+      if (sent) return;
+      sent = true;
+      up.disabled = true;
+      down.disabled = true;
+      (rating === "UP" ? up : down).className = "w-rate-btn active";
+      fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/rate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          conversationId: conversationId,
+          sessionToken: sessionToken,
+          messageId: messageId,
+          rating: rating,
+        }),
+      })
+        .then(function (r) {
+          if (!r.ok) throw new Error("rate-rejected");
+          while (row.firstChild) row.removeChild(row.firstChild);
+          var thanks = el("span", "w-rate-thanks", row);
+          thanks.textContent = "شكرًا لتقييمك";
+          thanks.dir = "rtl";
+        })
+        .catch(function () {
+          // Non-2xx / network — keep the controls usable, show nothing.
+          sent = false;
+          up.disabled = false;
+          down.disabled = false;
+          up.className = "w-rate-btn";
+          down.className = "w-rate-btn";
+        });
+    }
+    up.onclick = function () { rate("UP"); };
+    down.onclick = function () { rate("DOWN"); };
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  /** Public config (prompt starters + white-label flag) — optional, fails silent. */
+  function loadConfig() {
+    fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/config")
+      .then(function (r) {
+        if (!r.ok) throw new Error("config " + r.status);
+        return r.json();
+      })
+      .then(function (c) {
+        if (!c || c.active === false) return; // paused/pausing agent — session boot owns that UX
+        if (Array.isArray(c.suggestedPrompts)) {
+          suggestedPrompts = c.suggestedPrompts
+            .filter(function (p) { return typeof p === "string" && p.trim(); })
+            .slice(0, 4);
+        }
+        if (typeof c.showBranding === "boolean") SHOW_BRANDING = c.showBranding;
+        if (brandEl) brandEl.style.display = SHOW_BRANDING ? "" : "none";
+        renderChips(); // no-op unless the boot render already finished on a fresh thread
+      })
+      .catch(function () { /* config is decorative — defaults hold */ });
   }
 
   function boot() {
@@ -424,6 +569,7 @@
             bubble(m.text, m.who, m.cite);
           });
         }
+        renderChips(); // starters — only while no visitor turn exists yet
       })
       .catch(function (err) {
         // Boot failure must be visible AND block the composer — a silent
@@ -495,9 +641,12 @@
           if (m.senderType === "SYSTEM") {
             sysMsg(m.content);
           } else {
-            bubble(m.content, "bot");
+            var pb = bubble(m.content, "bot");
             pushHistory({ who: "bot", text: m.content, id: m.id });
+            // Only AI answers carry the rating row — never staff (AGENT) replies.
+            if (m.senderType === "AI") attachRating(pb, m.id);
           }
+          hideChips(); // any delivered message ends the fresh-conversation state
         });
       })
       .catch(function () { /* transient — next tick retries */ });
@@ -520,6 +669,7 @@
   function send() {
     var text = (input.value || "").trim();
     if (!text || streaming || !booted || !conversationId || !sessionToken) return;
+    hideChips(); // any visitor send retires the starter chips
     input.value = "";
     bubble(text, "user");
     pushHistory({ who: "user", text: text });
@@ -637,6 +787,9 @@
         }
         if (botBubble && citeText) appendCite(botBubble, citeText);
         pushHistory({ who: "bot", text: acc, cite: citeText || undefined, id: lastDoneId || undefined });
+        // Streamed AI answer completed — offer the rating row (needs the
+        // done-event message id; attachRating re-checks the capability pair).
+        if (botBubble && lastDoneId) attachRating(botBubble, lastDoneId);
       }
       pendingCites = null;
       lastDoneId = null;

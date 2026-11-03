@@ -1,18 +1,20 @@
 "use client";
-// Settings — workspace profile, team management, data & privacy, audit log.
+// Settings — workspace profile, team management, data & privacy, integrations, audit log.
 import * as React from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Building2, Copy, DatabaseBackup, Download, RefreshCw, ShieldCheck,
-  Trash2, UserPlus, X,
+  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, RefreshCw, ShieldCheck,
+  Trash2, UserPlus, Webhook, X, Zap,
 } from "lucide-react";
-import type { InviteDTO, Role, TeamMemberDTO } from "@/lib/types";
+import type { ApiKeyDTO, InviteDTO, Role, TeamMemberDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
+import { WEBHOOK_EVENTS } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { planOf } from "@/lib/plans";
-import { fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtRelative } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { Avatar, PageHeader, SectionCard } from "@/components/shared/ui-bits";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -23,8 +25,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -56,7 +60,10 @@ const RETENTION_OPTIONS = [90, 180, 365];
 
 export function SettingsView() {
   const { t } = useI18n();
-  const { activeOrg } = useApp();
+  const { activeOrg, activeRole } = useApp();
+  // API keys & webhooks are ADMIN+ only on the backend (requireAuth) — the
+  // whole tab is hidden below that so VIEWER/SUPPORT_AGENT never see a 403 UI.
+  const isAdmin = can(activeRole, "ADMIN");
   return (
     <div className="space-y-6" data-view="settings">
       <PageHeader title={t("st.title")} subtitle={t("st.subtitle")} />
@@ -65,6 +72,11 @@ export function SettingsView() {
           <TabsTrigger value="workspace">{t("st.tabWorkspace")}</TabsTrigger>
           <TabsTrigger value="team">{t("st.tabTeam")}</TabsTrigger>
           <TabsTrigger value="data">{t("st.tabData")}</TabsTrigger>
+          {isAdmin ? (
+            <TabsTrigger value="integrations">
+              {t("integrations.apiKeysTitle")} + {t("integrations.webhooksTitle")}
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="audit">{t("st.tabAudit")}</TabsTrigger>
         </TabsList>
         <TabsContent value="workspace" className="mt-4">
@@ -78,6 +90,11 @@ export function SettingsView() {
         <TabsContent value="data" className="mt-4">
           <DataTab />
         </TabsContent>
+        {isAdmin ? (
+          <TabsContent value="integrations" className="mt-4">
+            <IntegrationsTab />
+          </TabsContent>
+        ) : null}
         <TabsContent value="audit" className="mt-4">
           <AuditTab />
         </TabsContent>
@@ -684,6 +701,463 @@ function DataTab() {
           </AlertDialog>
         </div>
       </section>
+    </div>
+  );
+}
+
+/* ─────────────────────────── Integrations ─────────────────────────── */
+
+// Webhook event → i18n label (strings live in the core dict).
+const EVENT_LABEL: Record<string, string> = {
+  "lead.created": "integrations.eventLead",
+  "conversation.escalated": "integrations.eventEscalation",
+  "appointment.created": "integrations.eventAppointment",
+};
+
+// A secret that is only ever shown once (API key / webhook signing secret):
+// highlighted box, LTR + break-all, one-tap copy, dismiss to acknowledge.
+function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string; onDismiss: () => void }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  return (
+    <div className="rounded-lg border border-primary/30 bg-primary/10 p-3">
+      <div className="flex items-center gap-2">
+        <code dir="ltr" className="min-w-0 flex-1 break-all text-start font-mono text-xs leading-relaxed">
+          {value}
+        </code>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label={t("common.copy")}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(value);
+              toast({ description: t("common.copied") });
+            } catch {
+              toast({ description: t("common.error"), variant: "destructive" });
+            }
+          }}
+        >
+          <Copy className="size-4" />
+        </Button>
+        <Button variant="ghost" size="icon" aria-label={t("common.close")} onClick={onDismiss}>
+          <X className="size-4" />
+        </Button>
+      </div>
+      <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-primary">
+        <AlertTriangle className="size-3.5 shrink-0" />
+        {hint}
+      </p>
+    </div>
+  );
+}
+
+function IntegrationsTab() {
+  const { t, lang } = useI18n();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const keysQ = useQuery({ queryKey: ["apiKeys"], queryFn: () => api.apiKeys.list() });
+  const webhooksQ = useQuery({ queryKey: ["webhooks"], queryFn: () => api.webhooks.list() });
+
+  /* API keys */
+  const [keyName, setKeyName] = useState("");
+  const [keySecret, setKeySecret] = useState<string | null>(null);
+
+  const createKey = useMutation({
+    mutationFn: () => api.apiKeys.create(keyName.trim()),
+    onSuccess: (res) => {
+      setKeySecret(res.secret);
+      setKeyName("");
+      qc.invalidateQueries({ queryKey: ["apiKeys"] });
+    },
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const revokeKey = useMutation({
+    mutationFn: (id: string) => api.apiKeys.revoke(id),
+    // Optimistic-ish: dim the row immediately; rollback + refetch on failure.
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ["apiKeys"] });
+      const prev = qc.getQueryData<{ keys: ApiKeyDTO[] }>(["apiKeys"]);
+      qc.setQueryData<{ keys: ApiKeyDTO[] }>(["apiKeys"], (old) =>
+        old ? { keys: old.keys.map((k) => (k.id === id ? { ...k, revokedAt: k.revokedAt ?? new Date().toISOString() } : k)) } : old,
+      );
+      return { prev };
+    },
+    onError: (err, _id, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["apiKeys"], ctx.prev);
+      toast({ description: errorMessage(err), variant: "destructive" });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["apiKeys"] }),
+  });
+
+  /* Webhooks */
+  const [whOpen, setWhOpen] = useState(false);
+  const [whUrl, setWhUrl] = useState("");
+  const [whDesc, setWhDesc] = useState("");
+  const [whEvents, setWhEvents] = useState<WebhookEvent[]>([...WEBHOOK_EVENTS]);
+  const [whSecret, setWhSecret] = useState<string | null>(null);
+
+  const closeWh = (open: boolean) => {
+    setWhOpen(open);
+    // Reset on EVERY close so reopening never shows stale input.
+    if (!open) {
+      setWhUrl("");
+      setWhDesc("");
+      setWhEvents([...WEBHOOK_EVENTS]);
+    }
+  };
+  // The dialog input is dir=ltr type=url but not inside a <form>, so gate the
+  // create button on a real http(s) shape + at least one subscribed event.
+  const whUrlOk = /^https?:\/\/\S+\.\S+/.test(whUrl.trim());
+
+  const createWebhook = useMutation({
+    mutationFn: () => api.webhooks.create({ url: whUrl.trim(), events: whEvents, description: whDesc.trim() || undefined }),
+    onSuccess: (res) => {
+      setWhSecret(res.secret);
+      closeWh(false);
+      qc.invalidateQueries({ queryKey: ["webhooks"] });
+    },
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const toggleWebhook = useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) => api.webhooks.update(id, { active }),
+    // Optimistic-ish: flip the switch instantly; rollback + refetch on failure.
+    onMutate: async ({ id, active }) => {
+      await qc.cancelQueries({ queryKey: ["webhooks"] });
+      const prev = qc.getQueryData<{ webhooks: WebhookEndpointDTO[] }>(["webhooks"]);
+      qc.setQueryData<{ webhooks: WebhookEndpointDTO[] }>(["webhooks"], (old) =>
+        old ? { webhooks: old.webhooks.map((w) => (w.id === id ? { ...w, active } : w)) } : old,
+      );
+      return { prev };
+    },
+    onError: (err, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["webhooks"], ctx.prev);
+      toast({ description: errorMessage(err), variant: "destructive" });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+  });
+
+  const testWebhook = useMutation({
+    mutationFn: (id: string) => api.webhooks.test(id),
+    onSuccess: (res) => {
+      if (res.ok) toast({ description: t("integrations.pingOk", { status: res.status }) });
+      else toast({ description: t("integrations.pingFail", { status: res.status }), variant: "destructive" });
+      qc.invalidateQueries({ queryKey: ["webhooks"] });
+    },
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  const removeWebhook = useMutation({
+    mutationFn: (id: string) => api.webhooks.remove(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  return (
+    <div className="space-y-4">
+      {/* API keys */}
+      <SectionCard title={t("integrations.apiKeysTitle")} subtitle={t("integrations.apiKeysSub")}>
+        <div className="space-y-4">
+          <form
+            className="flex flex-col gap-2 sm:flex-row sm:items-end"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!keyName.trim()) return;
+              createKey.mutate();
+            }}
+          >
+            <div className="flex-1 space-y-1.5">
+              <Label htmlFor="apikey-name">{t("integrations.keyName")}</Label>
+              <Input
+                id="apikey-name"
+                value={keyName}
+                onChange={(e) => setKeyName(e.target.value)}
+                placeholder={t("integrations.keyNamePh")}
+                maxLength={80}
+                autoComplete="off"
+              />
+            </div>
+            <Button type="submit" disabled={createKey.isPending || !keyName.trim()}>
+              {createKey.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <KeyRound className="size-4" />}
+              {t("integrations.createKey")}
+            </Button>
+          </form>
+
+          {keySecret ? (
+            <SecretOnceBox value={keySecret} hint={t("integrations.secretOnce")} onDismiss={() => setKeySecret(null)} />
+          ) : null}
+
+          {keysQ.isLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 2 }).map((_, i) => (
+                <div key={i} className="space-y-1.5">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3 w-64" />
+                </div>
+              ))}
+            </div>
+          ) : keysQ.isError ? (
+            <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
+              <AlertTriangle className="size-4" />
+              <span>{errorMessage(keysQ.error)}</span>
+              <Button variant="outline" size="sm" onClick={() => keysQ.refetch()}>
+                <RefreshCw className="size-3.5" />
+                {t("common.retry")}
+              </Button>
+            </div>
+          ) : !keysQ.data?.keys.length ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">{t("integrations.noKeys")}</p>
+          ) : (
+            <ul className="divide-y">
+              {keysQ.data.keys.map((k) => {
+                const revoked = !!k.revokedAt;
+                return (
+                  <li key={k.id} className={cn("flex flex-col gap-2 py-3 first:pt-0 sm:flex-row sm:items-center sm:justify-between", revoked && "opacity-60")}>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-medium">{k.name}</span>
+                        {revoked ? (
+                          <Badge variant="outline" className="text-muted-foreground">
+                            {t("integrations.revoked")}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div dir="ltr" className="mt-0.5 text-start font-mono text-xs text-muted-foreground">
+                        {k.prefix}••••••••
+                      </div>
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {fmtDate(k.createdAt, lang)}
+                        {" · "}
+                        {k.lastUsedAt ? `${t("integrations.lastUsed")} ${fmtRelative(k.lastUsedAt, lang)}` : t("integrations.neverUsed")}
+                      </div>
+                    </div>
+                    {!revoked ? (
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="self-start text-muted-foreground hover:text-destructive sm:self-auto"
+                          >
+                            <X className="size-3.5" />
+                            {t("integrations.revoke")}
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>{t("integrations.revoke")}</AlertDialogTitle>
+                            <AlertDialogDescription>{k.name}</AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                            <AlertDialogAction
+                              className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+                              disabled={revokeKey.isPending}
+                              onClick={() => revokeKey.mutate(k.id)}
+                            >
+                              {revokeKey.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                              {t("common.confirm")}
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </SectionCard>
+
+      {/* Webhooks */}
+      <SectionCard
+        title={t("integrations.webhooksTitle")}
+        subtitle={t("integrations.webhooksSub")}
+        actions={
+          <Dialog open={whOpen} onOpenChange={closeWh}>
+            <DialogTrigger asChild>
+              <Button size="sm">
+                <Webhook className="size-4" />
+                {t("integrations.addWebhook")}
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{t("integrations.addWebhook")}</DialogTitle>
+                <DialogDescription>{t("integrations.webhooksSub")}</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="wh-url">{t("integrations.webhookUrl")}</Label>
+                  <Input
+                    id="wh-url"
+                    dir="ltr"
+                    type="url"
+                    value={whUrl}
+                    onChange={(e) => setWhUrl(e.target.value)}
+                    placeholder="https://hooks.zapier.com/…"
+                    className="text-start"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <span id="wh-events-label" className="text-sm font-medium">
+                    {t("integrations.events")}
+                  </span>
+                  <div role="group" aria-labelledby="wh-events-label" className="grid gap-2">
+                    {WEBHOOK_EVENTS.map((ev) => (
+                      <div key={ev} className="flex items-center gap-2">
+                        <Checkbox
+                          id={`wh-ev-${ev}`}
+                          checked={whEvents.includes(ev)}
+                          onCheckedChange={() =>
+                            setWhEvents((cur) => (cur.includes(ev) ? cur.filter((e) => e !== ev) : [...cur, ev]))
+                          }
+                        />
+                        <Label htmlFor={`wh-ev-${ev}`} className="font-normal">
+                          {t(EVENT_LABEL[ev])}
+                        </Label>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wh-desc">{t("integrations.webhookDesc")}</Label>
+                  <Input id="wh-desc" value={whDesc} onChange={(e) => setWhDesc(e.target.value)} maxLength={200} />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => closeWh(false)}>
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  disabled={createWebhook.isPending || !whUrlOk || whEvents.length === 0}
+                  onClick={() => createWebhook.mutate()}
+                >
+                  {createWebhook.isPending ? t("common.loading") : t("common.create")}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        }
+      >
+        <div className="space-y-4">
+          {whSecret ? (
+            <SecretOnceBox value={whSecret} hint={t("integrations.secretOnceWebhook")} onDismiss={() => setWhSecret(null)} />
+          ) : null}
+
+          {webhooksQ.isLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 2 }).map((_, i) => (
+                <Skeleton key={i} className="h-10 w-full" />
+              ))}
+            </div>
+          ) : webhooksQ.isError ? (
+            <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
+              <AlertTriangle className="size-4" />
+              <span>{errorMessage(webhooksQ.error)}</span>
+              <Button variant="outline" size="sm" onClick={() => webhooksQ.refetch()}>
+                <RefreshCw className="size-3.5" />
+                {t("common.retry")}
+              </Button>
+            </div>
+          ) : !webhooksQ.data?.webhooks.length ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">{t("integrations.noWebhooks")}</p>
+          ) : (
+            <ul className="divide-y">
+              {webhooksQ.data.webhooks.map((w) => (
+                <li key={w.id} className="flex flex-col gap-3 py-3 first:pt-0 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0 lg:max-w-md">
+                    <div dir="ltr" className="truncate text-start font-mono text-xs">
+                      {w.url}
+                    </div>
+                    {w.description ? <div className="mt-0.5 truncate text-xs text-muted-foreground">{w.description}</div> : null}
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {w.events.map((ev) => (
+                        <Badge key={ev} variant="secondary" className="px-1.5 py-0 text-[10px]">
+                          {t(EVENT_LABEL[ev] ?? ev)}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-1.5">
+                      <Switch
+                        id={`wh-active-${w.id}`}
+                        checked={w.active}
+                        onCheckedChange={(v) => toggleWebhook.mutate({ id: w.id, active: v })}
+                      />
+                      <Label htmlFor={`wh-active-${w.id}`} className="text-xs font-normal text-muted-foreground">
+                        {w.active ? t("integrations.active") : t("integrations.inactive")}
+                      </Label>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span>{t("integrations.lastStatus")}:</span>
+                      {w.lastStatus != null ? (
+                        <span
+                          className={cn("size-2 rounded-full", w.lastStatus >= 200 && w.lastStatus < 300 ? "bg-success" : "bg-destructive")}
+                          aria-hidden
+                        />
+                      ) : (
+                        <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
+                      )}
+                      <span dir="ltr" className="tabular-nums">{w.lastStatus ?? "—"}</span>
+                      {w.lastDeliveryAt ? <span>· {fmtRelative(w.lastDeliveryAt, lang)}</span> : null}
+                      {w.failCount > 0 ? <span className="tabular-nums text-destructive">{w.failCount}</span> : null}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button variant="outline" size="sm" disabled={testWebhook.isPending} onClick={() => testWebhook.mutate(w.id)}>
+                        {testWebhook.isPending && testWebhook.variables === w.id ? (
+                          <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+                        ) : (
+                          <Zap className="size-3.5" />
+                        )}
+                        {t("integrations.test")}
+                      </Button>
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-9 text-muted-foreground hover:text-destructive"
+                            aria-label={t("integrations.deleteWebhook")}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>{t("integrations.deleteWebhook")}</AlertDialogTitle>
+                            <AlertDialogDescription asChild>
+                              <span dir="ltr" className="block break-all text-start font-mono text-xs">
+                                {w.url}
+                              </span>
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                            <AlertDialogAction
+                              className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+                              disabled={removeWebhook.isPending}
+                              onClick={() => removeWebhook.mutate(w.id)}
+                            >
+                              {removeWebhook.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                              {t("common.confirm")}
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </SectionCard>
     </div>
   );
 }

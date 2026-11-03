@@ -7,6 +7,38 @@ import { getEntitlements, currentPeriodStart } from "@/lib/server/usage";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { AnalyticsOverview } from "@/lib/types";
 
+// Topic extraction: function words only — no new deps, pure token counting.
+// Includes the core Arabic/English stopwords plus common un-hamzated spellings
+// and Gulf-dialect question words (ايش/وش/ليش) the product actually receives.
+const STOPWORDS = new Set([
+  // Arabic
+  "من", "في", "على", "عن", "هذا", "هذه", "ما", "هل", "أنا", "أنت", "نحن", "هو", "هم",
+  "كان", "إلى", "أو", "ثم", "لقد", "حتى", "إذا", "كل", "بعض", "غير", "عند", "لكن", "أن", "إن",
+  "لما", "كيف", "متى", "أين", "ماذا", "لماذا",
+  // Arabic — un-hamzated / dialect spellings
+  "انا", "انت", "الى", "اذا", "الي", "علي", "ان", "هذي", "اللي", "بس", "عشان", "ايش", "وش", "ليش", "عندي", "معي",
+  // English
+  "how", "what", "when", "where", "the", "a", "an", "is", "are", "of", "to", "for",
+  "with", "this", "that", "and", "or", "not", "i", "you", "we", "it", "is", "was",
+]);
+
+/** Top tokens across visitor questions — lowercase, punctuation-stripped, stopword-filtered. */
+function topTopics(texts: string[]): { token: string; count: number }[] {
+  const freq = new Map<string, number>();
+  for (const text of texts) {
+    const tokens = text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, " ") // punctuation → separator
+      .split(/\s+/)
+      .filter((t) => t.length >= 3 && !STOPWORDS.has(t));
+    for (const t of tokens) freq.set(t, (freq.get(t) ?? 0) + 1);
+  }
+  return [...freq.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 8)
+    .map(([token, count]) => ({ token, count }));
+}
+
 function rangeToDates(range: string, from?: string, to?: string): { start: Date; end: Date; key: string } {
   const now = new Date();
   if (range === "today") {
@@ -143,6 +175,33 @@ export async function GET(req: NextRequest) {
       periodStart: start.toISOString(),
     };
 
+    // ── CSAT: visitor thumbs on AI replies, rated within the same range ──
+    const [csatUp, csatDown] = await Promise.all([
+      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", rating: "UP", createdAt: { gte: start, lte: end } } }),
+      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", rating: "DOWN", createdAt: { gte: start, lte: end } } }),
+    ]);
+    const csatTotal = csatUp + csatDown;
+    const csat = {
+      up: csatUp,
+      down: csatDown,
+      total: csatTotal,
+      scorePct: csatTotal === 0 ? null : Math.round((csatUp * 100) / csatTotal),
+    };
+
+    // ── Topics: most frequent tokens across visitor questions in range ──
+    const visitorMsgs = await db.message.findMany({
+      where: { orgId: ctx.orgId, senderType: "VISITOR", createdAt: { gte: start, lte: end } },
+      select: { content: true },
+    });
+    const topics = topTopics(visitorMsgs.map((m) => m.content));
+
+    // ── Unanswered: conversations created in range that a human must still own ──
+    const [escalatedNow, unresolvedNow] = await Promise.all([
+      db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, status: "ESCALATED" } }),
+      db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, status: { not: "RESOLVED" } } }),
+    ]);
+    const unanswered = { escalations: escalatedNow, unresolved: unresolvedNow };
+
     const overview: AnalyticsOverview = {
       range: { key: key as AnalyticsOverview["range"]["key"], from: sp.get("from") ?? undefined, to: sp.get("to") ?? undefined },
       totals: {
@@ -152,6 +211,7 @@ export async function GET(req: NextRequest) {
       },
       series, byChannel, leadsByStatus, agents: agentRows,
       usage,
+      csat, topics, unanswered,
     };
     return jsonOk(overview);
   } catch (e) {
