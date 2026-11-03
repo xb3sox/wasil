@@ -245,6 +245,10 @@ model Conversation {
   sessionTokenHash String?  @unique
   escalationReason String?
   title            String?
+  // AI-generated handoff summary (Chatbase-style): generated when staff takes
+  // over (or on demand) so the human agent starts with instant context.
+  aiSummary        String?
+  aiSummaryAt      DateTime?
   lastMessageAt    DateTime @default(now())
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt

@@ -1,8 +1,9 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toConversationDTO } from "@/lib/server/serialize";
+import { generateConversationSummary } from "@/lib/server/summary";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { createNotifications, emitWebhooks } from "@/lib/server/integrations";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -31,6 +32,18 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id });
     createNotifications(ctx.orgId, [{ type: "ESCALATION", title: `${ctx.userName} استلم محادثة`, body: "تم إيقاف الردود الآلية لهذه المحادثة", resourceRef: id }]);
     emitWebhooks(ctx.orgId, "conversation.escalated", { conversationId: id, reason: "HUMAN_TAKEOVER", takenOverBy: ctx.userName });
+
+    // Chatbase-parity: auto handoff summary AFTER the takeover commits. `after()`
+    // runs post-response, so takeover latency stays at its DB-transaction cost;
+    // the full try/catch guarantees the takeover NEVER fails because of it — a
+    // summary is context enrichment, not part of the takeover contract.
+    after(async () => {
+      try {
+        await generateConversationSummary(id);
+      } catch (err) {
+        console.error("[takeover] auto-summary failed", err);
+      }
+    });
 
     const fresh = await db.conversation.findUnique({
       where: { id },

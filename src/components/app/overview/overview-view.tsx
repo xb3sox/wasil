@@ -7,7 +7,7 @@ import {
 } from "recharts";
 import {
   AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, CheckCircle2, Circle, Coins, EyeOff,
-  Inbox, MessageSquare, RefreshCw, Sparkles, UserPlus, Users,
+  Inbox, MessageSquare, RefreshCw, Sparkles, Target, UserPlus, Users,
 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { useApp, can, type View } from "@/lib/store";
@@ -267,8 +267,8 @@ export function OverviewView() {
         />
       ) : (
         <>
-          {/* KPI row */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {/* KPI row — 6 cards: 2 rows of 3 on sm/lg, one row of 6 on xl */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             <StatCard label={t("ov.kpiConversations")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading} />
             <StatCard label={t("ov.kpiLeads")} value={fmtNumber(totals?.leads ?? 0, lang)} icon={Users} loading={analytics.isLoading} />
             <StatCard label={t("ov.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading} />
@@ -277,6 +277,12 @@ export function OverviewView() {
               value={percent(escPct)}
               hint={t("ov.kpiEscalationHint")}
               icon={AlertTriangle}
+              loading={analytics.isLoading}
+            />
+            <StatCard
+              label={t("ov.resolutionRate")}
+              value={totals?.resolutionRate == null ? "—" : `${fmtNumber(totals.resolutionRate, lang)}%`}
+              icon={Target}
               loading={analytics.isLoading}
             />
             <StatCard

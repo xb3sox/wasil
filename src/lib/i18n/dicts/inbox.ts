@@ -65,6 +65,13 @@ export const inbox = {
       toastNoteAdded: "أُضيفت الملاحظة الداخلية",
       toastReplySent: "تم إرسال الرد",
       toastLeadCreated: "أُنشئ العميل المحتمل",
+      // AI assist (Task 3-b)
+      aiSummary: "ملخص الذكاء",
+      aiSummaryRefresh: "تحديث الملخص",
+      aiSummaryRefreshed: "تم تحديث ملخص الذكاء",
+      suggestReply: "اقتراح رد بالذكاء",
+      suggestReplyHint: "يكتب الوكيل ردًا مقترحًا في المربع — عدّله ثم أرسله بنفسك",
+      loadMore: "تحميل المزيد",
     },
     biz: {
       leads: {
@@ -192,6 +199,13 @@ export const inbox = {
       toastNoteAdded: "Internal note added",
       toastReplySent: "Reply sent",
       toastLeadCreated: "Lead created",
+      // AI assist (Task 3-b)
+      aiSummary: "AI summary",
+      aiSummaryRefresh: "Refresh summary",
+      aiSummaryRefreshed: "AI summary refreshed",
+      suggestReply: "Suggest AI reply",
+      suggestReplyHint: "The agent drafts a reply in the composer — edit it, then send it yourself",
+      loadMore: "Load more",
     },
     biz: {
       leads: {

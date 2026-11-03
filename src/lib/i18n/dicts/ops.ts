@@ -36,6 +36,7 @@ export const ops = {
       kpiEscalation: "نسبة التحويل للموظف",
       kpiEscalationHint: "من إجمالي المحادثات",
       kpiCost: "تكلفة الذكاء التقديرية",
+      resolutionRate: "معدل الحل",
       // Charts
       chartFlow: "المحادثات والرسائل",
       seriesConversations: "المحادثات",
@@ -80,6 +81,7 @@ export const ops = {
       kpiAppointments: "طلبات مواعيد",
       kpiUsage: "الاستهلاك",
       kpiUsageHint: "رسالة مفوترة",
+      resolutionRate: "معدل الحل",
       // Charts
       chartGrowth: "نمو المحادثات",
       seriesConversations: "المحادثات",
@@ -232,6 +234,8 @@ export const ops = {
       inviteToast: "تم إنشاء الدعوة",
       pending: "دعوات معلقة",
       noInvites: "لا توجد دعوات معلقة",
+      inviteExpiresOn: "تنتهي في {date}",
+      expired: "منتهية",
       revoke: "إلغاء",
       revokeToast: "تم إلغاء الدعوة",
       roleOwner: "مالك",
@@ -267,6 +271,10 @@ export const ops = {
       colTime: "الوقت",
       actorSystem: "النظام",
       emptyAudit: "لا توجد أحداث مسجلة بعد",
+      // Webhook test
+      webhookTest: "إرسال حدث تجريبي",
+      webhookTestOk: "تم إرسال الحدث التجريبي",
+      webhookTestFail: "فشل إرسال الحدث التجريبي",
       audit: {
         agent: {
           create: "إنشاء وكيل",
@@ -362,6 +370,7 @@ export const ops = {
       kpiEscalation: "Human escalation rate",
       kpiEscalationHint: "of all conversations",
       kpiCost: "Est. AI cost",
+      resolutionRate: "Resolution rate",
       chartFlow: "Conversations & messages",
       seriesConversations: "Conversations",
       seriesMessages: "Messages",
@@ -402,6 +411,7 @@ export const ops = {
       kpiAppointments: "Appointment requests",
       kpiUsage: "Usage",
       kpiUsageHint: "billable message",
+      resolutionRate: "Resolution rate",
       chartGrowth: "Conversation growth",
       seriesConversations: "Conversations",
       seriesLeads: "Leads",
@@ -549,6 +559,8 @@ export const ops = {
       inviteToast: "Invite created",
       pending: "Pending invites",
       noInvites: "No pending invites",
+      inviteExpiresOn: "Expires {date}",
+      expired: "Expired",
       revoke: "Revoke",
       revokeToast: "Invite revoked",
       roleOwner: "Owner",
@@ -582,6 +594,10 @@ export const ops = {
       colTime: "Time",
       actorSystem: "System",
       emptyAudit: "No events recorded yet",
+      // Webhook test
+      webhookTest: "Send test event",
+      webhookTestOk: "Test event sent",
+      webhookTestFail: "Test event failed",
       audit: {
         agent: {
           create: "Agent created",

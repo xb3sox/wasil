@@ -7,7 +7,7 @@ import {
 } from "recharts";
 import {
   AlertTriangle, Bot, CalendarDays, CheckCircle2, Coins, MessageSquare, MessagesSquare,
-  RefreshCw, ThumbsDown, ThumbsUp, UserPlus, Users,
+  RefreshCw, Target, ThumbsDown, ThumbsUp, UserPlus, Users,
 } from "lucide-react";
 import type { AnalyticsRange } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
@@ -153,13 +153,19 @@ export function AnalyticsView() {
         </div>
       ) : (
       <>
-      {/* KPI grid */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {/* KPI grid — 9 cards land as a clean 3×3 on sm+ */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <StatCard label={t("an.kpiConversations")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiMessages")} value={fmtNumber(totals?.messages ?? 0, lang)} icon={MessagesSquare} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiAiHandled")} value={fmtNumber(totals?.aiHandled ?? 0, lang)} icon={Bot} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiEscalations")} value={fmtNumber(totals?.escalations ?? 0, lang)} icon={Users} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiResolved")} value={fmtNumber(totals?.resolved ?? 0, lang)} icon={CheckCircle2} loading={analytics.isLoading && !data} />
+        <StatCard
+          label={t("an.resolutionRate")}
+          value={totals?.resolutionRate == null ? "—" : `${fmtNumber(totals.resolutionRate, lang)}%`}
+          icon={Target}
+          loading={analytics.isLoading && !data}
+        />
         <StatCard label={t("an.kpiLeads")} value={fmtNumber(totals?.leads ?? 0, lang)} icon={UserPlus} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading && !data} />
         <StatCard

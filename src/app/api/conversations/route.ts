@@ -21,15 +21,18 @@ export async function GET(req: NextRequest) {
         channel: z.string().max(40).optional(),
         agentId: z.string().max(64).optional(),
         q: z.string().max(120).optional(),
+        // Row-count cursor for the inbox "load more" button (see listPage()).
+        offset: z.coerce.number().int().min(0).max(100000).optional(),
       })
       .safeParse({
         status: sp.get("status") ?? undefined,
         channel: sp.get("channel") ?? undefined,
         agentId: sp.get("agentId") ?? undefined,
         q: sp.get("q") ?? undefined,
+        offset: sp.get("offset") ?? undefined,
       });
     if (!parsed.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "معايير تصفية غير صالحة", 400);
-    const { status, channel, agentId, q } = parsed.data;
+    const { status, channel, agentId, q, offset } = parsed.data;
 
     const rows = await db.conversation.findMany({
       where: {
@@ -56,6 +59,7 @@ export async function GET(req: NextRequest) {
       },
       orderBy: { lastMessageAt: "desc" },
       take: PAGE_SIZE + 1,
+      ...(offset ? { skip: offset } : {}),
     });
     // take+1 probe: hasMore without a second COUNT query; slice BEFORE mapping.
     const hasMore = rows.length > PAGE_SIZE;

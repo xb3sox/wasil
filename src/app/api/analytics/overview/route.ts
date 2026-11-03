@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
     const sp = req.nextUrl.searchParams;
     const { start, end, key } = rangeToDates(sp.get("range") ?? "7d", sp.get("from") ?? undefined, sp.get("to") ?? undefined);
 
-    const [convs, messages, aiHandled, escalations, resolved, leads, appointments, usageAgg] = await Promise.all([
+    const [convs, messages, aiHandled, escalations, resolved, leads, appointments, usageAgg, resolvedInRange] = await Promise.all([
       db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } } }),
       db.message.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, senderType: { in: ["VISITOR", "AI"] } } }),
       db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, status: { in: ["AI_HANDLING", "RESOLVED", "WAITING", "OPEN"] }, handlingMode: "AI" } }),
@@ -87,7 +87,17 @@ export async function GET(req: NextRequest) {
         where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } },
         _sum: { inputTokens: true, outputTokens: true, providerCost: true, billableUnits: true },
       }),
+      // Resolution-rate numerator: RESOLVED threads whose lastMessageAt (the
+      // schema has no resolvedAt column; final activity is the closest cheap
+      // proxy for the resolution moment) falls in the range.
+      db.conversation.count({ where: { orgId: ctx.orgId, status: "RESOLVED", lastMessageAt: { gte: start, lte: end } } }),
     ]);
+
+    // Resolution rate = resolved-in-range ÷ created-in-range × 100, one decimal
+    // (×1000 then ÷10 = round the PERCENT to 1 decimal; e.g. 1/97 → 1.0).
+    // `convs` is exactly the created-in-range denominator already computed above;
+    // null when it is 0 — a fake 0% would mislead a brand-new workspace.
+    const resolutionRate = convs === 0 ? null : Math.round((resolvedInRange / convs) * 1000) / 10;
 
     // Day-bucketed series in Asia/Riyadh
     const convRows = await db.conversation.findMany({
@@ -223,6 +233,7 @@ export async function GET(req: NextRequest) {
       range: { key: key as AnalyticsOverview["range"]["key"], from: sp.get("from") ?? undefined, to: sp.get("to") ?? undefined },
       totals: {
         conversations: convs, messages, aiHandled, escalations, resolved, leads, appointments,
+        resolutionRate,
         inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
         providerCost: usage.providerCost, billableUnits: usage.billableUnits,
       },

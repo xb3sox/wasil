@@ -97,6 +97,9 @@ export function toConversationDTO(c: PrismaConversation): ConversationDTO {
     handlingMode: c.handlingMode as ConversationDTO["handlingMode"],
     assignedUserId: c.assignedUserId, assignedUserName: c.assignedTo?.name ?? null,
     visitorId: c.visitorId, escalationReason: c.escalationReason, title: c.title,
+    // Handoff summary + ISO-serialized timestamp — the inbox renders instant
+    // context for staff who just took over (or opened) the thread.
+    aiSummary: c.aiSummary, aiSummaryAt: c.aiSummaryAt?.toISOString() ?? null,
     lastMessagePreview: last ? last.content.slice(0, 140) : null,
     lastMessageAt: c.lastMessageAt.toISOString(),
     messageCount: c._count?.messages, createdAt: c.createdAt.toISOString(),

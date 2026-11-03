@@ -199,20 +199,26 @@ export function streamChat(
 // take+1 — no COUNT query). `list()` unwraps to the plain array so existing
 // consumers keep working; `listPage()` exposes hasMore for load-more UIs.
 
-const listConversationsPage = (params?: { status?: string; channel?: string; agentId?: string; q?: string }) => {
+// `offset` is the number of rows already received (row-count cursor). Servers
+// that only return the first page today ignore it (unknown params are dropped
+// by their zod schemas) — load-more UIs degrade to a no-op until offset
+// support lands, then paginate without further client changes.
+const listConversationsPage = (params?: { status?: string; channel?: string; agentId?: string; q?: string; offset?: number }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
   if (params?.channel) sp.set("channel", params.channel);
   if (params?.agentId) sp.set("agentId", params.agentId);
   if (params?.q) sp.set("q", params.q);
+  if (params?.offset) sp.set("offset", String(params.offset));
   const qs = sp.toString();
   return get<{ conversations: ConversationDTO[]; hasMore: boolean }>(`/api/conversations${qs ? `?${qs}` : ""}`);
 };
 
-const listLeadsPage = (params?: { status?: string; q?: string }) => {
+const listLeadsPage = (params?: { status?: string; q?: string; offset?: number }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
   if (params?.q) sp.set("q", params.q);
+  if (params?.offset) sp.set("offset", String(params.offset));
   const qs = sp.toString();
   return get<{ leads: LeadDTO[]; hasMore: boolean }>(`/api/leads${qs ? `?${qs}` : ""}`);
 };
@@ -330,6 +336,10 @@ export const api = {
     takeover: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/takeover`),
     resumeAi: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resume-ai`),
     resolve: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resolve`),
+    /** Regenerate (or backfill) the persisted AI summary — 502s surface the server's Arabic message. */
+    summary: (id: string) => post<{ summary: string; at: string }>(`/api/conversations/${id}/summary`),
+    /** AI-drafted reply for the composer — 409 (Arabic) while AI_HANDLING/RESOLVED. */
+    suggestReply: (id: string) => post<{ draft: string }>(`/api/conversations/${id}/suggest-reply`),
   },
   leads: {
     /** @deprecated array view — use {@link listPage} when wiring load-more. */

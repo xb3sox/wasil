@@ -13,7 +13,7 @@ import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { planOf } from "@/lib/plans";
-import { fmtDate, fmtDateTime, fmtRelative } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Avatar, PageHeader, SectionCard, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import {
@@ -250,8 +250,13 @@ function WorkspaceTab() {
 
 /* ─────────────────────────── Team ─────────────────────────── */
 
+// Parallel backend contract: the invite DTO gains expiry fields (serialize.ts
+// already emits expiresAt + expired). Optional intersection — compiles before
+// and after the shared InviteDTO type carries them.
+type InviteWithExpiry = InviteDTO & { expiresAt?: string | null; expired?: boolean };
+
 function TeamTab() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { user, activeRole } = useApp();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -526,13 +531,27 @@ function TeamTab() {
           <p className="py-4 text-center text-sm text-muted-foreground">{t("st.noInvites")}</p>
         ) : (
           <ul className="divide-y">
-            {teamQ.data.invites.map((inv) => (
-              <li key={inv.id} className="flex items-center justify-between gap-3 py-2.5">
+            {teamQ.data.invites.map((raw) => {
+              const invX = raw as InviteWithExpiry;
+              return (
+              <li key={invX.id} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="flex min-w-0 items-center gap-3">
-                  <Avatar name={inv.email} className="size-8" />
+                  <Avatar name={invX.email} className="size-8" />
                   <div className="min-w-0">
-                    <div dir="ltr" className="truncate text-sm text-start">{inv.email}</div>
-                    <div className="text-xs text-muted-foreground">{t(ROLE_LABEL[inv.role])}</div>
+                    <div dir="ltr" className="truncate text-sm text-start">{invX.email}</div>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      {t(ROLE_LABEL[invX.role])}
+                      {invX.expired ? (
+                        <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-muted-foreground">
+                          {t("st.expired")}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {invX.expiresAt ? (
+                      <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                        {t("st.inviteExpiresOn", { date: fmtDate(invX.expiresAt, lang) })}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
                 {isAdmin ? (
@@ -541,14 +560,15 @@ function TeamTab() {
                     size="sm"
                     className="text-muted-foreground hover:text-destructive"
                     disabled={revoke.isPending}
-                    onClick={() => revoke.mutate(inv.id)}
+                    onClick={() => revoke.mutate(invX.id)}
                   >
-                    <X className="size-3.5" />
+                    <X className="size-3.5" aria-hidden />
                     {t("st.revoke")}
                   </Button>
                 ) : null}
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </SectionCard>
@@ -878,11 +898,21 @@ function IntegrationsTab() {
   const testWebhook = useMutation({
     mutationFn: (id: string) => api.webhooks.test(id),
     onSuccess: (res) => {
-      if (res.ok) toast({ description: t("integrations.pingOk", { status: res.status }) });
-      else toast({ description: t("integrations.pingFail", { status: res.status }), variant: "destructive" });
+      if (res.ok) {
+        toast({ title: t("st.webhookTestOk"), description: `HTTP ${fmtNumber(res.status, lang)}` });
+      } else {
+        toast({
+          title: t("st.webhookTestFail"),
+          description: `HTTP ${fmtNumber(res.status, lang)}`,
+          variant: "destructive",
+        });
+      }
       qc.invalidateQueries({ queryKey: ["webhooks"] });
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    // 5xx from the endpoint (e.g. 502) arrives as an ApiError with an Arabic
+    // message — surface it verbatim via errorMessage().
+    onError: (err) =>
+      toast({ title: t("st.webhookTestFail"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const removeWebhook = useMutation({
@@ -1152,11 +1182,17 @@ function IntegrationsTab() {
                       {w.failCount > 0 ? <span className="tabular-nums text-destructive">{w.failCount}</span> : null}
                     </div>
                     <div className="flex items-center gap-1">
-                      <Button variant="outline" size="sm" disabled={testWebhook.isPending} onClick={() => testWebhook.mutate(w.id)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={testWebhook.isPending && testWebhook.variables !== w.id}
+                        onClick={() => testWebhook.mutate(w.id)}
+                        aria-label={t("st.webhookTest")}
+                      >
                         {testWebhook.isPending && testWebhook.variables === w.id ? (
-                          <Spinner />
+                          <Spinner className="size-3.5" />
                         ) : (
-                          <Zap className="size-3.5" />
+                          <Zap className="size-3.5" aria-hidden />
                         )}
                         {t("integrations.test")}
                       </Button>

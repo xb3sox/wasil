@@ -3,7 +3,7 @@
 // lg: list | chat | details · md: list | chat · mobile: single pane with back navigation.
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
@@ -29,11 +29,12 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
-import { Avatar, EmptyState, SectionCard, StatusBadge, STATUS_DOT } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT } from "@/components/shared/ui-bits";
 import {
   AlertTriangle, ArrowLeft, Bot, CheckCircle2, FlaskConical, Info, MessageCircle, MessagesSquare,
-  Monitor, RotateCcw, Search, Send, UserCheck, UserPlus,
+  Monitor, RotateCcw, Search, Send, Sparkles, UserCheck, UserPlus, WandSparkles,
 } from "lucide-react";
 
 // ── local helpers ─────────────────────────────────────────────────────────────
@@ -103,15 +104,26 @@ export function InboxView() {
   const pollInterval = (q: { state: { error: unknown; fetchFailureCount: number } }) =>
     q.state.error && q.state.fetchFailureCount > 2 ? false : 4000;
 
-  const convs = useQuery({
+  const convs = useInfiniteQuery({
     // Channel filtering is client-side only (WHATSAPP has no server param and
     // WIDGET is filtered below) so all channel filters share one cache.
+    // Infinite pages power the "load more" button — a filter/search change
+    // forms a new key, which resets pagination back to page 1 and refetches
+    // fresh automatically.
     queryKey: ["conversations", { status: statusF, q: dq }],
-    queryFn: () =>
-      api.conversations.list({
+    queryFn: ({ pageParam }) =>
+      api.conversations.listPage({
         status: statusF === "ALL" ? undefined : statusF,
         q: dq || undefined,
+        offset: pageParam,
       }),
+    initialPageParam: 0,
+    // hasMore + row-count cursor: the next offset is how many rows we already
+    // hold — immune to server-side page-size changes.
+    getNextPageParam: (lastPage, allPages) => {
+      if (!lastPage.hasMore) return undefined;
+      return allPages.reduce((n, p) => n + p.conversations.length, 0);
+    },
     // Debounced search creates a new key per keystroke — keep the previous
     // list visible instead of flashing a full skeleton while typing.
     placeholderData: keepPreviousData,
@@ -119,11 +131,23 @@ export function InboxView() {
     refetchIntervalInBackground: false,
   });
 
+  // Flatten loaded pages (deduping by id — refetches or overlapping pages must
+  // never show the same conversation twice), then apply the client-side
+  // channel filter shared across all pages.
   const list = React.useMemo(() => {
-    const data = convs.data ?? [];
-    if (channelF === "WIDGET") return data.filter((c) => c.channel === "WIDGET");
-    if (channelF === "WHATSAPP") return data.filter((c) => c.channel === "WHATSAPP" || c.channel === "WHATSAPP_SIM");
-    return data;
+    const seen = new Set<string>();
+    const rows: ConversationDTO[] = [];
+    for (const page of convs.data?.pages ?? []) {
+      for (const c of page.conversations) {
+        if (!seen.has(c.id)) {
+          seen.add(c.id);
+          rows.push(c);
+        }
+      }
+    }
+    if (channelF === "WIDGET") return rows.filter((c) => c.channel === "WIDGET");
+    if (channelF === "WHATSAPP") return rows.filter((c) => c.channel === "WHATSAPP" || c.channel === "WHATSAPP_SIM");
+    return rows;
   }, [convs.data, channelF]);
 
   const convQ = useQuery({
@@ -189,6 +213,7 @@ export function InboxView() {
 
   const [text, setText] = React.useState("");
   const [noteMode, setNoteMode] = React.useState(false);
+  const composerRef = React.useRef<HTMLTextAreaElement | null>(null);
   const sendMut = useMutation({
     // Target conversation travels with the mutation — onSuccess must compare
     // THAT id against the current selection (the previous store.conversationId
@@ -217,6 +242,36 @@ export function InboxView() {
     if (!content || !selectedId || sendMut.isPending) return;
     sendMut.mutate({ id: selectedId, content, asNote: noteMode });
   };
+
+  // AI summary — regenerates the persisted summary shown in the details pane.
+  const summaryMut = useMutation({
+    mutationFn: (id: string) => api.conversations.summary(id),
+    onSuccess: (_d, id) => {
+      invalidateConv(id);
+      toast({ title: t("inbox.aiSummaryRefreshed") });
+    },
+    onError: (err) =>
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+  });
+
+  // Suggested reply — fills the composer draft only; never auto-sends.
+  const suggestMut = useMutation({
+    mutationFn: (id: string) => api.conversations.suggestReply(id),
+    onSuccess: (d, id) => {
+      // Only fill the composer if the user is STILL on the conversation the
+      // draft was generated for (same guard as sendMut).
+      if (selectedIdRef.current === id) {
+        setText(d.draft);
+        // A suggested CUSTOMER reply must not go out through an active
+        // internal-note toggle — it would silently become invisible to the
+        // customer when sent.
+        setNoteMode(false);
+        composerRef.current?.focus();
+      }
+    },
+    onError: (err) =>
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+  });
 
   // Details-pane data: linked lead + appointment requests of the conversation.
   const leadsQ = useQuery({
@@ -415,6 +470,19 @@ export function InboxView() {
               ))}
             </ul>
           )}
+          {convs.hasNextPage && list.length > 0 ? (
+            <div className="p-2 pt-0">
+              <Button
+                variant="ghost"
+                className="w-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                disabled={convs.isFetchingNextPage}
+                onClick={() => convs.fetchNextPage()}
+              >
+                {convs.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+                {t("inbox.loadMore")}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </aside>
 
@@ -646,6 +714,7 @@ export function InboxView() {
                   </Label>
                 </div>
                 <Textarea
+                  ref={composerRef}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   dir="auto"
@@ -667,16 +736,41 @@ export function InboxView() {
                   <span className="hidden text-[10px] text-muted-foreground sm:block">
                     {t("inbox.composerHint")}
                   </span>
-                  <Button
-                    size="sm"
-                    variant={noteMode ? "secondary" : "default"}
-                    onClick={doSend}
-                    disabled={!text.trim() || sendMut.isPending}
-                    aria-label={t("inbox.sendAria")}
-                  >
-                    <Send className="flip-rtl" aria-hidden />
-                    {t(noteMode ? "inbox.sendNote" : "inbox.send")}
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    {/* AI-drafted reply — human-handling statuses only (409
+                        otherwise); fills the composer, never auto-sends. */}
+                    {(status === "HUMAN_HANDLING" || status === "ESCALATED") && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+                            disabled={!selectedId || (suggestMut.isPending && suggestMut.variables === selectedId)}
+                            onClick={() => selectedId && suggestMut.mutate(selectedId)}
+                            aria-label={t("inbox.suggestReply")}
+                          >
+                            {suggestMut.isPending && suggestMut.variables === selectedId ? (
+                              <Spinner className="size-4" />
+                            ) : (
+                              <WandSparkles className="size-4" aria-hidden />
+                            )}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{t("inbox.suggestReplyHint")}</TooltipContent>
+                      </Tooltip>
+                    )}
+                    <Button
+                      size="sm"
+                      variant={noteMode ? "secondary" : "default"}
+                      onClick={doSend}
+                      disabled={!text.trim() || sendMut.isPending}
+                      aria-label={t("inbox.sendAria")}
+                    >
+                      <Send className="flip-rtl" aria-hidden />
+                      {t(noteMode ? "inbox.sendNote" : "inbox.send")}
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
@@ -712,6 +806,47 @@ export function InboxView() {
           <p className="p-4 text-sm text-muted-foreground">{t("inbox.detailsIdle")}</p>
         ) : (
           <div className="space-y-4 p-4">
+            {/* AI summary — staff-only pane; rendered only once the backend has
+                generated a summary (auto-generated on takeover). */}
+            {conv.aiSummary ? (
+              <SectionCard
+                title={t("inbox.aiSummary")}
+                actions={
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+                        disabled={summaryMut.isPending && summaryMut.variables === conv.id}
+                        onClick={() => summaryMut.mutate(conv.id)}
+                        aria-label={t("inbox.aiSummaryRefresh")}
+                      >
+                        {summaryMut.isPending && summaryMut.variables === conv.id ? (
+                          <Spinner className="size-3.5" />
+                        ) : (
+                          <RotateCcw className="size-3.5" aria-hidden />
+                        )}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t("inbox.aiSummaryRefresh")}</TooltipContent>
+                  </Tooltip>
+                }
+              >
+                <div className="space-y-1.5">
+                  <p className="max-h-40 scroll-slim overflow-y-auto whitespace-pre-wrap text-start text-sm leading-relaxed">
+                    {conv.aiSummary}
+                  </p>
+                  {conv.aiSummaryAt ? (
+                    <p className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+                      <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
+                      {fmtRelative(conv.aiSummaryAt, lang)}
+                    </p>
+                  ) : null}
+                </div>
+              </SectionCard>
+            ) : null}
+
             {/* Contact */}
             <SectionCard title={t("inbox.contact")} contentClassName="space-y-2 p-4">
               <p className="text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</p>

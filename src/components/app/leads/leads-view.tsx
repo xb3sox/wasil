@@ -2,7 +2,7 @@
 // Leads — captured prospects table with details sheet + manual add (Task 2-c).
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/table";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
-import { Avatar, EmptyState, PageHeader, StatusBadge } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, PageHeader, Spinner, StatusBadge } from "@/components/shared/ui-bits";
 import { CalendarClock, Mail, MessageSquareText, Phone, Plus, Search, UserPlus } from "lucide-react";
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
@@ -69,18 +69,41 @@ export function LeadsView() {
   const [sheetLead, setSheetLead] = React.useState<LeadDTO | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
 
-  const leadsQ = useQuery({
+  const leadsQ = useInfiniteQuery({
     queryKey: ["leads", { status: statusF, q: dq }],
-    queryFn: () =>
-      api.leads.list({
+    queryFn: ({ pageParam }) =>
+      api.leads.listPage({
         status: statusF === "ALL" ? undefined : statusF,
         q: dq || undefined,
+        offset: pageParam,
       }),
+    initialPageParam: 0,
+    // Row-count cursor — the next offset is how many rows we already hold,
+    // so a server-side page-size change cannot desync the pagination.
+    getNextPageParam: (lastPage, allPages) => {
+      if (!lastPage.hasMore) return undefined;
+      return allPages.reduce((n, p) => n + p.leads.length, 0);
+    },
     // Debounced search — show the previous rows while the new key loads
-    // instead of flashing skeletons on every keystroke.
+    // instead of flashing skeletons on every keystroke. A filter/search change
+    // forms a new key, resetting pagination to page 1 automatically.
     placeholderData: keepPreviousData,
   });
-  const leads = leadsQ.data ?? [];
+  // Flatten loaded pages, deduping by id — refetches or overlapping pages must
+  // never render the same lead twice.
+  const leads = React.useMemo(() => {
+    const seen = new Set<string>();
+    const rows: LeadDTO[] = [];
+    for (const page of leadsQ.data?.pages ?? []) {
+      for (const l of page.leads) {
+        if (!seen.has(l.id)) {
+          seen.add(l.id);
+          rows.push(l);
+        }
+      }
+    }
+    return rows;
+  }, [leadsQ.data]);
 
   const statusMut = useMutation({
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
@@ -228,7 +251,8 @@ export function LeadsView() {
           />
         )
       ) : (
-        <div className="overflow-hidden rounded-xl border bg-card">
+        <>
+          <div className="overflow-hidden rounded-xl border bg-card">
           <div className="scroll-slim overflow-x-auto">
             <Table>
               <TableHeader>
@@ -317,6 +341,18 @@ export function LeadsView() {
             </Table>
           </div>
         </div>
+        {leadsQ.hasNextPage ? (
+          <Button
+            variant="ghost"
+            className="w-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            disabled={leadsQ.isFetchingNextPage}
+            onClick={() => leadsQ.fetchNextPage()}
+          >
+            {leadsQ.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+            {t("inbox.loadMore")}
+          </Button>
+        ) : null}
+        </>
       )}
 
       {/* Details sheet */}

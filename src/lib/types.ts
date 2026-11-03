@@ -206,6 +206,9 @@ export interface ConversationDTO {
   visitorId?: string | null;
   escalationReason?: string | null;
   title?: string | null;
+  /** AI handoff summary (Chatbase-parity) — generated on takeover or on demand. */
+  aiSummary?: string | null;
+  aiSummaryAt?: string | null;
   lastMessagePreview?: string | null;
   lastMessageAt: string;
   messageCount?: number;
@@ -289,6 +292,8 @@ export interface AnalyticsOverview {
     resolved: number;
     leads: number;
     appointments: number;
+    /** Resolved-in-range ÷ created-in-range × 100 (one decimal); null when no conversations in range. */
+    resolutionRate: number | null;
     inputTokens: number;
     outputTokens: number;
     providerCost: number;

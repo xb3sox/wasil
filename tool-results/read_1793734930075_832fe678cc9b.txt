@@ -1,0 +1,1273 @@
+     1→"use client";
+     2→// Settings — workspace profile, team management, data & privacy, integrations, audit log.
+     3→import * as React from "react";
+     4→import { useState } from "react";
+     5→import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+     6→import {
+     7→  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, RefreshCw, ShieldCheck,
+     8→  Trash2, UserPlus, Webhook, X, Zap,
+     9→} from "lucide-react";
+    10→import type { ApiKeyDTO, InviteDTO, Role, TeamMemberDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
+    11→import { WEBHOOK_EVENTS } from "@/lib/types";
+    12→import { api, errorMessage } from "@/lib/api";
+    13→import { can, useApp } from "@/lib/store";
+    14→import { useI18n } from "@/lib/i18n";
+    15→import { planOf } from "@/lib/plans";
+    16→import { fmtDate, fmtDateTime, fmtRelative } from "@/lib/format";
+    17→import { cn } from "@/lib/utils";
+    18→import { Avatar, PageHeader, SectionCard, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+    19→import {
+    20→  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+    21→  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+    22→} from "@/components/ui/alert-dialog";
+    23→import { Badge } from "@/components/ui/badge";
+    24→import { Button } from "@/components/ui/button";
+    25→import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+    26→import { Input } from "@/components/ui/input";
+    27→import { Label } from "@/components/ui/label";
+    28→import { Checkbox } from "@/components/ui/checkbox";
+    29→import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+    30→import { Skeleton } from "@/components/ui/skeleton";
+    31→import { Switch } from "@/components/ui/switch";
+    32→import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+    33→import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+    34→import { Textarea } from "@/components/ui/textarea";
+    35→import { Separator } from "@/components/ui/separator";
+    36→import { useToast } from "@/hooks/use-toast";
+    37→
+    38→const INDUSTRIES = ["RETAIL", "RESTAURANTS", "REAL_ESTATE", "HEALTH", "EDUCATION", "SERVICES", "TECH", "OTHER"] as const;
+    39→const INDUSTRY_LABEL: Record<string, string> = {
+    40→  RETAIL: "st.indRetail",
+    41→  RESTAURANTS: "st.indRestaurants",
+    42→  REAL_ESTATE: "st.indRealEstate",
+    43→  HEALTH: "st.indHealth",
+    44→  EDUCATION: "st.indEducation",
+    45→  SERVICES: "st.indServices",
+    46→  TECH: "st.indTech",
+    47→  OTHER: "st.indOther",
+    48→};
+    49→
+    50→const ROLE_LABEL: Record<Role, string> = {
+    51→  OWNER: "st.roleOwner",
+    52→  ADMIN: "st.roleAdmin",
+    53→  AGENT_MANAGER: "st.roleAgentManager",
+    54→  SUPPORT_AGENT: "st.roleSupportAgent",
+    55→  VIEWER: "st.roleViewer",
+    56→};
+    57→
+    58→const ASSIGNABLE: Role[] = ["ADMIN", "AGENT_MANAGER", "SUPPORT_AGENT", "VIEWER"];
+    59→const RETENTION_OPTIONS = [90, 180, 365];
+    60→
+    61→export function SettingsView() {
+    62→  const { t } = useI18n();
+    63→  const { activeOrg, activeRole } = useApp();
+    64→  // API keys & webhooks are ADMIN+ only on the backend (requireAuth) — the
+    65→  // whole tab is hidden below that so VIEWER/SUPPORT_AGENT never see a 403 UI.
+    66→  const isAdmin = can(activeRole, "ADMIN");
+    67→  return (
+    68→    <div className="space-y-6" data-view="settings">
+    69→      <PageHeader title={t("st.title")} subtitle={t("st.subtitle")} />
+    70→      <Tabs defaultValue="workspace">
+    71→        <TabsList className="h-auto w-full flex-wrap justify-start sm:w-auto sm:flex-nowrap">
+    72→          <TabsTrigger value="workspace">{t("st.tabWorkspace")}</TabsTrigger>
+    73→          <TabsTrigger value="team">{t("st.tabTeam")}</TabsTrigger>
+    74→          <TabsTrigger value="data">{t("st.tabData")}</TabsTrigger>
+    75→          {isAdmin ? (
+    76→            <TabsTrigger value="integrations">
+    77→              {t("integrations.apiKeysTitle")} + {t("integrations.webhooksTitle")}
+    78→            </TabsTrigger>
+    79→          ) : null}
+    80→          <TabsTrigger value="audit">{t("st.tabAudit")}</TabsTrigger>
+    81→        </TabsList>
+    82→        <TabsContent value="workspace" className="mt-4">
+    83→          {/* key: remount per org — local form state can never carry a stale
+    84→              org's profile into a Save after switching workspaces. */}
+    85→          <WorkspaceTab key={activeOrg?.id ?? "none"} />
+    86→        </TabsContent>
+    87→        <TabsContent value="team" className="mt-4">
+    88→          <TeamTab />
+    89→        </TabsContent>
+    90→        <TabsContent value="data" className="mt-4">
+    91→          <DataTab />
+    92→        </TabsContent>
+    93→        {isAdmin ? (
+    94→          <TabsContent value="integrations" className="mt-4">
+    95→            <IntegrationsTab />
+    96→          </TabsContent>
+    97→        ) : null}
+    98→        <TabsContent value="audit" className="mt-4">
+    99→          <AuditTab />
+   100→        </TabsContent>
+   101→      </Tabs>
+   102→    </div>
+   103→  );
+   104→}
+   105→
+   106→/* ─────────────────────────── Workspace ─────────────────────────── */
+   107→
+   108→function WorkspaceTab() {
+   109→  const { t, lang, setLang } = useI18n();
+   110→  const { activeOrg, activeRole, setActiveOrg, setSettingsDirty } = useApp();
+   111→  const qc = useQueryClient();
+   112→  const { toast } = useToast();
+   113→  const isAdmin = can(activeRole, "ADMIN");
+   114→
+   115→  const [name, setName] = useState(activeOrg?.name ?? "");
+   116→  const [industry, setIndustry] = useState(activeOrg?.industry ?? "");
+   117→  const [website, setWebsite] = useState(activeOrg?.website ?? "");
+   118→  const [description, setDescription] = useState(activeOrg?.description ?? "");
+   119→  // (Org-switch staleness is handled by the parent's key={orgId} remount —
+   120→  // the form reseeds from the newly active org without an effect.)
+   121→
+   122→  // Report unsaved edits to the shell: navigating away unmounts this view and
+   123→  // would silently drop typed input — navigate() now asks before discarding.
+   124→  const dirty =
+   125→    !!activeOrg &&
+   126→    (name !== (activeOrg.name ?? "") ||
+   127→      industry !== (activeOrg.industry ?? "") ||
+   128→      website !== (activeOrg.website ?? "") ||
+   129→      description !== (activeOrg.description ?? ""));
+   130→  React.useEffect(() => {
+   131→    setSettingsDirty(dirty);
+   132→    return () => setSettingsDirty(false);
+   133→  }, [dirty, setSettingsDirty]);
+   134→
+   135→  const update = useMutation({
+   136→    mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
+   137→    onSuccess: (res) => {
+   138→      setActiveOrg(res.org, activeRole);
+   139→      toast({ description: t("st.savedToast") });
+   140→      qc.invalidateQueries({ queryKey: ["me"] });
+   141→    },
+   142→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   143→  });
+   144→
+   145→  if (!activeOrg) return null;
+   146→  const plan = planOf(activeOrg.plan);
+   147→  const knownIndustry = industry && (INDUSTRIES as readonly string[]).includes(industry);
+   148→
+   149→  return (
+   150→    <div className="grid gap-4 lg:grid-cols-3">
+   151→      <SectionCard title={t("st.wsTitle")} className="lg:col-span-2">
+   152→        <form
+   153→          className="space-y-4"
+   154→          onSubmit={(e) => {
+   155→            e.preventDefault();
+   156→            if (!isAdmin || !name.trim()) return;
+   157→            update.mutate({ name: name.trim(), industry, website, description });
+   158→          }}
+   159→        >
+   160→          <div className="grid gap-4 sm:grid-cols-2">
+   161→            <div className="space-y-1.5">
+   162→              <Label htmlFor="ws-name">{t("st.wsName")}</Label>
+   163→              <Input id="ws-name" value={name} onChange={(e) => setName(e.target.value)} disabled={!isAdmin} required />
+   164→            </div>
+   165→            <div className="space-y-1.5">
+   166→              <Label htmlFor="ws-industry">{t("st.wsIndustry")}</Label>
+   167→              <Select value={industry} onValueChange={setIndustry} disabled={!isAdmin}>
+   168→                <SelectTrigger id="ws-industry" className="w-full">
+   169→                  <SelectValue placeholder={t("st.wsIndustry")} />
+   170→                </SelectTrigger>
+   171→                <SelectContent>
+   172→                  {INDUSTRIES.map((ind) => (
+   173→                    <SelectItem key={ind} value={ind}>
+   174→                      {t(INDUSTRY_LABEL[ind])}
+   175→                    </SelectItem>
+   176→                  ))}
+   177→                  {industry && !knownIndustry ? <SelectItem value={industry}>{industry}</SelectItem> : null}
+   178→                </SelectContent>
+   179→              </Select>
+   180→            </div>
+   181→            <div className="space-y-1.5">
+   182→              <Label htmlFor="ws-website">{t("st.wsWebsite")}</Label>
+   183→              <Input id="ws-website" dir="ltr" value={website} onChange={(e) => setWebsite(e.target.value)} disabled={!isAdmin} placeholder="https://" className="text-start" />
+   184→            </div>
+   185→            <div className="space-y-1.5">
+   186→              <Label htmlFor="ws-locale">{t("st.wsLocale")}</Label>
+   187→              <Select
+   188→                value={activeOrg.locale}
+   189→                onValueChange={(v) => {
+   190→                  if (!isAdmin) return;
+   191→                  // This control is labeled "Interface language" — it must
+   192→                  // actually switch the UI language, not just persist the org
+   193→                  // default for new members.
+   194→                  if (v === "ar" || v === "en") setLang(v);
+   195→                  update.mutate({ locale: v });
+   196→                }}
+   197→                disabled={!isAdmin}
+   198→              >
+   199→                <SelectTrigger id="ws-locale" className="w-full">
+   200→                  <SelectValue />
+   201→                </SelectTrigger>
+   202→                <SelectContent>
+   203→                  <SelectItem value="ar">{t("st.localeAr")}</SelectItem>
+   204→                  <SelectItem value="en">{t("st.localeEn")}</SelectItem>
+   205→                </SelectContent>
+   206→              </Select>
+   207→            </div>
+   208→          </div>
+   209→          <div className="space-y-1.5">
+   210→            <Label htmlFor="ws-desc">{t("st.wsDescription")}</Label>
+   211→            <Textarea id="ws-desc" value={description} onChange={(e) => setDescription(e.target.value)} disabled={!isAdmin} rows={3} placeholder={t("st.wsDescriptionPh")} />
+   212→          </div>
+   213→          {isAdmin ? (
+   214→            <Button type="submit" disabled={update.isPending || !name.trim()}>
+   215→              {update.isPending ? t("common.loading") : t("st.save")}
+   216→            </Button>
+   217→          ) : (
+   218→            <p className="text-xs text-muted-foreground">{t("st.viewerNote")}</p>
+   219→          )}
+   220→        </form>
+   221→      </SectionCard>
+   222→
+   223→      <SectionCard title={t("st.identity")}>
+   224→        <dl className="space-y-4 text-sm">
+   225→          <div>
+   226→            <dt className="text-xs text-muted-foreground">{t("st.identity")}</dt>
+   227→            <dd dir="ltr" className="mt-0.5 text-start font-medium tabular-nums">{activeOrg.slug}</dd>
+   228→          </div>
+   229→          <Separator />
+   230→          <div>
+   231→            <dt className="text-xs text-muted-foreground">{t("st.planLabel")}</dt>
+   232→            <dd className="mt-1">
+   233→              <Badge variant="secondary">{lang === "ar" ? plan.nameAr : plan.nameEn}</Badge>
+   234→            </dd>
+   235→          </div>
+   236→          <Separator />
+   237→          <div>
+   238→            <dt className="text-xs text-muted-foreground">{t("st.timezoneLabel")}</dt>
+   239→            <dd className="mt-0.5 font-medium">{t("st.timezoneValue")}</dd>
+   240→            <dd className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+   241→              <Building2 className="size-3.5" />
+   242→              {t("st.tzNote")}
+   243→            </dd>
+   244→          </div>
+   245→        </dl>
+   246→      </SectionCard>
+   247→    </div>
+   248→  );
+   249→}
+   250→
+   251→/* ─────────────────────────── Team ─────────────────────────── */
+   252→
+   253→function TeamTab() {
+   254→  const { t } = useI18n();
+   255→  const { user, activeRole } = useApp();
+   256→  const qc = useQueryClient();
+   257→  const { toast } = useToast();
+   258→  const isAdmin = can(activeRole, "ADMIN");
+   259→
+   260→  const teamQ = useQuery({ queryKey: ["team"], queryFn: () => api.team.list() });
+   261→
+   262→  const [inviteOpen, setInviteOpen] = useState(false);
+   263→  const [inviteEmail, setInviteEmail] = useState("");
+   264→  const [inviteRole, setInviteRole] = useState<Role>("SUPPORT_AGENT");
+   265→  const [invited, setInvited] = useState<InviteDTO | null>(null);
+   266→  // The email input is not inside a <form>, so native type=email validation
+   267→  // never runs — gate the send button on a real shape instead of just
+   268→  // non-emptiness (the server rejects malformed emails, but the round-trip
+   269→  // and error toast are avoidable friction).
+   270→  const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(inviteEmail.trim());
+   271→
+   272→  const invalidate = () => qc.invalidateQueries({ queryKey: ["team"] });
+   273→
+   274→  const invite = useMutation({
+   275→    mutationFn: () => api.team.invite(inviteEmail.trim(), inviteRole),
+   276→    onSuccess: (res) => {
+   277→      setInvited(res.invite);
+   278→      toast({ description: t("st.inviteToast") });
+   279→      invalidate();
+   280→    },
+   281→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   282→  });
+   283→
+   284→  const setRole = useMutation({
+   285→    mutationFn: ({ membershipId, role }: { membershipId: string; role: string }) => api.team.setRole(membershipId, role),
+   286→    onSuccess: () => {
+   287→      toast({ description: t("st.roleChangedToast") });
+   288→      invalidate();
+   289→    },
+   290→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   291→  });
+   292→
+   293→  const remove = useMutation({
+   294→    mutationFn: (membershipId: string) => api.team.remove(membershipId),
+   295→    onSuccess: () => {
+   296→      toast({ description: t("st.removedToast") });
+   297→      invalidate();
+   298→    },
+   299→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   300→  });
+   301→
+   302→  const revoke = useMutation({
+   303→    mutationFn: (inviteId: string) => api.team.revokeInvite(inviteId),
+   304→    onSuccess: () => {
+   305→      toast({ description: t("st.revokeToast") });
+   306→      invalidate();
+   307→    },
+   308→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   309→  });
+   310→
+   311→  const inviteLink = invited && typeof window !== "undefined" ? `${window.location.origin}/?invite=${invited.token}` : "";
+   312→
+   313→  const closeInvite = (open: boolean) => {
+   314→    setInviteOpen(open);
+   315→    if (!open) {
+   316→      setInvited(null);
+   317→      setInviteEmail("");
+   318→      setInviteRole("SUPPORT_AGENT");
+   319→    }
+   320→  };
+   321→
+   322→  return (
+   323→    <div className="space-y-4">
+   324→      <SectionCard
+   325→        title={t("st.tabTeam")}
+   326→        contentClassName="p-0"
+   327→        actions={
+   328→          <Dialog open={inviteOpen} onOpenChange={closeInvite}>
+   329→            <DialogTrigger asChild>
+   330→              <Button size="sm" disabled={!isAdmin}>
+   331→                <UserPlus className="size-4" />
+   332→                {t("st.invite")}
+   333→              </Button>
+   334→            </DialogTrigger>
+   335→            <DialogContent className="sm:max-w-md">
+   336→              {invited ? (
+   337→                <>
+   338→                  <DialogHeader>
+   339→                    <DialogTitle>{t("st.inviteLinkTitle")}</DialogTitle>
+   340→                    <DialogDescription>{t("st.inviteLinkHint")}</DialogDescription>
+   341→                  </DialogHeader>
+   342→                  <div className="flex items-center gap-2">
+   343→                    <code dir="ltr" className="scroll-slim min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2 text-xs">
+   344→                      {inviteLink}
+   345→                    </code>
+   346→                    <Button
+   347→                      variant="outline"
+   348→                      size="icon"
+   349→                      aria-label={t("common.copy")}
+   350→                      onClick={async () => {
+   351→                        try {
+   352→                          await navigator.clipboard.writeText(inviteLink);
+   353→                          toast({ description: t("common.copied") });
+   354→                        } catch {
+   355→                          toast({ description: t("common.error"), variant: "destructive" });
+   356→                        }
+   357→                      }}
+   358→                    >
+   359→                      <Copy className="size-4" />
+   360→                    </Button>
+   361→                  </div>
+   362→                  <DialogFooter>
+   363→                    <Button onClick={() => closeInvite(false)}>{t("st.inviteDone")}</Button>
+   364→                  </DialogFooter>
+   365→                </>
+   366→              ) : (
+   367→                <>
+   368→                  <DialogHeader>
+   369→                    <DialogTitle>{t("st.inviteTitle")}</DialogTitle>
+   370→                    <DialogDescription>{t("st.inviteDesc")}</DialogDescription>
+   371→                  </DialogHeader>
+   372→                  {/* Form so Enter submits — the send button alone ignored it. */}
+   373→                  <form
+   374→                    className="space-y-3"
+   375→                    onSubmit={(e) => {
+   376→                      e.preventDefault();
+   377→                      if (!inviteEmailOk || invite.isPending) return;
+   378→                      invite.mutate();
+   379→                    }}
+   380→                  >
+   381→                    <div className="space-y-1.5">
+   382→                      <Label htmlFor="inv-email">{t("st.inviteEmail")}</Label>
+   383→                      <Input
+   384→                        id="inv-email"
+   385→                        dir="ltr"
+   386→                        type="email"
+   387→                        value={inviteEmail}
+   388→                        onChange={(e) => setInviteEmail(e.target.value)}
+   389→                        placeholder="name@company.sa"
+   390→                        className="text-start"
+   391→                      />
+   392→                    </div>
+   393→                    <div className="space-y-1.5">
+   394→                      <Label htmlFor="inv-role">{t("st.inviteRole")}</Label>
+   395→                      <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as Role)}>
+   396→                        <SelectTrigger id="inv-role" className="w-full">
+   397→                          <SelectValue />
+   398→                        </SelectTrigger>
+   399→                        <SelectContent>
+   400→                          {ASSIGNABLE.map((r) => (
+   401→                            <SelectItem key={r} value={r}>
+   402→                              {t(ROLE_LABEL[r])}
+   403→                            </SelectItem>
+   404→                          ))}
+   405→                        </SelectContent>
+   406→                      </Select>
+   407→                    </div>
+   408→                    <DialogFooter>
+   409→                      <Button type="button" variant="outline" onClick={() => closeInvite(false)}>{t("common.cancel")}</Button>
+   410→                      <Button type="submit" disabled={invite.isPending || !inviteEmailOk}>
+   411→                        {invite.isPending ? t("common.loading") : t("st.inviteSend")}
+   412→                      </Button>
+   413→                    </DialogFooter>
+   414→                  </form>
+   415→                </>
+   416→              )}
+   417→            </DialogContent>
+   418→          </Dialog>
+   419→        }
+   420→      >
+   421→        {teamQ.isLoading ? (
+   422→          <div className="space-y-3 p-4">
+   423→            {Array.from({ length: 3 }).map((_, i) => (
+   424→              <div key={i} className="flex items-center gap-3">
+   425→                <Skeleton className="size-9 rounded-full" />
+   426→                <Skeleton className="h-4 flex-1" />
+   427→                <Skeleton className="h-6 w-24" />
+   428→              </div>
+   429→            ))}
+   430→          </div>
+   431→        ) : teamQ.isError ? (
+   432→          <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
+   433→            <AlertTriangle className="size-4" />
+   434→            <span>{errorMessage(teamQ.error)}</span>
+   435→            <Button variant="outline" size="sm" onClick={() => teamQ.refetch()}>
+   436→              <RefreshCw className="size-3.5" />
+   437→              {t("common.retry")}
+   438→            </Button>
+   439→          </div>
+   440→        ) : (
+   441→          <div className="scroll-slim overflow-x-auto">
+   442→            <Table>
+   443→              <TableHeader>
+   444→                <TableRow>
+   445→                  <TableHead>{t("st.colMember")}</TableHead>
+   446→                  <TableHead>{t("st.colRole")}</TableHead>
+   447→                  <TableHead className="text-end">{t("st.colActions")}</TableHead>
+   448→                </TableRow>
+   449→              </TableHeader>
+   450→              <TableBody>
+   451→                {(teamQ.data?.members ?? []).map((m: TeamMemberDTO) => (
+   452→                  <TableRow key={m.id}>
+   453→                    <TableCell>
+   454→                      <div className="flex items-center gap-3">
+   455→                        <Avatar name={m.name} />
+   456→                        <div className="min-w-0">
+   457→                          <div className="truncate text-sm font-medium">{m.name}</div>
+   458→                          <div dir="ltr" className="truncate text-xs text-muted-foreground text-start">{m.email}</div>
+   459→                        </div>
+   460→                      </div>
+   461→                    </TableCell>
+   462→                    <TableCell>
+   463→                      <Select
+   464→                        value={m.role}
+   465→                        onValueChange={(v) => setRole.mutate({ membershipId: m.id, role: v })}
+   466→                        // OWNER rows are immutable; your own row is locked too —
+   467→                        // demoting yourself strips your permissions mid-session
+   468→                        // with no one guaranteed able to undo it (also enforced
+   469→                        // server-side by team/role).
+   470→                        disabled={!isAdmin || m.role === "OWNER" || m.userId === user?.id}
+   471→                      >
+   472→                        <SelectTrigger className="w-36">
+   473→                          <SelectValue />
+   474→                        </SelectTrigger>
+   475→                        <SelectContent>
+   476→                          {m.role === "OWNER" ? <SelectItem value="OWNER">{t("st.roleOwner")}</SelectItem> : null}
+   477→                          {ASSIGNABLE.map((r) => (
+   478→                            <SelectItem key={r} value={r}>
+   479→                              {t(ROLE_LABEL[r])}
+   480→                            </SelectItem>
+   481→                          ))}
+   482→                        </SelectContent>
+   483→                      </Select>
+   484→                    </TableCell>
+   485→                    <TableCell className="text-end">
+   486→                      {isAdmin && m.role !== "OWNER" && m.userId !== user?.id ? (
+   487→                        <AlertDialog>
+   488→                          <AlertDialogTrigger asChild>
+   489→                            <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-destructive" aria-label={t("st.removeMember")}>
+   490→                              <Trash2 className="size-4" />
+   491→                            </Button>
+   492→                          </AlertDialogTrigger>
+   493→                          <AlertDialogContent>
+   494→                            <AlertDialogHeader>
+   495→                              <AlertDialogTitle>{t("st.removeMemberTitle", { name: m.name })}</AlertDialogTitle>
+   496→                              <AlertDialogDescription>{t("st.removeMemberDesc")}</AlertDialogDescription>
+   497→                            </AlertDialogHeader>
+   498→                            <AlertDialogFooter>
+   499→                              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+   500→                              <AlertDialogAction
+   501→                                className={destructiveDialogAction}
+   502→                                disabled={remove.isPending}
+   503→                                onClick={() => remove.mutate(m.id)}
+   504→                              >
+   505→                                {remove.isPending ? <Spinner /> : null}
+   506→                                {t("common.confirm")}
+   507→                              </AlertDialogAction>
+   508→                            </AlertDialogFooter>
+   509→                          </AlertDialogContent>
+   510→                        </AlertDialog>
+   511→                      ) : null}
+   512→                    </TableCell>
+   513→                  </TableRow>
+   514→                ))}
+   515→              </TableBody>
+   516→            </Table>
+   517→          </div>
+   518→        )}
+   519→      </SectionCard>
+   520→
+   521→      {/* Pending invites */}
+   522→      <SectionCard title={t("st.pending")}>
+   523→        {teamQ.isLoading ? (
+   524→          <Skeleton className="h-16 w-full rounded-lg" />
+   525→        ) : !teamQ.data?.invites.length ? (
+   526→          <p className="py-4 text-center text-sm text-muted-foreground">{t("st.noInvites")}</p>
+   527→        ) : (
+   528→          <ul className="divide-y">
+   529→            {teamQ.data.invites.map((inv) => (
+   530→              <li key={inv.id} className="flex items-center justify-between gap-3 py-2.5">
+   531→                <div className="flex min-w-0 items-center gap-3">
+   532→                  <Avatar name={inv.email} className="size-8" />
+   533→                  <div className="min-w-0">
+   534→                    <div dir="ltr" className="truncate text-sm text-start">{inv.email}</div>
+   535→                    <div className="text-xs text-muted-foreground">{t(ROLE_LABEL[inv.role])}</div>
+   536→                  </div>
+   537→                </div>
+   538→                {isAdmin ? (
+   539→                  <Button
+   540→                    variant="ghost"
+   541→                    size="sm"
+   542→                    className="text-muted-foreground hover:text-destructive"
+   543→                    disabled={revoke.isPending}
+   544→                    onClick={() => revoke.mutate(inv.id)}
+   545→                  >
+   546→                    <X className="size-3.5" />
+   547→                    {t("st.revoke")}
+   548→                  </Button>
+   549→                ) : null}
+   550→              </li>
+   551→            ))}
+   552→          </ul>
+   553→        )}
+   554→      </SectionCard>
+   555→    </div>
+   556→  );
+   557→}
+   558→
+   559→/* ─────────────────────────── Data & privacy ─────────────────────────── */
+   560→
+   561→function DataTab() {
+   562→  const { t } = useI18n();
+   563→  const { activeOrg, activeRole, setActiveOrg } = useApp();
+   564→  const qc = useQueryClient();
+   565→  const { toast } = useToast();
+   566→  const isAdmin = can(activeRole, "ADMIN");
+   567→  // Server enforces OWNER for org deletion — gating the UI on ADMIN would let
+   568→  // non-owners reach an enabled danger zone that always 403s.
+   569→  const isOwner = activeRole === "OWNER";
+   570→  const [confirmName, setConfirmName] = useState("");
+   571→  const [confirmPassword, setConfirmPassword] = useState("");
+   572→  const [dangerOpen, setDangerOpen] = useState(false);
+   573→
+   574→  const update = useMutation({
+   575→    mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
+   576→    onSuccess: (res) => {
+   577→      qc.invalidateQueries({ queryKey: ["me"] });
+   578→      toast({ description: t("st.savedToast") });
+   579→      if (res.org) setActiveOrg(res.org, activeRole);
+   580→    },
+   581→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   582→  });
+   583→
+   584→  const exportAll = useMutation({
+   585→    mutationFn: () => api.data.exportAll(),
+   586→    onSuccess: (res) => {
+   587→      const blob = new Blob([res.json], { type: "application/json" });
+   588→      const url = URL.createObjectURL(blob);
+   589→      const a = document.createElement("a");
+   590→      a.href = url;
+   591→      a.download = "wasil-export.json";
+   592→      document.body.appendChild(a);
+   593→      a.click();
+   594→      a.remove();
+   595→      URL.revokeObjectURL(url);
+   596→      toast({ description: t("st.exportToast") });
+   597→    },
+   598→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   599→  });
+   600→
+   601→  const deleteAll = useMutation({
+   602→    // The typed confirmation AND the session password must be transmitted —
+   603→    // the server rejects an empty body with 400 before any role check.
+   604→    mutationFn: ({ name, password }: { name: string; password: string }) =>
+   605→      api.data.deleteAll(name, password),
+   606→    onSuccess: () => {
+   607→      toast({ description: t("st.dangerToast") });
+   608→      setConfirmName("");
+   609→      setConfirmPassword("");
+   610→      setDangerOpen(false);
+   611→      qc.invalidateQueries();
+   612→    },
+   613→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   614→  });
+   615→
+   616→  if (!activeOrg) return null;
+   617→
+   618→  return (
+   619→    <div className="grid gap-4 lg:grid-cols-2">
+   620→      {/* Retention */}
+   621→      <SectionCard title={t("st.retention")}>
+   622→        <div className="max-w-xs space-y-1.5">
+   623→          <Label htmlFor="retention">{t("st.retention")}</Label>
+   624→          <Select
+   625→            value={String(activeOrg.dataRetentionDays)}
+   626→            onValueChange={(v) => isAdmin && update.mutate({ dataRetentionDays: Number(v) })}
+   627→            disabled={!isAdmin}
+   628→          >
+   629→            <SelectTrigger id="retention" className="w-full">
+   630→              <SelectValue />
+   631→            </SelectTrigger>
+   632→            <SelectContent>
+   633→              {RETENTION_OPTIONS.map((d) => (
+   634→                <SelectItem key={d} value={String(d)}>
+   635→                  {t("st.retentionDays", { days: d })}
+   636→                </SelectItem>
+   637→              ))}
+   638→            </SelectContent>
+   639→          </Select>
+   640→          <p className="text-xs text-muted-foreground">{t("st.retentionHint")}</p>
+   641→        </div>
+   642→        <p className="mt-6 flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
+   643→          <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+   644→          {t("st.pdpl")}
+   645→        </p>
+   646→      </SectionCard>
+   647→
+   648→      {/* Export */}
+   649→      <SectionCard title={t("st.exportTitle")} subtitle={t("st.exportDesc")}>
+   650→        <Button disabled={exportAll.isPending} onClick={() => exportAll.mutate()}>
+   651→          <Download className="size-4" />
+   652→          {exportAll.isPending ? t("common.loading") : t("st.exportBtn")}
+   653→        </Button>
+   654→        <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+   655→          <DatabaseBackup className="size-3.5" />
+   656→          wasil-export.json
+   657→        </p>
+   658→      </SectionCard>
+   659→
+   660→      {/* Danger zone */}
+   661→      <section className="rounded-xl border border-destructive/40 bg-card lg:col-span-2">
+   662→        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+   663→          <div>
+   664→            <h2 className="text-sm font-semibold text-destructive">{t("st.dangerTitle")}</h2>
+   665→            <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("st.dangerDesc")}</p>
+   666→          </div>
+   667→          <AlertDialog
+   668→            open={dangerOpen}
+   669→            onOpenChange={(o) => {
+   670→              setDangerOpen(o);
+   671→              // Reset on EVERY close (ESC/overlay included, not just Cancel):
+   672→              // reopening must never show the org name pre-typed with the
+   673→              // destructive button already armed.
+   674→              if (!o) {
+   675→                setConfirmName("");
+   676→                setConfirmPassword("");
+   677→              }
+   678→            }}
+   679→          >
+   680→            <AlertDialogTrigger asChild>
+   681→              <Button variant="destructive" disabled={!isOwner}>
+   682→                <Trash2 className="size-4" />
+   683→                {t("st.dangerConfirm")}
+   684→              </Button>
+   685→            </AlertDialogTrigger>
+   686→            <AlertDialogContent>
+   687→              <AlertDialogHeader>
+   688→                <AlertDialogTitle>{t("st.dangerTitle")}</AlertDialogTitle>
+   689→                <AlertDialogDescription>{t("st.dangerDesc")}</AlertDialogDescription>
+   690→              </AlertDialogHeader>
+   691→              <div className="space-y-1.5">
+   692→                <Label htmlFor="danger-confirm">{t("st.dangerType")}</Label>
+   693→                <Input
+   694→                  id="danger-confirm"
+   695→                  value={confirmName}
+   696→                  onChange={(e) => setConfirmName(e.target.value)}
+   697→                  placeholder={activeOrg.name}
+   698→                  autoComplete="off"
+   699→                />
+   700→                <Label htmlFor="danger-password">{t("st.dangerPassword")}</Label>
+   701→                <Input
+   702→                  id="danger-password"
+   703→                  type="password"
+   704→                  value={confirmPassword}
+   705→                  onChange={(e) => setConfirmPassword(e.target.value)}
+   706→                  autoComplete="current-password"
+   707→                />
+   708→                {!isOwner && <p className="text-xs text-destructive">{t("st.dangerOwnerOnly")}</p>}
+   709→              </div>
+   710→              <AlertDialogFooter>
+   711→                <AlertDialogCancel
+   712→                  onClick={() => {
+   713→                    setConfirmName("");
+   714→                    setConfirmPassword("");
+   715→                  }}
+   716→                >
+   717→                  {t("common.cancel")}
+   718→                </AlertDialogCancel>
+   719→                <AlertDialogAction
+   720→                  className={destructiveDialogAction}
+   721→                  disabled={
+   722→                    !isOwner ||
+   723→                    confirmName !== activeOrg.name ||
+   724→                    !confirmPassword ||
+   725→                    deleteAll.isPending
+   726→                  }
+   727→                  onClick={(e) => {
+   728→                    e.preventDefault();
+   729→                    deleteAll.mutate({ name: confirmName, password: confirmPassword });
+   730→                  }}
+   731→                >
+   732→                  {deleteAll.isPending ? t("common.loading") : t("st.dangerConfirm")}
+   733→                </AlertDialogAction>
+   734→              </AlertDialogFooter>
+   735→            </AlertDialogContent>
+   736→          </AlertDialog>
+   737→        </div>
+   738→      </section>
+   739→    </div>
+   740→  );
+   741→}
+   742→
+   743→/* ─────────────────────────── Integrations ─────────────────────────── */
+   744→
+   745→// Webhook event → i18n label (strings live in the core dict).
+   746→const EVENT_LABEL: Record<string, string> = {
+   747→  "lead.created": "integrations.eventLead",
+   748→  "conversation.escalated": "integrations.eventEscalation",
+   749→  "appointment.created": "integrations.eventAppointment",
+   750→};
+   751→
+   752→// A secret that is only ever shown once (API key / webhook signing secret):
+   753→// highlighted box, LTR + break-all, one-tap copy, dismiss to acknowledge.
+   754→function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string; onDismiss: () => void }) {
+   755→  const { t } = useI18n();
+   756→  const { toast } = useToast();
+   757→  return (
+   758→    <div className="rounded-lg border border-primary/30 bg-primary/10 p-3">
+   759→      <div className="flex items-center gap-2">
+   760→        <code dir="ltr" className="min-w-0 flex-1 break-all text-start font-mono text-xs leading-relaxed">
+   761→          {value}
+   762→        </code>
+   763→        <Button
+   764→          variant="outline"
+   765→          size="icon"
+   766→          aria-label={t("common.copy")}
+   767→          onClick={async () => {
+   768→            try {
+   769→              await navigator.clipboard.writeText(value);
+   770→              toast({ description: t("common.copied") });
+   771→            } catch {
+   772→              toast({ description: t("common.error"), variant: "destructive" });
+   773→            }
+   774→          }}
+   775→        >
+   776→          <Copy className="size-4" />
+   777→        </Button>
+   778→        <Button variant="ghost" size="icon" aria-label={t("common.close")} onClick={onDismiss}>
+   779→          <X className="size-4" />
+   780→        </Button>
+   781→      </div>
+   782→      <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-primary">
+   783→        <AlertTriangle className="size-3.5 shrink-0" />
+   784→        {hint}
+   785→      </p>
+   786→    </div>
+   787→  );
+   788→}
+   789→
+   790→function IntegrationsTab() {
+   791→  const { t, lang } = useI18n();
+   792→  const qc = useQueryClient();
+   793→  const { toast } = useToast();
+   794→
+   795→  const keysQ = useQuery({ queryKey: ["apiKeys"], queryFn: () => api.apiKeys.list() });
+   796→  const webhooksQ = useQuery({ queryKey: ["webhooks"], queryFn: () => api.webhooks.list() });
+   797→
+   798→  /* API keys */
+   799→  const [keyName, setKeyName] = useState("");
+   800→  const [keySecret, setKeySecret] = useState<string | null>(null);
+   801→
+   802→  const createKey = useMutation({
+   803→    mutationFn: () => api.apiKeys.create(keyName.trim()),
+   804→    onSuccess: (res) => {
+   805→      setKeySecret(res.secret);
+   806→      setKeyName("");
+   807→      qc.invalidateQueries({ queryKey: ["apiKeys"] });
+   808→    },
+   809→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   810→  });
+   811→
+   812→  const revokeKey = useMutation({
+   813→    mutationFn: (id: string) => api.apiKeys.revoke(id),
+   814→    // Optimistic-ish: dim the row immediately; rollback + refetch on failure.
+   815→    onMutate: async (id) => {
+   816→      await qc.cancelQueries({ queryKey: ["apiKeys"] });
+   817→      const prev = qc.getQueryData<{ keys: ApiKeyDTO[] }>(["apiKeys"]);
+   818→      qc.setQueryData<{ keys: ApiKeyDTO[] }>(["apiKeys"], (old) =>
+   819→        old ? { keys: old.keys.map((k) => (k.id === id ? { ...k, revokedAt: k.revokedAt ?? new Date().toISOString() } : k)) } : old,
+   820→      );
+   821→      return { prev };
+   822→    },
+   823→    onError: (err, _id, ctx) => {
+   824→      if (ctx?.prev) qc.setQueryData(["apiKeys"], ctx.prev);
+   825→      toast({ description: errorMessage(err), variant: "destructive" });
+   826→    },
+   827→    onSettled: () => qc.invalidateQueries({ queryKey: ["apiKeys"] }),
+   828→  });
+   829→
+   830→  /* Webhooks */
+   831→  const [whOpen, setWhOpen] = useState(false);
+   832→  const [whUrl, setWhUrl] = useState("");
+   833→  const [whDesc, setWhDesc] = useState("");
+   834→  const [whEvents, setWhEvents] = useState<WebhookEvent[]>([...WEBHOOK_EVENTS]);
+   835→  const [whSecret, setWhSecret] = useState<string | null>(null);
+   836→
+   837→  const closeWh = (open: boolean) => {
+   838→    setWhOpen(open);
+   839→    // Reset on EVERY close so reopening never shows stale input.
+   840→    if (!open) {
+   841→      setWhUrl("");
+   842→      setWhDesc("");
+   843→      setWhEvents([...WEBHOOK_EVENTS]);
+   844→    }
+   845→  };
+   846→  // The dialog input is dir=ltr type=url but not inside a <form>, so gate the
+   847→  // create button on a real http(s) shape + at least one subscribed event.
+   848→  const whUrlOk = /^https?:\/\/\S+\.\S+/.test(whUrl.trim());
+   849→
+   850→  const createWebhook = useMutation({
+   851→    mutationFn: () => api.webhooks.create({ url: whUrl.trim(), events: whEvents, description: whDesc.trim() || undefined }),
+   852→    onSuccess: (res) => {
+   853→      setWhSecret(res.secret);
+   854→      closeWh(false);
+   855→      qc.invalidateQueries({ queryKey: ["webhooks"] });
+   856→    },
+   857→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   858→  });
+   859→
+   860→  const toggleWebhook = useMutation({
+   861→    mutationFn: ({ id, active }: { id: string; active: boolean }) => api.webhooks.update(id, { active }),
+   862→    // Optimistic-ish: flip the switch instantly; rollback + refetch on failure.
+   863→    onMutate: async ({ id, active }) => {
+   864→      await qc.cancelQueries({ queryKey: ["webhooks"] });
+   865→      const prev = qc.getQueryData<{ webhooks: WebhookEndpointDTO[] }>(["webhooks"]);
+   866→      qc.setQueryData<{ webhooks: WebhookEndpointDTO[] }>(["webhooks"], (old) =>
+   867→        old ? { webhooks: old.webhooks.map((w) => (w.id === id ? { ...w, active } : w)) } : old,
+   868→      );
+   869→      return { prev };
+   870→    },
+   871→    onError: (err, _v, ctx) => {
+   872→      if (ctx?.prev) qc.setQueryData(["webhooks"], ctx.prev);
+   873→      toast({ description: errorMessage(err), variant: "destructive" });
+   874→    },
+   875→    onSettled: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+   876→  });
+   877→
+   878→  const testWebhook = useMutation({
+   879→    mutationFn: (id: string) => api.webhooks.test(id),
+   880→    onSuccess: (res) => {
+   881→      if (res.ok) toast({ description: t("integrations.pingOk", { status: res.status }) });
+   882→      else toast({ description: t("integrations.pingFail", { status: res.status }), variant: "destructive" });
+   883→      qc.invalidateQueries({ queryKey: ["webhooks"] });
+   884→    },
+   885→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   886→  });
+   887→
+   888→  const removeWebhook = useMutation({
+   889→    mutationFn: (id: string) => api.webhooks.remove(id),
+   890→    onSuccess: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+   891→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   892→  });
+   893→
+   894→  return (
+   895→    <div className="space-y-4">
+   896→      {/* API keys */}
+   897→      <SectionCard title={t("integrations.apiKeysTitle")} subtitle={t("integrations.apiKeysSub")}>
+   898→        <div className="space-y-4">
+   899→          <form
+   900→            className="flex flex-col gap-2 sm:flex-row sm:items-end"
+   901→            onSubmit={(e) => {
+   902→              e.preventDefault();
+   903→              if (!keyName.trim()) return;
+   904→              createKey.mutate();
+   905→            }}
+   906→          >
+   907→            <div className="flex-1 space-y-1.5">
+   908→              <Label htmlFor="apikey-name">{t("integrations.keyName")}</Label>
+   909→              <Input
+   910→                id="apikey-name"
+   911→                value={keyName}
+   912→                onChange={(e) => setKeyName(e.target.value)}
+   913→                placeholder={t("integrations.keyNamePh")}
+   914→                maxLength={80}
+   915→                autoComplete="off"
+   916→              />
+   917→            </div>
+   918→            <Button type="submit" disabled={createKey.isPending || !keyName.trim()}>
+   919→              {createKey.isPending ? <Spinner /> : <KeyRound className="size-4" aria-hidden />}
+   920→              {t("integrations.createKey")}
+   921→            </Button>
+   922→          </form>
+   923→
+   924→          {keySecret ? (
+   925→            <SecretOnceBox value={keySecret} hint={t("integrations.secretOnce")} onDismiss={() => setKeySecret(null)} />
+   926→          ) : null}
+   927→
+   928→          {keysQ.isLoading ? (
+   929→            <div className="space-y-3">
+   930→              {Array.from({ length: 2 }).map((_, i) => (
+   931→                <div key={i} className="space-y-1.5">
+   932→                  <Skeleton className="h-4 w-40" />
+   933→                  <Skeleton className="h-3 w-64" />
+   934→                </div>
+   935→              ))}
+   936→            </div>
+   937→          ) : keysQ.isError ? (
+   938→            <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
+   939→              <AlertTriangle className="size-4" />
+   940→              <span>{errorMessage(keysQ.error)}</span>
+   941→              <Button variant="outline" size="sm" onClick={() => keysQ.refetch()}>
+   942→                <RefreshCw className="size-3.5" />
+   943→                {t("common.retry")}
+   944→              </Button>
+   945→            </div>
+   946→          ) : !keysQ.data?.keys.length ? (
+   947→            <p className="py-6 text-center text-sm text-muted-foreground">{t("integrations.noKeys")}</p>
+   948→          ) : (
+   949→            <ul className="divide-y">
+   950→              {keysQ.data.keys.map((k) => {
+   951→                const revoked = !!k.revokedAt;
+   952→                return (
+   953→                  <li key={k.id} className={cn("flex flex-col gap-2 py-3 first:pt-0 sm:flex-row sm:items-center sm:justify-between", revoked && "opacity-60")}>
+   954→                    <div className="min-w-0">
+   955→                      <div className="flex flex-wrap items-center gap-2">
+   956→                        <span className="truncate text-sm font-medium">{k.name}</span>
+   957→                        {revoked ? (
+   958→                          <Badge variant="outline" className="text-muted-foreground">
+   959→                            {t("integrations.revoked")}
+   960→                          </Badge>
+   961→                        ) : null}
+   962→                      </div>
+   963→                      <div dir="ltr" className="mt-0.5 text-start font-mono text-xs text-muted-foreground">
+   964→                        {k.prefix}••••••••
+   965→                      </div>
+   966→                      <div className="mt-0.5 text-xs text-muted-foreground">
+   967→                        {fmtDate(k.createdAt, lang)}
+   968→                        {" · "}
+   969→                        {k.lastUsedAt ? `${t("integrations.lastUsed")} ${fmtRelative(k.lastUsedAt, lang)}` : t("integrations.neverUsed")}
+   970→                      </div>
+   971→                    </div>
+   972→                    {!revoked ? (
+   973→                      <AlertDialog>
+   974→                        <AlertDialogTrigger asChild>
+   975→                          <Button
+   976→                            variant="ghost"
+   977→                            size="sm"
+   978→                            className="self-start text-muted-foreground hover:text-destructive sm:self-auto"
+   979→                          >
+   980→                            <X className="size-3.5" />
+   981→                            {t("integrations.revoke")}
+   982→                          </Button>
+   983→                        </AlertDialogTrigger>
+   984→                        <AlertDialogContent>
+   985→                          <AlertDialogHeader>
+   986→                            <AlertDialogTitle>{t("integrations.revoke")}</AlertDialogTitle>
+   987→                            <AlertDialogDescription>{k.name}</AlertDialogDescription>
+   988→                          </AlertDialogHeader>
+   989→                          <AlertDialogFooter>
+   990→                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+   991→                            <AlertDialogAction
+   992→                              className={destructiveDialogAction}
+   993→                              disabled={revokeKey.isPending}
+   994→                              onClick={() => revokeKey.mutate(k.id)}
+   995→                            >
+   996→                              {revokeKey.isPending ? <Spinner /> : null}
+   997→                              {t("common.confirm")}
+   998→                            </AlertDialogAction>
+   999→                          </AlertDialogFooter>
+  1000→                        </AlertDialogContent>
+  1001→                      </AlertDialog>
+  1002→                    ) : null}
+  1003→                  </li>
+  1004→                );
+  1005→              })}
+  1006→            </ul>
+  1007→          )}
+  1008→        </div>
+  1009→      </SectionCard>
+  1010→
+  1011→      {/* Webhooks */}
+  1012→      <SectionCard
+  1013→        title={t("integrations.webhooksTitle")}
+  1014→        subtitle={t("integrations.webhooksSub")}
+  1015→        actions={
+  1016→          <Dialog open={whOpen} onOpenChange={closeWh}>
+  1017→            <DialogTrigger asChild>
+  1018→              <Button size="sm">
+  1019→                <Webhook className="size-4" />
+  1020→                {t("integrations.addWebhook")}
+  1021→              </Button>
+  1022→            </DialogTrigger>
+  1023→            <DialogContent className="sm:max-w-md">
+  1024→              <DialogHeader>
+  1025→                <DialogTitle>{t("integrations.addWebhook")}</DialogTitle>
+  1026→                <DialogDescription>{t("integrations.webhooksSub")}</DialogDescription>
+  1027→              </DialogHeader>
+  1028→              {/* Form so Enter submits — the create button alone ignored it. */}
+  1029→              <form
+  1030→                className="space-y-3"
+  1031→                onSubmit={(e) => {
+  1032→                  e.preventDefault();
+  1033→                  if (!whUrlOk || whEvents.length === 0 || createWebhook.isPending) return;
+  1034→                  createWebhook.mutate();
+  1035→                }}
+  1036→              >
+  1037→                <div className="space-y-1.5">
+  1038→                  <Label htmlFor="wh-url">{t("integrations.webhookUrl")}</Label>
+  1039→                  <Input
+  1040→                    id="wh-url"
+  1041→                    dir="ltr"
+  1042→                    type="url"
+  1043→                    value={whUrl}
+  1044→                    onChange={(e) => setWhUrl(e.target.value)}
+  1045→                    placeholder="https://hooks.zapier.com/…"
+  1046→                    className="text-start"
+  1047→                  />
+  1048→                </div>
+  1049→                <div className="space-y-1.5">
+  1050→                  <span id="wh-events-label" className="text-sm font-medium">
+  1051→                    {t("integrations.events")}
+  1052→                  </span>
+  1053→                  <div role="group" aria-labelledby="wh-events-label" className="grid gap-2">
+  1054→                    {WEBHOOK_EVENTS.map((ev) => (
+  1055→                      <div key={ev} className="flex items-center gap-2">
+  1056→                        <Checkbox
+  1057→                          id={`wh-ev-${ev}`}
+  1058→                          checked={whEvents.includes(ev)}
+  1059→                          onCheckedChange={() =>
+  1060→                            setWhEvents((cur) => (cur.includes(ev) ? cur.filter((e) => e !== ev) : [...cur, ev]))
+  1061→                          }
+  1062→                        />
+  1063→                        <Label htmlFor={`wh-ev-${ev}`} className="font-normal">
+  1064→                          {t(EVENT_LABEL[ev])}
+  1065→                        </Label>
+  1066→                      </div>
+  1067→                    ))}
+  1068→                  </div>
+  1069→                </div>
+  1070→                <div className="space-y-1.5">
+  1071→                  <Label htmlFor="wh-desc">{t("integrations.webhookDesc")}</Label>
+  1072→                  <Input id="wh-desc" value={whDesc} onChange={(e) => setWhDesc(e.target.value)} maxLength={200} />
+  1073→                </div>
+  1074→                <DialogFooter>
+  1075→                  <Button type="button" variant="outline" onClick={() => closeWh(false)}>
+  1076→                    {t("common.cancel")}
+  1077→                  </Button>
+  1078→                  <Button
+  1079→                    type="submit"
+  1080→                    disabled={createWebhook.isPending || !whUrlOk || whEvents.length === 0}
+  1081→                  >
+  1082→                    {createWebhook.isPending ? t("common.loading") : t("common.create")}
+  1083→                  </Button>
+  1084→                </DialogFooter>
+  1085→              </form>
+  1086→            </DialogContent>
+  1087→          </Dialog>
+  1088→        }
+  1089→      >
+  1090→        <div className="space-y-4">
+  1091→          {whSecret ? (
+  1092→            <SecretOnceBox value={whSecret} hint={t("integrations.secretOnceWebhook")} onDismiss={() => setWhSecret(null)} />
+  1093→          ) : null}
+  1094→
+  1095→          {webhooksQ.isLoading ? (
+  1096→            <div className="space-y-3">
+  1097→              {Array.from({ length: 2 }).map((_, i) => (
+  1098→                <Skeleton key={i} className="h-10 w-full" />
+  1099→              ))}
+  1100→            </div>
+  1101→          ) : webhooksQ.isError ? (
+  1102→            <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
+  1103→              <AlertTriangle className="size-4" />
+  1104→              <span>{errorMessage(webhooksQ.error)}</span>
+  1105→              <Button variant="outline" size="sm" onClick={() => webhooksQ.refetch()}>
+  1106→                <RefreshCw className="size-3.5" />
+  1107→                {t("common.retry")}
+  1108→              </Button>
+  1109→            </div>
+  1110→          ) : !webhooksQ.data?.webhooks.length ? (
+  1111→            <p className="py-6 text-center text-sm text-muted-foreground">{t("integrations.noWebhooks")}</p>
+  1112→          ) : (
+  1113→            <ul className="divide-y">
+  1114→              {webhooksQ.data.webhooks.map((w) => (
+  1115→                <li key={w.id} className="flex flex-col gap-3 py-3 first:pt-0 lg:flex-row lg:items-center lg:justify-between">
+  1116→                  <div className="min-w-0 lg:max-w-md">
+  1117→                    <div dir="ltr" className="truncate text-start font-mono text-xs">
+  1118→                      {w.url}
+  1119→                    </div>
+  1120→                    {w.description ? <div className="mt-0.5 truncate text-xs text-muted-foreground">{w.description}</div> : null}
+  1121→                    <div className="mt-1.5 flex flex-wrap gap-1">
+  1122→                      {w.events.map((ev) => (
+  1123→                        <Badge key={ev} variant="secondary" className="px-1.5 py-0 text-[10px]">
+  1124→                          {t(EVENT_LABEL[ev] ?? ev)}
+  1125→                        </Badge>
+  1126→                      ))}
+  1127→                    </div>
+  1128→                  </div>
+  1129→                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+  1130→                    <div className="flex items-center gap-1.5">
+  1131→                      <Switch
+  1132→                        id={`wh-active-${w.id}`}
+  1133→                        checked={w.active}
+  1134→                        onCheckedChange={(v) => toggleWebhook.mutate({ id: w.id, active: v })}
+  1135→                      />
+  1136→                      <Label htmlFor={`wh-active-${w.id}`} className="text-xs font-normal text-muted-foreground">
+  1137→                        {w.active ? t("integrations.active") : t("integrations.inactive")}
+  1138→                      </Label>
+  1139→                    </div>
+  1140→                    <div className="flex items-center gap-1.5">
+  1141→                      <span>{t("integrations.lastStatus")}:</span>
+  1142→                      {w.lastStatus != null ? (
+  1143→                        <span
+  1144→                          className={cn("size-2 rounded-full", w.lastStatus >= 200 && w.lastStatus < 300 ? "bg-success" : "bg-destructive")}
+  1145→                          aria-hidden
+  1146→                        />
+  1147→                      ) : (
+  1148→                        <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
+  1149→                      )}
+  1150→                      <span dir="ltr" className="tabular-nums">{w.lastStatus ?? "—"}</span>
+  1151→                      {w.lastDeliveryAt ? <span className="tabular-nums">· {fmtRelative(w.lastDeliveryAt, lang)}</span> : null}
+  1152→                      {w.failCount > 0 ? <span className="tabular-nums text-destructive">{w.failCount}</span> : null}
+  1153→                    </div>
+  1154→                    <div className="flex items-center gap-1">
+  1155→                      <Button variant="outline" size="sm" disabled={testWebhook.isPending} onClick={() => testWebhook.mutate(w.id)}>
+  1156→                        {testWebhook.isPending && testWebhook.variables === w.id ? (
+  1157→                          <Spinner />
+  1158→                        ) : (
+  1159→                          <Zap className="size-3.5" />
+  1160→                        )}
+  1161→                        {t("integrations.test")}
+  1162→                      </Button>
+  1163→                      <AlertDialog>
+  1164→                        <AlertDialogTrigger asChild>
+  1165→                          <Button
+  1166→                            variant="ghost"
+  1167→                            size="icon"
+  1168→                            className="size-9 text-muted-foreground hover:text-destructive"
+  1169→                            aria-label={t("integrations.deleteWebhook")}
+  1170→                          >
+  1171→                            <Trash2 className="size-4" />
+  1172→                          </Button>
+  1173→                        </AlertDialogTrigger>
+  1174→                        <AlertDialogContent>
+  1175→                          <AlertDialogHeader>
+  1176→                            <AlertDialogTitle>{t("integrations.deleteWebhook")}</AlertDialogTitle>
+  1177→                            <AlertDialogDescription asChild>
+  1178→                              <span dir="ltr" className="block break-all text-start font-mono text-xs">
+  1179→                                {w.url}
+  1180→                              </span>
+  1181→                            </AlertDialogDescription>
+  1182→                          </AlertDialogHeader>
+  1183→                          <AlertDialogFooter>
+  1184→                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+  1185→                            <AlertDialogAction
+  1186→                              className={destructiveDialogAction}
+  1187→                              disabled={removeWebhook.isPending}
+  1188→                              onClick={() => removeWebhook.mutate(w.id)}
+  1189→                            >
+  1190→                              {removeWebhook.isPending ? <Spinner /> : null}
+  1191→                              {t("common.confirm")}
+  1192→                            </AlertDialogAction>
+  1193→                          </AlertDialogFooter>
+  1194→                        </AlertDialogContent>
+  1195→                      </AlertDialog>
+  1196→                    </div>
+  1197→                  </div>
+  1198→                </li>
+  1199→              ))}
+  1200→            </ul>
+  1201→          )}
+  1202→        </div>
+  1203→      </SectionCard>
+  1204→    </div>
+  1205→  );
+  1206→}
+  1207→
+  1208→/* ─────────────────────────── Audit log ─────────────────────────── */
+  1209→
+  1210→function auditLabel(action: string, t: (k: string) => string): string {
+  1211→  const label = t(`st.audit.${action}`);
+  1212→  return label.startsWith("st.audit.") ? action : label;
+  1213→}
+  1214→
+  1215→function truncate(s: string, n = 28): string {
+  1216→  return s.length > n ? `${s.slice(0, n)}…` : s;
+  1217→}
+  1218→
+  1219→function AuditTab() {
+  1220→  const { t, lang } = useI18n();
+  1221→  const auditQ = useQuery({ queryKey: ["audit"], queryFn: () => api.audit.list(100) });
+  1222→
+  1223→  return (
+  1224→    <SectionCard title={t("st.tabAudit")} contentClassName="p-0">
+  1225→      {auditQ.isLoading ? (
+  1226→        <div className="space-y-3 p-4">
+  1227→          {Array.from({ length: 6 }).map((_, i) => (
+  1228→            <Skeleton key={i} className="h-8 w-full" />
+  1229→          ))}
+  1230→        </div>
+  1231→      ) : auditQ.isError ? (
+  1232→        <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
+  1233→          <AlertTriangle className="size-4" />
+  1234→          <span>{errorMessage(auditQ.error)}</span>
+  1235→          <Button variant="outline" size="sm" onClick={() => auditQ.refetch()}>
+  1236→            <RefreshCw className="size-3.5" />
+  1237→            {t("common.retry")}
+  1238→          </Button>
+  1239→        </div>
+  1240→      ) : !auditQ.data?.length ? (
+  1241→        <p className="py-10 text-center text-sm text-muted-foreground">{t("st.emptyAudit")}</p>
+  1242→      ) : (
+  1243→        <div className="scroll-slim max-h-96 overflow-y-auto">
+  1244→          <Table>
+  1245→            <TableHeader className="sticky top-0 bg-card">
+  1246→              <TableRow>
+  1247→                <TableHead>{t("st.colEvent")}</TableHead>
+  1248→                <TableHead>{t("st.colActor")}</TableHead>
+  1249→                <TableHead>{t("st.colRef")}</TableHead>
+  1250→                <TableHead className="text-end">{t("st.colTime")}</TableHead>
+  1251→              </TableRow>
+  1252→            </TableHeader>
+  1253→            <TableBody>
+  1254→              {auditQ.data.map((a) => (
+  1255→                <TableRow key={a.id}>
+  1256→                  <TableCell className="text-sm font-medium">{auditLabel(a.action, t)}</TableCell>
+  1257→                  <TableCell className="max-w-40 truncate text-sm text-muted-foreground">{a.actorRef || t("st.actorSystem")}</TableCell>
+  1258→                  <TableCell dir="ltr" className="max-w-44 truncate text-end text-xs text-muted-foreground">
+  1259→                    {a.resourceRef ? truncate(a.resourceRef) : "—"}
+  1260→                  </TableCell>
+  1261→                  <TableCell className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground">
+  1262→                    {fmtDateTime(a.occurredAt, lang)}
+  1263→                  </TableCell>
+  1264→                </TableRow>
+  1265→              ))}
+  1266→            </TableBody>
+  1267→          </Table>
+  1268→        </div>
+  1269→      )}
+  1270→    </SectionCard>
+  1271→  );
+  1272→}
+  1273→

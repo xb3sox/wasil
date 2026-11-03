@@ -21,6 +21,9 @@ export async function GET(req: NextRequest) {
     const statusRaw = sp.get("status") ?? undefined;
     const status = statusRaw && ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"].includes(statusRaw) ? statusRaw : undefined;
     const q = (sp.get("q") ?? "").trim().slice(0, 100);
+    // Row-count cursor for the leads "load more" button (see listPage()).
+    const offsetRaw = Number(sp.get("offset") ?? "0");
+    const offset = Number.isInteger(offsetRaw) && offsetRaw > 0 && offsetRaw <= 100000 ? offsetRaw : 0;
     const rows = await db.lead.findMany({
       where: {
         orgId: ctx.orgId,
@@ -41,6 +44,7 @@ export async function GET(req: NextRequest) {
       include: { assignedTo: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
       take: PAGE_SIZE + 1,
+      ...(offset ? { skip: offset } : {}),
     });
     // take+1 probe: hasMore without a second COUNT query; slice BEFORE mapping.
     const hasMore = rows.length > PAGE_SIZE;
