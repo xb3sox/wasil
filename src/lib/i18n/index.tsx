@@ -112,12 +112,27 @@ export function I18nProvider({ children, initialLang = "ar" }: { children: React
     }
   }, []);
 
+  // A value containing any strong directional character (Latin brand/person
+  // names, Arabic names, …) is wrapped in FSI…PDI (U+2068/U+2069) so it stays a
+  // single directional run inside the surrounding sentence — otherwise Latin
+  // names embedded in Arabic reorder against the RTL text. The marks are
+  // zero-width and harmless in LTR/English strings.
+  // Values with NO strong characters (pure digits/punctuation) are left bare:
+  // isolating them breaks the number run when a placeholder sits next to
+  // number-bonding punctuation — "{done}/{total}" would render "30/7" and
+  // "{used}/{limit}" likewise (verified: FSI/PDI interrupts the W4
+  // common-separator bonding of the Unicode bidi algorithm).
+  const STRONG_DIR_RE = /\p{L}/u;
   const t = useCallback(
     (key: string, vars?: Record<string, string | number>) => {
       let s = lookup(DICTS[lang], key) ?? lookup(DICTS.ar, key) ?? key;
       if (vars) {
         for (const [k, v] of Object.entries(vars)) {
-          s = s.replaceAll(`{${k}}`, String(v));
+          const value = String(v);
+          s = s.replaceAll(
+            `{${k}}`,
+            STRONG_DIR_RE.test(value) ? `\u2068${value}\u2069` : value,
+          );
         }
       }
       return s;

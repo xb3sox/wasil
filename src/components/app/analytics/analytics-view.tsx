@@ -183,7 +183,7 @@ export function AnalyticsView() {
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <div className="text-3xl font-bold leading-none text-primary tabular-nums">
-                    {csat.scorePct != null ? `${Math.round(csat.scorePct)}%` : "—"}
+                    {csat.scorePct != null ? `${fmtNumber(Math.round(csat.scorePct), lang)}%` : "—"}
                   </div>
                   <p className="mt-1.5 text-sm text-muted-foreground">
                     {t("csat.score", { pct: fmtNumber(csat.scorePct != null ? Math.round(csat.scorePct) : 0, lang) })}
@@ -314,7 +314,7 @@ export function AnalyticsView() {
         ) : !data?.agents.length ? (
           <p className="py-8 text-center text-sm text-muted-foreground">{t("an.noAgents")}</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="scroll-slim overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>

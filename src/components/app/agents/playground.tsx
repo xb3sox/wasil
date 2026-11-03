@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
+import { Spinner } from "@/components/shared/ui-bits";
 import { RotateCcw, SendHorizontal, Sparkles } from "lucide-react";
 
 interface PgMessage {
@@ -235,11 +236,7 @@ export function Playground({
             className="scroll-slim min-h-9 flex-1 resize-none"
           />
           <Button type="button" size="icon" onClick={() => send()} disabled={streaming || !input.trim()} aria-label={t("agents.pgSend")} className="shrink-0">
-            {streaming ? (
-              <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
-            ) : (
-              <SendHorizontal className="flip-rtl size-4" aria-hidden />
-            )}
+            {streaming ? <Spinner /> : <SendHorizontal className="flip-rtl size-4" aria-hidden />}
             <span className="sr-only">{t("agents.pgSend")}</span>
           </Button>
         </div>

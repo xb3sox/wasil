@@ -1,6 +1,8 @@
 /**
  * Wasil AI — Website Chat Widget (واصل AI)
  * Embed: <script src="https://YOUR-DOMAIN/widget.js" data-agent="PUBLIC_ID" defer></script>
+ * Optional: data-lang="ar"|"en" pins the widget language/RTL regardless of the
+ * visitor's browser locale (default: navigator.language detection).
  *
  * Security notes:
  * - Public identifier only — no secrets in the snippet.
@@ -38,7 +40,13 @@
 
   // Real locale detection (the previous ternary returned "ar" in both branches,
   // making every English string unreachable and forcing RTL on EN host sites).
-  var LANG = ((navigator.language || "ar").toLowerCase().indexOf("ar") === 0) ? "ar" : "en";
+  // data-lang="ar"|"en" on the <script> tag overrides navigator.language so a
+  // host site can pin the widget language (and its RTL flag); missing or
+  // unrecognized values keep the navigator-based detection below.
+  var dataLang = script && script.getAttribute("data-lang");
+  var LANG = (dataLang === "ar" || dataLang === "en")
+    ? dataLang
+    : (((navigator.language || "ar").toLowerCase().indexOf("ar") === 0) ? "ar" : "en");
   var RTL = LANG === "ar";
   var COLOR = "#0f766e";
   var POSITION = "end";
@@ -210,6 +218,18 @@
     // iOS Safari auto-zooms the viewport when an input's font-size is <16px —
     // on the fullscreen mobile panel that clipped the header/composer.
     "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;inset-inline-end:0;inset-inline-start:0;width:100vw;height:100dvh;border-radius:0}#wasil-widget-root .w-input{font-size:16px}}",
+    // Slim scrollbar on the message list — mirrors the app's .scroll-slim
+    // aesthetic (6px webkit + thin scrollbar-width, muted thumb, clear track).
+    "#wasil-widget-root .w-msgs{scrollbar-width:thin;scrollbar-color:rgba(0,0,0,.18) transparent}",
+    "#wasil-widget-root .w-msgs::-webkit-scrollbar{width:6px;height:6px}",
+    "#wasil-widget-root .w-msgs::-webkit-scrollbar-track{background:transparent}",
+    "#wasil-widget-root .w-msgs::-webkit-scrollbar-thumb{background:rgba(0,0,0,.18);border-radius:999px}",
+    // Reduced motion: drop the panel pop-in and the typing-dot bounce.
+    "@media (prefers-reduced-motion: reduce){#wasil-widget-root .w-panel.open{animation:none}#wasil-widget-root .w-typing i{animation:none}}",
+    // RTL: mirror the send icon so the arrow points along the reading flow.
+    // Baked in only for Arabic (no .flip-rtl class) — the widget island never
+    // carries the host page's dir attribute, so a class hook would not fire.
+    RTL ? "#wasil-widget-root .w-send svg{transform:scaleX(-1)}" : "",
   ].join("");
 
   var botIcon = '<svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h3a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h3V5.73A2 2 0 0 1 12 2zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';

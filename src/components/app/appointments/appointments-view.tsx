@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
-import { fmtDate, fmtPreferredTime, fmtRelative } from "@/lib/format";
+import { fmtDate, fmtNumber, fmtPreferredTime, fmtRelative } from "@/lib/format";
 import type { AppointmentDTO, AppointmentStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { EmptyState, PageHeader, StatusBadge } from "@/components/shared/ui-bits";
+import { EmptyState, PageHeader, StatusBadge, destructiveDialogAction } from "@/components/shared/ui-bits";
 import {
   CalendarDays, Check, CheckCheck, Ellipsis, Info, X, XCircle,
 } from "lucide-react";
@@ -95,13 +95,13 @@ export function AppointmentsView() {
         subtitle={t("biz.appointments.subtitle")}
         actions={
           <Badge variant="secondary" className="tabular-nums">
-            {t("biz.appointments.count", { count: appts.length })}
+            {t("biz.appointments.count", { count: fmtNumber(appts.length, lang) })}
           </Badge>
         }
       />
 
       <Alert className="border-primary/30 bg-primary/5 [&>svg]:text-primary">
-        <Info />
+        <Info aria-hidden />
         <AlertDescription>{t("biz.appointments.info")}</AlertDescription>
       </Alert>
 
@@ -223,7 +223,7 @@ export function AppointmentsView() {
                       <TableCell>
                         <StatusBadge status={a.status} />
                       </TableCell>
-                      <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                      <TableCell className="hidden md:table-cell text-sm text-muted-foreground tabular-nums">
                         {fmtRelative(a.createdAt, lang)}
                       </TableCell>
                       <TableCell className="text-end">
@@ -300,7 +300,7 @@ export function AppointmentsView() {
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setConfirmTarget(null)}>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive/60"
+              className={destructiveDialogAction}
               disabled={updateMut.isPending}
               onClick={(e) => {
                 e.preventDefault();

@@ -238,7 +238,8 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .animate-in-up,
-    .typing-dot {
+    .typing-dot,
+    .animate-pulse {
       animation: none !important;
     }
   }

@@ -38,7 +38,7 @@ const TONE_AR: Record<string, string> = {
 function lenInstruction(length: string, lang: "ar" | "en"): string {
   const map: Record<string, [string, string]> = {
     CONCISE: ["إجابات مختصرة جدًا (جملة إلى جملتين).", "Very concise answers (1-2 sentences)."],
-    BALANCED: ["إجابات متوازنة (٢-٤ جمل) مع تفاصيل عملية.", "Balanced answers (2-4 sentences) with practical details."],
+    BALANCED: ["إجابات متوازنة (2-4 جمل) مع تفاصيل عملية.", "Balanced answers (2-4 sentences) with practical details."],
     DETAILED: ["إجابات وافية ومنظمة عند الحاجة (نقاط قصيرة عند تعدد العناصر).", "Thorough, organized answers when needed."],
   };
   return map[length]?.[lang === "ar" ? 0 : 1] ?? map.BALANCED[0];

@@ -22,13 +22,13 @@ export const marketing = {
 
       // ── Hero ───────────────────────────────────────────────────────
       heroBadge: "منصة سعودية أولًا 🇸🇦",
-      heroTitle1: "وظّف موظفًا ذكيًا يخدم عملاءك ٢٤/٧",
+      heroTitle1: "وظّف موظفًا ذكيًا يخدم عملاءك 24/7",
       heroTitle2: "بالعربية فصيحًا وبسعودي لبق",
       heroSub:
         "يرد على استفسارات عملائك من معرفتك الخاصة، يجمع العملاء المحتملين، يستقبل طلبات المواعيد، ويحوّل للموظفين عند الحاجة — على موقعك وواتساب.",
       ctaStart: "ابدأ تجربتك المجانية",
       ctaDemo: "جرّب الوكيل الآن",
-      trustReady: "جاهز خلال ٥ دقائق",
+      trustReady: "جاهز خلال 5 دقائق",
       trustBilingual: "عربي + إنجليزي",
       trustHandoff: "تسليم فوري لموظف بشري",
       trustNoCode: "بدون كود",
@@ -42,22 +42,26 @@ export const marketing = {
       chatTyping: "يكتب الآن…",
       chatInputPh: "اكتب رسالتك…",
       chatQ1: "كم سعر شحن الرياض؟",
-      chatA1: "شحن الرياض ٢٥ ر.س ويصل خلال ٢–٣ أيام عمل، والتوصيل مجاني للطلبات فوق ٢٠٠ ر.س.",
-      chatQ2: "حلو، أبغى أطلب ٣ قطع لمكتبي",
+      // ASCII hyphen in "2-3" (not en-dash): a bare en-dash between digits in an
+      // RTL sentence breaks the number run apart — bidi safety.
+      chatA1: "شحن الرياض 25 ر.س ويصل خلال 2-3 أيام عمل، والتوصيل مجاني للطلبات فوق 200 ر.س.",
+      chatQ2: "حلو، أبغى أطلب 3 قطع لمكتبي",
       chatA2: "تمام! سجّلنا طلبك كعميل محتمل — يتواصل معك مندوبنا اليوم لتأكيد التفاصيل.",
       floatWhatsapp: "واتساب متصل",
-      floatLead: "عميل محتمل جديد +1",
+      // U+200E (LRM) keeps "+1" a single LTR run: without it the bare sign
+      // detaches and renders as "1+" next to the Arabic text.
+      floatLead: "عميل محتمل جديد \u200E+1",
       floatAppt: "موعد مطلوب",
       chatAria: "محادثة تجريبية توضح كيف يخدم وكيل واصل عملاءك",
 
       // ── Facts band (product capabilities — not traction claims) ────
-      fact1Value: "٥ دقائق",
+      fact1Value: "5 دقائق",
       fact1Label: "لإطلاق وكيلك الذكي",
-      fact2Value: "٢٤/٧",
+      fact2Value: "24/7",
       fact2Label: "رد فوري على عملائك",
       fact3Value: "عربي/إنجليزي",
       fact3Label: "بلغة عميلك يرد",
-      fact4Value: "١ نقرة",
+      fact4Value: "1 نقرة",
       fact4Label: "تسليم لموظف بشري",
 
       // ── Sections shared ────────────────────────────────────────────
@@ -139,7 +143,7 @@ export const marketing = {
 
       // ── Final CTA ──────────────────────────────────────────────────
       finalTitle: "جاهز تخدم عملائك أسرع؟",
-      finalSub: "أنشئ وكيلك اليوم — خلال ٥ دقائق يكون على موقعك وواتساب يخدم عملاءك.",
+      finalSub: "أنشئ وكيلك اليوم — خلال 5 دقائق يكون على موقعك وواتساب يخدم عملاءك.",
       finalCta: "ابدأ مجانًا الآن",
 
       // ── Footer ─────────────────────────────────────────────────────

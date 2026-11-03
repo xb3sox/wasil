@@ -511,7 +511,7 @@ export function SiteFooter({ onLegal }: { onLegal: (section: "privacy" | "terms"
                 <button
                   type="button"
                   onClick={() => onLegal("privacy")}
-                  className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   {t("landing.footerPrivacy")}
                 </button>
@@ -520,7 +520,7 @@ export function SiteFooter({ onLegal }: { onLegal: (section: "privacy" | "terms"
                 <button
                   type="button"
                   onClick={() => onLegal("terms")}
-                  className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   {t("landing.footerTerms")}
                 </button>

@@ -13,7 +13,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useApp, can, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, fmtRelative, percent } from "@/lib/format";
-import { Avatar, EmptyState, SectionCard, StatCard } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, SectionCard, StatCard, STATUS_DOT } from "@/components/shared/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -71,17 +71,6 @@ const CHANNEL_LABEL: Record<string, string> = {
   WHATSAPP: "ov.channelWhatsapp",
   WHATSAPP_SIM: "ov.channelWhatsappSim",
   PLAYGROUND: "ov.channelPlayground",
-};
-
-const STATUS_DOT: Record<string, string> = {
-  OPEN: "bg-primary",
-  AI_HANDLING: "bg-primary",
-  // Amber in the inbox list too — the same status must not read as "resolved"
-  // (muted) or "AI active" (primary) on different screens.
-  HUMAN_HANDLING: "bg-warning",
-  WAITING: "bg-warning",
-  ESCALATED: "bg-destructive",
-  RESOLVED: "bg-muted-foreground/40",
 };
 
 function ErrRetry({ onRetry }: { onRetry: () => void }) {
@@ -178,7 +167,7 @@ export function OverviewView() {
       {/* Greeting */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("ov.greeting", { name: firstName })}</h1>
+          <h1 className="text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{t("ov.greeting", { name: firstName })}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t("ov.todayIs", { date: todayLong })}</p>
         </div>
         {onboarding.data?.dismissed ? (
@@ -451,7 +440,7 @@ export function OverviewView() {
                   ) : null}
                 </div>
                 <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <CalendarCheck className="size-3.5" />
+                  <CalendarCheck className="size-3.5" aria-hidden />
                   {t("ov.kpiAppointments")}: {fmtNumber(totals?.appointments ?? 0, lang)}
                 </p>
               </SectionCard>

@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import { AgentWizard } from "@/components/app/agents/agent-wizard";
 import {
   Archive, Bot, Copy, Ellipsis, Pause,
@@ -187,7 +187,7 @@ export function AgentsView() {
                 if (deleteTarget) removeMut.mutate(deleteTarget.id);
               }}
             >
-              {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+              {removeMut.isPending ? <Spinner /> : null}
               {t("common.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -237,7 +237,7 @@ function AgentCard({
           <Icon className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold">{agent.name}</h3>
+          <h3 className="truncate text-sm font-semibold" dir="auto">{agent.name}</h3>
           <div className="mt-1.5">
             <StatusBadge status={agent.status} />
           </div>

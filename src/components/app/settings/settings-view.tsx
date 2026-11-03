@@ -15,7 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, PageHeader, SectionCard, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { Avatar, PageHeader, SectionCard, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -438,7 +438,7 @@ function TeamTab() {
             </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="scroll-slim overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -502,7 +502,7 @@ function TeamTab() {
                                 disabled={remove.isPending}
                                 onClick={() => remove.mutate(m.id)}
                               >
-                                {remove.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                                {remove.isPending ? <Spinner /> : null}
                                 {t("common.confirm")}
                               </AlertDialogAction>
                             </AlertDialogFooter>
@@ -916,7 +916,7 @@ function IntegrationsTab() {
               />
             </div>
             <Button type="submit" disabled={createKey.isPending || !keyName.trim()}>
-              {createKey.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <KeyRound className="size-4" />}
+              {createKey.isPending ? <Spinner /> : <KeyRound className="size-4" aria-hidden />}
               {t("integrations.createKey")}
             </Button>
           </form>
@@ -993,7 +993,7 @@ function IntegrationsTab() {
                               disabled={revokeKey.isPending}
                               onClick={() => revokeKey.mutate(k.id)}
                             >
-                              {revokeKey.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                              {revokeKey.isPending ? <Spinner /> : null}
                               {t("common.confirm")}
                             </AlertDialogAction>
                           </AlertDialogFooter>
@@ -1148,13 +1148,13 @@ function IntegrationsTab() {
                         <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
                       )}
                       <span dir="ltr" className="tabular-nums">{w.lastStatus ?? "—"}</span>
-                      {w.lastDeliveryAt ? <span>· {fmtRelative(w.lastDeliveryAt, lang)}</span> : null}
+                      {w.lastDeliveryAt ? <span className="tabular-nums">· {fmtRelative(w.lastDeliveryAt, lang)}</span> : null}
                       {w.failCount > 0 ? <span className="tabular-nums text-destructive">{w.failCount}</span> : null}
                     </div>
                     <div className="flex items-center gap-1">
                       <Button variant="outline" size="sm" disabled={testWebhook.isPending} onClick={() => testWebhook.mutate(w.id)}>
                         {testWebhook.isPending && testWebhook.variables === w.id ? (
-                          <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+                          <Spinner />
                         ) : (
                           <Zap className="size-3.5" />
                         )}
@@ -1187,7 +1187,7 @@ function IntegrationsTab() {
                               disabled={removeWebhook.isPending}
                               onClick={() => removeWebhook.mutate(w.id)}
                             >
-                              {removeWebhook.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                              {removeWebhook.isPending ? <Spinner /> : null}
                               {t("common.confirm")}
                             </AlertDialogAction>
                           </AlertDialogFooter>
@@ -1255,7 +1255,7 @@ function AuditTab() {
                 <TableRow key={a.id}>
                   <TableCell className="text-sm font-medium">{auditLabel(a.action, t)}</TableCell>
                   <TableCell className="max-w-40 truncate text-sm text-muted-foreground">{a.actorRef || t("st.actorSystem")}</TableCell>
-                  <TableCell dir="ltr" className="max-w-44 truncate text-start text-xs text-muted-foreground">
+                  <TableCell dir="ltr" className="max-w-44 truncate text-end text-xs text-muted-foreground">
                     {a.resourceRef ? truncate(a.resourceRef) : "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground">

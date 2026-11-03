@@ -23,7 +23,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { StatCard, StatusBadge, EmptyState, SectionCard, LoadingBlock, PURPOSE_ICON, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { StatCard, StatusBadge, EmptyState, SectionCard, LoadingBlock, PURPOSE_ICON, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { WIDGET_PALETTE as WIDGET_COLORS } from "@/lib/widget-brand";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
 import {
@@ -32,7 +33,6 @@ import {
   UserPlus, UserRoundCog,
 } from "lucide-react";
 
-const WIDGET_COLORS = ["#0f766e", "#059669", "#d97706", "#e11d48", "#475569", "#7c3aed"];
 // Prompt starters (Chatbase-style chips) — hard cap shown in the UI and enforced on save.
 const MAX_PROMPTS = 4;
 type StatusAction = "publish" | "pause" | "resume" | "archive" | "duplicate";
@@ -140,7 +140,7 @@ export function AgentDetail() {
             <ArrowLeft className="flip-rtl size-4" aria-hidden />
           </Button>
           <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
-            <Icon className="size-5.5" />
+            <Icon className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -156,7 +156,7 @@ export function AgentDetail() {
           <div className="flex flex-wrap items-center gap-2">
             {agent.status === "DRAFT" ? (
               <GatedButton allowed={canManage} busy={statusMut.isPending} label={t("agents.noPermission")} onClick={() => statusMut.mutate("publish")}>
-                {statusMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <Rocket className="size-4" aria-hidden />}
+                {statusMut.isPending ? <Spinner /> : <Rocket className="size-4" aria-hidden />}
                 {t("agents.publish")}
               </GatedButton>
             ) : null}
@@ -222,14 +222,14 @@ export function AgentDetail() {
           <AlertDialogFooter>
             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive/60"
+              className={destructiveDialogAction}
               disabled={removeMut.isPending}
               onClick={(e) => {
                 e.preventDefault();
                 removeMut.mutate(agent.id);
               }}
             >
-              {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+              {removeMut.isPending ? <Spinner /> : null}
               {t("agents.menuDelete")}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -495,7 +495,7 @@ function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; ca
         </div>
         <div className="flex items-center gap-2">
           <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending}>
-            {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+            {saveMut.isPending ? <Spinner /> : null}
             {t("common.save")}
           </Button>
           {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
@@ -608,7 +608,7 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
         </fieldset>
         <div className="flex items-center gap-2">
           <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending}>
-            {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+            {saveMut.isPending ? <Spinner /> : null}
             {t("common.save")}
           </Button>
           {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
@@ -796,7 +796,7 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
             }}
             disabled={!canManage || saveMut.isPending}
           >
-            {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+            {saveMut.isPending ? <Spinner /> : null}
             {t("common.save")}
           </Button>
         </fieldset>
@@ -927,7 +927,7 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
             <p className="text-xs text-muted-foreground">{t("agents.setUsageLimitHint")}</p>
           </div>
           <Button onClick={save} disabled={!canManage || saveMut.isPending || !name.trim()}>
-            {saveMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+            {saveMut.isPending ? <Spinner /> : null}
             {t("common.save")}
           </Button>
         </fieldset>
@@ -939,7 +939,7 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button variant="destructive" size="sm" className="mt-3" disabled={!canManage || removeMut.isPending}>
-              {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <Trash2 className="size-4" aria-hidden />}
+              {removeMut.isPending ? <Spinner /> : <Trash2 className="size-4" aria-hidden />}
               {t("agents.dangerDelete")}
             </Button>
           </AlertDialogTrigger>
@@ -958,7 +958,7 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
                   removeMut.mutate();
                 }}
               >
-                {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                {removeMut.isPending ? <Spinner /> : null}
                 {t("agents.dangerDelete")}
               </AlertDialogAction>
             </AlertDialogFooter>

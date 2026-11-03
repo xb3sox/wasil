@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tansta
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
-import { fmtDateTime, fmtRelative } from "@/lib/format";
+import { fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import type { LeadDTO, LeadStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -105,14 +105,14 @@ export function LeadsView() {
           <>
             <Badge variant="secondary" className="tabular-nums">
               {pluralAr(leads.length, {
-                one: t("biz.leads.count", { count: leads.length }),
-                few: t("biz.leads.countFew", { count: leads.length }),
-                many: t("biz.leads.count", { count: leads.length }),
+                one: t("biz.leads.count", { count: fmtNumber(leads.length, lang) }),
+                few: t("biz.leads.countFew", { count: fmtNumber(leads.length, lang) }),
+                many: t("biz.leads.count", { count: fmtNumber(leads.length, lang) }),
               })}
             </Badge>
             {canAgent && (
               <Button size="sm" onClick={() => setAddOpen(true)}>
-                <Plus />
+                <Plus aria-hidden />
                 {t("biz.leads.addManual")}
               </Button>
             )}
@@ -123,7 +123,7 @@ export function LeadsView() {
       {/* Filters */}
       <div className="space-y-3">
         <div className="relative max-w-sm">
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -220,7 +220,7 @@ export function LeadsView() {
             action={
               canAgent ? (
                 <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
-                  <UserPlus />
+                  <UserPlus aria-hidden />
                   {t("biz.leads.addManual")}
                 </Button>
               ) : undefined
@@ -260,7 +260,7 @@ export function LeadsView() {
                       >
                         <Avatar name={lead.name} />
                         <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold">{lead.name}</span>
+                          <span className="block truncate text-sm font-semibold" dir="auto">{lead.name}</span>
                           {lead.phone ? (
                             <span className="block truncate text-xs text-muted-foreground" dir="ltr">
                               {lead.phone}
@@ -308,7 +308,7 @@ export function LeadsView() {
                     <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">
                       {lead.assignedUserName ?? "—"}
                     </TableCell>
-                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground tabular-nums">
                       {fmtRelative(lead.createdAt, lang)}
                     </TableCell>
                   </TableRow>
@@ -402,9 +402,9 @@ function LeadSheetBody({
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">{t("common.phone")}</p>
             {lead.phone ? (
-              <p className="mt-0.5 flex items-center gap-1.5 text-sm" dir="ltr">
-                <Phone className="size-3.5 shrink-0 text-muted-foreground" />
-                {lead.phone}
+              <p className="mt-0.5 flex items-center gap-1.5 text-sm">
+                <Phone className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <span dir="ltr">{lead.phone}</span>
               </p>
             ) : (
               <p className="mt-0.5 text-sm text-muted-foreground">—</p>
@@ -413,9 +413,9 @@ function LeadSheetBody({
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">{t("common.email")}</p>
             {lead.email ? (
-              <p className="mt-0.5 flex items-center gap-1.5 break-all text-sm" dir="ltr">
-                <Mail className="size-3.5 shrink-0 text-muted-foreground" />
-                {lead.email}
+              <p className="mt-0.5 flex items-center gap-1.5 break-all text-sm">
+                <Mail className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <span dir="ltr" className="break-all">{lead.email}</span>
               </p>
             ) : (
               <p className="mt-0.5 text-sm text-muted-foreground">—</p>
@@ -427,8 +427,8 @@ function LeadSheetBody({
           </div>
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colCreated")}</p>
-            <p className="mt-0.5 flex items-center gap-1.5 text-sm">
-              <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" />
+            <p className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums">
+              <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               {fmtDateTime(lead.createdAt, lang)}
             </p>
           </div>
@@ -500,7 +500,7 @@ function LeadSheetBody({
             className="w-full"
             onClick={() => onOpenConversation(lead.conversationId as string)}
           >
-            <MessageSquareText className="flip-rtl" />
+            <MessageSquareText className="flip-rtl" aria-hidden />
             {t("biz.leads.openConversation")}
           </Button>
         </div>
@@ -610,7 +610,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
               {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={!name.trim() || createMut.isPending}>
-              <UserPlus />
+              <UserPlus aria-hidden />
               {t("common.create")}
             </Button>
           </DialogFooter>

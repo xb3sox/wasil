@@ -59,7 +59,7 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
           <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
             <Sparkles className="size-5" aria-hidden />
           </span>
-          <span className="text-lg font-bold tracking-tight">{t("brand")}</span>
+          <span className="text-lg font-bold tracking-tight rtl:tracking-normal">{t("brand")}</span>
         </button>
 
         <nav aria-label={t("landing.a11yMainNav")} className="hidden items-center gap-1 md:flex">

@@ -22,7 +22,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { StatusBadge, EmptyState, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { StatusBadge, EmptyState, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import {
   BookOpen, CircleAlert, Ellipsis, Eye, FileText, FileType2, FolderUp, Link as LinkIcon,
   MessageSquareQuote, Paperclip, Plus, RotateCcw, Search, Trash2, X,
@@ -318,13 +318,13 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
                       <StatusBadge status={s.status} />
                     )}
                   </TableCell>
-                  <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
+                  <TableCell className="hidden text-xs text-muted-foreground tabular-nums sm:table-cell">
                     {typeof s.charCount === "number" ? t("agents.smChars", { count: fmtNumber(s.charCount, lang) }) : "—"}
                     {typeof s.chunkCount === "number" && s.chunkCount > 0 ? (
                       <span className="block">{t("agents.smChunks", { count: fmtNumber(s.chunkCount, lang) })}</span>
                     ) : null}
                   </TableCell>
-                  <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
+                  <TableCell className="hidden text-xs text-muted-foreground tabular-nums sm:table-cell">
                     {s.lastProcessedAt ? fmtRelative(s.lastProcessedAt, lang) : t("agents.smNever")}
                   </TableCell>
                   <TableCell>
@@ -450,7 +450,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
                 if (deleteTarget) removeMut.mutate(deleteTarget.id);
               }}
             >
-              {removeMut.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+              {removeMut.isPending ? <Spinner /> : null}
               {t("common.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -640,7 +640,7 @@ function AddSourceDialog({
               (kind === "file" ? !file : kind === "url" ? url.trim().length < 4 : kind === "text" ? !title.trim() || !text.trim() : !question.trim() || !answer.trim())
             }
           >
-            {busy ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+            {busy ? <Spinner /> : null}
             {t("common.add")}
           </Button>
         </DialogFooter>

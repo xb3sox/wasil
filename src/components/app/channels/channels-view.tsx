@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PageHeader, SectionCard, EmptyState, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { PageHeader, SectionCard, EmptyState, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -138,7 +138,7 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
     <SectionCard title={t("ch.website")} subtitle={t("ch.websiteDesc")}>
       <div className="mb-4 flex items-center justify-between gap-2">
         <Badge variant="secondary" className="gap-1">
-          <Globe className="size-3" />
+          <Globe className="size-3" aria-hidden />
           {t("ch.available")}
         </Badge>
       </div>
@@ -396,7 +396,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                     disabled={disconnect.isPending}
                     onClick={() => disconnect.mutate(wa.id)}
                   >
-                    {disconnect.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                    {disconnect.isPending ? <Spinner /> : null}
                     {t("ch.disconnectConfirm")}
                   </AlertDialogAction>
                 </AlertDialogFooter>

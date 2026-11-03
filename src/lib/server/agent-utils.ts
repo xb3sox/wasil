@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
 import { API_ERROR_CODES } from "@/lib/types";
+import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 import { parseJson } from "./json";
 import type { AgentActions, WidgetConfig } from "@/lib/types";
 
@@ -79,7 +80,7 @@ export function publicAgentData(agent: { publicId: string; name: string; greetin
     publicId: agent.publicId,
     displayName: cfg.displayName || agent.name,
     greeting: agent.greeting || cfg.welcomeMessage || "",
-    color: cfg.color || "#0f766e",
+    color: cfg.color || WIDGET_DEFAULT_COLOR,
     position: cfg.position || "end",
     welcomeMessage: cfg.welcomeMessage || agent.greeting || "مرحبًا! كيف أقدر أخدمك اليوم؟",
     status: agent.status,

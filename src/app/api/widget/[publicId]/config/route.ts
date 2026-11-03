@@ -4,6 +4,7 @@ import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { parseJson } from "@/lib/server/json";
+import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { WidgetConfig } from "@/lib/types";
 
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
         publicId,
         displayName: pub.displayName,
         greeting: pub.welcomeMessage,
-        color: cfg.color || "#0f766e",
+        color: cfg.color || WIDGET_DEFAULT_COLOR,
         position: cfg.position || "end",
         defaultLanguage: agent.defaultLanguage,
         // Prompt starters: up to 4 non-empty strings — the widgetConfig blob is

@@ -7,6 +7,7 @@ import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { genPublicId, agentActionsSchema, agentWidgetConfigSchema } from "@/lib/server/agent-utils";
 import { toAgentDTO } from "@/lib/server/serialize";
 import { planOf } from "@/lib/plans";
+import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const createSchema = z.object({
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
           responseLength: data.responseLength,
           greeting: data.greeting,
           instructions: data.instructions,
-          widgetConfig: JSON.stringify(data.widgetConfig ?? { position: "end", color: "#0f766e" }),
+          widgetConfig: JSON.stringify(data.widgetConfig ?? { position: "end", color: WIDGET_DEFAULT_COLOR }),
           actions: JSON.stringify(data.actions ?? { escalateOnUnknown: true }),
           createdBy: ctx.userId,
         },

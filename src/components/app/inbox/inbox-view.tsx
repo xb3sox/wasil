@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
-import { Avatar, EmptyState, SectionCard, StatusBadge } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, SectionCard, StatusBadge, STATUS_DOT } from "@/components/shared/ui-bits";
 import {
   AlertTriangle, ArrowLeft, Bot, CheckCircle2, FlaskConical, Info, MessageCircle, MessagesSquare,
   Monitor, RotateCcw, Search, Send, UserCheck, UserPlus,
@@ -47,22 +47,11 @@ const STATUS_FILTERS: ConversationStatus[] = [
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
 
-const STATUS_DOT: Record<ConversationStatus, string> = {
-  AI_HANDLING: "bg-primary",
-  ESCALATED: "bg-destructive animate-pulse",
-  HUMAN_HANDLING: "bg-warning",
-  RESOLVED: "bg-muted-foreground/40",
-  OPEN: "bg-secondary ring-1 ring-border",
-  // WAITING is amber in every other surface (overview map, StatusBadge) —
-  // gray here made the same status look like RESOLVED.
-  WAITING: "bg-warning",
-};
-
 function ChannelIcon({ channel, className }: { channel: Channel; className?: string }) {
   const cls = cn("size-3.5 shrink-0 text-muted-foreground", className);
-  if (channel === "WIDGET") return <Monitor className={cls} />;
-  if (channel === "PLAYGROUND") return <FlaskConical className={cls} />;
-  return <MessageCircle className={cls} />;
+  if (channel === "WIDGET") return <Monitor className={cls} aria-hidden />;
+  if (channel === "PLAYGROUND") return <FlaskConical className={cls} aria-hidden />;
+  return <MessageCircle className={cls} aria-hidden />;
 }
 
 function channelLabelKey(channel: Channel): string {
@@ -400,7 +389,7 @@ export function InboxView() {
                         <span className="truncate text-sm font-semibold">
                           {contactTitle(c, t("inbox.guest"))}
                         </span>
-                        <span className="ms-auto shrink-0 text-xs text-muted-foreground">
+                        <span className="ms-auto shrink-0 text-xs tabular-nums text-muted-foreground">
                           {fmtRelative(c.lastMessageAt, lang)}
                         </span>
                       </div>
@@ -443,7 +432,7 @@ export function InboxView() {
           <div className="flex flex-1 items-center justify-center p-6">
             <div className="max-w-sm text-center">
               <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <MessagesSquare className="size-7" />
+                <MessagesSquare className="size-6" />
               </span>
               <h2 className="mt-4 text-base font-semibold">{t("inbox.selectChat")}</h2>
               <p className="mt-1 text-sm text-muted-foreground">{t("inbox.selectChatHint")}</p>
@@ -471,7 +460,7 @@ export function InboxView() {
                       <ChannelIcon channel={conv.channel} />
                       {conv.agentName ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5">
-                          <Bot className="size-3" />
+                          <Bot className="size-3" aria-hidden />
                           {conv.agentName}
                         </span>
                       ) : (
@@ -489,7 +478,7 @@ export function InboxView() {
                         }
                         disabled={actionMut.isPending}
                       >
-                        <UserCheck />
+                        <UserCheck aria-hidden />
                         {t("inbox.takeover")}
                       </Button>
                     )}
@@ -498,7 +487,7 @@ export function InboxView() {
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button size="sm" variant="outline" disabled={actionMut.isPending}>
-                              <Bot />
+                              <Bot aria-hidden />
                               {t("inbox.resumeAi")}
                             </Button>
                           </AlertDialogTrigger>
@@ -528,7 +517,7 @@ export function InboxView() {
                           }
                           disabled={actionMut.isPending}
                         >
-                          <CheckCircle2 />
+                          <CheckCircle2 aria-hidden />
                           {t("inbox.resolve")}
                         </Button>
                       </>
@@ -540,7 +529,7 @@ export function InboxView() {
                       onClick={() => setPane("details")}
                       aria-label={t("inbox.detailsBtn")}
                     >
-                      <Info />
+                      <Info aria-hidden />
                     </Button>
                   </div>
                 </>
@@ -614,7 +603,7 @@ export function InboxView() {
             {/* Banners */}
             {status === "RESOLVED" && (
               <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 px-4 py-2.5">
-                <CheckCircle2 className="size-4 shrink-0 text-success" />
+                <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
                 <span className="flex-1 text-sm">{t("inbox.resolvedBanner")}</span>
                 {canAgent && (
                   <Button
@@ -626,7 +615,7 @@ export function InboxView() {
                       actionMut.mutate({ id: selectedId, action: "resumeAi", ok: t("inbox.toastReopened") })
                     }
                   >
-                    <RotateCcw />
+                    <RotateCcw aria-hidden />
                     {t("inbox.reopen")}
                   </Button>
                 )}
@@ -634,7 +623,7 @@ export function InboxView() {
             )}
             {status === "ESCALATED" && !canAgent && (
               <div className="flex items-center gap-2 border-t bg-warning/10 px-4 py-2.5 text-xs text-warning">
-                <AlertTriangle className="size-3.5 shrink-0" />
+                <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
                 {t("inbox.escalationHint")}
               </div>
             )}
@@ -659,6 +648,7 @@ export function InboxView() {
                 <Textarea
                   value={text}
                   onChange={(e) => setText(e.target.value)}
+                  dir="auto"
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
@@ -684,7 +674,7 @@ export function InboxView() {
                     disabled={!text.trim() || sendMut.isPending}
                     aria-label={t("inbox.sendAria")}
                   >
-                    <Send className="flip-rtl" />
+                    <Send className="flip-rtl" aria-hidden />
                     {t(noteMode ? "inbox.sendNote" : "inbox.send")}
                   </Button>
                 </div>
@@ -730,7 +720,7 @@ export function InboxView() {
                   {conv.contactPhone}
                 </p>
               )}
-              <div className="text-xs text-muted-foreground">
+              <div className="text-xs text-muted-foreground tabular-nums">
                 <span className="font-medium">{t("inbox.contactCreated")}: </span>
                 {fmtDateTime(conv.createdAt, lang)}
               </div>
@@ -761,7 +751,7 @@ export function InboxView() {
                     actionMut.mutate({ id: conv.id, action: "assign", ok: t("inbox.toastAssigned") })
                   }
                 >
-                  <UserPlus />
+                  <UserPlus aria-hidden />
                   {t("common.assignToMe")}
                 </Button>
               ) : (
@@ -914,7 +904,7 @@ function LeadCreateInline({
       <p className="mb-2 text-sm text-muted-foreground">{t("inbox.leadNone")}</p>
       <CollapsibleTrigger asChild>
         <Button size="sm" variant="outline">
-          <UserPlus />
+          <UserPlus aria-hidden />
           {t("inbox.leadCreate")}
         </Button>
       </CollapsibleTrigger>

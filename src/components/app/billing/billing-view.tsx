@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -201,15 +202,27 @@ export function BillingView() {
                 <Button className="mt-4 w-full" variant="secondary" disabled>
                   {t("bl.currentBadge")}
                 </Button>
-              ) : (
+              ) : canManage ? (
                 <Button
                   className="mt-4 w-full"
                   variant={p.popular ? "default" : "outline"}
-                  disabled={!canManage}
                   onClick={() => setPendingPlan(p)}
                 >
                   {t("bl.activate")}
                 </Button>
+              ) : (
+                // Gated like agents-view: disabled for non-admins with an
+                // explanatory tooltip (billing changes are ADMIN/OWNER only).
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span tabIndex={0} className="mt-4 block w-full rounded-md">
+                      <Button className="w-full" variant={p.popular ? "default" : "outline"} disabled>
+                        {t("bl.activate")}
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>{t("agents.noPermission")}</TooltipContent>
+                </Tooltip>
               )}
             </section>
           );
@@ -247,7 +260,7 @@ export function BillingView() {
             <EmptyState icon={Receipt} title={t("bl.emptyLedger")} />
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="scroll-slim overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>

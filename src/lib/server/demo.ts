@@ -7,6 +7,7 @@ import { AUDIT_ACTIONS } from "./audit";
 import { getEntitlements } from "./usage";
 import { HttpError } from "./http";
 import { API_ERROR_CODES, type AgentActions } from "@/lib/types";
+import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 
 /**
  * Demo dataset — realistic Saudi business content for instant product evaluation.
@@ -160,7 +161,7 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
       escalationRules: "حوّل للموظف عند: طلب العميل التحدث مع شخص، شكاوى طلبات مؤخرة أكثر من 3 أيام، طلبات الفاتورة الضريبية الرسمية.",
       temperature: 0.4,
       actions: JSON.stringify({ captureLead: true, appointmentBooking: false, escalateOnUnknown: true } satisfies AgentActions),
-      widgetConfig: JSON.stringify({ color: "#0f766e", position: "end", welcomeMessage: "حياك الله! اسأل عن أي عطر أو طلبك وأنا حاضر 🌟", displayName: "سالم" }),
+      widgetConfig: JSON.stringify({ color: WIDGET_DEFAULT_COLOR, position: "end", welcomeMessage: "حياك الله! اسأل عن أي عطر أو طلبك وأنا حاضر 🌟", displayName: "سالم" }),
       allowedOrigins: "[]",
       createdBy: user.id,
     },
@@ -416,7 +417,7 @@ async function ensurePublicDemoAgent(orgId: string) {
       greeting: "حياك الله في متجر الرياض للعطور! كيف أقدر أخدمك اليوم؟",
       instructions: "أنت الوكيل التجريبي لمتجر الرياض للعطور على الموقع العام. أجب من المعرفة فقط وبلغة الزائر.",
       actions: JSON.stringify({ captureLead: true, escalateOnUnknown: true }),
-      widgetConfig: JSON.stringify({ color: "#0f766e", position: "end", welcomeMessage: "حياك الله! اسأل عن أي عطر أو طلبك وأنا حاضر 🌟", displayName: "سالم" }),
+      widgetConfig: JSON.stringify({ color: WIDGET_DEFAULT_COLOR, position: "end", welcomeMessage: "حياك الله! اسأل عن أي عطر أو طلبك وأنا حاضر 🌟", displayName: "سالم" }),
     },
     update: {},
   });
@@ -466,7 +467,7 @@ export async function seedDemoIntoOrg(orgId: string) {
           greeting: "حياك الله! كيف أقدر أخدمك اليوم؟",
           instructions: "أنت مساعد خدمة عملاء لمتجر عطور. أجب من المعرفة المرفقة فقط.",
           actions: JSON.stringify({ captureLead: true, escalateOnUnknown: true }),
-          widgetConfig: JSON.stringify({ color: "#0f766e", position: "end", welcomeMessage: "حياك الله! اسألني عن أي شي 🌟", displayName: "سالم" }),
+          widgetConfig: JSON.stringify({ color: WIDGET_DEFAULT_COLOR, position: "end", welcomeMessage: "حياك الله! اسألني عن أي شي 🌟", displayName: "سالم" }),
         },
       })
       .catch(async (err) => {

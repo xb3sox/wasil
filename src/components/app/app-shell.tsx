@@ -220,13 +220,13 @@ export function AppShell() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="group flex w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent"
+                  className="group flex w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                   aria-label={t("a11y.switchOrg")}
                   aria-busy={switchingOrg}
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-bold">{t("brand")}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">{activeOrg?.name}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground" dir="auto">{activeOrg?.name}</span>
                   </span>
                   {/* Flips on open; direction-neutral chevron reads correctly in RTL too. */}
                   <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" aria-hidden />
@@ -238,7 +238,7 @@ export function AppShell() {
                 {memberships.map((m) => (
                   <DropdownMenuItem key={m.org.id} disabled={switchingOrg} onSelect={() => void switchOrg(m)}>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{m.org.name}</span>
+                      <span className="block truncate text-sm font-medium" dir="auto">{m.org.name}</span>
                       <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-[10px]">
                         {t(ROLE_KEY[m.role])}
                       </Badge>
@@ -251,7 +251,7 @@ export function AppShell() {
           ) : (
             <>
               <div className="truncate text-sm font-bold">{t("brand")}</div>
-              <div className="truncate text-[11px] text-muted-foreground">{activeOrg?.name}</div>
+              <div className="truncate text-[11px] text-muted-foreground" dir="auto">{activeOrg?.name}</div>
             </>
           )}
           {membershipsQ.isError && (
@@ -375,7 +375,7 @@ export function AppShell() {
         {/* Topbar */}
         <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
           <button
-            className="flex size-9 items-center justify-center rounded-lg hover:bg-accent lg:hidden"
+            className="flex size-9 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 lg:hidden"
             onClick={() => setSidebarOpen(true)}
             aria-label={t("a11y.toggleSidebar")}
           >
@@ -405,10 +405,10 @@ export function AppShell() {
                 <Bell className="size-4.5" />
                 {unreadCount > 0 && (
                   <span
-                    className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-white tabular-nums"
+                    className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground tabular-nums"
                     aria-hidden
                   >
-                    {unreadCount > 9 ? "9+" : unreadCount}
+                    {unreadCount > 9 ? "9+" : fmtNumber(unreadCount, lang)}
                   </span>
                 )}
               </Button>
@@ -463,11 +463,11 @@ export function AppShell() {
                               <NotifIcon className="size-4" aria-hidden />
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className={cn("block truncate text-[13px] text-foreground", n.read ? "font-medium" : "font-semibold")}>
+                              <span className={cn("block truncate text-[13px] text-foreground", n.read ? "font-medium" : "font-semibold")} dir="auto">
                                 {n.title}
                               </span>
                               {n.body ? (
-                                <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{n.body}</span>
+                                <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground" dir="auto">{n.body}</span>
                               ) : null}
                               <span className="mt-1 block text-[11px] text-muted-foreground">{fmtRelative(n.createdAt, lang)}</span>
                             </span>
@@ -484,7 +484,7 @@ export function AppShell() {
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex items-center gap-2 rounded-full p-1 ps-2 transition-colors hover:bg-accent" aria-label={t("a11y.userMenu")}>
+              <button className="flex items-center gap-2 rounded-full p-1 ps-2 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50" aria-label={t("a11y.userMenu")}>
                 <span className="hidden text-sm sm:block">{user?.name}</span>
                 <Avatar name={user?.name ?? "?"} />
                 <ChevronDown className="size-3.5 text-muted-foreground" />

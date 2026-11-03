@@ -5,13 +5,13 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/i18n";
 import type { AgentPurpose } from "@/lib/types";
-import { CalendarDays, Headphones, Inbox, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
+import { CalendarDays, Headphones, Inbox, Loader2, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-3 pb-1 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <h1 className="truncate text-xl font-bold tracking-tight sm:text-2xl">{title}</h1>
+        <h1 className="truncate text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{title}</h1>
         {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -25,6 +25,23 @@ export const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?
   SALES: TrendingUp,
   APPOINTMENTS: CalendarDays,
   GENERAL: Sparkles,
+};
+
+/** Inline loading spinner — replaces the copy-pasted border-circle <span> spinners. */
+export function Spinner({ className }: { className?: string }) {
+  return <Loader2 className={cn("size-4 animate-spin", className)} aria-hidden />;
+}
+
+/** Conversation status → dot color, shared by overview + inbox (was duplicated with drift).
+ *  Derived from STATUS_VARIANT semantics: default→primary, destructive→destructive (+pulse),
+ *  warning→warning, secondary/outline-resolved→muted. */
+export const STATUS_DOT: Record<string, string> = {
+  AI_HANDLING: "bg-primary",
+  ESCALATED: "bg-destructive animate-pulse",
+  HUMAN_HANDLING: "bg-warning",
+  WAITING: "bg-warning",
+  OPEN: "bg-secondary ring-1 ring-border",
+  RESOLVED: "bg-muted-foreground/40",
 };
 
 /** Shared destructive confirm-button styling (AlertDialogAction) — was duplicated 8×. */

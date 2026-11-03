@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
+import { fmtNumber } from "@/lib/format";
 import type { AgentDTO, AgentPurpose, ResponseLength, Tone } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { cn, isValidHttpUrl } from "@/lib/utils";
@@ -17,7 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { PURPOSE_ICON } from "@/components/shared/ui-bits";
+import { PURPOSE_ICON, Spinner } from "@/components/shared/ui-bits";
 import { Playground } from "@/components/app/agents/playground";
 import {
   Check, CircleAlert, Link as LinkIcon, MessageSquareQuote,
@@ -40,7 +41,7 @@ const pnext = () => `ps-${Date.now().toString(36)}-${pseq++}`;
 const STEPS = ["agents.stepBusiness", "agents.stepPurpose", "agents.stepKnowledge", "agents.stepPersona", "agents.stepPreview", "agents.stepPublish"] as const;
 
 export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
   const activeOrg = useApp((s) => s.activeOrg);
@@ -122,7 +123,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
     const prog = toast({ title: t("agents.creating") });
     for (const s of pending) {
       done += 1;
-      prog.update({ id: prog.id, title: t("agents.creatingSources", { done, total: pending.length }) });
+      prog.update({ id: prog.id, title: t("agents.creatingSources", { done: fmtNumber(done, lang), total: fmtNumber(pending.length, lang) }) });
       try {
         if (s.kind === "TEXT") await api.knowledge.addText({ title: s.title, text: s.text ?? "", agentId: agent.id, type: "TEXT" });
         else if (s.kind === "URL") await api.knowledge.addUrl({ url: s.url ?? "", agentId: agent.id });
@@ -449,7 +450,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
               </div>
               {creating ? (
                 <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-                  <span className="block size-8 animate-spin rounded-full border-[3px] border-primary border-t-transparent" aria-hidden />
+                  <Spinner className="size-8 text-primary" />
                   <p className="text-sm text-muted-foreground">{t("agents.creating")}</p>
                 </div>
               ) : createError ? (
@@ -481,10 +482,10 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 </div>
                 <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5 text-sm">
                   <span className="text-muted-foreground">{t("agents.pubKnowledge")}</span>
-                  <span className="font-medium">{pluralAr(knCount, {
-                    one: t("agents.pubKnowledgeCount", { count: knCount }),
-                    few: t("agents.pubKnowledgeCountFew", { count: knCount }),
-                    many: t("agents.pubKnowledgeCount", { count: knCount }),
+                  <span className="font-medium tabular-nums">{pluralAr(knCount, {
+                    one: t("agents.pubKnowledgeCount", { count: fmtNumber(knCount, lang) }),
+                    few: t("agents.pubKnowledgeCountFew", { count: fmtNumber(knCount, lang) }),
+                    many: t("agents.pubKnowledgeCount", { count: fmtNumber(knCount, lang) }),
                   })}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
@@ -530,7 +531,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
             ) : null}
             {step < 4 ? (
               <Button onClick={() => { void next(); }} disabled={creating}>
-                {creating ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+                {creating ? <Spinner /> : null}
                 {t("common.next")}
               </Button>
             ) : null}
@@ -547,7 +548,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   {t("common.finish")}
                 </Button>
                 <Button onClick={() => { void publish(); }} disabled={publishing || !widgetOn || !created || creating}>
-                  {publishing ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : <Rocket className="size-4" aria-hidden />}
+                  {publishing ? <Spinner /> : <Rocket className="size-4" aria-hidden />}
                   {t("agents.publish")}
                 </Button>
               </>
@@ -569,7 +570,7 @@ function KnowledgeStep({
   onAdd: (s: Omit<PendingSource, "key">) => void;
   onRemove: (key: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [tab, setTab] = React.useState("text");
   const [title, setTitle] = React.useState("");
   const [text, setText] = React.useState("");
@@ -680,7 +681,7 @@ function KnowledgeStep({
       ) : null}
 
       <div>
-        <div className="mb-1.5 text-xs font-semibold text-muted-foreground">{t("agents.knPending", { count: pending.length })}</div>
+        <div className="mb-1.5 text-xs font-semibold text-muted-foreground tabular-nums">{t("agents.knPending", { count: fmtNumber(pending.length, lang) })}</div>
         {pending.length === 0 ? (
           <p className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground">{t("agents.knPendingEmpty")}</p>
         ) : (
