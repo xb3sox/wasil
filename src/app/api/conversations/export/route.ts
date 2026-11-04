@@ -8,6 +8,20 @@ import { API_ERROR_CODES } from "@/lib/types";
 const EXPORT_LIMIT = 5000;
 
 /**
+ * CSV formula-injection guard: stringifies the cell and, when its first
+ * non-whitespace character is `=`, `+`, `-`, `@` or a TAB (spreadsheet
+ * formula / keystroke payload triggers in Excel, Google Sheets, LibreOffice),
+ * prefixes an apostrophe so the cell is parsed as literal text instead of a
+ * formula. Arabic text and ISO timestamps never start with those characters,
+ * so they pass through byte-for-byte — no transliteration, no normalization.
+ * Runs BEFORE csvField: it does not touch RFC 4180 quoting.
+ */
+function csvSafe(v: unknown): string {
+  const s = v == null ? "" : String(v);
+  return /^\s*[=+\-@\t]/.test(s) ? `'${s}` : s;
+}
+
+/**
  * RFC 4180 field escaping: quote a cell when it contains a comma, double
  * quote or newline (CR included), doubling any embedded quotes. Arabic text
  * passes through unmodified — no transliteration, no normalization; the UTF-8
@@ -52,16 +66,20 @@ export async function GET() {
       },
     });
     const header = "id,status,channel,contactName,createdAt,lastMessageAt,messageCount,csat";
+    // csvSafe on every cell that originates from user/visitor data (status,
+    // channel, contact name, csat rating). id (server cuid), createdAt /
+    // lastMessageAt (server ISO) and messageCount (server counter) are not
+    // user-controlled and stay raw so date/ID formatting is never altered.
     const lines = rows.map((c) =>
       [
         c.id,
-        c.status,
-        c.channel,
-        c.contact?.name,
+        csvSafe(c.status),
+        csvSafe(c.channel),
+        csvSafe(c.contact?.name),
         c.createdAt.toISOString(),
         c.lastMessageAt.toISOString(),
         c._count.messages,
-        c.messages[0]?.rating,
+        csvSafe(c.messages[0]?.rating),
       ]
         .map(csvField)
         .join(","),

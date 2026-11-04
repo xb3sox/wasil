@@ -3,8 +3,11 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
-import { createSession, hashPassword, slugify } from "@/lib/server/auth";
-import { rateLimit, clientIp } from "@/lib/server/ratelimit";
+import { createSession, hashPassword, slugify, createEmailToken, baseUrl } from "@/lib/server/auth";
+import { rateLimitAsync } from "@/lib/server/ratelimit-async";
+import { clientIp } from "@/lib/server/ratelimit";
+import { DEMO_MODE } from "@/lib/server/config";
+import { tplVerifyEmail, sendEmailSafe } from "@/lib/server/email";
 import { API_ERROR_CODES } from "@/lib/types";
 import { PLANS } from "@/lib/plans";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
@@ -19,7 +22,7 @@ const schema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const rl = rateLimit(`register:${clientIp(req)}`, 8, 10 * 60_000);
+    const rl = await rateLimitAsync(`register:${clientIp(req)}`, 8, 10 * 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة", 429);
 
     const data = await parseBody(req, schema);
@@ -45,7 +48,14 @@ export async function POST(req: NextRequest) {
     // Atomic signup: user + org + membership land together or not at all.
     const result = await db.$transaction(async (tx) => {
       const user = await tx.user.create({
-        data: { email, name: data.name, passwordHash: await hashPassword(data.password) },
+        data: {
+          email,
+          name: data.name,
+          passwordHash: await hashPassword(data.password),
+          // Demo mode skips email verification (no mailer in sandbox); real
+          // signups verify via the emailed link.
+          emailVerified: DEMO_MODE ? new Date() : null,
+        },
       });
 
       let orgId: string | null = null;
@@ -132,8 +142,25 @@ export async function POST(req: NextRequest) {
     }
 
     const token = await createSession(result.user.id);
+    // Verification email — fire-and-forget, never blocks or fails signup.
+    if (!DEMO_MODE) {
+      try {
+        const verifyToken = await createEmailToken(result.user.id, "VERIFY", 48 * 3600 * 1000);
+        const link = `${await baseUrl()}/api/auth/verify-email?token=${verifyToken}`;
+        sendEmailSafe(result.user.email, tplVerifyEmail(link, result.user.locale === "en" ? "en" : "ar"));
+      } catch (err) {
+        console.error("[register] verification email skipped", err);
+      }
+    }
     return jsonOk({
-      user: { id: result.user.id, email: result.user.email, name: result.user.name, locale: result.user.locale },
+      user: {
+        id: result.user.id,
+        email: result.user.email,
+        name: result.user.name,
+        locale: result.user.locale,
+        emailVerified: !!result.user.emailVerified,
+        twoFactorEnabled: false,
+      },
       token,
     });
   } catch (e) {

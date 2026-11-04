@@ -232,10 +232,14 @@ const listKnowledgePage = (params?: { agentId?: string }) =>
 // ───────────────────────── Auth / Org ─────────────────────────
 
 export const api = {
+  config: () => get<{ demoMode: boolean }>("/api/config"),
   auth: {
     me: () => get<MeResponse>("/api/auth/me"),
-    login: async (email: string, password: string) => {
-      const r = await post<{ user: AuthUser; token: string }>("/api/auth/login", { email, password });
+    login: async (email: string, password: string, code?: string) => {
+      const r = await post<{ user: AuthUser; token: string }>(
+        "/api/auth/login",
+        code ? { email, password, code } : { email, password },
+      );
       setSessionToken(r.token);
       return r.user;
     },
@@ -258,6 +262,13 @@ export const api = {
       setSessionToken(r.token);
       return r.user;
     },
+    forgotPassword: (email: string) => post<{ ok: true }>("/api/auth/forgot-password", { email }),
+    resetPassword: (token: string, password: string) => post<{ ok: true }>("/api/auth/reset-password", { token, password }),
+    changePassword: (currentPassword: string, newPassword: string) =>
+      post<{ ok: true }>("/api/auth/password", { currentPassword, newPassword }),
+    resendVerification: () => post<{ ok: true }>("/api/auth/resend-verification", {}),
+    twoFa: (data: { action: "setup" | "enable" | "disable"; secret?: string; code?: string }) =>
+      post<{ secret?: string; uri?: string; twoFactorEnabled?: boolean }>("/api/auth/2fa", data),
   },
   org: {
     create: (data: { name: string; industry?: string; website?: string }) => post<{ org: MembershipDTO["org"] }>("/api/org", data),

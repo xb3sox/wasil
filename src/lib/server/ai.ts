@@ -1,15 +1,18 @@
 import "server-only";
-import ZAI from "z-ai-web-dev-sdk";
 import { db } from "@/lib/db";
+import { chatCompleteStream, getZaiClient, type ChatMessage } from "./ai-provider";
 import { retrieve, citationsOf, type RetrievedChunk } from "./rag";
 import { parseJson } from "./json";
 import type { AgentDTO, MessageMeta, WidgetConfig, AgentActions, SseErrorCode } from "@/lib/types";
 import type { UsageSummary } from "@/lib/types";
 
-let _zai: Awaited<ReturnType<typeof ZAI.create>> | null = null;
+/**
+ * ZAI SDK client accessor — retained for existing consumers (summary.ts).
+ * The lazy singleton lives in ai-provider.ts so the provider layer and this
+ * accessor share one client instance.
+ */
 export async function zai() {
-  if (!_zai) _zai = await ZAI.create();
-  return _zai;
+  return getZaiClient();
 }
 
 export function detectLanguage(text: string): "ar" | "en" | "mixed" {
@@ -151,120 +154,82 @@ export interface AgentTurnContext {
   stream: boolean;
 }
 
-const AI_TIMEOUT_MS = 60_000;
+// Forwarded to OpenAI-compatible providers only; the zai payload is kept
+// byte-identical to the legacy call (which carried no temperature).
+const CHAT_TEMPERATURE = 0.7;
 
-/** Rejects if the provider promise doesn't settle within the budget. */
-function withTimeout<T>(p: Promise<T>, ms: number = AI_TIMEOUT_MS): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    p,
-    new Promise<never>((_, rej) => {
-      timer = setTimeout(() => rej(new Error("AI_TIMEOUT")), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
-/**
- * Wraps a provider stream with an IDLE watchdog: every chunk resets the timer,
- * so a stalled connection (headers received, then silence) aborts the turn
- * instead of hanging the SSE response / webhook loop forever.
- */
-async function* withIdleTimeout<T>(iter: AsyncIterable<T>, ms: number = AI_TIMEOUT_MS): AsyncGenerator<T> {
-  const it = iter[Symbol.asyncIterator]();
-  try {
-    for (;;) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const watchdog = new Promise<never>((_, rej) => {
-        timer = setTimeout(() => rej(new Error("AI_TIMEOUT")), ms);
-      });
-      try {
-        const { done, value } = await Promise.race([it.next(), watchdog]);
-        if (done) return;
-        yield value;
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-  } finally {
-    // Watchdog abort or consumer early-return must tear the provider stream
-    // down — otherwise the socket and the generation keep running orphaned.
-    try {
-      await it.return?.();
-    } catch {
-      /* provider stream already closed */
-    }
-  }
-}
+// Resilience (60s establishment/idle timeouts, retries with backoff, circuit
+// breaker) now lives in ai-provider.ts around every completion call.
 
 export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<StreamEvent> {
   const system = buildSystemPrompt(ctx);
-  // Per SDK skill docs: system prompt is the first message with role 'assistant',
-  // followed by conversation history and the new user message.
-  const messages: { role: "user" | "assistant"; content: string }[] = [
-    { role: "assistant", content: system },
+  // The system prompt travels as a 'system' message; ai-provider.ts maps it to
+  // the role each provider expects ('assistant' first message for the zai SDK,
+  // legacy parity) followed by conversation history and the new user message.
+  const messages: ChatMessage[] = [
+    { role: "system", content: system },
   ];
   for (const h of ctx.history.slice(-12)) {
     messages.push({ role: h.role, content: h.content });
   }
   messages.push({ role: "user", content: ctx.userMessage });
 
-  const z = await zai();
   const estTokens = (s: string) => Math.ceil(s.length / 3.2);
 
   let full = "";
   try {
     if (ctx.stream) {
-      const stream = await withTimeout(
-        z.chat.completions.create(
-          { messages: messages as never, thinking: { type: "disabled" }, stream: true } as never,
-        ),
+      // Bridge provider onDelta callbacks into generator yields (a callback
+      // can't `yield`): deltas queue and drain in arrival order, the loop
+      // parks on a wake promise between deltas — no polling, no reordering.
+      const pending: string[] = [];
+      let wake: (() => void) | null = null;
+      let finished = false;
+      let failure: unknown = null;
+      const teardown = new AbortController();
+      const pumping = chatCompleteStream({
+        messages,
+        temperature: CHAT_TEMPERATURE,
+        signal: teardown.signal,
+        onDelta: (d) => {
+          pending.push(d);
+          wake?.();
+          wake = null;
+        },
+      }).then(
+        (r) => {
+          finished = true;
+          full = r.text;
+          wake?.();
+          wake = null;
+        },
+        (e) => {
+          finished = true;
+          failure = e;
+          wake?.();
+          wake = null;
+        },
       );
-      const decoder = new TextDecoder();
-      let buf = "";
-      for await (const chunk of withIdleTimeout(stream as unknown as AsyncIterable<Uint8Array | number[]>)) {
-        const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(Object.values(chunk as unknown as Record<string, number>));
-        buf += decoder.decode(bytes, { stream: true });
-        const lines = buf.split("\n");
-        buf = lines.pop() ?? ""; // keep partial line for next chunk
-        for (const line of lines) {
-          const t = line.trim();
-          if (!t.startsWith("data:")) continue;
-          const payload = t.slice(5).trim();
-          if (!payload || payload === "[DONE]") continue;
-          try {
-            const j = JSON.parse(payload);
-            const d = j.choices?.[0]?.delta?.content;
-            if (d) {
-              full += d;
-              yield { type: "delta", text: d };
-            }
-          } catch {
-            /* skip malformed */
+      void pumping; // both settle handlers attached above — never rejects
+      try {
+        for (;;) {
+          if (pending.length) {
+            yield { type: "delta", text: pending.shift()! };
+            continue;
           }
+          if (finished) break;
+          await new Promise<void>((res) => {
+            wake = res;
+          });
         }
+      } finally {
+        // Consumer early-return (client disconnect): abort the provider call.
+        if (!finished) teardown.abort();
       }
-      // flush trailing buffered line
-      const t = buf.trim();
-      if (t.startsWith("data:")) {
-        const payload = t.slice(5).trim();
-        if (payload && payload !== "[DONE]") {
-          try {
-            const j = JSON.parse(payload);
-            const d = j.choices?.[0]?.delta?.content;
-            if (d) {
-              full += d;
-              yield { type: "delta", text: d };
-            }
-          } catch {
-            /* skip */
-          }
-        }
-      }
+      if (failure) throw failure;
     } else {
-      const completion = await withTimeout(
-        z.chat.completions.create({ messages: messages as never, thinking: { type: "disabled" } } as never),
-      );
-      full = completion.choices[0]?.message?.content ?? "";
+      const result = await chatCompleteStream({ messages, temperature: CHAT_TEMPERATURE });
+      full = result.text;
       if (!full) throw new Error("empty completion");
       // emit in word chunks for a smooth typing feel
       const parts = full.match(/[\s\S]{1,24}/g) ?? [];

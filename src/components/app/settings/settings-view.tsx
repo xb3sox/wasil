@@ -4,7 +4,7 @@ import * as React from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, RefreshCw, ShieldCheck,
+  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, MailCheck, RefreshCw, ShieldCheck,
   Trash2, UserPlus, Webhook, X, Zap,
 } from "lucide-react";
 import type { ApiKeyDTO, InviteDTO, Role, TeamMemberDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
@@ -71,6 +71,7 @@ export function SettingsView() {
       <Tabs defaultValue="workspace">
         <TabsList className="h-auto w-full flex-wrap justify-start sm:w-auto sm:flex-nowrap">
           <TabsTrigger value="workspace">{t("st.tabWorkspace")}</TabsTrigger>
+          <TabsTrigger value="security">{t("authfix.tabSecurity")}</TabsTrigger>
           <TabsTrigger value="team">{t("st.tabTeam")}</TabsTrigger>
           <TabsTrigger value="data">{t("st.tabData")}</TabsTrigger>
           {isAdmin ? <TabsTrigger value="integrations">{t("settingsfix.integrations")}</TabsTrigger> : null}
@@ -80,6 +81,9 @@ export function SettingsView() {
           {/* key: remount per org — local form state can never carry a stale
               org's profile into a Save after switching workspaces. */}
           <WorkspaceTab key={activeOrg?.id ?? "none"} />
+        </TabsContent>
+        <TabsContent value="security" className="mt-4">
+          <SecurityTab />
         </TabsContent>
         <TabsContent value="team" className="mt-4">
           <TeamTab />
@@ -1372,5 +1376,287 @@ function AuditTab() {
         </div>
       )}
     </SectionCard>
+  );
+}
+
+/* ─────────────────────────── Security (T1) ─────────────────────────── */
+
+function SecurityTab() {
+  const { t } = useI18n();
+  const { user } = useApp();
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  // Password change form
+  const [cur, setCur] = useState("");
+  const [nw, setNw] = useState("");
+  const [cf, setCf] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+
+  // 2FA state
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [disableOpen, setDisableOpen] = useState(false);
+  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+  const [twoFaError, setTwoFaError] = useState<string | null>(null);
+  const [resendBusy, setResendBusy] = useState(false);
+
+  const twoFaEnabled = !!user?.twoFactorEnabled;
+
+  const submitPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    if (nw.length < 8) {
+      setPwError(t("authfix.pwShort"));
+      return;
+    }
+    if (nw !== cf) {
+      setPwError(t("authfix.pwMismatch"));
+      return;
+    }
+    setPwBusy(true);
+    try {
+      await api.auth.changePassword(cur, nw);
+      setCur("");
+      setNw("");
+      setCf("");
+      toast({ description: t("authfix.pwUpdated") });
+      await qc.invalidateQueries({ queryKey: ["me"] });
+    } catch (err) {
+      setPwError(errorMessage(err));
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const startSetup = async () => {
+    setTwoFaError(null);
+    setTwoFaBusy(true);
+    try {
+      const r = await api.auth.twoFa({ action: "setup" });
+      setSetup({ secret: r.secret ?? "", uri: r.uri ?? "" });
+      setCode("");
+      setSetupOpen(true);
+    } catch (err) {
+      setTwoFaError(errorMessage(err));
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const confirmEnable = async () => {
+    if (!setup) return;
+    setTwoFaError(null);
+    setTwoFaBusy(true);
+    try {
+      await api.auth.twoFa({ action: "enable", secret: setup.secret, code: code.trim() });
+      setSetupOpen(false);
+      setSetup(null);
+      setCode("");
+      toast({ description: t("authfix.twoFaEnabled") });
+      await qc.invalidateQueries({ queryKey: ["me"] });
+    } catch (err) {
+      setTwoFaError(errorMessage(err));
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const confirmDisable = async () => {
+    setTwoFaError(null);
+    setTwoFaBusy(true);
+    try {
+      await api.auth.twoFa({ action: "disable", code: code.trim() });
+      setDisableOpen(false);
+      setCode("");
+      toast({ description: t("authfix.twoFaDisabled") });
+      await qc.invalidateQueries({ queryKey: ["me"] });
+    } catch (err) {
+      setTwoFaError(errorMessage(err));
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
+
+  const resendVerification = async () => {
+    setResendBusy(true);
+    try {
+      await api.auth.resendVerification();
+      toast({ description: t("authfix.verifyResent") });
+    } catch (err) {
+      toast({ description: errorMessage(err), variant: "destructive" });
+    } finally {
+      setResendBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      {user && !user.emailVerified && (
+        <SectionCard title={t("authfix.verifyTitle")} className="lg:col-span-2">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+              <p className="text-sm text-muted-foreground">{t("authfix.verifyDesc")}</p>
+            </div>
+            <Button variant="outline" size="sm" disabled={resendBusy} onClick={resendVerification} className="shrink-0">
+              {resendBusy ? <RefreshCw className="size-3.5 animate-spin" /> : <MailCheck className="size-3.5" />}
+              {t("authfix.verifyResend")}
+            </Button>
+          </div>
+        </SectionCard>
+      )}
+
+      <SectionCard title={t("authfix.pwTitle")}>
+        <form onSubmit={submitPassword} className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="sec-pw-cur">{t("authfix.pwCurrent")}</Label>
+            <Input id="sec-pw-cur" type="password" dir="ltr" autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} className="text-start" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sec-pw-new">{t("authfix.pwNew")}</Label>
+            <Input id="sec-pw-new" type="password" dir="ltr" autoComplete="new-password" required minLength={8} value={nw} onChange={(e) => setNw(e.target.value)} className="text-start" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sec-pw-cf">{t("authfix.pwConfirm")}</Label>
+            <Input id="sec-pw-cf" type="password" dir="ltr" autoComplete="new-password" required minLength={8} value={cf} onChange={(e) => setCf(e.target.value)} className="text-start" />
+          </div>
+          {pwError && (
+            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {pwError}
+            </p>
+          )}
+          <Button type="submit" disabled={pwBusy} className="w-full sm:w-auto">
+            {pwBusy && <RefreshCw className="size-4 animate-spin" />}
+            {t("authfix.pwUpdate")}
+          </Button>
+        </form>
+      </SectionCard>
+
+      <SectionCard title={t("authfix.twoFaTitle")}>
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              {twoFaEnabled ? <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden /> : <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+              <Badge variant={twoFaEnabled ? "default" : "secondary"}>{twoFaEnabled ? t("authfix.twoFaOn") : t("authfix.twoFaOff")}</Badge>
+            </div>
+            {twoFaEnabled ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCode("");
+                  setTwoFaError(null);
+                  setDisableOpen(true);
+                }}
+              >
+                {t("authfix.twoFaDisable")}
+              </Button>
+            ) : (
+              <Button size="sm" disabled={twoFaBusy} onClick={startSetup}>
+                {twoFaBusy && <RefreshCw className="size-3.5 animate-spin" />}
+                {t("authfix.twoFaEnable")}
+              </Button>
+            )}
+          </div>
+          <p className="text-sm text-muted-foreground">{t("authfix.twoFaDesc")}</p>
+        </div>
+      </SectionCard>
+
+      {/* 2FA enable dialog */}
+      <Dialog open={setupOpen} onOpenChange={(o) => { if (!o) { setSetupOpen(false); setSetup(null); setCode(""); setTwoFaError(null); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("authfix.twoFaSetupTitle")}</DialogTitle>
+            <DialogDescription>{t("authfix.twoFaSetupDesc")}</DialogDescription>
+          </DialogHeader>
+          {setup && (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="twofa-secret">{t("authfix.twoFaSecret")}</Label>
+                <div className="flex items-center gap-2" dir="ltr">
+                  <code id="twofa-secret" className="flex-1 select-all rounded-md bg-muted px-3 py-2 font-mono text-xs break-all">
+                    {setup.secret}
+                  </code>
+                  <Button type="button" variant="outline" size="icon" className="size-9 shrink-0" aria-label={t("common.copy")} onClick={() => void navigator.clipboard?.writeText(setup.secret).catch(() => {})}>
+                    <Copy className="size-4" aria-hidden />
+                  </Button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="twofa-code">{t("authfix.twoFaCode")}</Label>
+                <Input
+                  id="twofa-code"
+                  dir="ltr"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  className="tracking-widest"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="123456"
+                />
+              </div>
+              {twoFaError && (
+                <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {twoFaError}
+                </p>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setSetupOpen(false); setSetup(null); setCode(""); }}>
+              {t("common.cancel")}
+            </Button>
+            <Button onClick={confirmEnable} disabled={twoFaBusy || code.trim().length !== 6}>
+              {twoFaBusy && <RefreshCw className="size-4 animate-spin" />}
+              {t("authfix.twoFaConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 2FA disable dialog */}
+      <Dialog open={disableOpen} onOpenChange={(o) => { if (!o) { setDisableOpen(false); setCode(""); setTwoFaError(null); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("authfix.twoFaDisableTitle")}</DialogTitle>
+            <DialogDescription>{t("authfix.twoFaDisableDesc")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="twofa-disable-code">{t("authfix.twoFaCode")}</Label>
+              <Input
+                id="twofa-disable-code"
+                dir="ltr"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                className="tracking-widest"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                placeholder="123456"
+              />
+            </div>
+            {twoFaError && (
+              <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {twoFaError}
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setDisableOpen(false); setCode(""); }}>
+              {t("common.cancel")}
+            </Button>
+            <Button variant="destructive" onClick={confirmDisable} disabled={twoFaBusy || code.trim().length !== 6}>
+              {twoFaBusy && <RefreshCw className="size-4 animate-spin" />}
+              {t("authfix.twoFaDisableConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

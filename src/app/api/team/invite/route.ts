@@ -6,7 +6,8 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireAuth } from "@/lib/server/guard";
 import { rateLimit } from "@/lib/server/ratelimit";
 import { getEntitlements } from "@/lib/server/usage";
-import { newToken } from "@/lib/server/auth";
+import { newToken, baseUrl } from "@/lib/server/auth";
+import { tplTeamInvite, sendEmailSafe } from "@/lib/server/email";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toInviteDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -19,6 +20,18 @@ const schema = z.object({
 // Invite links lapse after 7 days — enforced on accept (register route) and
 // surfaced as `expired` in the team list DTO. Refreshed on every re-invite.
 const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
+
+/** Fire-and-forget invite email (deep-links ?invite=TOKEN into sign-up). */
+async function sendInviteEmail(orgId: string, email: string, token: string): Promise<void> {
+  try {
+    const org = await db.organization.findUnique({ where: { id: orgId }, select: { name: true, locale: true } });
+    if (!org) return;
+    const link = `${await baseUrl()}/?invite=${token}`;
+    sendEmailSafe(email, tplTeamInvite(link, org.name, org.locale === "en" ? "en" : "ar"));
+  } catch (err) {
+    console.error("[invite] email skipped", err);
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -55,6 +68,7 @@ export async function POST(req: NextRequest) {
         data: { role, token: newToken(), invitedBy: ctx.userName, expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
       });
       await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_INVITE, resourceRef: invite.id, metadata: { email: normalized, role, reinvited: true } });
+      await sendInviteEmail(ctx.orgId, invite.email, invite.token);
       return jsonOk({ invite: toInviteDTO(invite) });
     }
 
@@ -93,6 +107,7 @@ export async function POST(req: NextRequest) {
         throw err;
       });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_INVITE, resourceRef: invite.id, metadata: { email: normalized, role } });
+    await sendInviteEmail(ctx.orgId, invite.email, invite.token);
     return jsonOk({ invite: toInviteDTO(invite) });
   } catch (e) {
     return handleApiError(e);

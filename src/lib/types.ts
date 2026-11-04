@@ -32,6 +32,8 @@ export interface AuthUser {
   email: string;
   name: string;
   locale: string;
+  emailVerified: boolean;
+  twoFactorEnabled: boolean;
 }
 
 export interface OrgDTO {
@@ -387,6 +389,7 @@ export const API_ERROR_CODES = {
   NOT_FOUND: "NOT_FOUND",
   VALIDATION: "VALIDATION",
   RATE_LIMIT: "RATE_LIMIT",
+  TWO_FA_REQUIRED: "TWO_FA_REQUIRED",
   QUOTA: "QUOTA_EXCEEDED",
   CONFLICT: "CONFLICT",
   INTERNAL: "INTERNAL",

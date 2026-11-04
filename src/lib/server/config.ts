@@ -1,0 +1,58 @@
+import "server-only";
+import { z } from "zod";
+
+/**
+ * Central environment configuration — the single place that reads process.env.
+ * Fails fast on genuinely-broken production config; warns (never crashes) in
+ * development/sandbox so the local demo keeps booting without any env setup.
+ */
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  DEMO_MODE: z.enum(["true", "false"]).optional(),
+  APP_URL: z.string().url().optional(),
+  AUTH_SECRET: z.string().min(16).optional(),
+  RESEND_API_KEY: z.string().min(1).optional(),
+  EMAIL_FROM: z.string().optional(),
+  AI_PROVIDER: z.enum(["zai", "openai"]).optional(),
+  AI_API_KEY: z.string().min(1).optional(),
+  AI_BASE_URL: z.string().url().optional(),
+  AI_CHAT_MODEL: z.string().optional(),
+  REDIS_URL: z.string().optional(),
+});
+
+const parsed = envSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  // Unknown/invalid env values — fall back to defaults rather than crash, but
+  // make the problem loud in the logs.
+  console.warn("[config] invalid environment values — using safe defaults:", parsed.error.flatten().fieldErrors);
+}
+
+const env = parsed.success
+  ? parsed.data
+  : (envSchema.parse({ NODE_ENV: process.env.NODE_ENV ?? "development" }) as z.infer<typeof envSchema>);
+
+export const IS_PROD = env.NODE_ENV === "production";
+
+/** Demo mode: explicit override wins; otherwise ON in dev/sandbox, OFF in prod. */
+export const DEMO_MODE: boolean = (env.DEMO_MODE ?? (IS_PROD ? "false" : "true")) === "true";
+
+/** Absolute base URL used in emails/links. Required in production. */
+export const APP_URL: string = env.APP_URL ?? (IS_PROD ? "" : "http://localhost:3000");
+
+export const AUTH_SECRET = env.AUTH_SECRET ?? "";
+export const RESEND_API_KEY = env.RESEND_API_KEY ?? "";
+export const EMAIL_FROM = env.EMAIL_FROM ?? "Wasil AI <onboarding@resend.dev>";
+export const AI_PROVIDER = env.AI_PROVIDER ?? "zai";
+export const AI_API_KEY = env.AI_API_KEY ?? "";
+export const AI_BASE_URL = env.AI_BASE_URL ?? "";
+export const AI_CHAT_MODEL = env.AI_CHAT_MODEL ?? "";
+export const REDIS_URL = env.REDIS_URL ?? "";
+
+/** Boot-time gate for production deploys: crash early on unusable config. */
+export function assertProductionConfig(): void {
+  const problems: string[] = [];
+  if (IS_PROD && !APP_URL) problems.push("APP_URL is required in production (absolute base URL for email links)");
+  if (IS_PROD && !AUTH_SECRET) problems.push("AUTH_SECRET is required in production (min 16 chars)");
+  if (problems.length) throw new Error(`[config] production misconfiguration:\n- ${problems.join("\n- ")}`);
+}

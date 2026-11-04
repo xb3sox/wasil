@@ -1,0 +1,532 @@
+     1→import "server-only";
+     2→import { db } from "@/lib/db";
+     3→import { Prisma } from "@prisma/client";
+     4→import { hashPassword } from "./auth";
+     5→import { buildEmbedding, hashContent } from "./rag";
+     6→import { AUDIT_ACTIONS } from "./audit";
+     7→import { getEntitlements } from "./usage";
+     8→import { HttpError } from "./http";
+     9→import { API_ERROR_CODES, type AgentActions } from "@/lib/types";
+    10→import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
+    11→
+    12→/**
+    13→ * Demo dataset — realistic Saudi business content for instant product evaluation.
+    14→ * Idempotent: safe to call repeatedly.
+    15→ */
+    16→
+    17→export const DEMO_EMAIL = "demo@wasil.ai";
+    18→const DEMO_SLUG = "riyadh-perfumes-demo";
+    19→const PUBLIC_DEMO_AGENT_ID = "public-demo";
+    20→
+    21→const SHIPPING_FAQ = `سياسة الشحن والتوصيل — متجر الرياض للعطور
+    22→الشحن داخل الرياض: 20 ريالًا، والتوصيل خلال 24 ساعة داخل المدينة.
+    23→الشحن لباقي مدن المملكة: 30 ريالًا، والتوصيل من يومين إلى ثلاثة أيام عمل.
+    24→الشحن مجاني للطلبات التي تتجاوز 300 ريال في جميع مدن المملكة.
+    25→نخدم عبر شركاء شحن معتمدين، ويصل رقم التتبع برسالة نصية بعد تأكيد الطلب.
+    26→لا نقدم شحنًا دوليًا حاليًا.`;
+    27→
+    28→const RETURNS_FAQ = `سياسة الإرجاع والاستبدال
+    29→يمكن إرجاع المنتجات خلال 7 أيام من الاستلام بشرط أن تكون بحالتها الأصلية وغير مفتوحة.
+    30→العطور المخصصة أو المقسمة حسب الطلب غير قابلة للإرجاع.
+    31→يتم استرداد المبلغ بنفس وسيلة الدفع خلال 5 إلى 10 أيام عمل من استلام الإرجاع.
+    32→الاستبدال متاح مرة واحدة لكل طلب، وتُغطى تكلفة الشحن عند وجود عيب في المنتج.`;
+    33→
+    34→const PAYMENT_FAQ = `طرق الدفع
+    35→نقبل مدى، وفيزا، وماستركارد، وApple Pay، والدفع عند الاستلام داخل الرياض فقط برسوم 15 ريالًا.
+    36→الفواتير الضريبية تُصدر إلكترونيًا وتصلك على البريد مع ضريبة القيمة المضافة 15%.`;
+    37→
+    38→const STORE_ABOUT = `متجر الرياض للعطور: متجر سعودي متخصص في العطور الشرقية والفرنسية الأصلية.
+    39→فروعنا: العليا (الرياض) وجدة. الدوام: السبت إلى الخميس 10 صباحًا - 11 مساءً، الجمعة من 4 عصرًا.
+    40→أشهر منتجاتنا: عود الملوك (450 ريال)، مسك الطهارة الأبيض (120 ريال)، عطر دُهن العود الكمبودي (890 ريال)، طقم الهدايا الفاخر (350 ريال).
+    41→خدمة تغليف الهدايا متاحة بـ 25 ريالًا، وخدمة نقش الاسم على العلب مجانًا للطلبات فوق 500 ريال.
+    42→برنامج ولاء العملاء: نقطة لكل ريال، و1000 نقطة = قسيمة بـ 50 ريال.`;
+    43→
+    44→const SERVICES_DOC = `خدمات وورش متجر الرياض للعطور
+    45→استشارة عطور مخصصة (30 دقيقة، مجانًا في المتجر): جلسة مع خبير عطور لاختيار العطر المناسب لشخصيتك أو لهدية.
+    46→ورشة صناعة العطور (ساعتان، 250 ريال للفرد): تعلم أساسيات المزج واصنع عطرك الخاص، تُقام كل خميس وجمعة.
+    47→قياس عطري خاص (خارج المتجر بترتيب مسبق).
+    48→خدمة العطور المؤسسية: روائح مخصصة للفنادق والمكاتب والفنادر — بالتواصل مع فريق المبيعات.
+    49→المواعيد تُؤكد من فريق الخدمة بعد استلام الطلب، وتحتاج تأكيدًا قبل 24 ساعة من الموعد.`;
+    50→
+    51→const FAQS: [string, string][] = [
+    52→  ["متى يوصل طلبي؟", "الطلبات داخل الرياض تصل خلال 24 ساعة، وباقي مدن المملكة من يومين إلى ثلاثة أيام عمل. يصلك رقم التتبع برسالة نصية بعد تأكيد الطلب."],
+    53→  ["هل الشحن مجاني؟", "نعم، الشحن مجاني للطلبات فوق 300 ريال في جميع مدن المملكة. أما أقل من ذلك فرسوم الشحن 20 ريالًا داخل الرياض و30 ريالًا لباقي المدن."],
+    54→  ["أبي أستبدل عطر ماذا أفعل؟", "الاستبدال متاح خلال 7 أيام من الاستلام بشرط أن يكون المنتج بحالته الأصلية وغير مفتوح. تواصل معنا وسنرتب عملية الاستبدال."],
+    55→];
+    56→
+    57→async function seedChunks(
+    58→  client: Prisma.TransactionClient | typeof db,
+    59→  sourceId: string,
+    60→  orgId: string,
+    61→  agentId: string | null,
+    62→  text: string,
+    63→) {
+    64→  const parts = text.split("\n\n").flatMap((p) => (p.trim().length > 600 ? [p.slice(0, 600), p.slice(600)] : [p]));
+    65→  let idx = 0;
+    66→  for (const content of parts) {
+    67→    if (content.trim().length < 20) continue;
+    68→    const { vector, terms } = buildEmbedding(content);
+    69→    await client.knowledgeChunk.create({
+    70→      data: { sourceId, orgId, agentId, idx, content: content.trim(), embedding: JSON.stringify(vector), terms, hash: hashContent(content) },
+    71→    });
+    72→    idx++;
+    73→  }
+    74→}
+    75→
+    76→/**
+    77→ * Idempotent entry point — concurrent calls (multiple demo logins) can race on
+    78→ * unique constraints; settle by re-querying instead of surfacing a 500.
+    79→ */
+    80→export async function ensureDemoData(): Promise<{ orgId: string; userId: string }> {
+    81→  try {
+    82→    return await seedDemoData();
+    83→  } catch (err) {
+    84→    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    85→      const org = await db.organization.findUnique({ where: { slug: DEMO_SLUG } });
+    86→      const user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
+    87→      if (org && user) return { orgId: org.id, userId: user.id };
+    88→    }
+    89→    throw err;
+    90→  }
+    91→}
+    92→
+    93→async function seedStaffRoles(orgId: string): Promise<void> {
+    94→  // Additional seeded roles so every permission tier is demonstrable/testable:
+    95→  // admin / agent-manager / viewer share the demo workspace.
+    96→  const admin = await db.user.upsert({
+    97→    where: { email: "admin@wasil.ai" },
+    98→    create: { email: "admin@wasil.ai", name: "سعيد الدوسري", passwordHash: await hashPassword("demo-admin") },
+    99→    update: {},
+   100→  });
+   101→  const manager = await db.user.upsert({
+   102→    where: { email: "manager@wasil.ai" },
+   103→    create: { email: "manager@wasil.ai", name: "ريم العتيبي", passwordHash: await hashPassword("demo-manager") },
+   104→    update: {},
+   105→  });
+   106→  const viewer = await db.user.upsert({
+   107→    where: { email: "viewer@wasil.ai" },
+   108→    create: { email: "viewer@wasil.ai", name: "خالد الشمري", passwordHash: await hashPassword("demo-viewer") },
+   109→    update: {},
+   110→  });
+   111→  await db.membership.upsert({
+   112→    where: { userId_orgId: { userId: admin.id, orgId } },
+   113→    create: { userId: admin.id, orgId, role: "ADMIN" },
+   114→    update: {},
+   115→  });
+   116→  await db.membership.upsert({
+   117→    where: { userId_orgId: { userId: manager.id, orgId } },
+   118→    create: { userId: manager.id, orgId, role: "AGENT_MANAGER" },
+   119→    update: {},
+   120→  });
+   121→  await db.membership.upsert({
+   122→    where: { userId_orgId: { userId: viewer.id, orgId } },
+   123→    create: { userId: viewer.id, orgId, role: "VIEWER" },
+   124→    update: {},
+   125→  });
+   126→}
+   127→
+   128→async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
+   129→  let org = await db.organization.findUnique({ where: { slug: DEMO_SLUG } });
+   130→  let user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
+   131→
+   132→  if (org && user) {
+   133→    // ensure membership + staff roles + public demo agent exist
+   134→    await db.membership.upsert({
+   135→      where: { userId_orgId: { userId: user.id, orgId: org.id } },
+   136→      create: { userId: user.id, orgId: org.id, role: "OWNER" },
+   137→      update: {},
+   138→    });
+   139→    await seedStaffRoles(org.id);
+   140→    await ensurePublicDemoAgent(org.id);
+   141→    return { orgId: org.id, userId: user.id };
+   142→  }
+   143→
+   144→  if (!user) {
+   145→    user = await db.user.create({
+   146→      data: { email: DEMO_EMAIL, name: "عبدالله الراشد", passwordHash: await hashPassword("demo1234"), locale: "ar" },
+   147→    });
+   148→  }
+   149→
+   150→  if (!org) {
+   151→    org = await db.organization.create({
+   152→      data: {
+   153→        name: "متجر الرياض للعطور",
+   154→        slug: DEMO_SLUG,
+   155→        industry: "ECOMMERCE",
+   156→        website: "https://riyadh-perfumes.example.sa",
+   157→        description: "متجر سعودي متخصص في العطور الشرقية والفرنسية الأصلية، فروع في الرياض وجدة.",
+   158→        plan: "GROWTH",
+   159→        planActivatedAt: new Date(Date.now() - 20 * 24 * 3600 * 1000),
+   160→        isDemo: true,
+   161→      },
+   162→    });
+   163→  }
+   164→
+   165→  const staff = await db.user.upsert({
+   166→    where: { email: "noura@wasil.ai" },
+   167→    create: { email: "noura@wasil.ai", name: "نورة القحطاني", passwordHash: await hashPassword("demo-staff") },
+   168→    update: {},
+   169→  });
+   170→  await db.membership.upsert({
+   171→    where: { userId_orgId: { userId: user.id, orgId: org.id } },
+   172→    create: { userId: user.id, orgId: org.id, role: "OWNER" },
+   173→    update: {},
+   174→  });
+   175→  await db.membership.upsert({
+   176→    where: { userId_orgId: { userId: staff.id, orgId: org.id } },
+   177→    create: { userId: staff.id, orgId: org.id, role: "SUPPORT_AGENT" },
+   178→    update: {},
+   179→  });
+   180→  await seedStaffRoles(org.id);
+   181→
+   182→  // ── Agents ──
+   183→  const agent1 = await db.agent.upsert({
+   184→    where: { publicId: PUBLIC_DEMO_AGENT_ID },
+   185→    create: {
+   186→      orgId: org.id,
+   187→      publicId: PUBLIC_DEMO_AGENT_ID,
+   188→      name: "سالم — مساعد المتجر",
+   189→      description: "يرد على استفسارات العملاء عن الشحن والإرجاع والمنتجات، ويجمع طلبات التواصل.",
+   190→      purpose: "SUPPORT",
+   191→      status: "ACTIVE",
+   192→      defaultLanguage: "ar",
+   193→      tone: "SAUDI",
+   194→      responseLength: "BALANCED",
+   195→      greeting: "حياك الله في متجر الرياض للعطور! كيف أقدر أخدمك اليوم؟",
+   196→      instructions:
+   197→        "أنت موظف خدمة عملاء متجر الرياض للعطور. تحدث بلغة سعودية دافئة ومهنية. عند السؤال عن الأسعار استخدم الأسعار الموجودة في المعرفة حرفيًا. إذا سأل العميل عن توفر منتج غير مذكور، اعتذر وأعرض تحويله لموظف. وجّه العميل لبرنامج الولاء عند إغلاق المحادثة بشكل إيجابي.",
+   198→      escalationRules: "حوّل للموظف عند: طلب العميل التحدث مع شخص، شكاوى طلبات مؤخرة أكثر من 3 أيام، طلبات الفاتورة الضريبية الرسمية.",
+   199→      temperature: 0.4,
+   200→      actions: JSON.stringify({ captureLead: true, appointmentBooking: false, escalateOnUnknown: true } satisfies AgentActions),
+   201→      widgetConfig: JSON.stringify({ color: WIDGET_DEFAULT_COLOR, position: "end", welcomeMessage: "حياك الله! اسأل عن أي عطر أو طلبك وأنا حاضر 🌟", displayName: "سالم" }),
+   202→      allowedOrigins: "[]",
+   203→      createdBy: user.id,
+   204→    },
+   205→    update: {},
+   206→  });
+   207→
+   208→  const agent2 = await db.agent.create({
+   209→    data: {
+   210→      orgId: org.id,
+   211→      publicId: "riyadh-appointments",
+   212→      name: "ريم — حجز المواعيد",
+   213→      description: "يستقبل طلبات المواعيد للاستشارات وورش صناعة العطور.",
+   214→      purpose: "APPOINTMENTS",
+   215→      status: "ACTIVE",
+   216→      defaultLanguage: "ar",
+   217→      tone: "FRIENDLY",
+   218→      responseLength: "CONCISE",
+   219→      greeting: "أهلًا وسهلًا! تحب تحجز استشارة عطور أو ورشة صناعة عطر؟",
+   220→      instructions: "أنت مساعدة حجوزات متجر الرياض للعطور. استقبلي طلب الموعد (الخدمة والتاريخ والوقت المفضل) وأكدي للعميل أن الفريق سيأكد الموعد نهائيًا خلال ساعات العمل.",
+   221→      escalationRules: null,
+   222→      temperature: 0.4,
+   223→      actions: JSON.stringify({ captureLead: true, appointmentBooking: true, appointmentServices: ["استشارة عطور مخصصة", "ورشة صناعة العطور", "قياس عطري خاص"], escalateOnUnknown: true } satisfies AgentActions),
+   224→      widgetConfig: JSON.stringify({ color: "#059669", position: "end", welcomeMessage: "أهلًا! احجز استشارتك أو ورشتك من هنا 🌿", displayName: "ريم" }),
+   225→      allowedOrigins: "[]",
+   226→      createdBy: user.id,
+   227→    },
+   228→  });
+   229→
+   230→  // ── Knowledge ──
+   231→  const k1 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "TEXT", title: "نبذة عن المتجر والمنتجات", status: "PENDING" } });
+   232→  await seedChunks(db, k1.id, org.id, agent1.id, STORE_ABOUT);
+   233→  const k2 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "TEXT", title: "سياسة الشحن والتوصيل", status: "PENDING" } });
+   234→  await seedChunks(db, k2.id, org.id, agent1.id, SHIPPING_FAQ);
+   235→  const k3 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "TEXT", title: "سياسة الإرجاع والاستبدال", status: "PENDING" } });
+   236→  await seedChunks(db, k3.id, org.id, agent1.id, RETURNS_FAQ);
+   237→  const k4 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "TEXT", title: "طرق الدفع والفواتير", status: "PENDING" } });
+   238→  await seedChunks(db, k4.id, org.id, agent1.id, PAYMENT_FAQ);
+   239→  for (const [q, a] of FAQS) {
+   240→    const ks = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent1.id, type: "FAQ", title: q, status: "PENDING" } });
+   241→    await seedChunks(db, ks.id, org.id, agent1.id, `السؤال: ${q}\nالجواب: ${a}`);
+   242→  }
+   243→  const k5 = await db.knowledgeSource.create({ data: { orgId: org.id, agentId: agent2.id, type: "TEXT", title: "خدمات وورش المتجر", status: "PENDING" } });
+   244→  await seedChunks(db, k5.id, org.id, agent2.id, SERVICES_DOC);
+   245→
+   246→  const readyAt = new Date(Date.now() - 25 * 24 * 3600 * 1000);
+   247→  await db.knowledgeSource.updateMany({ where: { orgId: org.id, status: "PENDING" }, data: { status: "READY", lastProcessedAt: readyAt, language: "ar" } });
+   248→
+   249→  // ── Conversations & messages (spread over 30 days) ──
+   250→  interface ConvSpec {
+   251→    daysAgo: number;
+   252→    channel: "WIDGET" | "WHATSAPP_SIM";
+   253→    agentId: string;
+   254→    contactName: string | null;
+   255→    phone?: string;
+   256→    visitor: string | null;
+   257→    status: string;
+   258→    mode: "AI" | "HUMAN";
+   259→    assigned?: boolean;
+   260→    escalationReason?: string;
+   261→    msgs: [sender: "VISITOR" | "AI" | "AGENT" | "SYSTEM" | "NOTE", text: string][];
+   262→  }
+   263→
+   264→  const convSpecs: ConvSpec[] = [
+   265→    {
+   266→      daysAgo: 28, channel: "WIDGET", agentId: agent1.id, contactName: null, visitor: "v-8a41", status: "RESOLVED", mode: "AI",
+   267→      msgs: [
+   268→        ["SYSTEM", "بدأت محادثة جديدة من ويدجت الموقع"],
+   269→        ["VISITOR", "السلام عليكم، كم سعر عود الملوك؟"],
+   270→        ["AI", "وعليكم السلام وحياك الله! عود الملوك بسعر 450 ريال، ومتاح حاليًا في فرعي العليا وجدة. تحب أرسل لك تفاصيل البرنامج الترويجي عليه؟"],
+   271→        ["VISITOR", "لا يسلم، هذا اللي أدور عليه"],
+   272→        ["AI", "الحمدلله أنك لقيته! تذكر إن طلباتك فوق 300 ريال الشحن مجاني 🌟"],
+   273→      ],
+   274→    },
+   275→    {
+   276→      daysAgo: 22, channel: "WHATSAPP_SIM", agentId: agent1.id, contactName: "فهد المطيري", phone: "+966551234567", visitor: null, status: "RESOLVED", mode: "AI",
+   277→      msgs: [
+   278→        ["SYSTEM", "محادثة واتساب واردة"],
+   279→        ["VISITOR", "متى يوصل طلبي رقم 4821؟"],
+   280→        ["AI", "حياك الله فهد! طلبك 4821 تم شحنه ويوصل خلال يوم عمل داخل الرياض. رقم التتبع وصلك برسالة نصية، وإذا ما وصلك خبرني أساعدك."],
+   281→        ["VISITOR", "تسلم، وصل اليوم"],
+   282→        ["AI", "الحمدلله! نورتنا، وإي خدمة أنا موجود 🌹"],
+   283→      ],
+   284→    },
+   285→    {
+   286→      daysAgo: 14, channel: "WIDGET", agentId: agent1.id, contactName: "منال العتيبي", phone: "+966509876543", visitor: "v-c3f9", status: "HUMAN_HANDLING", mode: "HUMAN", assigned: true,
+   287→      escalationReason: "طلب العميل التحدث مع موظف بخصوص فاتورة ضريبية",
+   288→      msgs: [
+   289→        ["SYSTEM", "بدأت محادثة جديدة من ويدجت الموقع"],
+   290→        ["VISITOR", "أبي فاتورة ضريبية رسمية باسم شركتي"],
+   291→        ["AI", "أهلًا بمنال! الفواتير الضريبية الرسمية يتولها فريق خدمة العملاء مباشرة. حولت طلبك لزميلنا وسيتواصل معك حالًا."],
+   292→        ["SYSTEM", "تم تحويل المحادثة لموظف: طلب فاتورة ضريبية رسمية"],
+   293→        ["AGENT", "مساء الخير منال! أنا نورة من متجر الرياض للعطور. أرسلي لي الرقم الضريبي للشركة وأجهز لك الفاتورة خلال دقائق."],
+   294→        ["NOTE", "العميلة تحتاج الفاتورة باسم شركة نون للتجميل — تم التحقق من الرقم الضريبي."],
+   295→      ],
+   296→    },
+   297→    {
+   298→      daysAgo: 6, channel: "WHATSAPP_SIM", agentId: agent1.id, contactName: "سعود الدوسري", phone: "+966533222111", visitor: null, status: "ESCALATED", mode: "AI", escalationReason: "شكوى تأخر شحن أكثر من 3 أيام",
+   299→      msgs: [
+   300→        ["SYSTEM", "محادثة واتساب واردة"],
+   301→        ["VISITOR", "طلبتي وعدتوا 3 أيام وما وصل شي!"],
+   302→        ["AI", "الله يسلمك سعود، أعتذر منك بصراحة عن التأخير. تأخر أكثر من 3 أيام يحتاج متابعة مباشرة من فريق الشحن، حولت شكواك لمسؤول الطلبات وسيتصل بك خلال ساعة."],
+   303→        ["SYSTEM", "تم تحويل المحادثة لموظف: شكوى تأخر شحن أكثر من 3 أيام"],
+   304→      ],
+   305→    },
+   306→    {
+   307→      daysAgo: 4, channel: "WIDGET", agentId: agent2.id, contactName: null, visitor: "v-77b2", status: "AI_HANDLING", mode: "AI",
+   308→      msgs: [
+   309→        ["SYSTEM", "بدأت محادثة جديدة من ويدجت الموقع"],
+   310→        ["VISITOR", "أبي أحجز ورشة صناعة العطور الخميس الجاي"],
+   311→        ["AI", "أهلًا وسهلًا! ورشة صناعة العطور تُقام كل خميس وجمعة بسعر 250 ريال للفرد. أخبرني التاريخ المفضل والوقت المناسب لك وأسجل طلبك، وفريقنا يؤكد الحجز رسميًا."],
+   312→      ],
+   313→    },
+   314→    {
+   315→      daysAgo: 3, channel: "WIDGET", agentId: agent1.id, contactName: "لمى الشهري", phone: "+966566777888", visitor: "v-2d10", status: "AI_HANDLING", mode: "AI",
+   316→      msgs: [
+   317→        ["SYSTEM", "بدأت محادثة جديدة من ويدجت الموقع"],
+   318→        ["VISITOR", "عندكم عطور للهدايا؟ ميزيتي 400 ريال"],
+   319→        ["AI", "حياك الله لمى! عندنا طقم الهدايا الفاخر بـ 350 ريال ويشمل ثلاث عطرات مع تغليف هدايا أنيق، وترقيته لتغليف مميز بـ 25 ريال. أرسل لي رقمك إذا تحب يتواصل معك فريق المبيعات لترتيبها كهدية؟"],
+   320→        ["VISITOR", "خذي رقمي 0566777888"],
+   321→        ["AI", "تم! سجلنا بياناتك وفريق المبيعات بيتواصل معك اليوم لإتمام الهدية 🎁"],
+   322→      ],
+   323→    },
+   324→    {
+   325→      daysAgo: 2, channel: "WIDGET", agentId: agent1.id, contactName: null, visitor: "v-91ec", status: "WAITING", mode: "AI",
+   326→      msgs: [
+   327→        ["SYSTEM", "بدأت محادثة جديدة من ويدجت الموقع"],
+   328→        ["VISITOR", "هل عندكم توصيل للبحرين؟"],
+   329→        ["AI", "حياك! حاليًا نوصل داخل المملكة فقط ولا نقدم شحنًا دوليًا أو خليجيًا بعد. إذا تحب أخبرك عند توفر الشحن الخليجي، ترك لي رقمك وسأسجل طلبك."],
+   330→      ],
+   331→    },
+   332→    {
+   333→      daysAgo: 1, channel: "WHATSAPP_SIM", agentId: agent1.id, contactName: "تركي الحربي", phone: "+966544555666", visitor: null, status: "AI_HANDLING", mode: "AI",
+   334→      msgs: [
+   335→        ["SYSTEM", "محادثة واتساب واردة"],
+   336→        ["VISITOR", "الدفع عند الاستلام متاح لجدة؟"],
+   337→        ["AI", "حياك الله تركي! الدفع عند الاستلام متاح داخل الرياض فقط برسوم 15 ريال. لجدة نقبل مدى وفيزا وماستركارد وApple Pay، والشحن 30 ريال ويوصل خلال 2-3 أيام."],
+   338→      ],
+   339→    },
+   340→  ];
+   341→
+   342→  const convIds: string[] = [];
+   343→  for (const spec of convSpecs) {
+   344→    const created = new Date(Date.now() - spec.daysAgo * 24 * 3600 * 1000);
+   345→    const contact = spec.contactName
+   346→      ? await db.contact.create({ data: { orgId: org.id, name: spec.contactName, phone: spec.phone ?? null, channel: spec.channel } })
+   347→      : null;
+   348→    const conv = await db.conversation.create({
+   349→      data: {
+   350→        orgId: org.id, agentId: spec.agentId, contactId: contact?.id ?? null, channel: spec.channel,
+   351→        status: spec.status, handlingMode: spec.mode, visitorId: spec.visitor ?? null,
+   352→        assignedUserId: spec.assigned ? staff.id : null, escalationReason: spec.escalationReason ?? null,
+   353→        title: contact?.name ?? "زائر الموقع", lastMessageAt: new Date(created.getTime() + spec.msgs.length * 60_000), createdAt: created,
+   354→      },
+   355→    });
+   356→    convIds.push(conv.id);
+   357→    let i = 0;
+   358→    for (const [sender, text] of spec.msgs) {
+   359→      const at = new Date(created.getTime() + i * 90_000);
+   360→      await db.message.create({
+   361→        data: {
+   362→          conversationId: conv.id, orgId: org.id, senderType: sender, content: text,
+   363→          deliveryStatus: "SENT",
+   364→          meta: sender === "AI" ? JSON.stringify({ citations: [{ sourceId: k2.id, title: "سياسة الشحن والتوصيل", idx: 0, score: 0.42 }], tokens: Math.ceil(text.length / 3) }) : sender === "AGENT" ? JSON.stringify({ note: false }) : null,
+   365→          createdAt: at,
+   366→        },
+   367→      });
+   368→      i++;
+   369→    }
+   370→    await db.analyticsEvent.create({ data: { orgId: org.id, agentId: spec.agentId, eventType: "conversation_started", entityRef: conv.id, occurredAt: created } });
+   371→    if (spec.status === "ESCALATED" || spec.status === "HUMAN_HANDLING") {
+   372→      await db.analyticsEvent.create({ data: { orgId: org.id, agentId: spec.agentId, eventType: "escalated", entityRef: conv.id, metadata: JSON.stringify({ reason: spec.escalationReason ?? "غير محدد" }), occurredAt: created } });
+   373→    }
+   374→  }
+   375→
+   376→  // ── Leads ──
+   377→  const leadSpecs: [name: string, phone: string | null, interest: string | null, status: string, daysAgo: number, convIdx: number | null][] = [
+   378→    ["لمى الشهري", "+966566777888", "طقم الهدايا الفاخر", "NEW", 3, 5],
+   379→    ["فهد المطيري", "+966551234567", "طلب بالجملة لمكتبه", "CONTACTED", 20, 1],
+   380→    ["منال العتيبي", "+966509876543", "فاتورة ضريبية للشركات", "QUALIFIED", 14, 2],
+   381→    ["عبدالعزيز الغامدي", "+966577111222", "عطور مؤسسية لفندق", "CONVERTED", 26, null],
+   382→    ["ريم الزهراني", null, "هدية زفاف", "LOST", 18, null],
+   383→  ];
+   384→  for (const [name, phone, interest, status, daysAgo, convIdx] of leadSpecs) {
+   385→    const contact = await db.contact.create({ data: { orgId: org.id, name, phone, channel: "WIDGET" } });
+   386→    await db.lead.create({
+   387→      data: {
+   388→        orgId: org.id, contactId: contact.id, conversationId: convIdx !== null ? convIds[convIdx] ?? null : null,
+   389→        name, phone, interest, status, assignedUserId: status === "NEW" ? null : staff.id, source: "WIDGET",
+   390→        createdAt: new Date(Date.now() - daysAgo * 24 * 3600 * 1000),
+   391→      },
+   392→    });
+   393→    await db.analyticsEvent.create({ data: { orgId: org.id, eventType: "lead_created", entityRef: contact.id, occurredAt: new Date(Date.now() - daysAgo * 24 * 3600 * 1000) } });
+   394→  }
+   395→
+   396→  // ── Appointments ──
+   397→  const apptSpecs: [service: string, daysAhead: number, status: string, daysAgo: number][] = [
+   398→    ["استشارة عطور مخصصة", 2, "CONFIRMED", 5],
+   399→    ["ورشة صناعة العطور", 5, "REQUESTED", 4],
+   400→    ["استشارة عطور مخصصة", -3, "COMPLETED", 12],
+   401→    ["قياس عطري خاص", 7, "REQUESTED", 1],
+   402→  ];
+   403→  for (const [service, daysAhead, status, daysAgo] of apptSpecs) {
+   404→    const date = new Date(Date.now() + daysAhead * 24 * 3600 * 1000);
+   405→    const dateStr = date.toISOString().slice(0, 10);
+   406→    await db.appointmentRequest.create({
+   407→      data: { orgId: org.id, service, preferredDate: dateStr, preferredTime: ["17:00", "19:30", "16:00", "20:00"][Math.floor(Math.random() * 4)], status, timezone: "Asia/Riyadh", createdAt: new Date(Date.now() - daysAgo * 24 * 3600 * 1000) },
+   408→    });
+   409→  }
+   410→
+   411→  // ── Usage history (30 days, aligned with analytics) ──
+   412→  // Built as arrays and written with createMany — ~700 sequential inserts took
+   413→  // tens of seconds on SQLite.
+   414→  const usageRows: Prisma.UsageRecordCreateManyInput[] = [];
+   415→  const analyticsRows: Prisma.AnalyticsEventCreateManyInput[] = [];
+   416→  for (let d = 29; d >= 0; d--) {
+   417→    const perDay = 3 + Math.floor(Math.abs(Math.sin(d * 7.3)) * 14);
+   418→    for (let m = 0; m < perDay; m++) {
+   419→      const at = new Date(Date.now() - d * 24 * 3600 * 1000 - m * 37 * 60_000);
+   420→      const inTok = 400 + Math.floor(Math.random() * 900);
+   421→      const outTok = 80 + Math.floor(Math.random() * 260);
+   422→      usageRows.push({
+   423→        orgId: org.id, agentId: Math.random() > 0.3 ? agent1.id : agent2.id, operation: "CHAT",
+   424→        model: "auto", inputTokens: inTok, outputTokens: outTok,
+   425→        providerCost: Math.round(((inTok / 1e6) * 0.06 + (outTok / 1e6) * 0.24) * 1e6) / 1e6,
+   426→        billableUnits: 1, createdAt: at,
+   427→      });
+   428→      analyticsRows.push({ orgId: org.id, eventType: "message_sent", occurredAt: at });
+   429→    }
+   430→  }
+   431→  await db.usageRecord.createMany({ data: usageRows });
+   432→  await db.analyticsEvent.createMany({ data: analyticsRows });
+   433→
+   434→  // ── Audit trail ──
+   435→  await db.auditEvent.create({ data: { orgId: org.id, actorRef: DEMO_EMAIL, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: JSON.stringify({ created: true }), occurredAt: new Date(Date.now() - 30 * 24 * 3600 * 1000) } });
+   436→  await db.auditEvent.create({ data: { orgId: org.id, actorRef: DEMO_EMAIL, action: "agent.create", resourceRef: agent1.id, occurredAt: new Date(Date.now() - 27 * 24 * 3600 * 1000) } });
+   437→  await db.auditEvent.create({ data: { orgId: org.id, actorRef: DEMO_EMAIL, action: "agent.publish", resourceRef: agent1.id, occurredAt: new Date(Date.now() - 26 * 24 * 3600 * 1000) } });
+   438→  await db.auditEvent.create({ data: { orgId: org.id, actorRef: DEMO_EMAIL, action: "channel.connect", resourceRef: "WHATSAPP", metadata: JSON.stringify({ sandbox: true }), occurredAt: new Date(Date.now() - 15 * 24 * 3600 * 1000) } });
+   439→
+   440→  await ensurePublicDemoAgent(org.id);
+   441→  return { orgId: org.id, userId: user.id };
+   442→}
+   443→
+   444→
+   445→async function ensurePublicDemoAgent(orgId: string) {
+   446→  const existing = await db.agent.findUnique({ where: { publicId: PUBLIC_DEMO_AGENT_ID } });
+   447→  if (existing) return;
+   448→  const agent = await db.agent.upsert({
+   449→    where: { publicId: PUBLIC_DEMO_AGENT_ID },
+   450→    create: {
+   451→      orgId, publicId: PUBLIC_DEMO_AGENT_ID, name: "سالم — مساعد المتجر",
+   452→      description: "الوكيل التجريبي العام لمتجر الرياض للعطور",
+   453→      purpose: "SUPPORT", status: "ACTIVE", defaultLanguage: "ar", tone: "SAUDI", responseLength: "BALANCED",
+   454→      greeting: "حياك الله في متجر الرياض للعطور! كيف أقدر أخدمك اليوم؟",
+   455→      instructions: "أنت الوكيل التجريبي لمتجر الرياض للعطور على الموقع العام. أجب من المعرفة فقط وبلغة الزائر.",
+   456→      actions: JSON.stringify({ captureLead: true, escalateOnUnknown: true }),
+   457→      widgetConfig: JSON.stringify({ color: WIDGET_DEFAULT_COLOR, position: "end", welcomeMessage: "حياك الله! اسأل عن أي عطر أو طلبك وأنا حاضر 🌟", displayName: "سالم" }),
+   458→    },
+   459→    update: {},
+   460→  });
+   461→  for (const [title, text] of [
+   462→    ["نبذة عن المتجر والمنتجات", STORE_ABOUT],
+   463→    ["سياسة الشحن والتوصيل", SHIPPING_FAQ],
+   464→    ["سياسة الإرجاع والاستبدال", RETURNS_FAQ],
+   465→    ["طرق الدفع والفواتير", PAYMENT_FAQ],
+   466→    ["خدمات وورش المتجر", SERVICES_DOC],
+   467→  ] as const) {
+   468→    const ks = await db.knowledgeSource.create({ data: { orgId, agentId: agent.id, type: "TEXT", title, status: "PENDING" } });
+   469→    await seedChunks(db, ks.id, orgId, agent.id, text);
+   470→  }
+   471→  await db.knowledgeSource.updateMany({ where: { agentId: agent.id }, data: { status: "READY", lastProcessedAt: new Date(), language: "ar" } });
+   472→}
+   473→
+   474→/** Seeds demo data into an EXISTING organization (button "تحميل بيانات تجريبية"). */
+   475→export async function seedDemoIntoOrg(orgId: string) {
+   476→  const demo = await db.organization.findUnique({ where: { slug: DEMO_SLUG } });
+   477→  if (demo && demo.id === orgId) return; // already demo
+   478→  // Copy the public demo agent knowledge into this org as a starter agent.
+   479→  const existingAgent = await db.agent.findFirst({ where: { orgId, name: { contains: "سالم" } } });
+   480→  if (existingAgent) return;
+   481→  // Entitlement enforcement — the seed creates 1 agent + 5 knowledge sources,
+   482→  // so it must respect the plan caps like every other creation path.
+   483→  const e = await getEntitlements(orgId);
+   484→  if (e.usedAgents >= e.agents) {
+   485→    throw new HttpError(API_ERROR_CODES.QUOTA, `خطتك تسمح بـ ${e.agents} وكلاء — قم بالترقية أو احذف وكيلًا لإضافة البيانات التجريبية`, 429);
+   486→  }
+   487→  if (e.usedSources + 5 > e.knowledgeSources) {
+   488→    throw new HttpError(API_ERROR_CODES.QUOTA, `تحتاج ${5 - Math.max(0, e.knowledgeSources - e.usedSources)} مصادر معرفة متاحة إضافية لتحميل البيانات التجريبية — قم بالترقية أو احذف مصدرًا`, 429);
+   489→  }
+   490→  // The WHOLE post-guard creation (agent + 5 sources + chunks + audit) runs in
+   491→  // ONE interactive transaction: a mid-seed failure (OOM, restart, constraint)
+   492→  // previously left an orphan half-seeded agent whose re-seed was blocked by
+   493→  // the `existingAgent` guard above. Rolled-back rows make re-seeding possible.
+   494→  // Race-tolerant: two concurrent seeds can pass the guards; the publicId
+   495→  // unique constraint arbitrates — the loser commits an empty transaction and
+   496→  // adopts the winner's agent (it seeds its own knowledge concurrently).
+   497→  await db.$transaction(async (tx) => {
+   498→    const agent = await tx.agent
+   499→      .create({
+   500→        data: {
+   501→          orgId, publicId: `demo-${orgId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 24)}`, name: "سالم — مساعد المتجر (تجريبي)",
+   502→          description: "وكيل تجريبي جاهز بمعرفة متجر الرياض للعطور — جرّبه وعدّل معرفته بحرية.",
+   503→          purpose: "SUPPORT", status: "ACTIVE", defaultLanguage: "ar", tone: "SAUDI", responseLength: "BALANCED",
+   504→          greeting: "حياك الله! كيف أقدر أخدمك اليوم؟",
+   505→          instructions: "أنت مساعد خدمة عملاء لمتجر عطور. أجب من المعرفة المرفقة فقط.",
+   506→          actions: JSON.stringify({ captureLead: true, escalateOnUnknown: true }),
+   507→          widgetConfig: JSON.stringify({ color: WIDGET_DEFAULT_COLOR, position: "end", welcomeMessage: "حياك الله! اسألني عن أي شي 🌟", displayName: "سالم" }),
+   508→        },
+   509→      })
+   510→      .catch(async (err) => {
+   511→        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+   512→          const winner = await tx.agent.findFirst({ where: { orgId, name: { contains: "سالم" } } });
+   513→          if (winner) return null; // the concurrent request seeds knowledge for it
+   514→        }
+   515→        throw err;
+   516→      });
+   517→    if (!agent) return;
+   518→    for (const [title, text] of [
+   519→      ["نبذة عن المتجر والمنتجات", STORE_ABOUT],
+   520→      ["سياسة الشحن والتوصيل", SHIPPING_FAQ],
+   521→      ["سياسة الإرجاع والاستبدال", RETURNS_FAQ],
+   522→      ["طرق الدفع والفواتير", PAYMENT_FAQ],
+   523→      ["خدمات وورش المتجر", SERVICES_DOC],
+   524→    ] as const) {
+   525→      const ks = await tx.knowledgeSource.create({ data: { orgId, agentId: agent.id, type: "TEXT", title, status: "PENDING" } });
+   526→      await seedChunks(tx, ks.id, orgId, agent.id, text);
+   527→    }
+   528→    await tx.knowledgeSource.updateMany({ where: { agentId: agent.id }, data: { status: "READY", lastProcessedAt: new Date(), language: "ar" } });
+   529→    await tx.auditEvent.create({ data: { orgId, action: "demo.seed", actorType: "SYSTEM" } });
+   530→  });
+   531→}
+   532→

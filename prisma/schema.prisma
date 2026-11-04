@@ -13,18 +13,37 @@ datasource db {
 // ───────────────────────── Identity & Tenancy ─────────────────────────
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String
-  passwordHash String
-  locale       String   @default("ar") // ar | en
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  passwordHash  String
+  locale        String    @default("ar") // ar | en
+  emailVerified DateTime? // null = unverified (login allowed; banner prompts verify)
+  totpSecret    String?   // base32 TOTP secret — set only after 2FA enable flow
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   sessions              Session[]
   memberships           Membership[]
+  emailTokens           EmailToken[]
   leadsAssigned         Lead[]         @relation("LeadAssignee")
   conversationsAssigned Conversation[] @relation("ConversationAssignee")
+}
+
+// Single-use, hashed email action tokens (verification / password reset).
+// Same trust model as Session: only SHA-256(token) is stored.
+model EmailToken {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String // VERIFY | RESET
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([type, expiresAt])
 }
 
 model Session {

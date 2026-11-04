@@ -3,16 +3,17 @@ import { db } from "@/lib/db";
 import { createSession, setActiveOrg } from "@/lib/server/auth";
 import { ensureDemoData, DEMO_EMAIL } from "@/lib/server/demo";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
+import { DEMO_MODE } from "@/lib/server/config";
 import { API_ERROR_CODES } from "@/lib/types";
 
 /** One-click demo login — provisions the demo workspace idempotently. */
 export async function POST(req: Request) {
   try {
     // Demo endpoints are a sandbox/demo affordance, not a production surface —
-    // they mint a known-credential session (demo1234) and seed fake data. In
-    // production they must 404 unless the operator explicitly opts in with
-    // ALLOW_DEMO=true (dev keeps working: NODE_ENV=development here).
-    if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO !== "true") {
+    // they mint a known-credential session (demo1234) and seed fake data.
+    // Gated by DEMO_MODE (config: DEMO_MODE env, defaulting ON in dev, OFF in
+    // production unless explicitly opted in).
+    if (!DEMO_MODE) {
       throw new HttpError(API_ERROR_CODES.NOT_FOUND, "غير موجود", 404);
     }
     const rl = rateLimit(`demo:${clientIp(req as Request)}`, 12, 10 * 60_000);
@@ -27,7 +28,17 @@ export async function POST(req: Request) {
     const membership = await db.membership.findFirst({ where: { userId: user.id } });
     const token = await createSession(user.id);
     if (membership) await setActiveOrg(membership.orgId);
-    return jsonOk({ user: { id: user.id, email: user.email, name: user.name, locale: user.locale }, token });
+    return jsonOk({
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        locale: user.locale,
+        emailVerified: !!user.emailVerified,
+        twoFactorEnabled: !!user.totpSecret,
+      },
+      token,
+    });
   } catch (e) {
     return handleApiError(e);
   }

@@ -1,0 +1,61 @@
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { requireUser } from "@/lib/server/guard";
+import { generateTotpSecret, verifyTotp, otpauthUri } from "@/lib/server/totp";
+import { rateLimitAsync } from "@/lib/server/ratelimit-async";
+import { API_ERROR_CODES } from "@/lib/types";
+
+const schema = z.object({
+  action: z.enum(["setup", "enable", "disable"]),
+  secret: z.string().min(16).max(64).optional(),
+  code: z.string().max(10).optional(),
+});
+
+/**
+ * TOTP two-factor auth lifecycle:
+ * - setup  → mints a fresh secret + otpauth URI (NOT yet stored; nothing changes)
+ * - enable → verifies one code against the presented secret, then stores it
+ * - disable→ verifies one code against the stored secret, then removes it
+ * Codes are verified with ±1 step drift tolerance (standard TOTP behavior).
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const authUser = await requireUser();
+    const rl = await rateLimitAsync(`2fa:${authUser.id}`, 15, 10 * 60_000);
+    if (!rl.ok) {
+      throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة", 429);
+    }
+    const { action, secret, code } = await parseBody(req, schema);
+
+    const user = await db.user.findUnique({ where: { id: authUser.id } });
+    if (!user) throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "Authentication required", 401);
+
+    if (action === "setup") {
+      if (user.totpSecret) throw new HttpError(API_ERROR_CODES.CONFLICT, "التحقق الثنائي مُفعّل مسبقًا", 409);
+      const fresh = generateTotpSecret();
+      return jsonOk({ secret: fresh, uri: otpauthUri(fresh, user.email) });
+    }
+
+    if (action === "enable") {
+      if (user.totpSecret) throw new HttpError(API_ERROR_CODES.CONFLICT, "التحقق الثنائي مُفعّل مسبقًا", 409);
+      if (!secret || !code) throw new HttpError(API_ERROR_CODES.VALIDATION, "أكمل بيانات الإعداد أولًا", 400);
+      if (!verifyTotp(secret, code)) {
+        throw new HttpError(API_ERROR_CODES.VALIDATION, "الرمز غير صحيح — تأكد من تطابق الوقت وجرّب الرمز التالي", 400);
+      }
+      await db.user.update({ where: { id: user.id }, data: { totpSecret: secret } });
+      return jsonOk({ ok: true, twoFactorEnabled: true });
+    }
+
+    // disable
+    if (!user.totpSecret) return jsonOk({ ok: true, twoFactorEnabled: false });
+    if (!code || !verifyTotp(user.totpSecret, code)) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "الرمز غير صحيح — جرّب الرمز الحالي", 400);
+    }
+    await db.user.update({ where: { id: user.id }, data: { totpSecret: null } });
+    return jsonOk({ ok: true, twoFactorEnabled: false });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

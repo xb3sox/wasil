@@ -3,6 +3,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { promisify } from "node:util";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
+import { APP_URL } from "./config";
 import type { AuthUser } from "@/lib/types";
 
 export const SESSION_COOKIE = "wasil_session";
@@ -38,6 +39,39 @@ export async function verifyPassword(password: string, stored: string): Promise<
 
 export function newToken(): string {
   return randomBytes(32).toString("hex");
+}
+
+/**
+ * Single-use email action token (VERIFY | RESET). Same trust model as
+ * sessions: only SHA-256(token) is persisted; the raw token exists solely in
+ * the emailed link. Caller sends the email fire-and-forget.
+ */
+export async function createEmailToken(
+  userId: string,
+  type: "VERIFY" | "RESET",
+  ttlMs: number,
+): Promise<string> {
+  const token = newToken();
+  await db.emailToken.create({
+    data: { userId, type, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + ttlMs) },
+  });
+  return token;
+}
+
+/** Absolute base URL for links (APP_URL, falling back to the request origin). */
+export async function baseUrl(): Promise<string> {
+  if (APP_URL) return APP_URL;
+  try {
+    const h = await headers();
+    const host = h.get("x-forwarded-host") ?? h.get("host");
+    if (host) {
+      const proto = (h.get("x-forwarded-proto") ?? "http").split(",")[0]?.trim() ?? "http";
+      return `${proto}://${host}`;
+    }
+  } catch {
+    /* outside request scope */
+  }
+  return "http://localhost:3000";
 }
 
 /**
@@ -139,6 +173,8 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     email: session.user.email,
     name: session.user.name,
     locale: session.user.locale,
+    emailVerified: !!session.user.emailVerified,
+    twoFactorEnabled: !!session.user.totpSecret,
   };
 }
 

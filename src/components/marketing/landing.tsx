@@ -41,11 +41,12 @@ export function Landing() {
   // Team invite deep-links (/?invite=TOKEN) used to land on the generic
   // marketing page with the token silently unread — the invitee had no idea
   // what the link was for. Auto-open the auth panel so the invite flow starts
-  // immediately.
+  // immediately. Same for password-reset links (/?reset=TOKEN) from the
+  // transactional email.
   React.useEffect(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get("invite")) setAuthOpen(true);
+      if (sp.get("invite") || sp.get("reset") || sp.get("verified")) setAuthOpen(true);
     } catch {
       /* no window (SSR guard) — ignore */
     }

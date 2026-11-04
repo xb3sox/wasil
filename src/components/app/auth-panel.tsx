@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sparkles, Loader2, Eye, EyeOff } from "lucide-react";
+import { Sparkles, Loader2, Eye, EyeOff, MailCheck } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
@@ -16,37 +16,78 @@ import type { AuthUser, MeResponse } from "@/lib/types";
  * (UNAUTHORIZED — the server deliberately returns one generic message for an
  * unknown email AND a wrong password, so it can never mark the email) point at
  * the password field; email-shape failures (zod VALIDATION) and sign-up email
- * collisions (CONFLICT) point at the email field. Everything else (rate
+ * collisions (CONFLICT) point at the email field. The 2FA challenge is not an
+ * error state — it opens the code field instead. Everything else (rate
  * limit, network, internal) is form-wide and marks neither input.
  */
 function authErrorField(e: unknown): "email" | "password" | null {
   if (!(e instanceof ApiError)) return null;
+  if (e.code === "TWO_FA_REQUIRED") return null;
   if (e.code === "UNAUTHORIZED") return "password";
   if (e.code === "CONFLICT" || e.code === "VALIDATION") return "email";
   return null;
+}
+
+type AuthMode = "signin" | "signup" | "forgot" | "reset";
+
+function urlParam(key: string): string | null {
+  try {
+    return new URLSearchParams(window.location.search).get(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Drops consumed deep-link params (?verified / ?reset) from the address bar. */
+function cleanUrlParams(keys: string[]) {
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    let touched = false;
+    for (const k of keys) {
+      if (sp.has(k)) {
+        sp.delete(k);
+        touched = true;
+      }
+    }
+    if (touched) {
+      const qs = sp.toString();
+      window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
+    }
+  } catch {
+    /* cosmetic only */
+  }
 }
 
 export function AuthPanel() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const { setUser, setActiveOrg } = useApp();
-  // Invite deep-link (?invite=TOKEN): jump straight to sign-up and pass the
-  // token through registration so the invite is consumed on account creation.
-  const [inviteToken] = React.useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get("invite");
-    } catch {
-      return null;
-    }
-  });
-  const [mode, setMode] = React.useState<"signin" | "signup">(inviteToken ? "signup" : "signin");
-  const [form, setForm] = React.useState({ email: "", password: "", name: "", orgName: "" });
+  // Deep links: ?invite=TOKEN (team invite) and ?reset=TOKEN (password reset
+  // link from the email) and ?verified=1|0 (email-verification outcome).
+  const [inviteToken] = React.useState(() => urlParam("invite"));
+  const [resetToken] = React.useState(() => urlParam("reset"));
+  const [verified] = React.useState(() => urlParam("verified"));
+  const [mode, setMode] = React.useState<AuthMode>(resetToken ? "reset" : inviteToken ? "signup" : "signin");
+  const [form, setForm] = React.useState({ email: "", password: "", name: "", orgName: "", code: "" });
   const [error, setError] = React.useState<string | null>(null);
+  const [info, setInfo] = React.useState<string | null>(null);
   // Which input the current error belongs to — drives per-field aria-invalid
-  // (wrong-credential errors mark the password, never the email).
   const [errorField, setErrorField] = React.useState<"email" | "password" | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [showPw, setShowPw] = React.useState(false);
+  // 2FA challenge state — set when the server answers TWO_FA_REQUIRED.
+  const [twoFaNeeded, setTwoFaNeeded] = React.useState(false);
+  // Demo affordances only render when the server runs with DEMO_MODE.
+  const [demoMode, setDemoMode] = React.useState(false);
+  React.useEffect(() => {
+    api
+      .config()
+      .then((c) => setDemoMode(c.demoMode))
+      .catch(() => {});
+  }, []);
+  React.useEffect(() => {
+    cleanUrlParams(["verified", "reset"]);
+  }, []);
 
   const applyMe = async (me: MeResponse) => {
     // Cancel any stale in-flight ["me"] fetch first — if it resolved after this
@@ -65,10 +106,19 @@ export function AuthPanel() {
     setErrorField(null);
     try {
       await fn();
+      setTwoFaNeeded(false);
       await applyMe(await api.auth.me());
     } catch (e) {
-      setError(errorMessage(e, t("common.error")));
-      setErrorField(authErrorField(e));
+      if (e instanceof ApiError && e.code === "TWO_FA_REQUIRED") {
+        // Correct password — now ask for the authenticator code.
+        setTwoFaNeeded(true);
+        setInfo(e.message);
+        setError(null);
+        setErrorField(null);
+      } else {
+        setError(errorMessage(e, t("common.error")));
+        setErrorField(authErrorField(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -76,8 +126,33 @@ export function AuthPanel() {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setErrorField(null);
+    setInfo(null);
     if (mode === "signin") {
-      finish(() => api.auth.login(form.email.trim(), form.password));
+      finish(() => api.auth.login(form.email.trim(), form.password, twoFaNeeded ? form.code.trim() : undefined));
+    } else if (mode === "forgot") {
+      setBusy(true);
+      api.auth
+        .forgotPassword(form.email.trim())
+        .then(() => setInfo(t("authfix.forgotSent")))
+        .catch((err) => setError(errorMessage(err, t("common.error"))))
+        .finally(() => setBusy(false));
+    } else if (mode === "reset") {
+      if (form.password.length < 8) {
+        setError(t("authfix.pwShort"));
+        setErrorField("password");
+        return;
+      }
+      setBusy(true);
+      api.auth
+        .resetPassword(resetToken ?? "", form.password)
+        .then(() => {
+          setMode("signin");
+          setInfo(t("authfix.resetDone"));
+        })
+        .catch((err) => setError(errorMessage(err, t("common.error"))))
+        .finally(() => setBusy(false));
     } else {
       if (form.password.length < 8) {
         setError(t("auth.weakPassword"));
@@ -96,10 +171,35 @@ export function AuthPanel() {
     }
   };
 
+  const heading = {
+    signin: t("auth.signInTitle"),
+    signup: t("auth.signUpTitle"),
+    forgot: t("authfix.forgotTitle"),
+    reset: t("authfix.forgotTitle"),
+  }[mode];
+  const subheading = {
+    signin: t("auth.signInSub"),
+    signup: t("auth.signUpSub"),
+    forgot: t("authfix.forgotDesc"),
+    reset: t("authfix.forgotDesc"),
+  }[mode];
+
   return (
     <div className="w-full max-w-sm">
-      <h2 className="text-xl font-bold">{mode === "signin" ? t("auth.signInTitle") : t("auth.signUpTitle")}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{mode === "signin" ? t("auth.signInSub") : t("auth.signUpSub")}</p>
+      <h2 className="text-xl font-bold">{heading}</h2>
+      <p className="mt-1 text-sm text-muted-foreground">{subheading}</p>
+
+      {verified === "1" && (
+        <p className="mt-3 flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-sm text-primary" role="status">
+          <MailCheck className="size-4 shrink-0" aria-hidden />
+          {t("authfix.verifiedOk")}
+        </p>
+      )}
+      {verified === "0" && (
+        <p className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+          {t("authfix.verifiedFail")}
+        </p>
+      )}
 
       {mode === "signup" && inviteToken && (
         <p className="mt-3 rounded-lg bg-primary/10 px-3 py-2 text-sm text-primary" role="status">
@@ -120,86 +220,156 @@ export function AuthPanel() {
             </div>
           </>
         )}
-        <div className="space-y-1.5">
-          <Label htmlFor="auth-email">{t("auth.email")}</Label>
-          <Input
-            id="auth-email"
-            type="email"
-            required
-            dir="ltr"
-            autoComplete="email"
-            className="text-start"
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-            placeholder="name@company.sa"
-            aria-invalid={errorField === "email" ? true : undefined}
-            aria-describedby={error && errorField === "email" ? "auth-error" : undefined}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="auth-password">{t("auth.password")}</Label>
-          {/* dir="ltr" on the wrapper: the input inside is LTR, so the eye
-              button's `end-*` and the input's `pe-*` must resolve against the
-              same direction — under page RTL they used to disagree (padding
-              reserved on the right, button rendered at the left, overlapping
-              the typed password). */}
-          <div className="relative" dir="ltr">
+
+        {mode !== "reset" && (
+          <div className="space-y-1.5">
+            <Label htmlFor="auth-email">{t("auth.email")}</Label>
             <Input
-              id="auth-password"
-              type={showPw ? "text" : "password"}
+              id="auth-email"
+              type="email"
               required
               dir="ltr"
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              minLength={mode === "signup" ? 8 : undefined}
-              className="text-start pe-10"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder="••••••••"
-              aria-invalid={errorField === "password" ? true : undefined}
-              aria-describedby={error && errorField === "password" ? "auth-error" : undefined}
+              autoComplete="email"
+              className="text-start"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              placeholder="name@company.sa"
+              aria-invalid={errorField === "email" ? true : undefined}
+              aria-describedby={error && errorField === "email" ? "auth-error" : undefined}
             />
-            <button
-              type="button"
-              onClick={() => setShowPw((v) => !v)}
-              className="absolute end-0.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
-              aria-label={t("auth.togglePassword")}
-              aria-pressed={showPw}
-            >
-              {showPw ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-            </button>
           </div>
-        </div>
+        )}
+
+        {(mode === "signin" || mode === "signup" || mode === "reset") && (
+          <div className="space-y-1.5">
+            <Label htmlFor="auth-password">{mode === "reset" ? t("authfix.resetNew") : t("auth.password")}</Label>
+            {/* dir="ltr" on the wrapper: the input inside is LTR, so the eye
+                button's `end-*` and the input's `pe-*` must resolve against the
+                same direction — under page RTL they used to disagree (padding
+                reserved on the right, button rendered at the left, overlapping
+                the typed password). */}
+            <div className="relative" dir="ltr">
+              <Input
+                id="auth-password"
+                type={showPw ? "text" : "password"}
+                required
+                dir="ltr"
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                minLength={mode === "signin" ? undefined : 8}
+                className="text-start pe-10"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="••••••••"
+                aria-invalid={errorField === "password" ? true : undefined}
+                aria-describedby={error && errorField === "password" ? "auth-error" : undefined}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((v) => !v)}
+                className="absolute end-0.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+                aria-label={t("auth.togglePassword")}
+                aria-pressed={showPw}
+              >
+                {showPw ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {twoFaNeeded && mode === "signin" && (
+          <div className="space-y-1.5">
+            <Label htmlFor="auth-2fa">{t("authfix.twoFaLoginTitle")}</Label>
+            <Input
+              id="auth-2fa"
+              dir="ltr"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              className="text-start tracking-widest"
+              maxLength={6}
+              required
+              value={form.code}
+              onChange={(e) => setForm({ ...form, code: e.target.value.replace(/\D/g, "") })}
+              placeholder={t("authfix.twoFaLoginPh")}
+              autoFocus
+            />
+          </div>
+        )}
 
         {error && (
           <p id="auth-error" role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {error}
           </p>
         )}
+        {info && !error && (
+          <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
+            {info}
+          </p>
+        )}
 
         <Button type="submit" className="w-full" size="lg" disabled={busy}>
           {busy && <Loader2 className="size-4 animate-spin" />}
-          {mode === "signin" ? t("auth.signIn") : t("auth.signUp")}
+          {mode === "signin" && t("auth.signIn")}
+          {mode === "signup" && t("auth.signUp")}
+          {mode === "forgot" && t("authfix.forgotSend")}
+          {mode === "reset" && t("authfix.resetDo")}
         </Button>
       </form>
 
-      {/* No self-serve reset flow exists — point users at their workspace owner. */}
-      <p className="mt-3 text-center text-xs text-muted-foreground">{t("shellfix.forgot")}</p>
+      {mode === "signin" && !twoFaNeeded && (
+        <p className="mt-3 text-center text-sm">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("forgot");
+              setError(null);
+              setInfo(null);
+              setErrorField(null);
+            }}
+            className="text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            {t("authfix.forgotTitle")}
+          </button>
+        </p>
+      )}
 
-      <p className="mt-4 text-center text-sm text-muted-foreground">
-        {mode === "signin" ? t("auth.noAccount") : t("auth.haveAccount")}{" "}
-        <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setErrorField(null); }} className="font-semibold text-primary underline-offset-4 hover:underline">
-          {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
-        </button>
-      </p>
+      {(mode === "forgot" || mode === "reset") && (
+        <p className="mt-3 text-center text-sm">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("signin");
+              setError(null);
+              setInfo(null);
+              setErrorField(null);
+            }}
+            className="font-semibold text-primary underline-offset-4 hover:underline"
+          >
+            {t("authfix.forgotBack")}
+          </button>
+        </p>
+      )}
 
-      <div className="relative my-5">
-        <div className="absolute inset-0 flex items-center"><span className="w-full border-t" /></div>
-        <span className="relative mx-auto block w-fit bg-card px-3 text-xs text-muted-foreground">{t("auth.demoHint")}</span>
-      </div>
-      <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={() => finish(() => api.auth.demoLogin())}>
-        <Sparkles className="size-4 text-primary" />
-        {t("auth.demoLogin")}
-      </Button>
+      {mode !== "forgot" && mode !== "reset" && (
+        <p className="mt-4 text-center text-sm text-muted-foreground">
+          {mode === "signin" ? t("auth.noAccount") : t("auth.haveAccount")}{" "}
+          <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setInfo(null); setErrorField(null); setTwoFaNeeded(false); }} className="font-semibold text-primary underline-offset-4 hover:underline">
+            {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
+          </button>
+        </p>
+      )}
+
+      {demoMode && mode !== "forgot" && mode !== "reset" && (
+        <>
+          <div className="relative my-5">
+            <div className="absolute inset-0 flex items-center"><span className="w-full border-t" /></div>
+            <span className="relative mx-auto block w-fit bg-card px-3 text-xs text-muted-foreground">{t("auth.demoHint")}</span>
+          </div>
+          <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={() => finish(() => api.auth.demoLogin())}>
+            <Sparkles className="size-4 text-primary" />
+            {t("auth.demoLogin")}
+          </Button>
+        </>
+      )}
     </div>
   );
 }

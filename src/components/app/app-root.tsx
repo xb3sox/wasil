@@ -74,9 +74,13 @@ function AppGate() {
     setActiveOrg(m?.org ?? null, m?.role ?? null);
     // A signed-out state must not keep the previous session's ?view=… in the
     // URL — the next login would otherwise boot-restore into that view
-    // instead of Overview (stale cross-session deep link).
+    // instead of Overview (stale cross-session deep link). Deep-link tokens
+    // (?reset / ?invite / ?verified) are PRESERVED — the auth panel consumes
+    // them on mount and cleans them up itself.
     if (!data.user && typeof window !== "undefined" && window.location.search) {
       try {
+        const sp = new URLSearchParams(window.location.search);
+        if (sp.get("reset") || sp.get("invite") || sp.get("verified")) return;
         window.history.replaceState(null, "", window.location.pathname);
       } catch {
         /* non-blocking cosmetic */
