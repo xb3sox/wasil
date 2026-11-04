@@ -31,10 +31,10 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
-import { Avatar, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT } from "@/components/shared/ui-bits";
+import { Avatar, destructiveDialogAction, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT } from "@/components/shared/ui-bits";
 import {
   AlertTriangle, ArrowLeft, Bot, CheckCircle2, FlaskConical, Info, MessageCircle, MessagesSquare,
-  Monitor, RotateCcw, Search, Send, Sparkles, UserCheck, UserPlus, WandSparkles,
+  Monitor, RotateCcw, Search, Send, Sparkles, UserCheck, UserPlus, WandSparkles, X,
 } from "lucide-react";
 
 // ── local helpers ─────────────────────────────────────────────────────────────
@@ -47,6 +47,10 @@ const STATUS_FILTERS: ConversationStatus[] = [
 ];
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
+
+// Loose international phone check for the inline lead form — rejects obviously
+// broken input (too short / contains letters) without blocking exotic formats.
+const PHONE_RE = /^\+?[0-9\s-]{8,20}$/;
 
 function ChannelIcon({ channel, className }: { channel: Channel; className?: string }) {
   const cls = cn("size-3.5 shrink-0 text-muted-foreground", className);
@@ -95,6 +99,7 @@ export function InboxView() {
 
   // List filters
   const [q, setQ] = React.useState("");
+  const searchRef = React.useRef<HTMLInputElement | null>(null);
   const dq = useDebounced(q, 300);
   const [statusF, setStatusF] = React.useState<StatusFilter>("ALL");
   const [channelF, setChannelF] = React.useState<ChannelFilter>("ALL");
@@ -325,7 +330,7 @@ export function InboxView() {
   const showTakeover = canAgent && (status === "ESCALATED" || status === "AI_HANDLING");
   const showHumanActions = canAgent && status === "HUMAN_HANDLING";
 
-  const selectConversation = (id: string) => {
+  const selectConversation = React.useCallback((id: string) => {
     setSelectedId(id);
     setPane("chat");
     stickRef.current = true;
@@ -334,7 +339,37 @@ export function InboxView() {
     // (sendMut posts to the currently selected id). The note toggle too.
     setText("");
     setNoteMode(false);
-  };
+  }, []);
+
+  // Cross-view deep-open: another view (appointments) may hand off a
+  // conversation via sessionStorage["wasil_open_conversation"] as
+  // {conversationId, ts}. Consumed exactly once, after the first list page is
+  // available; stale (>60s) or malformed payloads are ignored and an id not
+  // present in the loaded pages is a no-op.
+  const openConvTriedRef = React.useRef(false);
+  const consumeOpenConversation = React.useCallback(() => {
+    if (openConvTriedRef.current) return;
+    const pages = convs.data?.pages;
+    if (!pages?.length) return; // first page not loaded yet — retried on data change
+    openConvTriedRef.current = true;
+    try {
+      const raw = window.sessionStorage.getItem("wasil_open_conversation");
+      if (!raw) return;
+      // Remove before validating: the hand-off is consumed either way, so a
+      // stale key can never replay on a later mount.
+      window.sessionStorage.removeItem("wasil_open_conversation");
+      const parsed = JSON.parse(raw) as { conversationId?: unknown; ts?: unknown };
+      if (typeof parsed.conversationId !== "string" || typeof parsed.ts !== "number") return;
+      if (Date.now() - parsed.ts > 60_000) return; // stale hand-off
+      if (!pages.some((p) => p.conversations.some((c) => c.id === parsed.conversationId))) return;
+      selectConversation(parsed.conversationId);
+    } catch {
+      /* malformed payload or unavailable storage — ignore */
+    }
+  }, [convs.data, selectConversation]);
+  React.useEffect(() => {
+    consumeOpenConversation();
+  }, [consumeOpenConversation]);
 
   return (
     <div
@@ -347,6 +382,11 @@ export function InboxView() {
         "h-[calc(100dvh-5.5rem)] sm:h-[calc(100dvh-6.5rem)]",
       )}
     >
+      {/* Heading-hierarchy fix: this view rendered no h1 at all (the visible
+          page header lives outside the card) — a visually-hidden one anchors
+          the document outline without changing the visible UI. */}
+      <h1 className="sr-only">{t("inboxfix.title")}</h1>
+
       {/* ── Pane 1: conversation list ─────────────────────────────────────── */}
       <aside
         className={cn(
@@ -362,12 +402,26 @@ export function InboxView() {
           <div className="relative">
             <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
+              ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={t("inbox.searchPh")}
-              className="ps-9"
+              className={cn("ps-9", q && "pe-9")}
               aria-label={t("inbox.searchPh")}
             />
+            {q ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQ("");
+                  searchRef.current?.focus();
+                }}
+                aria-label={t("inboxfix.clearSearch")}
+                className="absolute end-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            ) : null}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Select value={statusF} onValueChange={(v) => setStatusF(v as StatusFilter)}>
@@ -394,6 +448,14 @@ export function InboxView() {
               </SelectContent>
             </Select>
           </div>
+          {channelF !== "ALL" && convs.hasNextPage ? (
+            // Honesty note: the server has no channel param — channel filtering
+            // is client-side over the pages loaded so far, so unloaded pages
+            // may still hold matches. Say so instead of implying completeness.
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {t("inboxfix.filteredHint")}
+            </p>
+          ) : null}
         </div>
 
         <div className="scroll-slim min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -576,18 +638,32 @@ export function InboxView() {
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-success"
-                          onClick={() =>
-                            actionMut.mutate({ id: conv.id, action: "resolve", ok: t("inbox.toastResolved") })
-                          }
-                          disabled={actionMut.isPending}
-                        >
-                          <CheckCircle2 aria-hidden />
-                          {t("inbox.resolve")}
-                        </Button>
+                        {/* Resolve stops AI replies permanently — confirm like resume-AI. */}
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button size="sm" variant="outline" className="text-success" disabled={actionMut.isPending}>
+                              <CheckCircle2 aria-hidden />
+                              {t("inbox.resolve")}
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>{t("inboxfix.resolveTitle")}</AlertDialogTitle>
+                              <AlertDialogDescription>{t("inboxfix.resolveDesc")}</AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                              <AlertDialogAction
+                                className={destructiveDialogAction}
+                                onClick={() =>
+                                  actionMut.mutate({ id: conv.id, action: "resolve", ok: t("inbox.toastResolved") })
+                                }
+                              >
+                                {t("inbox.resolve")}
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
                       </>
                     )}
                     <Button
@@ -745,7 +821,7 @@ export function InboxView() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="size-8 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+                            className="h-11 w-11 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-9 sm:w-9"
                             disabled={!selectedId || (suggestMut.isPending && suggestMut.variables === selectedId)}
                             onClick={() => selectedId && suggestMut.mutate(selectedId)}
                             aria-label={t("inbox.suggestReply")}
@@ -763,6 +839,7 @@ export function InboxView() {
                     <Button
                       size="sm"
                       variant={noteMode ? "secondary" : "default"}
+                      className="h-11 sm:h-9"
                       onClick={doSend}
                       disabled={!text.trim() || sendMut.isPending}
                       aria-label={t("inbox.sendAria")}
@@ -1013,11 +1090,20 @@ function LeadCreateInline({
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
+  const [phoneTouched, setPhoneTouched] = React.useState(false);
   const [interest, setInterest] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
 
+  // Optional field — an empty value passes; a non-empty value must look like a
+  // phone number (loose intl check). Error surfaces on blur or submit attempt
+  // and clears live once the value becomes valid.
+  const phoneValid = !phone.trim() || PHONE_RE.test(phone.trim());
+  const phoneError = phoneTouched && !phoneValid;
+
   const submit = async () => {
     if (!name.trim() || pending || submitting) return;
+    setPhoneTouched(true);
+    if (!phoneValid) return; // inline error — fix locally before the API round-trip
     setSubmitting(true);
     try {
       await onCreate({ name: name.trim(), phone: phone.trim(), interest: interest.trim() });
@@ -1025,6 +1111,7 @@ function LeadCreateInline({
       // the user can fix and retry instead of retyping everything from scratch.
       setName("");
       setPhone("");
+      setPhoneTouched(false);
       setInterest("");
       setOpen(false);
     } catch {
@@ -1065,10 +1152,18 @@ function LeadCreateInline({
               id="lead-phone"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+              onBlur={() => setPhoneTouched(true)}
               dir="ltr"
               inputMode="tel"
               className="h-8 text-sm"
+              aria-invalid={phoneError || undefined}
+              aria-describedby={phoneError ? "lead-phone-error" : undefined}
             />
+            {phoneError ? (
+              <p id="lead-phone-error" className="text-xs text-destructive" role="alert">
+                {t("inboxfix.phoneInvalid")}
+              </p>
+            ) : null}
           </div>
           <div className="space-y-1">
             <Label htmlFor="lead-interest" className="text-xs">

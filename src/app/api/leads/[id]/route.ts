@@ -40,3 +40,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return handleApiError(e);
   }
 }
+
+// DELETE /api/leads/[id] — permanent single-lead delete (matches the row-level
+// delete action in the leads view). Org scope from session, never from client.
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const ctx = await requireAuth("SUPPORT_AGENT");
+    const { id } = await params;
+    const lead = await db.lead.findUnique({ where: { id } });
+    if (!lead || lead.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "العميل المحتمل غير موجود", 404);
+    await db.lead.delete({ where: { id } });
+    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.LEAD_DELETE, resourceRef: id, metadata: { name: lead.name } });
+    return jsonOk({ ok: true });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

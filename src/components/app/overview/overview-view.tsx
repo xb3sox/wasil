@@ -13,8 +13,9 @@ import { api, errorMessage } from "@/lib/api";
 import { useApp, can, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, fmtRelative, percent } from "@/lib/format";
-import { Avatar, EmptyState, SectionCard, StatCard, STATUS_DOT } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, SectionCard, StatCard, STATUS_DOT, destructiveDialogAction } from "@/components/shared/ui-bits";
 import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
@@ -189,7 +190,7 @@ export function OverviewView() {
               <span className="text-xs font-semibold tabular-nums text-foreground" aria-label={t("ov.progressLabel", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}>
                 {t("ov.progressFraction", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}
               </span>
-              <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
+              <Button variant="ghost" size="icon" className="size-9 text-muted-foreground" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
                 <EyeOff className="size-4" />
               </Button>
             </div>
@@ -247,7 +248,8 @@ export function OverviewView() {
           title={t("ov.heroTitle")}
           description={t("ov.heroDesc")}
           action={
-            can(activeRole, "AGENT_MANAGER") || can(activeRole, "ADMIN") ? (
+            // can() is monotonic — AGENT_MANAGER already covers ADMIN+OWNER.
+            can(activeRole, "AGENT_MANAGER") ? (
               <div className="flex flex-col items-center gap-2 sm:flex-row">
                 {can(activeRole, "AGENT_MANAGER") ? (
                   <Button onClick={() => navigate("agents")}>
@@ -256,10 +258,32 @@ export function OverviewView() {
                   </Button>
                 ) : null}
                 {can(activeRole, "ADMIN") ? (
-                  <Button variant="outline" disabled={seed.isPending} onClick={() => seed.mutate()}>
-                    <Sparkles className="size-4" />
-                    {seed.isPending ? t("common.loading") : t("ov.heroSeed")}
-                  </Button>
+                  // Seeding adds rows to the LIVE workspace — confirm first
+                  // (shared destructive-dialog action styling from ui-bits).
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button variant="outline" disabled={seed.isPending}>
+                        <Sparkles className="size-4" />
+                        {seed.isPending ? t("common.loading") : t("ov.heroSeed")}
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>{t("shellfix.seedTitle")}</AlertDialogTitle>
+                        <AlertDialogDescription>{t("shellfix.seedDesc")}</AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                        <AlertDialogAction
+                          className={destructiveDialogAction}
+                          disabled={seed.isPending}
+                          onClick={() => seed.mutate()}
+                        >
+                          {t("common.confirm")}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 ) : null}
               </div>
             ) : undefined

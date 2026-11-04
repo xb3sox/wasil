@@ -1,0 +1,34 @@
+"use client";
+// Datafix dictionary — owned by Task 2-e (leads/appointments/analytics fixes).
+// Namespace root key: "datafix". Registered centrally in i18n/index.tsx by the
+// coordinator; referenced from the UI as t("datafix.xxx").
+
+export const datafix = {
+  ar: {
+    datafix: {
+      // Manual-add dialog inline validation (leads-view).
+      emailInvalid: "أدخل بريدًا صحيحًا",
+      // \u200E (LRM) before +966 keeps the example number readable inside the RTL sentence.
+      phoneInvalid: "أدخل رقمًا صحيحًا، مثل \u200E+9665XXXXXXXX",
+      // Count-badge hint — the list endpoints return no total, so the badge
+      // counts loaded rows only when more pages exist.
+      loadedOnly: "(المحملة)",
+      apptCountFew: "{count} طلبات",
+      // Lead delete confirm (leads-view).
+      leadDeleteTitle: "حذف العميل المحتمل؟",
+      leadDeleteDesc: "سيُحذف «{name}» نهائيًا.",
+      leadDeleted: "تم حذف العميل المحتمل",
+    },
+  },
+  en: {
+    datafix: {
+      emailInvalid: "Enter a valid email",
+      phoneInvalid: "Enter a valid number, e.g. +9665XXXXXXXX",
+      loadedOnly: "(loaded)",
+      apptCountFew: "{count} requests",
+      leadDeleteTitle: "Delete lead?",
+      leadDeleteDesc: "«{name}» will be permanently deleted.",
+      leadDeleted: "Lead deleted",
+    },
+  },
+} as const;

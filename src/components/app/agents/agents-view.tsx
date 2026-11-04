@@ -18,7 +18,7 @@ import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAct
 import { AgentWizard } from "@/components/app/agents/agent-wizard";
 import {
   Archive, Bot, Copy, Ellipsis, Pause,
-  Pencil, Play, Plus, Rocket, Sparkles, Trash2,
+  Pencil, Play, Plus, Rocket, SearchX, Sparkles, Trash2,
 } from "lucide-react";
 
 type StatusFilter = "ALL" | AgentStatus;
@@ -32,6 +32,9 @@ export function AgentsView() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const canManage = can(activeRole, "AGENT_MANAGER");
+  // DELETE /api/agents/[id] is ADMIN-gated server-side — the menu item is
+  // hidden for AGENT_MANAGER (archive stays available).
+  const canDelete = can(activeRole, "ADMIN");
 
   const [filter, setFilter] = React.useState<StatusFilter>("ALL");
   const [wizardOpen, setWizardOpen] = React.useState(false);
@@ -61,7 +64,7 @@ export function AgentsView() {
               : t("agents.duplicatedToast");
       toast({ title });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const removeMut = useMutation({
@@ -71,7 +74,7 @@ export function AgentsView() {
       toast({ title: t("agents.deletedToast") });
       setDeleteTarget(null);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   return (
@@ -134,19 +137,34 @@ export function AgentsView() {
           </Button>
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState
-          icon={Bot}
-          title={t("agents.emptyTitle")}
-          description={t("agents.emptyDesc")}
-          action={
-            canManage ? (
-              <Button onClick={() => setWizardOpen(true)}>
-                <Plus className="size-4" aria-hidden />
-                {t("agents.newAgent")}
+        agents.length === 0 ? (
+          // Truly empty — nothing exists yet.
+          <EmptyState
+            icon={Bot}
+            title={t("agents.emptyTitle")}
+            description={t("agents.emptyDesc")}
+            action={
+              canManage ? (
+                <Button onClick={() => setWizardOpen(true)}>
+                  <Plus className="size-4" aria-hidden />
+                  {t("agents.newAgent")}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          // Exists but the active status filter excluded everything — offer a
+          // way back instead of showing the misleading "no agents yet" copy.
+          <EmptyState
+            icon={SearchX}
+            title={t("agents.filterEmpty")}
+            action={
+              <Button variant="outline" size="sm" onClick={() => setFilter("ALL")}>
+                {t("agents.clearFilters")}
               </Button>
-            ) : undefined
-          }
-        />
+            }
+          />
+        )
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((a) => (
@@ -154,6 +172,7 @@ export function AgentsView() {
               key={a.id}
               agent={a}
               canManage={canManage}
+              canDelete={canDelete}
               onOpen={() => navigate("agent-detail", { agentId: a.id })}
               onToggle={(action) => {
                 // Track the in-flight agent so only ITS actions disable — a
@@ -200,6 +219,7 @@ export function AgentsView() {
 function AgentCard({
   agent,
   canManage,
+  canDelete,
   onOpen,
   onToggle,
   toggling,
@@ -207,6 +227,7 @@ function AgentCard({
 }: {
   agent: AgentDTO;
   canManage: boolean;
+  canDelete: boolean;
   onOpen: () => void;
   onToggle: (action: ToggleAction) => void;
   toggling: boolean;
@@ -283,11 +304,15 @@ function AgentCard({
                     {t("agents.menuArchive")}
                   </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={onDelete}>
-                  <Trash2 className="size-4" aria-hidden />
-                  {t("agents.menuDelete")}
-                </DropdownMenuItem>
+                {canDelete ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                      <Trash2 className="size-4" aria-hidden />
+                      {t("agents.menuDelete")}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (

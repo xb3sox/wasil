@@ -501,6 +501,9 @@ function AddSourceDialog({
   const [file, setFile] = React.useState<File | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
   const [url, setUrl] = React.useState("");
+  // Soft URL validation — the inline error and disabled submit only kick in
+  // after the first submit attempt, but an invalid URL is never submitted.
+  const [urlTouched, setUrlTouched] = React.useState(false);
   const [crawl, setCrawl] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [text, setText] = React.useState("");
@@ -508,11 +511,16 @@ function AddSourceDialog({
   const [answer, setAnswer] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement | null>(null);
 
+  const normalizeUrl = (raw: string) => (/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw) ? raw : `https://${raw}`);
+  const urlValid = isValidHttpUrl(normalizeUrl(url.trim()));
+  const showUrlError = urlTouched && !urlValid;
+
   React.useEffect(() => {
     if (kind) {
       setFile(null);
       setDragOver(false);
       setUrl("");
+      setUrlTouched(false);
       setCrawl(false);
       setTitle("");
       setText("");
@@ -524,7 +532,7 @@ function AddSourceDialog({
   const pickFile = (f: File | undefined | null) => {
     if (!f) return;
     if (f.size > MAX_FILE_BYTES) {
-      toast({ title: t("common.error"), description: t("agents.fileTooLarge") });
+      toast({ title: t("common.error"), description: t("agents.fileTooLarge"), variant: "destructive" });
       return;
     }
     setFile(f);
@@ -540,10 +548,12 @@ function AddSourceDialog({
       return;
     }
     if (kind === "url") {
-      const raw = url.trim();
+      const u = normalizeUrl(url.trim());
       // Auto-prepend https:// for protocol-less input — parity with the wizard.
-      const u = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw) ? raw : `https://${raw}`;
-      if (!isValidHttpUrl(u)) return;
+      if (!isValidHttpUrl(u)) {
+        setUrlTouched(true); // first failed attempt — inline error, submit disabled until fixed
+        return;
+      }
       onUrl(u, crawl);
       return;
     }
@@ -612,8 +622,20 @@ function AddSourceDialog({
           <div className="space-y-3">
             <div className="space-y-2">
               <Label htmlFor="sm-url">{t("agents.knUrlLabel")}</Label>
-              <Input id="sm-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} />
-              <p className="text-xs text-muted-foreground">{t("agents.smUrlNote")}</p>
+              <Input
+                id="sm-url"
+                dir="ltr"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder={t("agents.knUrlPh")}
+                aria-invalid={showUrlError}
+                aria-describedby={showUrlError ? "sm-url-error" : undefined}
+              />
+              {showUrlError ? (
+                <p id="sm-url-error" className="text-xs text-destructive" role="alert">{t("agents.urlInvalid")}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t("agents.smUrlNote")}</p>
+              )}
             </div>
             <label
               htmlFor="sm-url-crawl"
@@ -663,7 +685,7 @@ function AddSourceDialog({
             onClick={submit}
             disabled={
               busy ||
-              (kind === "file" ? !file : kind === "url" ? url.trim().length < 4 : kind === "text" ? !title.trim() || !text.trim() : !question.trim() || !answer.trim())
+              (kind === "file" ? !file : kind === "url" ? showUrlError || url.trim().length < 4 : kind === "text" ? !title.trim() || !text.trim() : !question.trim() || !answer.trim())
             }
           >
             {busy ? <Spinner /> : null}

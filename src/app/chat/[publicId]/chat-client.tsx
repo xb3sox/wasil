@@ -1,13 +1,27 @@
 "use client";
 
-// Public agent share page — standalone chat client (Task 4-c).
+// Public agent share page — standalone chat client (Task 4-c, upgraded 2-d).
 // Reuses the SAME public widget API as the embedded website widget (same
-// origin, no auth): session → message (SSE) → rate. Self-contained by design:
-// strings arrive as props from the server page (the I18nProvider lives inside
-// the dashboard shell only), and there is deliberately NO link back to the
-// dashboard — a visitor must only ever see the agent's brand.
+// origin, no auth): session (with echo-verified resume) → messages POST (poll)
+// → message (SSE) → rate. Self-contained by design: strings come from the
+// shared sharepage dict (plain data module — works on both sides), and there
+// is deliberately NO link back to the dashboard — a visitor must only ever
+// see the agent's brand.
+//
+// Route contracts (verified against src/app/api/widget/[publicId]/*):
+// - POST /session  {visitorId[, conversationId, sessionToken]} →
+//   {conversationId, sessionToken, ...} — a matching pair is echoed back,
+//   anything else starts a FRESH thread (capability is never re-issued).
+// - POST /messages {conversationId, sessionToken} →
+//   {status, handlingMode, messages:[{id, senderType, content, createdAt}]}
+//   — newest 50 chronological, VISITOR|AI|AGENT|SYSTEM (internal NOTE never
+//   returned). POST keeps the capability pair out of URLs.
+// - senderType SYSTEM rows carry escalation notices ("تم تحويل المحادثة…"),
+//   staff replies arrive as senderType AGENT, conversation.handlingMode flips
+//   to "HUMAN" on takeover — all three are honest handoff signals.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sharepage } from "@/lib/i18n/dicts/sharepage";
 
 export interface SharePageConfig {
   displayName: string;
@@ -19,28 +33,17 @@ export interface SharePageConfig {
   showBranding: boolean;
 }
 
-export interface SharePageStrings {
-  inputPlaceholder: string;
-  send: string;
-  thinking: string;
-  errorGeneric: string;
-  sessionError: string;
-  retry: string;
-  rateUp: string;
-  rateDown: string;
-  onlineNow: string;
-  poweredBy: string;
-}
-
 interface ChatMsg {
   /** Client-local identity (also the React key). */
   key: string;
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "system";
   content: string;
   /** Streaming placeholder until the first delta arrives. */
   pending?: boolean;
-  /** Persisted AI message id (SSE "done") — unlocks CSAT for this reply. */
+  /** Persisted server message id (SSE "done" / poll row) — unlocks CSAT. */
   serverId?: string;
+  /** AGENT (human staff) reply — never gets CSAT thumbs, like the widget. */
+  staff?: boolean;
   rating?: "UP" | "DOWN";
 }
 
@@ -49,6 +52,26 @@ interface SessionInfo {
   sessionToken: string;
   visitorId: string;
 }
+
+/** Row shape returned by POST /api/widget/[publicId]/messages. */
+interface ThreadMessage {
+  id: string;
+  senderType: string;
+  content: string;
+  createdAt?: string;
+}
+
+interface ThreadResponse {
+  status?: string;
+  handlingMode?: string;
+  messages: ThreadMessage[];
+}
+
+const SS_KEY = "wasil_share_session";
+const LANG_KEY = "wasil_share_lang";
+const POLL_MS = 6000;
+/** Escalation SYSTEM row markers persisted by the chat engine (ar + en). */
+const ESCALATION_MARKERS = ["تم تحويل المحادثة", "transferred to the team"];
 
 /** IDs ≥8 chars — the widget session route validates visitorId min 8. */
 function newId(): string {
@@ -75,6 +98,68 @@ function getVisitorId(): string {
   }
 }
 
+/** Session triple for THIS agent+visitor, from sessionStorage (survives reload). */
+function loadSavedSession(publicId: string, visitorId: string): { conversationId: string; sessionToken: string } | null {
+  try {
+    const raw = window.sessionStorage.getItem(SS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed.publicId !== publicId || parsed.visitorId !== visitorId) return null;
+    if (typeof parsed.conversationId !== "string" || typeof parsed.sessionToken !== "string") return null;
+    return { conversationId: parsed.conversationId, sessionToken: parsed.sessionToken };
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(publicId: string, visitorId: string, conversationId: string, sessionToken: string): void {
+  try {
+    window.sessionStorage.setItem(SS_KEY, JSON.stringify({ publicId, visitorId, conversationId, sessionToken }));
+  } catch {
+    /* private mode — session lives in memory for this page view only */
+  }
+}
+
+/**
+ * Fetches the visitor-visible thread. Returns null on ANY failure (network,
+ * HTTP status, malformed payload) — callers treat null as "skip silently".
+ */
+async function fetchThread(publicId: string, s: SessionInfo): Promise<ThreadResponse | null> {
+  try {
+    const res = await fetch(`/api/widget/${publicId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ conversationId: s.conversationId, sessionToken: s.sessionToken }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<string, unknown>;
+    if (!Array.isArray(data.messages)) return null;
+    return { status: data.status as string | undefined, handlingMode: data.handlingMode as string | undefined, messages: data.messages as ThreadMessage[] };
+  } catch {
+    return null;
+  }
+}
+
+function isEscalationNotice(row: ThreadMessage): boolean {
+  return row.senderType === "SYSTEM" && ESCALATION_MARKERS.some((marker) => row.content.includes(marker));
+}
+
+function rowToMsg(row: ThreadMessage): ChatMsg | null {
+  const key = `srv-${row.id}`;
+  switch (row.senderType) {
+    case "VISITOR":
+      return { key, role: "user", content: row.content };
+    case "AI":
+      return { key, role: "assistant", content: row.content, serverId: row.id };
+    case "AGENT":
+      return { key, role: "assistant", content: row.content, serverId: row.id, staff: true };
+    case "SYSTEM":
+      return { key, role: "system", content: row.content };
+    default:
+      return null;
+  }
+}
+
 // ── Inline icons (no extra deps; mirrored via scaleX(-1) in RTL) ────────────
 
 function SendIcon(props: React.SVGProps<SVGSVGElement>) {
@@ -95,6 +180,27 @@ function ThumbIcon({ down, ...props }: React.SVGProps<SVGSVGElement> & { down?: 
       ) : (
         <path d="M9 6h3.4a2 2 0 0 0 1.9-1.4L16 2h4a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8L13 22a3 3 0 0 1-4-3v-5H4.8A2 2 0 0 1 2.8 11.8l1-6A2 2 0 0 1 5.8 4Z" />
       )}
+    </svg>
+  );
+}
+
+function DownloadIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M12 15V3" />
+    </svg>
+  );
+}
+
+function UsersIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
     </svg>
   );
 }
@@ -129,16 +235,16 @@ async function readSse(res: Response, onEvent: (ev: Record<string, unknown>) => 
 
 export default function ChatClient({
   publicId,
-  dir,
+  lang: initialLang,
   config,
-  strings,
 }: {
   publicId: string;
-  dir: "rtl" | "ltr";
+  lang: "ar" | "en";
   config: SharePageConfig;
-  strings: SharePageStrings;
 }) {
-  const rtl = dir === "rtl";
+  const [lang, setLang] = useState<"ar" | "en">(initialLang);
+  const rtl = lang === "ar";
+  const strings = sharepage[lang].sharepage;
   const [messages, setMessages] = useState<ChatMsg[]>(() => [
     { key: "welcome", role: "assistant", content: config.welcomeMessage },
   ]);
@@ -148,7 +254,14 @@ export default function ChatClient({
   const [bootNonce, setBootNonce] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [humanJoined, setHumanJoined] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** Server row ids already rendered — hydration seeds it, polls dedupe on it. */
+  const seenIds = useRef<Set<string>>(new Set());
+  const sendingRef = useRef(false);
+  const hydratingRef = useRef(false);
+  /** Hydration failed → the first successful poll re-fetches the full thread. */
+  const needBackfill = useRef(false);
 
   const assistantTint = useMemo(
     () => `color-mix(in srgb, ${config.color} 10%, #ffffff)`,
@@ -159,38 +272,145 @@ export default function ChatClient({
     [config.color],
   );
 
-  // ── Session boot (capability pair: conversationId + sessionToken) ──
+  // ── Language toggle (client-only; server painted initialLang) ──────────────
+  const applyLang = useCallback((next: "ar" | "en") => {
+    setLang(next);
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = next;
+      document.documentElement.dir = next === "ar" ? "rtl" : "ltr";
+    }
+    try {
+      window.localStorage.setItem(LANG_KEY, next);
+    } catch {
+      /* private mode — toggle stays in-memory */
+    }
+  }, []);
+
+  // A previously chosen language wins over the cookie-derived default.
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(LANG_KEY);
+      if ((saved === "ar" || saved === "en") && saved !== initialLang) applyLang(saved);
+    } catch {
+      /* private mode */
+    }
+  }, [initialLang, applyLang]);
+
+  // ── Seen-id merge (hydration + polling share one path) ─────────────────────
+  const mergeThread = useCallback((data: ThreadResponse, includeVisitor: boolean) => {
+    const rows = Array.isArray(data.messages) ? data.messages : [];
+    const fresh: ChatMsg[] = [];
+    let staffReplied = false;
+    let escalated = false;
+    for (const row of rows) {
+      if (!row || typeof row.id !== "string" || typeof row.content !== "string" || !row.content.trim()) continue;
+      if (row.senderType === "VISITOR" && !includeVisitor) continue; // own turns render locally
+      if (seenIds.current.has(row.id)) continue;
+      seenIds.current.add(row.id);
+      if (row.senderType === "AGENT") staffReplied = true;
+      if (isEscalationNotice(row)) escalated = true;
+      const mapped = rowToMsg(row);
+      if (mapped) fresh.push(mapped);
+    }
+    if (fresh.length) setMessages((m) => [...m, ...fresh]);
+    // Honest handoff signals only — never synthesized presence.
+    if (staffReplied || escalated || data.handlingMode === "HUMAN") setHumanJoined(true);
+  }, []);
+
+  // ── Session boot: resume the saved capability pair, else start fresh ───────
   useEffect(() => {
     let cancelled = false;
     setBootFailed(false);
     (async () => {
       try {
         const visitorId = getVisitorId();
+        const saved = loadSavedSession(publicId, visitorId);
         const res = await fetch(`/api/widget/${publicId}/session`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ visitorId }),
+          body: JSON.stringify(
+            saved ? { visitorId, conversationId: saved.conversationId, sessionToken: saved.sessionToken } : { visitorId },
+          ),
         });
         if (!res.ok) throw new Error(`session HTTP ${res.status}`);
         const data = (await res.json()) as { conversationId?: unknown; sessionToken?: unknown };
         if (typeof data.conversationId !== "string" || typeof data.sessionToken !== "string") {
           throw new Error("session payload invalid");
         }
-        if (!cancelled) setSession({ conversationId: data.conversationId, sessionToken: data.sessionToken, visitorId });
+        const s: SessionInfo = {
+          conversationId: data.conversationId,
+          sessionToken: data.sessionToken,
+          visitorId,
+        };
+        if (cancelled) return;
+        saveSession(publicId, visitorId, s.conversationId, s.sessionToken);
+        setSession(s);
+
+        // Echo-verified resume → hydrate the persisted thread. A /messages
+        // hiccup never blocks the chat: start empty silently and let the
+        // first successful poll backfill instead.
+        if (saved && s.conversationId === saved.conversationId && s.sessionToken === saved.sessionToken) {
+          hydratingRef.current = true;
+          const thread = await fetchThread(publicId, s);
+          hydratingRef.current = false;
+          if (cancelled) return;
+          if (thread) mergeThread(thread, true);
+          else needBackfill.current = true;
+        }
       } catch {
         if (!cancelled) setBootFailed(true);
       }
     })();
     return () => {
       cancelled = true;
+      hydratingRef.current = false;
     };
-  }, [publicId, bootNonce]);
+  }, [publicId, bootNonce, mergeThread]);
+
+  // ── Staff-reply polling: 6s, visible-tab only, dies after 2 failures ───────
+  useEffect(() => {
+    if (!session) return;
+    let dead = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const tick = async () => {
+      if (dead) return;
+      if (document.visibilityState !== "visible") return; // pause on hidden tabs
+      if (hydratingRef.current || sendingRef.current) return; // SSE owns the thread meanwhile
+      const data = await fetchThread(publicId, session);
+      if (dead) return;
+      if (!data) {
+        failures += 1;
+        if (failures >= 2) {
+          dead = true;
+          if (timer) clearInterval(timer);
+        }
+        return;
+      }
+      failures = 0;
+      const includeVisitor = needBackfill.current; // degraded boot → full backfill once
+      needBackfill.current = false;
+      mergeThread(data, includeVisitor);
+    };
+    timer = setInterval(() => {
+      void tick();
+    }, POLL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void tick();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      dead = true;
+      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [publicId, session, mergeThread]);
 
   // Keep the newest message in view (container-scoped, never the whole page).
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, sending]);
+  }, [messages, sending, humanJoined]);
 
   const rate = useCallback(
     async (msgKey: string, serverId: string, rating: "UP" | "DOWN") => {
@@ -219,7 +439,7 @@ export default function ChatClient({
   const send = useCallback(
     async (raw: string) => {
       const text = raw.trim();
-      if (!session || sending || !text) return;
+      if (!session || sendingRef.current || !text) return;
       const userKey = newId();
       const aiKey = newId();
       setMessages((m) => [
@@ -228,6 +448,7 @@ export default function ChatClient({
         { key: aiKey, role: "assistant", content: "", pending: true },
       ]);
       setInput("");
+      sendingRef.current = true;
       setSending(true);
       setError(null);
       let streamFailed = false;
@@ -246,19 +467,32 @@ export default function ChatClient({
         await readSse(res, (ev) => {
           if (ev.type === "meta" && typeof ev.conversationId === "string") {
             const conversationId = ev.conversationId;
-            setSession((s) => (s && s.conversationId !== conversationId ? { ...s, conversationId } : s));
+            setSession((s) => {
+              if (!s || s.conversationId === conversationId) return s;
+              saveSession(publicId, s.visitorId, conversationId, s.sessionToken);
+              return { ...s, conversationId };
+            });
           } else if (ev.type === "delta" && typeof ev.text === "string" && ev.text) {
             const chunk = ev.text;
             setMessages((m) =>
               m.map((x) => (x.key === aiKey ? { ...x, content: x.content + chunk, pending: false } : x)),
             );
           } else if (ev.type === "done") {
-            const messageId = typeof ev.messageId === "string" ? ev.messageId : undefined;
+            // The persisted AI row is already on screen — polls must skip it.
+            if (typeof ev.messageId === "string") seenIds.current.add(ev.messageId);
             setMessages((m) =>
               m.map((x) =>
-                x.key === aiKey ? { ...x, pending: false, serverId: messageId ?? x.serverId } : x,
+                x.key === aiKey
+                  ? {
+                      ...x,
+                      pending: false,
+                      serverId: typeof ev.messageId === "string" ? ev.messageId : x.serverId,
+                    }
+                  : x,
               ),
             );
+          } else if (ev.type === "action" && ev.action === "escalated") {
+            setHumanJoined(true); // live escalation notice — no polling wait
           } else if (ev.type === "error") {
             streamFailed = true;
           }
@@ -270,18 +504,54 @@ export default function ChatClient({
       // surface a localized error when the stream failed outright.
       setMessages((m) => m.filter((x) => x.key !== aiKey || x.content.trim().length > 0));
       if (streamFailed) setError(strings.errorGeneric);
+      sendingRef.current = false;
       setSending(false);
     },
-    [publicId, session, sending, strings.errorGeneric],
+    [publicId, session, strings.errorGeneric],
   );
 
+  // ── Transcript download (.txt, UTF-8 BOM, latin-digit ISO date) ────────────
+  const downloadTranscript = useCallback(() => {
+    if (messages.length === 0) return;
+    const now = new Date();
+    const p = (n: number) => String(n).padStart(2, "0"); // latin digits always
+    const datePart = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+    const lines: string[] = [
+      config.displayName,
+      `${datePart} ${p(now.getHours())}:${p(now.getMinutes())}`,
+      "",
+      "────────────────────────",
+      "",
+    ];
+    for (const m of messages) {
+      if (m.pending && !m.content.trim()) continue;
+      const who =
+        m.role === "user" ? strings.transcriptMe : m.role === "system" ? strings.transcriptSystem : strings.transcriptAgent;
+      lines.push(`${who}: ${m.content}`);
+    }
+    try {
+      const blob = new Blob([`\uFEFF${lines.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `wasil-chat-${datePart}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      /* download is best-effort — never disturb the chat */
+    }
+  }, [messages, config.displayName, strings.transcriptMe, strings.transcriptAgent, strings.transcriptSystem]);
+
   const showSuggestions = messages.length === 1 && !sending; // welcome only
+  const canDownload = messages.length > 0;
 
   return (
-    <div dir={dir} className="flex h-dvh flex-col bg-[#f6f7f8]">
+    <div dir={rtl ? "rtl" : "ltr"} className="flex h-dvh flex-col bg-[#f6f7f8]">
       {/* ── Header ── */}
       <header className="shrink-0 bg-white">
-        <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-4 py-3">
+        <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
           <div
             className="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white"
             style={{ backgroundColor: config.color }}
@@ -296,6 +566,27 @@ export default function ChatClient({
               {strings.onlineNow}
             </p>
           </div>
+          {/* Header actions — 44px (h-11) touch targets, mobile-first */}
+          <button
+            type="button"
+            onClick={downloadTranscript}
+            disabled={!canDownload}
+            aria-label={strings.saveTranscript}
+            title={strings.saveTranscript}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-700 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+          >
+            <DownloadIcon className="h-[18px] w-[18px]" />
+            <span className="sr-only">{strings.saveTranscript}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => applyLang(rtl ? "en" : "ar")}
+            aria-label={strings.langToggle}
+            title={strings.langToggle}
+            className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold text-gray-600 transition-colors hover:bg-black/5 hover:text-gray-800"
+          >
+            {rtl ? "English" : "العربية"}
+          </button>
         </div>
         <div className="h-1 w-full" style={{ backgroundColor: config.color }} aria-hidden />
       </header>
@@ -313,6 +604,15 @@ export default function ChatClient({
                   <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
                 </div>
               </div>
+            ) : m.role === "system" ? (
+              <div key={m.key} className="flex justify-center">
+                <div
+                  dir="auto"
+                  className="w-fit max-w-full rounded-full border border-gray-200 bg-white/70 px-3.5 py-1 text-center text-[11px] leading-relaxed text-gray-500"
+                >
+                  {m.content}
+                </div>
+              </div>
             ) : (
               <div key={m.key} className="flex flex-col items-start">
                 <div
@@ -328,8 +628,9 @@ export default function ChatClient({
                     <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
                   )}
                 </div>
-                {/* CSAT — per-message thumbs on persisted AI replies only */}
-                {m.serverId && !m.pending && (
+                {/* CSAT — per-message thumbs on persisted AI replies only
+                    (never staff replies, mirroring the widget) */}
+                {m.serverId && !m.pending && !m.staff && (
                   <div className="mt-1 flex items-center gap-1">
                     <button
                       type="button"
@@ -400,6 +701,18 @@ export default function ChatClient({
             </div>
           ) : (
             <>
+              {/* Handoff banner — real server signals only (see mergeThread) */}
+              {humanJoined && (
+                <div role="status" className="px-1 pt-2">
+                  <div
+                    className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed text-gray-700"
+                    style={{ borderColor: assistantBorder, backgroundColor: assistantTint }}
+                  >
+                    <UsersIcon className="h-4 w-4 shrink-0" style={{ color: config.color }} />
+                    <span>{strings.humanJoined}</span>
+                  </div>
+                </div>
+              )}
               {error && <p className="px-1 pt-2 text-xs text-red-600">{error}</p>}
               <form
                 className="flex items-end gap-2 py-3"
@@ -448,14 +761,12 @@ export default function ChatClient({
 }
 
 function TypingDots({ color }: { color: string }) {
+  // Uses the global .typing-dot animation (globals.css) so the shared
+  // prefers-reduced-motion rule disables it — animate-bounce is NOT covered.
   return (
     <span className="flex items-center gap-1 py-1" aria-hidden>
       {[0, 1, 2].map((i) => (
-        <span
-          key={i}
-          className="h-2 w-2 animate-bounce rounded-full"
-          style={{ backgroundColor: color, opacity: 0.55, animationDelay: `${i * 150}ms` }}
-        />
+        <span key={i} className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: color, opacity: 0.55 }} />
       ))}
     </span>
   );

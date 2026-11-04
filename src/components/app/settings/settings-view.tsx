@@ -4,7 +4,7 @@ import * as React from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, RefreshCw, ShieldCheck,
+  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, RefreshCw, ShieldCheck,
   Trash2, UserPlus, Webhook, X, Zap,
 } from "lucide-react";
 import type { ApiKeyDTO, InviteDTO, Role, TeamMemberDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
@@ -33,6 +33,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 
 const INDUSTRIES = ["RETAIL", "RESTAURANTS", "REAL_ESTATE", "HEALTH", "EDUCATION", "SERVICES", "TECH", "OTHER"] as const;
@@ -72,11 +73,7 @@ export function SettingsView() {
           <TabsTrigger value="workspace">{t("st.tabWorkspace")}</TabsTrigger>
           <TabsTrigger value="team">{t("st.tabTeam")}</TabsTrigger>
           <TabsTrigger value="data">{t("st.tabData")}</TabsTrigger>
-          {isAdmin ? (
-            <TabsTrigger value="integrations">
-              {t("integrations.apiKeysTitle")} + {t("integrations.webhooksTitle")}
-            </TabsTrigger>
-          ) : null}
+          {isAdmin ? <TabsTrigger value="integrations">{t("settingsfix.integrations")}</TabsTrigger> : null}
           <TabsTrigger value="audit">{t("st.tabAudit")}</TabsTrigger>
         </TabsList>
         <TabsContent value="workspace" className="mt-4">
@@ -268,11 +265,12 @@ function TeamTab() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("SUPPORT_AGENT");
   const [invited, setInvited] = useState<InviteDTO | null>(null);
-  // The email input is not inside a <form>, so native type=email validation
-  // never runs — gate the send button on a real shape instead of just
-  // non-emptiness (the server rejects malformed emails, but the round-trip
-  // and error toast are avoidable friction).
+  // The email input is not inside a native-validated form, so gate the send
+  // button on a real shape instead of just non-emptiness — and show the
+  // problem inline (aria-invalid + destructive hint) while typing, instead of
+  // leaving a disabled button with no explanation.
   const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(inviteEmail.trim());
+  const inviteEmailBad = inviteEmail.trim().length > 0 && !inviteEmailOk;
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["team"] });
 
@@ -329,10 +327,13 @@ function TeamTab() {
       <SectionCard
         title={t("st.tabTeam")}
         contentClassName="p-0"
+        // The invite API is ADMIN-only — below ADMIN the entry point is hidden
+        // entirely (not just disabled) so members never see a dead button.
         actions={
+          isAdmin ? (
           <Dialog open={inviteOpen} onOpenChange={closeInvite}>
             <DialogTrigger asChild>
-              <Button size="sm" disabled={!isAdmin}>
+              <Button size="sm">
                 <UserPlus className="size-4" />
                 {t("st.invite")}
               </Button>
@@ -375,8 +376,12 @@ function TeamTab() {
                     <DialogDescription>{t("st.inviteDesc")}</DialogDescription>
                   </DialogHeader>
                   {/* Form so Enter submits — the send button alone ignored it. */}
+                  {/* noValidate: the inline destructive hint below is the single
+                      error surface — the browser bubble would be English-only
+                      on an Arabic-first UI and duplicate the same message. */}
                   <form
                     className="space-y-3"
+                    noValidate
                     onSubmit={(e) => {
                       e.preventDefault();
                       if (!inviteEmailOk || invite.isPending) return;
@@ -393,7 +398,14 @@ function TeamTab() {
                         onChange={(e) => setInviteEmail(e.target.value)}
                         placeholder="name@company.sa"
                         className="text-start"
+                        aria-invalid={inviteEmailBad || undefined}
+                        aria-describedby={inviteEmailBad ? "inv-email-error" : undefined}
                       />
+                      {inviteEmailBad ? (
+                        <p id="inv-email-error" className="text-xs text-destructive">
+                          {t("settingsfix.emailInvalid")}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="inv-role">{t("st.inviteRole")}</Label>
@@ -421,6 +433,7 @@ function TeamTab() {
               )}
             </DialogContent>
           </Dialog>
+          ) : undefined
         }
       >
         {teamQ.isLoading ? (
@@ -555,16 +568,36 @@ function TeamTab() {
                   </div>
                 </div>
                 {isAdmin ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-muted-foreground hover:text-destructive"
-                    disabled={revoke.isPending}
-                    onClick={() => revoke.mutate(invX.id)}
-                  >
-                    <X className="size-3.5" aria-hidden />
-                    {t("st.revoke")}
-                  </Button>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-muted-foreground hover:text-destructive"
+                        disabled={revoke.isPending}
+                      >
+                        <X className="size-3.5" aria-hidden />
+                        {t("st.revoke")}
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>{t("settingsfix.revokeTitle")}</AlertDialogTitle>
+                        <AlertDialogDescription>{t("settingsfix.revokeDesc")}</AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                        <AlertDialogAction
+                          className={destructiveDialogAction}
+                          disabled={revoke.isPending}
+                          onClick={() => revoke.mutate(invX.id)}
+                        >
+                          {revoke.isPending ? <Spinner /> : null}
+                          {t("common.confirm")}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 ) : null}
               </li>
               );
@@ -667,10 +700,27 @@ function DataTab() {
 
       {/* Export */}
       <SectionCard title={t("st.exportTitle")} subtitle={t("st.exportDesc")}>
-        <Button disabled={exportAll.isPending} onClick={() => exportAll.mutate()}>
-          <Download className="size-4" />
-          {exportAll.isPending ? t("common.loading") : t("st.exportBtn")}
-        </Button>
+        {isAdmin ? (
+          <Button disabled={exportAll.isPending} onClick={() => exportAll.mutate()}>
+            <Download className="size-4" />
+            {exportAll.isPending ? t("common.loading") : t("st.exportBtn")}
+          </Button>
+        ) : (
+          // The export API is ADMIN-only (/api/data/export) — disable with an
+          // explanatory tooltip. Disabled buttons drop pointer events, so the
+          // trigger sits in a focusable span (same pattern as billing-view).
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} className="inline-block rounded-md">
+                <Button disabled>
+                  <Download className="size-4" />
+                  {t("st.exportBtn")}
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{t("settingsfix.needsAdmin")}</TooltipContent>
+          </Tooltip>
+        )}
         <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
           <DatabaseBackup className="size-3.5" />
           wasil-export.json
@@ -917,7 +967,10 @@ function IntegrationsTab() {
 
   const removeWebhook = useMutation({
     mutationFn: (id: string) => api.webhooks.remove(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+    onSuccess: () => {
+      toast({ description: t("settingsfix.webhookDeleted") });
+      qc.invalidateQueries({ queryKey: ["webhooks"] });
+    },
     onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
   });
 
@@ -1254,7 +1307,22 @@ function truncate(s: string, n = 28): string {
 
 function AuditTab() {
   const { t, lang } = useI18n();
-  const auditQ = useQuery({ queryKey: ["audit"], queryFn: () => api.audit.list(100) });
+  const { activeRole } = useApp();
+  const isAdmin = can(activeRole, "ADMIN");
+  // The audit API is ADMIN-only — below ADMIN render a locked panel and keep
+  // the query disabled instead of firing a request that always 403s.
+  const auditQ = useQuery({ queryKey: ["audit"], queryFn: () => api.audit.list(100), enabled: isAdmin });
+
+  if (!isAdmin) {
+    return (
+      <SectionCard title={t("st.tabAudit")}>
+        <div className="flex items-center gap-2.5 rounded-lg border border-dashed bg-muted/40 p-4 text-sm text-muted-foreground">
+          <Lock className="size-4 shrink-0" aria-hidden />
+          <span>{t("settingsfix.auditLocked")}</span>
+        </div>
+      </SectionCard>
+    );
+  }
 
   return (
     <SectionCard title={t("st.tabAudit")} contentClassName="p-0">

@@ -3,7 +3,13 @@
 
 import * as React from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import { api, errorMessage } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  errorMessage,
+  getActiveOrgClientId,
+  getSessionToken,
+} from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
@@ -28,10 +34,20 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
-import { Avatar, EmptyState, PageHeader, Spinner, StatusBadge } from "@/components/shared/ui-bits";
-import { CalendarClock, Download, Mail, MessageSquareText, Phone, Plus, Search, UserPlus } from "lucide-react";
+import { Avatar, destructiveDialogAction, EmptyState, PageHeader, Spinner, StatusBadge } from "@/components/shared/ui-bits";
+import { CalendarClock, Download, Mail, MessageSquareText, Phone, Plus, Search, Trash2, UserPlus } from "lucide-react";
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
 
@@ -53,6 +69,58 @@ function sourceLabel(lead: LeadDTO, t: (k: string) => string): string {
   }
 }
 
+/** Auth headers mirroring api.ts request() — bearer token + active-org for embedded iframes. */
+function requestAuthHeaders(): Record<string, string> {
+  const h: Record<string, string> = {};
+  const token = getSessionToken();
+  if (token) h["authorization"] = `Bearer ${token}`;
+  const org = getActiveOrgClientId();
+  if (org) h["x-active-org"] = org;
+  return h;
+}
+
+// Loose client-side checks for the manual-add dialog — catching obvious typos
+// only, not full RFC compliance (the server stays the source of truth).
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^\+?[0-9\s-]{8,20}$/;
+
+/**
+ * CSV export via fetch + blob download. `window.location.href` downloads gave
+ * no error signal — a failed export navigated the whole dashboard to the JSON
+ * error body. Preserves the server filename from Content-Disposition and
+ * revokes the object URL once the browser has picked the download up.
+ */
+async function downloadCsv(path: string, fallbackName: string): Promise<void> {
+  const res = await fetch(path, { headers: requestAuthHeaders() });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { code?: string; message?: string } | null;
+    throw new ApiError(body?.code ?? "INTERNAL", body?.message ?? res.statusText, res.status);
+  }
+  const cd = res.headers.get("content-disposition");
+  const m = cd ? /filename="?([^";]+)"?/i.exec(cd) : null;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = m?.[1] ?? fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * DELETE /api/leads/[id] — the api client has no leads.remove() yet, so this
+ * request mirrors its headers/error envelope locally.
+ */
+async function deleteLeadRequest(id: string): Promise<void> {
+  const res = await fetch(`/api/leads/${id}`, { method: "DELETE", headers: requestAuthHeaders() });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { code?: string; message?: string } | null;
+    throw new ApiError(body?.code ?? "INTERNAL", body?.message ?? res.statusText, res.status);
+  }
+}
+
 export function LeadsView() {
   const { t, lang, dir } = useI18n();
   const { activeRole, navigate } = useApp();
@@ -69,22 +137,16 @@ export function LeadsView() {
   const [sheetLead, setSheetLead] = React.useState<LeadDTO | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
 
-  // CSV export — plain navigation download (`window.location.href`); the
-  // pending flag only drives the button spinner and is revoked after 3s
-  // (href downloads give no onload signal to await).
+  // CSV export — fetch + blob so a failed download surfaces as an error toast
+  // instead of navigating the dashboard away to the JSON error body.
   const [exporting, setExporting] = React.useState(false);
-  const exportTimer = React.useRef<number | null>(null);
-  React.useEffect(
-    () => () => {
-      if (exportTimer.current) window.clearTimeout(exportTimer.current);
-    },
-    [],
-  );
   const exportCsv = () => {
     setExporting(true);
-    window.location.href = "/api/leads/export";
-    if (exportTimer.current) window.clearTimeout(exportTimer.current);
-    exportTimer.current = window.setTimeout(() => setExporting(false), 3000);
+    downloadCsv("/api/leads/export", "leads.csv")
+      .catch((err: unknown) =>
+        toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      )
+      .finally(() => setExporting(false));
   };
 
   const leadsQ = useInfiniteQuery({
@@ -133,6 +195,23 @@ export function LeadsView() {
       toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
+  // Row-level delete — the API route exists but no UI surfaced it (Task 2-e).
+  const [deleteTarget, setDeleteTarget] = React.useState<LeadDTO | null>(null);
+  const deleteMut = useMutation({
+    mutationFn: (lead: LeadDTO) => deleteLeadRequest(lead.id),
+    onSuccess: (_d, lead) => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      // Drop the details sheet if it was showing the deleted lead.
+      setSheetLead((cur) => (cur?.id === lead.id ? null : cur));
+      toast({ title: t("datafix.leadDeleted") });
+    },
+    onError: (err) =>
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    // Close the confirm dialog only when the mutation settles — a failed
+    // delete must not look like a silent success.
+    onSettled: () => setDeleteTarget(null),
+  });
+
   const openConversation = (conversationId: string) => {
     navigate("inbox", { conversationId });
   };
@@ -150,6 +229,10 @@ export function LeadsView() {
                 few: t("biz.leads.countFew", { count: fmtNumber(leads.length, lang) }),
                 many: t("biz.leads.count", { count: fmtNumber(leads.length, lang) }),
               })}
+              {/* GET /api/leads returns no total — hint that this counts loaded rows only. */}
+              {leadsQ.hasNextPage ? (
+                <span className="ms-1 font-normal text-muted-foreground">{t("datafix.loadedOnly")}</span>
+              ) : null}
             </Badge>
             {/* 44px hit area on mobile, toolbar height on desktop. */}
             <Button
@@ -217,6 +300,7 @@ export function LeadsView() {
                 <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
                 <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
+                <TableHead className="w-12" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -245,6 +329,9 @@ export function LeadsView() {
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
                     <Skeleton className="h-3.5 w-16" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="size-8 rounded-md" />
                   </TableCell>
                 </TableRow>
               ))}
@@ -293,6 +380,7 @@ export function LeadsView() {
                   <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
                   <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
                   <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
+                  <TableHead className="w-12" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -365,6 +453,22 @@ export function LeadsView() {
                     <TableCell className="hidden md:table-cell text-sm text-muted-foreground tabular-nums">
                       {fmtRelative(lead.createdAt, lang)}
                     </TableCell>
+                    <TableCell onClick={(e) => e.stopPropagation()} className="text-end">
+                      {canAgent ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-muted-foreground hover:text-destructive"
+                          aria-label={`${t("datafix.leadDeleteTitle")} — ${lead.name}`}
+                          disabled={deleteMut.isPending}
+                          onClick={() => setDeleteTarget(lead)}
+                        >
+                          <Trash2 className="size-4" aria-hidden />
+                        </Button>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -394,6 +498,32 @@ export function LeadsView() {
           {sheetLead && <LeadSheetBody key={sheetLead.id} lead={sheetLead} onOpenConversation={openConversation} />}
         </SheetContent>
       </Sheet>
+
+      {/* Row delete confirm — stays open while pending (closed onSettled). */}
+      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("datafix.leadDeleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("datafix.leadDeleteDesc", { name: deleteTarget?.name ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className={destructiveDialogAction}
+              disabled={deleteMut.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (deleteTarget) deleteMut.mutate(deleteTarget);
+              }}
+            >
+              {deleteMut.isPending ? <Spinner className="size-4" /> : null}
+              {t("common.delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Manual add dialog */}
       <AddLeadDialog open={addOpen} onOpenChange={setAddOpen} />
@@ -586,6 +716,8 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [interest, setInterest] = React.useState("");
+  // Inline field errors (email/phone) — validated on submit, cleared on change.
+  const [errors, setErrors] = React.useState<{ phone?: string; email?: string }>({});
 
   const createMut = useMutation({
     mutationFn: () =>
@@ -602,6 +734,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       setPhone("");
       setEmail("");
       setInterest("");
+      setErrors({});
       onOpenChange(false);
     },
     onError: (err) =>
@@ -615,6 +748,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       setPhone("");
       setEmail("");
       setInterest("");
+      setErrors({});
     }
     onOpenChange(o);
   };
@@ -629,12 +763,23 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           <DialogTitle>{t("biz.leads.addTitle")}</DialogTitle>
           <DialogDescription>{t("biz.leads.addDesc")}</DialogDescription>
         </DialogHeader>
-        {/* Form so Enter submits — the create button alone ignored it. */}
+        {/* Form so Enter submits; noValidate — the type="email" native bubble
+            would fire before the inline errors below ever render. */}
         <form
+          noValidate
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (!name.trim() || createMut.isPending) return;
+            // Optional fields validate only when filled — name stays the one
+            // hard requirement.
+            const next: typeof errors = {};
+            const emailV = email.trim();
+            if (emailV && !EMAIL_RE.test(emailV)) next.email = t("datafix.emailInvalid");
+            const phoneV = phone.trim();
+            if (phoneV && !PHONE_RE.test(phoneV)) next.phone = t("datafix.phoneInvalid");
+            setErrors(next);
+            if (next.email || next.phone) return;
             createMut.mutate();
           }}
         >
@@ -648,21 +793,41 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
               <Input
                 id="add-lead-phone"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  if (errors.phone) setErrors((p) => ({ ...p, phone: undefined }));
+                }}
                 dir="ltr"
                 inputMode="tel"
+                aria-invalid={!!errors.phone}
+                aria-describedby={errors.phone ? "add-lead-phone-error" : undefined}
               />
+              {errors.phone ? (
+                <p id="add-lead-phone-error" className="text-xs text-destructive" role="alert">
+                  {errors.phone}
+                </p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="add-lead-email">{t("common.email")}</Label>
               <Input
                 id="add-lead-email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errors.email) setErrors((p) => ({ ...p, email: undefined }));
+                }}
                 dir="ltr"
                 inputMode="email"
                 type="email"
+                aria-invalid={!!errors.email}
+                aria-describedby={errors.email ? "add-lead-email-error" : undefined}
               />
+              {errors.email ? (
+                <p id="add-lead-email-error" className="text-xs text-destructive" role="alert">
+                  {errors.email}
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="space-y-1.5">

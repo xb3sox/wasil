@@ -3,7 +3,7 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
-import { useApp, can, isView, type View } from "@/lib/store";
+import { useApp, can, isView, viewToQuery, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
@@ -54,6 +54,20 @@ const NAV: NavItem[] = [
   { view: "billing", icon: CreditCard, labelKey: "nav.billing", minRole: "ADMIN", group: "admin" },
   { view: "settings", icon: Settings, labelKey: "nav.settings", minRole: "ADMIN", group: "admin" },
 ];
+
+/**
+ * View → minimum role, derived from the NAV table above — the same map that
+ * drives nav filtering also gates URL deep links (?view=…), so a shared or
+ * bookmarked link cannot land a lesser role inside a hidden view. agent-detail
+ * is not a nav destination (opened from agent cards) — its deep links gate
+ * exactly like the agents list.
+ */
+const MIN_ROLE_BY_VIEW: Record<View, NavItem["minRole"]> = (() => {
+  const map = {} as Record<View, NavItem["minRole"]>;
+  for (const n of NAV) map[n.view] = n.minRole;
+  map["agent-detail"] = "AGENT_MANAGER";
+  return map;
+})();
 
 const GROUP_LABEL: Record<NavItem["group"], string> = {
   work: "nav.groupWork",
@@ -130,6 +144,9 @@ export function AppShell() {
   });
   const notifications = notifQ.data?.notifications ?? [];
   const unreadCount = notifQ.data?.unreadCount ?? 0;
+  // Inbox nav badge (light) — unread escalations only, derived from the data
+  // the bell already polls; no extra request.
+  const unreadEscalations = notifications.filter((n) => !n.read && n.type === "ESCALATION").length;
 
   const markAllNotificationsRead = async () => {
     try {
@@ -168,6 +185,19 @@ export function AppShell() {
         if (s.view !== "overview") s.applyNavigation("overview");
         return;
       }
+      // Deep-link role guard: the sidebar hides gated views, but a shared or
+      // bookmarked URL would still boot straight into them. Bounce to Overview
+      // (replaceState — the gated URL must not linger in history) and say why.
+      if (!can(s.activeRole, MIN_ROLE_BY_VIEW[v])) {
+        s.applyNavigation("overview");
+        try {
+          window.history.replaceState({ wasilView: true }, "", viewToQuery("overview"));
+        } catch {
+          /* opaque origin — the state redirect still applies */
+        }
+        toast({ title: t("shellfix.noAccess") });
+        return;
+      }
       const agentId = sp.get("agent");
       const conversationId = sp.get("conv");
       if (s.view === v && s.agentId === (agentId ?? null) && s.conversationId === (conversationId ?? null)) return;
@@ -176,7 +206,25 @@ export function AppShell() {
     applyFromLocation();
     window.addEventListener("popstate", applyFromLocation);
     return () => window.removeEventListener("popstate", applyFromLocation);
-  }, []);
+  }, [t, toast]);
+
+  // Role-change guard: switching into a workspace whose active role no longer
+  // satisfies the current view's gate (e.g. an ADMIN membership → VIEWER one)
+  // must not keep rendering a view the new role cannot open. The org-switch
+  // flow already navigates to Overview — this covers every other path and
+  // repairs the URL to match.
+  React.useEffect(() => {
+    if (!activeRole) return; // role unresolved — nothing to enforce yet
+    const s = useApp.getState();
+    if (can(activeRole, MIN_ROLE_BY_VIEW[s.view])) return;
+    s.applyNavigation("overview");
+    try {
+      window.history.replaceState({ wasilView: true }, "", viewToQuery("overview"));
+    } catch {
+      /* opaque origin — the state redirect still applies */
+    }
+    toast({ title: t("shellfix.noAccess") });
+  }, [activeRole, t, toast]);
 
   // One switch at a time — double-clicking two memberships races two POSTs
   // and two full-cache invalidations against each other.
@@ -220,7 +268,7 @@ export function AppShell() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="group flex w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="group flex min-h-11 w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                   aria-label={t("a11y.switchOrg")}
                   aria-busy={switchingOrg}
                 >
@@ -272,7 +320,7 @@ export function AppShell() {
           if (!gItems.length) return null;
           return (
             <div key={g}>
-              <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t(GROUP_LABEL[g])}</div>
+              <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{t(GROUP_LABEL[g])}</div>
               <ul className="space-y-0.5">
                 {gItems.map((item) => {
                   const active = view === item.view || (view === "agent-detail" && item.view === "agents");
@@ -282,12 +330,19 @@ export function AppShell() {
                         onClick={() => navigate(item.view)}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13px] font-medium transition-colors",
+                          // h-11 on mobile (44px hit target), h-10 on desktop;
+                          // focus ring matches the rest of the app's buttons.
+                          "flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-10",
                           active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                         )}
                       >
                         <item.icon className="size-4.5 shrink-0" />
                         <span className="truncate">{t(item.labelKey)}</span>
+                        {item.view === "inbox" && unreadEscalations > 0 && (
+                          <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1.5 text-[10px] font-semibold leading-none text-warning tabular-nums">
+                            {unreadEscalations > 9 ? "9+" : fmtNumber(unreadEscalations, lang)}
+                          </span>
+                        )}
                       </button>
                     </li>
                   );
@@ -315,7 +370,10 @@ export function AppShell() {
         <div className="mx-3 mb-4 rounded-xl border bg-card p-3">
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-semibold">{t("usage.messages")}</span>
-            <span className="tabular-nums text-muted-foreground">{fmtNumber(usage.data.usedMessages, lang)}</span>
+            {/* Shared UsageMeter format — "used / limit" (Latin digits via fmtNumber). */}
+            <span className="tabular-nums text-muted-foreground">
+              {t("usage.ofLimit", { used: fmtNumber(usage.data.usedMessages, lang), limit: fmtNumber(usage.data.limitMessages, lang) })}
+            </span>
           </div>
           {/* Mirror the shared UsageMeter semantics (ui-bits) — a bare div
               gives screen readers nothing. */}
@@ -375,7 +433,7 @@ export function AppShell() {
         {/* Topbar */}
         <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
           <button
-            className="flex size-9 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 lg:hidden"
+            className="flex size-10 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 lg:hidden"
             onClick={() => setSidebarOpen(true)}
             aria-label={t("a11y.toggleSidebar")}
           >
@@ -389,10 +447,10 @@ export function AppShell() {
 
           <div className="flex-1" />
 
-          <Button variant="ghost" size="icon" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
+          <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
             <Languages className="size-4.5" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")}>
+          <Button variant="ghost" size="icon" className="size-10" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")}>
             <Sun className="size-4.5 dark:hidden" />
             <Moon className="hidden size-4.5 dark:block" />
           </Button>
@@ -401,7 +459,7 @@ export function AppShell() {
               corner; -end-* keeps it on the trailing side in RTL and LTR. */}
           <Popover open={notifOpen} onOpenChange={setNotifOpen}>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" className="relative" aria-label={t("notif.a11yBell")} title={t("notif.a11yBell")}>
+              <Button variant="ghost" size="icon" className="relative size-10" aria-label={t("notif.a11yBell")} title={t("notif.a11yBell")}>
                 <Bell className="size-4.5" />
                 {unreadCount > 0 && (
                   <span
@@ -420,7 +478,7 @@ export function AppShell() {
                   <button
                     type="button"
                     onClick={() => void markAllNotificationsRead()}
-                    className="text-xs font-medium text-primary hover:underline"
+                    className="flex min-h-9 items-center text-xs font-medium text-primary hover:underline"
                   >
                     {t("notif.markAllRead")}
                   </button>

@@ -6,10 +6,25 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sparkles, Loader2, Eye, EyeOff } from "lucide-react";
-import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
+import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
 import type { AuthUser, MeResponse } from "@/lib/types";
+
+/**
+ * Which field a sign-in/up failure belongs to. Wrong-credential errors
+ * (UNAUTHORIZED — the server deliberately returns one generic message for an
+ * unknown email AND a wrong password, so it can never mark the email) point at
+ * the password field; email-shape failures (zod VALIDATION) and sign-up email
+ * collisions (CONFLICT) point at the email field. Everything else (rate
+ * limit, network, internal) is form-wide and marks neither input.
+ */
+function authErrorField(e: unknown): "email" | "password" | null {
+  if (!(e instanceof ApiError)) return null;
+  if (e.code === "UNAUTHORIZED") return "password";
+  if (e.code === "CONFLICT" || e.code === "VALIDATION") return "email";
+  return null;
+}
 
 export function AuthPanel() {
   const { t } = useI18n();
@@ -27,6 +42,9 @@ export function AuthPanel() {
   const [mode, setMode] = React.useState<"signin" | "signup">(inviteToken ? "signup" : "signin");
   const [form, setForm] = React.useState({ email: "", password: "", name: "", orgName: "" });
   const [error, setError] = React.useState<string | null>(null);
+  // Which input the current error belongs to — drives per-field aria-invalid
+  // (wrong-credential errors mark the password, never the email).
+  const [errorField, setErrorField] = React.useState<"email" | "password" | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [showPw, setShowPw] = React.useState(false);
 
@@ -44,11 +62,13 @@ export function AuthPanel() {
   const finish = async (fn: () => Promise<AuthUser>) => {
     setBusy(true);
     setError(null);
+    setErrorField(null);
     try {
       await fn();
       await applyMe(await api.auth.me());
     } catch (e) {
       setError(errorMessage(e, t("common.error")));
+      setErrorField(authErrorField(e));
     } finally {
       setBusy(false);
     }
@@ -59,7 +79,11 @@ export function AuthPanel() {
     if (mode === "signin") {
       finish(() => api.auth.login(form.email.trim(), form.password));
     } else {
-      if (form.password.length < 8) return setError(t("auth.weakPassword"));
+      if (form.password.length < 8) {
+        setError(t("auth.weakPassword"));
+        setErrorField("password");
+        return;
+      }
       finish(() =>
         api.auth.register({
           email: form.email.trim(),
@@ -108,8 +132,8 @@ export function AuthPanel() {
             value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })}
             placeholder="name@company.sa"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? "auth-error" : undefined}
+            aria-invalid={errorField === "email" ? true : undefined}
+            aria-describedby={error && errorField === "email" ? "auth-error" : undefined}
           />
         </div>
         <div className="space-y-1.5">
@@ -131,8 +155,8 @@ export function AuthPanel() {
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
               placeholder="••••••••"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? "auth-error" : undefined}
+              aria-invalid={errorField === "password" ? true : undefined}
+              aria-describedby={error && errorField === "password" ? "auth-error" : undefined}
             />
             <button
               type="button"
@@ -158,9 +182,12 @@ export function AuthPanel() {
         </Button>
       </form>
 
+      {/* No self-serve reset flow exists — point users at their workspace owner. */}
+      <p className="mt-3 text-center text-xs text-muted-foreground">{t("shellfix.forgot")}</p>
+
       <p className="mt-4 text-center text-sm text-muted-foreground">
         {mode === "signin" ? t("auth.noAccount") : t("auth.haveAccount")}{" "}
-        <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); }} className="font-semibold text-primary underline-offset-4 hover:underline">
+        <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setErrorField(null); }} className="font-semibold text-primary underline-offset-4 hover:underline">
           {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
         </button>
       </p>

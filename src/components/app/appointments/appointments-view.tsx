@@ -6,7 +6,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
-import { useI18n } from "@/lib/i18n";
+import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtDate, fmtNumber, fmtPreferredTime, fmtRelative } from "@/lib/format";
 import type { AppointmentDTO, AppointmentStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -22,9 +22,9 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { EmptyState, PageHeader, StatusBadge, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { EmptyState, PageHeader, Spinner, StatusBadge, destructiveDialogAction } from "@/components/shared/ui-bits";
 import {
-  CalendarDays, Check, CheckCheck, Ellipsis, Info, X, XCircle,
+  CalendarDays, Check, CheckCheck, Ellipsis, Info, MessageSquare, X, XCircle,
 } from "lucide-react";
 
 const APPT_STATUSES: AppointmentStatus[] = ["REQUESTED", "CONFIRMED", "COMPLETED", "REJECTED", "CANCELLED"];
@@ -59,18 +59,20 @@ function ActionIcon({ status, className }: { status: AppointmentStatus; classNam
 
 export function AppointmentsView() {
   const { t, lang } = useI18n();
-  const { activeRole } = useApp();
+  const { activeRole, navigate } = useApp();
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
   const { toast } = useToast();
 
   const [filter, setFilter] = React.useState<"ALL" | AppointmentStatus>("ALL");
 
+  // listPage (not the deprecated array view) — the envelope carries hasMore,
+  // which the count badge needs for its "loaded only" hint.
   const apptsQ = useQuery({
     queryKey: ["appointments", filter],
-    queryFn: () => api.appointments.list({ status: filter === "ALL" ? undefined : filter }),
+    queryFn: () => api.appointments.listPage({ status: filter === "ALL" ? undefined : filter }),
   });
-  const appts = apptsQ.data ?? [];
+  const appts = apptsQ.data?.appointments ?? [];
 
   const updateMut = useMutation({
     mutationFn: (v: { id: string; status: AppointmentStatus }) =>
@@ -82,6 +84,10 @@ export function AppointmentsView() {
     },
     onError: (err) =>
       toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    // The terminal-transition confirm dialog closes only when the mutation
+    // settles — closing it on click was optimistic: a rejected request would
+    // silently "succeed" (Task 2-e).
+    onSettled: () => setConfirmTarget(null),
   });
 
   // REJECTED/CANCELLED are terminal — one stray click must not permanently
@@ -95,7 +101,15 @@ export function AppointmentsView() {
         subtitle={t("biz.appointments.subtitle")}
         actions={
           <Badge variant="secondary" className="tabular-nums">
-            {t("biz.appointments.count", { count: fmtNumber(appts.length, lang) })}
+            {pluralAr(appts.length, {
+              one: t("biz.appointments.count", { count: fmtNumber(appts.length, lang) }),
+              few: t("datafix.apptCountFew", { count: fmtNumber(appts.length, lang) }),
+              many: t("biz.appointments.count", { count: fmtNumber(appts.length, lang) }),
+            })}
+            {/* GET /api/appointments returns no total — hint that this counts loaded rows only. */}
+            {apptsQ.data?.hasMore ? (
+              <span className="ms-1 font-normal text-muted-foreground">{t("datafix.loadedOnly")}</span>
+            ) : null}
           </Badge>
         }
       />
@@ -114,7 +128,7 @@ export function AppointmentsView() {
             onClick={() => setFilter(s)}
             aria-pressed={filter === s}
             className={cn(
-              "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "inline-flex h-11 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-9",
               filter === s
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -200,7 +214,7 @@ export function AppointmentsView() {
                   <TableHead className="hidden md:table-cell">{t("biz.appointments.colSlot")}</TableHead>
                   <TableHead>{t("biz.appointments.colStatus")}</TableHead>
                   <TableHead className="hidden md:table-cell">{t("biz.appointments.colCreated")}</TableHead>
-                  <TableHead className="w-12 text-end">{t("biz.appointments.colActions")}</TableHead>
+                  <TableHead className="w-20 text-end">{t("biz.appointments.colActions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -227,52 +241,68 @@ export function AppointmentsView() {
                         {fmtRelative(a.createdAt, lang)}
                       </TableCell>
                       <TableCell className="text-end">
-                        {canAgent && transitions.length > 0 ? (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`${t("biz.appointments.viewAria")} — ${a.service}`}
-                              >
-                                <Ellipsis className="size-4" aria-hidden />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              {transitions.map((s, i) => (
-                                <React.Fragment key={s}>
-                                  {i === transitions.length - 1 && s !== "COMPLETED" && (
-                                    <DropdownMenuSeparator />
-                                  )}
-                                  <DropdownMenuItem
-                                    onClick={() => {
-                                      if (s === "REJECTED" || s === "CANCELLED") setConfirmTarget({ id: a.id, status: s });
-                                      else updateMut.mutate({ id: a.id, status: s });
-                                    }}
-                                    disabled={updateMut.isPending}
-                                    className={cn(
-                                      (s === "REJECTED" || s === "CANCELLED") &&
-                                        "text-destructive focus:text-destructive",
+                        <div className="flex items-center justify-end gap-1">
+                          {/* Jump to the source conversation — same deep-link the
+                              leads sheet uses: navigate("inbox", { conversationId }). */}
+                          {a.conversationId ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-8 text-muted-foreground hover:text-primary"
+                              aria-label={t("biz.leads.openConversation")}
+                              title={t("biz.leads.openConversation")}
+                              onClick={() => navigate("inbox", { conversationId: a.conversationId as string })}
+                            >
+                              <MessageSquare className="size-4 flip-rtl" aria-hidden />
+                            </Button>
+                          ) : null}
+                          {canAgent && transitions.length > 0 ? (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`${t("biz.appointments.viewAria")} — ${a.service}`}
+                                >
+                                  <Ellipsis className="size-4" aria-hidden />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-44">
+                                {transitions.map((s, i) => (
+                                  <React.Fragment key={s}>
+                                    {i === transitions.length - 1 && s !== "COMPLETED" && (
+                                      <DropdownMenuSeparator />
                                     )}
-                                  >
-                                    <ActionIcon status={s} />
-                                    {t(`biz.appointments.${
-                                      s === "CONFIRMED"
-                                        ? "confirm"
-                                        : s === "REJECTED"
-                                          ? "reject"
-                                          : s === "COMPLETED"
-                                            ? "complete"
-                                            : "cancelAppt"
-                                    }`)}
-                                  </DropdownMenuItem>
-                                </React.Fragment>
-                              ))}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
+                                    <DropdownMenuItem
+                                      onClick={() => {
+                                        if (s === "REJECTED" || s === "CANCELLED") setConfirmTarget({ id: a.id, status: s });
+                                        else updateMut.mutate({ id: a.id, status: s });
+                                      }}
+                                      disabled={updateMut.isPending}
+                                      className={cn(
+                                        (s === "REJECTED" || s === "CANCELLED") &&
+                                          "text-destructive focus:text-destructive",
+                                      )}
+                                    >
+                                      <ActionIcon status={s} />
+                                      {t(`biz.appointments.${
+                                        s === "CONFIRMED"
+                                          ? "confirm"
+                                          : s === "REJECTED"
+                                            ? "reject"
+                                            : s === "COMPLETED"
+                                              ? "complete"
+                                              : "cancelAppt"
+                                      }`)}
+                                    </DropdownMenuItem>
+                                  </React.Fragment>
+                                ))}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          ) : !a.conversationId ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -305,9 +335,11 @@ export function AppointmentsView() {
               onClick={(e) => {
                 e.preventDefault();
                 if (confirmTarget) updateMut.mutate(confirmTarget);
-                setConfirmTarget(null);
+                // No optimistic close — onSettled owns it so a failed
+                // transition can't look like a silent success.
               }}
             >
+              {updateMut.isPending ? <Spinner className="size-4" /> : null}
               {confirmTarget?.status === "REJECTED" ? t("biz.appointments.reject") : t("biz.appointments.cancelAppt")}
             </AlertDialogAction>
           </AlertDialogFooter>

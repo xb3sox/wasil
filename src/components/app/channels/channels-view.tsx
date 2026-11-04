@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { AlertTriangle, Bot, Copy, Globe, MessageCircle, MonitorPlay, RefreshCw, Send } from "lucide-react";
+import { AlertTriangle, Bot, Copy, FlaskConical, Globe, MessageCircle, MonitorPlay, RefreshCw, Send } from "lucide-react";
 import type { AgentDTO, ChannelDTO } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
@@ -177,7 +177,9 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="absolute end-1.5 top-1.5 size-8 text-muted-foreground hover:text-foreground"
+                  // 44px on touch, compact on pointer devices — icons sit in
+                  // dense UIs but must stay tappable on mobile.
+                  className="absolute end-1.5 top-1.5 size-11 text-muted-foreground hover:text-foreground sm:size-9"
                   aria-label={t("ch.copyCode")}
                   disabled={!snippet}
                   onClick={copySnippet}
@@ -216,6 +218,10 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
   const { toast } = useToast();
 
   const [phone, setPhone] = useState("");
+  // Inline validation state for the connect form — a submit with a malformed
+  // number marks the field (aria-invalid + destructive hint) instead of a
+  // toast; any edit to the field clears it.
+  const [phoneError, setPhoneError] = useState(false);
   const [displayName, setDisplayName] = useState("");
   // Empty default — the literal "+9665xxxxxxx" used to ship as a real value and
   // surface in the inbox as a contact phone. The example stays visible as a placeholder.
@@ -272,20 +278,32 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
     <SectionCard title={t("ch.whatsapp")} subtitle={t("ch.whatsappDesc")}>
       <div className="space-y-4">
         {/* Sandbox banner */}
-        <div className="rounded-lg bg-secondary px-3 py-2.5 text-xs leading-relaxed text-secondary-foreground">
-          {t("ch.sandboxBanner")}
+        <div
+          role="note"
+          className="flex items-start gap-2 rounded-lg bg-secondary px-3 py-2.5 text-xs leading-relaxed text-secondary-foreground"
+        >
+          <FlaskConical className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>{t("ch.sandboxBanner")}</span>
         </div>
 
         {channelsQ.isLoading ? (
           <Skeleton className="h-24 w-full rounded-lg" />
-        ) : channelsQ.isError ? null : disconnected ? (
+        ) : channelsQ.isError ? (
+          // Query failed: the connect form stays hidden — only the error
+          // panel + retry below is shown.
+          null
+        ) : disconnected ? (
           /* Connect form */
           <form
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (phoneValid) connect.mutate();
-              else toast({ description: t("ch.invalidPhone"), variant: "destructive" });
+              if (!phoneValid) {
+                setPhoneError(true);
+                return;
+              }
+              setPhoneError(false);
+              connect.mutate();
             }}
           >
             <div className="space-y-1.5">
@@ -295,10 +313,20 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 dir="ltr"
                 placeholder={t("ch.phonePh")}
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  if (phoneError) setPhoneError(false);
+                }}
                 inputMode="tel"
                 className="text-start"
+                aria-invalid={phoneError || undefined}
+                aria-describedby={phoneError ? "wa-phone-error" : undefined}
               />
+              {phoneError ? (
+                <p id="wa-phone-error" className="text-xs text-destructive">
+                  {t("settingsfix.phoneInvalid")}
+                </p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="wa-name">{t("ch.displayName")}</Label>
@@ -362,6 +390,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
+                    className="h-11 min-w-11 sm:h-9"
                     disabled={simulate.isPending || !simText.trim() || !simFromValid}
                     onClick={() => simulate.mutate()}
                   >

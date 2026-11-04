@@ -1,0 +1,688 @@
+     1→     1→     1→"use client";
+     2→     2→     2→// Leads — captured prospects table with details sheet + manual add (Task 2-c).
+     3→     3→     3→
+     4→     4→     4→import * as React from "react";
+     5→     5→     5→import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+     6→     6→     6→import { api, errorMessage } from "@/lib/api";
+     7→     7→     7→import { can, useApp } from "@/lib/store";
+     8→     8→     8→import { pluralAr, useI18n } from "@/lib/i18n";
+     9→     9→     9→import { fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
+    10→    10→    10→import { useDebounced } from "@/lib/hooks";
+    11→    11→    11→import type { LeadDTO, LeadStatus } from "@/lib/types";
+    12→    12→    12→import { cn } from "@/lib/utils";
+    13→    13→    13→import { Button } from "@/components/ui/button";
+    14→    14→    14→import { Input } from "@/components/ui/input";
+    15→    15→    15→import { Textarea } from "@/components/ui/textarea";
+    16→    16→    16→import { Label } from "@/components/ui/label";
+    17→    17→    17→import { Badge } from "@/components/ui/badge";
+    18→    18→    18→import { Skeleton } from "@/components/ui/skeleton";
+    19→    19→    19→import {
+    20→    20→    20→  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+    21→    21→    21→} from "@/components/ui/dialog";
+    22→    22→    22→import {
+    23→    23→    23→  Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
+    24→    24→    24→} from "@/components/ui/sheet";
+    25→    25→    25→import {
+    26→    26→    26→  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+    27→    27→    27→} from "@/components/ui/select";
+    28→    28→    28→import {
+    29→    29→    29→  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+    30→    30→    30→} from "@/components/ui/table";
+    31→    31→    31→import { Separator } from "@/components/ui/separator";
+    32→    32→    32→import { useToast } from "@/hooks/use-toast";
+    33→    33→    33→import { Avatar, EmptyState, PageHeader, Spinner, StatusBadge } from "@/components/shared/ui-bits";
+    34→    34→    34→import { CalendarClock, Download, Mail, MessageSquareText, Phone, Plus, Search, UserPlus } from "lucide-react";
+    35→    35→    35→
+    36→    36→    36→const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
+    37→    37→    37→
+    38→    38→    38→function sourceLabel(lead: LeadDTO, t: (k: string) => string): string {
+    39→    39→    39→  switch (lead.source) {
+    40→    40→    40→    case "AGENT":
+    41→    41→    41→      return t("biz.leads.sourceAgent");
+    42→    42→    42→    case "MANUAL":
+    43→    43→    43→      return t("biz.leads.sourceManual");
+    44→    44→    44→    case "WIDGET":
+    45→    45→    45→      return t("biz.leads.sourceWidget");
+    46→    46→    46→    case "WHATSAPP":
+    47→    47→    47→    case "WHATSAPP_SIM":
+    48→    48→    48→      return t("biz.leads.sourceWhatsapp");
+    49→    49→    49→    case "CONVERSATION":
+    50→    50→    50→      return t("biz.leads.sourceConversation");
+    51→    51→    51→    default:
+    52→    52→    52→      return lead.source;
+    53→    53→    53→  }
+    54→    54→    54→}
+    55→    55→    55→
+    56→    56→    56→export function LeadsView() {
+    57→    57→    57→  const { t, lang, dir } = useI18n();
+    58→    58→    58→  const { activeRole, navigate } = useApp();
+    59→    59→    59→  const canAgent = can(activeRole, "SUPPORT_AGENT");
+    60→    60→    60→  const qc = useQueryClient();
+    61→    61→    61→  const { toast } = useToast();
+    62→    62→    62→
+    63→    63→    63→  const [q, setQ] = React.useState("");
+    64→    64→    64→  const dq = useDebounced(q, 300);
+    65→    65→    65→  const [statusF, setStatusF] = React.useState<"ALL" | LeadStatus>("ALL");
+    66→    66→    66→  // Snapshot the selected lead — deriving it from the filtered list closed the
+    67→    67→    67→  // sheet mid-interaction whenever a status change moved the lead out of the
+    68→    68→    68→  // active filter (and dropped any unsaved notes with it).
+    69→    69→    69→  const [sheetLead, setSheetLead] = React.useState<LeadDTO | null>(null);
+    70→    70→    70→  const [addOpen, setAddOpen] = React.useState(false);
+    71→    71→    71→
+    72→    72→    72→  // CSV export — plain navigation download (`window.location.href`); the
+    73→    73→    73→  // pending flag only drives the button spinner and is revoked after 3s
+    74→    74→    74→  // (href downloads give no onload signal to await).
+    75→    75→    75→  const [exporting, setExporting] = React.useState(false);
+    76→    76→    76→  const exportTimer = React.useRef<number | null>(null);
+    77→    77→    77→  React.useEffect(
+    78→    78→    78→    () => () => {
+    79→    79→    79→      if (exportTimer.current) window.clearTimeout(exportTimer.current);
+    80→    80→    80→    },
+    81→    81→    81→    [],
+    82→    82→    82→  );
+    83→    83→    83→  const exportCsv = () => {
+    84→    84→    84→    setExporting(true);
+    85→    85→    85→    window.location.href = "/api/leads/export";
+    86→    86→    86→    if (exportTimer.current) window.clearTimeout(exportTimer.current);
+    87→    87→    87→    exportTimer.current = window.setTimeout(() => setExporting(false), 3000);
+    88→    88→    88→  };
+    89→    89→    89→
+    90→    90→    90→  const leadsQ = useInfiniteQuery({
+    91→    91→    91→    queryKey: ["leads", { status: statusF, q: dq }],
+    92→    92→    92→    queryFn: ({ pageParam }) =>
+    93→    93→    93→      api.leads.listPage({
+    94→    94→    94→        status: statusF === "ALL" ? undefined : statusF,
+    95→    95→    95→        q: dq || undefined,
+    96→    96→    96→        offset: pageParam,
+    97→    97→    97→      }),
+    98→    98→    98→    initialPageParam: 0,
+    99→    99→    99→    // Row-count cursor — the next offset is how many rows we already hold,
+   100→   100→   100→    // so a server-side page-size change cannot desync the pagination.
+   101→   101→   101→    getNextPageParam: (lastPage, allPages) => {
+   102→   102→   102→      if (!lastPage.hasMore) return undefined;
+   103→   103→   103→      return allPages.reduce((n, p) => n + p.leads.length, 0);
+   104→   104→   104→    },
+   105→   105→   105→    // Debounced search — show the previous rows while the new key loads
+   106→   106→   106→    // instead of flashing skeletons on every keystroke. A filter/search change
+   107→   107→   107→    // forms a new key, resetting pagination to page 1 automatically.
+   108→   108→   108→    placeholderData: keepPreviousData,
+   109→   109→   109→  });
+   110→   110→   110→  // Flatten loaded pages, deduping by id — refetches or overlapping pages must
+   111→   111→   111→  // never render the same lead twice.
+   112→   112→   112→  const leads = React.useMemo(() => {
+   113→   113→   113→    const seen = new Set<string>();
+   114→   114→   114→    const rows: LeadDTO[] = [];
+   115→   115→   115→    for (const page of leadsQ.data?.pages ?? []) {
+   116→   116→   116→      for (const l of page.leads) {
+   117→   117→   117→        if (!seen.has(l.id)) {
+   118→   118→   118→          seen.add(l.id);
+   119→   119→   119→          rows.push(l);
+   120→   120→   120→        }
+   121→   121→   121→      }
+   122→   122→   122→    }
+   123→   123→   123→    return rows;
+   124→   124→   124→  }, [leadsQ.data]);
+   125→   125→   125→
+   126→   126→   126→  const statusMut = useMutation({
+   127→   127→   127→    mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
+   128→   128→   128→    onSuccess: () => {
+   129→   129→   129→      qc.invalidateQueries({ queryKey: ["leads"] });
+   130→   130→   130→      toast({ title: t("biz.leads.statusUpdated") });
+   131→   131→   131→    },
+   132→   132→   132→    onError: (err) =>
+   133→   133→   133→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   134→   134→   134→  });
+   135→   135→   135→
+   136→   136→   136→  const openConversation = (conversationId: string) => {
+   137→   137→   137→    navigate("inbox", { conversationId });
+   138→   138→   138→  };
+   139→   139→   139→
+   140→   140→   140→  return (
+   141→   141→   141→    <div className="space-y-4">
+   142→   142→   142→      <PageHeader
+   143→   143→   143→        title={t("biz.leads.title")}
+   144→   144→   144→        subtitle={t("biz.leads.subtitle")}
+   145→   145→   145→        actions={
+   146→   146→   146→          <>
+   147→   147→   147→            <Badge variant="secondary" className="tabular-nums">
+   148→   148→   148→              {pluralAr(leads.length, {
+   149→   149→   149→                one: t("biz.leads.count", { count: fmtNumber(leads.length, lang) }),
+   150→   150→   150→                few: t("biz.leads.countFew", { count: fmtNumber(leads.length, lang) }),
+   151→   151→   151→                many: t("biz.leads.count", { count: fmtNumber(leads.length, lang) }),
+   152→   152→   152→              })}
+   153→   153→   153→            </Badge>
+   154→   154→   154→            {/* 44px hit area on mobile, toolbar height on desktop. */}
+   155→   155→   155→            <Button
+   156→   156→   156→              size="sm"
+   157→   157→   157→              variant="outline"
+   158→   158→   158→              className="h-11 px-3.5 sm:h-8"
+   159→   159→   159→              onClick={exportCsv}
+   160→   160→   160→              disabled={exporting || leads.length === 0}
+   161→   161→   161→              title={t("exports.exportHint")}
+   162→   162→   162→            >
+   163→   163→   163→              {exporting ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
+   164→   164→   164→              {t("exports.exportCsv")}
+   165→   165→   165→            </Button>
+   166→   166→   166→            {canAgent && (
+   167→   167→   167→              <Button size="sm" onClick={() => setAddOpen(true)}>
+   168→   168→   168→                <Plus aria-hidden />
+   169→   169→   169→                {t("biz.leads.addManual")}
+   170→   170→   170→              </Button>
+   171→   171→   171→            )}
+   172→   172→   172→          </>
+   173→   173→   173→        }
+   174→   174→   174→      />
+   175→   175→   175→
+   176→   176→   176→      {/* Filters */}
+   177→   177→   177→      <div className="space-y-3">
+   178→   178→   178→        <div className="relative max-w-sm">
+   179→   179→   179→          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+   180→   180→   180→          <Input
+   181→   181→   181→            value={q}
+   182→   182→   182→            onChange={(e) => setQ(e.target.value)}
+   183→   183→   183→            placeholder={t("biz.leads.searchPh")}
+   184→   184→   184→            className="ps-9"
+   185→   185→   185→            aria-label={t("biz.leads.searchPh")}
+   186→   186→   186→          />
+   187→   187→   187→        </div>
+   188→   188→   188→        <div className="scroll-slim flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t("common.status")}>
+   189→   189→   189→          {(["ALL", ...LEAD_STATUSES] as const).map((s) => (
+   190→   190→   190→            <button
+   191→   191→   191→              key={s}
+   192→   192→   192→              type="button"
+   193→   193→   193→              onClick={() => setStatusF(s)}
+   194→   194→   194→              aria-pressed={statusF === s}
+   195→   195→   195→              className={cn(
+   196→   196→   196→                "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+   197→   197→   197→                statusF === s
+   198→   198→   198→                  ? "border-primary bg-primary/10 text-primary"
+   199→   199→   199→                  : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+   200→   200→   200→              )}
+   201→   201→   201→            >
+   202→   202→   202→              {s === "ALL" ? t("common.all") : t(`status.${s}`)}
+   203→   203→   203→            </button>
+   204→   204→   204→          ))}
+   205→   205→   205→        </div>
+   206→   206→   206→      </div>
+   207→   207→   207→
+   208→   208→   208→      {/* Table */}
+   209→   209→   209→      {leadsQ.isLoading ? (
+   210→   210→   210→        <div className="overflow-hidden rounded-xl border bg-card">
+   211→   211→   211→          <Table>
+   212→   212→   212→            <TableHeader>
+   213→   213→   213→              <TableRow>
+   214→   214→   214→                <TableHead className="w-[26%]">{t("biz.leads.colName")}</TableHead>
+   215→   215→   215→                <TableHead className="hidden lg:table-cell">{t("biz.leads.colInterest")}</TableHead>
+   216→   216→   216→                <TableHead className="w-[170px]">{t("biz.leads.colStatus")}</TableHead>
+   217→   217→   217→                <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
+   218→   218→   218→                <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
+   219→   219→   219→                <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
+   220→   220→   220→              </TableRow>
+   221→   221→   221→            </TableHeader>
+   222→   222→   222→            <TableBody>
+   223→   223→   223→              {Array.from({ length: 5 }).map((_, i) => (
+   224→   224→   224→                <TableRow key={i}>
+   225→   225→   225→                  <TableCell>
+   226→   226→   226→                    <div className="flex items-center gap-2.5">
+   227→   227→   227→                      <Skeleton className="size-9 rounded-full" />
+   228→   228→   228→                      <div className="space-y-1.5">
+   229→   229→   229→                        <Skeleton className="h-3.5 w-28" />
+   230→   230→   230→                        <Skeleton className="h-3 w-20" />
+   231→   231→   231→                      </div>
+   232→   232→   232→                    </div>
+   233→   233→   233→                  </TableCell>
+   234→   234→   234→                  <TableCell className="hidden lg:table-cell">
+   235→   235→   235→                    <Skeleton className="h-3.5 w-40" />
+   236→   236→   236→                  </TableCell>
+   237→   237→   237→                  <TableCell>
+   238→   238→   238→                    <Skeleton className="h-8 w-[140px]" />
+   239→   239→   239→                  </TableCell>
+   240→   240→   240→                  <TableCell className="hidden md:table-cell">
+   241→   241→   241→                    <Skeleton className="h-5 w-16 rounded-full" />
+   242→   242→   242→                  </TableCell>
+   243→   243→   243→                  <TableCell className="hidden lg:table-cell">
+   244→   244→   244→                    <Skeleton className="h-3.5 w-20" />
+   245→   245→   245→                  </TableCell>
+   246→   246→   246→                  <TableCell className="hidden md:table-cell">
+   247→   247→   247→                    <Skeleton className="h-3.5 w-16" />
+   248→   248→   248→                  </TableCell>
+   249→   249→   249→                </TableRow>
+   250→   250→   250→              ))}
+   251→   251→   251→            </TableBody>
+   252→   252→   252→          </Table>
+   253→   253→   253→        </div>
+   254→   254→   254→      ) : leadsQ.isError ? (
+   255→   255→   255→        <EmptyState
+   256→   256→   256→          title={t("common.error")}
+   257→   257→   257→          description={errorMessage(leadsQ.error)}
+   258→   258→   258→          action={
+   259→   259→   259→            <Button size="sm" variant="outline" onClick={() => leadsQ.refetch()}>
+   260→   260→   260→              {t("common.retry")}
+   261→   261→   261→            </Button>
+   262→   262→   262→          }
+   263→   263→   263→        />
+   264→   264→   264→      ) : leads.length === 0 ? (
+   265→   265→   265→        statusF !== "ALL" || dq ? (
+   266→   266→   266→          // Filtered/searched empty — the "get started" state with the add CTA
+   267→   267→   267→          // would lie about why the list is empty.
+   268→   268→   268→          <EmptyState title={t("biz.leads.noMatch")} description={t("biz.leads.noMatchHint")} />
+   269→   269→   269→        ) : (
+   270→   270→   270→          <EmptyState
+   271→   271→   271→            title={t("biz.leads.empty")}
+   272→   272→   272→            description={t("biz.leads.emptyHint")}
+   273→   273→   273→            action={
+   274→   274→   274→              canAgent ? (
+   275→   275→   275→                <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
+   276→   276→   276→                  <UserPlus aria-hidden />
+   277→   277→   277→                  {t("biz.leads.addManual")}
+   278→   278→   278→                </Button>
+   279→   279→   279→              ) : undefined
+   280→   280→   280→            }
+   281→   281→   281→          />
+   282→   282→   282→        )
+   283→   283→   283→      ) : (
+   284→   284→   284→        <>
+   285→   285→   285→          <div className="overflow-hidden rounded-xl border bg-card">
+   286→   286→   286→          <div className="scroll-slim overflow-x-auto">
+   287→   287→   287→            <Table>
+   288→   288→   288→              <TableHeader>
+   289→   289→   289→                <TableRow>
+   290→   290→   290→                  <TableHead className="w-[26%]">{t("biz.leads.colName")}</TableHead>
+   291→   291→   291→                  <TableHead className="hidden lg:table-cell">{t("biz.leads.colInterest")}</TableHead>
+   292→   292→   292→                  <TableHead className="w-[170px]">{t("biz.leads.colStatus")}</TableHead>
+   293→   293→   293→                  <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
+   294→   294→   294→                  <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
+   295→   295→   295→                  <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
+   296→   296→   296→                </TableRow>
+   297→   297→   297→              </TableHeader>
+   298→   298→   298→              <TableBody>
+   299→   299→   299→                {leads.map((lead) => (
+   300→   300→   300→                  <TableRow
+   301→   301→   301→                    key={lead.id}
+   302→   302→   302→                    className="cursor-pointer hover:bg-accent/50"
+   303→   303→   303→                    onClick={() => setSheetLead(lead)}
+   304→   304→   304→                  >
+   305→   305→   305→                    <TableCell>
+   306→   306→   306→                      <button
+   307→   307→   307→                        type="button"
+   308→   308→   308→                        onClick={(e) => {
+   309→   309→   309→                          e.stopPropagation();
+   310→   310→   310→                          setSheetLead(lead);
+   311→   311→   311→                        }}
+   312→   312→   312→                        className="flex items-center gap-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card rounded-md"
+   313→   313→   313→                        aria-label={`${t("biz.leads.viewAria")}: ${lead.name}`}
+   314→   314→   314→                      >
+   315→   315→   315→                        <Avatar name={lead.name} />
+   316→   316→   316→                        <span className="min-w-0">
+   317→   317→   317→                          <span className="block truncate text-sm font-semibold" dir="auto">{lead.name}</span>
+   318→   318→   318→                          {lead.phone ? (
+   319→   319→   319→                            <span className="block truncate text-xs text-muted-foreground" dir="ltr">
+   320→   320→   320→                              {lead.phone}
+   321→   321→   321→                            </span>
+   322→   322→   322→                          ) : (
+   323→   323→   323→                            <span className="block text-xs text-muted-foreground">—</span>
+   324→   324→   324→                          )}
+   325→   325→   325→                        </span>
+   326→   326→   326→                      </button>
+   327→   327→   327→                    </TableCell>
+   328→   328→   328→                    <TableCell className="hidden lg:table-cell">
+   329→   329→   329→                      <span className="line-clamp-2 max-w-[220px] text-sm text-muted-foreground">
+   330→   330→   330→                        {lead.interest || "—"}
+   331→   331→   331→                      </span>
+   332→   332→   332→                    </TableCell>
+   333→   333→   333→                    <TableCell onClick={(e) => e.stopPropagation()}>
+   334→   334→   334→                      {canAgent ? (
+   335→   335→   335→                        <Select
+   336→   336→   336→                          value={lead.status}
+   337→   337→   337→                          onValueChange={(v) => statusMut.mutate({ id: lead.id, status: v as LeadStatus })}
+   338→   338→   338→                          disabled={statusMut.isPending}
+   339→   339→   339→                        >
+   340→   340→   340→                          <SelectTrigger
+   341→   341→   341→                            size="sm"
+   342→   342→   342→                            className="w-[140px]"
+   343→   343→   343→                            aria-label={`${t("biz.leads.colStatus")}: ${lead.name}`}
+   344→   344→   344→                          >
+   345→   345→   345→                            <SelectValue />
+   346→   346→   346→                          </SelectTrigger>
+   347→   347→   347→                          <SelectContent>
+   348→   348→   348→                            {LEAD_STATUSES.map((s) => (
+   349→   349→   349→                              <SelectItem key={s} value={s}>
+   350→   350→   350→                                {t(`status.${s}`)}
+   351→   351→   351→                              </SelectItem>
+   352→   352→   352→                            ))}
+   353→   353→   353→                          </SelectContent>
+   354→   354→   354→                        </Select>
+   355→   355→   355→                      ) : (
+   356→   356→   356→                        <StatusBadge status={lead.status} />
+   357→   357→   357→                      )}
+   358→   358→   358→                    </TableCell>
+   359→   359→   359→                    <TableCell className="hidden md:table-cell">
+   360→   360→   360→                      <Badge variant="outline">{sourceLabel(lead, t)}</Badge>
+   361→   361→   361→                    </TableCell>
+   362→   362→   362→                    <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">
+   363→   363→   363→                      {lead.assignedUserName ?? "—"}
+   364→   364→   364→                    </TableCell>
+   365→   365→   365→                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground tabular-nums">
+   366→   366→   366→                      {fmtRelative(lead.createdAt, lang)}
+   367→   367→   367→                    </TableCell>
+   368→   368→   368→                  </TableRow>
+   369→   369→   369→                ))}
+   370→   370→   370→              </TableBody>
+   371→   371→   371→            </Table>
+   372→   372→   372→          </div>
+   373→   373→   373→        </div>
+   374→   374→   374→        {leadsQ.hasNextPage ? (
+   375→   375→   375→          <Button
+   376→   376→   376→            variant="ghost"
+   377→   377→   377→            className="w-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+   378→   378→   378→            disabled={leadsQ.isFetchingNextPage}
+   379→   379→   379→            onClick={() => leadsQ.fetchNextPage()}
+   380→   380→   380→          >
+   381→   381→   381→            {leadsQ.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+   382→   382→   382→            {t("inbox.loadMore")}
+   383→   383→   383→          </Button>
+   384→   384→   384→        ) : null}
+   385→   385→   385→        </>
+   386→   386→   386→      )}
+   387→   387→   387→
+   388→   388→   388→      {/* Details sheet */}
+   389→   389→   389→      <Sheet open={!!sheetLead} onOpenChange={(o) => !o && setSheetLead(null)}>
+   390→   390→   390→        <SheetContent
+   391→   391→   391→          side={dir === "rtl" ? "left" : "right"}
+   392→   392→   392→          className="scroll-slim w-full overflow-y-auto sm:max-w-sm"
+   393→   393→   393→        >
+   394→   394→   394→          {sheetLead && <LeadSheetBody key={sheetLead.id} lead={sheetLead} onOpenConversation={openConversation} />}
+   395→   395→   395→        </SheetContent>
+   396→   396→   396→      </Sheet>
+   397→   397→   397→
+   398→   398→   398→      {/* Manual add dialog */}
+   399→   399→   399→      <AddLeadDialog open={addOpen} onOpenChange={setAddOpen} />
+   400→   400→   400→    </div>
+   401→   401→   401→  );
+   402→   402→   402→}
+   403→   403→   403→
+   404→   404→   404→// ── sheet body (remounts per lead via key) ────────────────────────────────────
+   405→   405→   405→
+   406→   406→   406→function LeadSheetBody({
+   407→   407→   407→  lead,
+   408→   408→   408→  onOpenConversation,
+   409→   409→   409→}: {
+   410→   410→   410→  lead: LeadDTO;
+   411→   411→   411→  onOpenConversation: (conversationId: string) => void;
+   412→   412→   412→}) {
+   413→   413→   413→  const { t, lang } = useI18n();
+   414→   414→   414→  const { activeRole } = useApp();
+   415→   415→   415→  const canAgent = can(activeRole, "SUPPORT_AGENT");
+   416→   416→   416→  const qc = useQueryClient();
+   417→   417→   417→  const { toast } = useToast();
+   418→   418→   418→
+   419→   419→   419→  const [notes, setNotes] = React.useState(lead.notes ?? "");
+   420→   420→   420→  // Local status mirror: the sheet lead is a snapshot (so filter changes can't
+   421→   421→   421→  // close the sheet mid-edit), so the Select must track the picked value here
+   422→   422→   422→  // instead of waiting for the list refetch.
+   423→   423→   423→  const [status, setStatus] = React.useState<LeadStatus>(lead.status);
+   424→   424→   424→
+   425→   425→   425→  const statusMut = useMutation({
+   426→   426→   426→    mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
+   427→   427→   427→    onSuccess: () => {
+   428→   428→   428→      qc.invalidateQueries({ queryKey: ["leads"] });
+   429→   429→   429→      toast({ title: t("biz.leads.statusUpdated") });
+   430→   430→   430→    },
+   431→   431→   431→    onError: (err) => {
+   432→   432→   432→      // The Select updated optimistically — roll it back so the sheet doesn't
+   433→   433→   433→      // keep showing a status the server rejected (the snapshot lead never
+   434→   434→   434→      // re-syncs from the list).
+   435→   435→   435→      setStatus(lead.status);
+   436→   436→   436→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+   437→   437→   437→    },
+   438→   438→   438→  });
+   439→   439→   439→
+   440→   440→   440→  const notesMut = useMutation({
+   441→   441→   441→    mutationFn: () => api.leads.update(lead.id, { notes }),
+   442→   442→   442→    onSuccess: () => {
+   443→   443→   443→      qc.invalidateQueries({ queryKey: ["leads"] });
+   444→   444→   444→      toast({ title: t("biz.leads.notesSaved") });
+   445→   445→   445→    },
+   446→   446→   446→    onError: (err) =>
+   447→   447→   447→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   448→   448→   448→  });
+   449→   449→   449→
+   450→   450→   450→  return (
+   451→   451→   451→    <div className="flex h-full flex-col">
+   452→   452→   452→      <SheetHeader>
+   453→   453→   453→        <div className="flex items-center gap-3">
+   454→   454→   454→          <Avatar name={lead.name} className="size-11" />
+   455→   455→   455→          <div className="min-w-0">
+   456→   456→   456→            <SheetTitle className="truncate">{lead.name}</SheetTitle>
+   457→   457→   457→            <SheetDescription>
+   458→   458→   458→              <Badge variant="outline" className="mt-0.5">
+   459→   459→   459→                {sourceLabel(lead, t)}
+   460→   460→   460→              </Badge>
+   461→   461→   461→            </SheetDescription>
+   462→   462→   462→          </div>
+   463→   463→   463→        </div>
+   464→   464→   464→      </SheetHeader>
+   465→   465→   465→
+   466→   466→   466→      <div className="scroll-slim flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+   467→   467→   467→        <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
+   468→   468→   468→          <div className="min-w-0">
+   469→   469→   469→            <p className="text-xs font-medium text-muted-foreground">{t("common.phone")}</p>
+   470→   470→   470→            {lead.phone ? (
+   471→   471→   471→              <p className="mt-0.5 flex items-center gap-1.5 text-sm">
+   472→   472→   472→                <Phone className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+   473→   473→   473→                <span dir="ltr">{lead.phone}</span>
+   474→   474→   474→              </p>
+   475→   475→   475→            ) : (
+   476→   476→   476→              <p className="mt-0.5 text-sm text-muted-foreground">—</p>
+   477→   477→   477→            )}
+   478→   478→   478→          </div>
+   479→   479→   479→          <div className="min-w-0">
+   480→   480→   480→            <p className="text-xs font-medium text-muted-foreground">{t("common.email")}</p>
+   481→   481→   481→            {lead.email ? (
+   482→   482→   482→              <p className="mt-0.5 flex items-center gap-1.5 break-all text-sm">
+   483→   483→   483→                <Mail className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+   484→   484→   484→                <span dir="ltr" className="break-all">{lead.email}</span>
+   485→   485→   485→              </p>
+   486→   486→   486→            ) : (
+   487→   487→   487→              <p className="mt-0.5 text-sm text-muted-foreground">—</p>
+   488→   488→   488→            )}
+   489→   489→   489→          </div>
+   490→   490→   490→          <div className="min-w-0">
+   491→   491→   491→            <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.interest")}</p>
+   492→   492→   492→            <p className="mt-0.5 text-sm">{lead.interest || "—"}</p>
+   493→   493→   493→          </div>
+   494→   494→   494→          <div className="min-w-0">
+   495→   495→   495→            <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colCreated")}</p>
+   496→   496→   496→            <p className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums">
+   497→   497→   497→              <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+   498→   498→   498→              {fmtDateTime(lead.createdAt, lang)}
+   499→   499→   499→            </p>
+   500→   500→   500→          </div>
+   501→   501→   501→          <div className="min-w-0 sm:col-span-2">
+   502→   502→   502→            <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colAssignee")}</p>
+   503→   503→   503→            <p className="mt-0.5 text-sm">{lead.assignedUserName ?? "—"}</p>
+   504→   504→   504→          </div>
+   505→   505→   505→        </div>
+   506→   506→   506→
+   507→   507→   507→        <div className="space-y-1.5">
+   508→   508→   508→          <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colStatus")}</p>
+   509→   509→   509→          {canAgent ? (
+   510→   510→   510→            <Select
+   511→   511→   511→              value={status}
+   512→   512→   512→              onValueChange={(v) => {
+   513→   513→   513→                setStatus(v as LeadStatus);
+   514→   514→   514→                statusMut.mutate({ id: lead.id, status: v as LeadStatus });
+   515→   515→   515→              }}
+   516→   516→   516→              disabled={statusMut.isPending}
+   517→   517→   517→            >
+   518→   518→   518→              <SelectTrigger size="sm" className="w-full" aria-label={t("biz.leads.colStatus")}>
+   519→   519→   519→                <SelectValue />
+   520→   520→   520→              </SelectTrigger>
+   521→   521→   521→              <SelectContent>
+   522→   522→   522→                {LEAD_STATUSES.map((s) => (
+   523→   523→   523→                  <SelectItem key={s} value={s}>
+   524→   524→   524→                    {t(`status.${s}`)}
+   525→   525→   525→                  </SelectItem>
+   526→   526→   526→                ))}
+   527→   527→   527→              </SelectContent>
+   528→   528→   528→            </Select>
+   529→   529→   529→          ) : (
+   530→   530→   530→            <div>
+   531→   531→   531→              <StatusBadge status={lead.status} />
+   532→   532→   532→            </div>
+   533→   533→   533→          )}
+   534→   534→   534→        </div>
+   535→   535→   535→
+   536→   536→   536→        <Separator />
+   537→   537→   537→
+   538→   538→   538→        <div className="space-y-2">
+   539→   539→   539→          <Label htmlFor="lead-notes" className="text-xs">
+   540→   540→   540→            {t("biz.leads.notes")}
+   541→   541→   541→          </Label>
+   542→   542→   542→          <Textarea
+   543→   543→   543→            id="lead-notes"
+   544→   544→   544→            value={notes}
+   545→   545→   545→            onChange={(e) => setNotes(e.target.value)}
+   546→   546→   546→            placeholder={t("biz.leads.notesPh")}
+   547→   547→   547→            rows={4}
+   548→   548→   548→            disabled={!canAgent}
+   549→   549→   549→          />
+   550→   550→   550→          {canAgent && (
+   551→   551→   551→            <Button
+   552→   552→   552→              size="sm"
+   553→   553→   553→              onClick={() => notesMut.mutate()}
+   554→   554→   554→              disabled={notesMut.isPending || notes === (lead.notes ?? "")}
+   555→   555→   555→            >
+   556→   556→   556→              {t("biz.leads.saveNotes")}
+   557→   557→   557→            </Button>
+   558→   558→   558→          )}
+   559→   559→   559→        </div>
+   560→   560→   560→      </div>
+   561→   561→   561→
+   562→   562→   562→      {lead.conversationId && (
+   563→   563→   563→        <div className="border-t p-4">
+   564→   564→   564→          <Button
+   565→   565→   565→            variant="secondary"
+   566→   566→   566→            className="w-full"
+   567→   567→   567→            onClick={() => onOpenConversation(lead.conversationId as string)}
+   568→   568→   568→          >
+   569→   569→   569→            <MessageSquareText className="flip-rtl" aria-hidden />
+   570→   570→   570→            {t("biz.leads.openConversation")}
+   571→   571→   571→          </Button>
+   572→   572→   572→        </div>
+   573→   573→   573→      )}
+   574→   574→   574→    </div>
+   575→   575→   575→  );
+   576→   576→   576→}
+   577→   577→   577→
+   578→   578→   578→// ── manual add dialog ─────────────────────────────────────────────────────────
+   579→   579→   579→
+   580→   580→   580→function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+   581→   581→   581→  const { t } = useI18n();
+   582→   582→   582→  const qc = useQueryClient();
+   583→   583→   583→  const { toast } = useToast();
+   584→   584→   584→
+   585→   585→   585→  const [name, setName] = React.useState("");
+   586→   586→   586→  const [phone, setPhone] = React.useState("");
+   587→   587→   587→  const [email, setEmail] = React.useState("");
+   588→   588→   588→  const [interest, setInterest] = React.useState("");
+   589→   589→   589→
+   590→   590→   590→  const createMut = useMutation({
+   591→   591→   591→    mutationFn: () =>
+   592→   592→   592→      api.leads.create({
+   593→   593→   593→        name: name.trim(),
+   594→   594→   594→        phone: phone.trim() || undefined,
+   595→   595→   595→        email: email.trim() || undefined,
+   596→   596→   596→        interest: interest.trim() || undefined,
+   597→   597→   597→      }),
+   598→   598→   598→    onSuccess: () => {
+   599→   599→   599→      qc.invalidateQueries({ queryKey: ["leads"] });
+   600→   600→   600→      toast({ title: t("biz.leads.toastCreated") });
+   601→   601→   601→      setName("");
+   602→   602→   602→      setPhone("");
+   603→   603→   603→      setEmail("");
+   604→   604→   604→      setInterest("");
+   605→   605→   605→      onOpenChange(false);
+   606→   606→   606→    },
+   607→   607→   607→    onError: (err) =>
+   608→   608→   608→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   609→   609→   609→  });
+   610→   610→   610→
+   611→   611→   611→  const closeWithReset = (o: boolean) => {
+   612→   612→   612→    // Cancelling discards the draft — reopening must not resurrect it.
+   613→   613→   613→    if (!o) {
+   614→   614→   614→      setName("");
+   615→   615→   615→      setPhone("");
+   616→   616→   616→      setEmail("");
+   617→   617→   617→      setInterest("");
+   618→   618→   618→    }
+   619→   619→   619→    onOpenChange(o);
+   620→   620→   620→  };
+   621→   621→   621→
+   622→   622→   622→  return (
+   623→   623→   623→    <Dialog
+   624→   624→   624→      open={open}
+   625→   625→   625→      onOpenChange={closeWithReset}
+   626→   626→   626→    >
+   627→   627→   627→      <DialogContent className="sm:max-w-md">
+   628→   628→   628→        <DialogHeader>
+   629→   629→   629→          <DialogTitle>{t("biz.leads.addTitle")}</DialogTitle>
+   630→   630→   630→          <DialogDescription>{t("biz.leads.addDesc")}</DialogDescription>
+   631→   631→   631→        </DialogHeader>
+   632→   632→   632→        {/* Form so Enter submits — the create button alone ignored it. */}
+   633→   633→   633→        <form
+   634→   634→   634→          className="space-y-3"
+   635→   635→   635→          onSubmit={(e) => {
+   636→   636→   636→            e.preventDefault();
+   637→   637→   637→            if (!name.trim() || createMut.isPending) return;
+   638→   638→   638→            createMut.mutate();
+   639→   639→   639→          }}
+   640→   640→   640→        >
+   641→   641→   641→          <div className="space-y-1.5">
+   642→   642→   642→            <Label htmlFor="add-lead-name">{t("common.name")}</Label>
+   643→   643→   643→            <Input id="add-lead-name" value={name} onChange={(e) => setName(e.target.value)} />
+   644→   644→   644→          </div>
+   645→   645→   645→          <div className="grid gap-3 sm:grid-cols-2">
+   646→   646→   646→            <div className="space-y-1.5">
+   647→   647→   647→              <Label htmlFor="add-lead-phone">{t("common.phone")}</Label>
+   648→   648→   648→              <Input
+   649→   649→   649→                id="add-lead-phone"
+   650→   650→   650→                value={phone}
+   651→   651→   651→                onChange={(e) => setPhone(e.target.value)}
+   652→   652→   652→                dir="ltr"
+   653→   653→   653→                inputMode="tel"
+   654→   654→   654→              />
+   655→   655→   655→            </div>
+   656→   656→   656→            <div className="space-y-1.5">
+   657→   657→   657→              <Label htmlFor="add-lead-email">{t("common.email")}</Label>
+   658→   658→   658→              <Input
+   659→   659→   659→                id="add-lead-email"
+   660→   660→   660→                value={email}
+   661→   661→   661→                onChange={(e) => setEmail(e.target.value)}
+   662→   662→   662→                dir="ltr"
+   663→   663→   663→                inputMode="email"
+   664→   664→   664→                type="email"
+   665→   665→   665→              />
+   666→   666→   666→            </div>
+   667→   667→   667→          </div>
+   668→   668→   668→          <div className="space-y-1.5">
+   669→   669→   669→            <Label htmlFor="add-lead-interest">{t("biz.leads.interest")}</Label>
+   670→   670→   670→            <Input id="add-lead-interest" value={interest} onChange={(e) => setInterest(e.target.value)} />
+   671→   671→   671→          </div>
+   672→   672→   672→          <DialogFooter>
+   673→   673→   673→            {/* Same reset path as overlay/Esc cancel — a raw onOpenChange(false)
+   674→   674→   674→                here would resurrect the typed draft on reopen. */}
+   675→   675→   675→            <Button type="button" variant="outline" onClick={() => closeWithReset(false)}>
+   676→   676→   676→              {t("common.cancel")}
+   677→   677→   677→            </Button>
+   678→   678→   678→            <Button type="submit" disabled={!name.trim() || createMut.isPending}>
+   679→   679→   679→              <UserPlus aria-hidden />
+   680→   680→   680→              {t("common.create")}
+   681→   681→   681→            </Button>
+   682→   682→   682→          </DialogFooter>
+   683→   683→   683→        </form>
+   684→   684→   684→      </DialogContent>
+   685→   685→   685→    </Dialog>
+   686→   686→   686→  );
+   687→   687→   687→}
+   688→   688→   688→

@@ -4,16 +4,17 @@ import { db } from "@/lib/db";
 import { parseJson } from "@/lib/server/json";
 import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 import { sharepage } from "@/lib/i18n/dicts/sharepage";
-import ChatClient, { type SharePageConfig, type SharePageStrings } from "./chat-client";
+import ChatClient, { type SharePageConfig } from "./chat-client";
 import type { WidgetConfig } from "@/lib/types";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public agent share page ("Agent Page", Chatbase parity) — /chat/<publicId>.
 // Standalone by design: no dashboard shell, no I18nProvider, no auth. The root
 // layout already resolves <html lang/dir> from the wasil_lang cookie; this
-// page only reads the same cookie to pick the matching strings, keeps the
-// self-contained client component bilingual, and NEVER leaks org/user data —
-// only the same public fields the widget config endpoint exposes.
+// page only reads the same cookie to pick the matching strings and passes the
+// initial language down — the client component pulls the full bilingual dict
+// itself (client-side toggle) and NEVER leaks org/user data — only the same
+// public fields the widget config endpoint exposes.
 // ─────────────────────────────────────────────────────────────────────────────
 
 type PageParams = { params: Promise<{ publicId: string }> };
@@ -93,18 +94,7 @@ export default async function AgentSharePage({ params }: PageParams) {
     showBranding: cfg.showBranding !== false,
   };
 
-  const strings: SharePageStrings = {
-    inputPlaceholder: dict.inputPlaceholder,
-    send: dict.send,
-    thinking: dict.thinking,
-    errorGeneric: dict.errorGeneric,
-    sessionError: dict.sessionError,
-    retry: dict.retry,
-    rateUp: dict.rateUp,
-    rateDown: dict.rateDown,
-    onlineNow: dict.onlineNow,
-    poweredBy: dict.poweredBy,
-  };
-
-  return <ChatClient publicId={publicId} dir={lang === "ar" ? "rtl" : "ltr"} config={config} strings={strings} />;
+  // The client owns post-mount language switching (wasil_share_lang); the
+  // cookie only decides the server-painted first render.
+  return <ChatClient publicId={publicId} lang={lang} config={config} />;
 }

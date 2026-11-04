@@ -29,7 +29,7 @@ import { WIDGET_PALETTE as WIDGET_COLORS } from "@/lib/widget-brand";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
 import {
-  Archive, ArrowLeft, Bot, Check, ChevronDown, Copy, Ellipsis, MessageCircle,
+  Archive, ArrowLeft, Bot, Check, ChevronDown, Copy, Ellipsis, ExternalLink, MessageCircle,
   MessagesSquare, Pause, Play, Plus, Rocket, Sparkles, Trash2, X,
   UserPlus, UserRoundCog,
 } from "lucide-react";
@@ -227,7 +227,7 @@ export function AgentDetail() {
       else if (action === "archive") toast({ title: t("agents.archivedToast") });
       else toast({ title: t("agents.duplicatedToast") });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const removeMut = useMutation({
@@ -237,12 +237,48 @@ export function AgentDetail() {
       toast({ title: t("agents.deletedToast") });
       navigate("agents");
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   // Header ⋯ menu delete must confirm first — same irreversible action as the
   // settings-tab danger zone, so it gets the same guard dialog.
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+
+  // ── Unsaved-changes tab guard ─────────────────────────────────────
+  // Tab forms (Instructions/Actions/Channels/Settings) keep local drafts and
+  // Radix unmounts inactive tab content — switching away discards edits. Tabs
+  // therefore run CONTROLLED: onValueChange fires before the switch, and
+  // refusing to set the value cancels it; the move happens only after the
+  // confirm dialog is accepted.
+  const [activeTab, setActiveTab] = React.useState("overview");
+  const [pendingTab, setPendingTab] = React.useState<string | null>(null);
+  const [dirtyTabs, setDirtyTabs] = React.useState<Record<string, boolean>>({});
+  const setTabDirty = React.useCallback((tab: string, dirty: boolean) => {
+    setDirtyTabs((prev) => (prev[tab] === dirty ? prev : { ...prev, [tab]: dirty }));
+  }, []);
+  const onInstructionsDirty = React.useCallback((d: boolean) => setTabDirty("instructions", d), [setTabDirty]);
+  const onActionsDirty = React.useCallback((d: boolean) => setTabDirty("actions", d), [setTabDirty]);
+  const onChannelsDirty = React.useCallback((d: boolean) => setTabDirty("channels", d), [setTabDirty]);
+  const onSettingsDirty = React.useCallback((d: boolean) => setTabDirty("settings", d), [setTabDirty]);
+
+  const requestTab = (next: string) => {
+    if (next === activeTab) return;
+    if (dirtyTabs[activeTab]) {
+      setPendingTab(next); // stay put — the confirm dialog decides
+      return;
+    }
+    setActiveTab(next);
+  };
+
+  // Public share link — copy feedback with a self-clearing check icon.
+  const [linkCopied, setLinkCopied] = React.useState(false);
+  const linkCopiedTimer = React.useRef<number | null>(null);
+  React.useEffect(
+    () => () => {
+      if (linkCopiedTimer.current !== null) window.clearTimeout(linkCopiedTimer.current);
+    },
+    [],
+  );
 
   if (!agentId) return <LoadingBlock />;
 
@@ -274,6 +310,18 @@ export function AgentDetail() {
   const agent = agentQ.data;
   const Icon = PURPOSE_ICON[agent.purpose] ?? Sparkles;
 
+  const copyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/chat/${agent.publicId}`);
+      setLinkCopied(true);
+      toast({ title: t("agents.linkCopied") });
+      if (linkCopiedTimer.current !== null) window.clearTimeout(linkCopiedTimer.current);
+      linkCopiedTimer.current = window.setTimeout(() => setLinkCopied(false), 1500);
+    } catch {
+      toast({ title: t("common.error"), description: t("agents.clipboardFail"), variant: "destructive" });
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Header card */}
@@ -289,9 +337,33 @@ export function AgentDetail() {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-xl font-bold sm:text-2xl">{agent.name}</h1>
               <StatusBadge status={agent.status} />
-              <code dir="ltr" className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                {agent.publicId}
-              </code>
+              {/* Public share-page link — open /chat/<publicId> in a new tab, or copy its URL. */}
+              <span className="flex items-center gap-1">
+                <code dir="ltr" className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                  {agent.publicId}
+                </code>
+                <Button asChild variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground">
+                  <a
+                    href={`/chat/${agent.publicId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={t("agents.sharePage")}
+                    aria-label={t("agents.sharePage")}
+                  >
+                    <ExternalLink className="size-3.5" aria-hidden />
+                  </a>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 text-muted-foreground hover:text-foreground"
+                  onClick={() => void copyShareLink()}
+                  aria-label={t("agents.copyLink")}
+                  title={t("agents.copyLink")}
+                >
+                  {linkCopied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+                </Button>
+              </span>
             </div>
             {agent.description ? <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{agent.description}</p> : null}
           </div>
@@ -379,8 +451,32 @@ export function AgentDetail() {
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Unsaved-changes guard — a dirty tab form must be confirmed before it
+          is unmounted by the tab switch (controlled Tabs: we only move the
+          value once the user accepts). */}
+      <AlertDialog open={pendingTab !== null} onOpenChange={(o) => { if (!o) setPendingTab(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("agents.unsavedTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("agents.unsavedDesc")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("agents.unsavedStay")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const next = pendingTab;
+                setPendingTab(null);
+                if (next) setActiveTab(next);
+              }}
+            >
+              {t("agents.unsavedLeave")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Tabs */}
-      <Tabs defaultValue="overview" className="gap-4">
+      <Tabs value={activeTab} onValueChange={requestTab} className="gap-4">
         <TabsList className="h-auto w-full flex-wrap justify-start gap-0.5">
           <TabsTrigger value="overview">{t("agents.tabOverview")}</TabsTrigger>
           <TabsTrigger value="playground">{t("agents.tabPlayground")}</TabsTrigger>
@@ -404,19 +500,19 @@ export function AgentDetail() {
         </TabsContent>
 
         <TabsContent value="instructions" className="outline-none">
-          <InstructionsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} />
+          <InstructionsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} onDirtyChange={onInstructionsDirty} />
         </TabsContent>
 
         <TabsContent value="actions" className="outline-none">
-          <ActionsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} />
+          <ActionsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} onDirtyChange={onActionsDirty} />
         </TabsContent>
 
         <TabsContent value="channels" className="outline-none">
-          <ChannelsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} />
+          <ChannelsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} onDirtyChange={onChannelsDirty} />
         </TabsContent>
 
         <TabsContent value="settings" className="outline-none">
-          <SettingsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} />
+          <SettingsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} onDirtyChange={onSettingsDirty} />
         </TabsContent>
       </Tabs>
     </div>
@@ -530,7 +626,28 @@ function CfgRow({ label, children }: { label: string; children: React.ReactNode 
 
 /* ───────────────────────── Instructions tab ───────────────────────── */
 
-function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+/** Last-saved snapshot of the instructions draft — the dirty flag compares against it. */
+type InsBaseline = {
+  instructions: string;
+  escalationRules: string;
+  tone: Tone;
+  responseLength: ResponseLength;
+  greeting: string;
+  language: "ar" | "en";
+};
+
+function insBaselineOf(a: AgentDTO): InsBaseline {
+  return {
+    instructions: a.instructions ?? "",
+    escalationRules: a.escalationRules ?? "",
+    tone: a.tone,
+    responseLength: a.responseLength,
+    greeting: a.greeting ?? "",
+    language: a.defaultLanguage === "en" ? "en" : "ar",
+  };
+}
+
+function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
 
@@ -539,7 +656,8 @@ function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; ca
   const [tone, setTone] = React.useState<Tone>(agent.tone);
   const [responseLength, setResponseLength] = React.useState<ResponseLength>(agent.responseLength);
   const [greeting, setGreeting] = React.useState(agent.greeting ?? "");
-  const [language, setLanguage] = React.useState(agent.defaultLanguage === "en" ? "en" : "ar");
+  const [language, setLanguage] = React.useState<"ar" | "en">(agent.defaultLanguage === "en" ? "en" : "ar");
+  const [baseline, setBaseline] = React.useState<InsBaseline>(() => insBaselineOf(agent));
 
   // Reseed ONLY when the agent id changes. Re-seeding on agent.updatedAt
   // (previously) wiped unsaved edits whenever any header action (publish/
@@ -548,12 +666,14 @@ function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; ca
   React.useEffect(() => {
     if (seededIdRef.current === agent.id) return;
     seededIdRef.current = agent.id;
-    setInstructions(agent.instructions ?? "");
-    setEscalationRules(agent.escalationRules ?? "");
-    setTone(agent.tone);
-    setResponseLength(agent.responseLength);
-    setGreeting(agent.greeting ?? "");
-    setLanguage(agent.defaultLanguage === "en" ? "en" : "ar");
+    const b = insBaselineOf(agent);
+    setBaseline(b);
+    setInstructions(b.instructions);
+    setEscalationRules(b.escalationRules);
+    setTone(b.tone);
+    setResponseLength(b.responseLength);
+    setGreeting(b.greeting);
+    setLanguage(b.language);
   }, [agent.id, agent.instructions, agent.escalationRules, agent.tone, agent.responseLength, agent.greeting, agent.defaultLanguage]);
 
   const saveMut = useMutation({
@@ -570,8 +690,32 @@ function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; ca
       toast({ title: t("agents.savedToast") });
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => {
+      // Failed save restores the agent baseline so the form stays dirty
+      // (unsaved edits must not be silently discarded).
+      setBaseline(insBaselineOf(agent));
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+    },
   });
+
+  // Dirty = draft differs from the last saved snapshot; reported up so the
+  // parent can demand confirmation before a tab switch unmounts the form.
+  const dirty =
+    instructions !== baseline.instructions ||
+    escalationRules !== baseline.escalationRules ||
+    tone !== baseline.tone ||
+    responseLength !== baseline.responseLength ||
+    greeting !== baseline.greeting ||
+    language !== baseline.language;
+
+  React.useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  const save = () => {
+    setBaseline({ instructions, escalationRules, tone, responseLength, greeting, language });
+    saveMut.mutate();
+  };
 
   return (
     <SectionCard title={t("agents.insTitle")} subtitle={t("agents.insSub")}>
@@ -637,7 +781,7 @@ function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; ca
           </RadioGroup>
         </div>
         <div className="flex items-center gap-2">
-          <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending}>
+          <Button onClick={save} disabled={!canManage || saveMut.isPending}>
             {saveMut.isPending ? <Spinner /> : null}
             {t("common.save")}
           </Button>
@@ -650,7 +794,27 @@ function InstructionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; ca
 
 /* ─────────────────────────── Actions tab ──────────────────────────── */
 
-function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+/** Last-saved snapshot of the actions draft — custom actions compared in wire form. */
+type ActBaseline = {
+  captureLead: boolean;
+  appointmentBooking: boolean;
+  escalateOnUnknown: boolean;
+  services: string;
+  customActions: string;
+};
+
+function actBaselineOf(a: AgentDTO): ActBaseline {
+  const ax = (a.actions ?? {}) as AgentActionsEx;
+  return {
+    captureLead: Boolean(ax.captureLead),
+    appointmentBooking: Boolean(ax.appointmentBooking),
+    escalateOnUnknown: ax.escalateOnUnknown !== false,
+    services: JSON.stringify(ax.appointmentServices ?? []),
+    customActions: JSON.stringify(draftsToWire(((ax.customActions ?? []).slice(0, MAX_CUSTOM_ACTIONS)).map(draftFromStored))),
+  };
+}
+
+function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
 
@@ -666,11 +830,13 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
   );
   const [caErrors, setCaErrors] = React.useState<Record<string, CaFieldErrors>>({});
   const [openCaIds, setOpenCaIds] = React.useState<string[]>([]);
+  const [baseline, setBaseline] = React.useState<ActBaseline>(() => actBaselineOf(agent));
 
   const seededActionsRef = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (seededActionsRef.current === agent.id) return;
     seededActionsRef.current = agent.id;
+    setBaseline(actBaselineOf(agent));
     setCaptureLead(Boolean(agent.actions?.captureLead));
     setAppointmentBooking(Boolean(agent.actions?.appointmentBooking));
     setEscalateOnUnknown(agent.actions?.escalateOnUnknown !== false);
@@ -687,8 +853,25 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
       invalidate();
       setCaErrors({});
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => {
+      // Failed save restores the agent baseline so the form stays dirty.
+      setBaseline(actBaselineOf(agent));
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+    },
   });
+
+  // Dirty = draft differs from the last saved snapshot; reported up so the
+  // parent can demand confirmation before a tab switch unmounts the form.
+  const dirty =
+    captureLead !== baseline.captureLead ||
+    appointmentBooking !== baseline.appointmentBooking ||
+    escalateOnUnknown !== baseline.escalateOnUnknown ||
+    JSON.stringify(services) !== baseline.services ||
+    JSON.stringify(draftsToWire(customActions)) !== baseline.customActions;
+
+  React.useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const save = () => {
     const errs = validateDrafts(customActions);
@@ -699,6 +882,13 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
       toast({ title: t("common.error"), description: t("wactions.caFixErrors"), variant: "destructive" });
       return;
     }
+    setBaseline({
+      captureLead,
+      appointmentBooking,
+      escalateOnUnknown,
+      services: JSON.stringify(services),
+      customActions: JSON.stringify(draftsToWire(customActions)),
+    });
     saveMut.mutate({
       captureLead,
       appointmentBooking,
@@ -1089,8 +1279,36 @@ function CustomActionCard({
 
 /* ─────────────────────────── Channels tab ─────────────────────────── */
 
-function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
-  const { t, lang } = useI18n();
+/** Last-saved snapshot of the widget-config draft — the dirty flag compares against it. */
+type ChBaseline = {
+  color: string;
+  position: "start" | "end";
+  welcomeMessage: string;
+  displayName: string;
+  prompts: string;
+  showBranding: boolean;
+  delayRaw: string;
+  hideBranding: boolean;
+  avatarInitial: string;
+};
+
+function widgetBaselineOf(a: AgentDTO): ChBaseline {
+  const wc = (a.widgetConfig ?? {}) as WidgetConfigEx;
+  return {
+    color: wc.color ?? WIDGET_COLORS[0],
+    position: wc.position ?? "end",
+    welcomeMessage: wc.welcomeMessage ?? "",
+    displayName: wc.displayName ?? "",
+    prompts: JSON.stringify(wc.suggestedPrompts?.length ? wc.suggestedPrompts.slice(0, MAX_PROMPTS) : [""]),
+    showBranding: wc.showBranding ?? true,
+    delayRaw: String(wc.delay ?? 0),
+    hideBranding: Boolean(wc.hideBranding),
+    avatarInitial: wc.avatarInitial ?? "",
+  };
+}
+
+function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+  const { t } = useI18n();
   const { toast } = useToast();
 
   const [color, setColor] = React.useState(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
@@ -1111,11 +1329,13 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
   const [origin, setOrigin] = React.useState("");
   const [copied, setCopied] = React.useState(false);
   const copyTimerRef = React.useRef<number | null>(null);
+  const [baseline, setBaseline] = React.useState<ChBaseline>(() => widgetBaselineOf(agent));
 
   const seededWidgetRef = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (seededWidgetRef.current === agent.id) return;
     seededWidgetRef.current = agent.id;
+    setBaseline(widgetBaselineOf(agent));
     setColor(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
     setPosition(agent.widgetConfig?.position ?? "end");
     setWelcomeMessage(agent.widgetConfig?.welcomeMessage ?? "");
@@ -1146,8 +1366,29 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
       toast({ title: t("agents.savedToast") });
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => {
+      // Failed save restores the agent baseline so the form stays dirty.
+      setBaseline(widgetBaselineOf(agent));
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+    },
   });
+
+  // Dirty = draft differs from the last saved snapshot; reported up so the
+  // parent can demand confirmation before a tab switch unmounts the form.
+  const dirty =
+    color !== baseline.color ||
+    position !== baseline.position ||
+    welcomeMessage !== baseline.welcomeMessage ||
+    displayName !== baseline.displayName ||
+    JSON.stringify(prompts) !== baseline.prompts ||
+    showBranding !== baseline.showBranding ||
+    delayRaw !== baseline.delayRaw ||
+    hideBranding !== baseline.hideBranding ||
+    avatarInitial !== baseline.avatarInitial;
+
+  React.useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const updatePrompt = (i: number, v: string) => setPrompts((prev) => prev.map((p, j) => (j === i ? v : p)));
   const removePrompt = (i: number) => setPrompts((prev) => (prev.length <= 1 ? [""] : prev.filter((_, j) => j !== i)));
@@ -1163,12 +1404,7 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Real failure copy — "نسخ الكود" was a label, not a message.
-      toast({
-        title: t("common.error"),
-        description: lang === "en" ? "Couldn't access the clipboard — copy the snippet manually" : "تعذر الوصول للحافظة — انسخ الكود يدويًا",
-        variant: "destructive",
-      });
+      toast({ title: t("common.error"), description: t("agents.clipboardFail"), variant: "destructive" });
     }
   };
 
@@ -1187,7 +1423,7 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
                   aria-checked={color === c}
                   aria-label={`${t("agents.chColor")} ${c}`}
                   onClick={() => setColor(c)}
-                  className={cn("size-8 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:scale-105")}
+                  className={cn("size-9 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:scale-105")}
                   style={{ backgroundColor: c }}
                 />
               ))}
@@ -1324,6 +1560,9 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
                 hideBranding,
                 avatarInitial: avInitial,
               };
+              // Snapshot the raw form (pre-normalization) so the dirty flag goes
+              // quiet right away; a failed save restores the agent baseline.
+              setBaseline({ color, position, welcomeMessage, displayName, prompts: JSON.stringify(prompts), showBranding, delayRaw, hideBranding, avatarInitial });
               saveMut.mutate(cfg);
             }}
             disabled={!canManage || saveMut.isPending}
@@ -1354,7 +1593,24 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
 
 /* ─────────────────────────── Settings tab ─────────────────────────── */
 
-function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+/** Last-saved snapshot of the settings draft — the dirty flag compares against it. */
+type SetBaseline = {
+  name: string;
+  description: string;
+  purpose: AgentPurpose;
+  limitRaw: string;
+};
+
+function metaBaselineOf(a: AgentDTO): SetBaseline {
+  return {
+    name: a.name,
+    description: a.description ?? "",
+    purpose: a.purpose,
+    limitRaw: a.usageLimitMessages != null ? String(a.usageLimitMessages) : "",
+  };
+}
+
+function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -1364,11 +1620,14 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
   const [description, setDescription] = React.useState(agent.description ?? "");
   const [purpose, setPurpose] = React.useState<AgentPurpose>(agent.purpose);
   const [limitRaw, setLimitRaw] = React.useState(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
+  const [limitError, setLimitError] = React.useState(false);
+  const [baseline, setBaseline] = React.useState<SetBaseline>(() => metaBaselineOf(agent));
 
   const seededMetaRef = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (seededMetaRef.current === agent.id) return;
     seededMetaRef.current = agent.id;
+    setBaseline(metaBaselineOf(agent));
     setName(agent.name);
     setDescription(agent.description ?? "");
     setPurpose(agent.purpose);
@@ -1390,19 +1649,38 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
       invalidate();
       qc.invalidateQueries({ queryKey: ["agents"] });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => {
+      // Failed save restores the agent baseline so the form stays dirty.
+      setBaseline(metaBaselineOf(agent));
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+    },
   });
+
+  // Dirty = draft differs from the last saved snapshot; reported up so the
+  // parent can demand confirmation before a tab switch unmounts the form.
+  const dirty =
+    name !== baseline.name ||
+    description !== baseline.description ||
+    purpose !== baseline.purpose ||
+    limitRaw !== baseline.limitRaw;
+
+  React.useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const save = () => {
     const trimmed = limitRaw.trim();
     if (trimmed !== "") {
       const n = Number(trimmed);
-      // NaN/0/negatives previously slipped through as null (unlimited) — reject them.
-      if (!Number.isFinite(n) || n < 1) {
-        toast({ title: t("common.error"), description: t("agents.setUsageLimitInvalid"), variant: "destructive" });
+      // Product range: 100–100000 (or empty = unlimited). NaN/0/negatives
+      // previously slipped through as null (unlimited) — now surfaced inline.
+      if (!Number.isFinite(n) || !Number.isInteger(n) || n < 100 || n > 100000) {
+        setLimitError(true);
         return;
       }
     }
+    setLimitError(false);
+    setBaseline({ name, description, purpose, limitRaw });
     saveMut.mutate();
   };
 
@@ -1413,7 +1691,7 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
       toast({ title: t("agents.deletedToast") });
       navigate("agents");
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   return (
@@ -1449,14 +1727,24 @@ function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
             <Input
               id="set-limit"
               type="number"
-              min={1}
+              min={100}
+              max={100000}
+              step={1}
               inputMode="numeric"
               dir="ltr"
               value={limitRaw}
-              onChange={(e) => setLimitRaw(e.target.value)}
+              onChange={(e) => {
+                setLimitRaw(e.target.value);
+                setLimitError(false);
+              }}
               placeholder={t("agents.setUsageLimitPh")}
+              aria-invalid={limitError}
             />
-            <p className="text-xs text-muted-foreground">{t("agents.setUsageLimitHint")}</p>
+            {limitError ? (
+              <p className="text-xs text-destructive" role="alert">{t("agents.usageLimitInvalid")}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t("agents.setUsageLimitHint")}</p>
+            )}
           </div>
           <Button onClick={save} disabled={!canManage || saveMut.isPending || !name.trim()}>
             {saveMut.isPending ? <Spinner /> : null}

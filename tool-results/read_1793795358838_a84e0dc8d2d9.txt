@@ -1,0 +1,1092 @@
+     1→"use client";
+     2→// Inbox — the flagship 3-pane conversations screen (Task 2-c).
+     3→// lg: list | chat | details · md: list | chat · mobile: single pane with back navigation.
+     4→
+     5→import * as React from "react";
+     6→import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+     7→import { api, errorMessage } from "@/lib/api";
+     8→import { can, useApp } from "@/lib/store";
+     9→import { useI18n } from "@/lib/i18n";
+    10→import { fmtDate, fmtDateTime, fmtPreferredTime, fmtRelative } from "@/lib/format";
+    11→import { useDebounced } from "@/lib/hooks";
+    12→import type {
+    13→  AppointmentDTO, Channel, ConversationDTO, ConversationStatus, LeadStatus, MessageDTO,
+    14→} from "@/lib/types";
+    15→import { cn } from "@/lib/utils";
+    16→import { Button } from "@/components/ui/button";
+    17→import { Input } from "@/components/ui/input";
+    18→import { Textarea } from "@/components/ui/textarea";
+    19→import { Label } from "@/components/ui/label";
+    20→import { Switch } from "@/components/ui/switch";
+    21→import { Skeleton } from "@/components/ui/skeleton";
+    22→import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+    23→import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+    24→import {
+    25→  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+    26→  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+    27→} from "@/components/ui/alert-dialog";
+    28→import {
+    29→  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+    30→} from "@/components/ui/select";
+    31→import { useToast } from "@/hooks/use-toast";
+    32→import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+    33→import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
+    34→import { Avatar, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT } from "@/components/shared/ui-bits";
+    35→import {
+    36→  AlertTriangle, ArrowLeft, Bot, CheckCircle2, FlaskConical, Info, MessageCircle, MessagesSquare,
+    37→  Monitor, RotateCcw, Search, Send, Sparkles, UserCheck, UserPlus, WandSparkles,
+    38→} from "lucide-react";
+    39→
+    40→// ── local helpers ─────────────────────────────────────────────────────────────
+    41→
+    42→type StatusFilter = "ALL" | ConversationStatus;
+    43→type ChannelFilter = "ALL" | "WIDGET" | "WHATSAPP";
+    44→
+    45→const STATUS_FILTERS: ConversationStatus[] = [
+    46→  "AI_HANDLING", "ESCALATED", "HUMAN_HANDLING", "WAITING", "RESOLVED",
+    47→];
+    48→
+    49→const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
+    50→
+    51→function ChannelIcon({ channel, className }: { channel: Channel; className?: string }) {
+    52→  const cls = cn("size-3.5 shrink-0 text-muted-foreground", className);
+    53→  if (channel === "WIDGET") return <Monitor className={cls} aria-hidden />;
+    54→  if (channel === "PLAYGROUND") return <FlaskConical className={cls} aria-hidden />;
+    55→  return <MessageCircle className={cls} aria-hidden />;
+    56→}
+    57→
+    58→function channelLabelKey(channel: Channel): string {
+    59→  if (channel === "WIDGET") return "inbox.channelWidget";
+    60→  if (channel === "PLAYGROUND") return "inbox.channelPlayground";
+    61→  return "inbox.channelWhatsapp";
+    62→}
+    63→
+    64→function contactTitle(c: ConversationDTO, guest: string): string {
+    65→  return c.contactName || c.title || guest;
+    66→}
+    67→
+    68→// ── main view ─────────────────────────────────────────────────────────────────
+    69→
+    70→export function InboxView() {
+    71→  const { t, lang } = useI18n();
+    72→  const { activeRole, navigate } = useApp();
+    73→  const canAgent = can(activeRole, "SUPPORT_AGENT");
+    74→  const qc = useQueryClient();
+    75→  const { toast } = useToast();
+    76→
+    77→  // Deep-link: consume useApp().conversationId once, then clear it via navigate("inbox").
+    78→  const deepId = useApp((s) => s.conversationId);
+    79→  const [selectedId, setSelectedId] = React.useState<string | null>(deepId);
+    80→  const [pane, setPane] = React.useState<"list" | "chat" | "details">(deepId ? "chat" : "list");
+    81→  const consumedRef = React.useRef(false);
+    82→  React.useEffect(() => {
+    83→    if (consumedRef.current || !deepId) return;
+    84→    consumedRef.current = true;
+    85→    navigate("inbox"); // clears conversationId without leaving the view
+    86→  }, [deepId, navigate]);
+    87→
+    88→  // Latest selection for async callbacks — the store's conversationId is only
+    89→  // set by deep links (and cleared on consume), so mutation callbacks must
+    90→  // compare against the live selection, not the store.
+    91→  const selectedIdRef = React.useRef<string | null>(deepId);
+    92→  React.useEffect(() => {
+    93→    selectedIdRef.current = selectedId;
+    94→  }, [selectedId]);
+    95→
+    96→  // List filters
+    97→  const [q, setQ] = React.useState("");
+    98→  const dq = useDebounced(q, 300);
+    99→  const [statusF, setStatusF] = React.useState<StatusFilter>("ALL");
+   100→  const [channelF, setChannelF] = React.useState<ChannelFilter>("ALL");
+   101→
+   102→  // Polling bails out after repeated failures — a dead endpoint must not be
+   103→  // hammered every 4s forever (focus/invalidation refetches resume it).
+   104→  const pollInterval = (q: { state: { error: unknown; fetchFailureCount: number } }) =>
+   105→    q.state.error && q.state.fetchFailureCount > 2 ? false : 4000;
+   106→
+   107→  const convs = useInfiniteQuery({
+   108→    // Channel filtering is client-side only (WHATSAPP has no server param and
+   109→    // WIDGET is filtered below) so all channel filters share one cache.
+   110→    // Infinite pages power the "load more" button — a filter/search change
+   111→    // forms a new key, which resets pagination back to page 1 and refetches
+   112→    // fresh automatically.
+   113→    queryKey: ["conversations", { status: statusF, q: dq }],
+   114→    queryFn: ({ pageParam }) =>
+   115→      api.conversations.listPage({
+   116→        status: statusF === "ALL" ? undefined : statusF,
+   117→        q: dq || undefined,
+   118→        offset: pageParam,
+   119→      }),
+   120→    initialPageParam: 0,
+   121→    // hasMore + row-count cursor: the next offset is how many rows we already
+   122→    // hold — immune to server-side page-size changes.
+   123→    getNextPageParam: (lastPage, allPages) => {
+   124→      if (!lastPage.hasMore) return undefined;
+   125→      return allPages.reduce((n, p) => n + p.conversations.length, 0);
+   126→    },
+   127→    // Debounced search creates a new key per keystroke — keep the previous
+   128→    // list visible instead of flashing a full skeleton while typing.
+   129→    placeholderData: keepPreviousData,
+   130→    refetchInterval: pollInterval,
+   131→    refetchIntervalInBackground: false,
+   132→  });
+   133→
+   134→  // Flatten loaded pages (deduping by id — refetches or overlapping pages must
+   135→  // never show the same conversation twice), then apply the client-side
+   136→  // channel filter shared across all pages.
+   137→  const list = React.useMemo(() => {
+   138→    const seen = new Set<string>();
+   139→    const rows: ConversationDTO[] = [];
+   140→    for (const page of convs.data?.pages ?? []) {
+   141→      for (const c of page.conversations) {
+   142→        if (!seen.has(c.id)) {
+   143→          seen.add(c.id);
+   144→          rows.push(c);
+   145→        }
+   146→      }
+   147→    }
+   148→    if (channelF === "WIDGET") return rows.filter((c) => c.channel === "WIDGET");
+   149→    if (channelF === "WHATSAPP") return rows.filter((c) => c.channel === "WHATSAPP" || c.channel === "WHATSAPP_SIM");
+   150→    return rows;
+   151→  }, [convs.data, channelF]);
+   152→
+   153→  const convQ = useQuery({
+   154→    queryKey: ["conversation", selectedId],
+   155→    queryFn: () => api.conversations.get(selectedId as string),
+   156→    enabled: !!selectedId,
+   157→    refetchInterval: pollInterval,
+   158→    refetchIntervalInBackground: false,
+   159→  });
+   160→  const conv = convQ.data ?? null;
+   161→
+   162→  const msgsQ = useQuery({
+   163→    queryKey: ["messages", selectedId],
+   164→    queryFn: () => api.conversations.messages(selectedId as string),
+   165→    enabled: !!selectedId,
+   166→    refetchInterval: pollInterval,
+   167→    refetchIntervalInBackground: false,
+   168→  });
+   169→  const messages = React.useMemo(() => msgsQ.data ?? [], [msgsQ.data]);
+   170→
+   171→  // Auto-scroll: stick to bottom only when the user is already near the bottom.
+   172→  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+   173→  const stickRef = React.useRef(true);
+   174→  React.useEffect(() => {
+   175→    stickRef.current = true;
+   176→  }, [selectedId]);
+   177→  React.useLayoutEffect(() => {
+   178→    const el = scrollRef.current;
+   179→    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+   180→  }, [messages]);
+   181→
+   182→  const onMessagesScroll = (e: React.UIEvent<HTMLDivElement>) => {
+   183→    const el = e.currentTarget;
+   184→    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+   185→  };
+   186→
+   187→  const invalidateConv = (id: string | null) => {
+   188→    if (id) qc.invalidateQueries({ queryKey: ["conversation", id] });
+   189→    qc.invalidateQueries({ queryKey: ["conversations"] });
+   190→  };
+   191→
+   192→  const actionMut = useMutation({
+   193→    mutationFn: (v: { id: string; action: "takeover" | "resumeAi" | "resolve" | "assign"; ok: string }) => {
+   194→      switch (v.action) {
+   195→        case "takeover":
+   196→          return api.conversations.takeover(v.id);
+   197→        case "resumeAi":
+   198→          return api.conversations.resumeAi(v.id);
+   199→        case "resolve":
+   200→          return api.conversations.resolve(v.id);
+   201→        case "assign":
+   202→          return api.conversations.assign(v.id);
+   203→      }
+   204→    },
+   205→    onSuccess: (_d, v) => {
+   206→      if (v.action === "resumeAi") qc.invalidateQueries({ queryKey: ["messages", v.id] });
+   207→      invalidateConv(v.id);
+   208→      toast({ title: v.ok });
+   209→    },
+   210→    onError: (err) =>
+   211→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   212→  });
+   213→
+   214→  const [text, setText] = React.useState("");
+   215→  const [noteMode, setNoteMode] = React.useState(false);
+   216→  const composerRef = React.useRef<HTMLTextAreaElement | null>(null);
+   217→  const sendMut = useMutation({
+   218→    // Target conversation travels with the mutation — onSuccess must compare
+   219→    // THAT id against the current selection (the previous store.conversationId
+   220→    // check was always false after the deep-link consume, so the composer
+   221→    // never cleared and invited duplicate sends).
+   222→    mutationFn: (v: { id: string; content: string; asNote: boolean }) =>
+   223→      api.conversations.send(v.id, { content: v.content, asNote: v.asNote || undefined }),
+   224→    onSuccess: (_d, v) => {
+   225→      // Only flush the composer if the user is STILL on the conversation the
+   226→      // reply was sent to — on a slow link the success callback fires after
+   227→      // the user may have switched conversations and started a new draft.
+   228→      if (selectedIdRef.current === v.id) {
+   229→        setText("");
+   230→        stickRef.current = true;
+   231→      }
+   232→      qc.invalidateQueries({ queryKey: ["messages", v.id] });
+   233→      invalidateConv(v.id);
+   234→      toast({ title: t(v.asNote ? "inbox.toastNoteAdded" : "inbox.toastReplySent") });
+   235→    },
+   236→    onError: (err) =>
+   237→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   238→  });
+   239→
+   240→  const doSend = () => {
+   241→    const content = text.trim();
+   242→    if (!content || !selectedId || sendMut.isPending) return;
+   243→    sendMut.mutate({ id: selectedId, content, asNote: noteMode });
+   244→  };
+   245→
+   246→  // AI summary — regenerates the persisted summary shown in the details pane.
+   247→  const summaryMut = useMutation({
+   248→    mutationFn: (id: string) => api.conversations.summary(id),
+   249→    onSuccess: (_d, id) => {
+   250→      invalidateConv(id);
+   251→      toast({ title: t("inbox.aiSummaryRefreshed") });
+   252→    },
+   253→    onError: (err) =>
+   254→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   255→  });
+   256→
+   257→  // Suggested reply — fills the composer draft only; never auto-sends.
+   258→  const suggestMut = useMutation({
+   259→    mutationFn: (id: string) => api.conversations.suggestReply(id),
+   260→    onSuccess: (d, id) => {
+   261→      // Only fill the composer if the user is STILL on the conversation the
+   262→      // draft was generated for (same guard as sendMut).
+   263→      if (selectedIdRef.current === id) {
+   264→        setText(d.draft);
+   265→        // A suggested CUSTOMER reply must not go out through an active
+   266→        // internal-note toggle — it would silently become invisible to the
+   267→        // customer when sent.
+   268→        setNoteMode(false);
+   269→        composerRef.current?.focus();
+   270→      }
+   271→    },
+   272→    onError: (err) =>
+   273→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   274→  });
+   275→
+   276→  // Details-pane data: linked lead + appointment requests of the conversation.
+   277→  const leadsQ = useQuery({
+   278→    queryKey: ["leads", {}],
+   279→    queryFn: () => api.leads.list(),
+   280→    enabled: !!selectedId,
+   281→  });
+   282→  const lead = React.useMemo(
+   283→    () => (leadsQ.data ?? []).find((l) => l.conversationId === selectedId) ?? null,
+   284→    [leadsQ.data, selectedId],
+   285→  );
+   286→
+   287→  const apptsQ = useQuery({
+   288→    queryKey: ["appointments", "ALL"],
+   289→    queryFn: () => api.appointments.list(),
+   290→    enabled: !!selectedId,
+   291→  });
+   292→  const convAppts = React.useMemo(
+   293→    () => (apptsQ.data ?? []).filter((a) => a.conversationId === selectedId),
+   294→    [apptsQ.data, selectedId],
+   295→  );
+   296→
+   297→  const leadCreateMut = useMutation({
+   298→    mutationFn: (v: { name: string; phone: string; interest: string }) =>
+   299→      api.leads.create({
+   300→        conversationId: selectedId as string,
+   301→        name: v.name,
+   302→        phone: v.phone || undefined,
+   303→        interest: v.interest || undefined,
+   304→      }),
+   305→    onSuccess: () => {
+   306→      qc.invalidateQueries({ queryKey: ["leads"] });
+   307→      toast({ title: t("inbox.toastLeadCreated") });
+   308→    },
+   309→    onError: (err) =>
+   310→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   311→  });
+   312→
+   313→  const leadStatusMut = useMutation({
+   314→    mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
+   315→    onSuccess: () => {
+   316→      qc.invalidateQueries({ queryKey: ["leads"] });
+   317→      toast({ title: t("biz.leads.statusUpdated") });
+   318→    },
+   319→    onError: (err) =>
+   320→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+   321→  });
+   322→
+   323→  const status = conv?.status;
+   324→  const showComposer = canAgent && status !== "RESOLVED" && status !== undefined;
+   325→  const showTakeover = canAgent && (status === "ESCALATED" || status === "AI_HANDLING");
+   326→  const showHumanActions = canAgent && status === "HUMAN_HANDLING";
+   327→
+   328→  const selectConversation = (id: string) => {
+   329→    setSelectedId(id);
+   330→    setPane("chat");
+   331→    stickRef.current = true;
+   332→    // Never carry a draft across conversations — an un-flushed reply typed for
+   333→    // conversation A would otherwise be delivered to B on the next Enter
+   334→    // (sendMut posts to the currently selected id). The note toggle too.
+   335→    setText("");
+   336→    setNoteMode(false);
+   337→  };
+   338→
+   339→  return (
+   340→    <div
+   341→      className={cn(
+   342→        "flex min-h-[520px] w-full overflow-hidden rounded-2xl border bg-card shadow-sm",
+   343→        // Height nit (QA): the calc is exactly topbar (h-14 = 3.5rem) + main
+   344→        // padding (p-4 = 1rem top + 1rem bottom, p-6 = 1.5rem×2 on sm+), so
+   345→        // the card fills the scroll container without a second scrollbar —
+   346→        // verified arithmetically; left unchanged pending E2E.
+   347→        "h-[calc(100dvh-5.5rem)] sm:h-[calc(100dvh-6.5rem)]",
+   348→      )}
+   349→    >
+   350→      {/* ── Pane 1: conversation list ─────────────────────────────────────── */}
+   351→      <aside
+   352→        className={cn(
+   353→          // md:w-72 — previously w-full all the way to lg, which (with shrink-0)
+   354→          // collapsed the chat pane to zero width on tablets: picking a
+   355→          // conversation appeared to do nothing in the 768–1023px range.
+   356→          "min-h-0 w-full shrink-0 flex-col border-e md:w-72 lg:w-80",
+   357→          pane === "list" ? "flex" : "hidden md:flex",
+   358→        )}
+   359→        aria-label={t("nav.inbox")}
+   360→      >
+   361→        <div className="space-y-2 border-b p-3">
+   362→          <div className="relative">
+   363→            <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+   364→            <Input
+   365→              value={q}
+   366→              onChange={(e) => setQ(e.target.value)}
+   367→              placeholder={t("inbox.searchPh")}
+   368→              className="ps-9"
+   369→              aria-label={t("inbox.searchPh")}
+   370→            />
+   371→          </div>
+   372→          <div className="grid grid-cols-2 gap-2">
+   373→            <Select value={statusF} onValueChange={(v) => setStatusF(v as StatusFilter)}>
+   374→              <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterStatus")}>
+   375→                <SelectValue />
+   376→              </SelectTrigger>
+   377→              <SelectContent>
+   378→                <SelectItem value="ALL">{t("inbox.statusAll")}</SelectItem>
+   379→                {STATUS_FILTERS.map((s) => (
+   380→                  <SelectItem key={s} value={s}>
+   381→                    {t(`status.${s}`)}
+   382→                  </SelectItem>
+   383→                ))}
+   384→              </SelectContent>
+   385→            </Select>
+   386→            <Select value={channelF} onValueChange={(v) => setChannelF(v as ChannelFilter)}>
+   387→              <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterChannel")}>
+   388→                <SelectValue />
+   389→              </SelectTrigger>
+   390→              <SelectContent>
+   391→                <SelectItem value="ALL">{t("inbox.channelAll")}</SelectItem>
+   392→                <SelectItem value="WIDGET">{t("inbox.channelWidget")}</SelectItem>
+   393→                <SelectItem value="WHATSAPP">{t("inbox.channelWhatsapp")}</SelectItem>
+   394→              </SelectContent>
+   395→            </Select>
+   396→          </div>
+   397→        </div>
+   398→
+   399→        <div className="scroll-slim min-h-0 flex-1 overflow-y-auto overscroll-contain">
+   400→          {convs.isLoading ? (
+   401→            <div className="space-y-2 p-3">
+   402→              {Array.from({ length: 6 }).map((_, i) => (
+   403→                <div key={i} className="flex items-center gap-2.5 rounded-lg p-2">
+   404→                  <Skeleton className="size-9 rounded-full" />
+   405→                  <div className="flex-1 space-y-1.5">
+   406→                    <Skeleton className="h-3.5 w-2/3" />
+   407→                    <Skeleton className="h-3 w-1/2" />
+   408→                  </div>
+   409→                </div>
+   410→              ))}
+   411→            </div>
+   412→          ) : convs.isError ? (
+   413→            <div className="p-3">
+   414→              <EmptyState
+   415→                title={t("common.error")}
+   416→                description={errorMessage(convs.error)}
+   417→                action={
+   418→                  <Button size="sm" variant="outline" onClick={() => convs.refetch()}>
+   419→                    {t("common.retry")}
+   420→                  </Button>
+   421→                }
+   422→              />
+   423→            </div>
+   424→          ) : list.length === 0 ? (
+   425→            <div className="p-3">
+   426→              <EmptyState title={t("inbox.empty")} description={t("inbox.emptyHint")} />
+   427→            </div>
+   428→          ) : (
+   429→            <ul className="space-y-0.5 p-2">
+   430→              {list.map((c) => (
+   431→                <li key={c.id}>
+   432→                  <button
+   433→                    type="button"
+   434→                    onClick={() => selectConversation(c.id)}
+   435→                    aria-current={selectedId === c.id ? "true" : undefined}
+   436→                    className={cn(
+   437→                      "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+   438→                      selectedId === c.id ? "bg-accent" : "hover:bg-accent/60",
+   439→                    )}
+   440→                  >
+   441→                    <Avatar name={contactTitle(c, t("inbox.guest"))} className="size-9" />
+   442→                    <div className="min-w-0 flex-1">
+   443→                      <div className="flex items-baseline gap-2">
+   444→                        <span className="truncate text-sm font-semibold">
+   445→                          {contactTitle(c, t("inbox.guest"))}
+   446→                        </span>
+   447→                        <span className="ms-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+   448→                          {fmtRelative(c.lastMessageAt, lang)}
+   449→                        </span>
+   450→                      </div>
+   451→                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+   452→                        <span
+   453→                          className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status])}
+   454→                          role="img"
+   455→                          aria-label={t(`status.${c.status}`)}
+   456→                        />
+   457→                        <ChannelIcon channel={c.channel} />
+   458→                        {c.agentName ? (
+   459→                          <span className="truncate">{c.agentName}</span>
+   460→                        ) : (
+   461→                          <span className="truncate">{t(channelLabelKey(c.channel))}</span>
+   462→                        )}
+   463→                        {c.status === "ESCALATED" && (
+   464→                          <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
+   465→                        )}
+   466→                      </div>
+   467→                    </div>
+   468→                  </button>
+   469→                </li>
+   470→              ))}
+   471→            </ul>
+   472→          )}
+   473→          {convs.hasNextPage && list.length > 0 ? (
+   474→            <div className="p-2 pt-0">
+   475→              <Button
+   476→                variant="ghost"
+   477→                className="w-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+   478→                disabled={convs.isFetchingNextPage}
+   479→                onClick={() => convs.fetchNextPage()}
+   480→              >
+   481→                {convs.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+   482→                {t("inbox.loadMore")}
+   483→              </Button>
+   484→            </div>
+   485→          ) : null}
+   486→        </div>
+   487→      </aside>
+   488→
+   489→      {/* ── Pane 2: chat ──────────────────────────────────────────────────── */}
+   490→      <section
+   491→        // md: hide the chat pane while the details sub-view is open (it takes
+   492→        // the chat's slot); lg+ keeps all three columns visible.
+   493→        className={cn(
+   494→          "min-h-0 min-w-0 flex-1 flex-col",
+   495→          pane === "chat" ? "flex" : pane === "details" ? "hidden lg:flex" : "hidden md:flex",
+   496→        )}
+   497→        aria-label={t("inbox.selectChat")}
+   498→      >
+   499→        {!selectedId ? (
+   500→          <div className="flex flex-1 items-center justify-center p-6">
+   501→            <div className="max-w-sm text-center">
+   502→              <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+   503→                <MessagesSquare className="size-6" />
+   504→              </span>
+   505→              <h2 className="mt-4 text-base font-semibold">{t("inbox.selectChat")}</h2>
+   506→              <p className="mt-1 text-sm text-muted-foreground">{t("inbox.selectChatHint")}</p>
+   507→            </div>
+   508→          </div>
+   509→        ) : (
+   510→          <>
+   511→            {/* Chat header */}
+   512→            <header className="flex min-h-14 items-center gap-2 border-b px-3 py-2 sm:px-4">
+   513→              <Button
+   514→                variant="ghost"
+   515→                size="icon"
+   516→                className="md:hidden"
+   517→                onClick={() => setPane("list")}
+   518→                aria-label={t("inbox.backToList")}
+   519→              >
+   520→                <ArrowLeft className="flip-rtl" />
+   521→              </Button>
+   522→              {conv ? (
+   523→                <>
+   524→                  <Avatar name={contactTitle(conv, t("inbox.guest"))} className="size-9" />
+   525→                  <div className="min-w-0 flex-1">
+   526→                    <div className="truncate text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</div>
+   527→                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+   528→                      <ChannelIcon channel={conv.channel} />
+   529→                      {conv.agentName ? (
+   530→                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5">
+   531→                          <Bot className="size-3" aria-hidden />
+   532→                          {conv.agentName}
+   533→                        </span>
+   534→                      ) : (
+   535→                        <span>{t(channelLabelKey(conv.channel))}</span>
+   536→                      )}
+   537→                    </div>
+   538→                  </div>
+   539→                  <StatusBadge status={conv.status} />
+   540→                  <div className="flex items-center gap-1.5">
+   541→                    {showTakeover && (
+   542→                      <Button
+   543→                        size="sm"
+   544→                        onClick={() =>
+   545→                          actionMut.mutate({ id: conv.id, action: "takeover", ok: t("inbox.toastTakenOver") })
+   546→                        }
+   547→                        disabled={actionMut.isPending}
+   548→                      >
+   549→                        <UserCheck aria-hidden />
+   550→                        {t("inbox.takeover")}
+   551→                      </Button>
+   552→                    )}
+   553→                    {showHumanActions && (
+   554→                      <>
+   555→                        <AlertDialog>
+   556→                          <AlertDialogTrigger asChild>
+   557→                            <Button size="sm" variant="outline" disabled={actionMut.isPending}>
+   558→                              <Bot aria-hidden />
+   559→                              {t("inbox.resumeAi")}
+   560→                            </Button>
+   561→                          </AlertDialogTrigger>
+   562→                          <AlertDialogContent>
+   563→                            <AlertDialogHeader>
+   564→                              <AlertDialogTitle>{t("inbox.resumeAiTitle")}</AlertDialogTitle>
+   565→                              <AlertDialogDescription>{t("inbox.resumeAiDesc")}</AlertDialogDescription>
+   566→                            </AlertDialogHeader>
+   567→                            <AlertDialogFooter>
+   568→                              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+   569→                              <AlertDialogAction
+   570→                                onClick={() =>
+   571→                                  actionMut.mutate({ id: conv.id, action: "resumeAi", ok: t("inbox.toastResumed") })
+   572→                                }
+   573→                              >
+   574→                                {t("inbox.resumeAi")}
+   575→                              </AlertDialogAction>
+   576→                            </AlertDialogFooter>
+   577→                          </AlertDialogContent>
+   578→                        </AlertDialog>
+   579→                        <Button
+   580→                          size="sm"
+   581→                          variant="outline"
+   582→                          className="text-success"
+   583→                          onClick={() =>
+   584→                            actionMut.mutate({ id: conv.id, action: "resolve", ok: t("inbox.toastResolved") })
+   585→                          }
+   586→                          disabled={actionMut.isPending}
+   587→                        >
+   588→                          <CheckCircle2 aria-hidden />
+   589→                          {t("inbox.resolve")}
+   590→                        </Button>
+   591→                      </>
+   592→                    )}
+   593→                    <Button
+   594→                      variant="ghost"
+   595→                      size="icon"
+   596→                      className="lg:hidden"
+   597→                      onClick={() => setPane("details")}
+   598→                      aria-label={t("inbox.detailsBtn")}
+   599→                    >
+   600→                      <Info aria-hidden />
+   601→                    </Button>
+   602→                  </div>
+   603→                </>
+   604→              ) : convQ.isError ? (
+   605→                <div className="flex flex-1 items-center gap-2 text-sm text-destructive" role="alert">
+   606→                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
+   607→                  <span className="min-w-0 flex-1">{errorMessage(convQ.error)}</span>
+   608→                  <Button size="sm" variant="outline" onClick={() => void convQ.refetch()}>
+   609→                    {t("common.retry")}
+   610→                  </Button>
+   611→                </div>
+   612→              ) : (
+   613→                <div className="flex flex-1 items-center gap-2">
+   614→                  <Skeleton className="size-9 rounded-full" />
+   615→                  <div className="flex-1 space-y-1.5">
+   616→                    <Skeleton className="h-3.5 w-40" />
+   617→                    <Skeleton className="h-3 w-24" />
+   618→                  </div>
+   619→                  <Skeleton className="h-5 w-16 rounded-full" />
+   620→                </div>
+   621→              )}
+   622→            </header>
+   623→
+   624→            {/* Messages */}
+   625→            <div
+   626→              ref={scrollRef}
+   627→              onScroll={onMessagesScroll}
+   628→              role="log"
+   629→              aria-live="polite"
+   630→              aria-label={t("inbox.logLabel")}
+   631→              className="scroll-slim min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-4"
+   632→            >
+   633→              {msgsQ.isLoading ? (
+   634→                <div className="space-y-3">
+   635→                  {Array.from({ length: 4 }).map((_, i) => (
+   636→                    <div key={i} className={cn("flex", i % 2 === 0 ? "justify-start" : "justify-end")}>
+   637→                      <Skeleton className={cn("h-10 rounded-2xl", i % 2 === 0 ? "w-2/3" : "w-1/2")} />
+   638→                    </div>
+   639→                  ))}
+   640→                </div>
+   641→              ) : msgsQ.isError ? (
+   642→                <EmptyState
+   643→                  title={t("common.error")}
+   644→                  description={errorMessage(msgsQ.error)}
+   645→                  action={
+   646→                    <Button size="sm" variant="outline" onClick={() => msgsQ.refetch()}>
+   647→                      {t("common.retry")}
+   648→                    </Button>
+   649→                  }
+   650→                />
+   651→              ) : messages.length === 0 ? (
+   652→                <div className="flex h-full items-center justify-center p-4">
+   653→                  <EmptyState icon={MessagesSquare} title={t("inbox.noMessages")} description={t("inbox.noMessagesHint")} />
+   654→                </div>
+   655→              ) : (
+   656→                messages.map((m: MessageDTO) => (
+   657→                  <ChatBubble
+   658→                    key={m.id}
+   659→                    senderType={m.senderType}
+   660→                    content={m.content}
+   661→                    citations={m.meta?.citations}
+   662→                    simulate={m.meta?.simulation}
+   663→                  />
+   664→                ))
+   665→              )}
+   666→              {conv?.status === "AI_HANDLING" && messages.at(-1)?.senderType === "VISITOR" && (
+   667→                <TypingDots label={t("inbox.agentTyping")} />
+   668→              )}
+   669→            </div>
+   670→
+   671→            {/* Banners */}
+   672→            {status === "RESOLVED" && (
+   673→              <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 px-4 py-2.5">
+   674→                <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
+   675→                <span className="flex-1 text-sm">{t("inbox.resolvedBanner")}</span>
+   676→                {canAgent && (
+   677→                  <Button
+   678→                    size="sm"
+   679→                    variant="outline"
+   680→                    disabled={actionMut.isPending}
+   681→                    onClick={() =>
+   682→                      selectedId &&
+   683→                      actionMut.mutate({ id: selectedId, action: "resumeAi", ok: t("inbox.toastReopened") })
+   684→                    }
+   685→                  >
+   686→                    <RotateCcw aria-hidden />
+   687→                    {t("inbox.reopen")}
+   688→                  </Button>
+   689→                )}
+   690→              </div>
+   691→            )}
+   692→            {status === "ESCALATED" && !canAgent && (
+   693→              <div className="flex items-center gap-2 border-t bg-warning/10 px-4 py-2.5 text-xs text-warning">
+   694→                <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+   695→                {t("inbox.escalationHint")}
+   696→              </div>
+   697→            )}
+   698→
+   699→            {/* Composer */}
+   700→            {showComposer && (
+   701→              <div className="space-y-2 border-t bg-card/50 p-3">
+   702→                <div className="flex items-center gap-2">
+   703→                  <Switch
+   704→                    id="inbox-note-toggle"
+   705→                    checked={noteMode}
+   706→                    onCheckedChange={setNoteMode}
+   707→                    aria-label={t("inbox.noteToggle")}
+   708→                  />
+   709→                  <Label
+   710→                    htmlFor="inbox-note-toggle"
+   711→                    className={cn("cursor-pointer text-xs", noteMode ? "font-medium text-foreground" : "text-muted-foreground")}
+   712→                  >
+   713→                    {t("inbox.noteToggle")}
+   714→                  </Label>
+   715→                </div>
+   716→                <Textarea
+   717→                  ref={composerRef}
+   718→                  value={text}
+   719→                  onChange={(e) => setText(e.target.value)}
+   720→                  dir="auto"
+   721→                  onKeyDown={(e) => {
+   722→                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+   723→                      e.preventDefault();
+   724→                      doSend();
+   725→                    }
+   726→                  }}
+   727→                  placeholder={t(noteMode ? "inbox.notePh" : "inbox.composerPh")}
+   728→                  rows={2}
+   729→                  className={cn(
+   730→                    "resize-none text-sm",
+   731→                    noteMode && "border-warning/60 bg-warning/10 focus-visible:ring-warning/30",
+   732→                  )}
+   733→                  aria-label={t(noteMode ? "inbox.notePh" : "inbox.composerPh")}
+   734→                />
+   735→                <div className="flex items-center justify-between gap-2">
+   736→                  <span className="hidden text-[10px] text-muted-foreground sm:block">
+   737→                    {t("inbox.composerHint")}
+   738→                  </span>
+   739→                  <div className="flex items-center gap-1">
+   740→                    {/* AI-drafted reply — human-handling statuses only (409
+   741→                        otherwise); fills the composer, never auto-sends. */}
+   742→                    {(status === "HUMAN_HANDLING" || status === "ESCALATED") && (
+   743→                      <Tooltip>
+   744→                        <TooltipTrigger asChild>
+   745→                          <Button
+   746→                            variant="ghost"
+   747→                            size="icon"
+   748→                            className="size-8 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+   749→                            disabled={!selectedId || (suggestMut.isPending && suggestMut.variables === selectedId)}
+   750→                            onClick={() => selectedId && suggestMut.mutate(selectedId)}
+   751→                            aria-label={t("inbox.suggestReply")}
+   752→                          >
+   753→                            {suggestMut.isPending && suggestMut.variables === selectedId ? (
+   754→                              <Spinner className="size-4" />
+   755→                            ) : (
+   756→                              <WandSparkles className="size-4" aria-hidden />
+   757→                            )}
+   758→                          </Button>
+   759→                        </TooltipTrigger>
+   760→                        <TooltipContent>{t("inbox.suggestReplyHint")}</TooltipContent>
+   761→                      </Tooltip>
+   762→                    )}
+   763→                    <Button
+   764→                      size="sm"
+   765→                      variant={noteMode ? "secondary" : "default"}
+   766→                      onClick={doSend}
+   767→                      disabled={!text.trim() || sendMut.isPending}
+   768→                      aria-label={t("inbox.sendAria")}
+   769→                    >
+   770→                      <Send className="flip-rtl" aria-hidden />
+   771→                      {t(noteMode ? "inbox.sendNote" : "inbox.send")}
+   772→                    </Button>
+   773→                  </div>
+   774→                </div>
+   775→              </div>
+   776→            )}
+   777→          </>
+   778→        )}
+   779→      </section>
+   780→
+   781→      {/* ── Pane 3: details ───────────────────────────────────────────────── */}
+   782→      <aside
+   783→        className={cn(
+   784→          // md: details REPLACES the chat pane as a wide sub-view (nothing on
+   785→          // md could previously set pane="details" — the info button was
+   786→          // md:hidden — so tablet users had no access to contact/lead info).
+   787→          "scroll-slim min-h-0 w-full shrink-0 flex-col overflow-y-auto border-s md:w-auto md:min-w-0 md:flex-1 lg:w-80 lg:flex-none",
+   788→          pane === "details" ? "flex" : "hidden lg:flex",
+   789→        )}
+   790→        aria-label={t("inbox.details")}
+   791→      >
+   792→        <header className="sticky top-0 z-10 flex min-h-14 items-center gap-2 border-b bg-card px-3 py-2">
+   793→          <Button
+   794→            variant="ghost"
+   795→            size="icon"
+   796→            className="lg:hidden"
+   797→            onClick={() => setPane("chat")}
+   798→            aria-label={t("inbox.backToChat")}
+   799→          >
+   800→            <ArrowLeft className="flip-rtl" />
+   801→          </Button>
+   802→          <h2 className="text-sm font-semibold">{t("inbox.details")}</h2>
+   803→        </header>
+   804→
+   805→        {!selectedId || !conv ? (
+   806→          <p className="p-4 text-sm text-muted-foreground">{t("inbox.detailsIdle")}</p>
+   807→        ) : (
+   808→          <div className="space-y-4 p-4">
+   809→            {/* AI summary — staff-only pane; rendered only once the backend has
+   810→                generated a summary (auto-generated on takeover). */}
+   811→            {conv.aiSummary ? (
+   812→              <SectionCard
+   813→                title={t("inbox.aiSummary")}
+   814→                actions={
+   815→                  <Tooltip>
+   816→                    <TooltipTrigger asChild>
+   817→                      <Button
+   818→                        variant="ghost"
+   819→                        size="icon"
+   820→                        className="size-7 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+   821→                        disabled={summaryMut.isPending && summaryMut.variables === conv.id}
+   822→                        onClick={() => summaryMut.mutate(conv.id)}
+   823→                        aria-label={t("inbox.aiSummaryRefresh")}
+   824→                      >
+   825→                        {summaryMut.isPending && summaryMut.variables === conv.id ? (
+   826→                          <Spinner className="size-3.5" />
+   827→                        ) : (
+   828→                          <RotateCcw className="size-3.5" aria-hidden />
+   829→                        )}
+   830→                      </Button>
+   831→                    </TooltipTrigger>
+   832→                    <TooltipContent>{t("inbox.aiSummaryRefresh")}</TooltipContent>
+   833→                  </Tooltip>
+   834→                }
+   835→              >
+   836→                <div className="space-y-1.5">
+   837→                  <p className="max-h-40 scroll-slim overflow-y-auto whitespace-pre-wrap text-start text-sm leading-relaxed">
+   838→                    {conv.aiSummary}
+   839→                  </p>
+   840→                  {conv.aiSummaryAt ? (
+   841→                    <p className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+   842→                      <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
+   843→                      {fmtRelative(conv.aiSummaryAt, lang)}
+   844→                    </p>
+   845→                  ) : null}
+   846→                </div>
+   847→              </SectionCard>
+   848→            ) : null}
+   849→
+   850→            {/* Contact */}
+   851→            <SectionCard title={t("inbox.contact")} contentClassName="space-y-2 p-4">
+   852→              <p className="text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</p>
+   853→              {conv.contactPhone && (
+   854→                <p className="text-sm text-muted-foreground text-start" dir="ltr">
+   855→                  {conv.contactPhone}
+   856→                </p>
+   857→              )}
+   858→              <div className="text-xs text-muted-foreground tabular-nums">
+   859→                <span className="font-medium">{t("inbox.contactCreated")}: </span>
+   860→                {fmtDateTime(conv.createdAt, lang)}
+   861→              </div>
+   862→            </SectionCard>
+   863→
+   864→            {/* Escalation reason */}
+   865→            {conv.escalationReason && (
+   866→              <Alert className="border-destructive/30 bg-destructive/5 [&>svg]:text-destructive">
+   867→                <AlertTriangle />
+   868→                <AlertTitle className="text-destructive">{t("inbox.escalationReason")}</AlertTitle>
+   869→                <AlertDescription>{conv.escalationReason}</AlertDescription>
+   870→              </Alert>
+   871→            )}
+   872→
+   873→            {/* Assignment */}
+   874→            <SectionCard title={t("inbox.assignment")} contentClassName="p-4">
+   875→              {conv.assignedUserName ? (
+   876→                <p className="flex items-center gap-2 text-sm">
+   877→                  <UserCheck className="size-4 text-primary" />
+   878→                  {t("inbox.assignedTo", { name: conv.assignedUserName })}
+   879→                </p>
+   880→              ) : canAgent ? (
+   881→                <Button
+   882→                  size="sm"
+   883→                  variant="outline"
+   884→                  disabled={actionMut.isPending}
+   885→                  onClick={() =>
+   886→                    actionMut.mutate({ id: conv.id, action: "assign", ok: t("inbox.toastAssigned") })
+   887→                  }
+   888→                >
+   889→                  <UserPlus aria-hidden />
+   890→                  {t("common.assignToMe")}
+   891→                </Button>
+   892→              ) : (
+   893→                <p className="text-sm text-muted-foreground">{t("inbox.notAssigned")}</p>
+   894→              )}
+   895→            </SectionCard>
+   896→
+   897→            {/* Lead */}
+   898→            <SectionCard title={t("inbox.leadSection")} contentClassName="p-4">
+   899→              {leadsQ.isLoading ? (
+   900→                <div className="space-y-2">
+   901→                  <Skeleton className="h-4 w-1/2" />
+   902→                  <Skeleton className="h-8 w-full" />
+   903→                </div>
+   904→              ) : leadsQ.isError ? (
+   905→                <div className="flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert">
+   906→                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
+   907→                  <span className="min-w-0 flex-1">{errorMessage(leadsQ.error)}</span>
+   908→                  <Button size="sm" variant="outline" onClick={() => void leadsQ.refetch()}>
+   909→                    {t("common.retry")}
+   910→                  </Button>
+   911→                </div>
+   912→              ) : lead ? (
+   913→                <div className="space-y-3">
+   914→                  <div className="flex items-center gap-2">
+   915→                    <Avatar name={lead.name} className="size-8" />
+   916→                    <div className="min-w-0">
+   917→                      <p className="truncate text-sm font-semibold">{lead.name}</p>
+   918→                      {lead.phone && (
+   919→                        <p className="text-xs text-muted-foreground text-start" dir="ltr">
+   920→                          {lead.phone}
+   921→                        </p>
+   922→                      )}
+   923→                    </div>
+   924→                  </div>
+   925→                  {lead.interest && (
+   926→                    <div className="text-xs">
+   927→                      <span className="font-medium text-muted-foreground">{t("inbox.leadInterest")}: </span>
+   928→                      <span>{lead.interest}</span>
+   929→                    </div>
+   930→                  )}
+   931→                  {canAgent ? (
+   932→                    <Select
+   933→                      value={lead.status}
+   934→                      onValueChange={(v) => leadStatusMut.mutate({ id: lead.id, status: v as LeadStatus })}
+   935→                      disabled={leadStatusMut.isPending}
+   936→                    >
+   937→                      <SelectTrigger size="sm" className="w-full" aria-label={t("biz.leads.colStatus")}>
+   938→                        <SelectValue />
+   939→                      </SelectTrigger>
+   940→                      <SelectContent>
+   941→                        {LEAD_STATUSES.map((s) => (
+   942→                          <SelectItem key={s} value={s}>
+   943→                            {t(`status.${s}`)}
+   944→                          </SelectItem>
+   945→                        ))}
+   946→                      </SelectContent>
+   947→                    </Select>
+   948→                  ) : (
+   949→                    <StatusBadge status={lead.status} />
+   950→                  )}
+   951→                </div>
+   952→              ) : canAgent ? (
+   953→                <LeadCreateInline
+   954→                  onCreate={(v) => leadCreateMut.mutateAsync(v)}
+   955→                  pending={leadCreateMut.isPending}
+   956→                />
+   957→              ) : (
+   958→                <p className="text-sm text-muted-foreground">{t("inbox.leadNone")}</p>
+   959→              )}
+   960→            </SectionCard>
+   961→
+   962→            {/* Appointment requests */}
+   963→            <SectionCard title={t("inbox.apptSection")} contentClassName="p-4">
+   964→              {apptsQ.isLoading ? (
+   965→                <div className="space-y-2">
+   966→                  <Skeleton className="h-4 w-2/3" />
+   967→                  <Skeleton className="h-4 w-1/2" />
+   968→                </div>
+   969→              ) : apptsQ.isError ? (
+   970→                <div className="flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert">
+   971→                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
+   972→                  <span className="min-w-0 flex-1">{errorMessage(apptsQ.error)}</span>
+   973→                  <Button size="sm" variant="outline" onClick={() => void apptsQ.refetch()}>
+   974→                    {t("common.retry")}
+   975→                  </Button>
+   976→                </div>
+   977→              ) : convAppts.length === 0 ? (
+   978→                <p className="text-sm text-muted-foreground">{t("inbox.apptNone")}</p>
+   979→              ) : (
+   980→                <ul className="space-y-3">
+   981→                  {convAppts.map((a: AppointmentDTO) => (
+   982→                    <li key={a.id} className="flex items-start justify-between gap-2">
+   983→                      <div className="min-w-0">
+   984→                        <p className="truncate text-sm font-medium">{a.service}</p>
+   985→                        <p className="mt-0.5 text-xs text-muted-foreground">
+   986→                          {fmtDate(a.preferredDate, lang)} · {fmtPreferredTime(a.preferredTime, lang)}
+   987→                          <span className="ms-1">({t("biz.appointments.riyadhTz")})</span>
+   988→                        </p>
+   989→                      </div>
+   990→                      <StatusBadge status={a.status} />
+   991→                    </li>
+   992→                  ))}
+   993→                </ul>
+   994→              )}
+   995→            </SectionCard>
+   996→          </div>
+   997→        )}
+   998→      </aside>
+   999→    </div>
+  1000→  );
+  1001→}
+  1002→
+  1003→// ── inline lead creation mini-form (details pane) ─────────────────────────────
+  1004→
+  1005→function LeadCreateInline({
+  1006→  onCreate,
+  1007→  pending,
+  1008→}: {
+  1009→  onCreate: (v: { name: string; phone: string; interest: string }) => Promise<unknown>;
+  1010→  pending: boolean;
+  1011→}) {
+  1012→  const { t } = useI18n();
+  1013→  const [open, setOpen] = React.useState(false);
+  1014→  const [name, setName] = React.useState("");
+  1015→  const [phone, setPhone] = React.useState("");
+  1016→  const [interest, setInterest] = React.useState("");
+  1017→  const [submitting, setSubmitting] = React.useState(false);
+  1018→
+  1019→  const submit = async () => {
+  1020→    if (!name.trim() || pending || submitting) return;
+  1021→    setSubmitting(true);
+  1022→    try {
+  1023→      await onCreate({ name: name.trim(), phone: phone.trim(), interest: interest.trim() });
+  1024→      // Reset + close ONLY on success — on failure the typed values survive so
+  1025→      // the user can fix and retry instead of retyping everything from scratch.
+  1026→      setName("");
+  1027→      setPhone("");
+  1028→      setInterest("");
+  1029→      setOpen(false);
+  1030→    } catch {
+  1031→      /* parent already toasted the error */
+  1032→    } finally {
+  1033→      setSubmitting(false);
+  1034→    }
+  1035→  };
+  1036→
+  1037→  return (
+  1038→    <Collapsible open={open} onOpenChange={setOpen}>
+  1039→      <p className="mb-2 text-sm text-muted-foreground">{t("inbox.leadNone")}</p>
+  1040→      <CollapsibleTrigger asChild>
+  1041→        <Button size="sm" variant="outline">
+  1042→          <UserPlus aria-hidden />
+  1043→          {t("inbox.leadCreate")}
+  1044→        </Button>
+  1045→      </CollapsibleTrigger>
+  1046→      <CollapsibleContent>
+  1047→        {/* Form so Enter in any field submits — the plain button ignored it. */}
+  1048→        <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+  1049→          <div className="space-y-1">
+  1050→            <Label htmlFor="lead-name" className="text-xs">
+  1051→              {t("common.name")}
+  1052→            </Label>
+  1053→            <Input
+  1054→              id="lead-name"
+  1055→              value={name}
+  1056→              onChange={(e) => setName(e.target.value)}
+  1057→              className="h-8 text-sm"
+  1058→            />
+  1059→          </div>
+  1060→          <div className="space-y-1">
+  1061→            <Label htmlFor="lead-phone" className="text-xs">
+  1062→              {t("common.phone")}
+  1063→            </Label>
+  1064→            <Input
+  1065→              id="lead-phone"
+  1066→              value={phone}
+  1067→              onChange={(e) => setPhone(e.target.value)}
+  1068→              dir="ltr"
+  1069→              inputMode="tel"
+  1070→              className="h-8 text-sm"
+  1071→            />
+  1072→          </div>
+  1073→          <div className="space-y-1">
+  1074→            <Label htmlFor="lead-interest" className="text-xs">
+  1075→              {t("inbox.leadInterest")}
+  1076→            </Label>
+  1077→            <Input
+  1078→              id="lead-interest"
+  1079→              value={interest}
+  1080→              onChange={(e) => setInterest(e.target.value)}
+  1081→              className="h-8 text-sm"
+  1082→            />
+  1083→          </div>
+  1084→          <Button type="submit" size="sm" className="w-full" disabled={!name.trim() || pending || submitting}>
+  1085→            {t("common.create")}
+  1086→          </Button>
+  1087→        </form>
+  1088→      </CollapsibleContent>
+  1089→    </Collapsible>
+  1090→  );
+  1091→}
+  1092→

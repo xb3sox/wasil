@@ -90,17 +90,53 @@ export async function ensureDemoData(): Promise<{ orgId: string; userId: string 
   }
 }
 
+async function seedStaffRoles(orgId: string): Promise<void> {
+  // Additional seeded roles so every permission tier is demonstrable/testable:
+  // admin / agent-manager / viewer share the demo workspace.
+  const admin = await db.user.upsert({
+    where: { email: "admin@wasil.ai" },
+    create: { email: "admin@wasil.ai", name: "سعيد الدوسري", passwordHash: await hashPassword("demo-admin") },
+    update: {},
+  });
+  const manager = await db.user.upsert({
+    where: { email: "manager@wasil.ai" },
+    create: { email: "manager@wasil.ai", name: "ريم العتيبي", passwordHash: await hashPassword("demo-manager") },
+    update: {},
+  });
+  const viewer = await db.user.upsert({
+    where: { email: "viewer@wasil.ai" },
+    create: { email: "viewer@wasil.ai", name: "خالد الشمري", passwordHash: await hashPassword("demo-viewer") },
+    update: {},
+  });
+  await db.membership.upsert({
+    where: { userId_orgId: { userId: admin.id, orgId } },
+    create: { userId: admin.id, orgId, role: "ADMIN" },
+    update: {},
+  });
+  await db.membership.upsert({
+    where: { userId_orgId: { userId: manager.id, orgId } },
+    create: { userId: manager.id, orgId, role: "AGENT_MANAGER" },
+    update: {},
+  });
+  await db.membership.upsert({
+    where: { userId_orgId: { userId: viewer.id, orgId } },
+    create: { userId: viewer.id, orgId, role: "VIEWER" },
+    update: {},
+  });
+}
+
 async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
   let org = await db.organization.findUnique({ where: { slug: DEMO_SLUG } });
   let user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
 
   if (org && user) {
-    // ensure membership + public demo agent exist
+    // ensure membership + staff roles + public demo agent exist
     await db.membership.upsert({
       where: { userId_orgId: { userId: user.id, orgId: org.id } },
       create: { userId: user.id, orgId: org.id, role: "OWNER" },
       update: {},
     });
+    await seedStaffRoles(org.id);
     await ensurePublicDemoAgent(org.id);
     return { orgId: org.id, userId: user.id };
   }
@@ -141,6 +177,7 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
     create: { userId: staff.id, orgId: org.id, role: "SUPPORT_AGENT" },
     update: {},
   });
+  await seedStaffRoles(org.id);
 
   // ── Agents ──
   const agent1 = await db.agent.upsert({

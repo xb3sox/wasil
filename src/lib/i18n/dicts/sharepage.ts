@@ -22,6 +22,15 @@ export const sharepage = {
       rateUp: "رد مفيد",
       rateDown: "رد غير مفيد",
       onlineNow: "متصل الآن",
+      // ── Handoff / staff replies ─────────────────────────────────
+      humanJoined: "فريق الدعم انضم — سيصلك رد الموظف هنا",
+      // ── Header actions ──────────────────────────────────────────
+      saveTranscript: "تنزيل نسخة من المحادثة",
+      langToggle: "تغيير اللغة",
+      // ── Transcript labels ───────────────────────────────────────
+      transcriptMe: "أنا",
+      transcriptAgent: "الوكيل",
+      transcriptSystem: "النظام",
       // ── Branding ─────────────────────────────────────────────────
       poweredBy: "مدعوم من واصل AI",
       // ── Not-available screen ─────────────────────────────────────
@@ -42,6 +51,15 @@ export const sharepage = {
       rateUp: "Helpful reply",
       rateDown: "Not helpful",
       onlineNow: "Online now",
+      // ── Handoff / staff replies ─────────────────────────────────
+      humanJoined: "Our team joined — staff replies will appear here",
+      // ── Header actions ──────────────────────────────────────────
+      saveTranscript: "Save chat transcript",
+      langToggle: "Switch language",
+      // ── Transcript labels ───────────────────────────────────────
+      transcriptMe: "Me",
+      transcriptAgent: "Agent",
+      transcriptSystem: "System",
       // ── Branding ─────────────────────────────────────────────────
       poweredBy: "Powered by Wasil AI",
       // ── Not-available screen ─────────────────────────────────────

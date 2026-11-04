@@ -43,6 +43,7 @@ export const AUDIT_ACTIONS = {
   CONVERSATION_ASSIGN: "conversation.assign",
   LEAD_CREATE: "lead.create",
   LEAD_UPDATE: "lead.update",
+  LEAD_DELETE: "lead.delete",
   APPOINTMENT_CREATE: "appointment.create",
   APPOINTMENT_UPDATE: "appointment.update",
   TEAM_INVITE: "team.invite",

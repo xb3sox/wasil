@@ -42,7 +42,7 @@ function MeterError({ label, onRetry, retryText }: { label: string; onRetry: () 
   return (
     <div className="flex items-center justify-between gap-2 text-xs text-destructive" role="alert">
       <span className="min-w-0 truncate font-medium">{label}</span>
-      <Button variant="outline" size="sm" className="h-7 px-2" onClick={onRetry}>
+      <Button variant="outline" size="sm" className="h-9 px-2" onClick={onRetry}>
         <RefreshCw className="size-3" aria-hidden />
         {retryText}
       </Button>
@@ -260,34 +260,39 @@ export function BillingView() {
             <EmptyState icon={Receipt} title={t("bl.emptyLedger")} />
           </div>
         ) : (
-          <div className="scroll-slim overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("bl.colDate")}</TableHead>
-                  <TableHead>{t("bl.colOperation")}</TableHead>
-                  <TableHead>{t("bl.colAgent")}</TableHead>
-                  <TableHead className="text-end">{t("bl.colTokensIn")}</TableHead>
-                  <TableHead className="text-end">{t("bl.colTokensOut")}</TableHead>
-                  <TableHead className="text-end">{t("bl.colCost")}</TableHead>
-                  <TableHead className="text-end">{t("bl.colBillable")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {records.data.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="whitespace-nowrap text-xs tabular-nums">{fmtDateTime(r.createdAt, lang)}</TableCell>
-                    <TableCell className="text-xs">{opLabel(r.operation, t)}</TableCell>
-                    <TableCell className="max-w-40 truncate text-xs">{r.agentName || "—"}</TableCell>
-                    <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.inputTokens, lang)}</TableCell>
-                    <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.outputTokens, lang)}</TableCell>
-                    <TableCell className="text-end text-xs tabular-nums">{fmtCost(r.providerCost, lang)}</TableCell>
-                    <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.billableUnits, lang)}</TableCell>
+          <>
+            <div className="scroll-slim overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("bl.colDate")}</TableHead>
+                    <TableHead>{t("bl.colOperation")}</TableHead>
+                    <TableHead>{t("bl.colAgent")}</TableHead>
+                    <TableHead className="text-end">{t("bl.colTokensIn")}</TableHead>
+                    <TableHead className="text-end">{t("bl.colTokensOut")}</TableHead>
+                    <TableHead className="text-end">{t("bl.colCost")}</TableHead>
+                    <TableHead className="text-end">{t("bl.colBillable")}</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {records.data.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell className="whitespace-nowrap text-xs tabular-nums">{fmtDateTime(r.createdAt, lang)}</TableCell>
+                      <TableCell className="text-xs">{opLabel(r.operation, t)}</TableCell>
+                      <TableCell className="max-w-40 truncate text-xs">{r.agentName || "—"}</TableCell>
+                      <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.inputTokens, lang)}</TableCell>
+                      <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.outputTokens, lang)}</TableCell>
+                      <TableCell className="text-end text-xs tabular-nums">{fmtCost(r.providerCost, lang)}</TableCell>
+                      <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.billableUnits, lang)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            {/* The ledger request is capped server-side at 50 rows — say so, or
+                users assume the table is the complete history. */}
+            <p className="border-t px-4 py-2 text-xs text-muted-foreground">{t("inboxfix.ledgerCap")}</p>
+          </>
         )}
       </SectionCard>
 

@@ -1,6 +1,6 @@
 "use client";
 // Analytics — period chips + custom range, KPI grid, growth & leads charts, agents table, usage panel.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -10,7 +10,13 @@ import {
   RefreshCw, Target, ThumbsDown, ThumbsUp, UserPlus, Users,
 } from "lucide-react";
 import type { AnalyticsRange } from "@/lib/types";
-import { api, errorMessage } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  errorMessage,
+  getActiveOrgClientId,
+  getSessionToken,
+} from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, PageHeader, SectionCard, Spinner, StatCard, UsageMeter } from "@/components/shared/ui-bits";
@@ -40,6 +46,42 @@ const RANGES: { key: Exclude<AnalyticsRange["key"], "custom">; labelKey: string 
   { key: "30d", labelKey: "an.range30" },
 ];
 
+/** Auth headers mirroring api.ts request() — bearer token + active-org for embedded iframes. */
+function requestAuthHeaders(): Record<string, string> {
+  const h: Record<string, string> = {};
+  const token = getSessionToken();
+  if (token) h["authorization"] = `Bearer ${token}`;
+  const org = getActiveOrgClientId();
+  if (org) h["x-active-org"] = org;
+  return h;
+}
+
+/**
+ * CSV export via fetch + blob download (mirrors leads-view).
+ * `window.location.href` downloads gave no error signal — a failed export
+ * navigated the whole dashboard to the JSON error body. Preserves the server
+ * filename from Content-Disposition and revokes the object URL once the
+ * browser has picked the download up.
+ */
+async function downloadCsv(path: string, fallbackName: string): Promise<void> {
+  const res = await fetch(path, { headers: requestAuthHeaders() });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { code?: string; message?: string } | null;
+    throw new ApiError(body?.code ?? "INTERNAL", body?.message ?? res.statusText, res.status);
+  }
+  const cd = res.headers.get("content-disposition");
+  const m = cd ? /filename="?([^";]+)"?/i.exec(cd) : null;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = m?.[1] ?? fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function AnalyticsView() {
   const { t, lang } = useI18n();
   const { toast } = useToast();
@@ -48,23 +90,22 @@ export function AnalyticsView() {
   const [customTo, setCustomTo] = useState("");
   const [customOpen, setCustomOpen] = useState(false);
 
-  // CSV export — plain navigation download (`window.location.href`); the
-  // pending flag only drives the button spinner and is revoked after 3s
-  // (href downloads give no onload signal to await).
+  // CSV export — fetch + blob so a failed download surfaces as an error toast
+  // instead of navigating the dashboard away to the JSON error body.
   const [exporting, setExporting] = useState(false);
-  const exportTimer = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (exportTimer.current) window.clearTimeout(exportTimer.current);
-    },
-    [],
-  );
   const exportCsv = () => {
     setExporting(true);
-    window.location.href = "/api/conversations/export";
-    if (exportTimer.current) window.clearTimeout(exportTimer.current);
-    exportTimer.current = window.setTimeout(() => setExporting(false), 3000);
+    downloadCsv("/api/conversations/export", "conversations.csv")
+      .catch((err: unknown) =>
+        toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      )
+      .finally(() => setExporting(false));
   };
+
+  // Local-date ISO ceiling for the custom-range inputs — toISOString() is UTC
+  // and would wrongly block "today" for UTC+ timezones late in the evening.
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
   const rangeKey = range.key === "custom" ? `custom:${range.from ?? ""}:${range.to ?? ""}` : range.key;
 
@@ -133,7 +174,7 @@ export function AnalyticsView() {
                   key={r.key}
                   size="sm"
                   variant={range.key === r.key ? "default" : "ghost"}
-                  className="h-8 px-3 text-xs"
+                  className="h-11 px-3 text-xs sm:h-8"
                   onClick={() => setRange({ key: r.key })}
                 >
                   {t(r.labelKey)}
@@ -144,7 +185,7 @@ export function AnalyticsView() {
                   <Button
                     size="sm"
                     variant={range.key === "custom" ? "default" : "ghost"}
-                    className="h-8 px-3 text-xs"
+                    className="h-11 px-3 text-xs sm:h-8"
                   >
                     {range.key === "custom" && range.from && range.to ? (
                       <span dir="ltr">{range.from} → {range.to}</span>
@@ -156,11 +197,11 @@ export function AnalyticsView() {
                 <PopoverContent align="end" className="w-72 space-y-3">
                   <div className="space-y-1">
                     <label className="text-xs font-medium text-muted-foreground" htmlFor="an-from">{t("an.customFrom")}</label>
-                    <Input id="an-from" type="date" dir="ltr" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+                    <Input id="an-from" type="date" dir="ltr" max={todayIso} value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-medium text-muted-foreground" htmlFor="an-to">{t("an.customTo")}</label>
-                    <Input id="an-to" type="date" dir="ltr" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+                    <Input id="an-to" type="date" dir="ltr" max={todayIso} value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
                   </div>
                   <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
                 </PopoverContent>
@@ -173,7 +214,7 @@ export function AnalyticsView() {
       {/* Full-query failure — never show the "all zeros / nothing here" state,
           which would actively mislead the user into thinking the account is empty. */}
       {analytics.isError && !data ? (
-        <div className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-12 text-center">
+        <div role="alert" className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-12 text-center">
           <span className="flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
             <AlertTriangle className="size-5" aria-hidden />
           </span>
