@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { createSession, verifyPassword, hashPassword } from "@/lib/server/auth";
 import { verifyTotp } from "@/lib/server/totp";
+import { decryptField } from "@/lib/server/crypto";
 import { API_ERROR_CODES } from "@/lib/types";
 import { rateLimitAsync } from "@/lib/server/ratelimit-async";
 import { clientIp } from "@/lib/server/ratelimit";
@@ -50,9 +51,11 @@ export async function POST(req: NextRequest) {
     // Two-factor challenge: correct password alone is NOT a session when TOTP
     // is enabled. A missing code yields a distinct 401 code so the client can
     // render the code field; a wrong code is a generic credential failure.
+    // totpSecret is encrypted at rest ("enc1:" prefix) — legacy plaintext
+    // rows pass through decryptField unchanged.
     if (user.totpSecret) {
       if (!code) throw new HttpError(API_ERROR_CODES.TWO_FA_REQUIRED, "أدخل رمز التحقق الثنائي", 401);
-      if (!verifyTotp(user.totpSecret, code)) {
+      if (!verifyTotp(decryptField(user.totpSecret), code)) {
         throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "رمز التحقق غير صحيح", 401);
       }
     }

@@ -6,7 +6,8 @@ import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { PageHeader, StatCard } from "@/components/shared/ui-bits";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, PageHeader, StatCard } from "@/components/shared/ui-bits";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { BookOpen, CircleCheck, CircleAlert, LoaderCircle } from "lucide-react";
 
@@ -56,7 +57,28 @@ export function KnowledgeView() {
         </div>
       ) : null}
 
-      <SourceManager showAgentFilter />
+      <SourceManager
+        showAgentFilter
+        // View-level states (org-wide page) — override SourceManager's
+        // built-in agent-detail ones. Loading rows mirror the inbox list
+        // skeleton; the empty state is knowledge-page specific copy. The
+        // toolbar (incl. the Add-source button) stays visible in both.
+        loadingState={
+          <div className="space-y-2 rounded-xl border bg-card p-4" role="status" aria-label={t("agents.kvLoading")} aria-busy="true">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center gap-3">
+                <Skeleton className="size-9 shrink-0 rounded-lg" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton className="h-3.5 w-2/5" />
+                  <Skeleton className="h-3 w-1/4" />
+                </div>
+                <Skeleton className="h-5 w-16 shrink-0 rounded-full" />
+              </div>
+            ))}
+          </div>
+        }
+        emptyState={<EmptyState icon={BookOpen} title={t("agents.kvEmptyTitle")} description={t("agents.kvEmptyDesc")} />}
+      />
     </div>
   );
 }

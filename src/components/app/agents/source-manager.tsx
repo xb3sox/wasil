@@ -39,7 +39,19 @@ function TypeIcon({ type }: { type: KnowledgeType }) {
   return <FileText className="size-4" aria-hidden />;
 }
 
-export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: string; showAgentFilter?: boolean }) {
+export function SourceManager({
+  agentId,
+  showAgentFilter = false,
+  /** Optional view-level overrides for the list's loading/zero-states —
+   *  defaults keep the built-in skeleton/EmptyState (agent-detail tab). */
+  loadingState,
+  emptyState,
+}: {
+  agentId?: string;
+  showAgentFilter?: boolean;
+  loadingState?: React.ReactNode;
+  emptyState?: React.ReactNode;
+}) {
   const { t, lang } = useI18n();
   const { activeRole } = useApp();
   const { toast } = useToast();
@@ -264,11 +276,13 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
 
       {/* Table */}
       {sourcesQ.isLoading ? (
-        <div className="space-y-2 rounded-xl border bg-card p-4">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-10 w-full" />
-          ))}
-        </div>
+        loadingState ?? (
+          <div className="space-y-2 rounded-xl border bg-card p-4">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
+        )
       ) : sourcesQ.isError ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
           <span className="flex-1">{errorMessage(sourcesQ.error)}</span>
@@ -277,7 +291,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
           </Button>
         </div>
       ) : sources.length === 0 ? (
-        <EmptyState icon={BookOpen} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
+        emptyState ?? <EmptyState icon={BookOpen} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
       ) : filtered.length === 0 ? (
         // Search filtered everything out — this is a "no match", not an empty
         // database; telling users to add sources here would mislead them.

@@ -6,6 +6,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireAuth } from "@/lib/server/guard";
 import { toChannelDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { encryptField, sha256Field } from "@/lib/server/crypto";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -29,12 +30,17 @@ export async function POST(req: NextRequest) {
       where: { orgId: ctx.orgId, channelType: "WHATSAPP" },
     });
     const verifyToken = randomBytes(16).toString("hex"); // cryptographically strong, not Math.random()
+    // NOTE: the raw token deliberately stays OUT of the config JSON — config
+    // is client-visible via the channels list (toChannelDTO), so a plaintext
+    // copy there would defeat encryption at rest. The token lives encrypted in
+    // the verifyToken column, its SHA-256 (indexed) in verifyTokenHash for the
+    // webhook handshake lookup, and the raw value is returned EXACTLY once in
+    // this response for pasting into the Meta app configuration.
     const config = JSON.stringify({
       phone: data.phone,
       displayName: data.displayName ?? null,
       wabaId: null,
       phoneNumberId: null,
-      verifyToken,
       // live credentials pending — recorded as explicitly missing external blockers
       missingCredentials: ["META_APP_ID", "META_APP_SECRET", "WHATSAPP_BUSINESS_ACCOUNT_ID", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_PERMANENT_TOKEN"],
     });
@@ -43,13 +49,28 @@ export async function POST(req: NextRequest) {
     if (existing) {
       channel = await db.channelConnection.update({
         where: { id: existing.id },
-        data: { config, verifyToken, phoneNumberId: null, status: "PENDING", displayName: data.displayName ?? null, sandbox: true },
+        data: {
+          config,
+          verifyToken: encryptField(verifyToken),
+          verifyTokenHash: sha256Field(verifyToken),
+          phoneNumberId: null,
+          status: "PENDING",
+          displayName: data.displayName ?? null,
+          sandbox: true,
+        },
       });
     } else {
       channel = await db.channelConnection.create({
         data: {
-          orgId: ctx.orgId, channelType: "WHATSAPP", status: "PENDING", sandbox: true,
-          displayName: data.displayName ?? null, config, verifyToken, phoneNumberId: null,
+          orgId: ctx.orgId,
+          channelType: "WHATSAPP",
+          status: "PENDING",
+          sandbox: true,
+          displayName: data.displayName ?? null,
+          config,
+          verifyToken: encryptField(verifyToken),
+          verifyTokenHash: sha256Field(verifyToken),
+          phoneNumberId: null,
         },
       });
     }

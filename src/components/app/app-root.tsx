@@ -183,7 +183,11 @@ export default function AppRoot({ initialLang }: { initialLang: "ar" | "en" }) {
   );
   return (
     <QueryClientProvider client={qc}>
-      <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange>
+      {/* enableSystem (default true) honours the OS preference when the user
+          has not picked a theme explicitly; defaultTheme stays "light" so
+          first-paint matches the marketing pages. attribute="class" pairs with
+          suppressHydrationWarning on <html> in layout.tsx (no SSR flash). */}
+      <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
         <I18nProvider initialLang={initialLang}>
           <RadixDirectionBridge>
             <CloseLabelBridge>

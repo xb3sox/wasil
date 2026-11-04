@@ -13,12 +13,12 @@ const securityHeaders = [
     value: [
       "default-src 'self'",
       // 'unsafe-eval' is required by Next.js dev overlay/react-refresh; 'unsafe-inline'
-      // by Next's inline bootstrap scripts. Tighten with nonces on a prod build.
+      // by Next's inline bootstrap scripts (script-src). Tighten with nonces on a prod build.
       "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
-      "connect-src 'self'",
+      "connect-src 'self'" + (process.env.NEXT_PUBLIC_SENTRY_DSN ? " https://*.sentry.io" : ""),
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -29,7 +29,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  reactStrictMode: false,
+  reactStrictMode: true,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

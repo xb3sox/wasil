@@ -9,6 +9,7 @@ import type { AuthUser } from "@/lib/types";
 export const SESSION_COOKIE = "wasil_session";
 export const ACTIVE_ORG_COOKIE = "wasil_org";
 const SESSION_DAYS = 30;
+const SESSION_MS = SESSION_DAYS * 24 * 3600 * 1000;
 
 // Promisified scrypt — the sync variant (~50-100ms of CPU) blocked the event
 // loop on every login/register/password-check, stalling ALL concurrent
@@ -131,20 +132,35 @@ export async function createSession(userId: string): Promise<string> {
  * 1) `Authorization: Bearer <token>` — used when the app runs inside embedded
  *    browsers (preview iframes) that block or partition cookies entirely.
  * 2) httpOnly cookie — standard same-site deployment.
+ * Returns the token plus WHERE it came from, so the sliding refresh knows
+ * whether a cookie re-write is meaningful (bearer clients have no cookie).
  */
-export async function getSessionToken(): Promise<string | null> {
+async function readSessionToken(): Promise<{ token: string; fromCookie: boolean } | null> {
   try {
     const h = await headers();
     const auth = h.get("authorization");
     if (auth && auth.toLowerCase().startsWith("bearer ")) {
       const token = auth.slice(7).trim();
-      if (token) return token;
+      if (token) return { token, fromCookie: false };
     }
   } catch {
     /* headers() unavailable outside request scope — ignore */
   }
   const jar = await cookies();
-  return jar.get(SESSION_COOKIE)?.value ?? null;
+  const token = jar.get(SESSION_COOKIE)?.value;
+  return token ? { token, fromCookie: true } : null;
+}
+
+export async function getSessionToken(): Promise<string | null> {
+  return (await readSessionToken())?.token ?? null;
+}
+
+/** SHA-256 of the CURRENT request's session token (null if unauthenticated).
+ *  Lets sensitive routes keep the caller's own session alive while revoking
+ *  every other one (invalidateOtherSessions). */
+export async function currentSessionTokenHash(): Promise<string | null> {
+  const token = await getSessionToken();
+  return token ? hashToken(token) : null;
 }
 
 export async function destroySession() {
@@ -157,16 +173,57 @@ export async function destroySession() {
   jar.delete(ACTIVE_ORG_COOKIE);
 }
 
+/**
+ * Sensitive-event revocation: after a password change / 2FA toggle, every
+ * OTHER session of the user dies immediately (stolen sessions elsewhere do
+ * not survive), while the current device stays signed in when its token hash
+ * is supplied.
+ */
+export async function invalidateOtherSessions(userId: string, keepSessionHash?: string | null): Promise<number> {
+  const result = await db.session.deleteMany({
+    where: { userId, ...(keepSessionHash ? { tokenHash: { not: keepSessionHash } } : {}) },
+  });
+  return result.count;
+}
+
 export async function getCurrentUser(): Promise<AuthUser | null> {
-  const token = await getSessionToken();
-  if (!token) return null;
+  const sessionInfo = await readSessionToken();
+  if (!sessionInfo) return null;
   const session = await db.session.findUnique({
-    where: { tokenHash: hashToken(token) },
+    where: { tokenHash: hashToken(sessionInfo.token) },
     include: { user: true },
   });
   if (!session || session.expiresAt < new Date()) {
     if (session) await db.session.delete({ where: { id: session.id } }).catch(() => {});
     return null;
+  }
+  // Sliding refresh: a session past the HALF-WAY mark of its lifetime is
+  // extended by a full SESSION_DAYS window (bounded growth, one cheap indexed
+  // update at most every ~15 days per session — active users never see their
+  // session expire mid-work; abandoned ones still age out on schedule).
+  const remaining = session.expiresAt.getTime() - Date.now();
+  if (remaining < SESSION_MS / 2) {
+    const newExpiresAt = new Date(Date.now() + SESSION_MS);
+    await db.session
+      .update({ where: { id: session.id }, data: { expiresAt: newExpiresAt } })
+      .catch(() => {}); // row deleted concurrently — auth decision already made
+    // Keep the browser cookie's expiry in sync — otherwise the cookie would
+    // still die at the ORIGINAL 30-day mark and silently undo the slide for
+    // cookie sessions. Best-effort: cookies() throws during server-component
+    // render (caught) and is pointless for bearer-only clients.
+    if (sessionInfo.fromCookie) {
+      try {
+        const jar = await cookies();
+        jar.set(SESSION_COOKIE, sessionInfo.token, {
+          httpOnly: true,
+          ...(await cookieFlags()),
+          expires: newExpiresAt,
+          path: "/",
+        });
+      } catch {
+        /* non-request/render scope — DB sliding is still in effect */
+      }
+    }
   }
   return {
     id: session.user.id,

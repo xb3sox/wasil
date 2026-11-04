@@ -197,6 +197,9 @@ export const agents = {
       // ── Knowledge (org-wide) view ────────────────────────────────
       kvTitle: "قاعدة المعرفة",
       kvSubtitle: "كل ما يعرفه وكلاؤك — ملفات وروابط ونصوص يجيب منها عملاءك",
+      kvLoading: "جارٍ تحميل مصادر المعرفة…",
+      kvEmptyTitle: "ابدأ ببناء معرفة وكيلك",
+      kvEmptyDesc: "أضف ملفات أو روابط أو أسئلة شائعة — كل ما تضيفه هنا يستخدمه وكلاؤك للرد على عملاءك",
 
       // ── Agent detail ─────────────────────────────────────────────
       tabOverview: "نظرة عامة",
@@ -474,6 +477,9 @@ export const agents = {
       // ── Knowledge (org-wide) view ────────────────────────────────
       kvTitle: "Knowledge base",
       kvSubtitle: "Everything your agents know — files, links and texts your customers get answers from",
+      kvLoading: "Loading knowledge sources…",
+      kvEmptyTitle: "Build your knowledge base",
+      kvEmptyDesc: "Add files, links or FAQs — everything you add here powers your agents' answers to customers",
 
       // ── Agent detail ─────────────────────────────────────────────
       tabOverview: "Overview",

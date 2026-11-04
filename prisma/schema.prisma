@@ -79,6 +79,8 @@ model Organization {
   dataRetentionDays   Int       @default(180)
   onboardingDismissed Boolean   @default(false)
   isDemo              Boolean   @default(false)
+  stripeCustomerId    String? // Stripe customer — set at first checkout
+  stripeSubscriptionId String? // active Stripe subscription — synced by /api/billing/webhook
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -486,7 +488,8 @@ model ChannelConnection {
   // tenant on EVERY inbound delivery / verify handshake — JSON can't be
   // indexed in SQLite, which forced full scans capped at 25 rows.
   phoneNumberId String?   @unique
-  verifyToken   String?
+  verifyToken   String? // encrypted at rest (enc1: prefix) — see lib/server/crypto.ts
+  verifyTokenHash String? // sha256(verifyToken) — indexed lookup by webhook; never the secret itself
   sandbox       Boolean   @default(false)
   connectedAt   DateTime?
   createdAt     DateTime  @default(now())
@@ -496,4 +499,5 @@ model ChannelConnection {
 
   @@index([orgId, channelType])
   @@index([channelType, status]) // cross-tenant webhook lookups filter type+status
+  @@index([verifyTokenHash]) // webhook handshake: sha256(hub.verify_token) → tenant
 }

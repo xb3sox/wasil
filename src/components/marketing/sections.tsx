@@ -473,7 +473,7 @@ const FOOTER_ANCHORS = [
   { id: "faq", key: "landing.navFaq" },
 ] as const;
 
-export function SiteFooter({ onLegal }: { onLegal: (section: "privacy" | "terms") => void }) {
+export function SiteFooter() {
   const { t } = useI18n();
   return (
     <footer className="border-t bg-card/40">
@@ -508,22 +508,28 @@ export function SiteFooter({ onLegal }: { onLegal: (section: "privacy" | "terms"
             <h3 className="text-sm font-bold">{t("landing.footerResources")}</h3>
             <ul className="mt-4 space-y-2.5">
               <li>
-                <button
-                  type="button"
-                  onClick={() => onLegal("privacy")}
+                <a
+                  href="/legal/privacy"
                   className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   {t("landing.footerPrivacy")}
-                </button>
+                </a>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => onLegal("terms")}
+                <a
+                  href="/legal/terms"
                   className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   {t("landing.footerTerms")}
-                </button>
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/help"
+                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  {t("landing.footerHelp")}
+                </a>
               </li>
             </ul>
           </nav>

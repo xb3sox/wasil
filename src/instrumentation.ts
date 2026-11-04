@@ -3,10 +3,26 @@
  * build). Starts the background retention sweeper: first pass shortly after
  * boot, then every 6 hours. Deletes are idempotent cutoff-based deleteMany,
  * so multi-instance deployments simply no-op on overlap.
+ *
+ * Also initializes Sentry (server) when SENTRY_DSN is configured — fully
+ * inert (zero SDK work) when the DSN is absent, so dev/self-host stay clean.
  */
 export async function register(): Promise<void> {
   // Skip build phase (`next build` runs instrumentation with this env set).
   if (process.env.NEXT_PHASE === "phase-production-build") return;
+
+  if (process.env.SENTRY_DSN) {
+    try {
+      const Sentry = await import("@sentry/nextjs");
+      Sentry.init({
+        dsn: process.env.SENTRY_DSN,
+        environment: process.env.NODE_ENV ?? "development",
+        tracesSampleRate: 0.1,
+      });
+    } catch (err) {
+      console.error("[sentry] init failed", err instanceof Error ? err.message : err);
+    }
+  }
 
   const SWEEP_INTERVAL_MS = 6 * 3600 * 1000;
   const BOOT_DELAY_MS = 60 * 1000;

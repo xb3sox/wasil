@@ -172,6 +172,15 @@ export const core = {
       costNote: "تقدير داخلي لاستهلاك مزود النموذج — لأغراض الشفافية",
       upgrade: "ترقية الخطة",
     },
+    helpCenter: "مركز المساعدة",
+    banner: {
+      trialEnded: "انتهت فترتك التجريبية — فعّل خطة للمتابعة",
+      // Arabic noun-number agreement via pluralAr (one/few/many bands).
+      trialEndsOne: "تنتهي فترتك التجريبية خلال يوم واحد — فعّل خطة للمتابعة",
+      trialEndsFew: "تنتهي فترتك التجريبية خلال {days} أيام — فعّل خطة للمتابعة",
+      trialEndsMany: "تنتهي فترتك التجريبية خلال {days} يومًا — فعّل خطة للمتابعة",
+      quotaTitle: "{pct}% من الحصة المستخدمة",
+    },
     notif: {
       title: "الإشعارات",
       markAllRead: "تعليم الكل كمقروء",
@@ -407,6 +416,14 @@ export const core = {
       resetNote: "Allowance renews at the start of each month (Riyadh time)",
       costNote: "Internal estimate of model provider consumption — for transparency",
       upgrade: "Upgrade plan",
+    },
+    helpCenter: "Help Center",
+    banner: {
+      trialEnded: "Your trial has ended — upgrade to continue",
+      trialEndsOne: "Your trial ends in 1 day — upgrade to continue",
+      trialEndsFew: "Your trial ends in {days} days — upgrade to continue",
+      trialEndsMany: "Your trial ends in {days} days — upgrade to continue",
+      quotaTitle: "{pct}% of your message quota used",
     },
     notif: {
       title: "Notifications",

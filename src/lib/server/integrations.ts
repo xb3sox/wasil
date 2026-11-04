@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
 import { parseJson } from "./json";
+import { decryptField } from "./crypto";
 import { API_ERROR_CODES, type NotificationType, type WebhookEvent } from "@/lib/types";
 
 // ───────────────────────── Public API keys ─────────────────────────
@@ -104,7 +105,9 @@ async function deliver(
     createdAt: new Date().toISOString(),
     data,
   });
-  const signature = createHmac("sha256", endpoint.secret).update(body).digest("hex");
+  // Secret is encrypted at rest — decrypt ONLY here, in-memory, at signing
+  // time (legacy plaintext rows pass through unchanged).
+  const signature = createHmac("sha256", decryptField(endpoint.secret)).update(body).digest("hex");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
   let status = 0;
@@ -166,7 +169,8 @@ export async function testWebhook(orgId: string, endpointId: string): Promise<nu
     createdAt: new Date().toISOString(),
     data: { message: "هذا حدث اختباري من واصل AI" },
   });
-  const signature = createHmac("sha256", endpoint.secret).update(body).digest("hex");
+  // Same signing-time decryption as deliver() — secret is stored encrypted.
+  const signature = createHmac("sha256", decryptField(endpoint.secret)).update(body).digest("hex");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
   let status = 0;

@@ -19,6 +19,13 @@ const envSchema = z.object({
   AI_CHAT_MODEL: z.string().optional(),
   REDIS_URL: z.string().optional(),
   CRON_SECRET: z.string().min(16).optional(),
+  // Stripe live billing (all optional — billing falls back to the sandbox flow
+  // when unset; see isStripeConfigured + src/lib/server/billing.ts).
+  STRIPE_SECRET_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  STRIPE_PRICE_STARTER: z.string().min(1).optional(),
+  STRIPE_PRICE_GROWTH: z.string().min(1).optional(),
+  STRIPE_PRICE_BUSINESS: z.string().min(1).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -50,6 +57,22 @@ export const AI_BASE_URL = env.AI_BASE_URL ?? "";
 export const AI_CHAT_MODEL = env.AI_CHAT_MODEL ?? "";
 export const REDIS_URL = env.REDIS_URL ?? "";
 export const CRON_SECRET = env.CRON_SECRET ?? "";
+
+export const STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY ?? "";
+export const STRIPE_WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET ?? "";
+export const STRIPE_PRICE_STARTER = env.STRIPE_PRICE_STARTER ?? "";
+export const STRIPE_PRICE_GROWTH = env.STRIPE_PRICE_GROWTH ?? "";
+export const STRIPE_PRICE_BUSINESS = env.STRIPE_PRICE_BUSINESS ?? "";
+
+/**
+ * Live Stripe billing gate: secret key + all three paid-plan prices configured.
+ * Partial setups stay sandbox EXCEPT for the subscribe route, which treats a
+ * present secret with a missing per-plan price as "plan not enabled for live
+ * payment" (503) — never silently re-activating paid plans for free.
+ */
+export function isStripeConfigured(): boolean {
+  return Boolean(STRIPE_SECRET_KEY && STRIPE_PRICE_STARTER && STRIPE_PRICE_GROWTH && STRIPE_PRICE_BUSINESS);
+}
 
 /** Boot-time gate for production deploys: crash early on unusable config. */
 export function assertProductionConfig(): void {

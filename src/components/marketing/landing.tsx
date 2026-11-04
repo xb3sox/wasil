@@ -1,10 +1,9 @@
 "use client";
 // Landing root — composes the header, hero, all sections, footer, and the
-// auth / legal dialogs. Rendered directly by the default page for signed-out
-// visitors.
+// auth dialog. Rendered directly by the default page for signed-out visitors.
+// Legal pages moved to standalone routes: /legal/privacy, /legal/terms.
 
 import * as React from "react";
-import { Scale } from "lucide-react";
 import { AuthPanel } from "@/components/app/auth-panel";
 import {
   Dialog,
@@ -27,16 +26,11 @@ import {
 } from "./sections";
 import { useI18n } from "@/lib/i18n";
 
-type LegalSection = "privacy" | "terms";
-
 export function Landing() {
   const { t } = useI18n();
   const [authOpen, setAuthOpen] = React.useState(false);
-  const [legal, setLegal] = React.useState<LegalSection | null>(null);
 
   const openAuth = React.useCallback(() => setAuthOpen(true), []);
-  const openLegal = React.useCallback((section: LegalSection) => setLegal(section), []);
-  const closeLegal = React.useCallback(() => setLegal(null), []);
 
   // Team invite deep-links (/?invite=TOKEN) used to land on the generic
   // marketing page with the token silently unread — the invitee had no idea
@@ -51,11 +45,6 @@ export function Landing() {
       /* no window (SSR guard) — ignore */
     }
   }, []);
-
-  const legalTitle =
-    legal === "privacy" ? t("landing.legalPrivacyTitle") : t("landing.legalTermsTitle");
-  const legalBody =
-    legal === "privacy" ? t("landing.legalPrivacyBody") : t("landing.legalTermsBody");
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
@@ -80,12 +69,12 @@ export function Landing() {
         <FinalCta onAuth={openAuth} />
       </main>
 
-      <SiteFooter onLegal={openLegal} />
+      <SiteFooter />
 
       {/* Sign in / sign up — internal scroll container: the sign-up panel is
           ~650px tall and stock DialogContent has no max-height, so on phones
           in portrait/landscape the demo button + mode toggle were clipped and
-          unreachable (same treatment as the legal dialog below). */}
+          unreachable. */}
       <Dialog open={authOpen} onOpenChange={setAuthOpen}>
         <DialogContent className="max-w-md">
           <div className="max-h-[75dvh] overflow-y-auto scroll-slim">
@@ -94,22 +83,6 @@ export function Landing() {
             <div className="flex justify-center">
               <AuthPanel />
             </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Legal drafts (privacy / terms) */}
-      <Dialog open={legal !== null} onOpenChange={(open) => !open && closeLegal()}>
-        <DialogContent className="max-w-md">
-          <div className="max-h-[70dvh] overflow-y-auto scroll-slim pe-1">
-            <DialogTitle className="text-lg font-bold">{legalTitle}</DialogTitle>
-            <DialogDescription asChild>
-              <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-warning/15 px-2.5 py-1 text-xs font-bold text-warning">
-                <Scale className="size-3.5" aria-hidden />
-                {t("landing.legalDraftBadge")}
-              </span>
-            </DialogDescription>
-            <p className="mt-4 text-sm leading-loose text-muted-foreground">{legalBody}</p>
           </div>
         </DialogContent>
       </Dialog>

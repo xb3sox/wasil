@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireUser } from "@/lib/server/guard";
-import { hashPassword, verifyPassword, getSessionToken, hashToken } from "@/lib/server/auth";
+import { hashPassword, verifyPassword, invalidateOtherSessions, currentSessionTokenHash } from "@/lib/server/auth";
 import { rateLimitAsync } from "@/lib/server/ratelimit-async";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -34,10 +34,9 @@ export async function POST(req: NextRequest) {
 
     await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(newPassword) } });
 
-    const currentToken = await getSessionToken();
-    await db.session.deleteMany({
-      where: { userId: user.id, ...(currentToken ? { tokenHash: { not: hashToken(currentToken) } } : {}) },
-    });
+    // Sensitive-event revocation: every OTHER session dies; the current
+    // device (identified by its token hash) stays signed in.
+    await invalidateOtherSessions(user.id, await currentSessionTokenHash());
 
     return jsonOk({ ok: true });
   } catch (e) {

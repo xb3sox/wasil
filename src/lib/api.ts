@@ -382,8 +382,11 @@ export const api = {
     records: (limit = 50) => get<UsageRecordDTO[]>(`/api/usage/records?limit=${limit}`),
   },
   billing: {
-    plans: () => get<{ plans: { id: PlanId; priceSAR: number }[] }>("/api/billing/plans"),
-    subscribe: (plan: PlanId) => post<{ ok: true; plan: PlanId }>("/api/billing/subscribe", { plan }),
+    // `sandbox` is false once live Stripe billing is configured server-side.
+    plans: () => get<{ plans: { id: PlanId; priceSAR: number }[]; sandbox: boolean }>("/api/billing/plans"),
+    // Live flow returns a hosted-checkout `url` the caller must navigate to;
+    // sandbox flow applies the plan immediately ({ ok: true }).
+    subscribe: (plan: PlanId) => post<{ ok?: boolean; url?: string; plan: PlanId }>("/api/billing/subscribe", { plan }),
   },
   channels: {
     list: () => get<ChannelDTO[]>("/api/channels"),

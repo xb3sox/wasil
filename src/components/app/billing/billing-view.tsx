@@ -1,6 +1,6 @@
 "use client";
-// Billing — current plan with entitlement meters, plan grid with sandbox subscribe, usage ledger, ZATCA note.
-import { useState } from "react";
+// Billing — current plan with entitlement meters, plan grid (sandbox or live Stripe checkout), usage ledger, ZATCA note.
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BadgeCheck, Check, Receipt, RefreshCw, ShieldAlert } from "lucide-react";
 import type { PlanId } from "@/lib/types";
@@ -59,6 +59,9 @@ export function BillingView() {
 
   const summary = useQuery({ queryKey: ["usage-summary"], queryFn: () => api.usage.summary() });
   const plans = useQuery({ queryKey: ["plans"], queryFn: () => api.billing.plans() });
+  // Live billing is reported by the server (Stripe env configured) — the UI
+  // drops the sandbox banner and swaps the confirm copy only on confirmation.
+  const sandboxBilling = plans.isSuccess ? plans.data.sandbox : true;
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
   // Reuse the org-wide cache entry the knowledge view owns — a bare
   // ["knowledge"] key issued a second full GET just for a count.
@@ -67,7 +70,14 @@ export function BillingView() {
 
   const subscribe = useMutation({
     mutationFn: (planId: PlanId) => api.billing.subscribe(planId),
-    onSuccess: (_res, planId) => {
+    onSuccess: (res, planId) => {
+      // Live Stripe flow: navigate to the hosted checkout (full page load —
+      // Stripe requires leaving the app). Sandbox toasts are skipped; the
+      // ?stripe=success|cancel return handler below takes over after redirect.
+      if (res.url) {
+        window.location.href = res.url;
+        return;
+      }
       const name = lang === "ar" ? planOf(planId).nameAr : planOf(planId).nameEn;
       toast({ description: t("bl.subscribeToast", { name }) });
       setPendingPlan(null);
@@ -75,6 +85,26 @@ export function BillingView() {
     },
     onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
   });
+
+  // Stripe checkout return (?view=billing&stripe=success|cancel): toast the
+  // outcome and clean the param (same replaceState pattern as app-root and
+  // auth-panel) so refreshes and re-renders never re-toast.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const stripe = sp.get("stripe");
+    if (!stripe) return;
+    sp.delete("stripe");
+    const qs = sp.toString();
+    window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
+    toast({ description: stripe === "success" ? t("bl.stripeSuccess") : t("bl.stripeCancel") });
+    if (stripe !== "success") return;
+    // The webhook may land moments after the redirect — refresh immediately
+    // and once more shortly after so the org plan reflects the subscription.
+    qc.invalidateQueries();
+    const timer = setTimeout(() => void qc.invalidateQueries(), 2500);
+    return () => clearTimeout(timer);
+  }, [qc, t, toast]);
 
   const canManage = activeRole === "ADMIN" || activeRole === "OWNER";
   const currentPlan = activeOrg ? planOf(activeOrg.plan) : null;
@@ -87,12 +117,14 @@ export function BillingView() {
       {/* Header */}
       <PageHeader title={t("bl.title")} subtitle={t("bl.subtitle")} />
 
-      {/* Sandbox billing notice */}
-      <Alert className="border-warning/40 bg-warning/10 text-warning">
-        <ShieldAlert className="text-warning" />
-        <AlertTitle>{t("bl.sandboxTitle")}</AlertTitle>
-        <AlertDescription className="text-warning">{t("bl.sandboxDesc")}</AlertDescription>
-      </Alert>
+      {/* Sandbox billing notice — only while billing is actually sandboxed */}
+      {sandboxBilling ? (
+        <Alert className="border-warning/40 bg-warning/10 text-warning">
+          <ShieldAlert className="text-warning" />
+          <AlertTitle>{t("bl.sandboxTitle")}</AlertTitle>
+          <AlertDescription className="text-warning">{t("bl.sandboxDesc")}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {/* Current plan */}
       <SectionCard title={t("bl.currentPlan")}>
@@ -304,7 +336,9 @@ export function BillingView() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("bl.confirmTitle", { name: pendingPlan ? nameOf(pendingPlan) : "" })}</AlertDialogTitle>
-            <AlertDialogDescription>{t("bl.confirmDesc")}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {sandboxBilling ? t("bl.confirmDesc") : t("bl.confirmDescLive")}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>

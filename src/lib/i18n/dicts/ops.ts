@@ -123,6 +123,10 @@ export const ops = {
       confirmTitle: "تفعيل خطة {name}؟",
       confirmDesc: "بيئة تجريبية للفواتير — لن يتم خصم أي مبالغ الآن، ويمكنك تغيير الخطة في أي وقت.",
       subscribeToast: "تم تفعيل خطة {name}",
+      // Stripe checkout return toasts (?stripe=success|cancel) + live confirm copy
+      stripeSuccess: "تم تفعيل الاشتراك",
+      stripeCancel: "تم إلغاء الدفع",
+      confirmDescLive: "سيتم تحويلك إلى صفحة الدفع الآمنة من Stripe لإتمام الدفع وتفعيل الاشتراك.",
       enterpriseTitle: "المؤسسات",
       enterpriseDesc: "حدود مخصصة واتفاقية مستوى خدمة وتكاملات خاصة",
       contactUs: "تواصل معنا",
@@ -452,6 +456,10 @@ export const ops = {
       confirmTitle: "Activate the {name} plan?",
       confirmDesc: "Billing runs in sandbox — no amounts will be charged now, and you can change plans anytime.",
       subscribeToast: "The {name} plan is now active",
+      // Stripe checkout return toasts (?stripe=success|cancel) + live confirm copy
+      stripeSuccess: "Subscription activated",
+      stripeCancel: "Payment canceled",
+      confirmDescLive: "You'll be redirected to Stripe's secure checkout to complete payment and activate the subscription.",
       enterpriseTitle: "Enterprise",
       enterpriseDesc: "Custom limits, SLA, and bespoke integrations",
       contactUs: "Contact us",

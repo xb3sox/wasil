@@ -4,10 +4,10 @@ import { db } from "@/lib/db";
 /**
  * Data-retention sweeper — honors each org's `dataRetentionDays` setting
  * (90 | 180 | 365, set in org settings; the UI already promises automatic
- * deletion). PDPL-aligned: conversations, messages (cascade), leads and
- * appointment requests carry customer PII and are deleted past the cutoff;
- * usage records past the cutoff are purged too (billing aggregates are
- * monthly, so anything 90+ days old is never re-read).
+ * deletion). PDPL-aligned: conversations, messages (cascade), leads,
+ * appointment requests and CONTACTS carry customer PII and are deleted past
+ * the cutoff; usage records past the cutoff are purged too (billing aggregates
+ * are monthly, so anything 90+ days old is never re-read).
  *
  * NOT deleted (deliberate):
  * - AuditLog — compliance record, kept for the life of the tenant.
@@ -26,6 +26,7 @@ export interface SweepResult {
   conversations: number;
   leads: number;
   appointments: number;
+  contacts: number;
   usageRecords: number;
   emailTokens: number;
   sessions: number;
@@ -50,6 +51,7 @@ async function sweep(): Promise<SweepResult> {
     conversations: 0,
     leads: 0,
     appointments: 0,
+    contacts: 0,
     usageRecords: 0,
     emailTokens: 0,
     sessions: 0,
@@ -75,12 +77,19 @@ async function sweep(): Promise<SweepResult> {
     const appts = await db.appointmentRequest.deleteMany({
       where: { orgId: org.id, createdAt: { lt: cutoff } },
     });
+    // Contacts are the richest PII table (name/phone/email/visitorId) —
+    // previously orphaned forever via SetNull once their conversations
+    // expired. Deleting them also detaches any stragglers (SetNull).
+    const contacts = await db.contact.deleteMany({
+      where: { orgId: org.id, createdAt: { lt: cutoff } },
+    });
     const usage = await db.usageRecord.deleteMany({
       where: { orgId: org.id, createdAt: { lt: cutoff } },
     });
     result.conversations += convs.count;
     result.leads += leads.count;
     result.appointments += appts.count;
+    result.contacts += contacts.count;
     result.usageRecords += usage.count;
   }
 
@@ -103,6 +112,7 @@ async function sweep(): Promise<SweepResult> {
     result.conversations ||
     result.leads ||
     result.appointments ||
+    result.contacts ||
     result.usageRecords ||
     result.emailTokens ||
     result.sessions ||

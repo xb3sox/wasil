@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
 import { useApp, can, isView, viewToQuery, type View } from "@/lib/store";
-import { useI18n } from "@/lib/i18n";
+import { pluralAr, useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +18,7 @@ import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/l
 import {
   Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
   Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2, Sparkles,
-  AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck,
+  AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X,
 } from "lucide-react";
 import { OverviewView } from "./overview/overview-view";
 import { AgentsView } from "./agents/agents-view";
@@ -27,11 +27,38 @@ import { KnowledgeView } from "./knowledge/knowledge-view";
 import { InboxView } from "./inbox/inbox-view";
 import { LeadsView } from "./leads/leads-view";
 import { AppointmentsView } from "./appointments/appointments-view";
-import { AnalyticsView } from "./analytics/analytics-view";
 import { ChannelsView } from "./channels/channels-view";
-import { BillingView } from "./billing/billing-view";
 import { SettingsView } from "./settings/settings-view";
-import { PlatformView } from "./platform/platform-view";
+import dynamic from "next/dynamic";
+
+// Chart-heavy / rarely-visited views are split out of the initial bundle —
+// recharts alone is ~100KB gzipped and the first paint is the overview, not
+// analytics. ssr:false: this shell is a client SPA already mounted on the
+// client, and the lazy chunks need window anyway.
+const AnalyticsView = dynamic(() => import("./analytics/analytics-view").then((m) => m.AnalyticsView), {
+  ssr: false,
+  loading: () => (
+    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
+      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
+    </div>
+  ),
+});
+const PlatformView = dynamic(() => import("./platform/platform-view").then((m) => m.PlatformView), {
+  ssr: false,
+  loading: () => (
+    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
+      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
+    </div>
+  ),
+});
+const BillingView = dynamic(() => import("./billing/billing-view").then((m) => m.BillingView), {
+  ssr: false,
+  loading: () => (
+    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
+      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
+    </div>
+  ),
+});
 import { planOf } from "@/lib/plans";
 import { fmtNumber, fmtRelative } from "@/lib/format";
 
@@ -110,7 +137,7 @@ const NOTIF_ICON_CLS: Record<NotificationType, string> = {
 
 export function AppShell() {
   const { t, lang, setLang } = useI18n();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   // Selector form: the shell re-rendered on EVERY store change (sidebar,
   // nav, org-selector flag…), re-rendering the entire mounted view tree.
   // Actions are stable create-time references — safe to select directly.
@@ -145,6 +172,9 @@ export function AppShell() {
   // Polls every 20s while signed in. Failures stay silent (empty bell) — a
   // broken feed must never block the dashboard; polling reconciles later.
   const [notifOpen, setNotifOpen] = React.useState(false);
+  // Trial/quota banner dismissal — per-page-load (NOT persisted), keyed to the
+  // banner kind so a NEW, more severe condition still surfaces after a dismiss.
+  const [dismissedBanner, setDismissedBanner] = React.useState<string | null>(null);
   const notifQ = useQuery({
     queryKey: ["notifications"],
     queryFn: () => api.notifications.list(),
@@ -266,6 +296,33 @@ export function AppShell() {
   const groups: NavItem["group"][] = ["work", "intelligence", "business", "admin"];
   const plan = activeOrg ? planOf(activeOrg.plan) : null;
   const usageRatio = usage.data ? usage.data.usedMessages / Math.max(1, usage.data.limitMessages) : 0;
+
+  // ── Trial/quota banner ───────────────────────────────────────────────────
+  // One dismissible row above <main>; highest-severity condition wins:
+  // expired trial → trial ending soon (≤14d) → heavy quota use (≥85%).
+  // Trial banners gate on trialEndsAt != null (belt & braces with the plan id).
+  const trialEndsAt = usage.data?.trialEndsAt ?? null;
+  const daysLeft = trialEndsAt ? Math.ceil((new Date(trialEndsAt).getTime() - Date.now()) / 86_400_000) : null;
+  type Banner = { kind: string; tone: "destructive" | "warning"; body: string; cta?: boolean; progress?: number };
+  let banner: Banner | null = null;
+  if (usage.data?.trialExpired) {
+    banner = { kind: "trial-expired", tone: "destructive", body: t("banner.trialEnded"), cta: true };
+  } else if (plan?.id === "TRIAL" && trialEndsAt != null && daysLeft != null && daysLeft >= 1 && daysLeft <= 14) {
+    const key = pluralAr(daysLeft, { one: "banner.trialEndsOne", few: "banner.trialEndsFew", many: "banner.trialEndsMany" });
+    banner = { kind: "trial-ending", tone: "warning", body: t(key, { days: daysLeft }) };
+  } else if (usage.data && usage.data.limitMessages > 0 && usageRatio >= 0.85) {
+    banner = {
+      kind: "quota",
+      tone: "warning",
+      cta: true,
+      progress: Math.min(100, usageRatio * 100),
+      body: `${t("banner.quotaTitle", { pct: Math.round(usageRatio * 100) })} · ${t("usage.ofLimit", {
+        used: fmtNumber(usage.data.usedMessages, lang),
+        limit: fmtNumber(usage.data.limitMessages, lang),
+      })}`,
+    };
+  }
+  const bannerVisible = banner && banner.kind !== dismissedBanner;
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -461,7 +518,10 @@ export function AppShell() {
           <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
             <Languages className="size-4.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="size-10" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")}>
+          <Button variant="ghost" size="icon" className="size-11" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
+            {/* CSS-swapped icons render both states server-side — no mounted
+                guard needed, no hydration mismatch, no icon flash. Click uses
+                resolvedTheme so "system" flips correctly too. */}
             <Sun className="size-4.5 dark:hidden" />
             <Moon className="hidden size-4.5 dark:block" />
           </Button>
@@ -571,6 +631,12 @@ export function AppShell() {
                 )}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <a href="/help" target="_blank" rel="noopener">
+                  <Info className="size-4" />
+                  {t("helpCenter")}
+                </a>
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={async () => {
                   try {
@@ -595,6 +661,48 @@ export function AppShell() {
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
+
+        {/* Trial/quota banner — one row, highest-severity condition only.
+            Dismissal is per-page-load state keyed to the banner kind, so a
+            different/new condition still re-surfaces within this page load. */}
+        {bannerVisible && banner && (
+          <div
+            role={banner.tone === "destructive" ? "alert" : "status"}
+            className={cn(
+              "flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm sm:px-6",
+              banner.tone === "destructive"
+                ? "border-destructive/30 bg-destructive/10 text-destructive"
+                : "border-warning/30 bg-warning/10 text-warning",
+            )}
+          >
+            <AlertTriangle className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 font-medium" dir="auto">
+              {banner.body}
+            </span>
+            {banner.kind === "quota" && (
+              <span className="hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-warning/25 sm:block" aria-hidden>
+                <span className="block h-full rounded-full bg-warning" style={{ width: `${banner.progress ?? 0}%` }} />
+              </span>
+            )}
+            {banner.cta && can(activeRole, "ADMIN") && (
+              <Button
+                size="sm"
+                variant={banner.tone === "destructive" ? "destructive" : "outline"}
+                onClick={() => navigate("billing")}
+              >
+                {t("usage.upgrade")}
+              </Button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDismissedBanner(banner.kind)}
+              aria-label={t("common.close")}
+              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/10 dark:hover:bg-white/10"
+            >
+              <X className="size-4" aria-hidden />
+            </button>
+          </div>
+        )}
 
         {/* Content */}
         <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll">

@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireUser } from "@/lib/server/guard";
 import { generateTotpSecret, verifyTotp, otpauthUri } from "@/lib/server/totp";
+import { encryptField, decryptField } from "@/lib/server/crypto";
+import { invalidateOtherSessions, currentSessionTokenHash } from "@/lib/server/auth";
 import { rateLimitAsync } from "@/lib/server/ratelimit-async";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -19,6 +21,11 @@ const schema = z.object({
  * - enable → verifies one code against the presented secret, then stores it
  * - disable→ verifies one code against the stored secret, then removes it
  * Codes are verified with ±1 step drift tolerance (standard TOTP behavior).
+ *
+ * The secret is encrypted at rest (encryptField, "enc1:") and decrypted on
+ * read (decryptField — legacy plaintext rows pass through unchanged).
+ * Both state-changing actions invalidate every OTHER session: a stolen
+ * session on another device must not survive a 2FA boundary change.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -44,16 +51,18 @@ export async function POST(req: NextRequest) {
       if (!verifyTotp(secret, code)) {
         throw new HttpError(API_ERROR_CODES.VALIDATION, "الرمز غير صحيح — تأكد من تطابق الوقت وجرّب الرمز التالي", 400);
       }
-      await db.user.update({ where: { id: user.id }, data: { totpSecret: secret } });
+      await db.user.update({ where: { id: user.id }, data: { totpSecret: encryptField(secret) } });
+      await invalidateOtherSessions(user.id, await currentSessionTokenHash());
       return jsonOk({ ok: true, twoFactorEnabled: true });
     }
 
     // disable
     if (!user.totpSecret) return jsonOk({ ok: true, twoFactorEnabled: false });
-    if (!code || !verifyTotp(user.totpSecret, code)) {
+    if (!code || !verifyTotp(decryptField(user.totpSecret), code)) {
       throw new HttpError(API_ERROR_CODES.VALIDATION, "الرمز غير صحيح — جرّب الرمز الحالي", 400);
     }
     await db.user.update({ where: { id: user.id }, data: { totpSecret: null } });
+    await invalidateOtherSessions(user.id, await currentSessionTokenHash());
     return jsonOk({ ok: true, twoFactorEnabled: false });
   } catch (e) {
     return handleApiError(e);

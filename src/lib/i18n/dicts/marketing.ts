@@ -153,6 +153,7 @@ export const marketing = {
       footerResources: "الموارد",
       footerPrivacy: "الخصوصية",
       footerTerms: "الشروط والأحكام",
+      footerHelp: "المساعدة",
       footerRights: "© 2025 واصل AI — صُنع في السعودية",
 
       // ── TrustStrip (testimonials heading) ─────────────────────────
@@ -320,6 +321,7 @@ export const marketing = {
       footerResources: "Resources",
       footerPrivacy: "Privacy",
       footerTerms: "Terms of Service",
+      footerHelp: "Help",
       footerRights: "© 2025 Wasil AI — Made in Saudi Arabia",
 
       // ── TrustStrip (testimonials heading) ─────────────────────────

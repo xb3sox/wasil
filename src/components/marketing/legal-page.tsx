@@ -1,0 +1,47 @@
+import Link from "next/link";
+import { cookies } from "next/headers";
+import { Scale } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
+import { marketing } from "@/lib/i18n/dicts/marketing";
+
+/**
+ * Standalone legal page (shared source of truth: the marketing dict used by
+ * the landing-page legal dialogs). Server component — language follows the
+ * same wasil_lang cookie that layout.tsx uses for <html lang/dir>.
+ */
+export function LegalPage({ section }: { section: "privacy" | "terms" }) {
+  return <LegalPageInner section={section} />;
+}
+
+async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
+  const saved = (await cookies()).get("wasil_lang")?.value;
+  const lang: "ar" | "en" = saved === "en" ? "en" : "ar";
+  const l = lang === "en" ? marketing.en.landing : marketing.ar.landing;
+  const title = section === "privacy" ? l.legalPrivacyTitle : l.legalTermsTitle;
+  const body = section === "privacy" ? l.legalPrivacyBody : l.legalTermsBody;
+  const otherHref = section === "privacy" ? "/legal/terms" : "/legal/privacy";
+  const otherLabel = section === "privacy" ? l.legalTermsTitle : l.legalPrivacyTitle;
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-4 py-10 sm:py-14">
+      <Link href="/" className="mb-8 inline-flex items-center gap-2 self-start text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
+        <img src="/logo.svg" alt="" width={28} height={28} className="rounded-lg" />
+        واصل AI
+      </Link>
+      <h1 className="text-2xl font-bold tracking-tight rtl:tracking-normal">{title}</h1>
+      <span className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-warning/15 px-2.5 py-1 text-xs font-bold text-warning">
+        <Scale className="size-3.5" aria-hidden />
+        {l.legalDraftBadge}
+      </span>
+      <article className="mt-5 whitespace-pre-line text-sm leading-loose text-muted-foreground">
+        {body}
+      </article>
+      <hr className="my-8 border-border" />
+      <Link href={otherHref} className={buttonVariants({ variant: "outline", className: "w-fit min-h-11" })}>
+        {otherLabel}
+      </Link>
+      <p className="mt-auto pt-10 text-xs text-muted-foreground">
+        © {new Date().getFullYear()} واصل AI — {lang === "en" ? "Wasil AI" : "واصل AI"}
+      </p>
+    </main>
+  );
+}

@@ -1,6 +1,7 @@
 import { NextRequest, after } from "next/server";
 import { db } from "@/lib/db";
 import { jsonError } from "@/lib/server/http";
+import { sha256Field, decryptField } from "@/lib/server/crypto";
 import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engine";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -26,14 +27,29 @@ export async function GET(req: NextRequest) {
     // scan connection rows).
     const rl = rateLimit(`wa-verify:${clientIp(req)}`, 30, 60_000);
     if (rl.ok && mode === "subscribe" && token) {
-      // Direct indexed lookup on the promoted verifyToken column — previously a
-      // 25-row JSON scan that silently dropped tenants beyond the cap.
+      // verifyToken is encrypted at rest; lookups go through its SHA-256
+      // (verifyTokenHash, indexed) — a hash cannot leak the secret and the
+      // indexed equality match stays a single-row lookup.
       const match = await db.channelConnection.findFirst({
-        where: { channelType: "WHATSAPP", verifyToken: token, status: { in: ["CONNECTED", "PENDING"] } },
+        where: { channelType: "WHATSAPP", verifyTokenHash: sha256Field(token), status: { in: ["CONNECTED", "PENDING"] } },
         select: { id: true },
       });
       if (match) {
         return new Response(challenge ?? "", { status: 200 });
+      }
+      // Legacy migration safety: rows written before the hash column existed
+      // have verifyTokenHash = null. Compare their stored token (plaintext
+      // passthrough or decryptField for already-encrypted values) against the
+      // presented token. No write here — those rows are re-stored (encrypted +
+      // hashed) opportunistically by the connect write path on next reconnect.
+      const legacy = await db.channelConnection.findMany({
+        where: { channelType: "WHATSAPP", verifyTokenHash: null, verifyToken: { not: null }, status: { in: ["CONNECTED", "PENDING"] } },
+        select: { id: true, verifyToken: true },
+      });
+      for (const row of legacy) {
+        if (row.verifyToken && decryptField(row.verifyToken) === token) {
+          return new Response(challenge ?? "", { status: 200 });
+        }
       }
     }
     return new Response("Forbidden", { status: 403 });
