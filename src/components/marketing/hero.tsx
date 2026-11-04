@@ -37,11 +37,17 @@ export function Hero({ onAuth }: { onAuth: () => void }) {
           </Badge>
 
           <h1
-            className="animate-in-up mt-4 text-4xl font-bold text-balance md:text-5xl xl:text-6xl"
+            className="animate-in-up mt-4 text-4xl font-bold text-balance md:text-5xl"
             style={{ animationDelay: "0.08s", lineHeight: isAr ? 1.35 : 1.15 }}
           >
-            {t("landing.heroTitle1")}{" "}
-            <span className="text-primary">{t("landing.heroTitle2")}</span>
+            {/* Arabic glyphs are denser → it earns the xl step-up and still
+                wraps to 3 lines; the longer English headline at 60px wrapped
+                to 6 lines and pushed the CTAs out of the first screen, so EN
+                caps at 5xl (≈3 lines at the lg column width). */}
+            <span className={isAr ? "xl:text-6xl" : undefined}>
+              {t("landing.heroTitle1")}{" "}
+              <span className="text-primary">{t("landing.heroTitle2")}</span>
+            </span>
           </h1>
 
           <p

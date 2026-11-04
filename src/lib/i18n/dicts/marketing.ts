@@ -197,8 +197,10 @@ export const marketing = {
 
       // ── Hero ───────────────────────────────────────────────────────
       heroBadge: "Saudi-first platform 🇸🇦",
-      heroTitle1: "Hire an AI employee that serves your customers 24/7",
-      heroTitle2: "in eloquent Arabic — with a friendly Saudi touch",
+      // Kept ≤ ~64 chars total so the H1 wraps to ≤3 lines at the EN 48px cap
+      // (AR carries the longer, richer phrasing at its larger step-up).
+      heroTitle1: "Hire an AI employee that serves customers 24/7",
+      heroTitle2: "in fluent Saudi Arabic",
       heroSub:
         "It answers your customers' questions from your own knowledge, captures leads, takes appointment requests, and hands over to your team when needed — on your website and WhatsApp.",
       ctaStart: "Start your free trial",
