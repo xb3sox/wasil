@@ -172,26 +172,28 @@ export function HeroChat() {
   const shown = SCRIPT.slice(0, visible);
 
   return (
-    <div className="relative mx-auto w-full max-w-md">
-      {/* Floating channel badges */}
+    <div className="relative mx-auto w-full max-w-md px-3 py-4">
+      {/* Floating channel badges — insets keep them inside this padded wrapper
+          (the abs-pos containing block is the padding box), so they overlap
+          the card edge without ever leaving the wrapper at 390px widths. */}
       <FloatBadge
         icon={MessageCircle}
         label={t("landing.floatWhatsapp")}
-        className="-top-5 end-4 hidden sm:flex"
+        className="-top-4 end-2 hidden sm:flex"
         delay={0.5}
         animate={animate}
       />
       <FloatBadge
         icon={UserPlus}
         label={t("landing.floatLead")}
-        className="top-1/3 -start-5 hidden lg:flex"
+        className="top-1/4 start-0 hidden lg:flex"
         delay={1.1}
         animate={animate}
       />
       <FloatBadge
         icon={CalendarCheck}
         label={t("landing.floatAppt")}
-        className="-bottom-5 start-8 hidden sm:flex"
+        className="-bottom-4 start-4 hidden sm:flex"
         delay={1.7}
         animate={animate}
       />
@@ -221,8 +223,13 @@ export function HeroChat() {
         {/* Messages */}
         <div
           ref={scrollRef}
-          className="scroll-slim flex h-[330px] flex-col gap-2.5 overflow-y-auto p-4 sm:h-[360px]"
+          className="scroll-slim flex h-[300px] flex-col gap-2.5 overflow-y-auto p-4 sm:h-[340px]"
         >
+          {/* Bottom-anchored like a real chat feed: the mt-auto spacer eats the
+              free space when the conversation is short (dead zone moves to the
+              top). Unlike justify-end it collapses to 0 once content
+              overflows, so earlier bubbles stay reachable while scrolling. */}
+          <div aria-hidden className="mt-auto" />
           {shown.map((line, i) => (
             <React.Fragment key={`${line.textKey}-${i}`}>
               <Bubble side={line.from} animate={animate}>

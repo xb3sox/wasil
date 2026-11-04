@@ -244,3 +244,26 @@
     }
   }
 }
+
+/* ── Aurora band (FinalCta decorations) — appended, existing rules untouched ── */
+@layer utilities {
+  .aurora-drift {
+    animation: aurora-drift 10s ease-in-out infinite alternate;
+  }
+  @keyframes aurora-drift {
+    from {
+      opacity: 0.5;
+      transform: scale(0.9);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1.1);
+    }
+  }
+  /* Same reduced-motion guard pattern as the block above. */
+  @media (prefers-reduced-motion: reduce) {
+    .aurora-drift {
+      animation: none !important;
+    }
+  }
+}

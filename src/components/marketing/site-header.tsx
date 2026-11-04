@@ -1,9 +1,11 @@
 "use client";
-// Sticky glass header — brand, anchor navigation, language toggle, and auth CTAs.
-// Mobile users get the same anchors via a hamburger + Sheet (direction-aware side).
+// Sticky glass header — brand, anchor navigation, language + theme toggles, and
+// auth CTAs. Mobile users get the same anchors via a hamburger + Sheet
+// (direction-aware side).
 
 import * as React from "react";
-import { Menu, Sparkles } from "lucide-react";
+import { Menu, Moon, Sparkles, Sun } from "lucide-react";
+import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -32,7 +34,25 @@ function prefersReducedMotion(): boolean {
 
 export function SiteHeader({ onAuth }: { onAuth: () => void }) {
   const { t, lang, setLang } = useI18n();
+  const { resolvedTheme, setTheme } = useTheme();
   const [navOpen, setNavOpen] = React.useState(false);
+  // resolvedTheme is undefined until next-themes hydrates — keep server and
+  // first client render identical (disabled placeholder) behind `mounted`.
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
+
+  const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
+
+  // CSS-swapped icons: both render, the class decides which shows — click uses
+  // resolvedTheme so the "system" choice flips to its opposite too.
+  const themeIcons = (
+    <>
+      <Sun className="size-4.5 dark:hidden" />
+      <Moon className="hidden size-4.5 dark:block" />
+    </>
+  );
+  // Same footprint placeholder shown pre-hydration (no icon flash/mismatch).
+  const themePlaceholder = <span className="size-4.5" aria-hidden />;
 
   const scrollTop = () =>
     window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
@@ -76,6 +96,17 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
         </nav>
 
         <div className="flex items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-9"
+            disabled={!mounted}
+            onClick={toggleTheme}
+            aria-label={t("a11y.toggleTheme")}
+            title={t("a11y.toggleTheme")}
+          >
+            {mounted ? themeIcons : themePlaceholder}
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -123,6 +154,18 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
                   </a>
                 ))}
               </nav>
+              <div className="px-4 pb-2">
+                <Button
+                  variant="outline"
+                  className="h-11 w-full justify-between"
+                  disabled={!mounted}
+                  onClick={toggleTheme}
+                  aria-label={t("a11y.toggleTheme")}
+                >
+                  <span className="text-sm font-medium">{t("a11y.toggleTheme")}</span>
+                  {mounted ? themeIcons : themePlaceholder}
+                </Button>
+              </div>
               <div className="px-4 pb-4">
                 <Button
                   className="w-full font-bold"

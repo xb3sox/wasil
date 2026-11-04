@@ -96,6 +96,15 @@ export const marketing = {
       feature6Title: "شفافية كاملة",
       feature6Desc: "اعرف استهلاكك وتكاليفك وأداء إجابات وكيلك بوضوح — بدون مفاجآت في الفاتورة.",
 
+      // ── Features bento showcase ────────────────────────────
+      // ASCII hyphen in "2-3": a bare en-dash between digits breaks the RTL number run.
+      chartLast7: "آخر ٧ أيام",
+      metricConvos: "محادثة تم حلها",
+      metricLeads: "عميل محتمل",
+      metricAppts: "طلب موعد",
+      bentoArQ: "توصّلون للدمام؟ وكم ياخذ الطلب؟",
+      bentoArReply: "أكيد! نوصل للدمام خلال 2-3 أيام، والشحن 25 ر.س — تحب أسجّل طلبك؟",
+
       // ── How it works ───────────────────────────────────────────────
       howStep1Title: "أنشئ وكيلك",
       howStep1Desc: "اكتب اسم نشاطك وهدفه بجملة واضحة — هذا كل المطلوب للبدء.",
@@ -261,6 +270,14 @@ export const marketing = {
         "A shared inbox that hands the conversation to your employee smoothly, without bothering the customer.",
       feature6Title: "Full transparency",
       feature6Desc: "Know your usage, costs, and your agent's answer quality — no billing surprises.",
+
+      // ── Features bento showcase ────────────────────────────
+      chartLast7: "Last 7 days",
+      metricConvos: "Conversations resolved",
+      metricLeads: "Leads captured",
+      metricAppts: "Appointment requests",
+      bentoArQ: "Do you deliver to Dammam? How long does an order take?",
+      bentoArReply: "We deliver to Dammam in 2-3 business days — shipping is SAR 25. Want me to log your order?",
 
       // ── How it works ───────────────────────────────────────────────
       howStep1Title: "Create your agent",

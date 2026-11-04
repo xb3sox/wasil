@@ -24,6 +24,7 @@ import {
   Star,
   Target,
   Timer,
+  TrendingUp,
   UserCheck,
   Users,
   Wand2,
@@ -216,8 +217,29 @@ const FEATURES: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
   { icon: BarChart3, titleKey: "landing.feature6Title", descKey: "landing.feature6Desc" },
 ];
 
+// Decorative sample heights (of a 72-unit viewBox) for the 7-day bar chart.
+const CHART_BARS = [30, 42, 36, 52, 44, 62, 50];
+const CHART_FILLS = ["fill-chart-1", "fill-chart-2", "fill-chart-3", "fill-chart-4", "fill-chart-5"];
+
+// Sample outcome stat chip for the featured analytics tile.
+function MetricChip({ value, delta, label, lang }: { value: number; delta: string; label: string; lang: string }) {
+  return (
+    <div className="rounded-xl border bg-background/60 px-3 py-2">
+      <div className="flex items-center gap-2">
+        <span className="text-xl font-bold tabular-nums">{fmtNumber(value, lang)}</span>
+        {/* dir="ltr" keeps "+18%" as a single LTR run inside RTL copy. */}
+        <span className="flex items-center gap-1 text-xs font-semibold text-success" dir="ltr">
+          <TrendingUp className="size-3.5" aria-hidden />
+          {delta}
+        </span>
+      </div>
+      <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
 export function Features() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <section id="features" className="scroll-mt-24 py-16 md:py-24">
       <div className="mx-auto max-w-7xl px-4">
@@ -226,10 +248,75 @@ export function Features() {
           title={t("landing.featuresTitle")}
           sub={t("landing.featuresSub")}
         />
+        {/* Bento: analytics (2-col) + chat tiles lead; the wide compact slots
+            keep every lg row gap-free. md:col-span-2 on tile A also covers lg
+            and avoids a sparse-grid hole at md. */}
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map((f, i) => (
-            <Reveal key={f.titleKey} delay={(i % 3) * 0.07}>
-              <article className="card-hover h-full rounded-2xl border bg-card p-6">
+          <Reveal className="md:col-span-2">
+            <article className="card-hover h-full rounded-2xl border bg-card bg-gradient-to-b from-primary/5 to-transparent p-6">
+              <IconTile icon={BarChart3} />
+              <h3 className="mt-4 text-lg font-bold">{t("landing.feature6Title")}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature6Desc")}</p>
+              {/* Bars grow bottom-up, left→right in both directions (SVG is
+                  never mirrored); the caption stays logical via text-end. */}
+              <div className="mt-5 rounded-xl border bg-muted/30 p-4">
+                <span className="sr-only">
+                  {`${t("landing.metricConvos")}: ${fmtNumber(128, lang)} · ${t("landing.metricLeads")}: ${fmtNumber(34, lang)} · ${t("landing.metricAppts")}: ${fmtNumber(12, lang)} · ${t("landing.chartLast7")}`}
+                </span>
+                <svg viewBox="0 0 280 72" className="h-20 w-full" aria-hidden="true" focusable="false">
+                  {CHART_BARS.map((h, i) => (
+                    <rect
+                      key={i}
+                      x={i * 40 + 8}
+                      y={72 - h}
+                      width={24}
+                      height={h}
+                      rx={3}
+                      className={CHART_FILLS[i % CHART_FILLS.length]}
+                    />
+                  ))}
+                  <polyline
+                    points={CHART_BARS.map((h, i) => `${i * 40 + 20},${72 - h}`).join(" ")}
+                    className="stroke-foreground/50"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    fill="none"
+                  />
+                </svg>
+                <p className="mt-2 text-end text-xs text-muted-foreground">{t("landing.chartLast7")}</p>
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                <MetricChip value={128} delta="+18%" label={t("landing.metricConvos")} lang={lang} />
+                <MetricChip value={34} delta="+12%" label={t("landing.metricLeads")} lang={lang} />
+                <MetricChip value={12} delta="+25%" label={t("landing.metricAppts")} lang={lang} />
+              </div>
+            </article>
+          </Reveal>
+          <Reveal className="md:col-span-2 lg:col-span-1" delay={0.07}>
+            <article className="card-hover h-full rounded-2xl border bg-card bg-gradient-to-b from-primary/5 to-transparent p-6">
+              <IconTile icon={Languages} />
+              <h3 className="mt-4 text-lg font-bold">{t("landing.feature1Title")}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature1Desc")}</p>
+              {/* Self-contained demo exchange: customer bubble at inline-start,
+                  agent reply pushed to inline-end via ms-auto. */}
+              <div className="mt-5 space-y-2.5">
+                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
+                  {t("landing.bentoArQ")}
+                </p>
+                <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
+                  {t("landing.bentoArReply")}
+                </p>
+              </div>
+            </article>
+          </Reveal>
+          {FEATURES.slice(1, 5).map((f, i) => (
+            <Reveal
+              key={f.titleKey}
+              delay={(i % 3) * 0.07}
+              className={cn(i === 0 || i === 3 ? "lg:col-span-2" : undefined)}
+            >
+              <article className="card-hover h-full rounded-2xl border bg-card p-5">
                 <IconTile icon={f.icon} />
                 <h3 className="mt-4 text-lg font-bold">{t(f.titleKey)}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(f.descKey)}</p>
@@ -253,30 +340,53 @@ const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
 
 export function HowItWorks() {
   const { t, lang } = useI18n();
+  const reduce = useReducedMotion();
   return (
     <section id="how" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
       <div className="mx-auto max-w-7xl px-4">
         <SectionHead eyebrow={t("landing.howEyebrow")} title={t("landing.howTitle")} sub={t("landing.howSub")} />
-        <ol className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map((step, i) => (
-            <li key={step.titleKey}>
-              <Reveal delay={i * 0.08} className="h-full">
-                <article className="card-hover h-full rounded-2xl border bg-card p-6">
-                  <div className="flex items-start justify-between">
-                    <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
-                      {fmtNumber(i + 1, lang)}
-                    </span>
-                    <step.icon className="size-5 text-muted-foreground/60" aria-hidden />
-                  </div>
-                  <h3 className="mt-4 text-lg font-bold">
-                    {fmtNumber(i + 1, lang)}. {t(step.titleKey)}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
-                </article>
-              </Reveal>
-            </li>
-          ))}
-        </ol>
+        <div className="relative isolate mt-12">
+          {/* Desktop connector rail (lg only): dashed line behind the step
+              chips, visible in the gaps between cards. isolate + -z-10 keep it
+              under the cards even mid-Reveal. transform-origin follows the
+              reading direction; a static line renders under reduced motion. */}
+          {reduce ? (
+            <div
+              aria-hidden
+              className="absolute top-[45px] hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
+            />
+          ) : (
+            <motion.div
+              aria-hidden
+              className="absolute top-[45px] hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
+              initial={{ scaleX: 0 }}
+              whileInView={{ scaleX: 1 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.9, ease: "easeOut" }}
+              style={{ transformOrigin: lang === "ar" ? "right" : "left" }}
+            />
+          )}
+          <ol className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            {STEPS.map((step, i) => (
+              <li key={step.titleKey}>
+                <Reveal delay={i * 0.08} className="h-full">
+                  <article className="card-hover h-full rounded-2xl border bg-card p-6">
+                    <div className="flex items-start justify-between">
+                      <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
+                        {fmtNumber(i + 1, lang)}
+                      </span>
+                      <step.icon className="size-5 text-muted-foreground/60" aria-hidden />
+                    </div>
+                    <h3 className="mt-4 text-lg font-bold">
+                      {fmtNumber(i + 1, lang)}. {t(step.titleKey)}
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
+                  </article>
+                </Reveal>
+              </li>
+            ))}
+          </ol>
+        </div>
       </div>
     </section>
   );
@@ -442,20 +552,29 @@ export function FinalCta({ onAuth }: { onAuth: () => void }) {
     <section className="py-16 md:py-24">
       <div className="mx-auto max-w-7xl px-4">
         <Reveal>
-          <div className="rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-16">
-            <h2 className="text-3xl font-bold text-balance md:text-4xl">{t("landing.finalTitle")}</h2>
-            <p
-              className={cn(
-                "mx-auto mt-4 max-w-xl text-muted-foreground",
-                lang === "ar" ? "leading-loose" : "leading-relaxed",
-              )}
-            >
-              {t("landing.finalSub")}
-            </p>
-            <Button size="lg" className="mt-8 h-12 px-8 text-base" onClick={onAuth}>
-              {t("landing.finalCta")}
-              <ArrowRight className="size-4 flip-rtl" aria-hidden />
-            </Button>
+          <div className="relative rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-16">
+            {/* Aurora decorations — grid overlay + drifting glow blobs at
+                opposite corners. Clipped by the inner rounded frame. */}
+            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+              <div className="grid-pattern absolute inset-0 opacity-30" />
+              <div className="aurora-drift absolute -start-24 -top-28 size-80 rounded-full bg-primary/15 blur-3xl" />
+              <div className="aurora-drift absolute -bottom-28 -end-24 size-80 rounded-full bg-accent/25 blur-3xl [animation-delay:-5s]" />
+            </div>
+            <div className="relative z-10">
+              <h2 className="text-3xl font-bold text-balance md:text-4xl">{t("landing.finalTitle")}</h2>
+              <p
+                className={cn(
+                  "mx-auto mt-4 max-w-xl text-muted-foreground",
+                  lang === "ar" ? "leading-loose" : "leading-relaxed",
+                )}
+              >
+                {t("landing.finalSub")}
+              </p>
+              <Button size="lg" className="mt-8 h-12 px-8 text-base" onClick={onAuth}>
+                {t("landing.finalCta")}
+                <ArrowRight className="size-4 flip-rtl" aria-hidden />
+              </Button>
+            </div>
           </div>
         </Reveal>
       </div>

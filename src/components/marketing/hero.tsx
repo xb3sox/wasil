@@ -27,7 +27,7 @@ export function Hero({ onAuth }: { onAuth: () => void }) {
         className="pointer-events-none absolute top-40 end-[5%] size-72 rounded-full bg-accent/40 blur-3xl"
       />
 
-      <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 pt-12 md:pb-28 md:pt-20 lg:grid-cols-2">
+      <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-14 pt-10 md:pb-20 md:pt-16 lg:grid-cols-2">
         <div className="text-center lg:text-start">
           <Badge
             variant="secondary"
@@ -37,7 +37,7 @@ export function Hero({ onAuth }: { onAuth: () => void }) {
           </Badge>
 
           <h1
-            className="animate-in-up mt-5 text-4xl font-bold text-balance md:text-6xl"
+            className="animate-in-up mt-4 text-4xl font-bold text-balance md:text-5xl xl:text-6xl"
             style={{ animationDelay: "0.08s", lineHeight: isAr ? 1.35 : 1.15 }}
           >
             {t("landing.heroTitle1")}{" "}
@@ -46,7 +46,7 @@ export function Hero({ onAuth }: { onAuth: () => void }) {
 
           <p
             className={cn(
-              "animate-in-up mx-auto mt-5 max-w-xl text-lg text-muted-foreground lg:mx-0",
+              "animate-in-up mx-auto mt-4 max-w-xl text-lg text-muted-foreground lg:mx-0",
               isAr ? "leading-loose" : "leading-relaxed",
             )}
             style={{ animationDelay: "0.16s" }}
@@ -55,7 +55,7 @@ export function Hero({ onAuth }: { onAuth: () => void }) {
           </p>
 
           <div
-            className="animate-in-up mt-8 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
+            className="animate-in-up mt-6 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
             style={{ animationDelay: "0.24s" }}
           >
             <Button size="lg" className="h-12 px-7 text-base" onClick={onAuth}>
@@ -68,7 +68,7 @@ export function Hero({ onAuth }: { onAuth: () => void }) {
           </div>
 
           <ul
-            className="animate-in-up mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 lg:justify-start"
+            className="animate-in-up mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 lg:justify-start"
             style={{ animationDelay: "0.32s" }}
           >
             {TRUST_KEYS.map((key) => (
