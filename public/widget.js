@@ -250,6 +250,13 @@
   var chipsWrap = null; // starter chips row — fresh conversations only, removed on the first message
   var SHOW_BRANDING = true; // white-label toggle — config may omit it (defaults on)
   var brandEl = null; // attribution footer element (hidden when the agent is white-labeled)
+  // Task 4-b behaviour fields (all fail-safe to neutral defaults when the
+  // config route is unreachable or returns garbage):
+  var AUTO_OPEN_DELAY = 0; // seconds after page load — 0 = never auto-open (config clamps to 0..60)
+  var HIDE_BRANDING = false; // white-label v2 — hides the badge even when showBranding is unset
+  var AVATAR_INITIAL = ""; // 1-2 letter bubble head; empty derives the letter from DISPLAY_NAME
+  var userToggled = false; // visitor opened/closed the widget manually on this page load
+  var autoOpenTimer = null; // pending auto-open timeout — cleared on any manual toggle
 
   function applyConfig() {
     if (!root) return;
@@ -257,6 +264,85 @@
     var isStart = POSITION === "start";
     root.style.setProperty("--w-end", isStart ? "auto" : "20px");
     root.style.setProperty("--w-start", isStart ? "20px" : "auto");
+  }
+
+  // First N graphemes of a string — Intl.Segmenter keeps Arabic clusters and
+  // emoji intact (a flag emoji is ONE letter); the charAt fallback covers
+  // engines without Segmenter.
+  function graphemeSlice(s, n) {
+    var text = String(s || "");
+    try {
+      if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+        var out = "";
+        var count = 0;
+        var it = new Intl.Segmenter(LANG, { granularity: "grapheme" }).segment(text)[Symbol.iterator]();
+        var step = it.next();
+        while (!step.done && count < n) {
+          out += step.value.segment;
+          count++;
+          step = it.next();
+        }
+        return out;
+      }
+    } catch (e) { /* older engine — fall through */ }
+    // Code-point slice (surrogate-safe) — best we can do without Segmenter.
+    return Array.from(text).slice(0, n).join("");
+  }
+
+  // Header avatar letter: config avatarInitial wins; otherwise the first
+  // grapheme of the display name. The bot icon only renders when no letter can
+  // be derived at all (empty displayName AND no configured initial).
+  function applyAvatar() {
+    if (!root) return;
+    var ava = root.querySelector(".w-ava");
+    if (!ava) return;
+    var letter = graphemeSlice(AVATAR_INITIAL || firstGraphemeOfName(), 2);
+    if (letter) {
+      ava.textContent = letter;
+      ava.style.fontSize = "15px";
+      ava.style.fontWeight = "700";
+    } else {
+      ava.innerHTML = botIcon;
+    }
+  }
+  function firstGraphemeOfName() {
+    return graphemeSlice(DISPLAY_NAME, 1);
+  }
+
+  // ─────────── Auto-open (delay seconds after page load) ───────────
+  // Scheduled once the public config lands; a manual open/close at any point
+  // (before or while the timer is pending) cancels it for this page load.
+  function scheduleAutoOpen() {
+    if (autoOpenTimer !== null) {
+      clearTimeout(autoOpenTimer);
+      autoOpenTimer = null;
+    }
+    if (!AUTO_OPEN_DELAY || userToggled) return;
+    autoOpenTimer = setTimeout(function () {
+      autoOpenTimer = null;
+      // Re-check every guard: the visitor may have toggled while the timer was
+      // pending, and a swept root (SPA navigation) must not open a detached panel.
+      if (!userToggled && panel && root && root.isConnected && !panel.classList.contains("open")) {
+        openPanel(false); // no input focus — never steal focus from the host page
+      }
+    }, AUTO_OPEN_DELAY * 1000);
+  }
+
+  function openPanel(focusInput) {
+    if (!panel || panel.classList.contains("open")) return;
+    panel.classList.add("open");
+    var launcher = root && root.querySelector(".w-launcher");
+    if (launcher) launcher.setAttribute("aria-expanded", "true");
+    if (msgs) msgs.scrollTop = msgs.scrollHeight;
+    if (focusInput && input) input.focus();
+  }
+
+  function closePanel() {
+    if (!panel) return;
+    panel.classList.remove("open");
+    var launcher = root && root.querySelector(".w-launcher");
+    if (launcher) launcher.setAttribute("aria-expanded", "false");
+    launcherFocus();
   }
 
   function init() {
@@ -512,7 +598,7 @@
     msgs.scrollTop = msgs.scrollHeight;
   }
 
-  /** Public config (prompt starters + white-label flag) — optional, fails silent. */
+  /** Public config (prompt starters, branding, auto-open, avatar letter) — optional, fails silent. */
   function loadConfig() {
     fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/config")
       .then(function (r) {
@@ -527,7 +613,19 @@
             .slice(0, 4);
         }
         if (typeof c.showBranding === "boolean") SHOW_BRANDING = c.showBranding;
-        if (brandEl) brandEl.style.display = SHOW_BRANDING ? "" : "none";
+        if (typeof c.hideBranding === "boolean") HIDE_BRANDING = c.hideBranding;
+        // Badge stays visible only when BOTH toggles allow it (legacy
+        // showBranding:false and the v2 hideBranding:true both white-label).
+        if (brandEl) brandEl.style.display = SHOW_BRANDING && !HIDE_BRANDING ? "" : "none";
+        if (typeof c.avatarInitial === "string" && c.avatarInitial.trim()) {
+          AVATAR_INITIAL = graphemeSlice(c.avatarInitial.trim(), 2);
+        }
+        applyAvatar(); // no-op before boot renders the header — idempotent afterwards
+        if (c.delay !== undefined && c.delay !== null) {
+          var d = Number(c.delay);
+          if (isFinite(d)) AUTO_OPEN_DELAY = Math.max(0, Math.min(60, Math.floor(d)));
+        }
+        scheduleAutoOpen();
         renderChips(); // no-op unless the boot render already finished on a fresh thread
       })
       .catch(function () { /* config is decorative — defaults hold */ });
@@ -583,6 +681,7 @@
         if (head) head.style.background = COLOR;
         root.querySelector(".w-name").textContent = DISPLAY_NAME;
         if (panel) panel.setAttribute("aria-label", DISPLAY_NAME);
+        applyAvatar(); // display name settled — re-derive the header letter
         var greeting = s.greeting || GREETING;
         if (!history.length) {
           bubble(greeting, "bot");
@@ -677,16 +776,17 @@
   }
 
   function toggle() {
-    var open = panel.classList.toggle("open");
-    // Keep the launcher's expanded state truthful for AT — it is the control
-    // that owns the dialog.
-    var launcher = root && root.querySelector(".w-launcher");
-    if (launcher) launcher.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) {
-      msgs.scrollTop = msgs.scrollHeight;
-      input.focus();
+    // Any manual open/close is an explicit visitor intent on this page load —
+    // it cancels a pending auto-open AND disables future auto-opens.
+    userToggled = true;
+    if (autoOpenTimer !== null) {
+      clearTimeout(autoOpenTimer);
+      autoOpenTimer = null;
+    }
+    if (panel && panel.classList.contains("open")) {
+      closePanel();
     } else {
-      launcherFocus();
+      openPanel(true);
     }
   }
   function launcherFocus() {

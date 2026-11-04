@@ -303,7 +303,7 @@ export const api = {
     addText: (data: { title: string; text: string; agentId?: string; type?: "TEXT" | "FAQ" }) =>
       post<KnowledgeSourceDTO>("/api/knowledge/text", data),
     addFaq: (data: { question: string; answer: string; agentId?: string }) => post<KnowledgeSourceDTO>("/api/knowledge/faq", data),
-    addUrl: (data: { url: string; agentId?: string }) => post<KnowledgeSourceDTO>("/api/knowledge/url", data),
+    addUrl: (data: { url: string; agentId?: string; crawl?: boolean }) => post<KnowledgeSourceDTO>("/api/knowledge/url", data),
     uploadFile: async (file: File, agentId?: string) => {
       const fd = new FormData();
       fd.append("file", file);

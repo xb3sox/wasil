@@ -6,7 +6,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useApp, can } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber, percent } from "@/lib/format";
-import type { AgentDTO, AgentPurpose, ResponseLength, Tone, WidgetConfig } from "@/lib/types";
+import type { AgentActions, AgentDTO, AgentPurpose, ResponseLength, Tone, WidgetConfig } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -28,7 +29,7 @@ import { WIDGET_PALETTE as WIDGET_COLORS } from "@/lib/widget-brand";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
 import {
-  Archive, ArrowLeft, Bot, Check, Copy, Ellipsis, MessageCircle,
+  Archive, ArrowLeft, Bot, Check, ChevronDown, Copy, Ellipsis, MessageCircle,
   MessagesSquare, Pause, Play, Plus, Rocket, Sparkles, Trash2, X,
   UserPlus, UserRoundCog,
 } from "lucide-react";
@@ -36,6 +37,148 @@ import {
 // Prompt starters (Chatbase-style chips) — hard cap shown in the UI and enforced on save.
 const MAX_PROMPTS = 4;
 type StatusAction = "publish" | "pause" | "resume" | "archive" | "duplicate";
+
+/* ── Task 4-b blob widenings ─────────────────────────────────────────────
+ * The canonical shapes live in src/lib/types.ts (owned elsewhere); these local
+ * intersections add the newer widgetConfig/actions fields at this UI boundary
+ * only. The server zod (agent-utils) is the source of truth for constraints.
+ * ──────────────────────────────────────────────────────────────────────── */
+type WidgetConfigEx = WidgetConfig & {
+  delay?: number; // auto-open seconds, 0-60, 0 = off
+  hideBranding?: boolean; // white-label v2 — hides the attribution badge
+  avatarInitial?: string; // 1-2 letters; empty = derived from displayName
+};
+
+type CustomActionMethod = "GET" | "POST";
+type CustomAction = {
+  id: string;
+  name: string;
+  description: string;
+  method: CustomActionMethod;
+  url: string;
+  headers?: Record<string, string>;
+  body?: string;
+  triggerKeywords: string[];
+};
+type AgentActionsEx = AgentActions & { customActions?: CustomAction[] };
+
+const MAX_CUSTOM_ACTIONS = 3;
+const MAX_HEADER_ROWS = 5;
+
+/** Editor draft — headers stay as rows for add/remove; keywords stay as the raw comma text. */
+type CustomActionDraft = {
+  id: string;
+  name: string;
+  description: string;
+  method: CustomActionMethod;
+  url: string;
+  headerRows: { key: string; value: string }[];
+  body: string;
+  keywordsRaw: string;
+};
+
+/** Per-draft field errors — values are wactions.* dict keys, rendered inline. */
+type CaFieldErrors = {
+  name?: string;
+  desc?: string;
+  url?: string;
+  keywords?: string;
+  body?: string;
+  headers?: Record<number, "key" | "value">;
+};
+
+function newActionId(): string {
+  // randomUUID needs a secure context — fall back for plain-http admin hosts.
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return "ca-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+}
+
+function newCustomActionDraft(): CustomActionDraft {
+  return { id: newActionId(), name: "", description: "", method: "GET", url: "", headerRows: [], body: "", keywordsRaw: "" };
+}
+
+function draftFromStored(ca: CustomAction): CustomActionDraft {
+  return {
+    id: ca.id || newActionId(),
+    name: typeof ca.name === "string" ? ca.name : "",
+    description: typeof ca.description === "string" ? ca.description : "",
+    method: ca.method === "POST" ? "POST" : "GET",
+    url: typeof ca.url === "string" ? ca.url : "",
+    headerRows: Object.entries(ca.headers ?? {}).map(([key, value]) => ({ key, value: String(value) })),
+    body: typeof ca.body === "string" ? ca.body : "",
+    keywordsRaw: (Array.isArray(ca.triggerKeywords) ? ca.triggerKeywords : []).join(", "),
+  };
+}
+
+/** Both Latin and Arabic commas — Arabic-first users naturally type «،». */
+function splitKeywords(raw: string): string[] {
+  return raw
+    .split(/[,،]/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
+/** Client mirror of the server zod (agent-utils customActionSchema) — inline errors per field. */
+function validateDrafts(drafts: CustomActionDraft[]): Record<string, CaFieldErrors> {
+  const errors: Record<string, CaFieldErrors> = {};
+  for (const d of drafts) {
+    const fe: CaFieldErrors = {};
+    const name = d.name.trim();
+    if (!name || name.length > 60) fe.name = "wactions.errName";
+    const desc = d.description.trim();
+    if (!desc || desc.length > 200) fe.desc = "wactions.errDesc";
+    const url = d.url.trim();
+    if (!url || url.length > 500 || !/^https?:\/\//i.test(url)) fe.url = "wactions.errUrl";
+    if (d.method === "POST" && d.body.length > 1000) fe.body = "wactions.errBody";
+    const kws = splitKeywords(d.keywordsRaw);
+    if (!kws.length || kws.length > 10 || kws.some((k) => k.length < 2 || k.length > 40)) fe.keywords = "wactions.errKeywords";
+    const headerErrs: Record<number, "key" | "value"> = {};
+    d.headerRows.forEach((h, i) => {
+      const k = h.key.trim();
+      const v = h.value.trim();
+      if (!k && !v) return; // fully blank row — dropped on save
+      if (!k || k.length > 50) headerErrs[i] = "key";
+      else if (!v || v.length > 200) headerErrs[i] = "value";
+    });
+    if (Object.keys(headerErrs).length) fe.headers = headerErrs;
+    if (Object.keys(fe).length) errors[d.id] = fe;
+  }
+  return errors;
+}
+
+function draftsToWire(drafts: CustomActionDraft[]): CustomAction[] {
+  return drafts.map((d) => {
+    const headers: Record<string, string> = {};
+    for (const h of d.headerRows) {
+      const k = h.key.trim();
+      const v = h.value.trim();
+      if (k && v) headers[k] = v;
+    }
+    const out: CustomAction = {
+      id: d.id,
+      name: d.name.trim(),
+      description: d.description.trim(),
+      method: d.method,
+      url: d.url.trim(),
+      triggerKeywords: splitKeywords(d.keywordsRaw),
+    };
+    if (Object.keys(headers).length) out.headers = headers;
+    if (d.method === "POST" && d.body.trim()) out.body = d.body.trim();
+    return out;
+  });
+}
+
+/** Auto-open delay parsing — accepts Arabic-Indic digits (٥ → 5); null = invalid. */
+function parseDelaySeconds(raw: string): number | null {
+  const norm = raw
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .trim();
+  if (!norm) return 0; // empty = off
+  if (!/^\d{1,3}$/.test(norm)) return null;
+  const n = Math.floor(Number(norm));
+  return n >= 0 && n <= 60 ? n : null;
+}
 
 export function AgentDetail() {
   const { t } = useI18n();
@@ -516,6 +659,13 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
   const [escalateOnUnknown, setEscalateOnUnknown] = React.useState(agent.actions?.escalateOnUnknown !== false);
   const [services, setServices] = React.useState<string[]>(agent.actions?.appointmentServices ?? []);
   const [serviceInput, setServiceInput] = React.useState("");
+  // Custom AI actions (Task 4-b) — drafts keep headers as rows and keywords as
+  // raw comma text while typing; draftsToWire() converts on save.
+  const [customActions, setCustomActions] = React.useState<CustomActionDraft[]>(() =>
+    ((agent.actions as AgentActionsEx | undefined)?.customActions ?? []).slice(0, MAX_CUSTOM_ACTIONS).map(draftFromStored),
+  );
+  const [caErrors, setCaErrors] = React.useState<Record<string, CaFieldErrors>>({});
+  const [openCaIds, setOpenCaIds] = React.useState<string[]>([]);
 
   const seededActionsRef = React.useRef<string | null>(null);
   React.useEffect(() => {
@@ -525,19 +675,67 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
     setAppointmentBooking(Boolean(agent.actions?.appointmentBooking));
     setEscalateOnUnknown(agent.actions?.escalateOnUnknown !== false);
     setServices(agent.actions?.appointmentServices ?? []);
+    setCustomActions(((agent.actions as AgentActionsEx | undefined)?.customActions ?? []).slice(0, MAX_CUSTOM_ACTIONS).map(draftFromStored));
+    setCaErrors({});
+    setOpenCaIds([]);
   }, [agent.id, agent.actions]);
 
   const saveMut = useMutation({
-    mutationFn: () =>
-      api.agents.update(agent.id, {
-        actions: { captureLead, appointmentBooking, appointmentServices: appointmentBooking ? services : [], escalateOnUnknown },
-      }),
+    mutationFn: (actions: AgentActionsEx) => api.agents.update(agent.id, { actions }),
     onSuccess: () => {
       toast({ title: t("agents.savedToast") });
       invalidate();
+      setCaErrors({});
     },
     onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
   });
+
+  const save = () => {
+    const errs = validateDrafts(customActions);
+    setCaErrors(errs);
+    const errIds = Object.keys(errs);
+    if (errIds.length) {
+      setOpenCaIds((prev) => Array.from(new Set([...prev, ...errIds]))); // surface the broken cards
+      toast({ title: t("common.error"), description: t("wactions.caFixErrors"), variant: "destructive" });
+      return;
+    }
+    saveMut.mutate({
+      captureLead,
+      appointmentBooking,
+      appointmentServices: appointmentBooking ? services : [],
+      escalateOnUnknown,
+      customActions: draftsToWire(customActions),
+    });
+  };
+
+  const addCa = () => {
+    if (customActions.length >= MAX_CUSTOM_ACTIONS) return;
+    const d = newCustomActionDraft();
+    setCustomActions((prev) => [...prev, d]);
+    setOpenCaIds((prev) => [...prev, d.id]); // new cards start expanded, ready to fill
+  };
+  const removeCa = (id: string) => {
+    setCustomActions((prev) => prev.filter((d) => d.id !== id));
+    setOpenCaIds((prev) => prev.filter((x) => x !== id));
+    setCaErrors((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+  const toggleCa = (id: string) =>
+    setOpenCaIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  // Any edit clears the card's stale errors — the next save re-validates.
+  const updateCa = (id: string, patch: Partial<CustomActionDraft>) => {
+    setCustomActions((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+    setCaErrors((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
 
   const addService = () => {
     const s = serviceInput.trim();
@@ -606,8 +804,59 @@ function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMana
             desc={t("agents.actEscalateDesc")}
           />
         </fieldset>
+
+        {/* Custom AI actions — the card header/trigger stays outside any
+            fieldset so view-only roles can still expand and read; the fields
+            are gated by their own fieldset inside CustomActionCard. */}
+        <div className="rounded-xl border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">{t("wactions.caTitle")}</div>
+              <p className="mt-0.5 text-xs text-muted-foreground">{t("wactions.caSub")}</p>
+            </div>
+            <Badge variant="secondary" className="shrink-0 tabular-nums" dir="ltr">
+              {customActions.length}/{MAX_CUSTOM_ACTIONS}
+            </Badge>
+          </div>
+
+          {customActions.length === 0 ? (
+            <p className="mt-3 text-xs text-muted-foreground">{t("wactions.caEmpty")}</p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {customActions.map((d) => (
+                <CustomActionCard
+                  key={d.id}
+                  draft={d}
+                  errors={caErrors[d.id]}
+                  open={openCaIds.includes(d.id)}
+                  canManage={canManage}
+                  onToggle={() => toggleCa(d.id)}
+                  onRemove={() => removeCa(d.id)}
+                  onUpdate={(patch) => updateCa(d.id, patch)}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={addCa}
+              disabled={!canManage || customActions.length >= MAX_CUSTOM_ACTIONS}
+            >
+              <Plus className="size-4" aria-hidden />
+              {t("wactions.caAdd")}
+            </Button>
+            {customActions.length >= MAX_CUSTOM_ACTIONS ? (
+              <span className="text-xs text-muted-foreground">{t("wactions.caMaxReached")}</span>
+            ) : null}
+          </div>
+        </div>
+
         <div className="flex items-center gap-2">
-          <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending}>
+          <Button onClick={save} disabled={!canManage || saveMut.isPending}>
             {saveMut.isPending ? <Spinner /> : null}
             {t("common.save")}
           </Button>
@@ -630,6 +879,214 @@ function ActionRow({ checked, onCheckedChange, title, desc }: { checked: boolean
   );
 }
 
+/** Inline validation error under an editor field — `k` is a wactions.* dict key. */
+function FieldError({ k }: { k?: string }) {
+  const { t } = useI18n();
+  if (!k) return null;
+  return (
+    <p className="text-xs text-destructive" role="alert">
+      {t(k)}
+    </p>
+  );
+}
+
+/** One custom AI action card — collapsed header row + expandable editor body. */
+function CustomActionCard({
+  draft,
+  errors,
+  open,
+  canManage,
+  onToggle,
+  onRemove,
+  onUpdate,
+}: {
+  draft: CustomActionDraft;
+  errors?: CaFieldErrors;
+  open: boolean;
+  canManage: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+  onUpdate: (patch: Partial<CustomActionDraft>) => void;
+}) {
+  const { t } = useI18n();
+  const hasErrors = Boolean(errors && Object.keys(errors).length);
+  const name = draft.name.trim();
+
+  const updateHeaderRow = (i: number, patch: Partial<{ key: string; value: string }>) =>
+    onUpdate({ headerRows: draft.headerRows.map((h, j) => (j === i ? { ...h, ...patch } : h)) });
+  const removeHeaderRow = (i: number) => onUpdate({ headerRows: draft.headerRows.filter((_, j) => j !== i) });
+  const addHeaderRow = () => {
+    if (draft.headerRows.length >= MAX_HEADER_ROWS) return;
+    onUpdate({ headerRows: [...draft.headerRows, { key: "", value: "" }] });
+  };
+
+  return (
+    <Collapsible open={open} onOpenChange={onToggle} className="rounded-lg border bg-background">
+      <div className="flex items-center gap-1 p-1.5">
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-start transition-colors hover:bg-muted/60"
+            aria-label={t("wactions.caToggle")}
+          >
+            <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
+            <span className="truncate text-sm font-medium">{name || t("wactions.caUnnamed")}</span>
+            <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
+              {draft.method}
+            </Badge>
+            {hasErrors ? <span className="ms-auto size-2 shrink-0 rounded-full bg-destructive" aria-hidden /> : null}
+          </button>
+        </CollapsibleTrigger>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
+          onClick={onRemove}
+          disabled={!canManage}
+          aria-label={t("wactions.caDelete")}
+        >
+          <Trash2 className="size-4" aria-hidden />
+        </Button>
+      </div>
+      <CollapsibleContent>
+        <fieldset disabled={!canManage} className="space-y-4 border-t p-4 disabled:opacity-70">
+          <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+            <div className="space-y-1.5">
+              <Label htmlFor={`ca-name-${draft.id}`}>{t("wactions.caName")}</Label>
+              <Input
+                id={`ca-name-${draft.id}`}
+                value={draft.name}
+                maxLength={60}
+                onChange={(e) => onUpdate({ name: e.target.value })}
+                placeholder={t("wactions.caNamePh")}
+                aria-invalid={Boolean(errors?.name)}
+              />
+              <FieldError k={errors?.name} />
+            </div>
+            <div className="space-y-1.5 sm:w-32">
+              <Label htmlFor={`ca-method-${draft.id}`}>{t("wactions.caMethod")}</Label>
+              <Select value={draft.method} onValueChange={(v) => onUpdate({ method: v === "POST" ? "POST" : "GET" })}>
+                <SelectTrigger id={`ca-method-${draft.id}`} aria-label={t("wactions.caMethod")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="GET">GET</SelectItem>
+                  <SelectItem value="POST">POST</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`ca-desc-${draft.id}`}>{t("wactions.caDesc")}</Label>
+            <Textarea
+              id={`ca-desc-${draft.id}`}
+              rows={2}
+              value={draft.description}
+              maxLength={200}
+              onChange={(e) => onUpdate({ description: e.target.value })}
+              placeholder={t("wactions.caDescPh")}
+              className="scroll-slim"
+              aria-invalid={Boolean(errors?.desc)}
+            />
+            <FieldError k={errors?.desc} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`ca-url-${draft.id}`}>{t("wactions.caUrl")}</Label>
+            <Input
+              id={`ca-url-${draft.id}`}
+              dir="ltr"
+              value={draft.url}
+              maxLength={500}
+              onChange={(e) => onUpdate({ url: e.target.value })}
+              placeholder={t("wactions.caUrlPh")}
+              className="font-mono text-xs"
+              aria-invalid={Boolean(errors?.url)}
+            />
+            <p className="text-xs text-muted-foreground">{t("wactions.caUrlHint")}</p>
+            <FieldError k={errors?.url} />
+          </div>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label>{t("wactions.caHeaders")}</Label>
+              <span className="text-xs text-muted-foreground">{t("wactions.caHeadersHint")}</span>
+            </div>
+            {draft.headerRows.map((h, i) => (
+              <div key={i} className="space-y-1">
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+                  <Input
+                    dir="ltr"
+                    value={h.key}
+                    maxLength={50}
+                    onChange={(e) => updateHeaderRow(i, { key: e.target.value })}
+                    placeholder={t("wactions.caHeaderKeyPh")}
+                    className="font-mono text-xs"
+                    aria-invalid={Boolean(errors?.headers?.[i] === "key")}
+                  />
+                  <Input
+                    dir="ltr"
+                    value={h.value}
+                    maxLength={200}
+                    onChange={(e) => updateHeaderRow(i, { value: e.target.value })}
+                    placeholder={t("wactions.caHeaderValuePh")}
+                    className="font-mono text-xs"
+                    aria-invalid={Boolean(errors?.headers?.[i] === "value")}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => removeHeaderRow(i)}
+                    aria-label={t("wactions.caRemoveHeader")}
+                  >
+                    <X className="size-4" aria-hidden />
+                  </Button>
+                </div>
+                {errors?.headers?.[i] ? <FieldError k={errors.headers[i] === "key" ? "wactions.errHeaderKey" : "wactions.errHeaderValue"} /> : null}
+              </div>
+            ))}
+            <Button type="button" variant="outline" size="sm" onClick={addHeaderRow} disabled={draft.headerRows.length >= MAX_HEADER_ROWS}>
+              <Plus className="size-4" aria-hidden />
+              {t("wactions.caAddHeader")}
+            </Button>
+          </div>
+          {draft.method === "POST" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor={`ca-body-${draft.id}`}>{t("wactions.caBody")}</Label>
+              <Textarea
+                id={`ca-body-${draft.id}`}
+                dir="ltr"
+                rows={3}
+                value={draft.body}
+                maxLength={1000}
+                onChange={(e) => onUpdate({ body: e.target.value })}
+                placeholder={t("wactions.caBodyPh")}
+                className="scroll-slim font-mono text-xs"
+                aria-invalid={Boolean(errors?.body)}
+              />
+              <p className="text-xs text-muted-foreground">{t("wactions.caBodyHint")}</p>
+              <FieldError k={errors?.body} />
+            </div>
+          ) : null}
+          <div className="space-y-1.5">
+            <Label htmlFor={`ca-kw-${draft.id}`}>{t("wactions.caKeywords")}</Label>
+            <Input
+              id={`ca-kw-${draft.id}`}
+              value={draft.keywordsRaw}
+              onChange={(e) => onUpdate({ keywordsRaw: e.target.value })}
+              placeholder={t("wactions.caKeywordsPh")}
+              aria-invalid={Boolean(errors?.keywords)}
+            />
+            <p className="text-xs text-muted-foreground">{t("wactions.caKeywordsHint")}</p>
+            <FieldError k={errors?.keywords} />
+          </div>
+        </fieldset>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 /* ─────────────────────────── Channels tab ─────────────────────────── */
 
 function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
@@ -646,6 +1103,11 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
     agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""],
   );
   const [showBranding, setShowBranding] = React.useState(agent.widgetConfig?.showBranding ?? true);
+  // Task 4-b — auto-open delay (0 = off), white-label v2 and the bubble letter.
+  const [delayRaw, setDelayRaw] = React.useState(String((agent.widgetConfig as WidgetConfigEx).delay ?? 0));
+  const [delayError, setDelayError] = React.useState(false);
+  const [hideBranding, setHideBranding] = React.useState(Boolean((agent.widgetConfig as WidgetConfigEx).hideBranding));
+  const [avatarInitial, setAvatarInitial] = React.useState((agent.widgetConfig as WidgetConfigEx).avatarInitial ?? "");
   const [origin, setOrigin] = React.useState("");
   const [copied, setCopied] = React.useState(false);
   const copyTimerRef = React.useRef<number | null>(null);
@@ -660,6 +1122,10 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
     setDisplayName(agent.widgetConfig?.displayName ?? "");
     setPrompts(agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""]);
     setShowBranding(agent.widgetConfig?.showBranding ?? true);
+    setDelayRaw(String((agent.widgetConfig as WidgetConfigEx).delay ?? 0));
+    setDelayError(false);
+    setHideBranding(Boolean((agent.widgetConfig as WidgetConfigEx).hideBranding));
+    setAvatarInitial((agent.widgetConfig as WidgetConfigEx).avatarInitial ?? "");
   }, [agent.id, agent.widgetConfig]);
 
   React.useEffect(() => {
@@ -675,7 +1141,7 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
   );
 
   const saveMut = useMutation({
-    mutationFn: (cfg: WidgetConfig) => api.agents.update(agent.id, { widgetConfig: cfg }),
+    mutationFn: (cfg: WidgetConfigEx) => api.agents.update(agent.id, { widgetConfig: cfg }),
     onSuccess: () => {
       toast({ title: t("agents.savedToast") });
       invalidate();
@@ -782,9 +1248,52 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
               {t("widgetCfg.addPrompt")}
             </Button>
           </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="ch-delay">{t("wactions.delay")}</Label>
+              <Input
+                id="ch-delay"
+                type="number"
+                min={0}
+                max={60}
+                step={1}
+                inputMode="numeric"
+                dir="ltr"
+                value={delayRaw}
+                onChange={(e) => {
+                  setDelayRaw(e.target.value);
+                  setDelayError(false);
+                }}
+                aria-invalid={delayError}
+              />
+              {delayError ? (
+                <p className="text-xs text-destructive" role="alert">{t("wactions.delayInvalid")}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t("wactions.delayHint")}</p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ch-avatar-initial">{t("wactions.avatarInitial")}</Label>
+              <Input
+                id="ch-avatar-initial"
+                value={avatarInitial}
+                maxLength={2}
+                onChange={(e) => setAvatarInitial(e.target.value)}
+                placeholder={t("wactions.avatarInitialPh")}
+              />
+              <p className="text-xs text-muted-foreground">{t("wactions.avatarInitialHint")}</p>
+            </div>
+          </div>
           <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
             <Label htmlFor="ch-branding" className="text-sm font-semibold">{t("widgetCfg.branding")}</Label>
             <Switch id="ch-branding" checked={showBranding} onCheckedChange={setShowBranding} className="shrink-0" />
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
+            <div className="min-w-0">
+              <Label htmlFor="ch-hide-branding" className="text-sm font-semibold">{t("wactions.hideBranding")}</Label>
+              <p className="mt-0.5 text-xs text-muted-foreground">{t("wactions.hideBrandingHint")}</p>
+            </div>
+            <Switch id="ch-hide-branding" checked={hideBranding} onCheckedChange={setHideBranding} className="shrink-0" />
           </div>
           <Button
             onClick={() => {
@@ -792,7 +1301,30 @@ function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canMan
               // rest of widgetConfig (color/position/welcome/displayName) is
               // merged as before so nothing previously saved is lost.
               const suggestedPrompts = prompts.map((p) => p.trim()).filter(Boolean).slice(0, MAX_PROMPTS);
-              saveMut.mutate({ ...agent.widgetConfig, color, position, welcomeMessage, displayName, suggestedPrompts, showBranding });
+              const delay = parseDelaySeconds(delayRaw);
+              if (delay === null) {
+                setDelayError(true);
+                return;
+              }
+              setDelayError(false);
+              // Surrogate-safe trim to ≤2 characters. Empty string is sent
+              // deliberately — the PATCH merge is spread-based, so "" is the
+              // only way to clear a previously saved initial ("" = derived
+              // from displayName inside the widget).
+              const avInitial = Array.from(avatarInitial.trim()).slice(0, 2).join("");
+              const cfg: WidgetConfigEx = {
+                ...(agent.widgetConfig as WidgetConfigEx),
+                color,
+                position,
+                welcomeMessage,
+                displayName,
+                suggestedPrompts,
+                showBranding,
+                delay,
+                hideBranding,
+                avatarInitial: avInitial,
+              };
+              saveMut.mutate(cfg);
             }}
             disabled={!canManage || saveMut.isPending}
           >

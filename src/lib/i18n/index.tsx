@@ -5,6 +5,10 @@ import { marketing } from "./dicts/marketing";
 import { agents } from "./dicts/agents";
 import { inbox } from "./dicts/inbox";
 import { ops } from "./dicts/ops";
+import { crawler } from "./dicts/crawler";
+import { wactions } from "./dicts/wactions";
+import { sharepage } from "./dicts/sharepage";
+import { exports } from "./dicts/exports";
 
 export type Lang = "ar" | "en";
 
@@ -23,8 +27,8 @@ function deepMerge(target: Dict, src: Dict): Dict {
 }
 
 const DICTS: Record<Lang, Dict> = {
-  ar: deepMerge(core.ar as unknown as Dict, deepMerge(marketing.ar as unknown as Dict, deepMerge(agents.ar as unknown as Dict, deepMerge(inbox.ar as unknown as Dict, ops.ar as unknown as Dict)))),
-  en: deepMerge(core.en as unknown as Dict, deepMerge(marketing.en as unknown as Dict, deepMerge(agents.en as unknown as Dict, deepMerge(inbox.en as unknown as Dict, ops.en as unknown as Dict)))),
+  ar: deepMerge(core.ar as unknown as Dict, deepMerge(marketing.ar as unknown as Dict, deepMerge(agents.ar as unknown as Dict, deepMerge(inbox.ar as unknown as Dict, deepMerge(ops.ar as unknown as Dict, deepMerge(crawler.ar as unknown as Dict, deepMerge(wactions.ar as unknown as Dict, deepMerge(sharepage.ar as unknown as Dict, exports.ar as unknown as Dict)))))))),
+  en: deepMerge(core.en as unknown as Dict, deepMerge(marketing.en as unknown as Dict, deepMerge(agents.en as unknown as Dict, deepMerge(inbox.en as unknown as Dict, deepMerge(ops.en as unknown as Dict, deepMerge(crawler.en as unknown as Dict, deepMerge(wactions.en as unknown as Dict, deepMerge(sharepage.en as unknown as Dict, exports.en as unknown as Dict)))))))),
 };
 
 function lookup(dict: Dict, path: string): string | undefined {

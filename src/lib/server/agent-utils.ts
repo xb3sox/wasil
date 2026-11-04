@@ -16,12 +16,40 @@ import type { AgentActions, WidgetConfig } from "@/lib/types";
  * unknown keys are stripped, and PATCH merges via spread so existing rows stay
  * backward-compatible.
  */
+/**
+ * Custom AI action — the agent may call visitor-configured HTTP endpoints
+ * (Task 4-b contract). Hard bounds everywhere: this blob is injected into LLM
+ * tooling context, so unbounded strings would be the same token-burn vector
+ * the appointmentServices cap below guards against. `headers` is a record so
+ * duplicate keys collapse; the refine caps it at 5 entries.
+ */
+export const customActionSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().min(1).max(200),
+  method: z.enum(["GET", "POST"]),
+  url: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .regex(/^https?:\/\//i, "url must start with http:// or https://"),
+  headers: z
+    .record(z.string().trim().min(1).max(50), z.string().trim().min(1).max(200))
+    .refine((h) => Object.keys(h).length <= 5, "headers: max 5 entries")
+    .optional(),
+  body: z.string().max(1000).optional(),
+  triggerKeywords: z.array(z.string().trim().min(2).max(40)).min(1).max(10),
+});
+
 export const agentActionsSchema = z
   .object({
     captureLead: z.boolean().optional(),
     appointmentBooking: z.boolean().optional(),
     appointmentServices: z.array(z.string().min(1).max(120)).max(50).optional(),
     escalateOnUnknown: z.boolean().optional(),
+    // Visitor-defined HTTP actions — max 3 per agent.
+    customActions: z.array(customActionSchema).max(3).optional(),
   })
   .optional();
 
@@ -35,6 +63,18 @@ export const agentWidgetConfigSchema = z
     suggestedPrompts: z.array(z.string().min(1).max(120)).max(4).optional(),
     // White-label toggle — absent = show "مدعوم بواسطة واصل" badge.
     showBranding: z.boolean().optional(),
+    // Auto-open the panel N seconds after page load (0 = off, the default).
+    // Optional (not .default) so partial PATCHes from other callers never
+    // resurrect a previously-saved delay back to 0 — the config route and the
+    // widget script apply the 0 default at read time.
+    delay: z.number().int().min(0).max(60).optional(),
+    // White-label v2 — hides the attribution badge even when showBranding is
+    // unset (default false at read time).
+    hideBranding: z.boolean().optional(),
+    // Bubble letter (up to 2 graphemes). Empty string is VALID and means "use
+    // the displayName-derived letter" — it must not be dropped: the PATCH
+    // merge is spread-based, so only an explicit "" can clear a saved initial.
+    avatarInitial: z.string().trim().max(2).optional(),
   })
   .optional();
 

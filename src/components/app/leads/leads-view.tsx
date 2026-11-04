@@ -31,7 +31,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, EmptyState, PageHeader, Spinner, StatusBadge } from "@/components/shared/ui-bits";
-import { CalendarClock, Mail, MessageSquareText, Phone, Plus, Search, UserPlus } from "lucide-react";
+import { CalendarClock, Download, Mail, MessageSquareText, Phone, Plus, Search, UserPlus } from "lucide-react";
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
 
@@ -68,6 +68,24 @@ export function LeadsView() {
   // active filter (and dropped any unsaved notes with it).
   const [sheetLead, setSheetLead] = React.useState<LeadDTO | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
+
+  // CSV export — plain navigation download (`window.location.href`); the
+  // pending flag only drives the button spinner and is revoked after 3s
+  // (href downloads give no onload signal to await).
+  const [exporting, setExporting] = React.useState(false);
+  const exportTimer = React.useRef<number | null>(null);
+  React.useEffect(
+    () => () => {
+      if (exportTimer.current) window.clearTimeout(exportTimer.current);
+    },
+    [],
+  );
+  const exportCsv = () => {
+    setExporting(true);
+    window.location.href = "/api/leads/export";
+    if (exportTimer.current) window.clearTimeout(exportTimer.current);
+    exportTimer.current = window.setTimeout(() => setExporting(false), 3000);
+  };
 
   const leadsQ = useInfiniteQuery({
     queryKey: ["leads", { status: statusF, q: dq }],
@@ -133,6 +151,18 @@ export function LeadsView() {
                 many: t("biz.leads.count", { count: fmtNumber(leads.length, lang) }),
               })}
             </Badge>
+            {/* 44px hit area on mobile, toolbar height on desktop. */}
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-11 px-3.5 sm:h-8"
+              onClick={exportCsv}
+              disabled={exporting || leads.length === 0}
+              title={t("exports.exportHint")}
+            >
+              {exporting ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
+              {t("exports.exportCsv")}
+            </Button>
             {canAgent && (
               <Button size="sm" onClick={() => setAddOpen(true)}>
                 <Plus aria-hidden />

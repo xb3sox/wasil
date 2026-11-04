@@ -8,6 +8,16 @@ import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { WidgetConfig } from "@/lib/types";
 
+/** Widget-facing config blob — includes the Task 4-b behaviour fields. */
+type PublicWidgetConfig = WidgetConfig & {
+  /** Auto-open delay in seconds (0-60; 0/absent = off). */
+  delay?: number;
+  /** White-label v2 flag — hides the attribution badge (default false). */
+  hideBranding?: boolean;
+  /** 1-2 letter bubble head; empty/absent = derived from displayName. */
+  avatarInitial?: string;
+};
+
 /** CORS preflight for cross-site widget embedding. */
 export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
   // Contract consistency: a DB hiccup must not turn the preflight into an
@@ -45,7 +55,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
       return withCors(jsonOk({ active: false, reason: agent.status }), cors);
     }
     const pub = publicAgentData(agent);
-    const cfg = parseJson<WidgetConfig>(agent.widgetConfig, {});
+    const cfg = parseJson<PublicWidgetConfig>(agent.widgetConfig, {});
+    // Auto-open delay — the blob is parsed untyped from JSON, so clamp
+    // defensively: NaN/negatives/huge values all degrade to sane bounds.
+    const rawDelay = typeof cfg.delay === "number" && Number.isFinite(cfg.delay) ? Math.floor(cfg.delay) : 0;
     return withCors(
       jsonOk({
         active: true,
@@ -62,6 +75,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
           .slice(0, 4),
         // White-label flag — the "Powered by واصل" badge shows unless explicitly off.
         showBranding: cfg.showBranding !== false,
+        // Auto-open (seconds) — 0 keeps the panel closed until the visitor taps.
+        delay: Math.max(0, Math.min(60, rawDelay)),
+        // White-label v2 — widget hides the badge when showBranding is false OR this is true.
+        hideBranding: cfg.hideBranding === true,
+        // Bubble letter (≤2 graphemes); empty string = widget derives it from displayName.
+        avatarInitial: typeof cfg.avatarInitial === "string" ? Array.from(cfg.avatarInitial.trim()).slice(0, 2).join("") : "",
       }),
       cors,
     );

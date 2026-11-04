@@ -1,0 +1,573 @@
+     1→   400→
+     2→   401→  // Reseed ONLY when the agent id changes. Re-seeding on agent.updatedAt
+     3→   402→  // (previously) wiped unsaved edits whenever any header action (publish/
+     4→   403→  // pause/duplicate) refetched the agent mid-edit.
+     5→   404→  const seededIdRef = React.useRef<string | null>(null);
+     6→   405→  React.useEffect(() => {
+     7→   406→    if (seededIdRef.current === agent.id) return;
+     8→   407→    seededIdRef.current = agent.id;
+     9→   408→    setInstructions(agent.instructions ?? "");
+    10→   409→    setEscalationRules(agent.escalationRules ?? "");
+    11→   410→    setTone(agent.tone);
+    12→   411→    setResponseLength(agent.responseLength);
+    13→   412→    setGreeting(agent.greeting ?? "");
+    14→   413→    setLanguage(agent.defaultLanguage === "en" ? "en" : "ar");
+    15→   414→  }, [agent.id, agent.instructions, agent.escalationRules, agent.tone, agent.responseLength, agent.greeting, agent.defaultLanguage]);
+    16→   415→
+    17→   416→  const saveMut = useMutation({
+    18→   417→    mutationFn: () =>
+    19→   418→      api.agents.update(agent.id, {
+    20→   419→        instructions: instructions.trim() || null,
+    21→   420→        escalationRules: escalationRules.trim() || null,
+    22→   421→        tone,
+    23→   422→        responseLength,
+    24→   423→        greeting: greeting.trim() || null,
+    25→   424→        defaultLanguage: language,
+    26→   425→      }),
+    27→   426→    onSuccess: () => {
+    28→   427→      toast({ title: t("agents.savedToast") });
+    29→   428→      invalidate();
+    30→   429→    },
+    31→   430→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    32→   431→  });
+    33→   432→
+    34→   433→  return (
+    35→   434→    <SectionCard title={t("agents.insTitle")} subtitle={t("agents.insSub")}>
+    36→   435→      <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+    37→   436→        <div className="space-y-1.5">
+    38→   437→          <Label htmlFor="ag-instructions">{t("agents.insInstructions")}</Label>
+    39→   438→          <Textarea id="ag-instructions" rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t("agents.insInstructionsHint")} className="scroll-slim" />
+    40→   439→          <p className="text-xs text-muted-foreground">{t("agents.insInstructionsHint")}</p>
+    41→   440→        </div>
+    42→   441→        <div className="space-y-1.5">
+    43→   442→          <Label htmlFor="ag-escalation">{t("agents.insEscalation")}</Label>
+    44→   443→          <Textarea id="ag-escalation" rows={3} value={escalationRules} onChange={(e) => setEscalationRules(e.target.value)} placeholder={t("agents.insEscalationHint")} className="scroll-slim" />
+    45→   444→          <p className="text-xs text-muted-foreground">{t("agents.insEscalationHint")}</p>
+    46→   445→        </div>
+    47→   446→        <div className="grid gap-4 sm:grid-cols-2">
+    48→   447→          <div className="space-y-1.5">
+    49→   448→            <Label>{t("agents.insTone")}</Label>
+    50→   449→            <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
+    51→   450→              <SelectTrigger aria-label={t("agents.insTone")}>
+    52→   451→                <SelectValue />
+    53→   452→              </SelectTrigger>
+    54→   453→              <SelectContent>
+    55→   454→                <SelectItem value="PROFESSIONAL">{t("agents.tonePROFESSIONAL")}</SelectItem>
+    56→   455→                <SelectItem value="FRIENDLY">{t("agents.toneFRIENDLY")}</SelectItem>
+    57→   456→                <SelectItem value="CONCISE">{t("agents.toneCONCISE")}</SelectItem>
+    58→   457→                <SelectItem value="SAUDI">{t("agents.toneSAUDI")}</SelectItem>
+    59→   458→              </SelectContent>
+    60→   459→            </Select>
+    61→   460→          </div>
+    62→   461→          <div className="space-y-1.5">
+    63→   462→            <Label>{t("agents.insLength")}</Label>
+    64→   463→            <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} className="flex flex-wrap gap-2">
+    65→   464→              {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
+    66→   465→                <Label
+    67→   466→                  key={rl}
+    68→   467→                  htmlFor={`ins-rl-${rl}`}
+    69→   468→                  className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition", responseLength === rl ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+    70→   469→                >
+    71→   470→                  <RadioGroupItem id={`ins-rl-${rl}`} value={rl} />
+    72→   471→                  {t(`agents.rl${rl}`)}
+    73→   472→                </Label>
+    74→   473→              ))}
+    75→   474→            </RadioGroup>
+    76→   475→          </div>
+    77→   476→        </div>
+    78→   477→        <div className="space-y-1.5">
+    79→   478→          <Label htmlFor="ag-greeting">{t("agents.insGreeting")}</Label>
+    80→   479→          <Textarea id="ag-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
+    81→   480→        </div>
+    82→   481→        <div className="space-y-1.5">
+    83→   482→          <Label>{t("agents.insLanguage")}</Label>
+    84→   483→          <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} className="flex flex-wrap gap-2">
+    85→   484→            {(["ar", "en"] as const).map((l) => (
+    86→   485→              <Label
+    87→   486→                key={l}
+    88→   487→                htmlFor={`ins-lang-${l}`}
+    89→   488→                className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition", language === l ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+    90→   489→              >
+    91→   490→                <RadioGroupItem id={`ins-lang-${l}`} value={l} />
+    92→   491→                {t(l === "ar" ? "agents.langAr" : "agents.langEn")}
+    93→   492→              </Label>
+    94→   493→            ))}
+    95→   494→          </RadioGroup>
+    96→   495→        </div>
+    97→   496→        <div className="flex items-center gap-2">
+    98→   497→          <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending}>
+    99→   498→            {saveMut.isPending ? <Spinner /> : null}
+   100→   499→            {t("common.save")}
+   101→   500→          </Button>
+   102→   501→          {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
+   103→   502→        </div>
+   104→   503→      </fieldset>
+   105→   504→    </SectionCard>
+   106→   505→  );
+   107→   506→}
+   108→   507→
+   109→   508→/* ─────────────────────────── Actions tab ──────────────────────────── */
+   110→   509→
+   111→   510→function ActionsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+   112→   511→  const { t } = useI18n();
+   113→   512→  const { toast } = useToast();
+   114→   513→
+   115→   514→  const [captureLead, setCaptureLead] = React.useState(Boolean(agent.actions?.captureLead));
+   116→   515→  const [appointmentBooking, setAppointmentBooking] = React.useState(Boolean(agent.actions?.appointmentBooking));
+   117→   516→  const [escalateOnUnknown, setEscalateOnUnknown] = React.useState(agent.actions?.escalateOnUnknown !== false);
+   118→   517→  const [services, setServices] = React.useState<string[]>(agent.actions?.appointmentServices ?? []);
+   119→   518→  const [serviceInput, setServiceInput] = React.useState("");
+   120→   519→
+   121→   520→  const seededActionsRef = React.useRef<string | null>(null);
+   122→   521→  React.useEffect(() => {
+   123→   522→    if (seededActionsRef.current === agent.id) return;
+   124→   523→    seededActionsRef.current = agent.id;
+   125→   524→    setCaptureLead(Boolean(agent.actions?.captureLead));
+   126→   525→    setAppointmentBooking(Boolean(agent.actions?.appointmentBooking));
+   127→   526→    setEscalateOnUnknown(agent.actions?.escalateOnUnknown !== false);
+   128→   527→    setServices(agent.actions?.appointmentServices ?? []);
+   129→   528→  }, [agent.id, agent.actions]);
+   130→   529→
+   131→   530→  const saveMut = useMutation({
+   132→   531→    mutationFn: () =>
+   133→   532→      api.agents.update(agent.id, {
+   134→   533→        actions: { captureLead, appointmentBooking, appointmentServices: appointmentBooking ? services : [], escalateOnUnknown },
+   135→   534→      }),
+   136→   535→    onSuccess: () => {
+   137→   536→      toast({ title: t("agents.savedToast") });
+   138→   537→      invalidate();
+   139→   538→    },
+   140→   539→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   141→   540→  });
+   142→   541→
+   143→   542→  const addService = () => {
+   144→   543→    const s = serviceInput.trim();
+   145→   544→    if (!s || services.includes(s)) {
+   146→   545→      setServiceInput("");
+   147→   546→      return;
+   148→   547→    }
+   149→   548→    setServices((prev) => [...prev, s]);
+   150→   549→    setServiceInput("");
+   151→   550→  };
+   152→   551→
+   153→   552→  return (
+   154→   553→    <SectionCard title={t("agents.actTitle")} subtitle={t("agents.actSub")}>
+   155→   554→      <div className="space-y-3">
+   156→   555→        <fieldset disabled={!canManage} className="space-y-3 disabled:opacity-70">
+   157→   556→          <ActionRow
+   158→   557→            checked={captureLead}
+   159→   558→            onCheckedChange={setCaptureLead}
+   160→   559→            title={t("agents.actCaptureLeadTitle")}
+   161→   560→            desc={t("agents.actCaptureLeadDesc")}
+   162→   561→          />
+   163→   562→          <ActionRow
+   164→   563→            checked={appointmentBooking}
+   165→   564→            onCheckedChange={setAppointmentBooking}
+   166→   565→            title={t("agents.actAppointmentTitle")}
+   167→   566→            desc={t("agents.actAppointmentDesc")}
+   168→   567→          />
+   169→   568→          {appointmentBooking ? (
+   170→   569→            <div className="space-y-2 rounded-xl border p-4">
+   171→   570→              <Label htmlFor="ag-services">{t("agents.actServices")}</Label>
+   172→   571→              <Input
+   173→   572→                id="ag-services"
+   174→   573→                value={serviceInput}
+   175→   574→                onChange={(e) => setServiceInput(e.target.value)}
+   176→   575→                onKeyDown={(e) => {
+   177→   576→                  if (e.key === "Enter") {
+   178→   577→                    e.preventDefault();
+   179→   578→                    addService();
+   180→   579→                  }
+   181→   580→                }}
+   182→   581→                placeholder={t("agents.actServicesPh")}
+   183→   582→              />
+   184→   583→              {services.length > 0 ? (
+   185→   584→                <div className="flex flex-wrap gap-1.5">
+   186→   585→                  {services.map((s) => (
+   187→   586→                    <Badge key={s} variant="secondary" className="gap-1 py-1 ps-2.5">
+   188→   587→                      {s}
+   189→   588→                      <button
+   190→   589→                        type="button"
+   191→   590→                        onClick={() => setServices((prev) => prev.filter((x) => x !== s))}
+   192→   591→                        className="text-muted-foreground transition-colors hover:text-destructive"
+   193→   592→                        aria-label={`${t("common.remove")}: ${s}`}
+   194→   593→                      >
+   195→   594→                        ×
+   196→   595→                      </button>
+   197→   596→                    </Badge>
+   198→   597→                  ))}
+   199→   598→                </div>
+   200→   599→              ) : null}
+   201→   600→            </div>
+   202→   601→          ) : null}
+   203→   602→          <ActionRow
+   204→   603→            checked={escalateOnUnknown}
+   205→   604→            onCheckedChange={setEscalateOnUnknown}
+   206→   605→            title={t("agents.actEscalateTitle")}
+   207→   606→            desc={t("agents.actEscalateDesc")}
+   208→   607→          />
+   209→   608→        </fieldset>
+   210→   609→        <div className="flex items-center gap-2">
+   211→   610→          <Button onClick={() => saveMut.mutate()} disabled={!canManage || saveMut.isPending}>
+   212→   611→            {saveMut.isPending ? <Spinner /> : null}
+   213→   612→            {t("common.save")}
+   214→   613→          </Button>
+   215→   614→          {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
+   216→   615→        </div>
+   217→   616→      </div>
+   218→   617→    </SectionCard>
+   219→   618→  );
+   220→   619→}
+   221→   620→
+   222→   621→function ActionRow({ checked, onCheckedChange, title, desc }: { checked: boolean; onCheckedChange: (v: boolean) => void; title: string; desc: string }) {
+   223→   622→  return (
+   224→   623→    <div className="flex items-start justify-between gap-3 rounded-xl border p-4">
+   225→   624→      <div className="min-w-0">
+   226→   625→        <div className="text-sm font-semibold">{title}</div>
+   227→   626→        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{desc}</p>
+   228→   627→      </div>
+   229→   628→      <Switch checked={checked} onCheckedChange={onCheckedChange} aria-label={title} className="mt-0.5 shrink-0" />
+   230→   629→    </div>
+   231→   630→  );
+   232→   631→}
+   233→   632→
+   234→   633→/* ─────────────────────────── Channels tab ─────────────────────────── */
+   235→   634→
+   236→   635→function ChannelsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+   237→   636→  const { t, lang } = useI18n();
+   238→   637→  const { toast } = useToast();
+   239→   638→
+   240→   639→  const [color, setColor] = React.useState(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
+   241→   640→  const [position, setPosition] = React.useState<"start" | "end">(agent.widgetConfig?.position ?? "end");
+   242→   641→  const [welcomeMessage, setWelcomeMessage] = React.useState(agent.widgetConfig?.welcomeMessage ?? "");
+   243→   642→  const [displayName, setDisplayName] = React.useState(agent.widgetConfig?.displayName ?? "");
+   244→   643→  // Prompt starters always render at least one (possibly blank) row — blank rows
+   245→   644→  // are dropped on save. Branding is on by default when absent.
+   246→   645→  const [prompts, setPrompts] = React.useState<string[]>(
+   247→   646→    agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""],
+   248→   647→  );
+   249→   648→  const [showBranding, setShowBranding] = React.useState(agent.widgetConfig?.showBranding ?? true);
+   250→   649→  const [origin, setOrigin] = React.useState("");
+   251→   650→  const [copied, setCopied] = React.useState(false);
+   252→   651→  const copyTimerRef = React.useRef<number | null>(null);
+   253→   652→
+   254→   653→  const seededWidgetRef = React.useRef<string | null>(null);
+   255→   654→  React.useEffect(() => {
+   256→   655→    if (seededWidgetRef.current === agent.id) return;
+   257→   656→    seededWidgetRef.current = agent.id;
+   258→   657→    setColor(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
+   259→   658→    setPosition(agent.widgetConfig?.position ?? "end");
+   260→   659→    setWelcomeMessage(agent.widgetConfig?.welcomeMessage ?? "");
+   261→   660→    setDisplayName(agent.widgetConfig?.displayName ?? "");
+   262→   661→    setPrompts(agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""]);
+   263→   662→    setShowBranding(agent.widgetConfig?.showBranding ?? true);
+   264→   663→  }, [agent.id, agent.widgetConfig]);
+   265→   664→
+   266→   665→  React.useEffect(() => {
+   267→   666→    setOrigin(window.location.origin);
+   268→   667→  }, []);
+   269→   668→
+   270→   669→  // Clear the "copied" timeout on unmount so it never fires on a dead component.
+   271→   670→  React.useEffect(
+   272→   671→    () => () => {
+   273→   672→      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+   274→   673→    },
+   275→   674→    [],
+   276→   675→  );
+   277→   676→
+   278→   677→  const saveMut = useMutation({
+   279→   678→    mutationFn: (cfg: WidgetConfig) => api.agents.update(agent.id, { widgetConfig: cfg }),
+   280→   679→    onSuccess: () => {
+   281→   680→      toast({ title: t("agents.savedToast") });
+   282→   681→      invalidate();
+   283→   682→    },
+   284→   683→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   285→   684→  });
+   286→   685→
+   287→   686→  const updatePrompt = (i: number, v: string) => setPrompts((prev) => prev.map((p, j) => (j === i ? v : p)));
+   288→   687→  const removePrompt = (i: number) => setPrompts((prev) => (prev.length <= 1 ? [""] : prev.filter((_, j) => j !== i)));
+   289→   688→  const addPrompt = () => setPrompts((prev) => (prev.length >= MAX_PROMPTS ? prev : [...prev, ""]));
+   290→   689→
+   291→   690→  const snippet = `<script src="${origin}/widget.js" data-agent="${agent.publicId}" defer></script>`;
+   292→   691→
+   293→   692→  const copySnippet = async () => {
+   294→   693→    try {
+   295→   694→      await navigator.clipboard.writeText(snippet);
+   296→   695→      setCopied(true);
+   297→   696→      toast({ title: t("common.copied") });
+   298→   697→      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+   299→   698→      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
+   300→   699→    } catch {
+   301→   700→      // Real failure copy — "نسخ الكود" was a label, not a message.
+   302→   701→      toast({
+   303→   702→        title: t("common.error"),
+   304→   703→        description: lang === "en" ? "Couldn't access the clipboard — copy the snippet manually" : "تعذر الوصول للحافظة — انسخ الكود يدويًا",
+   305→   704→        variant: "destructive",
+   306→   705→      });
+   307→   706→    }
+   308→   707→  };
+   309→   708→
+   310→   709→  return (
+   311→   710→    <div className="grid gap-4 lg:grid-cols-2">
+   312→   711→      <SectionCard title={t("agents.chTitle")} subtitle={t("agents.chSub")}>
+   313→   712→        <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+   314→   713→          <div className="space-y-1.5">
+   315→   714→            <Label>{t("agents.chColor")}</Label>
+   316→   715→            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t("agents.chColor")}>
+   317→   716→              {WIDGET_COLORS.map((c) => (
+   318→   717→                <button
+   319→   718→                  key={c}
+   320→   719→                  type="button"
+   321→   720→                  role="radio"
+   322→   721→                  aria-checked={color === c}
+   323→   722→                  aria-label={`${t("agents.chColor")} ${c}`}
+   324→   723→                  onClick={() => setColor(c)}
+   325→   724→                  className={cn("size-8 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:scale-105")}
+   326→   725→                  style={{ backgroundColor: c }}
+   327→   726→                />
+   328→   727→              ))}
+   329→   728→            </div>
+   330→   729→          </div>
+   331→   730→          <div className="space-y-1.5">
+   332→   731→            <Label>{t("agents.chPosition")}</Label>
+   333→   732→            <RadioGroup value={position} onValueChange={(v) => setPosition(v as "start" | "end")} className="grid grid-cols-2 gap-2">
+   334→   733→              {(["start", "end"] as const).map((p) => (
+   335→   734→                <Label
+   336→   735→                  key={p}
+   337→   736→                  htmlFor={`ch-pos-${p}`}
+   338→   737→                  className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", position === p ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+   339→   738→                >
+   340→   739→                  <RadioGroupItem id={`ch-pos-${p}`} value={p} />
+   341→   740→                  {t(p === "start" ? "agents.chPosStart" : "agents.chPosEnd")}
+   342→   741→                </Label>
+   343→   742→              ))}
+   344→   743→            </RadioGroup>
+   345→   744→          </div>
+   346→   745→          <div className="space-y-1.5">
+   347→   746→            <Label htmlFor="ch-welcome">{t("agents.chWelcome")}</Label>
+   348→   747→            <Input id="ch-welcome" value={welcomeMessage} onChange={(e) => setWelcomeMessage(e.target.value)} placeholder={t("agents.chWelcomePh")} />
+   349→   748→          </div>
+   350→   749→          <div className="space-y-1.5">
+   351→   750→            <Label htmlFor="ch-display">{t("agents.chDisplayName")}</Label>
+   352→   751→            <Input id="ch-display" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t("agents.chDisplayNamePh")} />
+   353→   752→          </div>
+   354→   753→          <div className="space-y-1.5">
+   355→   754→            <Label htmlFor="ch-prompt-0">{t("widgetCfg.promptsTitle")}</Label>
+   356→   755→            <p className="text-xs text-muted-foreground">{t("widgetCfg.promptsSub")}</p>
+   357→   756→            <div className="space-y-2" role="list" aria-label={t("widgetCfg.promptsTitle")}>
+   358→   757→              {prompts.map((p, i) => (
+   359→   758→                <div key={i} role="listitem" className="flex items-center gap-2">
+   360→   759→                  <Input
+   361→   760→                    id={`ch-prompt-${i}`}
+   362→   761→                    value={p}
+   363→   762→                    onChange={(e) => updatePrompt(i, e.target.value)}
+   364→   763→                    placeholder={t("widgetCfg.promptsPh")}
+   365→   764→                    maxLength={120}
+   366→   765→                  />
+   367→   766→                  <Button
+   368→   767→                    type="button"
+   369→   768→                    variant="ghost"
+   370→   769→                    size="icon"
+   371→   770→                    className="shrink-0 text-muted-foreground hover:text-destructive"
+   372→   771→                    disabled={prompts.length <= 1}
+   373→   772→                    onClick={() => removePrompt(i)}
+   374→   773→                    aria-label={t("common.remove")}
+   375→   774→                  >
+   376→   775→                    <X className="size-4" aria-hidden />
+   377→   776→                  </Button>
+   378→   777→                </div>
+   379→   778→              ))}
+   380→   779→            </div>
+   381→   780→            <Button type="button" variant="outline" size="sm" onClick={addPrompt} disabled={prompts.length >= MAX_PROMPTS}>
+   382→   781→              <Plus className="size-4" aria-hidden />
+   383→   782→              {t("widgetCfg.addPrompt")}
+   384→   783→            </Button>
+   385→   784→          </div>
+   386→   785→          <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
+   387→   786→            <Label htmlFor="ch-branding" className="text-sm font-semibold">{t("widgetCfg.branding")}</Label>
+   388→   787→            <Switch id="ch-branding" checked={showBranding} onCheckedChange={setShowBranding} className="shrink-0" />
+   389→   788→          </div>
+   390→   789→          <Button
+   391→   790→            onClick={() => {
+   392→   791→              // Blank/whitespace rows are dropped, trimmed and capped at 4; the
+   393→   792→              // rest of widgetConfig (color/position/welcome/displayName) is
+   394→   793→              // merged as before so nothing previously saved is lost.
+   395→   794→              const suggestedPrompts = prompts.map((p) => p.trim()).filter(Boolean).slice(0, MAX_PROMPTS);
+   396→   795→              saveMut.mutate({ ...agent.widgetConfig, color, position, welcomeMessage, displayName, suggestedPrompts, showBranding });
+   397→   796→            }}
+   398→   797→            disabled={!canManage || saveMut.isPending}
+   399→   798→          >
+   400→   799→            {saveMut.isPending ? <Spinner /> : null}
+   401→   800→            {t("common.save")}
+   402→   801→          </Button>
+   403→   802→        </fieldset>
+   404→   803→      </SectionCard>
+   405→   804→
+   406→   805→      <SectionCard
+   407→   806→        title={t("agents.chEmbed")}
+   408→   807→        actions={
+   409→   808→          <Button variant="outline" size="sm" onClick={() => void copySnippet()}>
+   410→   809→            <Copy className="size-4" aria-hidden />
+   411→   810→            {copied ? t("common.copied") : t("agents.chCopy")}
+   412→   811→          </Button>
+   413→   812→        }
+   414→   813→      >
+   415→   814→        <pre dir="ltr" className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 text-start text-xs leading-relaxed">
+   416→   815→          <code>{snippet}</code>
+   417→   816→        </pre>
+   418→   817→        <p className="mt-2 text-xs text-muted-foreground">{t("agents.chEmbedNote")}</p>
+   419→   818→      </SectionCard>
+   420→   819→    </div>
+   421→   820→  );
+   422→   821→}
+   423→   822→
+   424→   823→/* ─────────────────────────── Settings tab ─────────────────────────── */
+   425→   824→
+   426→   825→function SettingsTab({ agent, canManage, invalidate }: { agent: AgentDTO; canManage: boolean; invalidate: () => void }) {
+   427→   826→  const { t } = useI18n();
+   428→   827→  const { toast } = useToast();
+   429→   828→  const qc = useQueryClient();
+   430→   829→  const navigate = useApp((s) => s.navigate);
+   431→   830→
+   432→   831→  const [name, setName] = React.useState(agent.name);
+   433→   832→  const [description, setDescription] = React.useState(agent.description ?? "");
+   434→   833→  const [purpose, setPurpose] = React.useState<AgentPurpose>(agent.purpose);
+   435→   834→  const [limitRaw, setLimitRaw] = React.useState(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
+   436→   835→
+   437→   836→  const seededMetaRef = React.useRef<string | null>(null);
+   438→   837→  React.useEffect(() => {
+   439→   838→    if (seededMetaRef.current === agent.id) return;
+   440→   839→    seededMetaRef.current = agent.id;
+   441→   840→    setName(agent.name);
+   442→   841→    setDescription(agent.description ?? "");
+   443→   842→    setPurpose(agent.purpose);
+   444→   843→    setLimitRaw(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
+   445→   844→  }, [agent.id, agent.name, agent.description, agent.purpose, agent.usageLimitMessages]);
+   446→   845→
+   447→   846→  const saveMut = useMutation({
+   448→   847→    mutationFn: () =>
+   449→   848→      api.agents.update(agent.id, {
+   450→   849→        name: name.trim(),
+   451→   850→        description: description.trim() || null,
+   452→   851→        purpose,
+   453→   852→        // null explicitly clears the limit — sending undefined would leave the
+   454→   853→        // stored value untouched (the API PATCH ignores missing fields).
+   455→   854→        usageLimitMessages: limitRaw.trim() === "" ? null : Math.floor(Number(limitRaw)),
+   456→   855→      }),
+   457→   856→    onSuccess: () => {
+   458→   857→      toast({ title: t("agents.savedToast") });
+   459→   858→      invalidate();
+   460→   859→      qc.invalidateQueries({ queryKey: ["agents"] });
+   461→   860→    },
+   462→   861→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   463→   862→  });
+   464→   863→
+   465→   864→  const save = () => {
+   466→   865→    const trimmed = limitRaw.trim();
+   467→   866→    if (trimmed !== "") {
+   468→   867→      const n = Number(trimmed);
+   469→   868→      // NaN/0/negatives previously slipped through as null (unlimited) — reject them.
+   470→   869→      if (!Number.isFinite(n) || n < 1) {
+   471→   870→        toast({ title: t("common.error"), description: t("agents.setUsageLimitInvalid"), variant: "destructive" });
+   472→   871→        return;
+   473→   872→      }
+   474→   873→    }
+   475→   874→    saveMut.mutate();
+   476→   875→  };
+   477→   876→
+   478→   877→  const removeMut = useMutation({
+   479→   878→    mutationFn: () => api.agents.remove(agent.id),
+   480→   879→    onSuccess: () => {
+   481→   880→      qc.invalidateQueries({ queryKey: ["agents"] });
+   482→   881→      toast({ title: t("agents.deletedToast") });
+   483→   882→      navigate("agents");
+   484→   883→    },
+   485→   884→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   486→   885→  });
+   487→   886→
+   488→   887→  return (
+   489→   888→    <div className="space-y-4">
+   490→   889→      <SectionCard title={t("agents.setTitle")} subtitle={t("agents.setSub")}>
+   491→   890→        <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+   492→   891→          <div className="grid gap-4 sm:grid-cols-2">
+   493→   892→            <div className="space-y-1.5">
+   494→   893→              <Label htmlFor="set-name">{t("agents.setName")}</Label>
+   495→   894→              <Input id="set-name" value={name} onChange={(e) => setName(e.target.value)} />
+   496→   895→            </div>
+   497→   896→            <div className="space-y-1.5">
+   498→   897→              <Label>{t("agents.setPurpose")}</Label>
+   499→   898→              <Select value={purpose} onValueChange={(v) => setPurpose(v as AgentPurpose)}>
+   500→   899→                <SelectTrigger aria-label={t("agents.setPurpose")}>
+   501→   900→                  <SelectValue />
+   502→   901→                </SelectTrigger>
+   503→   902→                <SelectContent>
+   504→   903→                  <SelectItem value="SUPPORT">{t("agents.purposeSUPPORT")}</SelectItem>
+   505→   904→                  <SelectItem value="SALES">{t("agents.purposeSALES")}</SelectItem>
+   506→   905→                  <SelectItem value="APPOINTMENTS">{t("agents.purposeAPPOINTMENTS")}</SelectItem>
+   507→   906→                  <SelectItem value="GENERAL">{t("agents.purposeGENERAL")}</SelectItem>
+   508→   907→                </SelectContent>
+   509→   908→              </Select>
+   510→   909→            </div>
+   511→   910→          </div>
+   512→   911→          <div className="space-y-1.5">
+   513→   912→            <Label htmlFor="set-desc">{t("agents.setDesc")}</Label>
+   514→   913→            <Textarea id="set-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("agents.bizDescPh")} className="scroll-slim" />
+   515→   914→          </div>
+   516→   915→          <div className="space-y-1.5 sm:max-w-xs">
+   517→   916→            <Label htmlFor="set-limit">{t("agents.setUsageLimit")}</Label>
+   518→   917→            <Input
+   519→   918→              id="set-limit"
+   520→   919→              type="number"
+   521→   920→              min={1}
+   522→   921→              inputMode="numeric"
+   523→   922→              dir="ltr"
+   524→   923→              value={limitRaw}
+   525→   924→              onChange={(e) => setLimitRaw(e.target.value)}
+   526→   925→              placeholder={t("agents.setUsageLimitPh")}
+   527→   926→            />
+   528→   927→            <p className="text-xs text-muted-foreground">{t("agents.setUsageLimitHint")}</p>
+   529→   928→          </div>
+   530→   929→          <Button onClick={save} disabled={!canManage || saveMut.isPending || !name.trim()}>
+   531→   930→            {saveMut.isPending ? <Spinner /> : null}
+   532→   931→            {t("common.save")}
+   533→   932→          </Button>
+   534→   933→        </fieldset>
+   535→   934→      </SectionCard>
+   536→   935→
+   537→   936→      <section className="rounded-xl border border-destructive/50 bg-destructive/5 p-4" aria-label={t("agents.dangerTitle")}>
+   538→   937→        <h2 className="text-sm font-bold text-destructive">{t("agents.dangerTitle")}</h2>
+   539→   938→        <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">{t("agents.dangerDesc")}</p>
+   540→   939→        <AlertDialog>
+   541→   940→          <AlertDialogTrigger asChild>
+   542→   941→            <Button variant="destructive" size="sm" className="mt-3" disabled={!canManage || removeMut.isPending}>
+   543→   942→              {removeMut.isPending ? <Spinner /> : <Trash2 className="size-4" aria-hidden />}
+   544→   943→              {t("agents.dangerDelete")}
+   545→   944→            </Button>
+   546→   945→          </AlertDialogTrigger>
+   547→   946→          <AlertDialogContent>
+   548→   947→            <AlertDialogHeader>
+   549→   948→              <AlertDialogTitle>{t("agents.deleteTitle")}</AlertDialogTitle>
+   550→   949→              <AlertDialogDescription>{t("agents.deleteDesc", { name: agent.name })}</AlertDialogDescription>
+   551→   950→            </AlertDialogHeader>
+   552→   951→            <AlertDialogFooter>
+   553→   952→              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+   554→   953→              <AlertDialogAction
+   555→   954→                className={destructiveDialogAction}
+   556→   955→                disabled={removeMut.isPending}
+   557→   956→                onClick={(e) => {
+   558→   957→                  e.preventDefault();
+   559→   958→                  removeMut.mutate();
+   560→   959→                }}
+   561→   960→              >
+   562→   961→                {removeMut.isPending ? <Spinner /> : null}
+   563→   962→                {t("agents.dangerDelete")}
+   564→   963→              </AlertDialogAction>
+   565→   964→            </AlertDialogFooter>
+   566→   965→          </AlertDialogContent>
+   567→   966→        </AlertDialog>
+   568→   967→      </section>
+   569→   968→    </div>
+   570→   969→  );
+   571→   970→}
+   572→
+   573→[showing lines 400-970 of 971; use offset=971 with limit to continue reading]

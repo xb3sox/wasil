@@ -1,0 +1,642 @@
+     1→"use client";
+     2→// Settings — workspace profile, team management, data & privacy, integrations, audit log.
+     3→import * as React from "react";
+     4→import { useState } from "react";
+     5→import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+     6→import {
+     7→  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, RefreshCw, ShieldCheck,
+     8→  Trash2, UserPlus, Webhook, X, Zap,
+     9→} from "lucide-react";
+    10→import type { ApiKeyDTO, InviteDTO, Role, TeamMemberDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
+    11→import { WEBHOOK_EVENTS } from "@/lib/types";
+    12→import { api, errorMessage } from "@/lib/api";
+    13→import { can, useApp } from "@/lib/store";
+    14→import { useI18n } from "@/lib/i18n";
+    15→import { planOf } from "@/lib/plans";
+    16→import { fmtDate, fmtDateTime, fmtRelative } from "@/lib/format";
+    17→import { cn } from "@/lib/utils";
+    18→import { Avatar, PageHeader, SectionCard } from "@/components/shared/ui-bits";
+    19→import {
+    20→  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+    21→  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+    22→} from "@/components/ui/alert-dialog";
+    23→import { Badge } from "@/components/ui/badge";
+    24→import { Button } from "@/components/ui/button";
+    25→import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+    26→import { Input } from "@/components/ui/input";
+    27→import { Label } from "@/components/ui/label";
+    28→import { Checkbox } from "@/components/ui/checkbox";
+    29→import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+    30→import { Skeleton } from "@/components/ui/skeleton";
+    31→import { Switch } from "@/components/ui/switch";
+    32→import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+    33→import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+    34→import { Textarea } from "@/components/ui/textarea";
+    35→import { Separator } from "@/components/ui/separator";
+    36→import { useToast } from "@/hooks/use-toast";
+    37→
+    38→const INDUSTRIES = ["RETAIL", "RESTAURANTS", "REAL_ESTATE", "HEALTH", "EDUCATION", "SERVICES", "TECH", "OTHER"] as const;
+    39→const INDUSTRY_LABEL: Record<string, string> = {
+    40→  RETAIL: "st.indRetail",
+    41→  RESTAURANTS: "st.indRestaurants",
+    42→  REAL_ESTATE: "st.indRealEstate",
+    43→  HEALTH: "st.indHealth",
+    44→  EDUCATION: "st.indEducation",
+    45→  SERVICES: "st.indServices",
+    46→  TECH: "st.indTech",
+    47→  OTHER: "st.indOther",
+    48→};
+    49→
+    50→const ROLE_LABEL: Record<Role, string> = {
+    51→  OWNER: "st.roleOwner",
+    52→  ADMIN: "st.roleAdmin",
+    53→  AGENT_MANAGER: "st.roleAgentManager",
+    54→  SUPPORT_AGENT: "st.roleSupportAgent",
+    55→  VIEWER: "st.roleViewer",
+    56→};
+    57→
+    58→const ASSIGNABLE: Role[] = ["ADMIN", "AGENT_MANAGER", "SUPPORT_AGENT", "VIEWER"];
+    59→const RETENTION_OPTIONS = [90, 180, 365];
+    60→
+    61→export function SettingsView() {
+    62→  const { t } = useI18n();
+    63→  const { activeOrg, activeRole } = useApp();
+    64→  // API keys & webhooks are ADMIN+ only on the backend (requireAuth) — the
+    65→  // whole tab is hidden below that so VIEWER/SUPPORT_AGENT never see a 403 UI.
+    66→  const isAdmin = can(activeRole, "ADMIN");
+    67→  return (
+    68→    <div className="space-y-6" data-view="settings">
+    69→      <PageHeader title={t("st.title")} subtitle={t("st.subtitle")} />
+    70→      <Tabs defaultValue="workspace">
+    71→        <TabsList className="h-auto w-full flex-wrap justify-start sm:w-auto sm:flex-nowrap">
+    72→          <TabsTrigger value="workspace">{t("st.tabWorkspace")}</TabsTrigger>
+    73→          <TabsTrigger value="team">{t("st.tabTeam")}</TabsTrigger>
+    74→          <TabsTrigger value="data">{t("st.tabData")}</TabsTrigger>
+    75→          {isAdmin ? (
+    76→            <TabsTrigger value="integrations">
+    77→              {t("integrations.apiKeysTitle")} + {t("integrations.webhooksTitle")}
+    78→            </TabsTrigger>
+    79→          ) : null}
+    80→          <TabsTrigger value="audit">{t("st.tabAudit")}</TabsTrigger>
+    81→        </TabsList>
+    82→        <TabsContent value="workspace" className="mt-4">
+    83→          {/* key: remount per org — local form state can never carry a stale
+    84→              org's profile into a Save after switching workspaces. */}
+    85→          <WorkspaceTab key={activeOrg?.id ?? "none"} />
+    86→        </TabsContent>
+    87→        <TabsContent value="team" className="mt-4">
+    88→          <TeamTab />
+    89→        </TabsContent>
+    90→        <TabsContent value="data" className="mt-4">
+    91→          <DataTab />
+    92→        </TabsContent>
+    93→        {isAdmin ? (
+    94→          <TabsContent value="integrations" className="mt-4">
+    95→            <IntegrationsTab />
+    96→          </TabsContent>
+    97→        ) : null}
+    98→        <TabsContent value="audit" className="mt-4">
+    99→          <AuditTab />
+   100→        </TabsContent>
+   101→      </Tabs>
+   102→    </div>
+   103→  );
+   104→}
+   105→
+   106→/* ─────────────────────────── Workspace ─────────────────────────── */
+   107→
+   108→function WorkspaceTab() {
+   109→  const { t, lang, setLang } = useI18n();
+   110→  const { activeOrg, activeRole, setActiveOrg, setSettingsDirty } = useApp();
+   111→  const qc = useQueryClient();
+   112→  const { toast } = useToast();
+   113→  const isAdmin = can(activeRole, "ADMIN");
+   114→
+   115→  const [name, setName] = useState(activeOrg?.name ?? "");
+   116→  const [industry, setIndustry] = useState(activeOrg?.industry ?? "");
+   117→  const [website, setWebsite] = useState(activeOrg?.website ?? "");
+   118→  const [description, setDescription] = useState(activeOrg?.description ?? "");
+   119→  // (Org-switch staleness is handled by the parent's key={orgId} remount —
+   120→  // the form reseeds from the newly active org without an effect.)
+   121→
+   122→  // Report unsaved edits to the shell: navigating away unmounts this view and
+   123→  // would silently drop typed input — navigate() now asks before discarding.
+   124→  const dirty =
+   125→    !!activeOrg &&
+   126→    (name !== (activeOrg.name ?? "") ||
+   127→      industry !== (activeOrg.industry ?? "") ||
+   128→      website !== (activeOrg.website ?? "") ||
+   129→      description !== (activeOrg.description ?? ""));
+   130→  React.useEffect(() => {
+   131→    setSettingsDirty(dirty);
+   132→    return () => setSettingsDirty(false);
+   133→  }, [dirty, setSettingsDirty]);
+   134→
+   135→  const update = useMutation({
+   136→    mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
+   137→    onSuccess: (res) => {
+   138→      setActiveOrg(res.org, activeRole);
+   139→      toast({ description: t("st.savedToast") });
+   140→      qc.invalidateQueries({ queryKey: ["me"] });
+   141→    },
+   142→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   143→  });
+   144→
+   145→  if (!activeOrg) return null;
+   146→  const plan = planOf(activeOrg.plan);
+   147→  const knownIndustry = industry && (INDUSTRIES as readonly string[]).includes(industry);
+   148→
+   149→  return (
+   150→    <div className="grid gap-4 lg:grid-cols-3">
+   151→      <SectionCard title={t("st.wsTitle")} className="lg:col-span-2">
+   152→        <form
+   153→          className="space-y-4"
+   154→          onSubmit={(e) => {
+   155→            e.preventDefault();
+   156→            if (!isAdmin || !name.trim()) return;
+   157→            update.mutate({ name: name.trim(), industry, website, description });
+   158→          }}
+   159→        >
+   160→          <div className="grid gap-4 sm:grid-cols-2">
+   161→            <div className="space-y-1.5">
+   162→              <Label htmlFor="ws-name">{t("st.wsName")}</Label>
+   163→              <Input id="ws-name" value={name} onChange={(e) => setName(e.target.value)} disabled={!isAdmin} required />
+   164→            </div>
+   165→            <div className="space-y-1.5">
+   166→              <Label htmlFor="ws-industry">{t("st.wsIndustry")}</Label>
+   167→              <Select value={industry} onValueChange={setIndustry} disabled={!isAdmin}>
+   168→                <SelectTrigger id="ws-industry" className="w-full">
+   169→                  <SelectValue placeholder={t("st.wsIndustry")} />
+   170→                </SelectTrigger>
+   171→                <SelectContent>
+   172→                  {INDUSTRIES.map((ind) => (
+   173→                    <SelectItem key={ind} value={ind}>
+   174→                      {t(INDUSTRY_LABEL[ind])}
+   175→                    </SelectItem>
+   176→                  ))}
+   177→                  {industry && !knownIndustry ? <SelectItem value={industry}>{industry}</SelectItem> : null}
+   178→                </SelectContent>
+   179→              </Select>
+   180→            </div>
+   181→            <div className="space-y-1.5">
+   182→              <Label htmlFor="ws-website">{t("st.wsWebsite")}</Label>
+   183→              <Input id="ws-website" dir="ltr" value={website} onChange={(e) => setWebsite(e.target.value)} disabled={!isAdmin} placeholder="https://" className="text-start" />
+   184→            </div>
+   185→            <div className="space-y-1.5">
+   186→              <Label htmlFor="ws-locale">{t("st.wsLocale")}</Label>
+   187→              <Select
+   188→                value={activeOrg.locale}
+   189→                onValueChange={(v) => {
+   190→                  if (!isAdmin) return;
+   191→                  // This control is labeled "Interface language" — it must
+   192→                  // actually switch the UI language, not just persist the org
+   193→                  // default for new members.
+   194→                  if (v === "ar" || v === "en") setLang(v);
+   195→                  update.mutate({ locale: v });
+   196→                }}
+   197→                disabled={!isAdmin}
+   198→              >
+   199→                <SelectTrigger id="ws-locale" className="w-full">
+   200→                  <SelectValue />
+   201→                </SelectTrigger>
+   202→                <SelectContent>
+   203→                  <SelectItem value="ar">{t("st.localeAr")}</SelectItem>
+   204→                  <SelectItem value="en">{t("st.localeEn")}</SelectItem>
+   205→                </SelectContent>
+   206→              </Select>
+   207→            </div>
+   208→          </div>
+   209→          <div className="space-y-1.5">
+   210→            <Label htmlFor="ws-desc">{t("st.wsDescription")}</Label>
+   211→            <Textarea id="ws-desc" value={description} onChange={(e) => setDescription(e.target.value)} disabled={!isAdmin} rows={3} placeholder={t("st.wsDescriptionPh")} />
+   212→          </div>
+   213→          {isAdmin ? (
+   214→            <Button type="submit" disabled={update.isPending || !name.trim()}>
+   215→              {update.isPending ? t("common.loading") : t("st.save")}
+   216→            </Button>
+   217→          ) : (
+   218→            <p className="text-xs text-muted-foreground">{t("st.viewerNote")}</p>
+   219→          )}
+   220→        </form>
+   221→      </SectionCard>
+   222→
+   223→      <SectionCard title={t("st.identity")}>
+   224→        <dl className="space-y-4 text-sm">
+   225→          <div>
+   226→            <dt className="text-xs text-muted-foreground">{t("st.identity")}</dt>
+   227→            <dd dir="ltr" className="mt-0.5 text-start font-medium tabular-nums">{activeOrg.slug}</dd>
+   228→          </div>
+   229→          <Separator />
+   230→          <div>
+   231→            <dt className="text-xs text-muted-foreground">{t("st.planLabel")}</dt>
+   232→            <dd className="mt-1">
+   233→              <Badge variant="secondary">{lang === "ar" ? plan.nameAr : plan.nameEn}</Badge>
+   234→            </dd>
+   235→          </div>
+   236→          <Separator />
+   237→          <div>
+   238→            <dt className="text-xs text-muted-foreground">{t("st.timezoneLabel")}</dt>
+   239→            <dd className="mt-0.5 font-medium">{t("st.timezoneValue")}</dd>
+   240→            <dd className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+   241→              <Building2 className="size-3.5" />
+   242→              {t("st.tzNote")}
+   243→            </dd>
+   244→          </div>
+   245→        </dl>
+   246→      </SectionCard>
+   247→    </div>
+   248→  );
+   249→}
+   250→
+   251→/* ─────────────────────────── Team ─────────────────────────── */
+   252→
+   253→function TeamTab() {
+   254→  const { t } = useI18n();
+   255→  const { user, activeRole } = useApp();
+   256→  const qc = useQueryClient();
+   257→  const { toast } = useToast();
+   258→  const isAdmin = can(activeRole, "ADMIN");
+   259→
+   260→  const teamQ = useQuery({ queryKey: ["team"], queryFn: () => api.team.list() });
+   261→
+   262→  const [inviteOpen, setInviteOpen] = useState(false);
+   263→  const [inviteEmail, setInviteEmail] = useState("");
+   264→  const [inviteRole, setInviteRole] = useState<Role>("SUPPORT_AGENT");
+   265→  const [invited, setInvited] = useState<InviteDTO | null>(null);
+   266→  // The email input is not inside a <form>, so native type=email validation
+   267→  // never runs — gate the send button on a real shape instead of just
+   268→  // non-emptiness (the server rejects malformed emails, but the round-trip
+   269→  // and error toast are avoidable friction).
+   270→  const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(inviteEmail.trim());
+   271→
+   272→  const invalidate = () => qc.invalidateQueries({ queryKey: ["team"] });
+   273→
+   274→  const invite = useMutation({
+   275→    mutationFn: () => api.team.invite(inviteEmail.trim(), inviteRole),
+   276→    onSuccess: (res) => {
+   277→      setInvited(res.invite);
+   278→      toast({ description: t("st.inviteToast") });
+   279→      invalidate();
+   280→    },
+   281→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   282→  });
+   283→
+   284→  const setRole = useMutation({
+   285→    mutationFn: ({ membershipId, role }: { membershipId: string; role: string }) => api.team.setRole(membershipId, role),
+   286→    onSuccess: () => {
+   287→      toast({ description: t("st.roleChangedToast") });
+   288→      invalidate();
+   289→    },
+   290→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   291→  });
+   292→
+   293→  const remove = useMutation({
+   294→    mutationFn: (membershipId: string) => api.team.remove(membershipId),
+   295→    onSuccess: () => {
+   296→      toast({ description: t("st.removedToast") });
+   297→      invalidate();
+   298→    },
+   299→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   300→  });
+   301→
+   302→  const revoke = useMutation({
+   303→    mutationFn: (inviteId: string) => api.team.revokeInvite(inviteId),
+   304→    onSuccess: () => {
+   305→      toast({ description: t("st.revokeToast") });
+   306→      invalidate();
+   307→    },
+   308→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   309→  });
+   310→
+   311→  const inviteLink = invited && typeof window !== "undefined" ? `${window.location.origin}/?invite=${invited.token}` : "";
+   312→
+   313→  const closeInvite = (open: boolean) => {
+   314→    setInviteOpen(open);
+   315→    if (!open) {
+   316→      setInvited(null);
+   317→      setInviteEmail("");
+   318→      setInviteRole("SUPPORT_AGENT");
+   319→    }
+   320→  };
+   321→
+   322→  return (
+   323→    <div className="space-y-4">
+   324→      <SectionCard
+   325→        title={t("st.tabTeam")}
+   326→        contentClassName="p-0"
+   327→        actions={
+   328→          <Dialog open={inviteOpen} onOpenChange={closeInvite}>
+   329→            <DialogTrigger asChild>
+   330→              <Button size="sm" disabled={!isAdmin}>
+   331→                <UserPlus className="size-4" />
+   332→                {t("st.invite")}
+   333→              </Button>
+   334→            </DialogTrigger>
+   335→            <DialogContent className="sm:max-w-md">
+   336→              {invited ? (
+   337→                <>
+   338→                  <DialogHeader>
+   339→                    <DialogTitle>{t("st.inviteLinkTitle")}</DialogTitle>
+   340→                    <DialogDescription>{t("st.inviteLinkHint")}</DialogDescription>
+   341→                  </DialogHeader>
+   342→                  <div className="flex items-center gap-2">
+   343→                    <code dir="ltr" className="scroll-slim min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2 text-xs">
+   344→                      {inviteLink}
+   345→                    </code>
+   346→                    <Button
+   347→                      variant="outline"
+   348→                      size="icon"
+   349→                      aria-label={t("common.copy")}
+   350→                      onClick={async () => {
+   351→                        try {
+   352→                          await navigator.clipboard.writeText(inviteLink);
+   353→                          toast({ description: t("common.copied") });
+   354→                        } catch {
+   355→                          toast({ description: t("common.error"), variant: "destructive" });
+   356→                        }
+   357→                      }}
+   358→                    >
+   359→                      <Copy className="size-4" />
+   360→                    </Button>
+   361→                  </div>
+   362→                  <DialogFooter>
+   363→                    <Button onClick={() => closeInvite(false)}>{t("st.inviteDone")}</Button>
+   364→                  </DialogFooter>
+   365→                </>
+   366→              ) : (
+   367→                <>
+   368→                  <DialogHeader>
+   369→                    <DialogTitle>{t("st.inviteTitle")}</DialogTitle>
+   370→                  </DialogHeader>
+   371→                  <div className="space-y-3">
+   372→                    <div className="space-y-1.5">
+   373→                      <Label htmlFor="inv-email">{t("st.inviteEmail")}</Label>
+   374→                      <Input
+   375→                        id="inv-email"
+   376→                        dir="ltr"
+   377→                        type="email"
+   378→                        value={inviteEmail}
+   379→                        onChange={(e) => setInviteEmail(e.target.value)}
+   380→                        placeholder="name@company.sa"
+   381→                        className="text-start"
+   382→                      />
+   383→                    </div>
+   384→                    <div className="space-y-1.5">
+   385→                      <Label htmlFor="inv-role">{t("st.inviteRole")}</Label>
+   386→                      <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as Role)}>
+   387→                        <SelectTrigger id="inv-role" className="w-full">
+   388→                          <SelectValue />
+   389→                        </SelectTrigger>
+   390→                        <SelectContent>
+   391→                          {ASSIGNABLE.map((r) => (
+   392→                            <SelectItem key={r} value={r}>
+   393→                              {t(ROLE_LABEL[r])}
+   394→                            </SelectItem>
+   395→                          ))}
+   396→                        </SelectContent>
+   397→                      </Select>
+   398→                    </div>
+   399→                  </div>
+   400→                  <DialogFooter>
+   401→                    <Button variant="outline" onClick={() => closeInvite(false)}>{t("common.cancel")}</Button>
+   402→                    <Button disabled={invite.isPending || !inviteEmailOk} onClick={() => invite.mutate()}>
+   403→                      {invite.isPending ? t("common.loading") : t("st.inviteSend")}
+   404→                    </Button>
+   405→                  </DialogFooter>
+   406→                </>
+   407→              )}
+   408→            </DialogContent>
+   409→          </Dialog>
+   410→        }
+   411→      >
+   412→        {teamQ.isLoading ? (
+   413→          <div className="space-y-3 p-4">
+   414→            {Array.from({ length: 3 }).map((_, i) => (
+   415→              <div key={i} className="flex items-center gap-3">
+   416→                <Skeleton className="size-9 rounded-full" />
+   417→                <Skeleton className="h-4 flex-1" />
+   418→                <Skeleton className="h-6 w-24" />
+   419→              </div>
+   420→            ))}
+   421→          </div>
+   422→        ) : teamQ.isError ? (
+   423→          <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
+   424→            <AlertTriangle className="size-4" />
+   425→            <span>{errorMessage(teamQ.error)}</span>
+   426→            <Button variant="outline" size="sm" onClick={() => teamQ.refetch()}>
+   427→              <RefreshCw className="size-3.5" />
+   428→              {t("common.retry")}
+   429→            </Button>
+   430→          </div>
+   431→        ) : (
+   432→          <div className="overflow-x-auto">
+   433→            <Table>
+   434→              <TableHeader>
+   435→                <TableRow>
+   436→                  <TableHead>{t("st.colMember")}</TableHead>
+   437→                  <TableHead>{t("st.colRole")}</TableHead>
+   438→                  <TableHead className="text-end">{t("st.colActions")}</TableHead>
+   439→                </TableRow>
+   440→              </TableHeader>
+   441→              <TableBody>
+   442→                {(teamQ.data?.members ?? []).map((m: TeamMemberDTO) => (
+   443→                  <TableRow key={m.id}>
+   444→                    <TableCell>
+   445→                      <div className="flex items-center gap-3">
+   446→                        <Avatar name={m.name} />
+   447→                        <div className="min-w-0">
+   448→                          <div className="truncate text-sm font-medium">{m.name}</div>
+   449→                          <div dir="ltr" className="truncate text-xs text-muted-foreground text-start">{m.email}</div>
+   450→                        </div>
+   451→                      </div>
+   452→                    </TableCell>
+   453→                    <TableCell>
+   454→                      <Select
+   455→                        value={m.role}
+   456→                        onValueChange={(v) => setRole.mutate({ membershipId: m.id, role: v })}
+   457→                        // OWNER rows are immutable; your own row is locked too —
+   458→                        // demoting yourself strips your permissions mid-session
+   459→                        // with no one guaranteed able to undo it (also enforced
+   460→                        // server-side by team/role).
+   461→                        disabled={!isAdmin || m.role === "OWNER" || m.userId === user?.id}
+   462→                      >
+   463→                        <SelectTrigger className="w-36">
+   464→                          <SelectValue />
+   465→                        </SelectTrigger>
+   466→                        <SelectContent>
+   467→                          {m.role === "OWNER" ? <SelectItem value="OWNER">{t("st.roleOwner")}</SelectItem> : null}
+   468→                          {ASSIGNABLE.map((r) => (
+   469→                            <SelectItem key={r} value={r}>
+   470→                              {t(ROLE_LABEL[r])}
+   471→                            </SelectItem>
+   472→                          ))}
+   473→                        </SelectContent>
+   474→                      </Select>
+   475→                    </TableCell>
+   476→                    <TableCell className="text-end">
+   477→                      {isAdmin && m.role !== "OWNER" && m.userId !== user?.id ? (
+   478→                        <AlertDialog>
+   479→                          <AlertDialogTrigger asChild>
+   480→                            <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-destructive" aria-label={t("st.removeMember")}>
+   481→                              <Trash2 className="size-4" />
+   482→                            </Button>
+   483→                          </AlertDialogTrigger>
+   484→                          <AlertDialogContent>
+   485→                            <AlertDialogHeader>
+   486→                              <AlertDialogTitle>{t("st.removeMemberTitle", { name: m.name })}</AlertDialogTitle>
+   487→                              <AlertDialogDescription>{t("st.removeMemberDesc")}</AlertDialogDescription>
+   488→                            </AlertDialogHeader>
+   489→                            <AlertDialogFooter>
+   490→                              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+   491→                              <AlertDialogAction
+   492→                                className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive/60"
+   493→                                disabled={remove.isPending}
+   494→                                onClick={() => remove.mutate(m.id)}
+   495→                              >
+   496→                                {remove.isPending ? <span className="block size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden /> : null}
+   497→                                {t("common.confirm")}
+   498→                              </AlertDialogAction>
+   499→                            </AlertDialogFooter>
+   500→                          </AlertDialogContent>
+   501→                        </AlertDialog>
+   502→                      ) : null}
+   503→                    </TableCell>
+   504→                  </TableRow>
+   505→                ))}
+   506→              </TableBody>
+   507→            </Table>
+   508→          </div>
+   509→        )}
+   510→      </SectionCard>
+   511→
+   512→      {/* Pending invites */}
+   513→      <SectionCard title={t("st.pending")}>
+   514→        {teamQ.isLoading ? (
+   515→          <Skeleton className="h-16 w-full rounded-lg" />
+   516→        ) : !teamQ.data?.invites.length ? (
+   517→          <p className="py-4 text-center text-sm text-muted-foreground">{t("st.noInvites")}</p>
+   518→        ) : (
+   519→          <ul className="divide-y">
+   520→            {teamQ.data.invites.map((inv) => (
+   521→              <li key={inv.id} className="flex items-center justify-between gap-3 py-2.5">
+   522→                <div className="flex min-w-0 items-center gap-3">
+   523→                  <Avatar name={inv.email} className="size-8" />
+   524→                  <div className="min-w-0">
+   525→                    <div dir="ltr" className="truncate text-sm text-start">{inv.email}</div>
+   526→                    <div className="text-xs text-muted-foreground">{t(ROLE_LABEL[inv.role])}</div>
+   527→                  </div>
+   528→                </div>
+   529→                {isAdmin ? (
+   530→                  <Button
+   531→                    variant="ghost"
+   532→                    size="sm"
+   533→                    className="text-muted-foreground hover:text-destructive"
+   534→                    disabled={revoke.isPending}
+   535→                    onClick={() => revoke.mutate(inv.id)}
+   536→                  >
+   537→                    <X className="size-3.5" />
+   538→                    {t("st.revoke")}
+   539→                  </Button>
+   540→                ) : null}
+   541→              </li>
+   542→            ))}
+   543→          </ul>
+   544→        )}
+   545→      </SectionCard>
+   546→    </div>
+   547→  );
+   548→}
+   549→
+   550→/* ─────────────────────────── Data & privacy ─────────────────────────── */
+   551→
+   552→function DataTab() {
+   553→  const { t } = useI18n();
+   554→  const { activeOrg, activeRole, setActiveOrg } = useApp();
+   555→  const qc = useQueryClient();
+   556→  const { toast } = useToast();
+   557→  const isAdmin = can(activeRole, "ADMIN");
+   558→  // Server enforces OWNER for org deletion — gating the UI on ADMIN would let
+   559→  // non-owners reach an enabled danger zone that always 403s.
+   560→  const isOwner = activeRole === "OWNER";
+   561→  const [confirmName, setConfirmName] = useState("");
+   562→  const [dangerOpen, setDangerOpen] = useState(false);
+   563→
+   564→  const update = useMutation({
+   565→    mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
+   566→    onSuccess: (res) => {
+   567→      qc.invalidateQueries({ queryKey: ["me"] });
+   568→      toast({ description: t("st.savedToast") });
+   569→      if (res.org) setActiveOrg(res.org, activeRole);
+   570→    },
+   571→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   572→  });
+   573→
+   574→  const exportAll = useMutation({
+   575→    mutationFn: () => api.data.exportAll(),
+   576→    onSuccess: (res) => {
+   577→      const blob = new Blob([res.json], { type: "application/json" });
+   578→      const url = URL.createObjectURL(blob);
+   579→      const a = document.createElement("a");
+   580→      a.href = url;
+   581→      a.download = "wasil-export.json";
+   582→      document.body.appendChild(a);
+   583→      a.click();
+   584→      a.remove();
+   585→      URL.revokeObjectURL(url);
+   586→      toast({ description: t("st.exportToast") });
+   587→    },
+   588→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   589→  });
+   590→
+   591→  const deleteAll = useMutation({
+   592→    // The typed confirmation must be transmitted — the server rejects an empty
+   593→    // body with 400 before any role check.
+   594→    mutationFn: (name: string) => api.data.deleteAll(name),
+   595→    onSuccess: () => {
+   596→      toast({ description: t("st.dangerToast") });
+   597→      setConfirmName("");
+   598→      setDangerOpen(false);
+   599→      qc.invalidateQueries();
+   600→    },
+   601→    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+   602→  });
+   603→
+   604→  if (!activeOrg) return null;
+   605→
+   606→  return (
+   607→    <div className="grid gap-4 lg:grid-cols-2">
+   608→      {/* Retention */}
+   609→      <SectionCard title={t("st.retention")}>
+   610→        <div className="max-w-xs space-y-1.5">
+   611→          <Label htmlFor="retention">{t("st.retention")}</Label>
+   612→          <Select
+   613→            value={String(activeOrg.dataRetentionDays)}
+   614→            onValueChange={(v) => isAdmin && update.mutate({ dataRetentionDays: Number(v) })}
+   615→            disabled={!isAdmin}
+   616→          >
+   617→            <SelectTrigger id="retention" className="w-full">
+   618→              <SelectValue />
+   619→            </SelectTrigger>
+   620→            <SelectContent>
+   621→              {RETENTION_OPTIONS.map((d) => (
+   622→                <SelectItem key={d} value={String(d)}>
+   623→                  {t("st.retentionDays", { days: d })}
+   624→                </SelectItem>
+   625→              ))}
+   626→            </SelectContent>
+   627→          </Select>
+   628→          <p className="text-xs text-muted-foreground">{t("st.retentionHint")}</p>
+   629→        </div>
+   630→        <p className="mt-6 flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
+   631→          <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+   632→          {t("st.pdpl")}
+   633→        </p>
+   634→      </SectionCard>
+   635→
+   636→      {/* Export */}
+   637→      <SectionCard title={t("st.exportTitle")} subtitle={t("st.exportDesc")}>
+   638→        <Button disabled={exportAll.isPending} onClick={() => exportAll.mutate()}>
+   639→          <Download className="size-4" />
+   640→          {exportAll.isPending ? t("common.loading") : t("st.exportBtn")}
+
+[showing lines 1-640 of 1230; use offset=641 with limit to continue reading]

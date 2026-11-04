@@ -1,19 +1,19 @@
 "use client";
 // Analytics — period chips + custom range, KPI grid, growth & leads charts, agents table, usage panel.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import {
-  AlertTriangle, Bot, CalendarDays, CheckCircle2, Coins, MessageSquare, MessagesSquare,
+  AlertTriangle, Bot, CalendarDays, CheckCircle2, Coins, Download, MessageSquare, MessagesSquare,
   RefreshCw, Target, ThumbsDown, ThumbsUp, UserPlus, Users,
 } from "lucide-react";
 import type { AnalyticsRange } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
-import { EmptyState, PageHeader, SectionCard, StatCard, UsageMeter } from "@/components/shared/ui-bits";
+import { EmptyState, PageHeader, SectionCard, Spinner, StatCard, UsageMeter } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,6 +47,24 @@ export function AnalyticsView() {
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [customOpen, setCustomOpen] = useState(false);
+
+  // CSV export — plain navigation download (`window.location.href`); the
+  // pending flag only drives the button spinner and is revoked after 3s
+  // (href downloads give no onload signal to await).
+  const [exporting, setExporting] = useState(false);
+  const exportTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (exportTimer.current) window.clearTimeout(exportTimer.current);
+    },
+    [],
+  );
+  const exportCsv = () => {
+    setExporting(true);
+    window.location.href = "/api/conversations/export";
+    if (exportTimer.current) window.clearTimeout(exportTimer.current);
+    exportTimer.current = window.setTimeout(() => setExporting(false), 3000);
+  };
 
   const rangeKey = range.key === "custom" ? `custom:${range.from ?? ""}:${range.to ?? ""}` : range.key;
 
@@ -96,45 +114,59 @@ export function AnalyticsView() {
         title={t("an.title")}
         subtitle={t("an.subtitle")}
         actions={
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-card p-1.5">
-            {RANGES.map((r) => (
-              <Button
-                key={r.key}
-                size="sm"
-                variant={range.key === r.key ? "default" : "ghost"}
-                className="h-8 px-3 text-xs"
-                onClick={() => setRange({ key: r.key })}
-              >
-                {t(r.labelKey)}
-              </Button>
-            ))}
-            <Popover open={customOpen} onOpenChange={setCustomOpen}>
-              <PopoverTrigger asChild>
+          <>
+            {/* 44px hit area on mobile, toolbar height on desktop. */}
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-11 px-3.5 sm:h-8"
+              onClick={exportCsv}
+              disabled={exporting}
+              title={t("exports.exportHint")}
+            >
+              {exporting ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
+              {t("exports.exportCsv")}
+            </Button>
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-card p-1.5">
+              {RANGES.map((r) => (
                 <Button
+                  key={r.key}
                   size="sm"
-                  variant={range.key === "custom" ? "default" : "ghost"}
+                  variant={range.key === r.key ? "default" : "ghost"}
                   className="h-8 px-3 text-xs"
+                  onClick={() => setRange({ key: r.key })}
                 >
-                  {range.key === "custom" && range.from && range.to ? (
-                    <span dir="ltr">{range.from} → {range.to}</span>
-                  ) : (
-                    t("an.custom")
-                  )}
+                  {t(r.labelKey)}
                 </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-72 space-y-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted-foreground" htmlFor="an-from">{t("an.customFrom")}</label>
-                  <Input id="an-from" type="date" dir="ltr" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted-foreground" htmlFor="an-to">{t("an.customTo")}</label>
-                  <Input id="an-to" type="date" dir="ltr" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
-                </div>
-                <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
-              </PopoverContent>
-            </Popover>
-          </div>
+              ))}
+              <Popover open={customOpen} onOpenChange={setCustomOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant={range.key === "custom" ? "default" : "ghost"}
+                    className="h-8 px-3 text-xs"
+                  >
+                    {range.key === "custom" && range.from && range.to ? (
+                      <span dir="ltr">{range.from} → {range.to}</span>
+                    ) : (
+                      t("an.custom")
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72 space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor="an-from">{t("an.customFrom")}</label>
+                    <Input id="an-from" type="date" dir="ltr" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted-foreground" htmlFor="an-to">{t("an.customTo")}</label>
+                    <Input id="an-to" type="date" dir="ltr" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+                  </div>
+                  <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
+                </PopoverContent>
+              </Popover>
+            </div>
+          </>
         }
       />
 

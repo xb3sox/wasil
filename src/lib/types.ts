@@ -94,6 +94,20 @@ export interface AgentActions {
   appointmentBooking?: boolean;
   appointmentServices?: string[];
   escalateOnUnknown?: boolean;
+  /** Chatbase-style AI Actions: agent calls external HTTP APIs mid-conversation. */
+  customActions?: CustomAction[];
+}
+
+export interface CustomAction {
+  id: string;
+  name: string;
+  description: string;
+  method: "GET" | "POST";
+  /** May contain "{query}" — replaced with the URL-encoded latest user message. */
+  url: string;
+  headers?: Record<string, string>;
+  body?: string;
+  triggerKeywords: string[];
 }
 
 export interface WidgetConfig {
@@ -105,6 +119,12 @@ export interface WidgetConfig {
   suggestedPrompts?: string[];
   /** "Powered by واصل" badge — on by default; can be disabled (white-label). */
   showBranding?: boolean;
+  /** Auto-open the panel after N seconds (0 = off). */
+  delay?: number;
+  /** Hide the branding badge (white-label). ANDed with showBranding. */
+  hideBranding?: boolean;
+  /** 1–2 grapheme letter shown in the header avatar; ""/absent = derive from displayName. */
+  avatarInitial?: string;
 }
 
 export interface KnowledgeSourceDTO {
@@ -112,6 +132,9 @@ export interface KnowledgeSourceDTO {
   orgId: string;
   agentId?: string | null;
   type: KnowledgeType;
+  /** Crawler stats (URL sources only). */
+  pagesFound?: number;
+  pagesFailed?: number;
   title: string;
   location?: string | null;
   status: KnowledgeStatus;

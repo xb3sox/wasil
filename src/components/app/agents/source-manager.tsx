@@ -10,6 +10,7 @@ import { isValidHttpUrl } from "@/lib/utils";
 import type { KnowledgeSourceDTO, KnowledgeType } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -127,9 +128,20 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
   });
 
   const addUrlMut = useMutation({
-    mutationFn: (v: { url: string }) => api.knowledge.addUrl({ ...v, agentId: effectiveAgentId }),
-    onSuccess: () => {
-      toast({ title: t("agents.smAddedToast") });
+    // `crawl` rides along as an extra JSON field — api.ts's addUrl signature
+    // doesn't declare it yet (spread props skip excess-property checks) and the
+    // URL route accepts it optionally.
+    mutationFn: (v: { url: string; crawl?: boolean }) => api.knowledge.addUrl({ ...v, agentId: effectiveAgentId }),
+    onSuccess: (src, vars) => {
+      const info = src as KnowledgeSourceDTO & { pagesFound?: number; pagesFailed?: number };
+      if (vars.crawl) {
+        // Interpolated numbers stay plain Latin digits in both locales.
+        const parts = [t("crawler.crawled", { pages: info.pagesFound ?? 1 })];
+        if (info.pagesFailed) parts.push(t("crawler.crawlFailed", { failed: info.pagesFailed }));
+        toast({ title: parts.join(" · ") });
+      } else {
+        toast({ title: t("agents.smAddedToast") });
+      }
       invalidate();
       setAddKind(null);
     },
@@ -377,7 +389,7 @@ export function SourceManager({ agentId, showAgentFilter = false }: { agentId?: 
         onClose={() => setAddKind(null)}
         onFile={(file) => uploadMut.mutate({ file })}
         uploadBusy={uploadMut.isPending}
-        onUrl={(url) => addUrlMut.mutate({ url })}
+        onUrl={(url, crawl) => addUrlMut.mutate({ url, crawl })}
         urlBusy={addUrlMut.isPending}
         onText={(title, text) => addTextMut.mutate({ title, text })}
         textBusy={addTextMut.isPending}
@@ -477,7 +489,7 @@ function AddSourceDialog({
   onClose: () => void;
   onFile: (file: File) => void;
   uploadBusy: boolean;
-  onUrl: (url: string) => void;
+  onUrl: (url: string, crawl: boolean) => void;
   urlBusy: boolean;
   onText: (title: string, text: string) => void;
   textBusy: boolean;
@@ -489,6 +501,7 @@ function AddSourceDialog({
   const [file, setFile] = React.useState<File | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
   const [url, setUrl] = React.useState("");
+  const [crawl, setCrawl] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [text, setText] = React.useState("");
   const [question, setQuestion] = React.useState("");
@@ -500,6 +513,7 @@ function AddSourceDialog({
       setFile(null);
       setDragOver(false);
       setUrl("");
+      setCrawl(false);
       setTitle("");
       setText("");
       setQuestion("");
@@ -530,7 +544,7 @@ function AddSourceDialog({
       // Auto-prepend https:// for protocol-less input — parity with the wizard.
       const u = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw) ? raw : `https://${raw}`;
       if (!isValidHttpUrl(u)) return;
-      onUrl(u);
+      onUrl(u, crawl);
       return;
     }
     if (kind === "text") {
@@ -595,10 +609,22 @@ function AddSourceDialog({
         ) : null}
 
         {kind === "url" ? (
-          <div className="space-y-2">
-            <Label htmlFor="sm-url">{t("agents.knUrlLabel")}</Label>
-            <Input id="sm-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} />
-            <p className="text-xs text-muted-foreground">{t("agents.smUrlNote")}</p>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="sm-url">{t("agents.knUrlLabel")}</Label>
+              <Input id="sm-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} />
+              <p className="text-xs text-muted-foreground">{t("agents.smUrlNote")}</p>
+            </div>
+            <label
+              htmlFor="sm-url-crawl"
+              className="flex cursor-pointer items-start gap-2.5 rounded-lg border bg-muted/30 p-3 transition-colors hover:bg-muted/50"
+            >
+              <Checkbox id="sm-url-crawl" checked={crawl} onCheckedChange={(v) => setCrawl(v === true)} disabled={busy} className="mt-0.5" />
+              <span className="min-w-0 space-y-0.5">
+                <span className="block text-sm font-medium leading-snug">{t("crawler.crawlOption")}</span>
+                <span className="block text-xs text-muted-foreground leading-snug">{t("crawler.crawlHint")}</span>
+              </span>
+            </label>
           </div>
         ) : null}
 
