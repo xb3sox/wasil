@@ -3,14 +3,16 @@ import { db } from "@/lib/db";
 import { createSession, setActiveOrg } from "@/lib/server/auth";
 import { ensureDemoData, DEMO_EMAIL } from "@/lib/server/demo";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
-import { DEMO_MODE } from "@/lib/server/config";
+import { DEMO_MODE, IS_PROD } from "@/lib/server/config";
 import { API_ERROR_CODES } from "@/lib/types";
 
 /** Known-credential demo accounts, one per permission tier. */
 const DEMO_ACCOUNT_BY_ROLE: Record<string, string> = {
   OWNER: DEMO_EMAIL,
   PLATFORM: "platform@wasil.ai",
-  ADMIN: "admin@wasil.ai",
+  // F-11: workspace-admin@wasil.ai (renamed from admin@wasil.ai — the old
+  // mailbox suggested Wasil platform staff; this persona is a WORKSPACE admin).
+  ADMIN: "workspace-admin@wasil.ai",
   AGENT_MANAGER: "manager@wasil.ai",
   SUPPORT_AGENT: "noura@wasil.ai",
   VIEWER: "viewer@wasil.ai",
@@ -22,9 +24,10 @@ export async function POST(req: Request) {
   try {
     // Demo endpoints are a sandbox/demo affordance, not a production surface —
     // they mint a known-credential session (demo1234) and seed fake data.
-    // Gated by DEMO_MODE (config: DEMO_MODE env, defaulting ON in dev, OFF in
-    // production unless explicitly opted in).
-    if (!DEMO_MODE) {
+    // F-03 (audit): DEMO_MODE alone is not enough — an operator who sets
+    // DEMO_MODE=true in production would expose a one-click PLATFORM-ADMIN
+    // session. Production is therefore a HARD block, regardless of env opt-in.
+    if (IS_PROD || !DEMO_MODE) {
       throw new HttpError(API_ERROR_CODES.NOT_FOUND, "غير موجود", 404);
     }
     const rl = rateLimit(`demo:${clientIp(req as Request)}`, 12, 10 * 60_000);

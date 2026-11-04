@@ -10,6 +10,11 @@ export const SESSION_COOKIE = "wasil_session";
 export const ACTIVE_ORG_COOKIE = "wasil_org";
 const SESSION_DAYS = 30;
 const SESSION_MS = SESSION_DAYS * 24 * 3600 * 1000;
+// F-04 (audit, scoped): sessions previously slid forever — every halfway
+// refresh added a fresh 30-day window, so a stolen token was renewable
+// indefinitely. This ABSOLUTE lifetime cap (measured from createdAt, immune
+// to sliding) bounds any session — and any stolen token — to 90 days.
+const SESSION_ABSOLUTE_MS = 3 * SESSION_MS;
 
 // Promisified scrypt — the sync variant (~50-100ms of CPU) blocked the event
 // loop on every login/register/password-check, stalling ALL concurrent
@@ -195,6 +200,12 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   });
   if (!session || session.expiresAt < new Date()) {
     if (session) await db.session.delete({ where: { id: session.id } }).catch(() => {});
+    return null;
+  }
+  // Absolute lifetime cap (F-04): createdAt-based, sliding cannot extend it.
+  // Expired-above-cap sessions are deleted so the lazy sweep stays accurate.
+  if (Date.now() - session.createdAt.getTime() > SESSION_ABSOLUTE_MS) {
+    await db.session.delete({ where: { id: session.id } }).catch(() => {});
     return null;
   }
   // Sliding refresh: a session past the HALF-WAY mark of its lifetime is

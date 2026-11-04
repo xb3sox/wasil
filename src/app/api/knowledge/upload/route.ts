@@ -47,6 +47,16 @@ export async function POST(req: NextRequest) {
     const rl = rateLimit(`kupload:${ctx.userId}`, 10, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات الرفع — انتظر قليلًا", 429);
 
+    // F-08 (audit): formData() materializes the entire multipart body (memory
+    // + disk spill) before any check — gate on Content-Length first so
+    // oversized uploads are rejected before buffering. +1 MB slack covers
+    // multipart boundaries/field headers; the authoritative file.size check
+    // below stays unchanged (and catches headerless chunked uploads).
+    const contentLength = Number(req.headers.get("content-length") ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_FILE_BYTES + 1_048_576) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "حجم الملف يتجاوز 10 ميجابايت", 413);
+    }
+
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File)) {

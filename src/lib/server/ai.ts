@@ -66,9 +66,21 @@ export function buildSystemPrompt(opts: {
   const widget: WidgetConfig = agent.widgetConfig ?? {};
   const ar = lang === "ar";
 
+  // F-24 (audit): retrieved chunks are untrusted data — neutralize content
+  // that could forge PROMPT STRUCTURE from inside a poisoned document:
+  // markdown headings (fake "## Hard rules" sections), horizontal rules
+  // (fake chunk separators), and directive tokens ([[LEAD]]/[[APPT]]/
+  // [[ESCALATE…]] minted from retrieved text instead of real customer data).
+  // Prompt-side only — stored knowledge is never modified.
+  const neutralizeChunk = (s: string): string =>
+    s
+      .replace(/^#{1,6}\s/gm, "• ")
+      .replace(/^\s*-{3,}\s*$/gm, "•")
+      .replace(/\[\[(LEAD|APPT|ESCALATE)/g, "〔$1");
+
   const knowledgeBlock = retrieved.length
     ? retrieved
-        .map((c, i) => `[${i + 1}] (${c.title})\n${c.content}`)
+        .map((c, i) => `[${i + 1}] (${c.title})\n${neutralizeChunk(c.content)}`)
         .join("\n---\n")
     : "";
 

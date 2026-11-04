@@ -49,6 +49,7 @@ export const AUDIT_ACTIONS = {
   TEAM_INVITE: "team.invite",
   TEAM_REVOKE: "team.revoke",
   TEAM_ROLE_CHANGE: "team.role_change",
+  TEAM_OWNERSHIP_TRANSFER: "team.ownership_transfer",
   TEAM_REMOVE: "team.remove",
   PLAN_CHANGE: "billing.plan_change",
   CHANNEL_CONNECT: "channel.connect",

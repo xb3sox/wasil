@@ -25,7 +25,8 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
     <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-4 py-10 sm:py-14">
       <Link href="/" className="mb-8 inline-flex items-center gap-2 self-start text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
         <img src="/logo.svg" alt="" width={28} height={28} className="rounded-lg" />
-        واصل AI
+        {/* F-12: brand follows the UI language */}
+        {lang === "en" ? "Wasil AI" : "واصل AI"}
       </Link>
       <h1 className="text-2xl font-bold tracking-tight rtl:tracking-normal">{title}</h1>
       <span className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-warning/15 px-2.5 py-1 text-xs font-bold text-warning">
@@ -40,7 +41,8 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
         {otherLabel}
       </Link>
       <p className="mt-auto pt-10 text-xs text-muted-foreground">
-        © {new Date().getFullYear()} واصل AI — {lang === "en" ? "Wasil AI" : "واصل AI"}
+        {/* F-12: exactly one brand string per language */}
+        © {new Date().getFullYear()} {lang === "en" ? "Wasil AI" : "واصل AI"}
       </p>
     </main>
   );

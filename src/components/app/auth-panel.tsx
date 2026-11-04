@@ -38,7 +38,7 @@ type AuthMode = "signin" | "signup" | "forgot" | "reset";
 const DEMO_ACCOUNTS: { role: string; labelKey: string; email: string; landing: View }[] = [
   { role: "OWNER", labelKey: "st.roleOwner", email: "demo@wasil.ai", landing: "overview" },
   { role: "PLATFORM", labelKey: "auth.demoPlatform", email: "platform@wasil.ai", landing: "platform" },
-  { role: "ADMIN", labelKey: "st.roleAdmin", email: "admin@wasil.ai", landing: "overview" },
+  { role: "ADMIN", labelKey: "st.roleAdmin", email: "workspace-admin@wasil.ai", landing: "overview" }, // F-11: renamed from admin@wasil.ai
   { role: "AGENT_MANAGER", labelKey: "st.roleAgentManager", email: "manager@wasil.ai", landing: "overview" },
   { role: "SUPPORT_AGENT", labelKey: "st.roleSupportAgent", email: "noura@wasil.ai", landing: "inbox" },
   { role: "VIEWER", labelKey: "st.roleViewer", email: "viewer@wasil.ai", landing: "overview" },

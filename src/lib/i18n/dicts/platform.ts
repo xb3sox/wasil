@@ -11,8 +11,10 @@ export const platform = {
       kpiOrgs: "المساحات",
       kpiUsers: "المستخدمون",
       kpiAgents: "الوكلاء",
-      kpiConversations: "محادثات ٣٠ يومًا",
-      kpiMessages: "رسائل ٣٠ يومًا",
+      // F-19: Latin digits + one shared abbreviation ("30ي", mirroring EN "30d")
+      // across all 30-day labels — KPI cards and table header use the same style.
+      kpiConversations: "محادثات 30ي",
+      kpiMessages: "رسائل 30ي",
       kpiSuspended: "معلّقة",
       kpiTrialing: "قيد التجربة",
       tenants: "المساحات",
@@ -20,7 +22,7 @@ export const platform = {
       plan: "الخطة",
       members: "الأعضاء",
       agentsCol: "الوكلاء",
-      msgs30: "رسائل ٣٠ي",
+      msgs30: "رسائل 30ي",
       created: "تاريخ الإنشاء",
       status: "الحالة",
       active: "نشطة",
@@ -44,7 +46,8 @@ export const platform = {
     pl: {
       title: "Platform operations",
       subtitle: "Wasil staff console — all workspaces, users, and usage. Fully separate from workspace roles.",
-      nav: "Platform admin",
+      // F-11: "staff" avoids colliding with the org role "Workspace admin"
+      nav: "Platform staff",
       kpiOrgs: "Workspaces",
       kpiUsers: "Users",
       kpiAgents: "Agents",

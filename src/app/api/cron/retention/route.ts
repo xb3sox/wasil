@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { handleApiError, jsonOk } from "@/lib/server/http";
 import { runRetentionSweep } from "@/lib/server/retention";
 import { CRON_SECRET, IS_PROD, DEMO_MODE } from "@/lib/server/config";
@@ -19,7 +20,14 @@ export async function POST(req: NextRequest) {
     } else {
       const auth = req.headers.get("authorization") ?? "";
       const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
-      if (token !== CRON_SECRET) return new Response(null, { status: 404 });
+      // F-20 (audit): `token !== CRON_SECRET` leaks match-prefix timing.
+      // Compare SHA-256 digests via timingSafeEqual instead — hashing
+      // normalizes both sides to a fixed 32-byte length (timingSafeEqual's
+      // hard requirement) and erases any length difference between the
+      // presented token and the configured secret.
+      const given = createHash("sha256").update(token).digest();
+      const expected = createHash("sha256").update(CRON_SECRET).digest();
+      if (!timingSafeEqual(given, expected)) return new Response(null, { status: 404 });
     }
     const result = await runRetentionSweep();
     return jsonOk(result);

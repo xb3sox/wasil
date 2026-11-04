@@ -31,8 +31,10 @@ const COPY = {
         a: "القنوات ← واتساب: أدخل معرّف رقم الهاتف ومعرّف WABA من حساب Meta Cloud API، ثم في Meta أضف رابط الويب هوك: https://نطاقك/api/webhooks/whatsapp ورمز التحقق الظاهر في صفحة القنوات.",
       },
       {
+        // F-11: owner/admin separated — org roles never called "أدمن";
+        // platform staff administration is a separate Wasil-team scope.
         q: "ما صلاحيات كل دور في الفريق؟",
-        a: "المالك والأدمن: كل الإعدادات والفواتير والفريق. مدير الوكلاء: الوكلاء والمعرفة وصندوق الوارد والمحادثات. موظف الدعم: صندوق الوارد والمحادثات فقط. المشاهد: قراءة فقط.",
+        a: "مالك المساحة: كل الإعدادات والفواتير والفريق. مدير المساحة: إدارة الفريق والوكلاء دون الفواتير. مدير الوكلاء: الوكلاء والمعرفة وصندوق الوارد والمحادثات. موظف الدعم: صندوق الوارد والمحادثات فقط. المشاهد: قراءة فقط. هذه الأدوار تخص المساحة فقط — إدارة منصة واصل صلاحية منفصلة لفريق واصل.",
       },
       {
         q: "كيف يعمل الحساب التجريبي والترقية؟",
@@ -50,7 +52,7 @@ const COPY = {
   },
   en: {
     title: "Help Center",
-    sub: "Quick answers to the most common questions about Wasl AI.",
+    sub: "Quick answers to the most common questions about Wasil AI.", // F-12: brand typo
     cta: "Back to dashboard",
     contact: "Didn't find what you need? Email us at support@wasil.ai",
     faq: [
@@ -71,8 +73,10 @@ const COPY = {
         a: "Channels → WhatsApp: enter your Phone Number ID and WABA ID from Meta Cloud API, then in Meta set the webhook URL to https://your-domain/api/webhooks/whatsapp with the verify token shown in the Channels page.",
       },
       {
+        // F-11: owner/admin separated; platform staff administration is a
+        // separate Wasil-team scope, not a workspace role.
         q: "What can each team role do?",
-        a: "Owner/Admin: everything, including billing and team management. Agent Manager: agents, knowledge, inbox. Support Agent: inbox and conversations only. Viewer: read-only access.",
+        a: "Workspace owner: everything, including billing and team management. Workspace admin: team and agent management, without billing. Agent Manager: agents, knowledge, inbox. Support Agent: inbox and conversations only. Viewer: read-only access. These roles apply to this workspace only — Wasil platform staff administration is separate.",
       },
       {
         q: "How does the trial and upgrading work?",
@@ -98,7 +102,8 @@ export default async function HelpPage() {
     <main className="mx-auto w-full max-w-2xl px-4 py-10 sm:py-14">
       <Link href="/" className="mb-8 inline-flex items-center gap-2 self-start text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
         <img src="/logo.svg" alt="" width={28} height={28} className="rounded-lg" />
-        واصل AI
+        {/* F-12: brand follows the UI language */}
+        {lang === "en" ? "Wasil AI" : "واصل AI"}
       </Link>
       <h1 className="text-2xl font-bold tracking-tight rtl:tracking-normal">{c.title}</h1>
       <p className="mt-2 text-sm text-muted-foreground">{c.sub}</p>
@@ -115,7 +120,8 @@ export default async function HelpPage() {
           </details>
         ))}
       </div>
-      <p className="mt-6 text-sm text-muted-foreground" dir="ltr">
+      {/* F-18: dir=auto — the AR sentence must read RTL even with a trailing LTR email */}
+      <p className="mt-6 text-sm text-muted-foreground" dir="auto">
         {c.contact}
       </p>
       <Link href="/" className={buttonVariants({ variant: "outline", className: "mt-6 min-h-11" })}>

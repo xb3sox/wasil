@@ -5,6 +5,8 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { newToken, hashToken } from "@/lib/server/auth";
 import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
+import { getEntitlements } from "@/lib/server/usage";
+import { riyadhDayKey } from "@/lib/tz";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -16,6 +18,16 @@ const schema = z.object({
   conversationId: z.string().max(64).optional(),
   sessionToken: z.string().min(32).max(64).optional(),
 });
+
+// ── F-06 (audit): session-creation flood caps — parity with the message
+// route's daily ceilings. The burst limiter in POST stops seconds-scale
+// hammering; these two DAILY ceilings (Riyadh-day buckets) stop slow-drip
+// conversation farming against the org's monthly quota: 100 sessions/day/IP,
+// and per-org max(100, monthlyQuota/30) so a fleet of rotating IPs can't
+// open more than one day's fair share of the plan budget.
+const DAILY_WINDOW_MS = 24 * 3600 * 1000;
+const PER_IP_DAILY_LIMIT = 100;
+const PER_ORG_DAILY_FLOOR = 100;
 
 /** CORS preflight for cross-site widget embedding. */
 export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
@@ -37,14 +49,34 @@ export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
   try {
     const { publicId } = await params;
-    const rl = rateLimit(`wsession:${clientIp(req)}`, 10, 60_000);
+    const ip = clientIp(req);
+    const rl = rateLimit(`wsession:${ip}`, 10, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا", 429);
+
+    // F-06 (audit): per-IP daily ceiling — same Riyadh-day bucket pattern as
+    // the message route; a session opens a billed thread, so slow-drip farming
+    // must not slip through under the 10/min burst radar.
+    const dayKey = riyadhDayKey(new Date());
+    const ipDaily = rateLimit(`wsession:daily:${ip}:${dayKey}`, PER_IP_DAILY_LIMIT, DAILY_WINDOW_MS);
+    if (!ipDaily.ok) {
+      throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "تم تجاوز الحد اليومي لبدء المحادثات من هذا الجهاز — حاول مجددًا غدًا.", 429);
+    }
 
     const { visitorId, conversationId, sessionToken } = await parseBody(req, schema);
     const agent = await db.agent.findUnique({ where: { publicId } });
     if (!agent || agent.status !== "ACTIVE") throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
     assertAllowedOrigin(agent.allowedOrigins, req);
     const cors = widgetCorsHeaders(agent.allowedOrigins, req);
+
+    // F-06 (audit): per-org daily cap — same floor formula as the message
+    // route, but a separate `worg:daily` bucket so session creations never
+    // consume the org's message budget: max(100, monthlyQuota/30).
+    const ents = await getEntitlements(agent.orgId);
+    const orgDailyCap = Math.max(PER_ORG_DAILY_FLOOR, Math.ceil(ents.messagesPerMonth / 30));
+    const orgDaily = rateLimit(`worg:daily:${agent.orgId}:${dayKey}`, orgDailyCap, DAILY_WINDOW_MS);
+    if (!orgDaily.ok) {
+      throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "تم تجاوز الحد اليومي لبدء المحادثات في هذه المساحة — حاول مجددًا غدًا.", 429);
+    }
 
     // Echo-verify resume: the presented capability must hash-match THIS thread
     // (widget channel only — WhatsApp threads carry no capability) and the

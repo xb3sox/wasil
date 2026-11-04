@@ -750,7 +750,8 @@ export default function ChatClient({
             </>
           )}
           {config.showBranding && (
-            <p className="pb-2 text-center text-[11px] text-gray-400" dir="ltr">
+            // F-18: gray-500 (was gray-400) meets AA contrast on the light page
+            <p className="pb-2 text-center text-[11px] text-gray-500" dir="ltr">
               {strings.poweredBy}
             </p>
           )}

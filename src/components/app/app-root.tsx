@@ -14,12 +14,20 @@ import { Button } from "@/components/ui/button";
 import { AlertTriangle, Loader2, RefreshCw, Sparkles } from "lucide-react";
 
 function FullScreenLoader({ label }: { label?: string }) {
+  const { t } = useI18n(); // F-18: loading must be announced to assistive tech
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background">
       <span className="flex size-12 animate-pulse items-center justify-center rounded-2xl bg-primary text-primary-foreground">
         <Sparkles className="size-6" />
       </span>
-      {label ? <p className="text-sm text-muted-foreground">{label}</p> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+      {label ? (
+        <p className="text-sm text-muted-foreground">{label}</p>
+      ) : (
+        <div role="status" className="flex items-center justify-center">
+          <span className="sr-only">{t("common.loading")}</span>
+          <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
+        </div>
+      )}
     </div>
   );
 }

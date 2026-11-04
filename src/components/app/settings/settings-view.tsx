@@ -262,6 +262,9 @@ function TeamTab() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const isAdmin = can(activeRole, "ADMIN");
+  // F-17: modifying ADMIN rows (role change) is OWNER-only — mirrored from the
+  // server guard in /api/team/role; the UI keeps the two surfaces in sync.
+  const isOwner = can(activeRole, "OWNER");
 
   const teamQ = useQuery({ queryKey: ["team"], queryFn: () => api.team.list() });
 
@@ -302,6 +305,19 @@ function TeamTab() {
     onSuccess: () => {
       toast({ description: t("st.removedToast") });
       invalidate();
+    },
+    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+  });
+
+  // F-16: ownership transfer — target becomes OWNER, current owner becomes
+  // ADMIN. ["me"] is invalidated alongside the team list: the caller's own
+  // role just changed, and nav gating/deep-link guards re-derive from it.
+  const transfer = useMutation({
+    mutationFn: (membershipId: string) => api.team.transferOwnership(membershipId),
+    onSuccess: () => {
+      toast({ description: t("st.transferToast") });
+      invalidate();
+      qc.invalidateQueries({ queryKey: ["me"] });
     },
     onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
   });
@@ -491,8 +507,14 @@ function TeamTab() {
                         // OWNER rows are immutable; your own row is locked too —
                         // demoting yourself strips your permissions mid-session
                         // with no one guaranteed able to undo it (also enforced
-                        // server-side by team/role).
-                        disabled={!isAdmin || m.role === "OWNER" || m.userId === user?.id}
+                        // server-side by team/role). ADMIN rows are OWNER-only
+                        // to modify (F-17 peer-admin guard, enforced server-side).
+                        disabled={
+                          !isAdmin ||
+                          m.role === "OWNER" ||
+                          m.userId === user?.id ||
+                          (m.role === "ADMIN" && !isOwner)
+                        }
                       >
                         <SelectTrigger className="w-36">
                           <SelectValue />
@@ -508,7 +530,39 @@ function TeamTab() {
                       </Select>
                     </TableCell>
                     <TableCell className="text-end">
-                      {isAdmin && m.role !== "OWNER" && m.userId !== user?.id ? (
+                      <div className="flex items-center justify-end gap-1">
+                        {isOwner && m.role !== "OWNER" && m.userId !== user?.id ? (
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="size-9 text-muted-foreground hover:text-primary"
+                                aria-label={t("st.transferAction")}
+                                title={t("st.transferAction")}
+                              >
+                                <KeyRound className="size-4" />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>{t("st.transferTitle", { name: m.name })}</AlertDialogTitle>
+                                <AlertDialogDescription>{t("st.transferDesc")}</AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                                <AlertDialogAction
+                                  disabled={transfer.isPending}
+                                  onClick={() => transfer.mutate(m.id)}
+                                >
+                                  {transfer.isPending ? <Spinner /> : null}
+                                  {t("common.confirm")}
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        ) : null}
+                        {isAdmin && m.role !== "OWNER" && m.userId !== user?.id ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-destructive" aria-label={t("st.removeMember")}>
@@ -534,6 +588,7 @@ function TeamTab() {
                           </AlertDialogContent>
                         </AlertDialog>
                       ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

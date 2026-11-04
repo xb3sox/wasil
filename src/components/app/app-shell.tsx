@@ -623,6 +623,24 @@ export function AppShell() {
               <DropdownMenuLabel>
                 <div className="text-sm font-semibold">{user?.name}</div>
                 <div className="truncate text-xs font-normal text-muted-foreground" dir="ltr">{user?.email}</div>
+                {/* F-11 (audit): the account menu previously showed no role or
+                    staff status — a platform staff member looked identical to
+                    any workspace user. Badge = active workspace role; staff
+                    badge = Wasil platform administration (separate concept). */}
+                {(activeRole || user?.isPlatformAdmin) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    {activeRole ? (
+                      <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+                        {t(ROLE_KEY[activeRole])}
+                      </Badge>
+                    ) : null}
+                    {user?.isPlatformAdmin ? (
+                      <Badge className="border-primary/25 bg-primary/10 px-1.5 py-0 text-[10px] font-normal text-primary">
+                        {t("pl.nav")}
+                      </Badge>
+                    ) : null}
+                  </div>
+                )}
                 {activeOrg && (
                   <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
                     <Building2 className="size-3" />

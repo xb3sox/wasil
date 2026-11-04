@@ -62,20 +62,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // SENT (the visitor poll endpoint is WIDGET-scoped, so those threads can't
     // receive them).
     const outboundWired = conv.channel === "WIDGET" || conv.channel === "PLAYGROUND";
-    const msg = await db.message.create({
-      data: {
-        conversationId: id, orgId: ctx.orgId, senderType: "AGENT", senderRef: ctx.userId,
-        content, deliveryStatus: outboundWired ? "SENT" : "PENDING",
-      },
-    });
-    await db.conversation.update({
-      where: { id },
-      data: {
-        handlingMode: "HUMAN",
-        status: "HUMAN_HANDLING",
-        assignedUserId: ctx.userId,
-        lastMessageAt: new Date(),
-      },
+    // F-07 (audit): appending the reply and flipping the conversation to
+    // HUMAN_HANDLING must commit together — a reply without the takeover flip
+    // (or the flip without the reply) leaves inbox state inconsistent with
+    // the transcript.
+    const msg = await db.$transaction(async (tx) => {
+      const created = await tx.message.create({
+        data: {
+          conversationId: id, orgId: ctx.orgId, senderType: "AGENT", senderRef: ctx.userId,
+          content, deliveryStatus: outboundWired ? "SENT" : "PENDING",
+        },
+      });
+      await tx.conversation.update({
+        where: { id },
+        data: {
+          handlingMode: "HUMAN",
+          status: "HUMAN_HANDLING",
+          assignedUserId: ctx.userId,
+          lastMessageAt: new Date(),
+        },
+      });
+      return created;
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id, metadata: { via: "reply" } });
     return jsonOk(toMessageDTO(msg), { status: 201 });

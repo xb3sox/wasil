@@ -1,4 +1,5 @@
 import "server-only";
+import { TRUST_PROXY } from "./config";
 
 // In-memory sliding-window rate limiter (single-node sandbox; swap for Redis in prod clusters).
 const buckets = new Map<string, number[]>();
@@ -23,20 +24,20 @@ export function rateLimit(key: string, limit: number, windowMs: number): { ok: b
 }
 
 export function clientIp(req: Request): string {
-  // PROXY TRUST MODEL: x-real-ip / x-forwarded-for are trusted because Caddy is
-  // the ONLY ingress — it overwrites both headers per request, so a client
-  // cannot spoof its IP by appending to XFF. If this app is ever exposed
-  // directly (no Caddy in front), set TRUST_PROXY=false and gate these header
-  // reads on it — otherwise every rate-limit key here becomes client-controlled.
-  // x-real-ip is set by our trusted gateway (last hop) and cannot be spoofed
-  // by appending to x-forwarded-for. Fall back to the LAST XFF entry (also
-  // appended by the gateway) — never the first, which clients control.
-  const real = req.headers.get("x-real-ip");
-  if (real) return real.trim();
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) {
-    const parts = fwd.split(",").map((s) => s.trim()).filter(Boolean);
-    if (parts.length) return parts[parts.length - 1];
+  // PROXY TRUST MODEL (F-05): x-real-ip / x-forwarded-for are trusted because
+  // Caddy is the ONLY ingress — it overwrites both headers per request, so a
+  // client cannot spoof its IP by appending to XFF. TRUST_PROXY=false (env,
+  // see config.ts) declares a direct-exposure deployment: header reads are
+  // skipped and all callers share the "local" bucket — limits degrade to a
+  // conservative global cap instead of becoming client-controlled.
+  if (TRUST_PROXY) {
+    const real = req.headers.get("x-real-ip");
+    if (real) return real.trim();
+    const fwd = req.headers.get("x-forwarded-for");
+    if (fwd) {
+      const parts = fwd.split(",").map((s) => s.trim()).filter(Boolean);
+      if (parts.length) return parts[parts.length - 1];
+    }
   }
   return "local";
 }

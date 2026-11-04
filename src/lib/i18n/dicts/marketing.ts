@@ -1,7 +1,12 @@
-"use client";
 // Marketing landing dictionary — owned by Task 2-a (landing page).
 // Arabic-first copy, native Saudi tone; full English mirror. All UI strings
 // rendered by src/components/marketing/* resolve from this namespace.
+//
+// Deliberately NO "use client": this is a pure data module that must be
+// importable from SERVER components too — legal-page.tsx (async server
+// component) reads it directly, and a client directive here hands server
+// code a client-reference stub instead of the actual strings (runtime
+// crash: "Cannot read properties of undefined (reading 'landing')").
 
 export const marketing = {
   ar: {

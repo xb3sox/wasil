@@ -22,8 +22,9 @@ export async function GET() {
       service: "wasil-ai",
       checks: { db: dbOk ? "up" : "down" },
       latencyMs: Date.now() - started,
-      uptimeSec: Math.round(process.uptime()),
-      version: process.env.npm_package_version ?? "dev",
+      // F-20 (audit): version + uptimeSec removed from the public payload —
+      // they fingerprint the build/runtime for attackers (uptime betrays
+      // recent deploys/restarts; version maps to public CVE lists).
     },
     { status: dbOk ? 200 : 503 },
   );

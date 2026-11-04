@@ -19,6 +19,14 @@ const envSchema = z.object({
   AI_CHAT_MODEL: z.string().optional(),
   REDIS_URL: z.string().optional(),
   CRON_SECRET: z.string().min(16).optional(),
+  // Proxy trust for rate-limit IP keying (F-05): "false" = this deployment is
+  // exposed without our Caddy gateway → header-derived IPs are untrusted and
+  // limits degrade to a shared bucket (documented in ratelimit.ts).
+  TRUST_PROXY: z.enum(["true", "false"]).optional(),
+  // WhatsApp Cloud API app secret — HMAC verification key for inbound
+  // webhooks (F-21: previously read directly from process.env, bypassing
+  // this schema; it is fail-closed 503 when unset, so optional here).
+  WHATSAPP_APP_SECRET: z.string().min(1).optional(),
   // Stripe live billing (all optional — billing falls back to the sandbox flow
   // when unset; see isStripeConfigured + src/lib/server/billing.ts).
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
@@ -57,6 +65,8 @@ export const AI_BASE_URL = env.AI_BASE_URL ?? "";
 export const AI_CHAT_MODEL = env.AI_CHAT_MODEL ?? "";
 export const REDIS_URL = env.REDIS_URL ?? "";
 export const CRON_SECRET = env.CRON_SECRET ?? "";
+export const TRUST_PROXY = env.TRUST_PROXY !== "false"; // default: trust our gateway
+export const WHATSAPP_APP_SECRET = env.WHATSAPP_APP_SECRET ?? "";
 
 export const STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY ?? "";
 export const STRIPE_WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET ?? "";

@@ -1,8 +1,21 @@
+/**
+ * PATCH /api/team/role — change a member's organization role.
+ *
+ * Permission matrix (F-17):
+ *   OWNER → may change any member's role, EXCEPT: OWNER rows (ownership moves
+ *           via the dedicated transfer-ownership route) and their own row
+ *           (self-lockout guard below).
+ *   ADMIN → may change AGENT_MANAGER / SUPPORT_AGENT / VIEWER rows only —
+ *           ADMIN rows are out of reach (F-17: promoting, demoting or
+ *           otherwise touching a fellow admin is an OWNER-only action, so one
+ *           admin cannot erase another's oversight) and OWNER rows are
+ *           immutable for everyone.
+ */
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
-import { requireAuth } from "@/lib/server/guard";
+import { requireAuth, roleAtLeast } from "@/lib/server/guard";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -27,6 +40,12 @@ export async function PATCH(req: NextRequest) {
     // (role changes are audited but not self-revertible below OWNER).
     if (membership.userId === ctx.userId) {
       throw new HttpError(API_ERROR_CODES.FORBIDDEN, "لا يمكنك تغيير دورك الخاص — اطلب ذلك من مالك المساحة", 403);
+    }
+    // F-17 (audit): ADMIN rows are OWNER-managed — an acting user below OWNER
+    // (requireAuth("ADMIN") makes that exactly ADMIN) may not modify a fellow
+    // admin's row.
+    if (!roleAtLeast(ctx.role, "OWNER") && membership.role === "ADMIN") {
+      throw new HttpError(API_ERROR_CODES.FORBIDDEN, "تعديل أدوار المديرين متاح لمالك المساحة فقط", 403);
     }
     await db.membership.update({ where: { id: membershipId }, data: { role } });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_ROLE_CHANGE, resourceRef: membershipId, metadata: { role } });

@@ -131,10 +131,16 @@ export function planOf(plan: string): PlanDef {
 }
 
 export function isSandboxBilling(): boolean {
-  // SANDBOX-ONLY BILLING: self-serve plan upgrades currently activate without
-  // a real charge. Live payments require a verified Saudi payment provider
-  // (Moyasar/PayTabs/Tap) — credentials pending. This MUST be gated (disable
-  // the subscribe path or require offline activation) before any paid launch,
-  // otherwise every org can self-upgrade to ENTERPRISE for free.
-  return true;
+  // SANDBOX-ONLY BILLING: self-serve plan upgrades activate without a real
+  // charge. Live payments require a verified Saudi payment provider
+  // (Moyasar/PayTabs/Tap) or Stripe (see isStripeConfigured()).
+  //
+  // F-01 (audit): this previously returned `true` unconditionally, so a
+  // production deployment without billing credentials let any org ADMIN
+  // self-upgrade to ENTERPRISE for free. Sandbox activation is now allowed
+  // ONLY outside production — in production the subscribe route 503s for
+  // non-TRIAL plans until a payment provider is configured (TRIAL stays
+  // free by design). NODE_ENV is used directly because this module is
+  // imported by client components too (server config is server-only).
+  return process.env.NODE_ENV !== "production";
 }

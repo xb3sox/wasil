@@ -94,21 +94,29 @@ async function seedStaffRoles(orgId: string): Promise<void> {
   // Additional seeded roles so every permission tier is demonstrable/testable:
   // admin / agent-manager / viewer share the demo workspace.
   const admin = await db.user.upsert({
-    where: { email: "admin@wasil.ai" },
-    create: { email: "admin@wasil.ai", name: "سعيد الدوسري", passwordHash: await hashPassword("demo1234") },
-    // Converge legacy sandboxes seeded with per-role passwords onto the single
-    // demo password shown on the login form.
-    update: { passwordHash: await hashPassword("demo1234") },
+    // F-11 (audit): the demo persona was renamed admin@wasil.ai →
+    // workspace-admin@wasil.ai so the mailbox itself no longer suggests
+    // Wasil platform staff (it is a WORKSPACE admin, not Wasil staff).
+    where: { email: "workspace-admin@wasil.ai" },
+    create: { email: "workspace-admin@wasil.ai", name: "سعيد الدوسري", passwordHash: await hashPassword("demo1234") },
+    // F-03 (audit): upserts no longer force-reset passwords — a rotated demo
+    // credential must survive re-seeding instead of silently reverting to the
+    // well-known demo1234 on every seed run.
+    update: {},
   });
+  // Legacy cleanup for sandboxes seeded before the F-11 rename: drop the old
+  // persona row (memberships/sessions cascade) so the confusingly-named member
+  // cannot linger in the demo tenant.
+  await db.user.deleteMany({ where: { email: "admin@wasil.ai" } });
   const manager = await db.user.upsert({
     where: { email: "manager@wasil.ai" },
     create: { email: "manager@wasil.ai", name: "ريم العتيبي", passwordHash: await hashPassword("demo1234") },
-    update: { passwordHash: await hashPassword("demo1234") },
+    update: {},
   });
   const viewer = await db.user.upsert({
     where: { email: "viewer@wasil.ai" },
     create: { email: "viewer@wasil.ai", name: "خالد الشمري", passwordHash: await hashPassword("demo1234") },
-    update: { passwordHash: await hashPassword("demo1234") },
+    update: {},
   });
   await db.membership.upsert({
     where: { userId_orgId: { userId: admin.id, orgId } },
@@ -138,7 +146,7 @@ async function seedStaffRoles(orgId: string): Promise<void> {
       isPlatformAdmin: true,
       emailVerified: new Date(),
     },
-    update: { isPlatformAdmin: true, passwordHash: await hashPassword("demo1234") },
+    update: { isPlatformAdmin: true }, // flag convergence only — never reset the password (F-03)
   });
   // Internal HQ workspace so the app shell (which requires an active org)
   // boots normally for staff; the platform view itself is org-independent.
@@ -194,7 +202,7 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
   const staff = await db.user.upsert({
     where: { email: "noura@wasil.ai" },
     create: { email: "noura@wasil.ai", name: "نورة القحطاني", passwordHash: await hashPassword("demo1234") },
-    update: { passwordHash: await hashPassword("demo1234") },
+    update: {}, // F-03: no password force-reset on re-seed
   });
   await db.membership.upsert({
     where: { userId_orgId: { userId: user.id, orgId: org.id } },

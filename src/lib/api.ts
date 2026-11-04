@@ -285,6 +285,7 @@ export const api = {
     list: () => get<{ members: TeamMemberDTO[]; invites: InviteDTO[] }>("/api/team"),
     invite: (email: string, role: string) => post<{ invite: InviteDTO }>("/api/team/invite", { email, role }),
     setRole: (membershipId: string, role: string) => patch<{ ok: true }>("/api/team/role", { membershipId, role }),
+    transferOwnership: (membershipId: string) => post<{ ok: true }>("/api/team/transfer-ownership", { membershipId }),
     remove: (membershipId: string) => del<{ ok: true }>(`/api/team/${membershipId}`),
     revokeInvite: (inviteId: string) => post<{ ok: true }>("/api/team/revoke", { inviteId }),
   },

@@ -15,20 +15,25 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     const conv = await db.conversation.findUnique({ where: { id } });
     if (!conv || conv.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "المحادثة غير موجودة", 404);
 
-    await db.conversation.update({
-      where: { id },
-      data: { handlingMode: "HUMAN", status: "HUMAN_HANDLING", assignedUserId: ctx.userId },
+    // F-07 (audit): the takeover is three writes that must land together — a
+    // partial commit (HUMAN mode without the join notice, or a notice without
+    // the inbox bump) would leave the thread half-taken-over.
+    await db.$transaction(async (tx) => {
+      await tx.conversation.update({
+        where: { id },
+        data: { handlingMode: "HUMAN", status: "HUMAN_HANDLING", assignedUserId: ctx.userId },
+      });
+      await tx.message.create({
+        data: {
+          conversationId: id, orgId: ctx.orgId, senderType: "SYSTEM",
+          content: `انضم ${ctx.userName} من فريق خدمة العملاء — الردود الآلية متوقفة الآن`,
+        },
+      });
+      // Match chat-engine behavior: every appended message bumps lastMessageAt,
+      // otherwise the inbox (sorted by lastMessageAt) buries the thread a human
+      // just took over.
+      await tx.conversation.update({ where: { id }, data: { lastMessageAt: new Date() } });
     });
-    await db.message.create({
-      data: {
-        conversationId: id, orgId: ctx.orgId, senderType: "SYSTEM",
-        content: `انضم ${ctx.userName} من فريق خدمة العملاء — الردود الآلية متوقفة الآن`,
-      },
-    });
-    // Match chat-engine behavior: every appended message bumps lastMessageAt,
-    // otherwise the inbox (sorted by lastMessageAt) buries the thread a human
-    // just took over.
-    await db.conversation.update({ where: { id }, data: { lastMessageAt: new Date() } });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id });
     createNotifications(ctx.orgId, [{ type: "ESCALATION", title: `${ctx.userName} استلم محادثة`, body: "تم إيقاف الردود الآلية لهذه المحادثة", resourceRef: id }]);
     emitWebhooks(ctx.orgId, "conversation.escalated", { conversationId: id, reason: "HUMAN_TAKEOVER", takenOverBy: ctx.userName });

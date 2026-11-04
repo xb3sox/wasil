@@ -4,6 +4,7 @@ import { jsonError } from "@/lib/server/http";
 import { sha256Field, decryptField } from "@/lib/server/crypto";
 import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engine";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
+import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
 import { API_ERROR_CODES } from "@/lib/types";
 
 /**
@@ -98,7 +99,7 @@ export async function POST(req: NextRequest) {
     // Signature verification (X-Hub-Signature-256) when app secret configured.
     // Without the secret the webhook cannot be authenticated at all — refuse
     // ingestion (503) instead of blindly accepting unsigned payloads.
-    const secret = process.env.WHATSAPP_APP_SECRET;
+    const secret = WHATSAPP_APP_SECRET; // F-21: via config layer (schema-validated), not raw process.env
     if (!secret) {
       return jsonError("WEBHOOK_NOT_CONFIGURED", "قناة واتساب غير مهيأة — أضف WHATSAPP_APP_SECRET", 503);
     }

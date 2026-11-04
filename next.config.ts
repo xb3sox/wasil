@@ -12,9 +12,13 @@ const securityHeaders = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      // 'unsafe-eval' is required by Next.js dev overlay/react-refresh; 'unsafe-inline'
-      // by Next's inline bootstrap scripts (script-src). Tighten with nonces on a prod build.
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      // F-04 (audit): 'unsafe-eval' is only required by the Next.js dev
+      // overlay/react-refresh — production builds ship without it, shrinking
+      // the XSS window that the localStorage bearer fallback amplifies.
+      // 'unsafe-inline' stays (Next inline bootstrap scripts; nonces need a
+      // middleware pass — tracked as follow-up debt).
+      "script-src 'self' 'unsafe-inline'" +
+        (process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"),
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' data: https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",

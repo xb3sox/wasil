@@ -11,6 +11,18 @@ export async function register(): Promise<void> {
   // Skip build phase (`next build` runs instrumentation with this env set).
   if (process.env.NEXT_PHASE === "phase-production-build") return;
 
+  // F-02 (audit): the production config gate existed but was never called, so
+  // a prod deploy could boot without APP_URL/AUTH_SECRET — which silently
+  // disables field encryption (crypto.ts) and breaks email links. Fail fast
+  // here, once per server process boot.
+  try {
+    const { assertProductionConfig } = await import("@/lib/server/config");
+    assertProductionConfig();
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    throw err; // hard crash — an unusable production config must not serve traffic
+  }
+
   if (process.env.SENTRY_DSN) {
     try {
       const Sentry = await import("@sentry/nextjs");

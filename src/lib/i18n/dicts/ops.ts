@@ -250,6 +250,11 @@ export const ops = {
       // Disambiguates org roles from Wasil staff (isPlatformAdmin) access.
       rolesScopeHint: "هذه الأدوار تخص هذه المساحة فقط — إدارة منصة واصل صلاحية منفصلة لفريق واصل.",
       roleChangedToast: "تم تحديث الدور",
+      // F-16: ownership transfer
+      transferAction: "نقل الملكية",
+      transferTitle: "نقل ملكية المساحة إلى {name}؟",
+      transferDesc: "سيصبح هذا العضو مالك المساحة بكل الصلاحيات (الفواتير والفريق والبيانات)، وستنتقل أنت إلى دور مدير المساحة. لا يمكن التراجع إلا بنقل جديد من المالك الجديد.",
+      transferToast: "تم نقل الملكية — أنت الآن مدير المساحة",
       removeMember: "إزالة العضو",
       removeMemberTitle: "إزالة {name}؟",
       removeMemberDesc: "سيفقد العضو الوصول إلى هذه المساحة فورًا.",
@@ -581,6 +586,11 @@ export const ops = {
       // Disambiguates org roles from Wasil staff (isPlatformAdmin) access.
       rolesScopeHint: "These roles apply to this workspace only — Wasil platform administration is separate staff access.",
       roleChangedToast: "Role updated",
+      // F-16: ownership transfer
+      transferAction: "Transfer ownership",
+      transferTitle: "Transfer workspace ownership to {name}?",
+      transferDesc: "This member will become the workspace owner with full permissions (billing, team, and data), and you will become a workspace admin. This can only be reversed by the new owner.",
+      transferToast: "Ownership transferred — you are now a workspace admin",
       removeMember: "Remove member",
       removeMemberTitle: "Remove {name}?",
       removeMemberDesc: "The member will immediately lose access to this workspace.",
