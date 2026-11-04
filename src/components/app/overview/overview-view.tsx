@@ -441,7 +441,7 @@ export function OverviewView() {
                           <span className="block truncate text-xs text-muted-foreground">{c.agentName}</span>
                         </span>
                         <span role="img" aria-label={t(`status.${c.status}`)} className={`size-2 shrink-0 rounded-full ${STATUS_DOT[c.status] ?? "bg-muted-foreground/40"}`} />
-                        <span className="w-16 shrink-0 text-end text-xs tabular-nums text-muted-foreground">{fmtRelative(c.lastMessageAt, lang)}</span>
+                        <span className="shrink-0 text-end text-xs tabular-nums text-muted-foreground">{fmtRelative(c.lastMessageAt, lang)}</span>
                       </button>
                     </li>
                   ))}

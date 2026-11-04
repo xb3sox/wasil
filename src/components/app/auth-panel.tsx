@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sparkles, Loader2, Eye, EyeOff, MailCheck, Mail, Lock, KeyRound, Check, Copy, Crown, ShieldCheck, UserCog, Headset, ServerCog } from "lucide-react";
+import { Sparkles, Loader2, Eye, EyeOff, MailCheck, Mail, Lock, KeyRound, Check, Copy, Crown, ShieldCheck, UserCog, Headset, ServerCog, CircleAlert, CircleCheck, Users } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useApp, viewToQuery, type View } from "@/lib/store";
@@ -54,6 +54,42 @@ const DEMO_ROLE_ICONS: Record<string, React.ComponentType<{ className?: string }
   VIEWER: Eye,
 };
 
+/**
+ * Inline feedback block for the auth form — one visual language for every
+ * outcome: destructive alert (errors), positive confirmation (success), and a
+ * brand-tinted notice (contextual info like invites / the 2FA challenge).
+ * Icon + role make each state scannable and announced by screen readers.
+ */
+function Feedback({
+  tone,
+  icon: Icon,
+  id,
+  className = "",
+  children,
+}: {
+  tone: "error" | "success" | "info";
+  icon: React.ComponentType<{ className?: string }>;
+  id?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const toneClass = {
+    error: "border-destructive/30 bg-destructive/10 text-destructive",
+    success: "border-success/30 bg-success/10 text-success",
+    info: "border-primary/25 bg-primary/10 text-primary",
+  }[tone];
+  return (
+    <div
+      id={id}
+      role={tone === "error" ? "alert" : "status"}
+      className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm ${toneClass} ${className}`}
+    >
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span className="min-w-0 text-start leading-relaxed">{children}</span>
+    </div>
+  );
+}
+
 function urlParam(key: string): string | null {
   try {
     return new URLSearchParams(window.location.search).get(key);
@@ -94,7 +130,10 @@ export function AuthPanel() {
   const [mode, setMode] = React.useState<AuthMode>(resetToken ? "reset" : inviteToken ? "signup" : "signin");
   const [form, setForm] = React.useState({ email: "", password: "", name: "", orgName: "", code: "" });
   const [error, setError] = React.useState<string | null>(null);
-  const [info, setInfo] = React.useState<string | null>(null);
+  // Info carries a tone so the right icon renders: "success" for completed
+  // flows (reset link sent, password updated), "info" for context-only notes
+  // (the 2FA challenge is a next step, not an outcome).
+  const [info, setInfo] = React.useState<{ text: string; tone: "success" | "info" } | null>(null);
   // Which input the current error belongs to — drives per-field aria-invalid
   const [errorField, setErrorField] = React.useState<"email" | "password" | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -116,6 +155,18 @@ export function AuthPanel() {
   React.useEffect(() => {
     cleanUrlParams(["verified", "reset"]);
   }, []);
+  // Focus the mode's first field so keyboard entry starts immediately when
+  // the dialog opens or the user switches modes (the 0ms timeout lets the
+  // conditionally-rendered input mount first). The 2FA field autoFocuses on
+  // its own mount when the challenge appears mid-sign-in.
+  React.useEffect(() => {
+    const firstId =
+      mode === "signup" ? "auth-name" : mode === "reset" ? "auth-password" : "auth-email";
+    const id = window.setTimeout(() => {
+      document.getElementById(firstId)?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [mode]);
 
   const applyMe = async (me: MeResponse, preferredView?: View) => {
     // Cancel any stale in-flight ["me"] fetch first — if it resolved after this
@@ -154,7 +205,7 @@ export function AuthPanel() {
       if (e instanceof ApiError && e.code === "TWO_FA_REQUIRED") {
         // Correct password — now ask for the authenticator code.
         setTwoFaNeeded(true);
-        setInfo(e.message);
+        setInfo({ text: e.message, tone: "info" });
         setError(null);
         setErrorField(null);
       } else {
@@ -177,7 +228,7 @@ export function AuthPanel() {
       setBusy(true);
       api.auth
         .forgotPassword(form.email.trim())
-        .then(() => setInfo(t("authfix.forgotSent")))
+        .then(() => setInfo({ text: t("authfix.forgotSent"), tone: "success" }))
         .catch((err) => setError(errorMessage(err, t("common.error"))))
         .finally(() => setBusy(false));
     } else if (mode === "reset") {
@@ -191,7 +242,7 @@ export function AuthPanel() {
         .resetPassword(resetToken ?? "", form.password)
         .then(() => {
           setMode("signin");
-          setInfo(t("authfix.resetDone"));
+          setInfo({ text: t("authfix.resetDone"), tone: "success" });
         })
         .catch((err) => setError(errorMessage(err, t("common.error"))))
         .finally(() => setBusy(false));
@@ -223,34 +274,33 @@ export function AuthPanel() {
     signin: t("auth.signInSub"),
     signup: t("auth.signUpSub"),
     forgot: t("authfix.forgotDesc"),
-    reset: t("authfix.forgotDesc"),
+    reset: t("authfix.resetSub"),
   }[mode];
 
   return (
-    <div className="w-full max-w-sm">
+    <div className="w-full max-w-md">
       {/* Brand anchor + centered heading — standard modal-auth hierarchy. */}
       <div className="text-center">
         <img src="/logo.svg" alt="" aria-hidden className="mx-auto mb-3 size-11 rounded-xl ring-1 ring-border" />
-        <h2 className="text-xl font-bold tracking-tight rtl:tracking-normal">{heading}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{subheading}</p>
+        <h2 className="text-balance text-xl font-bold tracking-tight rtl:tracking-normal">{heading}</h2>
+        <p className="mt-1 text-pretty text-sm text-muted-foreground">{subheading}</p>
       </div>
 
       {verified === "1" && (
-        <p className="mt-3 flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-sm text-primary" role="status">
-          <MailCheck className="size-4 shrink-0" aria-hidden />
+        <Feedback tone="success" icon={MailCheck} className="mt-3">
           {t("authfix.verifiedOk")}
-        </p>
+        </Feedback>
       )}
       {verified === "0" && (
-        <p className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+        <Feedback tone="error" icon={CircleAlert} className="mt-3">
           {t("authfix.verifiedFail")}
-        </p>
+        </Feedback>
       )}
 
       {mode === "signup" && inviteToken && (
-        <p className="mt-3 rounded-lg bg-primary/10 px-3 py-2 text-sm text-primary" role="status">
+        <Feedback tone="info" icon={Users} className="mt-3">
           {t("auth.inviteHint")}
-        </p>
+        </Feedback>
       )}
 
       <form onSubmit={submit} className="mt-6 space-y-4">
@@ -262,7 +312,7 @@ export function AuthPanel() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="auth-org">{t("auth.orgName")}</Label>
-              <Input id="auth-org" value={form.orgName} onChange={(e) => setForm({ ...form, orgName: e.target.value })} placeholder={t("auth.orgNamePh")} />
+              <Input id="auth-org" autoComplete="organization" value={form.orgName} onChange={(e) => setForm({ ...form, orgName: e.target.value })} placeholder={t("auth.orgNamePh")} />
             </div>
           </>
         )}
@@ -336,7 +386,7 @@ export function AuthPanel() {
               <button
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
-                className="absolute end-0.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="absolute end-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={t("auth.togglePassword")}
                 aria-pressed={showPw}
               >
@@ -347,7 +397,7 @@ export function AuthPanel() {
         )}
 
         {twoFaNeeded && mode === "signin" && (
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 rounded-xl border border-primary/25 bg-primary/5 p-3">
             <Label htmlFor="auth-2fa">{t("authfix.twoFaLoginTitle")}</Label>
             <div className="relative" dir="ltr">
               <KeyRound className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -369,17 +419,17 @@ export function AuthPanel() {
         )}
 
         {error && (
-          <p id="auth-error" role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <Feedback tone="error" icon={CircleAlert} id="auth-error">
             {error}
-          </p>
+          </Feedback>
         )}
         {info && !error && (
-          <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
-            {info}
-          </p>
+          <Feedback tone={info.tone} icon={info.tone === "success" ? CircleCheck : ShieldCheck}>
+            {info.text}
+          </Feedback>
         )}
 
-        <Button type="submit" className="w-full" size="lg" disabled={busy}>
+        <Button type="submit" className="min-h-11 w-full" size="lg" disabled={busy}>
           {busy && <Loader2 className="size-4 animate-spin" />}
           {mode === "signin" && t("auth.signIn")}
           {mode === "signup" && t("auth.signUp")}
@@ -400,7 +450,7 @@ export function AuthPanel() {
               setInfo(null);
               setErrorField(null);
             }}
-            className="font-semibold text-primary underline-offset-4 hover:underline"
+            className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {t("authfix.forgotBack")}
           </button>
@@ -410,7 +460,7 @@ export function AuthPanel() {
       {mode !== "forgot" && mode !== "reset" && (
         <p className="mt-4 text-center text-sm text-muted-foreground">
           {mode === "signin" ? t("auth.noAccount") : t("auth.haveAccount")}{" "}
-          <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setInfo(null); setErrorField(null); setTwoFaNeeded(false); }} className="font-semibold text-primary underline-offset-4 hover:underline">
+          <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setInfo(null); setErrorField(null); setTwoFaNeeded(false); }} className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
           </button>
         </p>
@@ -425,7 +475,7 @@ export function AuthPanel() {
           {/* One click = one persona. Leading role glyph (unique per persona)
               + role name + email keep the grid scannable while manual
               credential entry stays possible (single demo password). */}
-          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label={t("auth.quickLogin")}>
             {DEMO_ACCOUNTS.map((acct) => {
               const RoleIcon = DEMO_ROLE_ICONS[acct.role] ?? Sparkles;
               return (
@@ -433,6 +483,7 @@ export function AuthPanel() {
                   key={acct.role}
                   type="button"
                   disabled={busy}
+                  title={acct.email}
                   onClick={() => {
                     setDemoRole(acct.role);
                     finish(() => api.auth.demoLogin(acct.role), acct.landing).finally(() => setDemoRole(null));
@@ -467,7 +518,7 @@ export function AuthPanel() {
                   /* clipboard denied (http) — chip still shows the password */
                 }
               }}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-full border bg-muted/50 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border bg-muted/50 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={copiedPw ? t("auth.copied") : `${t("auth.demoPwLabel")} demo1234`}
             >
               <span>{t("auth.demoPwLabel")}</span>

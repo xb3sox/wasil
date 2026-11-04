@@ -311,7 +311,7 @@ export function BillingView() {
                     <TableRow key={r.id}>
                       <TableCell className="whitespace-nowrap text-xs tabular-nums">{fmtDateTime(r.createdAt, lang)}</TableCell>
                       <TableCell className="text-xs">{opLabel(r.operation, t)}</TableCell>
-                      <TableCell className="max-w-40 truncate text-xs">{r.agentName || "—"}</TableCell>
+                      <TableCell className="max-w-40 truncate text-xs" title={r.agentName || undefined}>{r.agentName || "—"}</TableCell>
                       <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.inputTokens, lang)}</TableCell>
                       <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.outputTokens, lang)}</TableCell>
                       <TableCell className="text-end text-xs tabular-nums">{fmtCost(r.providerCost, lang)}</TableCell>

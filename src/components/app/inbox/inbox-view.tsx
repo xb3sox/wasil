@@ -289,13 +289,17 @@ export function InboxView() {
     [leadsQ.data, selectedId],
   );
 
+  // Key is namespaced ("inbox") on purpose: the appointments view caches the
+  // page envelope {appointments, hasMore} under ["appointments", "ALL"] —
+  // sharing that key made TanStack hand the envelope to this query, and
+  // .filter on a non-array crashed the whole view (runtime TypeError).
   const apptsQ = useQuery({
-    queryKey: ["appointments", "ALL"],
+    queryKey: ["appointments", "inbox", "ALL"],
     queryFn: () => api.appointments.list(),
     enabled: !!selectedId,
   });
   const convAppts = React.useMemo(
-    () => (apptsQ.data ?? []).filter((a) => a.conversationId === selectedId),
+    () => (Array.isArray(apptsQ.data) ? apptsQ.data : []).filter((a) => a.conversationId === selectedId),
     [apptsQ.data, selectedId],
   );
 

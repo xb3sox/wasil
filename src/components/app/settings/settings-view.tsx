@@ -1362,7 +1362,10 @@ function AuditTab() {
               {auditQ.data.map((a) => (
                 <TableRow key={a.id}>
                   <TableCell className="text-sm font-medium">{auditLabel(a.action, t)}</TableCell>
-                  <TableCell className="max-w-40 truncate text-sm text-muted-foreground">{a.actorRef || t("st.actorSystem")}</TableCell>
+                  <TableCell className="max-w-40 truncate text-sm text-muted-foreground" title={a.actorRef || undefined}>
+                    {/* actorRef is an email — pin LTR so Arabic local parts don't scramble */}
+                    {a.actorRef ? <span dir="ltr">{a.actorRef}</span> : t("st.actorSystem")}
+                  </TableCell>
                   <TableCell dir="ltr" className="max-w-44 truncate text-end text-xs text-muted-foreground">
                     {a.resourceRef ? truncate(a.resourceRef) : "—"}
                   </TableCell>

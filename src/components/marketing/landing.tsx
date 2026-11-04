@@ -72,12 +72,13 @@ export function Landing() {
       <SiteFooter />
 
       {/* Sign in / sign up — internal scroll container: the sign-up panel is
-          ~650px tall and stock DialogContent has no max-height, so on phones
-          in portrait/landscape the demo button + mode toggle were clipped and
-          unreachable. */}
+          tall (form + demo grid) and stock DialogContent has no max-height, so
+          on phones the demo button + mode toggle were clipped and unreachable.
+          Side margins keep the card floating on narrow viewports;
+          overscroll-contain stops the panel scroll from chaining to the page. */}
       <Dialog open={authOpen} onOpenChange={setAuthOpen}>
-        <DialogContent className="max-w-md">
-          <div className="max-h-[75dvh] overflow-y-auto scroll-slim">
+        <DialogContent className="max-w-[calc(100%-1.5rem)] p-4 sm:p-6">
+          <div className="max-h-[85dvh] overflow-y-auto overscroll-contain scroll-slim">
             <DialogTitle className="sr-only">{t("landing.authDialogTitle")}</DialogTitle>
             <DialogDescription className="sr-only">{t("landing.authDialogDesc")}</DialogDescription>
             <div className="flex justify-center">

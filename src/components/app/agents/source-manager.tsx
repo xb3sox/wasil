@@ -219,7 +219,7 @@ export function SourceManager({
         </div>
         {showAgentFilter ? (
           <Select value={agentFilter} onValueChange={setAgentFilter}>
-            <SelectTrigger className="w-44" aria-label={t("agents.smAgent")}>
+            <SelectTrigger className="min-w-44 max-w-56" aria-label={t("agents.smAgent")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
