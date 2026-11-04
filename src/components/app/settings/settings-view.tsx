@@ -330,6 +330,9 @@ function TeamTab() {
     <div className="space-y-4">
       <SectionCard
         title={t("st.tabTeam")}
+        // Scope disclaimer: org roles are per-workspace — Wasil platform
+        // administration (isPlatformAdmin) is separate staff access.
+        subtitle={t("st.rolesScopeHint")}
         contentClassName="p-0"
         // The invite API is ADMIN-only — below ADMIN the entry point is hidden
         // entirely (not just disabled) so members never see a dead button.

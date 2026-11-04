@@ -124,6 +124,16 @@ export const marketing = {
       solProDesc: "رد فوري على الاستفسارات وحجز الاستشارات.",
       solApptTitle: "المواعيد والحجوزات",
       solApptDesc: "عيادات وصالونات ومراكز تدريب — طلب موعد يصل فريقك للتنظيم.",
+      // Mini chat scenarios shown inside each solution card (Saudi tone).
+      // ASCII hyphen in "2-3": a bare en-dash between digits breaks the RTL number run.
+      solEcomQ: "القميص متوفر بمقاس L؟ وكم مدة التوصيل؟",
+      solEcomA: "متوفر! التوصيل 2-3 أيام و25 ر.س — تحب أكمّل طلبك؟",
+      solRealtorQ: "أبغى فيلا 4 غرف في الياسمين، ميزانيتي 2 مليون",
+      solRealtorA: "عندنا 3 فلل مطابقة — أرتّب لك معاينة بكرة بعد العصر؟",
+      solProQ: "كم سعر استشارة تأسيس شركات؟",
+      solProA: "300 ر.س للساعة — أحجز لك مع المستشار الثلاثاء 10 صباحًا؟",
+      solApptQ: "أبغى أقرب موعد لتنظيف الأسنان",
+      solApptA: "أقرب موعد بكرة 4:30 عصرًا مع د. سارة — أؤكده لك؟",
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "مجانًا",
@@ -164,6 +174,7 @@ export const marketing = {
       footerTerms: "الشروط والأحكام",
       footerHelp: "المساعدة",
       footerRights: "© 2025 واصل AI — صُنع في السعودية",
+      footerTop: "العودة للأعلى",
 
       // ── TrustStrip (testimonials heading) ─────────────────────────
       trustTitle: "ماذا يقول أصحاب الأعمال عن واصل؟",
@@ -301,6 +312,15 @@ export const marketing = {
       solProDesc: "Instant answers to inquiries and consultation bookings.",
       solApptTitle: "Appointments & bookings",
       solApptDesc: "Clinics, salons, and training centers — appointment requests land with your team to organize.",
+      // Mini chat scenarios shown inside each solution card.
+      solEcomQ: "Is the shirt available in size L? How long is delivery?",
+      solEcomA: "Yes! Delivery in 2-3 days for SAR 25 — shall I complete your order?",
+      solRealtorQ: "I want a 4-bedroom villa in Al Yasmin, budget SAR 2M",
+      solRealtorA: "We have 3 matching villas — shall I arrange a viewing tomorrow afternoon?",
+      solProQ: "How much is a company formation consultation?",
+      solProA: "SAR 300 per hour — shall I book you with the consultant on Tuesday at 10 AM?",
+      solApptQ: "What's the earliest teeth-cleaning appointment?",
+      solApptA: "The earliest is tomorrow 4:30 PM with Dr. Sara — shall I confirm it?",
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "Free",
@@ -342,6 +362,7 @@ export const marketing = {
       footerTerms: "Terms of Service",
       footerHelp: "Help",
       footerRights: "© 2025 Wasil AI — Made in Saudi Arabia",
+      footerTop: "Back to top",
 
       // ── TrustStrip (testimonials heading) ─────────────────────────
       trustTitle: "What business owners say about Wasil",

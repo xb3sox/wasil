@@ -10,6 +10,7 @@ import {
   Building2,
   CalendarCheck,
   Check,
+  ChevronUp,
   Clock3,
   FlaskConical,
   FolderUp,
@@ -116,7 +117,7 @@ export function FactsBand() {
     <section className="border-y bg-card/50">
       <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-6 px-4 py-10 lg:grid-cols-4">
         {FACTS.map((fact, i) => (
-          <Reveal key={fact.valueKey} delay={i * 0.06}>
+          <Reveal key={fact.valueKey} delay={i * 0.06} className={cn(i > 0 && "lg:border-s lg:border-border/70 lg:ps-6")}>
             <div className="flex items-center gap-3">
               <IconTile icon={fact.icon} className="size-10 shrink-0 rounded-lg" />
               <div className="min-w-0">
@@ -394,11 +395,17 @@ export function HowItWorks() {
 
 /* ── Solutions by industry ───────────────────────────────────────── */
 
-const SOLUTIONS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
-  { icon: ShoppingCart, titleKey: "landing.solEcomTitle", descKey: "landing.solEcomDesc" },
-  { icon: Building2, titleKey: "landing.solRealtorTitle", descKey: "landing.solRealtorDesc" },
-  { icon: Briefcase, titleKey: "landing.solProTitle", descKey: "landing.solProDesc" },
-  { icon: CalendarCheck, titleKey: "landing.solApptTitle", descKey: "landing.solApptDesc" },
+const SOLUTIONS: {
+  icon: LucideIcon;
+  titleKey: string;
+  descKey: string;
+  qKey: string;
+  aKey: string;
+}[] = [
+  { icon: ShoppingCart, titleKey: "landing.solEcomTitle", descKey: "landing.solEcomDesc", qKey: "landing.solEcomQ", aKey: "landing.solEcomA" },
+  { icon: Building2, titleKey: "landing.solRealtorTitle", descKey: "landing.solRealtorDesc", qKey: "landing.solRealtorQ", aKey: "landing.solRealtorA" },
+  { icon: Briefcase, titleKey: "landing.solProTitle", descKey: "landing.solProDesc", qKey: "landing.solProQ", aKey: "landing.solProA" },
+  { icon: CalendarCheck, titleKey: "landing.solApptTitle", descKey: "landing.solApptDesc", qKey: "landing.solApptQ", aKey: "landing.solApptA" },
 ];
 
 export function Solutions() {
@@ -414,10 +421,22 @@ export function Solutions() {
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           {SOLUTIONS.map((s, i) => (
             <Reveal key={s.titleKey} delay={i * 0.06} className="h-full">
-              <article className="card-hover h-full rounded-2xl border bg-card p-6">
+              <article className="card-hover flex h-full flex-col rounded-2xl border bg-card p-6">
                 <IconTile icon={s.icon} />
                 <h3 className="mt-4 text-lg font-bold">{t(s.titleKey)}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(s.descKey)}</p>
+                {/* Mini live scenario — customer asks (inline-start), agent
+                    answers (inline-end). Logical classes keep it RTL-safe;
+                    mt-auto pins the exchange to the card bottom so all four
+                    align despite differing copy lengths. */}
+                <div className="mt-auto space-y-2 pt-5" aria-hidden>
+                  <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-muted/40 px-3 py-1.5 text-[13px] leading-relaxed">
+                    {t(s.qKey)}
+                  </p>
+                  <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3 py-1.5 text-[13px] leading-relaxed text-primary-foreground">
+                    {t(s.aKey)}
+                  </p>
+                </div>
               </article>
             </Reveal>
           ))}
@@ -477,7 +496,7 @@ export function Pricing({ onAuth }: { onAuth: () => void }) {
                         </>
                       )}
                     </p>
-                    <ul className="mt-5 space-y-2.5">
+                    <ul className="mt-5 space-y-2.5 border-t border-border/70 pt-4">
                       {features.map((f) => (
                         <li key={f} className="flex items-start gap-2 text-sm">
                           <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
@@ -521,23 +540,36 @@ const FAQ_KEYS = [
 
 export function Faq() {
   const { t } = useI18n();
+  // Two independent single-open accordions side by side (3 + 2) — CSS
+  // columns/journal layout breaks Radix accordion item borders, and one
+  // tall single column wasted half the viewport on lg.
+  const columns = [FAQ_KEYS.slice(0, 3), FAQ_KEYS.slice(3)];
   return (
     <section id="faq" className="scroll-mt-24 py-16 md:py-24">
       <div className="mx-auto max-w-7xl px-4">
         <SectionHead eyebrow={t("landing.faqEyebrow")} title={t("landing.faqTitle")} />
-        <Reveal className="mx-auto mt-10 max-w-3xl">
-          <Accordion type="single" collapsible className="rounded-2xl border bg-card px-5">
-            {FAQ_KEYS.map((item) => (
-              <AccordionItem key={item.q} value={item.q}>
-                <AccordionTrigger className="text-start text-[15px] font-semibold hover:no-underline">
-                  {t(item.q)}
-                </AccordionTrigger>
-                <AccordionContent className="text-sm leading-loose text-muted-foreground">
-                  {t(item.a)}
-                </AccordionContent>
-              </AccordionItem>
+        <Reveal className="mx-auto mt-10 max-w-5xl">
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            {columns.map((col, c) => (
+              <Accordion
+                key={c}
+                type="single"
+                collapsible
+                className="rounded-2xl border bg-card px-5"
+              >
+                {col.map((item) => (
+                  <AccordionItem key={item.q} value={item.q}>
+                    <AccordionTrigger className="text-start text-[15px] font-semibold hover:no-underline">
+                      {t(item.q)}
+                    </AccordionTrigger>
+                    <AccordionContent className="text-sm leading-loose text-muted-foreground">
+                      {t(item.a)}
+                    </AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
             ))}
-          </Accordion>
+          </div>
         </Reveal>
       </div>
     </section>
@@ -594,12 +626,22 @@ const FOOTER_ANCHORS = [
 
 export function SiteFooter() {
   const { t } = useI18n();
+  const toTop = () => {
+    const reduce =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+  };
   return (
     <footer className="border-t bg-card/40">
       <div className="mx-auto max-w-7xl px-4 py-12">
         <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
           <div>
-            <p className="text-lg font-bold">{t("brand")}</p>
+            <p className="flex items-center gap-2.5 text-lg font-bold">
+              {/* Wasil brand mark (public/logo.svg) — same chip as the header. */}
+              <img src="/logo.svg" alt="" width={30} height={30} className="rounded-lg" aria-hidden />
+              {t("brand")}
+            </p>
             <p className="mt-3 max-w-sm text-sm leading-loose text-muted-foreground">
               {t("landing.footerTagline")}
             </p>
@@ -615,7 +657,7 @@ export function SiteFooter() {
                       e.preventDefault();
                       scrollToSection(a.id);
                     }}
-                    className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
                   >
                     {t(a.key)}
                   </a>
@@ -653,8 +695,16 @@ export function SiteFooter() {
             </ul>
           </nav>
         </div>
-        <div className="mt-10 border-t pt-6 text-center text-sm text-muted-foreground">
-          {t("landing.footerRights")}
+        <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t pt-6 text-sm text-muted-foreground sm:flex-row">
+          <p>{t("landing.footerRights")}</p>
+          <button
+            type="button"
+            onClick={toTop}
+            className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            {t("landing.footerTop")}
+            <ChevronUp className="size-4" aria-hidden />
+          </button>
         </div>
       </div>
     </footer>

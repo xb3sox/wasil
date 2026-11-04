@@ -6,8 +6,8 @@ export const platform = {
   ar: {
     pl: {
       title: "إدارة المنصة",
-      subtitle: "عرض تشغيلي على مستوى المنصة — المساحات والمستخدمون والاستخدام",
-      nav: "المنصة",
+      subtitle: "لوحة فريق واصل التشغيلية — جميع المساحات والمستخدمون والاستخدام. منفصلة تمامًا عن أدوار مساحة العمل.",
+      nav: "إدارة المنصة",
       kpiOrgs: "المساحات",
       kpiUsers: "المستخدمون",
       kpiAgents: "الوكلاء",
@@ -43,8 +43,8 @@ export const platform = {
   en: {
     pl: {
       title: "Platform operations",
-      subtitle: "Org-level operational view — tenants, users and usage",
-      nav: "Platform",
+      subtitle: "Wasil staff console — all workspaces, users, and usage. Fully separate from workspace roles.",
+      nav: "Platform admin",
       kpiOrgs: "Workspaces",
       kpiUsers: "Users",
       kpiAgents: "Agents",
