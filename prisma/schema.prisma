@@ -70,6 +70,7 @@ model Organization {
   description         String?
   plan                String    @default("TRIAL") // TRIAL | STARTER | GROWTH | BUSINESS | ENTERPRISE
   planActivatedAt     DateTime?
+  trialEndsAt         DateTime? // set at TRIAL signup (14 days); null on paid plans — enforced in chatQuotaViolation
   locale              String    @default("ar")
   timezone            String    @default("Asia/Riyadh")
   currency            String    @default("SAR")
@@ -212,6 +213,7 @@ model KnowledgeChunk {
   idx       Int
   content   String
   embedding String // JSON: sparse TF-IDF vector {term: weight}
+  embeddingModel String @default("tfidf-v1") // retrieval engine version — chunks with a stale model are skipped by retrieve() and re-embedded by reindexOrgStale
   terms     Int      @default(0)
   hash      String
   createdAt DateTime @default(now())

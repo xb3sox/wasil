@@ -107,6 +107,15 @@ export interface RetrievedChunk {
 }
 
 /**
+ * Version tag stamped on every chunk at ingest time. When the retrieval engine
+ * changes (tokenizer, normalization, vector shape) bump this — retrieve()
+ * silently skips chunks stamped with an older version (they would score
+ * wrongly against new-model queries), and reindexOrgStale() re-embeds them
+ * from their stored content without needing the original raw text.
+ */
+export const EMBEDDING_MODEL = "tfidf-v1";
+
+/**
  * Lightweight cross-lingual query expansion (EN query → Arabic knowledge).
  * Documented in DECISIONS.md — replaced by multilingual embeddings in production.
  */
@@ -162,7 +171,11 @@ export async function retrieve(orgId: string, agentId: string | null, query: str
   // An agent's turns see its own sources PLUS org-level sources (agentId=null).
   // Previously the filter was `{ orgId, agentId }`, which permanently hid
   // org-wide sources from every agent even though the UI creates them.
-  const where = agentId ? { orgId, OR: [{ agentId }, { agentId: null }] } : { orgId };
+  const where = {
+    orgId,
+    embeddingModel: EMBEDDING_MODEL, // stale-model chunks are excluded, not scored
+    ...(agentId ? { OR: [{ agentId }, { agentId: null }] } : {}),
+  };
   const chunks = await db.knowledgeChunk.findMany({
     where,
     select: { id: true, sourceId: true, idx: true, content: true, embedding: true },

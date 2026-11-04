@@ -21,6 +21,8 @@ export async function GET() {
       billableUnits: agg._sum.billableUnits ?? 0,
       limitMessages: e.messagesPerMonth,
       periodStart: periodStart.toISOString(),
+      trialEndsAt: e.trialEndsAt,
+      trialExpired: e.trialExpired,
     };
     return jsonOk(out);
   } catch (err) {

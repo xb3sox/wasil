@@ -74,6 +74,9 @@ export async function POST(req: NextRequest) {
                 // attempt counter into the hash input so the suffix changes.
                 slug: attempt === 0 ? slugify(data.orgName) : slugify(`${data.orgName} ${attempt}`),
                 plan: "TRIAL",
+                // 14-day trial clock starts at signup; chatQuotaViolation blocks
+                // AI turns once it passes (demo orgs run paid plans, unaffected).
+                trialEndsAt: new Date(Date.now() + 14 * 24 * 3600 * 1000),
               },
               select: { id: true },
             });

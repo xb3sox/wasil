@@ -27,6 +27,10 @@ export interface Entitlements {
   usedAgents: number;
   usedMembers: number;
   usedSources: number;
+  /** TRIAL plan only: when the 14-day trial ends (ISO). Null on paid plans / demo orgs. */
+  trialEndsAt: string | null;
+  /** True when plan is TRIAL and trialEndsAt has passed — chat turns are blocked. */
+  trialExpired: boolean;
 }
 
 export async function getEntitlements(orgId: string): Promise<Entitlements> {
@@ -50,6 +54,8 @@ export async function getEntitlements(orgId: string): Promise<Entitlements> {
     usedAgents,
     usedMembers,
     usedSources,
+    trialEndsAt: org.trialEndsAt?.toISOString() ?? null,
+    trialExpired: org.plan === "TRIAL" && !!org.trialEndsAt && org.trialEndsAt.getTime() < Date.now(),
   };
 }
 
@@ -78,6 +84,11 @@ export async function chatQuotaViolation(
   agentId: string,
 ): Promise<{ message: string } | null> {
   const e = await getEntitlements(orgId);
+  // Trial gate — engine-level so every entry point (widget, playground,
+  // WhatsApp webhook) is covered. Demo orgs run paid plans and never hit this.
+  if (e.trialExpired) {
+    return { message: "انتهت الفترة التجريبية المجانية — قم بالترقية لخطة مدفوعة لمتابعة المحادثات." };
+  }
   if (e.usedMessages >= e.messagesPerMonth) {
     return { message: "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار." };
   }

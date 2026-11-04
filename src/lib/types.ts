@@ -281,6 +281,10 @@ export interface UsageSummary {
   billableUnits: number;
   limitMessages: number;
   periodStart: string;
+  /** TRIAL plan only: trial deadline (ISO) — null on paid plans. */
+  trialEndsAt?: string | null;
+  /** True when the trial window passed — chat turns are blocked until upgrade. */
+  trialExpired?: boolean;
 }
 
 export interface UsageRecordDTO {

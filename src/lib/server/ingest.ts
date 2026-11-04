@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { chunkText, buildEmbedding, hashContent, tokenize } from "./rag";
+import { chunkText, buildEmbedding, hashContent, tokenize, EMBEDDING_MODEL } from "./rag";
 import { HttpError } from "./http";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -46,6 +46,7 @@ export async function ingestSource(sourceId: string, rawText: string, meta: { si
         idx,
         content,
         embedding: JSON.stringify(vector),
+        embeddingModel: EMBEDDING_MODEL,
         terms,
         hash: hashContent(content),
       };
@@ -82,6 +83,45 @@ export async function ingestSource(sourceId: string, rawText: string, meta: { si
     });
     throw e;
   }
+}
+
+/**
+ * Re-embed one source's chunks IN PLACE from their stored content — no raw
+ * text needed (TEXT/FAQ sources never store it). Used by reindexOrgStale when
+ * the retrieval engine version changed; chunk boundaries are preserved, only
+ * the vector payload is rebuilt.
+ */
+export async function reindexSourceEmbeddings(sourceId: string): Promise<number> {
+  const chunks = await db.knowledgeChunk.findMany({
+    where: { sourceId },
+    select: { id: true, content: true },
+    orderBy: { idx: "asc" },
+  });
+  for (const c of chunks) {
+    const { vector, terms } = buildEmbedding(c.content);
+    await db.knowledgeChunk.update({
+      where: { id: c.id },
+      data: { embedding: JSON.stringify(vector), terms, embeddingModel: EMBEDDING_MODEL },
+    });
+  }
+  return chunks.length;
+}
+
+/**
+ * Re-embed every source in an org whose chunks carry an outdated
+ * embeddingModel stamp. Called by POST /api/knowledge/reindex after a
+ * retrieval-engine upgrade (EMBEDDING_MODEL bump in rag.ts).
+ */
+export async function reindexOrgStale(orgId: string): Promise<{ sources: number; chunks: number }> {
+  const stale = await db.knowledgeChunk.groupBy({
+    by: ["sourceId"],
+    where: { orgId, embeddingModel: { not: EMBEDDING_MODEL } },
+  });
+  let chunks = 0;
+  for (const s of stale) {
+    chunks += await reindexSourceEmbeddings(s.sourceId);
+  }
+  return { sources: stale.length, chunks };
 }
 
 /** Extract text from uploaded file buffers. */
