@@ -257,8 +257,8 @@ export const api = {
       }
       return { ok: true as const };
     },
-    demoLogin: async () => {
-      const r = await post<{ user: AuthUser; token: string }>("/api/auth/demo-login");
+    demoLogin: async (role?: string) => {
+      const r = await post<{ user: AuthUser; token: string }>("/api/auth/demo-login", role ? { role } : undefined);
       setSessionToken(r.token);
       return r.user;
     },

@@ -6,7 +6,18 @@ import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { DEMO_MODE } from "@/lib/server/config";
 import { API_ERROR_CODES } from "@/lib/types";
 
-/** One-click demo login — provisions the demo workspace idempotently. */
+/** Known-credential demo accounts, one per permission tier. */
+const DEMO_ACCOUNT_BY_ROLE: Record<string, string> = {
+  OWNER: DEMO_EMAIL,
+  PLATFORM: "platform@wasil.ai",
+  ADMIN: "admin@wasil.ai",
+  AGENT_MANAGER: "manager@wasil.ai",
+  SUPPORT_AGENT: "noura@wasil.ai",
+  VIEWER: "viewer@wasil.ai",
+};
+
+/** One-click demo login — provisions the demo workspace idempotently.
+ *  Optional body { role } selects the persona; defaults to the owner. */
 export async function POST(req: Request) {
   try {
     // Demo endpoints are a sandbox/demo affordance, not a production surface —
@@ -22,7 +33,18 @@ export async function POST(req: Request) {
     }
 
     await ensureDemoData();
-    const user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
+    let role = "OWNER";
+    try {
+      const body = await req.json() as { role?: string } | null;
+      if (body?.role) role = String(body.role);
+    } catch {
+      /* no/invalid body — owner default */
+    }
+    const email = DEMO_ACCOUNT_BY_ROLE[role];
+    if (!email) {
+      throw new HttpError(API_ERROR_CODES.VALIDATION, "دور تجريبي غير معروف", 400);
+    }
+    const user = await db.user.findUnique({ where: { email } });
     if (!user) throw new HttpError(API_ERROR_CODES.INTERNAL, "تعذر تجهيز بيئة العرض التجريبي — أعد المحاولة", 500);
 
     const membership = await db.membership.findFirst({ where: { userId: user.id } });

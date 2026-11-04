@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sparkles, Loader2, Eye, EyeOff, MailCheck } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { useApp, viewToQuery } from "@/lib/store";
+import { useApp, viewToQuery, type View } from "@/lib/store";
 import type { AuthUser, MeResponse } from "@/lib/types";
 
 /**
@@ -29,6 +29,20 @@ function authErrorField(e: unknown): "email" | "password" | null {
 }
 
 type AuthMode = "signin" | "signup" | "forgot" | "reset";
+
+/**
+ * One-click demo personas (DEMO_MODE only). Each maps to a seeded account so
+ * reviewers can experience every permission tier — including the platform
+ * operations console — without touching the keyboard.
+ */
+const DEMO_ACCOUNTS: { role: string; labelKey: string; email: string; landing: View }[] = [
+  { role: "OWNER", labelKey: "st.roleOwner", email: "demo@wasil.ai", landing: "overview" },
+  { role: "PLATFORM", labelKey: "auth.demoPlatform", email: "platform@wasil.ai", landing: "platform" },
+  { role: "ADMIN", labelKey: "st.roleAdmin", email: "admin@wasil.ai", landing: "overview" },
+  { role: "AGENT_MANAGER", labelKey: "st.roleAgentManager", email: "manager@wasil.ai", landing: "overview" },
+  { role: "SUPPORT_AGENT", labelKey: "st.roleSupportAgent", email: "noura@wasil.ai", landing: "inbox" },
+  { role: "VIEWER", labelKey: "st.roleViewer", email: "viewer@wasil.ai", landing: "overview" },
+];
 
 function urlParam(key: string): string | null {
   try {
@@ -89,7 +103,7 @@ export function AuthPanel() {
     cleanUrlParams(["verified", "reset"]);
   }, []);
 
-  const applyMe = async (me: MeResponse) => {
+  const applyMe = async (me: MeResponse, preferredView?: View) => {
     // Cancel any stale in-flight ["me"] fetch first — if it resolved after this
     // setQueryData it would overwrite the fresh session and bounce the user out.
     await qc.cancelQueries({ queryKey: ["me"] });
@@ -99,27 +113,29 @@ export function AuthPanel() {
     setActiveOrgClientId(me.activeOrgId ?? null);
     setActiveOrg(m?.org ?? null, m?.role ?? null);
     // Role-aware landing: frontline operators start in the Inbox where they
-    // work; owners/managers keep the Overview dashboard. An explicit ?view=
-    // deep link always wins. replaceState (not push) — this is the session's
-    // first entry, not a navigation the back button should replay.
-    if (!urlParam("view") && m?.role === "SUPPORT_AGENT") {
+    // work; owners/managers keep the Overview dashboard; the platform persona
+    // opens the operations console directly. An explicit ?view= deep link
+    // always wins. replaceState (not push) — this is the session's first
+    // entry, not a navigation the back button should replay.
+    const landing = preferredView ?? (m?.role === "SUPPORT_AGENT" ? ("inbox" as View) : null);
+    if (landing && !urlParam("view")) {
       try {
-        window.history.replaceState({ wasilView: true }, "", viewToQuery("inbox"));
+        window.history.replaceState({ wasilView: true }, "", viewToQuery(landing));
       } catch {
         /* opaque origin — the in-store navigation still applies */
       }
-      useApp.getState().applyNavigation("inbox");
+      useApp.getState().applyNavigation(landing);
     }
   };
 
-  const finish = async (fn: () => Promise<AuthUser>) => {
+  const finish = async (fn: () => Promise<AuthUser>, preferredView?: View) => {
     setBusy(true);
     setError(null);
     setErrorField(null);
     try {
       await fn();
       setTwoFaNeeded(false);
-      await applyMe(await api.auth.me());
+      await applyMe(await api.auth.me(), preferredView);
     } catch (e) {
       if (e instanceof ApiError && e.code === "TWO_FA_REQUIRED") {
         // Correct password — now ask for the authenticator code.
@@ -374,18 +390,28 @@ export function AuthPanel() {
         <>
           <div className="relative my-5">
             <div className="absolute inset-0 flex items-center"><span className="w-full border-t" /></div>
-            <span className="relative mx-auto block w-fit bg-card px-3 text-xs text-muted-foreground">{t("auth.demoHint")}</span>
+            <span className="relative mx-auto block w-fit bg-card px-3 text-xs text-muted-foreground">{t("auth.quickLogin")}</span>
           </div>
-          <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={() => finish(() => api.auth.demoLogin())}>
-            <Sparkles className="size-4 text-primary" />
-            {t("auth.demoLogin")}
-          </Button>
-          {/* Seeded role accounts — lets any demo visitor experience every
-              permission tier (owner/admin/manager/staff/viewer) and the
-              platform-operations console without manual seeding. */}
-          <p className="text-center text-xs leading-relaxed text-muted-foreground" dir="ltr">
-            demo@wasil.ai · admin@wasil.ai · manager@wasil.ai · viewer@wasil.ai · platform@wasil.ai
-          </p>
+          {/* One click = one persona. Buttons show the role and its email so
+              manual credential entry stays possible (single demo password). */}
+          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+            {DEMO_ACCOUNTS.map((acct) => (
+              <button
+                key={acct.role}
+                type="button"
+                disabled={busy}
+                onClick={() => finish(() => api.auth.demoLogin(acct.role), acct.landing)}
+                className="group flex min-h-11 flex-col items-start justify-center gap-0.5 rounded-lg border bg-card px-3 py-2 text-start transition-colors hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <span className="flex w-full items-center gap-1.5 text-sm font-medium">
+                  <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  {t(acct.labelKey)}
+                </span>
+                <span className="w-full truncate font-mono text-[11px] text-muted-foreground" dir="ltr">{acct.email}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-center text-xs text-muted-foreground">{t("auth.demoPw")}</p>
         </>
       )}
     </div>

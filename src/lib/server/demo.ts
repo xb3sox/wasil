@@ -95,18 +95,20 @@ async function seedStaffRoles(orgId: string): Promise<void> {
   // admin / agent-manager / viewer share the demo workspace.
   const admin = await db.user.upsert({
     where: { email: "admin@wasil.ai" },
-    create: { email: "admin@wasil.ai", name: "سعيد الدوسري", passwordHash: await hashPassword("demo-admin") },
-    update: {},
+    create: { email: "admin@wasil.ai", name: "سعيد الدوسري", passwordHash: await hashPassword("demo1234") },
+    // Converge legacy sandboxes seeded with per-role passwords onto the single
+    // demo password shown on the login form.
+    update: { passwordHash: await hashPassword("demo1234") },
   });
   const manager = await db.user.upsert({
     where: { email: "manager@wasil.ai" },
-    create: { email: "manager@wasil.ai", name: "ريم العتيبي", passwordHash: await hashPassword("demo-manager") },
-    update: {},
+    create: { email: "manager@wasil.ai", name: "ريم العتيبي", passwordHash: await hashPassword("demo1234") },
+    update: { passwordHash: await hashPassword("demo1234") },
   });
   const viewer = await db.user.upsert({
     where: { email: "viewer@wasil.ai" },
-    create: { email: "viewer@wasil.ai", name: "خالد الشمري", passwordHash: await hashPassword("demo-viewer") },
-    update: {},
+    create: { email: "viewer@wasil.ai", name: "خالد الشمري", passwordHash: await hashPassword("demo1234") },
+    update: { passwordHash: await hashPassword("demo1234") },
   });
   await db.membership.upsert({
     where: { userId_orgId: { userId: admin.id, orgId } },
@@ -132,11 +134,11 @@ async function seedStaffRoles(orgId: string): Promise<void> {
     create: {
       email: "platform@wasil.ai",
       name: "فريق العمليات — واصل",
-      passwordHash: await hashPassword("demo-platform"),
+      passwordHash: await hashPassword("demo1234"),
       isPlatformAdmin: true,
       emailVerified: new Date(),
     },
-    update: { isPlatformAdmin: true },
+    update: { isPlatformAdmin: true, passwordHash: await hashPassword("demo1234") },
   });
   // Internal HQ workspace so the app shell (which requires an active org)
   // boots normally for staff; the platform view itself is org-independent.
@@ -191,8 +193,8 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
 
   const staff = await db.user.upsert({
     where: { email: "noura@wasil.ai" },
-    create: { email: "noura@wasil.ai", name: "نورة القحطاني", passwordHash: await hashPassword("demo-staff") },
-    update: {},
+    create: { email: "noura@wasil.ai", name: "نورة القحطاني", passwordHash: await hashPassword("demo1234") },
+    update: { passwordHash: await hashPassword("demo1234") },
   });
   await db.membership.upsert({
     where: { userId_orgId: { userId: user.id, orgId: org.id } },
