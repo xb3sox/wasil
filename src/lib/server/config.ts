@@ -18,6 +18,7 @@ const envSchema = z.object({
   AI_BASE_URL: z.string().url().optional(),
   AI_CHAT_MODEL: z.string().optional(),
   REDIS_URL: z.string().optional(),
+  CRON_SECRET: z.string().min(16).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -48,6 +49,7 @@ export const AI_API_KEY = env.AI_API_KEY ?? "";
 export const AI_BASE_URL = env.AI_BASE_URL ?? "";
 export const AI_CHAT_MODEL = env.AI_CHAT_MODEL ?? "";
 export const REDIS_URL = env.REDIS_URL ?? "";
+export const CRON_SECRET = env.CRON_SECRET ?? "";
 
 /** Boot-time gate for production deploys: crash early on unusable config. */
 export function assertProductionConfig(): void {
