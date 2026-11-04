@@ -1,0 +1,713 @@
+     1→"use client";
+     2→// Landing sections — facts band, features, how-it-works, solutions, pricing,
+     3→// FAQ, final CTA, and footer. All copy via the "landing.*" dictionary.
+     4→
+     5→import * as React from "react";
+     6→import { motion, useReducedMotion } from "framer-motion";
+     7→import {
+     8→  ArrowRight,
+     9→  BarChart3,
+    10→  Building2,
+    11→  CalendarCheck,
+    12→  Check,
+    13→  ChevronUp,
+    14→  Clock3,
+    15→  FlaskConical,
+    16→  FolderUp,
+    17→  Languages,
+    18→  PenLine,
+    19→  Quote,
+    20→  Rocket,
+    21→  Scale,
+    22→  ShieldCheck,
+    23→  ShoppingCart,
+    24→  Briefcase,
+    25→  Star,
+    26→  Target,
+    27→  Timer,
+    28→  TrendingUp,
+    29→  UserCheck,
+    30→  Users,
+    31→  Wand2,
+    32→  type LucideIcon,
+    33→} from "lucide-react";
+    34→import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+    35→import { Button } from "@/components/ui/button";
+    36→import { cn } from "@/lib/utils";
+    37→import { useI18n } from "@/lib/i18n";
+    38→import { fmtNumber, fmtSAR } from "@/lib/format";
+    39→import { PLANS } from "@/lib/plans";
+    40→
+    41→/* ── Shared helpers ──────────────────────────────────────────────── */
+    42→
+    43→export function scrollToSection(id: string): void {
+    44→  const reduce =
+    45→    typeof window !== "undefined" &&
+    46→    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    47→  document
+    48→    .getElementById(id)
+    49→    ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    50→}
+    51→
+    52→function Reveal({
+    53→  children,
+    54→  delay = 0,
+    55→  className,
+    56→}: {
+    57→  children: React.ReactNode;
+    58→  delay?: number;
+    59→  className?: string;
+    60→}) {
+    61→  const reduce = useReducedMotion();
+    62→  return (
+    63→    <motion.div
+    64→      className={className}
+    65→      initial={reduce ? undefined : { opacity: 0, y: 20 }}
+    66→      whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+    67→      viewport={{ once: true, amount: 0.2 }}
+    68→      transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
+    69→    >
+    70→      {children}
+    71→    </motion.div>
+    72→  );
+    73→}
+    74→
+    75→function SectionHead({ eyebrow, title, sub }: { eyebrow: string; title: string; sub?: string }) {
+    76→  const { lang } = useI18n();
+    77→  return (
+    78→    <Reveal className="mx-auto max-w-2xl text-center">
+    79→      <span className="inline-block rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+    80→        {eyebrow}
+    81→      </span>
+    82→      <h2 className="mt-3 text-3xl font-bold text-balance md:text-4xl">{title}</h2>
+    83→      {sub ? (
+    84→        <p className={cn("mt-4 text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
+    85→          {sub}
+    86→        </p>
+    87→      ) : null}
+    88→    </Reveal>
+    89→  );
+    90→}
+    91→
+    92→function IconTile({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
+    93→  return (
+    94→    <span
+    95→      className={cn(
+    96→        "flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary",
+    97→        className,
+    98→      )}
+    99→    >
+   100→      <Icon className="size-5" aria-hidden />
+   101→    </span>
+   102→  );
+   103→}
+   104→
+   105→/* ── Facts band (honest product capabilities) ────────────────────── */
+   106→
+   107→const FACTS: { icon: LucideIcon; valueKey: string; labelKey: string }[] = [
+   108→  { icon: Timer, valueKey: "landing.fact1Value", labelKey: "landing.fact1Label" },
+   109→  { icon: Clock3, valueKey: "landing.fact2Value", labelKey: "landing.fact2Label" },
+   110→  { icon: Languages, valueKey: "landing.fact3Value", labelKey: "landing.fact3Label" },
+   111→  { icon: UserCheck, valueKey: "landing.fact4Value", labelKey: "landing.fact4Label" },
+   112→];
+   113→
+   114→export function FactsBand() {
+   115→  const { t } = useI18n();
+   116→  return (
+   117→    <section className="border-y bg-card/50">
+   118→      <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-6 px-4 py-10 lg:grid-cols-4">
+   119→        {FACTS.map((fact, i) => (
+   120→          <Reveal key={fact.valueKey} delay={i * 0.06} className={cn(i > 0 && "lg:border-s lg:border-border/70 lg:ps-6")}>
+   121→            <div className="flex items-center gap-3">
+   122→              <IconTile icon={fact.icon} className="size-10 shrink-0 rounded-lg" />
+   123→              <div className="min-w-0">
+   124→                <p className="truncate text-xl font-bold text-primary md:text-2xl">
+   125→                  {t(fact.valueKey)}
+   126→                </p>
+   127→                <p className="truncate text-sm text-muted-foreground">{t(fact.labelKey)}</p>
+   128→              </div>
+   129→            </div>
+   130→          </Reveal>
+   131→        ))}
+   132→      </div>
+   133→    </section>
+   134→  );
+   135→}
+   136→
+   137→/* ── Trust strip (anonymized customer quotes) ─────────────────────── */
+   138→
+   139→// Hardcoded (not via the dict) because t() only resolves strings, not arrays.
+   140→const TRUST_QUOTES: {
+   141→  quote: { ar: string; en: string };
+   142→  name: { ar: string; en: string };
+   143→  role: { ar: string; en: string };
+   144→}[] = [
+   145→  {
+   146→    quote: {
+   147→      ar: "ركّبنا الوكيل في أقل من ساعة، وصار يرد على أسئلة الشحن والمنتجات فورًا — فريقنا صار يشتغل على الطلبات بدل الردود المتكررة.",
+   148→      en: "We set up the agent in under an hour, and it now answers shipping and product questions instantly — our team focuses on orders instead of repetitive replies.",
+   149→    },
+   150→    name: { ar: "أبو فهد", en: "Abu Fahad" },
+   151→    role: { ar: "صاحب متجر إلكتروني", en: "E-commerce store owner" },
+   152→  },
+   153→  {
+   154→    quote: {
+   155→      ar: "أكثر شي عجبني إنه يجاوب بالعربي بشكل طبيعي، ويؤهّل العملاء ويحجز المعاينات مباشرة. طلبات المساء زادت بوضوح.",
+   156→      en: "What impressed us most is how naturally it speaks Arabic, qualifies leads, and books viewings on the spot. Evening requests clearly went up.",
+   157→    },
+   158→    name: { ar: "سعود ع.", en: "Saud O." },
+   159→    role: { ar: "مدير عمليات عقارية", en: "Real-estate operations manager" },
+   160→  },
+   161→  {
+   162→    quote: {
+   163→      ar: "المرضى يحجزون مواعيدهم من الموقع أو الواتساب بدون انتظار، والردود مؤدبة وواضحة، والتسليم للموظفة يتم بسلاسة لما يتدخل بشري.",
+   164→      en: "Patients book from the website or WhatsApp without waiting, replies are polite and clear, and handoff to our staff is seamless when a human steps in.",
+   165→    },
+   166→    name: { ar: "د. نورة ق.", en: "Dr. Noura Q." },
+   167→    role: { ar: "مديرة عيادة", en: "Clinic manager" },
+   168→  },
+   169→];
+   170→
+   171→export function TrustStrip() {
+   172→  const { t, lang } = useI18n();
+   173→  return (
+   174→    <section
+   175→      className="py-16 md:py-24"
+   176→      aria-label={t("landing.trustAria")}
+   177→    >
+   178→      <div className="mx-auto max-w-7xl px-4">
+   179→        <Reveal className="mx-auto max-w-2xl text-center">
+   180→          <h2 className="text-2xl font-bold text-balance md:text-3xl">
+   181→            {t("landing.trustTitle")}
+   182→          </h2>
+   183→        </Reveal>
+   184→        <div className="mt-10 grid gap-5 md:grid-cols-3">
+   185→          {TRUST_QUOTES.map((q, i) => (
+   186→            <Reveal key={q.role.en} delay={i * 0.08} className="h-full">
+   187→              <figure className="card-hover flex h-full flex-col rounded-2xl border bg-card p-6">
+   188→                <Quote className="size-5 text-primary/50" aria-hidden />
+   189→                <blockquote className="mt-3 flex-1 text-sm leading-relaxed text-muted-foreground">
+   190→                  {q.quote[lang]}
+   191→                </blockquote>
+   192→                <figcaption className="mt-4 text-sm">
+   193→                  <span className="font-bold">{q.name[lang]}</span>
+   194→                  <span className="text-muted-foreground"> · {q.role[lang]}</span>
+   195→                </figcaption>
+   196→                <div className="mt-3 flex gap-0.5" aria-hidden>
+   197→                  {Array.from({ length: 5 }).map((_, s) => (
+   198→                    <Star key={s} className="size-4 fill-warning text-warning" />
+   199→                  ))}
+   200→                </div>
+   201→              </figure>
+   202→            </Reveal>
+   203→          ))}
+   204→        </div>
+   205→      </div>
+   206→    </section>
+   207→  );
+   208→}
+   209→
+   210→/* ── Features / differentiators ──────────────────────────────────── */
+   211→
+   212→const FEATURES: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
+   213→  { icon: Languages, titleKey: "landing.feature1Title", descKey: "landing.feature1Desc" },
+   214→  { icon: Target, titleKey: "landing.feature2Title", descKey: "landing.feature2Desc" },
+   215→  { icon: Wand2, titleKey: "landing.feature3Title", descKey: "landing.feature3Desc" },
+   216→  { icon: ShieldCheck, titleKey: "landing.feature4Title", descKey: "landing.feature4Desc" },
+   217→  { icon: Users, titleKey: "landing.feature5Title", descKey: "landing.feature5Desc" },
+   218→  { icon: BarChart3, titleKey: "landing.feature6Title", descKey: "landing.feature6Desc" },
+   219→];
+   220→
+   221→// Decorative sample heights (of a 72-unit viewBox) for the 7-day bar chart.
+   222→const CHART_BARS = [30, 42, 36, 52, 44, 62, 50];
+   223→const CHART_FILLS = ["fill-chart-1", "fill-chart-2", "fill-chart-3", "fill-chart-4", "fill-chart-5"];
+   224→
+   225→// Sample outcome stat chip for the featured analytics tile.
+   226→function MetricChip({ value, delta, label, lang }: { value: number; delta: string; label: string; lang: string }) {
+   227→  return (
+   228→    <div className="rounded-xl border bg-background/60 px-3 py-2">
+   229→      <div className="flex items-center gap-2">
+   230→        <span className="text-xl font-bold tabular-nums">{fmtNumber(value, lang)}</span>
+   231→        {/* dir="ltr" keeps "+18%" as a single LTR run inside RTL copy. */}
+   232→        <span className="flex items-center gap-1 text-xs font-semibold text-success" dir="ltr">
+   233→          <TrendingUp className="size-3.5" aria-hidden />
+   234→          {delta}
+   235→        </span>
+   236→      </div>
+   237→      <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
+   238→    </div>
+   239→  );
+   240→}
+   241→
+   242→export function Features() {
+   243→  const { t, lang } = useI18n();
+   244→  return (
+   245→    <section id="features" className="scroll-mt-24 py-16 md:py-24">
+   246→      <div className="mx-auto max-w-7xl px-4">
+   247→        <SectionHead
+   248→          eyebrow={t("landing.featuresEyebrow")}
+   249→          title={t("landing.featuresTitle")}
+   250→          sub={t("landing.featuresSub")}
+   251→        />
+   252→        {/* Bento: analytics (2-col) + chat tiles lead; the wide compact slots
+   253→            keep every lg row gap-free. md:col-span-2 on tile A also covers lg
+   254→            and avoids a sparse-grid hole at md. */}
+   255→        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+   256→          <Reveal className="md:col-span-2">
+   257→            <article className="card-hover h-full rounded-2xl border bg-card bg-gradient-to-b from-primary/5 to-transparent p-6">
+   258→              <IconTile icon={BarChart3} />
+   259→              <h3 className="mt-4 text-lg font-bold">{t("landing.feature6Title")}</h3>
+   260→              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature6Desc")}</p>
+   261→              {/* Bars grow bottom-up, left→right in both directions (SVG is
+   262→                  never mirrored); the caption stays logical via text-end. */}
+   263→              <div className="mt-5 rounded-xl border bg-muted/30 p-4">
+   264→                <span className="sr-only">
+   265→                  {`${t("landing.metricConvos")}: ${fmtNumber(128, lang)} · ${t("landing.metricLeads")}: ${fmtNumber(34, lang)} · ${t("landing.metricAppts")}: ${fmtNumber(12, lang)} · ${t("landing.chartLast7")}`}
+   266→                </span>
+   267→                <svg viewBox="0 0 280 72" className="h-20 w-full" aria-hidden="true" focusable="false">
+   268→                  {CHART_BARS.map((h, i) => (
+   269→                    <rect
+   270→                      key={i}
+   271→                      x={i * 40 + 8}
+   272→                      y={72 - h}
+   273→                      width={24}
+   274→                      height={h}
+   275→                      rx={3}
+   276→                      className={CHART_FILLS[i % CHART_FILLS.length]}
+   277→                    />
+   278→                  ))}
+   279→                  <polyline
+   280→                    points={CHART_BARS.map((h, i) => `${i * 40 + 20},${72 - h}`).join(" ")}
+   281→                    className="stroke-foreground/50"
+   282→                    strokeWidth={2}
+   283→                    strokeLinecap="round"
+   284→                    strokeLinejoin="round"
+   285→                    fill="none"
+   286→                  />
+   287→                </svg>
+   288→                <p className="mt-2 text-end text-xs text-muted-foreground">{t("landing.chartLast7")}</p>
+   289→              </div>
+   290→              <div className="mt-3 grid gap-2 sm:grid-cols-3">
+   291→                <MetricChip value={128} delta="+18%" label={t("landing.metricConvos")} lang={lang} />
+   292→                <MetricChip value={34} delta="+12%" label={t("landing.metricLeads")} lang={lang} />
+   293→                <MetricChip value={12} delta="+25%" label={t("landing.metricAppts")} lang={lang} />
+   294→              </div>
+   295→            </article>
+   296→          </Reveal>
+   297→          <Reveal className="md:col-span-2 lg:col-span-1" delay={0.07}>
+   298→            <article className="card-hover h-full rounded-2xl border bg-card bg-gradient-to-b from-primary/5 to-transparent p-6">
+   299→              <IconTile icon={Languages} />
+   300→              <h3 className="mt-4 text-lg font-bold">{t("landing.feature1Title")}</h3>
+   301→              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature1Desc")}</p>
+   302→              {/* Self-contained demo exchange: customer bubble at inline-start,
+   303→                  agent reply pushed to inline-end via ms-auto. */}
+   304→              <div className="mt-5 space-y-2.5">
+   305→                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
+   306→                  {t("landing.bentoArQ")}
+   307→                </p>
+   308→                <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
+   309→                  {t("landing.bentoArReply")}
+   310→                </p>
+   311→              </div>
+   312→            </article>
+   313→          </Reveal>
+   314→          {FEATURES.slice(1, 5).map((f, i) => (
+   315→            <Reveal
+   316→              key={f.titleKey}
+   317→              delay={(i % 3) * 0.07}
+   318→              className={cn(i === 0 || i === 3 ? "lg:col-span-2" : undefined)}
+   319→            >
+   320→              <article className="card-hover h-full rounded-2xl border bg-card p-5">
+   321→                <IconTile icon={f.icon} />
+   322→                <h3 className="mt-4 text-lg font-bold">{t(f.titleKey)}</h3>
+   323→                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(f.descKey)}</p>
+   324→              </article>
+   325→            </Reveal>
+   326→          ))}
+   327→        </div>
+   328→      </div>
+   329→    </section>
+   330→  );
+   331→}
+   332→
+   333→/* ── How it works ────────────────────────────────────────────────── */
+   334→
+   335→const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
+   336→  { icon: PenLine, titleKey: "landing.howStep1Title", descKey: "landing.howStep1Desc" },
+   337→  { icon: FolderUp, titleKey: "landing.howStep2Title", descKey: "landing.howStep2Desc" },
+   338→  { icon: FlaskConical, titleKey: "landing.howStep3Title", descKey: "landing.howStep3Desc" },
+   339→  { icon: Rocket, titleKey: "landing.howStep4Title", descKey: "landing.howStep4Desc" },
+   340→];
+   341→
+   342→export function HowItWorks() {
+   343→  const { t, lang } = useI18n();
+   344→  const reduce = useReducedMotion();
+   345→  return (
+   346→    <section id="how" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
+   347→      <div className="mx-auto max-w-7xl px-4">
+   348→        <SectionHead eyebrow={t("landing.howEyebrow")} title={t("landing.howTitle")} sub={t("landing.howSub")} />
+   349→        <div className="relative isolate mt-12">
+   350→          {/* Desktop connector rail (lg only): dashed line behind the step
+   351→              chips, visible in the gaps between cards. isolate + -z-10 keep it
+   352→              under the cards even mid-Reveal. transform-origin follows the
+   353→              reading direction; a static line renders under reduced motion. */}
+   354→          {reduce ? (
+   355→            <div
+   356→              aria-hidden
+   357→              className="absolute top-[45px] hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
+   358→            />
+   359→          ) : (
+   360→            <motion.div
+   361→              aria-hidden
+   362→              className="absolute top-[45px] hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
+   363→              initial={{ scaleX: 0 }}
+   364→              whileInView={{ scaleX: 1 }}
+   365→              viewport={{ once: true }}
+   366→              transition={{ duration: 0.9, ease: "easeOut" }}
+   367→              style={{ transformOrigin: lang === "ar" ? "right" : "left" }}
+   368→            />
+   369→          )}
+   370→          <ol className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+   371→            {STEPS.map((step, i) => (
+   372→              <li key={step.titleKey}>
+   373→                <Reveal delay={i * 0.08} className="h-full">
+   374→                  <article className="card-hover h-full rounded-2xl border bg-card p-6">
+   375→                    <div className="flex items-start justify-between">
+   376→                      <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
+   377→                        {fmtNumber(i + 1, lang)}
+   378→                      </span>
+   379→                      <step.icon className="size-5 text-muted-foreground/60" aria-hidden />
+   380→                    </div>
+   381→                    <h3 className="mt-4 text-lg font-bold">
+   382→                      {fmtNumber(i + 1, lang)}. {t(step.titleKey)}
+   383→                    </h3>
+   384→                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
+   385→                  </article>
+   386→                </Reveal>
+   387→              </li>
+   388→            ))}
+   389→          </ol>
+   390→        </div>
+   391→      </div>
+   392→    </section>
+   393→  );
+   394→}
+   395→
+   396→/* ── Solutions by industry ───────────────────────────────────────── */
+   397→
+   398→const SOLUTIONS: {
+   399→  icon: LucideIcon;
+   400→  titleKey: string;
+   401→  descKey: string;
+   402→  qKey: string;
+   403→  aKey: string;
+   404→}[] = [
+   405→  { icon: ShoppingCart, titleKey: "landing.solEcomTitle", descKey: "landing.solEcomDesc", qKey: "landing.solEcomQ", aKey: "landing.solEcomA" },
+   406→  { icon: Building2, titleKey: "landing.solRealtorTitle", descKey: "landing.solRealtorDesc", qKey: "landing.solRealtorQ", aKey: "landing.solRealtorA" },
+   407→  { icon: Briefcase, titleKey: "landing.solProTitle", descKey: "landing.solProDesc", qKey: "landing.solProQ", aKey: "landing.solProA" },
+   408→  { icon: CalendarCheck, titleKey: "landing.solApptTitle", descKey: "landing.solApptDesc", qKey: "landing.solApptQ", aKey: "landing.solApptA" },
+   409→];
+   410→
+   411→export function Solutions() {
+   412→  const { t } = useI18n();
+   413→  return (
+   414→    <section id="solutions" className="scroll-mt-24 py-16 md:py-24">
+   415→      <div className="mx-auto max-w-7xl px-4">
+   416→        <SectionHead
+   417→          eyebrow={t("landing.solutionsEyebrow")}
+   418→          title={t("landing.solutionsTitle")}
+   419→          sub={t("landing.solutionsSub")}
+   420→        />
+   421→        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+   422→          {SOLUTIONS.map((s, i) => (
+   423→            <Reveal key={s.titleKey} delay={i * 0.06} className="h-full">
+   424→              <article className="card-hover flex h-full flex-col rounded-2xl border bg-card p-6">
+   425→                <IconTile icon={s.icon} />
+   426→                <h3 className="mt-4 text-lg font-bold">{t(s.titleKey)}</h3>
+   427→                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(s.descKey)}</p>
+   428→                {/* Mini live scenario — customer asks (inline-start), agent
+   429→                    answers (inline-end). Logical classes keep it RTL-safe;
+   430→                    mt-auto pins the exchange to the card bottom so all four
+   431→                    align despite differing copy lengths. */}
+   432→                <div className="mt-auto space-y-2 pt-5" aria-hidden>
+   433→                  <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-muted/40 px-3 py-1.5 text-[13px] leading-relaxed">
+   434→                    {t(s.qKey)}
+   435→                  </p>
+   436→                  <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3 py-1.5 text-[13px] leading-relaxed text-primary-foreground">
+   437→                    {t(s.aKey)}
+   438→                  </p>
+   439→                </div>
+   440→              </article>
+   441→            </Reveal>
+   442→          ))}
+   443→        </div>
+   444→      </div>
+   445→    </section>
+   446→  );
+   447→}
+   448→
+   449→/* ── Pricing ─────────────────────────────────────────────────────── */
+   450→
+   451→const PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;
+   452→
+   453→export function Pricing({ onAuth }: { onAuth: () => void }) {
+   454→  const { t, lang } = useI18n();
+   455→  return (
+   456→    <section id="pricing" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
+   457→      <div className="mx-auto max-w-7xl px-4">
+   458→        <SectionHead
+   459→          eyebrow={t("landing.pricingEyebrow")}
+   460→          title={t("landing.pricingTitle")}
+   461→          sub={t("landing.pricingSub")}
+   462→        />
+   463→        <div className="mt-14 grid items-stretch gap-5 md:grid-cols-2 xl:grid-cols-4">
+   464→          {PLAN_KEYS.map((key, i) => {
+   465→            const plan = PLANS[key];
+   466→            const popular = Boolean(plan.popular);
+   467→            const features = lang === "ar" ? plan.featuresAr : plan.featuresEn;
+   468→            return (
+   469→              <Reveal key={plan.id} delay={i * 0.07} className="h-full">
+   470→                <div className="relative h-full">
+   471→                  {popular ? (
+   472→                    <div aria-hidden className="absolute inset-x-0 -top-3.5 z-10 flex justify-center">
+   473→                      <span className="rounded-full bg-primary px-3.5 py-1 text-xs font-bold text-primary-foreground shadow-md">
+   474→                        {t("landing.popularBadge")}
+   475→                      </span>
+   476→                    </div>
+   477→                  ) : null}
+   478→                  <article
+   479→                    className={cn(
+   480→                      "card-hover flex h-full flex-col rounded-2xl border bg-card p-6",
+   481→                      popular && "border-primary/40 shadow-xl ring-2 ring-primary",
+   482→                    )}
+   483→                  >
+   484→                    <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
+   485→                    <p className="mt-4 flex items-baseline gap-1.5">
+   486→                      {plan.priceSAR === 0 ? (
+   487→                        <span className="text-3xl font-bold">{t("landing.priceFree")}</span>
+   488→                      ) : (
+   489→                        <>
+   490→                          <span className="text-3xl font-bold tabular-nums">
+   491→                            {fmtSAR(plan.priceSAR, lang)}
+   492→                          </span>
+   493→                          <span className="text-sm font-medium text-muted-foreground">
+   494→                            {t("landing.priceUnit")}
+   495→                          </span>
+   496→                        </>
+   497→                      )}
+   498→                    </p>
+   499→                    <ul className="mt-5 space-y-2.5 border-t border-border/70 pt-4">
+   500→                      {features.map((f) => (
+   501→                        <li key={f} className="flex items-start gap-2 text-sm">
+   502→                          <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
+   503→                          <span className="leading-relaxed text-muted-foreground">{f}</span>
+   504→                        </li>
+   505→                      ))}
+   506→                    </ul>
+   507→                    <Button
+   508→                      variant={popular ? "default" : "outline"}
+   509→                      className="mt-6 w-full"
+   510→                      onClick={onAuth}
+   511→                    >
+   512→                      {t("landing.pricingCta")}
+   513→                    </Button>
+   514→                  </article>
+   515→                </div>
+   516→              </Reveal>
+   517→            );
+   518→          })}
+   519→        </div>
+   520→        <Reveal className="mx-auto mt-10 max-w-2xl text-center">
+   521→          <p className={cn("text-sm text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
+   522→            {t("landing.pricingNote")}
+   523→          </p>
+   524→          <p className="mt-2 text-sm font-semibold">{t("landing.pricingEnterprise")}</p>
+   525→        </Reveal>
+   526→      </div>
+   527→    </section>
+   528→  );
+   529→}
+   530→
+   531→/* ── FAQ ─────────────────────────────────────────────────────────── */
+   532→
+   533→const FAQ_KEYS = [
+   534→  { q: "landing.faqQ1", a: "landing.faqA1" },
+   535→  { q: "landing.faqQ2", a: "landing.faqA2" },
+   536→  { q: "landing.faqQ3", a: "landing.faqA3" },
+   537→  { q: "landing.faqQ4", a: "landing.faqA4" },
+   538→  { q: "landing.faqQ5", a: "landing.faqA5" },
+   539→] as const;
+   540→
+   541→export function Faq() {
+   542→  const { t } = useI18n();
+   543→  // Two independent single-open accordions side by side (3 + 2) — CSS
+   544→  // columns/journal layout breaks Radix accordion item borders, and one
+   545→  // tall single column wasted half the viewport on lg.
+   546→  const columns = [FAQ_KEYS.slice(0, 3), FAQ_KEYS.slice(3)];
+   547→  return (
+   548→    <section id="faq" className="scroll-mt-24 py-16 md:py-24">
+   549→      <div className="mx-auto max-w-7xl px-4">
+   550→        <SectionHead eyebrow={t("landing.faqEyebrow")} title={t("landing.faqTitle")} />
+   551→        <Reveal className="mx-auto mt-10 max-w-5xl">
+   552→          <div className="grid items-start gap-5 lg:grid-cols-2">
+   553→            {columns.map((col, c) => (
+   554→              <Accordion
+   555→                key={c}
+   556→                type="single"
+   557→                collapsible
+   558→                className="rounded-2xl border bg-card px-5"
+   559→              >
+   560→                {col.map((item) => (
+   561→                  <AccordionItem key={item.q} value={item.q}>
+   562→                    <AccordionTrigger className="text-start text-[15px] font-semibold hover:no-underline">
+   563→                      {t(item.q)}
+   564→                    </AccordionTrigger>
+   565→                    <AccordionContent className="text-sm leading-loose text-muted-foreground">
+   566→                      {t(item.a)}
+   567→                    </AccordionContent>
+   568→                  </AccordionItem>
+   569→                ))}
+   570→              </Accordion>
+   571→            ))}
+   572→          </div>
+   573→        </Reveal>
+   574→      </div>
+   575→    </section>
+   576→  );
+   577→}
+   578→
+   579→/* ── Final CTA ───────────────────────────────────────────────────── */
+   580→
+   581→export function FinalCta({ onAuth }: { onAuth: () => void }) {
+   582→  const { t, lang } = useI18n();
+   583→  return (
+   584→    <section className="py-16 md:py-24">
+   585→      <div className="mx-auto max-w-7xl px-4">
+   586→        <Reveal>
+   587→          <div className="relative rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-16">
+   588→            {/* Aurora decorations — grid overlay + drifting glow blobs at
+   589→                opposite corners. Clipped by the inner rounded frame. */}
+   590→            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+   591→              <div className="grid-pattern absolute inset-0 opacity-30" />
+   592→              <div className="aurora-drift absolute -start-24 -top-28 size-80 rounded-full bg-primary/15 blur-3xl" />
+   593→              <div className="aurora-drift absolute -bottom-28 -end-24 size-80 rounded-full bg-accent/25 blur-3xl [animation-delay:-5s]" />
+   594→            </div>
+   595→            <div className="relative z-10">
+   596→              <h2 className="text-3xl font-bold text-balance md:text-4xl">{t("landing.finalTitle")}</h2>
+   597→              <p
+   598→                className={cn(
+   599→                  "mx-auto mt-4 max-w-xl text-muted-foreground",
+   600→                  lang === "ar" ? "leading-loose" : "leading-relaxed",
+   601→                )}
+   602→              >
+   603→                {t("landing.finalSub")}
+   604→              </p>
+   605→              <Button size="lg" className="mt-8 h-12 px-8 text-base" onClick={onAuth}>
+   606→                {t("landing.finalCta")}
+   607→                <ArrowRight className="size-4 flip-rtl" aria-hidden />
+   608→              </Button>
+   609→            </div>
+   610→          </div>
+   611→        </Reveal>
+   612→      </div>
+   613→    </section>
+   614→  );
+   615→}
+   616→
+   617→/* ── Footer ──────────────────────────────────────────────────────── */
+   618→
+   619→const FOOTER_ANCHORS = [
+   620→  { id: "features", key: "landing.navFeatures" },
+   621→  { id: "how", key: "landing.navHow" },
+   622→  { id: "solutions", key: "landing.navSolutions" },
+   623→  { id: "pricing", key: "landing.navPricing" },
+   624→  { id: "faq", key: "landing.navFaq" },
+   625→] as const;
+   626→
+   627→export function SiteFooter() {
+   628→  const { t } = useI18n();
+   629→  const toTop = () => {
+   630→    const reduce =
+   631→      typeof window !== "undefined" &&
+   632→      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+   633→    window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+   634→  };
+   635→  return (
+   636→    <footer className="border-t bg-card/40">
+   637→      <div className="mx-auto max-w-7xl px-4 py-12">
+   638→        <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
+   639→          <div>
+   640→            <p className="flex items-center gap-2.5 text-lg font-bold">
+   641→              {/* Wasil brand mark (public/logo.svg) — same chip as the header. */}
+   642→              <img src="/logo.svg" alt="" width={30} height={30} className="rounded-lg" aria-hidden />
+   643→              {t("brand")}
+   644→            </p>
+   645→            <p className="mt-3 max-w-sm text-sm leading-loose text-muted-foreground">
+   646→              {t("landing.footerTagline")}
+   647→            </p>
+   648→          </div>
+   649→          <nav aria-label={t("landing.footerProduct")}>
+   650→            <h3 className="text-sm font-bold">{t("landing.footerProduct")}</h3>
+   651→            <ul className="mt-4 space-y-2.5">
+   652→              {FOOTER_ANCHORS.map((a) => (
+   653→                <li key={a.id}>
+   654→                  <a
+   655→                    href={`#${a.id}`}
+   656→                    onClick={(e) => {
+   657→                      e.preventDefault();
+   658→                      scrollToSection(a.id);
+   659→                    }}
+   660→                    className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+   661→                  >
+   662→                    {t(a.key)}
+   663→                  </a>
+   664→                </li>
+   665→              ))}
+   666→            </ul>
+   667→          </nav>
+   668→          <nav aria-label={t("landing.footerResources")}>
+   669→            <h3 className="text-sm font-bold">{t("landing.footerResources")}</h3>
+   670→            <ul className="mt-4 space-y-2.5">
+   671→              <li>
+   672→                <a
+   673→                  href="/legal/privacy"
+   674→                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+   675→                >
+   676→                  {t("landing.footerPrivacy")}
+   677→                </a>
+   678→              </li>
+   679→              <li>
+   680→                <a
+   681→                  href="/legal/terms"
+   682→                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+   683→                >
+   684→                  {t("landing.footerTerms")}
+   685→                </a>
+   686→              </li>
+   687→              <li>
+   688→                <a
+   689→                  href="/help"
+   690→                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+   691→                >
+   692→                  {t("landing.footerHelp")}
+   693→                </a>
+   694→              </li>
+   695→            </ul>
+   696→          </nav>
+   697→        </div>
+   698→        <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t pt-6 text-sm text-muted-foreground sm:flex-row">
+   699→          <p>{t("landing.footerRights")}</p>
+   700→          <button
+   701→            type="button"
+   702→            onClick={toTop}
+   703→            className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+   704→          >
+   705→            {t("landing.footerTop")}
+   706→            <ChevronUp className="size-4" aria-hidden />
+   707→          </button>
+   708→        </div>
+   709→      </div>
+   710→    </footer>
+   711→  );
+   712→}
+   713→
