@@ -20,6 +20,7 @@ model User {
   locale        String    @default("ar") // ar | en
   emailVerified DateTime? // null = unverified (login allowed; banner prompts verify)
   totpSecret    String?   // base32 TOTP secret — set only after 2FA enable flow
+  isPlatformAdmin Boolean @default(false) // Wasil staff — platform operations console (never an org role)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -71,6 +72,7 @@ model Organization {
   plan                String    @default("TRIAL") // TRIAL | STARTER | GROWTH | BUSINESS | ENTERPRISE
   planActivatedAt     DateTime?
   trialEndsAt         DateTime? // set at TRIAL signup (14 days); null on paid plans — enforced in chatQuotaViolation
+  suspendedAt         DateTime? // set by platform staff — blocks dashboard access and AI turns
   locale              String    @default("ar")
   timezone            String    @default("Asia/Riyadh")
   currency            String    @default("SAR")

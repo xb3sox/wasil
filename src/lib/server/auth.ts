@@ -175,6 +175,7 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     locale: session.user.locale,
     emailVerified: !!session.user.emailVerified,
     twoFactorEnabled: !!session.user.totpSecret,
+    isPlatformAdmin: session.user.isPlatformAdmin,
   };
 }
 

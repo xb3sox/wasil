@@ -368,6 +368,12 @@ export function AuthPanel() {
             <Sparkles className="size-4 text-primary" />
             {t("auth.demoLogin")}
           </Button>
+          {/* Seeded role accounts — lets any demo visitor experience every
+              permission tier (owner/admin/manager/staff/viewer) and the
+              platform-operations console without manual seeding. */}
+          <p className="text-center text-xs leading-relaxed text-muted-foreground" dir="ltr">
+            demo@wasil.ai · admin@wasil.ai · manager@wasil.ai · viewer@wasil.ai · platform@wasil.ai
+          </p>
         </>
       )}
     </div>

@@ -18,7 +18,7 @@ import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/l
 import {
   Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
   Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2, Sparkles,
-  AlertTriangle, Bell, CalendarClock, Info, UserPlus,
+  AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck,
 } from "lucide-react";
 import { OverviewView } from "./overview/overview-view";
 import { AgentsView } from "./agents/agents-view";
@@ -31,6 +31,7 @@ import { AnalyticsView } from "./analytics/analytics-view";
 import { ChannelsView } from "./channels/channels-view";
 import { BillingView } from "./billing/billing-view";
 import { SettingsView } from "./settings/settings-view";
+import { PlatformView } from "./platform/platform-view";
 import { planOf } from "@/lib/plans";
 import { fmtNumber, fmtRelative } from "@/lib/format";
 
@@ -40,6 +41,8 @@ interface NavItem {
   labelKey: string;
   minRole: "VIEWER" | "SUPPORT_AGENT" | "AGENT_MANAGER" | "ADMIN" | "OWNER";
   group: "work" | "intelligence" | "business" | "admin";
+  /** Hidden from (and deep-link-blocked for) non-Wasil-staff users. */
+  requiresPlatformAdmin?: boolean;
 }
 
 const NAV: NavItem[] = [
@@ -53,6 +56,7 @@ const NAV: NavItem[] = [
   { view: "channels", icon: Plug, labelKey: "nav.channels", minRole: "ADMIN", group: "admin" },
   { view: "billing", icon: CreditCard, labelKey: "nav.billing", minRole: "ADMIN", group: "admin" },
   { view: "settings", icon: Settings, labelKey: "nav.settings", minRole: "ADMIN", group: "admin" },
+  { view: "platform", icon: ShieldCheck, labelKey: "pl.nav", minRole: "VIEWER", group: "admin", requiresPlatformAdmin: true },
 ];
 
 /**
@@ -68,6 +72,10 @@ const MIN_ROLE_BY_VIEW: Record<View, NavItem["minRole"]> = (() => {
   map["agent-detail"] = "AGENT_MANAGER";
   return map;
 })();
+
+/** Views gated behind Wasil-staff status in addition to the role check. */
+const isPlatformGated = (v: View): boolean =>
+  NAV.find((n) => n.view === v)?.requiresPlatformAdmin === true;
 
 const GROUP_LABEL: Record<NavItem["group"], string> = {
   work: "nav.groupWork",
@@ -110,6 +118,7 @@ export function AppShell() {
   const user = useApp((s) => s.user);
   const activeOrg = useApp((s) => s.activeOrg);
   const activeRole = useApp((s) => s.activeRole);
+  const isPlatformAdmin = !!useApp((s) => s.user)?.isPlatformAdmin;
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const deepConversationId = useApp((s) => s.conversationId);
   const navigate = useApp((s) => s.navigate);
@@ -185,10 +194,11 @@ export function AppShell() {
         if (s.view !== "overview") s.applyNavigation("overview");
         return;
       }
-      // Deep-link role guard: the sidebar hides gated views, but a shared or
+      // Deep-link guards: the sidebar hides gated views, but a shared or
       // bookmarked URL would still boot straight into them. Bounce to Overview
       // (replaceState — the gated URL must not linger in history) and say why.
-      if (!can(s.activeRole, MIN_ROLE_BY_VIEW[v])) {
+      // Platform view additionally requires Wasil-staff status on the account.
+      if (!can(s.activeRole, MIN_ROLE_BY_VIEW[v]) || (isPlatformGated(v) && !s.user?.isPlatformAdmin)) {
         s.applyNavigation("overview");
         try {
           window.history.replaceState({ wasilView: true }, "", viewToQuery("overview"));
@@ -212,11 +222,12 @@ export function AppShell() {
   // satisfies the current view's gate (e.g. an ADMIN membership → VIEWER one)
   // must not keep rendering a view the new role cannot open. The org-switch
   // flow already navigates to Overview — this covers every other path and
-  // repairs the URL to match.
+  // repairs the URL to match. Platform view additionally requires
+  // Wasil-staff status, so losing it bounces the same way.
   React.useEffect(() => {
     if (!activeRole) return; // role unresolved — nothing to enforce yet
     const s = useApp.getState();
-    if (can(activeRole, MIN_ROLE_BY_VIEW[s.view])) return;
+    if (can(activeRole, MIN_ROLE_BY_VIEW[s.view]) && !(isPlatformGated(s.view) && !s.user?.isPlatformAdmin)) return;
     s.applyNavigation("overview");
     try {
       window.history.replaceState({ wasilView: true }, "", viewToQuery("overview"));
@@ -251,7 +262,7 @@ export function AppShell() {
     }
   };
 
-  const items = NAV.filter((n) => can(activeRole, n.minRole));
+  const items = NAV.filter((n) => can(activeRole, n.minRole) && (!n.requiresPlatformAdmin || isPlatformAdmin));
   const groups: NavItem["group"][] = ["work", "intelligence", "business", "admin"];
   const plan = activeOrg ? planOf(activeOrg.plan) : null;
   const usageRatio = usage.data ? usage.data.usedMessages / Math.max(1, usage.data.limitMessages) : 0;
@@ -602,6 +613,7 @@ export function AppShell() {
             {view === "channels" && <ChannelsView />}
             {view === "billing" && <BillingView />}
             {view === "settings" && <SettingsView />}
+            {view === "platform" && <PlatformView />}
           </div>
         </main>
       </div>

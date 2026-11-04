@@ -34,6 +34,46 @@ export interface AuthUser {
   locale: string;
   emailVerified: boolean;
   twoFactorEnabled: boolean;
+  /** Wasil staff — unlocks the platform operations view (tenant management). */
+  isPlatformAdmin?: boolean;
+}
+
+// ───────────────────────── Platform operations (Wasil staff) ─────────────────────────
+
+export interface PlatformTenant {
+  id: string;
+  name: string;
+  slug: string;
+  plan: string;
+  suspendedAt: string | null;
+  trialEndsAt: string | null;
+  isDemo: boolean;
+  createdAt: string;
+  members: number;
+  agents: number;
+  messages30d: number;
+}
+
+export interface PlatformAuditRow {
+  id: string;
+  action: string;
+  actorRef: string | null;
+  orgName: string | null;
+  createdAt: string;
+}
+
+export interface PlatformOverview {
+  kpis: {
+    orgs: number;
+    users: number;
+    agents: number;
+    conversations30d: number;
+    messages30d: number;
+    suspended: number;
+    trialing: number;
+  };
+  tenants: PlatformTenant[];
+  recentAudit: PlatformAuditRow[];
 }
 
 export interface OrgDTO {

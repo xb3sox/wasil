@@ -65,6 +65,7 @@ export async function POST(req: NextRequest) {
         locale: user.locale,
         emailVerified: !!user.emailVerified,
         twoFactorEnabled: !!user.totpSecret,
+        isPlatformAdmin: user.isPlatformAdmin,
       },
       token,
     });

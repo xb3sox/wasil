@@ -37,13 +37,31 @@ export async function requireAuth(minRole: Role = "VIEWER"): Promise<AuthContext
   if (!orgId) throw new HttpError(API_ERROR_CODES.FORBIDDEN, "No active organization", 403);
   const membership = await db.membership.findUnique({
     where: { userId_orgId: { userId: user.id, orgId } },
-    include: { user: true },
+    include: { user: true, org: { select: { suspendedAt: true } } },
   });
   if (!membership) throw new HttpError(API_ERROR_CODES.FORBIDDEN, "Not a member of this organization", 403);
+  // Platform-level suspension cuts dashboard access for EVERYONE in the org.
+  // The platform console itself is not org-scoped, so staff keep access.
+  if (membership.org.suspendedAt) {
+    throw new HttpError(API_ERROR_CODES.FORBIDDEN, "هذه المساحة معلّقة من إدارة المنصة — تواصل مع الدعم", 403);
+  }
   if (!roleAtLeast(membership.role, minRole)) {
     throw new HttpError(API_ERROR_CODES.FORBIDDEN, "Insufficient permissions", 403);
   }
   return { userId: user.id, userName: user.name, orgId, role: membership.role };
+}
+
+/**
+ * Wasil-staff gate for /api/platform/* — entirely orthogonal to org roles:
+ * a platform admin manages ANY tenant without being (or becoming) a member.
+ */
+export async function requirePlatformAdmin() {
+  await assertSameOrigin();
+  const user = await getCurrentUser();
+  if (!user?.isPlatformAdmin) {
+    throw new HttpError(API_ERROR_CODES.FORBIDDEN, "Platform staff only", 403);
+  }
+  return user;
 }
 
 /** Lightweight auth for endpoints that only need the user (no org). */

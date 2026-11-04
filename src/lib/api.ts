@@ -3,7 +3,7 @@
 import type {
   AgentDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
   ApiKeyDTO, ChannelDTO, Citation, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
-  MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlanId, TeamMemberDTO,
+  MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlatformOverview, PlanId, TeamMemberDTO,
   UsageRecordDTO, UsageSummary, WebhookEndpointDTO, WebhookEvent,
 } from "./types";
 
@@ -393,6 +393,11 @@ export const api = {
   },
   audit: {
     list: (limit = 100) => get<AuditDTO[]>(`/api/audit?limit=${limit}`),
+  },
+  platform: {
+    overview: () => get<PlatformOverview>("/api/platform/overview"),
+    orgAction: (body: { orgId: string; action: "SET_PLAN" | "SUSPEND" | "UNSUSPEND"; plan?: string }) =>
+      post<{ ok: boolean }>("/api/platform/org", body),
   },
   notifications: {
     list: () => get<{ notifications: NotificationDTO[]; unreadCount: number }>("/api/notifications"),

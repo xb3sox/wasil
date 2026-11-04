@@ -123,6 +123,33 @@ async function seedStaffRoles(orgId: string): Promise<void> {
     create: { userId: viewer.id, orgId, role: "VIEWER" },
     update: {},
   });
+
+  // Platform operator (Wasil staff) — NOT a member of any tenant org; manages
+  // tenants via the platform console. Sandbox/demo-only bootstrap; real
+  // deployments grant this flag out-of-band (DB bootstrap / support runbook).
+  const staff = await db.user.upsert({
+    where: { email: "platform@wasil.ai" },
+    create: {
+      email: "platform@wasil.ai",
+      name: "فريق العمليات — واصل",
+      passwordHash: await hashPassword("demo-platform"),
+      isPlatformAdmin: true,
+      emailVerified: new Date(),
+    },
+    update: { isPlatformAdmin: true },
+  });
+  // Internal HQ workspace so the app shell (which requires an active org)
+  // boots normally for staff; the platform view itself is org-independent.
+  const hq = await db.organization.upsert({
+    where: { slug: "wasil-hq" },
+    create: { name: "Wasil HQ — واصل", slug: "wasil-hq", plan: "ENTERPRISE" },
+    update: {},
+  });
+  await db.membership.upsert({
+    where: { userId_orgId: { userId: staff.id, orgId: hq.id } },
+    create: { userId: staff.id, orgId: hq.id, role: "OWNER" },
+    update: {},
+  });
 }
 
 async function seedDemoData(): Promise<{ orgId: string; userId: string }> {

@@ -84,6 +84,12 @@ export async function chatQuotaViolation(
   agentId: string,
 ): Promise<{ message: string } | null> {
   const e = await getEntitlements(orgId);
+  // Platform suspension — engine-level so every AI entry point stops serving
+  // the tenant (dashboard access is cut separately in requireAuth).
+  const org = await db.organization.findUnique({ where: { id: orgId }, select: { suspendedAt: true } });
+  if (org?.suspendedAt) {
+    return { message: "هذه المساحة معلّقة من إدارة المنصة — تواصل مع الدعم." };
+  }
   // Trial gate — engine-level so every entry point (widget, playground,
   // WhatsApp webhook) is covered. Demo orgs run paid plans and never hit this.
   if (e.trialExpired) {

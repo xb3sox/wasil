@@ -163,6 +163,7 @@ export async function POST(req: NextRequest) {
         locale: result.user.locale,
         emailVerified: !!result.user.emailVerified,
         twoFactorEnabled: false,
+        isPlatformAdmin: false,
       },
       token,
     });
