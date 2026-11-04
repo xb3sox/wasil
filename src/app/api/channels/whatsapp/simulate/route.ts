@@ -19,7 +19,7 @@ const schema = z.object({
  */
 export async function POST(req: NextRequest) {
   try {
-    const ctx = await requireAuth("SUPPORT_AGENT");
+    const ctx = await requireAuth("ADMIN");
     // Full AI turn per call — a runaway client could burn the monthly quota in
     // seconds, so rate-limit per user like the other AI entry points.
     const rl = rateLimit(`sim:${ctx.userId}`, 10, 60_000);

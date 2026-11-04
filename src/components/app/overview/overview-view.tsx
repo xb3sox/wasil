@@ -314,13 +314,17 @@ export function OverviewView() {
               icon={Target}
               loading={analytics.isLoading}
             />
-            <StatCard
-              label={t("ov.kpiCost")}
-              value={fmtCost(totals?.providerCost ?? 0, lang)}
-              icon={Coins}
-              loading={analytics.isLoading}
-              tone="primary"
-            />
+            {/* Provider cost is a finance/plan metric — admins only. Operators
+                and viewers get the operational picture without billing data. */}
+            {can(activeRole, "ADMIN") ? (
+              <StatCard
+                label={t("ov.kpiCost")}
+                value={fmtCost(totals?.providerCost ?? 0, lang)}
+                icon={Coins}
+                loading={analytics.isLoading}
+                tone="primary"
+              />
+            ) : null}
           </div>
 
           {/* Charts row */}

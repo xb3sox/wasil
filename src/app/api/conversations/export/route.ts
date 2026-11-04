@@ -38,7 +38,7 @@ function csvField(value: string | number | null | undefined): string {
 // conversations list route.
 export async function GET() {
   try {
-    const ctx = await requireAuth("SUPPORT_AGENT");
+    const ctx = await requireAuth("AGENT_MANAGER");
     // Same abuse ceiling as /api/data/export — CSV dumps must not be hammerable.
     const rl = rateLimit(`csv-convs:${ctx.orgId}`, 5, 60 * 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات التصدير — حاول بعد ساعة", 429);

@@ -18,6 +18,7 @@ import {
   getSessionToken,
 } from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
+import { useApp, can } from "@/lib/store";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, PageHeader, SectionCard, Spinner, StatCard, UsageMeter } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
@@ -84,6 +85,7 @@ async function downloadCsv(path: string, fallbackName: string): Promise<void> {
 
 export function AnalyticsView() {
   const { t, lang } = useI18n();
+  const activeRole = useApp((s) => s.activeRole);
   const { toast } = useToast();
   const [range, setRange] = useState<AnalyticsRange>({ key: "7d" });
   const [customFrom, setCustomFrom] = useState("");
@@ -156,18 +158,21 @@ export function AnalyticsView() {
         subtitle={t("an.subtitle")}
         actions={
           <>
-            {/* 44px hit area on mobile, toolbar height on desktop. */}
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-11 px-3.5 sm:h-8"
-              onClick={exportCsv}
-              disabled={exporting}
-              title={t("exports.exportHint")}
-            >
-              {exporting ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
-              {t("exports.exportCsv")}
-            </Button>
+            {/* Bulk conversation export is a manager+ capability (server
+                enforces AGENT_MANAGER) — hidden, not 403, for lesser roles. */}
+            {can(activeRole, "AGENT_MANAGER") ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-11 px-3.5 sm:h-8"
+                onClick={exportCsv}
+                disabled={exporting}
+                title={t("exports.exportHint")}
+              >
+                {exporting ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
+                {t("exports.exportCsv")}
+              </Button>
+            ) : null}
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-card p-1.5">
               {RANGES.map((r) => (
                 <Button
@@ -429,7 +434,9 @@ export function AnalyticsView() {
 
       {/* Usage panel */}
       <SectionCard title={t("an.usageTitle")}>
-        {analytics.isLoading && !data ? (
+        {/* Usage/tokens/provider-cost is the billing & plan aspect — admins
+            only. Viewers and operators get pure operational analytics. */}
+        {!can(activeRole, "ADMIN") ? null : analytics.isLoading && !data ? (
           <Skeleton className="h-24 w-full rounded-lg" />
         ) : usage ? (
           <div className="grid gap-6 lg:grid-cols-2">
