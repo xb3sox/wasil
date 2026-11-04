@@ -146,6 +146,10 @@ export function OverviewView() {
   const steps = onboarding.data?.steps ?? [];
   const doneCount = steps.filter((s) => s.done).length;
   const allDone = steps.length > 0 && doneCount === steps.length;
+  // The setup checklist is an owner/admin journey (create agent, knowledge,
+  // install widget). Frontline roles see the operational dashboard instead —
+  // not a half-checked list they cannot act on.
+  const showOnboarding = can(activeRole, "AGENT_MANAGER");
 
   const flowSeries = (analytics.data?.series ?? []).map((p) => ({
     day: p.day,
@@ -172,17 +176,17 @@ export function OverviewView() {
           <h1 className="text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{t("ov.greeting", { name: firstName })}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t("ov.todayIs", { date: todayLong })}</p>
         </div>
-        {onboarding.data?.dismissed ? (
+        {showOnboarding && onboarding.data?.dismissed ? (
           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setDismissed.mutate(false)}>
             {t("ov.show")}
           </Button>
         ) : null}
       </div>
 
-      {/* Onboarding checklist */}
-      {onboarding.isLoading ? (
+      {/* Onboarding checklist — managers+ only (see showOnboarding) */}
+      {showOnboarding && onboarding.isLoading ? (
         <Skeleton className="h-44 w-full rounded-xl" />
-      ) : onboarding.data && !onboarding.data.dismissed ? (
+      ) : showOnboarding && onboarding.data && !onboarding.data.dismissed ? (
         <SectionCard
           title={t("ov.checklistTitle")}
           subtitle={t("ov.checklistSub")}

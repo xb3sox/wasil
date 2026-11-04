@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sparkles, Loader2, Eye, EyeOff, MailCheck } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { useApp } from "@/lib/store";
+import { useApp, viewToQuery } from "@/lib/store";
 import type { AuthUser, MeResponse } from "@/lib/types";
 
 /**
@@ -98,6 +98,18 @@ export function AuthPanel() {
     const m = me.memberships?.find((x) => x.org.id === me.activeOrgId) ?? me.memberships?.[0];
     setActiveOrgClientId(me.activeOrgId ?? null);
     setActiveOrg(m?.org ?? null, m?.role ?? null);
+    // Role-aware landing: frontline operators start in the Inbox where they
+    // work; owners/managers keep the Overview dashboard. An explicit ?view=
+    // deep link always wins. replaceState (not push) — this is the session's
+    // first entry, not a navigation the back button should replay.
+    if (!urlParam("view") && m?.role === "SUPPORT_AGENT") {
+      try {
+        window.history.replaceState({ wasilView: true }, "", viewToQuery("inbox"));
+      } catch {
+        /* opaque origin — the in-store navigation still applies */
+      }
+      useApp.getState().applyNavigation("inbox");
+    }
   };
 
   const finish = async (fn: () => Promise<AuthUser>) => {
