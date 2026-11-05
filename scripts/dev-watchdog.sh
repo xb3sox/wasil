@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# Wasil AI dev-server watchdog (v2).
+# Wasil AI dev-server watchdog (v4).
 #
-# Why: this sandbox has 4GB RAM. The Next.js dev server (Turbopack) plateaus
-# around 1.6-1.8GB RSS and, under sustained activity, keeps growing until the
-# kernel OOM-killer terminates next-server at ~1.99GB (observed twice) and the
-# app goes down (gateway shows "Internal Server Error").
+# Why: this sandbox has 4GB RAM. The Next.js dev server (Turbopack) keeps
+# growing under sustained activity until a GLOBAL kernel OOM-kill terminates
+# next-server and the app goes down (gateway shows "Internal Server Error").
+#
+# Measured (D18, 2026-11-05):
+#   - kernel killed next-server in a global OOM at anon-rss 1,848,140KB
+#     (dmesg: constraint=CONSTRAINT_NONE) — the kill line moves with the rest
+#     of the sandbox's usage, so the guard must sit well below it;
+#   - with turbopackMemoryLimit=768MB (next.config.ts) + Node old-space 1GB,
+#     steady-state anon is ~1.4GB.
 #
 # What it does:
-#   1. Health check every 30s — restarts `bun run dev` if port 3000 is dead.
-#   2. Memory guard — if next-server RSS exceeds RSS_LIMIT_KB (default 1.85GB,
-#      i.e. BETWEEN the warm plateau and the kernel's observed kill line),
-#      restarts proactively so the OOM-killer never strikes at a random moment.
-#      A controlled ~15s pre-warmed restart beats a random death.
+#   1. Health check every 15s — restarts `bun run dev` if port 3000 is dead.
+#   2. Memory guard every 15s — if next-server ANON memory exceeds
+#      RSS_LIMIT_KB (default 1.72GB — between the warm plateau and the
+#      kernel's LOWEST observed kill line), restarts proactively so the
+#      OOM-killer never strikes at a random moment. A controlled ~16s
+#      pre-warmed restart beats a random death.
 #   3. Preserves the previous dev.log as dev.log.prev on every restart
 #      (crash evidence; tee truncates dev.log on boot).
 #   4. Pre-warms hot routes after every restart so the first user request is
@@ -20,7 +27,7 @@
 LOG=/home/z/my-project/dev-watchdog.log
 PROJECT=/home/z/my-project
 URL=http://localhost:3000/
-RSS_LIMIT_KB=${RSS_LIMIT_KB:-1750000}   # anon MB baseline ~1400; kernel kills ~anon 2000
+RSS_LIMIT_KB=${RSS_LIMIT_KB:-1803366}   # anon: steady ~1.4GB, kernel kill seen at anon 1.848GB (D18)
 # Anti-thrash: if two restarts happen within this window, pause before the next
 # one so a pathological load can't turn the guard into a restart loop.
 BACKOFF_SEC=${BACKOFF_SEC:-120}
@@ -80,14 +87,14 @@ restart_server() {
   fi
 }
 
-echo "[$(date '+%F %T')] watchdog v3 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s)" >> "$LOG"
+echo "[$(date '+%F %T')] watchdog v4 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s)" >> "$LOG"
 
 while true; do
   # --- Memory guard (checked before health so we act before OOM) ---
   rss=$(server_rss_kb)
   if [ -n "$rss" ] && [ "$rss" -gt "$RSS_LIMIT_KB" ] 2>/dev/null; then
     restart_server "next-server RSS ${rss}KB exceeds limit ${RSS_LIMIT_KB}KB"
-    sleep 30
+    sleep 15
     continue
   fi
 
@@ -100,5 +107,5 @@ while true; do
     fi
   fi
 
-  sleep 30
+  sleep 15
 done

@@ -43,16 +43,18 @@ agent-ctx/              # Historical build-agent work notes
 docker build -t wasil-ai .
 docker run -p 3000:3000 --env-file .env.production -v wasil-data:/app/data wasil-ai
 ```
-Required env: `DATABASE_URL` (persist on a volume), `AUTH_SECRET` (32+ random bytes), `APP_URL`.
+Required env: `DATABASE_URL` (persist on a volume). `AUTH_SECRET` is **auto-generated and persisted beside the database** (`<db dir>/.auth-secret`, mode 0600) when unset — set it explicitly (32+ random bytes) to control rotation. `APP_URL` is only enforced when outbound email is configured (`RESEND_API_KEY` set); `auth.baseUrl()` otherwise falls back to the request origin.
 Recommended: `REDIS_URL` (only for multi-instance rate limiting), `CRON_SECRET`, `SENTRY_DSN`, `STRIPE_*`, `RESEND_API_KEY`.
 `DEMO_MODE` must be unset/false in production (demo login & seed endpoints 404). See `.env.example` for the full annotated variable list.
 
 Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
 
 ## Sandbox dev-ops (self-healing watchdog)
-The sandbox runs with 4GB RAM; without limits the dev server's memory grows under activity until the kernel OOM-kills it at ~2.0GB anonymous (surfaced to users as "Internal Server Error" from the gateway). Two layers fix this:
-1. **Root cause** — `next.config.ts` caps Turbopack's internal caches (`experimental.turbopackMemoryLimit: 1.5GB`, so it sheds caches instead of growing into the kill zone) and the dev script caps the V8 heap (`NODE_OPTIONS=--max-old-space-size=1024`, so GC runs under pressure).
-2. **Backstop** — `scripts/dev-watchdog.sh` runs detached: 30s health checks, a guard on the server's **anonymous** memory (>1.75GB → controlled restart, well below the kernel's ~2.0GB kill line), 120s anti-thrash backoff, previous `dev.log` preserved as `dev.log.prev`, and hot routes pre-warmed after every restart (no cold-compile window).
+The sandbox runs with 4GB RAM; without limits the dev server's memory grows under activity until a global kernel OOM-kill terminates it (surfaced to users as "Internal Server Error" from the gateway). dmesg showed the kernel killing `next-server` at anon-rss as low as **1.848GB** — the kill line moves with total sandbox/host pressure. Two layers fix this:
+1. **Root cause** — `next.config.ts` caps Turbopack's internal caches (`experimental.turbopackMemoryLimit: 536870912` = 512MB, tuned stepwise down from 1.5GB: 1.5GB rode the guard with zero headroom; 768MB still let a rapid 12-route compile burst graze it) and the dev script caps the V8 heap (`NODE_OPTIONS=--max-old-space-size=768`).
+2. **Backstop** — `scripts/dev-watchdog.sh` runs detached: **15s** health checks + a guard on the server's **anonymous** memory (>1.72GB → controlled restart; steady state measures ~1.43–1.57GB so normal browsing never trips it, while the guard stays below the lowest observed kernel kill), 120s anti-thrash backoff, previous `dev.log` preserved as `dev.log.prev`, and hot routes pre-warmed after every restart (~16s recovery, `GET /` 0.04s warm).
+
+Measured over a full validation (`scripts/load-validate.sh`: 12 routes + 4 real Arabic AI chat turns + 8 min sampling): **0 failed requests, 0 kernel OOM kills, anon stable at 1.44–1.57GB** with no leak across repeated chat cycles (+60MB per burst, released).
 
 Start once per sandbox boot (log: `dev-watchdog.log`):
 ```bash

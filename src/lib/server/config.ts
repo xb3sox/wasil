@@ -1,4 +1,7 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 
 /**
@@ -53,10 +56,58 @@ export const IS_PROD = env.NODE_ENV === "production";
 /** Demo mode: explicit override wins; otherwise ON in dev/sandbox, OFF in prod. */
 export const DEMO_MODE: boolean = (env.DEMO_MODE ?? (IS_PROD ? "false" : "true")) === "true";
 
-/** Absolute base URL used in emails/links. Required in production. */
+/** Absolute base URL used in emails/links. Falls back to the request origin at runtime. */
 export const APP_URL: string = env.APP_URL ?? (IS_PROD ? "" : "http://localhost:3000");
 
-export const AUTH_SECRET = env.AUTH_SECRET ?? "";
+/**
+ * Production fallback for a missing AUTH_SECRET: generate a random secret and
+ * persist it beside the database so it survives restarts. Why not crash? The
+ * one-click platform deploy has no env-config surface — a hard gate here
+ * turned every deploy into a gateway 500 (D18). Auto-generation is strictly
+ * safer than the previous alternatives: an empty secret silently DISABLES
+ * field encryption (crypto.ts), while a crash takes the whole app down.
+ * Operators who set AUTH_SECRET explicitly always win.
+ */
+function resolveAuthSecret(raw: string | undefined, isProd: boolean): { secret: string; generated: boolean } {
+  // Build phase (next build runs with NODE_ENV=production) must NOT generate:
+  // the secret would be baked into the artifact and shared by every deployment.
+  if (process.env.NEXT_PHASE === "phase-production-build") return { secret: raw ?? "", generated: false };
+  if (raw && raw.length >= 16) return { secret: raw, generated: false };
+  if (!isProd) return { secret: raw ?? "", generated: false };
+  const fallback = (): string => randomBytes(32).toString("base64url");
+  try {
+    // Persist next to the SQLite database (same volume in every deployment).
+    const dbUrl = process.env.DATABASE_URL ?? "";
+    const dbFile = dbUrl.startsWith("file:") ? dbUrl.slice("file:".length) : "";
+    const dir = dbFile ? dirname(dbFile) : process.cwd();
+    const secretPath = join(dir, ".auth-secret");
+    let persisted = "";
+    try {
+      persisted = readFileSync(secretPath, "utf8").trim();
+    } catch {
+      /* first boot — no secret yet */
+    }
+    if (persisted.length >= 32) return { secret: persisted, generated: true };
+    const secret = fallback();
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(secretPath, `${secret}\n`, { mode: 0o600 });
+    return { secret, generated: true };
+  } catch {
+    // Read-only filesystem — degrade to an ephemeral per-boot secret
+    // (sessions/encryption reset on restart; still better than crashing).
+    return { secret: fallback(), generated: true };
+  }
+}
+
+const resolvedAuth = resolveAuthSecret(env.AUTH_SECRET, IS_PROD);
+if (resolvedAuth.generated) {
+  console.warn(
+    "[config] AUTH_SECRET not set — generated a per-deployment secret and persisted it beside the database. " +
+      "Set AUTH_SECRET in the deployment environment to control rotation explicitly.",
+  );
+}
+
+export const AUTH_SECRET = resolvedAuth.secret;
 export const RESEND_API_KEY = env.RESEND_API_KEY ?? "";
 export const EMAIL_FROM = env.EMAIL_FROM ?? "Wasil AI <onboarding@resend.dev>";
 export const AI_PROVIDER = env.AI_PROVIDER ?? "zai";
@@ -84,10 +135,18 @@ export function isStripeConfigured(): boolean {
   return Boolean(STRIPE_SECRET_KEY && STRIPE_PRICE_STARTER && STRIPE_PRICE_GROWTH && STRIPE_PRICE_BUSINESS);
 }
 
-/** Boot-time gate for production deploys: crash early on unusable config. */
+/**
+ * Boot-time gate for production deploys: crash early on unusable config.
+ * AUTH_SECRET is intentionally NOT checked here — config.ts auto-generates
+ * and persists one when unset (see resolveAuthSecret), so it can never be
+ * empty in production. APP_URL is only a hard requirement when outbound
+ * email is configured: its only consumers are absolute links in emails
+ * (auth.ts baseUrl() already falls back to the request origin) and Stripe
+ * redirects (gated behind isStripeConfigured).
+ */
 export function assertProductionConfig(): void {
   const problems: string[] = [];
-  if (IS_PROD && !APP_URL) problems.push("APP_URL is required in production (absolute base URL for email links)");
-  if (IS_PROD && !AUTH_SECRET) problems.push("AUTH_SECRET is required in production (min 16 chars)");
+  if (IS_PROD && !APP_URL && RESEND_API_KEY)
+    problems.push("APP_URL is required in production when email sending is configured (absolute base URL for email links)");
   if (problems.length) throw new Error(`[config] production misconfiguration:\n- ${problems.join("\n- ")}`);
 }

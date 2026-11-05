@@ -1,9 +1,19 @@
 # Wasil AI — واصل AI — PROGRESS.md
 
 ## Current phase
-**Phase 19 (round-9: feedback hydration + RTL/select polish verified, OOM root-caused with self-healing watchdog, docs aligned to the default stack) — complete, browser-verified.**
+**Phase 20 (round-10: deployment 500 root-caused & fixed in source — production config auto-bootstrap; OOM defense tuned by measurement; full load validation green) — complete, browser-verified.**
 
-## Round-9 (latest session) — issues found & fixed
+## Round-10 (latest session) — issues found & fixed
+Ops (P0):
+1. **Deployed site (wasil.space-z.ai) returned "Internal Server Error" on every request** — reproduced locally by running the platform-built standalone artifact: the production config gate crashed instrumentation at boot (`APP_URL is required in production`, `AUTH_SECRET is required`) because the deploy runtime sets only `DATABASE_URL` and standalone `server.js` does not load `.env` files. Supplying the two vars to the SAME artifact made it serve 200s — env was the sole blocker. Source fix (DECISIONS D19): `resolveAuthSecret()` auto-generates + persists a per-deployment secret at `<db dir>/.auth-secret` (0600, build-phase guarded), and `APP_URL` is now enforced only when `RESEND_API_KEY` is set (`auth.baseUrl()` already falls back to the request origin). The live deployment needs one redeploy to pick this up.
+2. **OOM defense tuned by measurement, not placeholders** (extends D18, see D18a): `turbopackMemoryLimit` 1.5GB→768MB→**512MB** (1.5GB rode the guard; 768MB still let a 12-route compile burst graze it), V8 heap `--max-old-space-size=1024`→**768MB**, watchdog v4 anon guard 1.75GB→**1.72GB @15s** (1.75GB tripped during normal full-dashboard browsing at 1.664GB). dmesg corrected the kill-line model: a GLOBAL OOM killed next-server at anon **1.848GB** — the line moves with host pressure, so the guard must sit under the lowest observed kill. Leak audit negative: 4 AI turns = +60MB anon, flatlined — bursts are lazy-release transients.
+3. **Full load validation green** (`scripts/load-validate.sh`): 12 routes + 4 real Arabic AI turns + 8min sampling → 0 failed requests, 0 kernel OOM kills, anon stable 1.44–1.57GB; all 8 AI turns across the session 200 (one in-flight burst survived a watchdog restart via graceful shutdown); demo chat verified in-browser (real knowledge-base answer streamed).
+4. **Sandbox redeploy recovery** — the deploy event killed dev server + watchdog; boot-time races (platform dev server vs deploy runtime both wanting :3000; a global OOM at boot) re-diagnosed; recovery runbook executed (fresh setsid boot + watchdog v4). `.env.example` recreated (lost in the redeploy).
+
+Docs/meta:
+5. README dev-ops + production-env sections rewritten with measured numbers; D18a + D19 appended to DECISIONS.md; `.env.example` annotated with the new auto-bootstrap behavior.
+
+## Round-9 (previous session) — issues found & fixed
 Frontend (P1):
 1. **Chat feedback vanished on reload + double-rating** — the widget messages API never returned persisted `rating`/`ratingNote`, so hydrated thumbs rendered un-voted and users could re-rate. API now selects/maps both fields; the client hydrates thumbs (disabled, correct state, `aria-pressed`) and echoes a submitted note instead of re-opening the note form.
 2. **Select dropdown checkmark overlapped item text** (both directions) — the indicator sat `start-2` while only trailing space (`pe-8`) was reserved; moved to `end-2`. Verified AR (trailing-left) + EN (trailing-right) via DOM geometry.

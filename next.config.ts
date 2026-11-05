@@ -39,14 +39,22 @@ const nextConfig: NextConfig = {
   // standalone Help Center tab — and was mistaken for third-party branding.
   devIndicators: false,
   // OOM fix (sandbox, 4GB): without a cap, Turbopack's internal caches grow
-  // with activity until the kernel OOM-kills next-server at ~2.0GB (users saw
-  // gateway "Internal Server Error" — see DECISIONS D18). 1.5GB (bytes) makes
-  // Turbopack shed caches before reaching the kernel's kill line; the dev
-  // watchdog (scripts/dev-watchdog.sh, RSS guard 1.85GB) stays as backstop.
+  // with activity until a GLOBAL kernel OOM-kill terminates next-server
+  // (users saw gateway "Internal Server Error" — see DECISIONS D18). D18
+  // measured: the kernel killed next-server at anon-rss 1.848GB (kill line
+  // moves with total sandbox usage); Node old-space is capped at 768MB
+  // (NODE_OPTIONS in the dev script). turbopackMemoryLimit was tuned down
+  // stepwise — 1.5GB left steady-state riding the watchdog guard; 768MB
+  // still let a rapid 12-route compile burst (+350MB in ~50s) graze it.
+  // 512MB (bytes) lowers both the steady state and the burst ceiling so the
+  // guard only trips on sustained growth, not normal browsing. Trade-off:
+  // dev recompiles get slower when caches are evicted — acceptable in this
+  // sandbox. The dev watchdog (scripts/dev-watchdog.sh, anon guard 1.65GB
+  // @15s) stays as backstop.
   // NOTE: Next 16.1.3 has no persistent dev-cache option (probed the zod
   // schema — turbopack.fileSystemCacheForDev does not exist here).
   experimental: {
-    turbopackMemoryLimit: 1610612736,
+    turbopackMemoryLimit: 536870912,
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
