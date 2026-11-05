@@ -21,6 +21,7 @@
 //   to "HUMAN" on takeover — all three are honest handoff signals.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { sharepage } from "@/lib/i18n/dicts/sharepage";
 
 export interface SharePageConfig {
@@ -172,16 +173,9 @@ function SendIcon(props: React.SVGProps<SVGSVGElement>) {
 }
 
 function ThumbIcon({ down, ...props }: React.SVGProps<SVGSVGElement> & { down?: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
-      {down ? <path d="M17 14V2" /> : <path d="M7 10v12" />}
-      {down ? (
-        <path d="M15 18h-3.4a2 2 0 0 0-1.9 1.4L8 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8L11 2a3 3 0 0 1 4 3v5h4.2a2 2 0 0 1 2 2.2l-1 6a2 2 0 0 1-2 1.8Z" />
-      ) : (
-        <path d="M9 6h3.4a2 2 0 0 0 1.9-1.4L16 2h4a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8L13 22a3 3 0 0 1-4-3v-5H4.8A2 2 0 0 1 2.8 11.8l1-6A2 2 0 0 1 5.8 4Z" />
-      )}
-    </svg>
-  );
+  // Lucide's standard thumbs — the previous hand-rolled paths were mangled
+  // (mixed up/down geometry) and rendered as deformed blobs in the chat.
+  return down ? <ThumbsDown {...props} /> : <ThumbsUp {...props} />;
 }
 
 function DownloadIcon(props: React.SVGProps<SVGSVGElement>) {
@@ -631,7 +625,7 @@ export default function ChatClient({
                 {/* CSAT — per-message thumbs on persisted AI replies only
                     (never staff replies, mirroring the widget) */}
                 {m.serverId && !m.pending && !m.staff && (
-                  <div className="mt-1 flex items-center gap-1">
+                  <div className="mt-1 flex items-center gap-1 self-start">
                     <button
                       type="button"
                       aria-label={strings.rateUp}
