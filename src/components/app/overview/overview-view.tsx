@@ -7,13 +7,13 @@ import {
 } from "recharts";
 import {
   AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, CheckCircle2, Circle, Coins, EyeOff,
-  Inbox, MessageSquare, RefreshCw, Sparkles, Target, UserPlus, Users,
+  Inbox, MessageSquare, Sparkles, Target, UserPlus, Users,
 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { useApp, can, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, fmtRelative, percent } from "@/lib/format";
-import { Avatar, EmptyState, SectionCard, StatCard, STATUS_DOT, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, ErrRetry, PageHeader, SectionCard, StatCard, STATUS_DOT, destructiveDialogAction } from "@/components/shared/ui-bits";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
@@ -76,22 +76,6 @@ const CHANNEL_LABEL: Record<string, string> = {
   PLAYGROUND: "ov.channelPlayground",
 };
 
-function ErrRetry({ onRetry }: { onRetry: () => void }) {
-  const { t } = useI18n();
-  return (
-    // role="alert" matches the agents-view error banner — screen readers
-    // announce the failure instead of silently showing a dead card.
-    <div role="alert" className="flex items-center justify-center gap-2 py-8 text-sm text-destructive">
-      <AlertTriangle className="size-4" aria-hidden />
-      <span>{t("common.error")}</span>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        <RefreshCw className="size-3.5" aria-hidden />
-        {t("common.retry")}
-      </Button>
-    </div>
-  );
-}
-
 export function OverviewView() {
   const { t, lang } = useI18n();
   const { user, navigate, activeRole } = useApp();
@@ -128,16 +112,16 @@ export function OverviewView() {
   const setDismissed = useMutation({
     mutationFn: (dismissed: boolean) => api.org.update({ onboardingDismissed: dismissed }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["onboarding"] }),
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const seed = useMutation({
     mutationFn: () => api.demo.seed(),
     onSuccess: () => {
-      toast({ description: t("ov.seedToast") });
+      toast({ title: t("common.success"), description: t("ov.seedToast") });
       qc.invalidateQueries();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const totals = analytics.data?.totals;
@@ -172,17 +156,17 @@ export function OverviewView() {
   return (
     <div className="space-y-6" data-view="overview">
       {/* Greeting */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{t("ov.greeting", { name: firstName })}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("ov.todayIs", { date: todayLong })}</p>
-        </div>
-        {showOnboarding && onboarding.data?.dismissed ? (
-          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setDismissed.mutate(false)}>
-            {t("ov.show")}
-          </Button>
-        ) : null}
-      </div>
+      <PageHeader
+        title={t("ov.greeting", { name: firstName })}
+        subtitle={t("ov.todayIs", { date: todayLong })}
+        actions={
+          showOnboarding && onboarding.data?.dismissed ? (
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setDismissed.mutate(false)}>
+              {t("ov.show")}
+            </Button>
+          ) : null
+        }
+      />
 
       {/* Onboarding checklist — managers+ only (see showOnboarding) */}
       {showOnboarding && onboarding.isLoading ? (

@@ -95,7 +95,7 @@ export function AppointmentsView() {
   const [confirmTarget, setConfirmTarget] = React.useState<{ id: string; status: AppointmentStatus } | null>(null);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <PageHeader
         title={t("biz.appointments.title")}
         subtitle={t("biz.appointments.subtitle")}
@@ -221,7 +221,7 @@ export function AppointmentsView() {
                 {appts.map((a: AppointmentDTO) => {
                   const transitions = actionsFor(a.status);
                   return (
-                    <TableRow key={a.id} className="hover:bg-accent/40">
+                    <TableRow key={a.id} className="hover:bg-accent/50">
                       <TableCell className="font-medium">{a.contactName || "—"}</TableCell>
                       <TableCell>
                         <span className="line-clamp-1 max-w-[240px]">{a.service}</span>
@@ -248,7 +248,7 @@ export function AppointmentsView() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="size-8 text-muted-foreground hover:text-primary"
+                              className="size-9 text-muted-foreground hover:text-primary"
                               aria-label={t("biz.leads.openConversation")}
                               title={t("biz.leads.openConversation")}
                               onClick={() => navigate("inbox", { conversationId: a.conversationId as string })}

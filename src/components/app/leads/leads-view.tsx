@@ -217,7 +217,7 @@ export function LeadsView() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <PageHeader
         title={t("biz.leads.title")}
         subtitle={t("biz.leads.subtitle")}
@@ -458,7 +458,7 @@ export function LeadsView() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="size-8 text-muted-foreground hover:text-destructive"
+                          className="size-9 text-muted-foreground hover:text-destructive"
                           aria-label={`${t("datafix.leadDeleteTitle")} — ${lead.name}`}
                           disabled={deleteMut.isPending}
                           onClick={() => setDeleteTarget(lead)}
@@ -666,7 +666,7 @@ function LeadSheetBody({
         <Separator />
 
         <div className="space-y-2">
-          <Label htmlFor="lead-notes" className="text-xs">
+          <Label htmlFor="lead-notes">
             {t("biz.leads.notes")}
           </Label>
           <Textarea

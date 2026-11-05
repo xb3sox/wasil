@@ -15,7 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, PageHeader, SectionCard, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, PageHeader, SectionCard, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -137,10 +137,10 @@ function WorkspaceTab() {
     mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
     onSuccess: (res) => {
       setActiveOrg(res.org, activeRole);
-      toast({ description: t("st.savedToast") });
+      toast({ title: t("common.success"), description: t("st.savedToast") });
       qc.invalidateQueries({ queryKey: ["me"] });
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   if (!activeOrg) return null;
@@ -285,28 +285,28 @@ function TeamTab() {
     mutationFn: () => api.team.invite(inviteEmail.trim(), inviteRole),
     onSuccess: (res) => {
       setInvited(res.invite);
-      toast({ description: t("st.inviteToast") });
+      toast({ title: t("common.success"), description: t("st.inviteToast") });
       invalidate();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const setRole = useMutation({
     mutationFn: ({ membershipId, role }: { membershipId: string; role: string }) => api.team.setRole(membershipId, role),
     onSuccess: () => {
-      toast({ description: t("st.roleChangedToast") });
+      toast({ title: t("common.success"), description: t("st.roleChangedToast") });
       invalidate();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const remove = useMutation({
     mutationFn: (membershipId: string) => api.team.remove(membershipId),
     onSuccess: () => {
-      toast({ description: t("st.removedToast") });
+      toast({ title: t("common.success"), description: t("st.removedToast") });
       invalidate();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   // F-16: ownership transfer — target becomes OWNER, current owner becomes
@@ -315,20 +315,20 @@ function TeamTab() {
   const transfer = useMutation({
     mutationFn: (membershipId: string) => api.team.transferOwnership(membershipId),
     onSuccess: () => {
-      toast({ description: t("st.transferToast") });
+      toast({ title: t("common.success"), description: t("st.transferToast") });
       invalidate();
       qc.invalidateQueries({ queryKey: ["me"] });
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const revoke = useMutation({
     mutationFn: (inviteId: string) => api.team.revokeInvite(inviteId),
     onSuccess: () => {
-      toast({ description: t("st.revokeToast") });
+      toast({ title: t("common.success"), description: t("st.revokeToast") });
       invalidate();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const inviteLink = invited && typeof window !== "undefined" ? `${window.location.origin}/?invite=${invited.token}` : "";
@@ -356,7 +356,7 @@ function TeamTab() {
           isAdmin ? (
           <Dialog open={inviteOpen} onOpenChange={closeInvite}>
             <DialogTrigger asChild>
-              <Button size="sm">
+              <Button size="sm" className="h-11 sm:h-9">
                 <UserPlus className="size-4" />
                 {t("st.invite")}
               </Button>
@@ -379,9 +379,9 @@ function TeamTab() {
                       onClick={async () => {
                         try {
                           await navigator.clipboard.writeText(inviteLink);
-                          toast({ description: t("common.copied") });
+                          toast({ title: t("common.success"), description: t("common.copied") });
                         } catch {
-                          toast({ description: t("common.error"), variant: "destructive" });
+                          toast({ title: t("common.error"), description: t("common.error"), variant: "destructive" });
                         }
                       }}
                     >
@@ -603,7 +603,7 @@ function TeamTab() {
         {teamQ.isLoading ? (
           <Skeleton className="h-16 w-full rounded-lg" />
         ) : !teamQ.data?.invites.length ? (
-          <p className="py-4 text-center text-sm text-muted-foreground">{t("st.noInvites")}</p>
+          <EmptyState compact icon={UserPlus} title={t("st.noInvites")} />
         ) : (
           <ul className="divide-y">
             {teamQ.data.invites.map((raw) => {
@@ -690,10 +690,10 @@ function DataTab() {
     mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ["me"] });
-      toast({ description: t("st.savedToast") });
+      toast({ title: t("common.success"), description: t("st.savedToast") });
       if (res.org) setActiveOrg(res.org, activeRole);
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const exportAll = useMutation({
@@ -708,9 +708,9 @@ function DataTab() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      toast({ description: t("st.exportToast") });
+      toast({ title: t("common.success"), description: t("st.exportToast") });
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const deleteAll = useMutation({
@@ -719,13 +719,13 @@ function DataTab() {
     mutationFn: ({ name, password }: { name: string; password: string }) =>
       api.data.deleteAll(name, password),
     onSuccess: () => {
-      toast({ description: t("st.dangerToast") });
+      toast({ title: t("common.success"), description: t("st.dangerToast") });
       setConfirmName("");
       setConfirmPassword("");
       setDangerOpen(false);
       qc.invalidateQueries();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   if (!activeOrg) return null;
@@ -790,7 +790,7 @@ function DataTab() {
       </SectionCard>
 
       {/* Danger zone */}
-      <section className="rounded-xl border border-destructive/40 bg-card lg:col-span-2">
+      <section className="rounded-xl border border-destructive/40 bg-destructive/5 lg:col-span-2">
         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-destructive">{t("st.dangerTitle")}</h2>
@@ -899,9 +899,9 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value);
-              toast({ description: t("common.copied") });
+              toast({ title: t("common.success"), description: t("common.copied") });
             } catch {
-              toast({ description: t("common.error"), variant: "destructive" });
+              toast({ title: t("common.error"), description: t("common.error"), variant: "destructive" });
             }
           }}
         >
@@ -938,7 +938,7 @@ function IntegrationsTab() {
       setKeyName("");
       qc.invalidateQueries({ queryKey: ["apiKeys"] });
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const revokeKey = useMutation({
@@ -954,7 +954,7 @@ function IntegrationsTab() {
     },
     onError: (err, _id, ctx) => {
       if (ctx?.prev) qc.setQueryData(["apiKeys"], ctx.prev);
-      toast({ description: errorMessage(err), variant: "destructive" });
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["apiKeys"] }),
   });
@@ -986,7 +986,7 @@ function IntegrationsTab() {
       closeWh(false);
       qc.invalidateQueries({ queryKey: ["webhooks"] });
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const toggleWebhook = useMutation({
@@ -1002,7 +1002,7 @@ function IntegrationsTab() {
     },
     onError: (err, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["webhooks"], ctx.prev);
-      toast({ description: errorMessage(err), variant: "destructive" });
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
   });
@@ -1030,10 +1030,10 @@ function IntegrationsTab() {
   const removeWebhook = useMutation({
     mutationFn: (id: string) => api.webhooks.remove(id),
     onSuccess: () => {
-      toast({ description: t("settingsfix.webhookDeleted") });
+      toast({ title: t("common.success"), description: t("settingsfix.webhookDeleted") });
       qc.invalidateQueries({ queryKey: ["webhooks"] });
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   return (
@@ -1089,7 +1089,7 @@ function IntegrationsTab() {
               </Button>
             </div>
           ) : !keysQ.data?.keys.length ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("integrations.noKeys")}</p>
+            <EmptyState compact icon={KeyRound} title={t("integrations.noKeys")} />
           ) : (
             <ul className="divide-y">
               {keysQ.data.keys.map((k) => {
@@ -1160,7 +1160,7 @@ function IntegrationsTab() {
         actions={
           <Dialog open={whOpen} onOpenChange={closeWh}>
             <DialogTrigger asChild>
-              <Button size="sm">
+              <Button size="sm" className="h-11 sm:h-9">
                 <Webhook className="size-4" />
                 {t("integrations.addWebhook")}
               </Button>
@@ -1192,9 +1192,9 @@ function IntegrationsTab() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <span id="wh-events-label" className="text-sm font-medium">
+                  <Label id="wh-events-label">
                     {t("integrations.events")}
-                  </span>
+                  </Label>
                   <div role="group" aria-labelledby="wh-events-label" className="grid gap-2">
                     {WEBHOOK_EVENTS.map((ev) => (
                       <div key={ev} className="flex items-center gap-2">
@@ -1253,7 +1253,7 @@ function IntegrationsTab() {
               </Button>
             </div>
           ) : !webhooksQ.data?.webhooks.length ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("integrations.noWebhooks")}</p>
+            <EmptyState compact icon={Webhook} title={t("integrations.noWebhooks")} />
           ) : (
             <ul className="divide-y">
               {webhooksQ.data.webhooks.map((w) => (
@@ -1404,7 +1404,7 @@ function AuditTab() {
           </Button>
         </div>
       ) : !auditQ.data?.length ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">{t("st.emptyAudit")}</p>
+        <EmptyState compact title={t("st.emptyAudit")} />
       ) : (
         <div className="scroll-slim max-h-96 overflow-y-auto">
           <Table>
@@ -1424,7 +1424,7 @@ function AuditTab() {
                     {/* actorRef is an email — pin LTR so Arabic local parts don't scramble */}
                     {a.actorRef ? <span dir="ltr">{a.actorRef}</span> : t("st.actorSystem")}
                   </TableCell>
-                  <TableCell dir="ltr" className="max-w-44 truncate text-end text-xs text-muted-foreground">
+                  <TableCell dir="ltr" className="max-w-44 truncate text-end text-xs tabular-nums text-muted-foreground">
                     {a.resourceRef ? truncate(a.resourceRef) : "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground">
@@ -1483,7 +1483,7 @@ function SecurityTab() {
       setCur("");
       setNw("");
       setCf("");
-      toast({ description: t("authfix.pwUpdated") });
+      toast({ title: t("common.success"), description: t("authfix.pwUpdated") });
       await qc.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
       setPwError(errorMessage(err));
@@ -1516,7 +1516,7 @@ function SecurityTab() {
       setSetupOpen(false);
       setSetup(null);
       setCode("");
-      toast({ description: t("authfix.twoFaEnabled") });
+      toast({ title: t("common.success"), description: t("authfix.twoFaEnabled") });
       await qc.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
       setTwoFaError(errorMessage(err));
@@ -1532,7 +1532,7 @@ function SecurityTab() {
       await api.auth.twoFa({ action: "disable", code: code.trim() });
       setDisableOpen(false);
       setCode("");
-      toast({ description: t("authfix.twoFaDisabled") });
+      toast({ title: t("common.success"), description: t("authfix.twoFaDisabled") });
       await qc.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
       setTwoFaError(errorMessage(err));
@@ -1545,9 +1545,9 @@ function SecurityTab() {
     setResendBusy(true);
     try {
       await api.auth.resendVerification();
-      toast({ description: t("authfix.verifyResent") });
+      toast({ title: t("common.success"), description: t("authfix.verifyResent") });
     } catch (err) {
-      toast({ description: errorMessage(err), variant: "destructive" });
+      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
     } finally {
       setResendBusy(false);
     }
@@ -1559,11 +1559,11 @@ function SecurityTab() {
         <SectionCard title={t("authfix.verifyTitle")} className="lg:col-span-2">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
               <p className="text-sm text-muted-foreground">{t("authfix.verifyDesc")}</p>
             </div>
             <Button variant="outline" size="sm" disabled={resendBusy} onClick={resendVerification} className="shrink-0">
-              {resendBusy ? <RefreshCw className="size-3.5 animate-spin" /> : <MailCheck className="size-3.5" />}
+              {resendBusy ? <Spinner className="size-3.5" /> : <MailCheck className="size-3.5" />}
               {t("authfix.verifyResend")}
             </Button>
           </div>
@@ -1571,7 +1571,7 @@ function SecurityTab() {
       )}
 
       <SectionCard title={t("authfix.pwTitle")}>
-        <form onSubmit={submitPassword} className="space-y-3">
+        <form onSubmit={submitPassword} className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="sec-pw-cur">{t("authfix.pwCurrent")}</Label>
             <Input id="sec-pw-cur" type="password" dir="ltr" autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} className="text-start" />
@@ -1590,7 +1590,7 @@ function SecurityTab() {
             </p>
           )}
           <Button type="submit" disabled={pwBusy} className="w-full sm:w-auto">
-            {pwBusy && <RefreshCw className="size-4 animate-spin" />}
+            {pwBusy && <Spinner />}
             {t("authfix.pwUpdate")}
           </Button>
         </form>
@@ -1617,7 +1617,7 @@ function SecurityTab() {
               </Button>
             ) : (
               <Button size="sm" disabled={twoFaBusy} onClick={startSetup}>
-                {twoFaBusy && <RefreshCw className="size-3.5 animate-spin" />}
+                {twoFaBusy && <Spinner className="size-3.5" />}
                 {t("authfix.twoFaEnable")}
               </Button>
             )}
@@ -1672,7 +1672,7 @@ function SecurityTab() {
               {t("common.cancel")}
             </Button>
             <Button onClick={confirmEnable} disabled={twoFaBusy || code.trim().length !== 6}>
-              {twoFaBusy && <RefreshCw className="size-4 animate-spin" />}
+              {twoFaBusy && <Spinner />}
               {t("authfix.twoFaConfirm")}
             </Button>
           </DialogFooter>
@@ -1711,8 +1711,8 @@ function SecurityTab() {
             <Button variant="outline" onClick={() => { setDisableOpen(false); setCode(""); }}>
               {t("common.cancel")}
             </Button>
-            <Button variant="destructive" onClick={confirmDisable} disabled={twoFaBusy || code.trim().length !== 6}>
-              {twoFaBusy && <RefreshCw className="size-4 animate-spin" />}
+            <Button variant="destructive" className={destructiveDialogAction} onClick={confirmDisable} disabled={twoFaBusy || code.trim().length !== 6}>
+              {twoFaBusy && <Spinner />}
               {t("authfix.twoFaDisableConfirm")}
             </Button>
           </DialogFooter>

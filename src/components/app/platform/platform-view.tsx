@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import {
-  EmptyState, PageHeader, SectionCard, Spinner, StatCard, destructiveDialogAction,
+  EmptyState, PageHeader, PageSpinner, SectionCard, Spinner, StatCard, destructiveDialogAction,
 } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -75,9 +75,7 @@ export function PlatformView() {
       <PageHeader title={t("pl.title")} subtitle={t("pl.subtitle")} />
 
       {overview.isPending ? (
-        <div className="flex justify-center py-16">
-          <Spinner className="size-6" />
-        </div>
+        <PageSpinner />
       ) : overview.isError ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
           <AlertTriangle className="size-4" />
@@ -90,7 +88,7 @@ export function PlatformView() {
       ) : (
         <>
           {/* KPI row — 7 cards, wraps naturally on smaller breakpoints */}
-          <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
             <StatCard label={t("pl.kpiOrgs")} value={fmtNumber(k?.orgs ?? 0, lang)} icon={Building2} />
             <StatCard label={t("pl.kpiUsers")} value={fmtNumber(k?.users ?? 0, lang)} icon={Users} />
             <StatCard label={t("pl.kpiAgents")} value={fmtNumber(k?.agents ?? 0, lang)} icon={Bot} />

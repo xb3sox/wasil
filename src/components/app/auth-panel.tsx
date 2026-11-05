@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sparkles, Loader2, Eye, EyeOff, MailCheck, Mail, Lock, KeyRound, Check, Copy, Crown, ShieldCheck, UserCog, Headset, ServerCog, CircleAlert, CircleCheck, Users } from "lucide-react";
+import { Spinner } from "@/components/shared/ui-bits";
+import { Sparkles, Eye, EyeOff, MailCheck, Mail, Lock, KeyRound, Check, Copy, Crown, ShieldCheck, UserCog, Headset, ServerCog, CircleAlert, CircleCheck, Users } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useApp, viewToQuery, type View } from "@/lib/store";
@@ -430,7 +431,7 @@ export function AuthPanel() {
         )}
 
         <Button type="submit" className="min-h-11 w-full" size="lg" disabled={busy}>
-          {busy && <Loader2 className="size-4 animate-spin" />}
+          {busy && <Spinner />}
           {mode === "signin" && t("auth.signIn")}
           {mode === "signup" && t("auth.signUp")}
           {mode === "forgot" && t("authfix.forgotSend")}
@@ -494,7 +495,7 @@ export function AuthPanel() {
                     className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/15"
                     aria-hidden
                   >
-                    {demoRole === acct.role ? <Loader2 className="size-4 animate-spin" /> : <RoleIcon className="size-4" />}
+                    {demoRole === acct.role ? <Spinner /> : <RoleIcon className="size-4" />}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="truncate text-[13px] font-semibold leading-none">{t(acct.labelKey)}</span>
@@ -573,7 +574,7 @@ export function CreateOrgPanel() {
   return (
     <form onSubmit={submit} className="w-full max-w-sm space-y-4">
       <div>
-        <h2 className="text-xl font-bold">{t("auth.creatingOrg")}</h2>
+        <h2 className="text-xl font-bold tracking-tight rtl:tracking-normal">{t("auth.creatingOrg")}</h2>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="org-name">{t("auth.orgName")}</Label>
@@ -596,7 +597,7 @@ export function CreateOrgPanel() {
       </div>
       {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
       <Button type="submit" className="w-full" size="lg" disabled={busy || !name.trim()}>
-        {busy && <Loader2 className="size-4 animate-spin" />}
+        {busy && <Spinner />}
         {t("auth.createOrg")}
       </Button>
     </form>

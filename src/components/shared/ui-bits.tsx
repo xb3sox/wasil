@@ -2,10 +2,11 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/i18n";
 import type { AgentPurpose } from "@/lib/types";
-import { CalendarDays, Headphones, Inbox, Loader2, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarDays, Headphones, Inbox, Loader2, RotateCcw, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
@@ -131,25 +132,77 @@ export function StatCard({
   );
 }
 
+/** Empty state. `compact` = inline variant for table/list "no rows" slots
+ *  (no dashed box, smaller chip) — the full variant is for page-level empties. */
 export function EmptyState({
   icon: Icon = Inbox,
   title,
   description,
   action,
+  compact = false,
+  className,
 }: {
   icon?: LucideIcon;
   title: string;
   description?: string;
   action?: React.ReactNode;
+  compact?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-card/50 px-6 py-14 text-center">
-      <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-        <Icon className="size-6" />
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center text-center",
+        compact ? "px-4 py-8" : "rounded-xl border border-dashed bg-card/50 px-6 py-14",
+        className,
+      )}
+    >
+      <span
+        className={cn(
+          "flex items-center justify-center bg-primary/10 text-primary",
+          compact ? "size-10 rounded-xl" : "size-12 rounded-2xl",
+        )}
+      >
+        <Icon className={compact ? "size-5" : "size-6"} />
       </span>
-      <h3 className="mt-4 text-base font-semibold">{title}</h3>
-      {description ? <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p> : null}
+      <h3 className={cn("font-semibold", compact ? "mt-3 text-sm" : "mt-4 text-base")}>{title}</h3>
+      {description ? (
+        <p className={cn("mt-1 max-w-sm text-muted-foreground", compact ? "text-xs" : "text-sm")}>{description}</p>
+      ) : null}
       {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  );
+}
+
+/** Full-page lazy-load spinner — the single loading affordance for dynamic()
+ *  view chunks (was three copy-pasted border-circle spinners). */
+export function PageSpinner({ label }: { label?: string }) {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
+      <Loader2 className="size-8 animate-spin text-muted-foreground" aria-hidden />
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+
+/** Shared load-error + retry block — was re-drawn in 6+ shapes across views. */
+export function ErrRetry({ onRetry, className }: { onRetry: () => void; className?: string }) {
+  const { t } = useI18n();
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-card/50 px-6 py-10 text-center",
+        className,
+      )}
+    >
+      <span className="flex size-10 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
+        <AlertTriangle className="size-5" aria-hidden />
+      </span>
+      <p className="text-sm text-muted-foreground">{t("common.errorDesc")}</p>
+      <Button type="button" variant="outline" size="sm" onClick={onRetry} className="h-11 min-w-28 sm:h-8">
+        <RotateCcw className="size-3.5" aria-hidden />
+        {t("common.retry")}
+      </Button>
     </div>
   );
 }
@@ -200,24 +253,40 @@ export function UsageMeter({
   used,
   limit,
   lang,
+  compact = false,
+  hideCounts = false,
 }: {
   label: string;
   used: number;
   limit: number;
   lang: string;
+  /** Sidebar-density variant: thinner bar, tighter header. */
+  compact?: boolean;
+  /** When the parent renders its own "used / limit" line (e.g. localized via
+   *  usage.ofLimit), suppress this component's default counts row. */
+  hideCounts?: boolean;
 }) {
   const pct = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
   const tone = pct >= 90 ? "bg-destructive" : pct >= 70 ? "bg-warning" : "bg-primary";
   const fmt = (n: number) => new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(n);
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between text-xs">
-        <span className="font-medium">{label}</span>
-        <span className="tabular-nums text-muted-foreground">
-          {fmt(used)} / {fmt(limit)}
-        </span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+      {!hideCounts && (
+        <div className={cn("mb-1.5 flex items-center justify-between text-xs", compact && "mb-1")}>
+          <span className="font-medium">{label}</span>
+          <span className="tabular-nums text-muted-foreground">
+            {fmt(used)} / {fmt(limit)}
+          </span>
+        </div>
+      )}
+      <div
+        className={cn("overflow-hidden rounded-full bg-muted", compact ? "h-1.5" : "h-2")}
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={label}
+      >
         <div className={cn("h-full rounded-full transition-all", tone)} style={{ width: `${pct}%` }} />
       </div>
     </div>

@@ -78,13 +78,13 @@ export function AgentsView() {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title={t("agents.title")}
         subtitle={t("agents.subtitle")}
         actions={
           canManage ? (
-            <Button onClick={() => setWizardOpen(true)}>
+            <Button className="h-11 sm:h-9" onClick={() => setWizardOpen(true)}>
               <Plus className="size-4" aria-hidden />
               {t("agents.newAgent")}
             </Button>
@@ -92,7 +92,7 @@ export function AgentsView() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <span tabIndex={0} className="inline-block rounded-md">
-                  <Button disabled>
+                  <Button disabled className="h-11 sm:h-9">
                     <Plus className="size-4" aria-hidden />
                     {t("agents.newAgent")}
                   </Button>
@@ -319,7 +319,7 @@ function AgentCard({
             <Tooltip>
               <TooltipTrigger asChild>
                 <span tabIndex={0} className="inline-block rounded-md">
-                  <Button variant="ghost" size="icon" className="size-8" disabled aria-label={t("common.actions")}>
+                  <Button variant="ghost" size="icon" className="size-9" disabled aria-label={t("common.actions")}>
                     <Ellipsis className="size-4" aria-hidden />
                   </Button>
                 </span>

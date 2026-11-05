@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PageHeader, SectionCard, EmptyState, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { PageHeader, SectionCard, EmptyState, StatusBadge, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -95,9 +95,9 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
   const copySnippet = async () => {
     try {
       await navigator.clipboard.writeText(snippet);
-      toast({ description: t("ch.copiedToast") });
+      toast({ title: t("common.success"), description: t("ch.copiedToast") });
     } catch {
-      toast({ description: t("common.error"), variant: "destructive" });
+      toast({ title: t("common.error"), variant: "destructive" });
     }
   };
 
@@ -242,33 +242,33 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
   const connect = useMutation({
     mutationFn: () => api.channels.connectWhatsapp({ phone, displayName: displayName || undefined }),
     onSuccess: () => {
-      toast({ description: t("ch.connectToast") });
+      toast({ title: t("common.success"), description: t("ch.connectToast") });
       setPhone("");
       setDisplayName("");
       invalidate();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const disconnect = useMutation({
     mutationFn: (id: string) => api.channels.disconnect(id),
     onSuccess: () => {
-      toast({ description: t("ch.disconnectedToast") });
+      toast({ title: t("common.success"), description: t("ch.disconnectedToast") });
       invalidate();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const simulate = useMutation({
     mutationFn: () => api.channels.simulateInbound({ from: simFrom, text: simText }),
     onSuccess: (res) => {
-      toast({ description: t("ch.simToast") });
+      toast({ title: t("common.success"), description: t("ch.simToast") });
       setLastConversationId(res.conversationId);
       setSimText("");
       invalidate();
       qc.invalidateQueries({ queryKey: ["conversations-recent"] });
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   const phoneValid = /^\+?\d{9,15}$/.test(phone.replace(/[\s-]/g, ""));
@@ -295,7 +295,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
         ) : disconnected ? (
           /* Connect form */
           <form
-            className="space-y-3"
+            className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
               if (!phoneValid) {
@@ -347,13 +347,9 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
             {/* Status row */}
             <div className="flex flex-wrap items-center gap-2">
               {wa.status === "CONNECTED" ? (
-                <Badge variant="secondary" className="border-transparent bg-success/10 text-success">
-                  {t("status.CONNECTED")}
-                </Badge>
+                <StatusBadge status="CONNECTED" />
               ) : (
-                <Badge variant="outline" className="border-warning/50 text-warning">
-                  {t("ch.pendingApproval")}
-                </Badge>
+                <StatusBadge status="PENDING" label={t("ch.pendingApproval")} />
               )}
               {waConfigPhone ? (
                 <span dir="ltr" className="text-sm tabular-nums text-muted-foreground">

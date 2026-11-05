@@ -88,7 +88,7 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
               key={item.id}
               type="button"
               onClick={() => scrollToSection(item.id)}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               {t(item.key)}
             </button>
@@ -148,7 +148,7 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
                       e.preventDefault();
                       goSection(item.id);
                     }}
-                    className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   >
                     {t(item.key)}
                   </a>

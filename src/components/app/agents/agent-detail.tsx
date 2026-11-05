@@ -323,7 +323,7 @@ export function AgentDetail() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Header card */}
       <section className="rounded-xl border bg-card p-4 sm:p-6" aria-label={agent.name}>
         <div className="flex flex-wrap items-start gap-3">
@@ -335,7 +335,7 @@ export function AgentDetail() {
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-xl font-bold sm:text-2xl">{agent.name}</h1>
+              <h1 className="truncate text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{agent.name}</h1>
               <StatusBadge status={agent.status} />
               {/* Public share-page link — open /chat/<publicId> in a new tab, or copy its URL. */}
               <span className="flex items-center gap-1">
@@ -365,7 +365,7 @@ export function AgentDetail() {
                 </Button>
               </span>
             </div>
-            {agent.description ? <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{agent.description}</p> : null}
+            {agent.description ? <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{agent.description}</p> : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -752,7 +752,7 @@ function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agen
                 <Label
                   key={rl}
                   htmlFor={`ins-rl-${rl}`}
-                  className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition", responseLength === rl ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+                  className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", responseLength === rl ? "border-primary bg-primary/5" : "hover:border-primary/40")}
                 >
                   <RadioGroupItem id={`ins-rl-${rl}`} value={rl} />
                   {t(`agents.rl${rl}`)}
@@ -1004,7 +1004,7 @@ function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: Ag
               <div className="text-sm font-semibold">{t("wactions.caTitle")}</div>
               <p className="mt-0.5 text-xs text-muted-foreground">{t("wactions.caSub")}</p>
             </div>
-            <Badge variant="secondary" className="shrink-0 tabular-nums" dir="ltr">
+            <Badge variant="secondary" className="shrink-0 tabular-nums">
               {customActions.length}/{MAX_CUSTOM_ACTIONS}
             </Badge>
           </div>
@@ -1753,7 +1753,7 @@ function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
         </fieldset>
       </SectionCard>
 
-      <section className="rounded-xl border border-destructive/50 bg-destructive/5 p-4" aria-label={t("agents.dangerTitle")}>
+      <section className="rounded-xl border border-destructive/40 bg-destructive/5 p-4" aria-label={t("agents.dangerTitle")}>
         <h2 className="text-sm font-bold text-destructive">{t("agents.dangerTitle")}</h2>
         <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">{t("agents.dangerDesc")}</p>
         <AlertDialog>

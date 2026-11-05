@@ -20,10 +20,11 @@ import {
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
-import { EmptyState, PageHeader, SectionCard, Spinner, StatCard, UsageMeter } from "@/components/shared/ui-bits";
+import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, StatCard, UsageMeter } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -121,13 +122,13 @@ export function AnalyticsView() {
     if (!customFrom || !customTo) {
       // Proper sentence copy — the label pair ("From date / To date") wasn't
       // an actionable message.
-      toast({ description: t("an.customRequired"), variant: "destructive" });
+      toast({ title: t("common.error"), description: t("an.customRequired"), variant: "destructive" });
       return;
     }
     // from > to would silently render an all-zero period — block it with a
     // readable message instead.
     if (new Date(customFrom) > new Date(customTo)) {
-      toast({ description: t("an.customRangeInvalid"), variant: "destructive" });
+      toast({ title: t("common.error"), description: t("an.customRangeInvalid"), variant: "destructive" });
       return;
     }
     setRange({ key: "custom", from: customFrom, to: customTo });
@@ -201,11 +202,11 @@ export function AnalyticsView() {
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-72 space-y-3">
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground" htmlFor="an-from">{t("an.customFrom")}</label>
+                    <Label htmlFor="an-from">{t("an.customFrom")}</Label>
                     <Input id="an-from" type="date" dir="ltr" max={todayIso} value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground" htmlFor="an-to">{t("an.customTo")}</label>
+                    <Label htmlFor="an-to">{t("an.customTo")}</Label>
                     <Input id="an-to" type="date" dir="ltr" max={todayIso} value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
                   </div>
                   <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
@@ -219,16 +220,7 @@ export function AnalyticsView() {
       {/* Full-query failure — never show the "all zeros / nothing here" state,
           which would actively mislead the user into thinking the account is empty. */}
       {analytics.isError && !data ? (
-        <div role="alert" className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-12 text-center">
-          <span className="flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-            <AlertTriangle className="size-5" aria-hidden />
-          </span>
-          <p className="text-sm font-medium">{errorMessage(analytics.error)}</p>
-          <Button variant="outline" size="sm" onClick={() => void analytics.refetch()}>
-            <RefreshCw className="size-3.5" aria-hidden />
-            {t("common.retry")}
-          </Button>
-        </div>
+        <ErrRetry onRetry={() => void analytics.refetch()} />
       ) : (
       <>
       {/* KPI grid — 9 cards land as a clean 3×3 on sm+ */}

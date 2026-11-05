@@ -1,0 +1,622 @@
+   587→          <span className="text-[13px] font-medium text-muted-foreground">{t("agents.coverage")}</span>
+   588→          <span className="text-sm font-bold tabular-nums text-primary">{percent(cov)}</span>
+   589→        </div>
+   590→        <Progress value={cov * 100} className="mt-2 h-2" aria-label={t("agents.coverage")} />
+   591→        <p className="mt-1.5 text-xs text-muted-foreground">{t("agents.coverageHint", { percent: percent(cov) })}</p>
+   592→      </div>
+   593→
+   594→      <SectionCard title={t("agents.cfgTitle")}>
+   595→        <div>
+   596→          <CfgRow label={t("agents.cfgPurpose")}>{t(`agents.purpose${agent.purpose}`)}</CfgRow>
+   597→          <CfgRow label={t("agents.cfgTone")}>{t(`agents.tone${agent.tone}`)}</CfgRow>
+   598→          <CfgRow label={t("agents.cfgLanguage")}>{agent.defaultLanguage === "en" ? t("agents.langEn") : t("agents.langAr")}</CfgRow>
+   599→          <CfgRow label={t("agents.cfgLength")}>{t(`agents.rl${agent.responseLength}`)}</CfgRow>
+   600→          <CfgRow label={t("agents.cfgActions")}>
+   601→            {actionChips.length > 0 ? (
+   602→              actionChips.map((chip) => (
+   603→                <Badge key={chip} variant="secondary" className="gap-1">
+   604→                  <Check className="size-3" aria-hidden />
+   605→                  {chip}
+   606→                </Badge>
+   607→              ))
+   608→            ) : (
+   609→              <span className="text-muted-foreground">{t("agents.cfgNoActions")}</span>
+   610→            )}
+   611→          </CfgRow>
+   612→        </div>
+   613→      </SectionCard>
+   614→    </>
+   615→  );
+   616→}
+   617→
+   618→function CfgRow({ label, children }: { label: string; children: React.ReactNode }) {
+   619→  return (
+   620→    <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 [&:not(:last-child)]:border-b">
+   621→      <span className="text-sm text-muted-foreground">{label}</span>
+   622→      <div className="flex flex-wrap items-center justify-end gap-1.5 text-sm font-medium">{children}</div>
+   623→    </div>
+   624→  );
+   625→}
+   626→
+   627→/* ───────────────────────── Instructions tab ───────────────────────── */
+   628→
+   629→/** Last-saved snapshot of the instructions draft — the dirty flag compares against it. */
+   630→type InsBaseline = {
+   631→  instructions: string;
+   632→  escalationRules: string;
+   633→  tone: Tone;
+   634→  responseLength: ResponseLength;
+   635→  greeting: string;
+   636→  language: "ar" | "en";
+   637→};
+   638→
+   639→function insBaselineOf(a: AgentDTO): InsBaseline {
+   640→  return {
+   641→    instructions: a.instructions ?? "",
+   642→    escalationRules: a.escalationRules ?? "",
+   643→    tone: a.tone,
+   644→    responseLength: a.responseLength,
+   645→    greeting: a.greeting ?? "",
+   646→    language: a.defaultLanguage === "en" ? "en" : "ar",
+   647→  };
+   648→}
+   649→
+   650→function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+   651→  const { t } = useI18n();
+   652→  const { toast } = useToast();
+   653→
+   654→  const [instructions, setInstructions] = React.useState(agent.instructions ?? "");
+   655→  const [escalationRules, setEscalationRules] = React.useState(agent.escalationRules ?? "");
+   656→  const [tone, setTone] = React.useState<Tone>(agent.tone);
+   657→  const [responseLength, setResponseLength] = React.useState<ResponseLength>(agent.responseLength);
+   658→  const [greeting, setGreeting] = React.useState(agent.greeting ?? "");
+   659→  const [language, setLanguage] = React.useState<"ar" | "en">(agent.defaultLanguage === "en" ? "en" : "ar");
+   660→  const [baseline, setBaseline] = React.useState<InsBaseline>(() => insBaselineOf(agent));
+   661→
+   662→  // Reseed ONLY when the agent id changes. Re-seeding on agent.updatedAt
+   663→  // (previously) wiped unsaved edits whenever any header action (publish/
+   664→  // pause/duplicate) refetched the agent mid-edit.
+   665→  const seededIdRef = React.useRef<string | null>(null);
+   666→  React.useEffect(() => {
+   667→    if (seededIdRef.current === agent.id) return;
+   668→    seededIdRef.current = agent.id;
+   669→    const b = insBaselineOf(agent);
+   670→    setBaseline(b);
+   671→    setInstructions(b.instructions);
+   672→    setEscalationRules(b.escalationRules);
+   673→    setTone(b.tone);
+   674→    setResponseLength(b.responseLength);
+   675→    setGreeting(b.greeting);
+   676→    setLanguage(b.language);
+   677→  }, [agent.id, agent.instructions, agent.escalationRules, agent.tone, agent.responseLength, agent.greeting, agent.defaultLanguage]);
+   678→
+   679→  const saveMut = useMutation({
+   680→    mutationFn: () =>
+   681→      api.agents.update(agent.id, {
+   682→        instructions: instructions.trim() || null,
+   683→        escalationRules: escalationRules.trim() || null,
+   684→        tone,
+   685→        responseLength,
+   686→        greeting: greeting.trim() || null,
+   687→        defaultLanguage: language,
+   688→      }),
+   689→    onSuccess: () => {
+   690→      toast({ title: t("agents.savedToast") });
+   691→      invalidate();
+   692→    },
+   693→    onError: (err) => {
+   694→      // Failed save restores the agent baseline so the form stays dirty
+   695→      // (unsaved edits must not be silently discarded).
+   696→      setBaseline(insBaselineOf(agent));
+   697→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+   698→    },
+   699→  });
+   700→
+   701→  // Dirty = draft differs from the last saved snapshot; reported up so the
+   702→  // parent can demand confirmation before a tab switch unmounts the form.
+   703→  const dirty =
+   704→    instructions !== baseline.instructions ||
+   705→    escalationRules !== baseline.escalationRules ||
+   706→    tone !== baseline.tone ||
+   707→    responseLength !== baseline.responseLength ||
+   708→    greeting !== baseline.greeting ||
+   709→    language !== baseline.language;
+   710→
+   711→  React.useEffect(() => {
+   712→    onDirtyChange?.(dirty);
+   713→  }, [dirty, onDirtyChange]);
+   714→
+   715→  const save = () => {
+   716→    setBaseline({ instructions, escalationRules, tone, responseLength, greeting, language });
+   717→    saveMut.mutate();
+   718→  };
+   719→
+   720→  return (
+   721→    <SectionCard title={t("agents.insTitle")} subtitle={t("agents.insSub")}>
+   722→      <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+   723→        <div className="space-y-1.5">
+   724→          <Label htmlFor="ag-instructions">{t("agents.insInstructions")}</Label>
+   725→          <Textarea id="ag-instructions" rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t("agents.insInstructionsHint")} className="scroll-slim" />
+   726→          <p className="text-xs text-muted-foreground">{t("agents.insInstructionsHint")}</p>
+   727→        </div>
+   728→        <div className="space-y-1.5">
+   729→          <Label htmlFor="ag-escalation">{t("agents.insEscalation")}</Label>
+   730→          <Textarea id="ag-escalation" rows={3} value={escalationRules} onChange={(e) => setEscalationRules(e.target.value)} placeholder={t("agents.insEscalationHint")} className="scroll-slim" />
+   731→          <p className="text-xs text-muted-foreground">{t("agents.insEscalationHint")}</p>
+   732→        </div>
+   733→        <div className="grid gap-4 sm:grid-cols-2">
+   734→          <div className="space-y-1.5">
+   735→            <Label>{t("agents.insTone")}</Label>
+   736→            <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
+   737→              <SelectTrigger aria-label={t("agents.insTone")}>
+   738→                <SelectValue />
+   739→              </SelectTrigger>
+   740→              <SelectContent>
+   741→                <SelectItem value="PROFESSIONAL">{t("agents.tonePROFESSIONAL")}</SelectItem>
+   742→                <SelectItem value="FRIENDLY">{t("agents.toneFRIENDLY")}</SelectItem>
+   743→                <SelectItem value="CONCISE">{t("agents.toneCONCISE")}</SelectItem>
+   744→                <SelectItem value="SAUDI">{t("agents.toneSAUDI")}</SelectItem>
+   745→              </SelectContent>
+   746→            </Select>
+   747→          </div>
+   748→          <div className="space-y-1.5">
+   749→            <Label>{t("agents.insLength")}</Label>
+   750→            <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} className="flex flex-wrap gap-2">
+   751→              {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
+   752→                <Label
+   753→                  key={rl}
+   754→                  htmlFor={`ins-rl-${rl}`}
+   755→                  className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition", responseLength === rl ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+   756→                >
+   757→                  <RadioGroupItem id={`ins-rl-${rl}`} value={rl} />
+   758→                  {t(`agents.rl${rl}`)}
+   759→                </Label>
+   760→              ))}
+   761→            </RadioGroup>
+   762→          </div>
+   763→        </div>
+   764→        <div className="space-y-1.5">
+   765→          <Label htmlFor="ag-greeting">{t("agents.insGreeting")}</Label>
+   766→          <Textarea id="ag-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
+   767→        </div>
+   768→        <div className="space-y-1.5">
+   769→          <Label>{t("agents.insLanguage")}</Label>
+   770→          <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} className="flex flex-wrap gap-2">
+   771→            {(["ar", "en"] as const).map((l) => (
+   772→              <Label
+   773→                key={l}
+   774→                htmlFor={`ins-lang-${l}`}
+   775→                className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition", language === l ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+   776→              >
+   777→                <RadioGroupItem id={`ins-lang-${l}`} value={l} />
+   778→                {t(l === "ar" ? "agents.langAr" : "agents.langEn")}
+   779→              </Label>
+   780→            ))}
+   781→          </RadioGroup>
+   782→        </div>
+   783→        <div className="flex items-center gap-2">
+   784→          <Button onClick={save} disabled={!canManage || saveMut.isPending}>
+   785→            {saveMut.isPending ? <Spinner /> : null}
+   786→            {t("common.save")}
+   787→          </Button>
+   788→          {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
+   789→        </div>
+   790→      </fieldset>
+   791→    </SectionCard>
+   792→  );
+   793→}
+   794→
+   795→/* ─────────────────────────── Actions tab ──────────────────────────── */
+   796→
+   797→/** Last-saved snapshot of the actions draft — custom actions compared in wire form. */
+   798→type ActBaseline = {
+   799→  captureLead: boolean;
+   800→  appointmentBooking: boolean;
+   801→  escalateOnUnknown: boolean;
+   802→  services: string;
+   803→  customActions: string;
+   804→};
+   805→
+   806→function actBaselineOf(a: AgentDTO): ActBaseline {
+   807→  const ax = (a.actions ?? {}) as AgentActionsEx;
+   808→  return {
+   809→    captureLead: Boolean(ax.captureLead),
+   810→    appointmentBooking: Boolean(ax.appointmentBooking),
+   811→    escalateOnUnknown: ax.escalateOnUnknown !== false,
+   812→    services: JSON.stringify(ax.appointmentServices ?? []),
+   813→    customActions: JSON.stringify(draftsToWire(((ax.customActions ?? []).slice(0, MAX_CUSTOM_ACTIONS)).map(draftFromStored))),
+   814→  };
+   815→}
+   816→
+   817→function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+   818→  const { t } = useI18n();
+   819→  const { toast } = useToast();
+   820→
+   821→  const [captureLead, setCaptureLead] = React.useState(Boolean(agent.actions?.captureLead));
+   822→  const [appointmentBooking, setAppointmentBooking] = React.useState(Boolean(agent.actions?.appointmentBooking));
+   823→  const [escalateOnUnknown, setEscalateOnUnknown] = React.useState(agent.actions?.escalateOnUnknown !== false);
+   824→  const [services, setServices] = React.useState<string[]>(agent.actions?.appointmentServices ?? []);
+   825→  const [serviceInput, setServiceInput] = React.useState("");
+   826→  // Custom AI actions (Task 4-b) — drafts keep headers as rows and keywords as
+   827→  // raw comma text while typing; draftsToWire() converts on save.
+   828→  const [customActions, setCustomActions] = React.useState<CustomActionDraft[]>(() =>
+   829→    ((agent.actions as AgentActionsEx | undefined)?.customActions ?? []).slice(0, MAX_CUSTOM_ACTIONS).map(draftFromStored),
+   830→  );
+   831→  const [caErrors, setCaErrors] = React.useState<Record<string, CaFieldErrors>>({});
+   832→  const [openCaIds, setOpenCaIds] = React.useState<string[]>([]);
+   833→  const [baseline, setBaseline] = React.useState<ActBaseline>(() => actBaselineOf(agent));
+   834→
+   835→  const seededActionsRef = React.useRef<string | null>(null);
+   836→  React.useEffect(() => {
+   837→    if (seededActionsRef.current === agent.id) return;
+   838→    seededActionsRef.current = agent.id;
+   839→    setBaseline(actBaselineOf(agent));
+   840→    setCaptureLead(Boolean(agent.actions?.captureLead));
+   841→    setAppointmentBooking(Boolean(agent.actions?.appointmentBooking));
+   842→    setEscalateOnUnknown(agent.actions?.escalateOnUnknown !== false);
+   843→    setServices(agent.actions?.appointmentServices ?? []);
+   844→    setCustomActions(((agent.actions as AgentActionsEx | undefined)?.customActions ?? []).slice(0, MAX_CUSTOM_ACTIONS).map(draftFromStored));
+   845→    setCaErrors({});
+   846→    setOpenCaIds([]);
+   847→  }, [agent.id, agent.actions]);
+   848→
+   849→  const saveMut = useMutation({
+   850→    mutationFn: (actions: AgentActionsEx) => api.agents.update(agent.id, { actions }),
+   851→    onSuccess: () => {
+   852→      toast({ title: t("agents.savedToast") });
+   853→      invalidate();
+   854→      setCaErrors({});
+   855→    },
+   856→    onError: (err) => {
+   857→      // Failed save restores the agent baseline so the form stays dirty.
+   858→      setBaseline(actBaselineOf(agent));
+   859→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+   860→    },
+   861→  });
+   862→
+   863→  // Dirty = draft differs from the last saved snapshot; reported up so the
+   864→  // parent can demand confirmation before a tab switch unmounts the form.
+   865→  const dirty =
+   866→    captureLead !== baseline.captureLead ||
+   867→    appointmentBooking !== baseline.appointmentBooking ||
+   868→    escalateOnUnknown !== baseline.escalateOnUnknown ||
+   869→    JSON.stringify(services) !== baseline.services ||
+   870→    JSON.stringify(draftsToWire(customActions)) !== baseline.customActions;
+   871→
+   872→  React.useEffect(() => {
+   873→    onDirtyChange?.(dirty);
+   874→  }, [dirty, onDirtyChange]);
+   875→
+   876→  const save = () => {
+   877→    const errs = validateDrafts(customActions);
+   878→    setCaErrors(errs);
+   879→    const errIds = Object.keys(errs);
+   880→    if (errIds.length) {
+   881→      setOpenCaIds((prev) => Array.from(new Set([...prev, ...errIds]))); // surface the broken cards
+   882→      toast({ title: t("common.error"), description: t("wactions.caFixErrors"), variant: "destructive" });
+   883→      return;
+   884→    }
+   885→    setBaseline({
+   886→      captureLead,
+   887→      appointmentBooking,
+   888→      escalateOnUnknown,
+   889→      services: JSON.stringify(services),
+   890→      customActions: JSON.stringify(draftsToWire(customActions)),
+   891→    });
+   892→    saveMut.mutate({
+   893→      captureLead,
+   894→      appointmentBooking,
+   895→      appointmentServices: appointmentBooking ? services : [],
+   896→      escalateOnUnknown,
+   897→      customActions: draftsToWire(customActions),
+   898→    });
+   899→  };
+   900→
+   901→  const addCa = () => {
+   902→    if (customActions.length >= MAX_CUSTOM_ACTIONS) return;
+   903→    const d = newCustomActionDraft();
+   904→    setCustomActions((prev) => [...prev, d]);
+   905→    setOpenCaIds((prev) => [...prev, d.id]); // new cards start expanded, ready to fill
+   906→  };
+   907→  const removeCa = (id: string) => {
+   908→    setCustomActions((prev) => prev.filter((d) => d.id !== id));
+   909→    setOpenCaIds((prev) => prev.filter((x) => x !== id));
+   910→    setCaErrors((prev) => {
+   911→      if (!(id in prev)) return prev;
+   912→      const next = { ...prev };
+   913→      delete next[id];
+   914→      return next;
+   915→    });
+   916→  };
+   917→  const toggleCa = (id: string) =>
+   918→    setOpenCaIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+   919→  // Any edit clears the card's stale errors — the next save re-validates.
+   920→  const updateCa = (id: string, patch: Partial<CustomActionDraft>) => {
+   921→    setCustomActions((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+   922→    setCaErrors((prev) => {
+   923→      if (!(id in prev)) return prev;
+   924→      const next = { ...prev };
+   925→      delete next[id];
+   926→      return next;
+   927→    });
+   928→  };
+   929→
+   930→  const addService = () => {
+   931→    const s = serviceInput.trim();
+   932→    if (!s || services.includes(s)) {
+   933→      setServiceInput("");
+   934→      return;
+   935→    }
+   936→    setServices((prev) => [...prev, s]);
+   937→    setServiceInput("");
+   938→  };
+   939→
+   940→  return (
+   941→    <SectionCard title={t("agents.actTitle")} subtitle={t("agents.actSub")}>
+   942→      <div className="space-y-3">
+   943→        <fieldset disabled={!canManage} className="space-y-3 disabled:opacity-70">
+   944→          <ActionRow
+   945→            checked={captureLead}
+   946→            onCheckedChange={setCaptureLead}
+   947→            title={t("agents.actCaptureLeadTitle")}
+   948→            desc={t("agents.actCaptureLeadDesc")}
+   949→          />
+   950→          <ActionRow
+   951→            checked={appointmentBooking}
+   952→            onCheckedChange={setAppointmentBooking}
+   953→            title={t("agents.actAppointmentTitle")}
+   954→            desc={t("agents.actAppointmentDesc")}
+   955→          />
+   956→          {appointmentBooking ? (
+   957→            <div className="space-y-2 rounded-xl border p-4">
+   958→              <Label htmlFor="ag-services">{t("agents.actServices")}</Label>
+   959→              <Input
+   960→                id="ag-services"
+   961→                value={serviceInput}
+   962→                onChange={(e) => setServiceInput(e.target.value)}
+   963→                onKeyDown={(e) => {
+   964→                  if (e.key === "Enter") {
+   965→                    e.preventDefault();
+   966→                    addService();
+   967→                  }
+   968→                }}
+   969→                placeholder={t("agents.actServicesPh")}
+   970→              />
+   971→              {services.length > 0 ? (
+   972→                <div className="flex flex-wrap gap-1.5">
+   973→                  {services.map((s) => (
+   974→                    <Badge key={s} variant="secondary" className="gap-1 py-1 ps-2.5">
+   975→                      {s}
+   976→                      <button
+   977→                        type="button"
+   978→                        onClick={() => setServices((prev) => prev.filter((x) => x !== s))}
+   979→                        className="text-muted-foreground transition-colors hover:text-destructive"
+   980→                        aria-label={`${t("common.remove")}: ${s}`}
+   981→                      >
+   982→                        ×
+   983→                      </button>
+   984→                    </Badge>
+   985→                  ))}
+   986→                </div>
+   987→              ) : null}
+   988→            </div>
+   989→          ) : null}
+   990→          <ActionRow
+   991→            checked={escalateOnUnknown}
+   992→            onCheckedChange={setEscalateOnUnknown}
+   993→            title={t("agents.actEscalateTitle")}
+   994→            desc={t("agents.actEscalateDesc")}
+   995→          />
+   996→        </fieldset>
+   997→
+   998→        {/* Custom AI actions — the card header/trigger stays outside any
+   999→            fieldset so view-only roles can still expand and read; the fields
+  1000→            are gated by their own fieldset inside CustomActionCard. */}
+  1001→        <div className="rounded-xl border p-4">
+  1002→          <div className="flex flex-wrap items-center justify-between gap-2">
+  1003→            <div className="min-w-0">
+  1004→              <div className="text-sm font-semibold">{t("wactions.caTitle")}</div>
+  1005→              <p className="mt-0.5 text-xs text-muted-foreground">{t("wactions.caSub")}</p>
+  1006→            </div>
+  1007→            <Badge variant="secondary" className="shrink-0 tabular-nums" dir="ltr">
+  1008→              {customActions.length}/{MAX_CUSTOM_ACTIONS}
+  1009→            </Badge>
+  1010→          </div>
+  1011→
+  1012→          {customActions.length === 0 ? (
+  1013→            <p className="mt-3 text-xs text-muted-foreground">{t("wactions.caEmpty")}</p>
+  1014→          ) : (
+  1015→            <div className="mt-3 space-y-2">
+  1016→              {customActions.map((d) => (
+  1017→                <CustomActionCard
+  1018→                  key={d.id}
+  1019→                  draft={d}
+  1020→                  errors={caErrors[d.id]}
+  1021→                  open={openCaIds.includes(d.id)}
+  1022→                  canManage={canManage}
+  1023→                  onToggle={() => toggleCa(d.id)}
+  1024→                  onRemove={() => removeCa(d.id)}
+  1025→                  onUpdate={(patch) => updateCa(d.id, patch)}
+  1026→                />
+  1027→              ))}
+  1028→            </div>
+  1029→          )}
+  1030→
+  1031→          <div className="mt-3 flex flex-wrap items-center gap-2">
+  1032→            <Button
+  1033→              type="button"
+  1034→              variant="outline"
+  1035→              size="sm"
+  1036→              onClick={addCa}
+  1037→              disabled={!canManage || customActions.length >= MAX_CUSTOM_ACTIONS}
+  1038→            >
+  1039→              <Plus className="size-4" aria-hidden />
+  1040→              {t("wactions.caAdd")}
+  1041→            </Button>
+  1042→            {customActions.length >= MAX_CUSTOM_ACTIONS ? (
+  1043→              <span className="text-xs text-muted-foreground">{t("wactions.caMaxReached")}</span>
+  1044→            ) : null}
+  1045→          </div>
+  1046→        </div>
+  1047→
+  1048→        <div className="flex items-center gap-2">
+  1049→          <Button onClick={save} disabled={!canManage || saveMut.isPending}>
+  1050→            {saveMut.isPending ? <Spinner /> : null}
+  1051→            {t("common.save")}
+  1052→          </Button>
+  1053→          {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
+  1054→        </div>
+  1055→      </div>
+  1056→    </SectionCard>
+  1057→  );
+  1058→}
+  1059→
+  1060→function ActionRow({ checked, onCheckedChange, title, desc }: { checked: boolean; onCheckedChange: (v: boolean) => void; title: string; desc: string }) {
+  1061→  return (
+  1062→    <div className="flex items-start justify-between gap-3 rounded-xl border p-4">
+  1063→      <div className="min-w-0">
+  1064→        <div className="text-sm font-semibold">{title}</div>
+  1065→        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{desc}</p>
+  1066→      </div>
+  1067→      <Switch checked={checked} onCheckedChange={onCheckedChange} aria-label={title} className="mt-0.5 shrink-0" />
+  1068→    </div>
+  1069→  );
+  1070→}
+  1071→
+  1072→/** Inline validation error under an editor field — `k` is a wactions.* dict key. */
+  1073→function FieldError({ k }: { k?: string }) {
+  1074→  const { t } = useI18n();
+  1075→  if (!k) return null;
+  1076→  return (
+  1077→    <p className="text-xs text-destructive" role="alert">
+  1078→      {t(k)}
+  1079→    </p>
+  1080→  );
+  1081→}
+  1082→
+  1083→/** One custom AI action card — collapsed header row + expandable editor body. */
+  1084→function CustomActionCard({
+  1085→  draft,
+  1086→  errors,
+  1087→  open,
+  1088→  canManage,
+  1089→  onToggle,
+  1090→  onRemove,
+  1091→  onUpdate,
+  1092→}: {
+  1093→  draft: CustomActionDraft;
+  1094→  errors?: CaFieldErrors;
+  1095→  open: boolean;
+  1096→  canManage: boolean;
+  1097→  onToggle: () => void;
+  1098→  onRemove: () => void;
+  1099→  onUpdate: (patch: Partial<CustomActionDraft>) => void;
+  1100→}) {
+  1101→  const { t } = useI18n();
+  1102→  const hasErrors = Boolean(errors && Object.keys(errors).length);
+  1103→  const name = draft.name.trim();
+  1104→
+  1105→  const updateHeaderRow = (i: number, patch: Partial<{ key: string; value: string }>) =>
+  1106→    onUpdate({ headerRows: draft.headerRows.map((h, j) => (j === i ? { ...h, ...patch } : h)) });
+  1107→  const removeHeaderRow = (i: number) => onUpdate({ headerRows: draft.headerRows.filter((_, j) => j !== i) });
+  1108→  const addHeaderRow = () => {
+  1109→    if (draft.headerRows.length >= MAX_HEADER_ROWS) return;
+  1110→    onUpdate({ headerRows: [...draft.headerRows, { key: "", value: "" }] });
+  1111→  };
+  1112→
+  1113→  return (
+  1114→    <Collapsible open={open} onOpenChange={onToggle} className="rounded-lg border bg-background">
+  1115→      <div className="flex items-center gap-1 p-1.5">
+  1116→        <CollapsibleTrigger asChild>
+  1117→          <button
+  1118→            type="button"
+  1119→            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-start transition-colors hover:bg-muted/60"
+  1120→            aria-label={t("wactions.caToggle")}
+  1121→          >
+  1122→            <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
+  1123→            <span className="truncate text-sm font-medium">{name || t("wactions.caUnnamed")}</span>
+  1124→            <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
+  1125→              {draft.method}
+  1126→            </Badge>
+  1127→            {hasErrors ? <span className="ms-auto size-2 shrink-0 rounded-full bg-destructive" aria-hidden /> : null}
+  1128→          </button>
+  1129→        </CollapsibleTrigger>
+  1130→        <Button
+  1131→          type="button"
+  1132→          variant="ghost"
+  1133→          size="icon"
+  1134→          className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
+  1135→          onClick={onRemove}
+  1136→          disabled={!canManage}
+  1137→          aria-label={t("wactions.caDelete")}
+  1138→        >
+  1139→          <Trash2 className="size-4" aria-hidden />
+  1140→        </Button>
+  1141→      </div>
+  1142→      <CollapsibleContent>
+  1143→        <fieldset disabled={!canManage} className="space-y-4 border-t p-4 disabled:opacity-70">
+  1144→          <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+  1145→            <div className="space-y-1.5">
+  1146→              <Label htmlFor={`ca-name-${draft.id}`}>{t("wactions.caName")}</Label>
+  1147→              <Input
+  1148→                id={`ca-name-${draft.id}`}
+  1149→                value={draft.name}
+  1150→                maxLength={60}
+  1151→                onChange={(e) => onUpdate({ name: e.target.value })}
+  1152→                placeholder={t("wactions.caNamePh")}
+  1153→                aria-invalid={Boolean(errors?.name)}
+  1154→              />
+  1155→              <FieldError k={errors?.name} />
+  1156→            </div>
+  1157→            <div className="space-y-1.5 sm:w-32">
+  1158→              <Label htmlFor={`ca-method-${draft.id}`}>{t("wactions.caMethod")}</Label>
+  1159→              <Select value={draft.method} onValueChange={(v) => onUpdate({ method: v === "POST" ? "POST" : "GET" })}>
+  1160→                <SelectTrigger id={`ca-method-${draft.id}`} aria-label={t("wactions.caMethod")}>
+  1161→                  <SelectValue />
+  1162→                </SelectTrigger>
+  1163→                <SelectContent>
+  1164→                  <SelectItem value="GET">GET</SelectItem>
+  1165→                  <SelectItem value="POST">POST</SelectItem>
+  1166→                </SelectContent>
+  1167→              </Select>
+  1168→            </div>
+  1169→          </div>
+  1170→          <div className="space-y-1.5">
+  1171→            <Label htmlFor={`ca-desc-${draft.id}`}>{t("wactions.caDesc")}</Label>
+  1172→            <Textarea
+  1173→              id={`ca-desc-${draft.id}`}
+  1174→              rows={2}
+  1175→              value={draft.description}
+  1176→              maxLength={200}
+  1177→              onChange={(e) => onUpdate({ description: e.target.value })}
+  1178→              placeholder={t("wactions.caDescPh")}
+  1179→              className="scroll-slim"
+  1180→              aria-invalid={Boolean(errors?.desc)}
+  1181→            />
+  1182→            <FieldError k={errors?.desc} />
+  1183→          </div>
+  1184→          <div className="space-y-1.5">
+  1185→            <Label htmlFor={`ca-url-${draft.id}`}>{t("wactions.caUrl")}</Label>
+  1186→            <Input
+  1187→              id={`ca-url-${draft.id}`}
+  1188→              dir="ltr"
+  1189→              value={draft.url}
+  1190→              maxLength={500}
+  1191→              onChange={(e) => onUpdate({ url: e.target.value })}
+  1192→              placeholder={t("wactions.caUrlPh")}
+  1193→              className="font-mono text-xs"
+  1194→              aria-invalid={Boolean(errors?.url)}
+  1195→            />
+  1196→            <p className="text-xs text-muted-foreground">{t("wactions.caUrlHint")}</p>
+  1197→            <FieldError k={errors?.url} />
+  1198→          </div>
+  1199→          <div className="space-y-2">
+  1200→            <div className="flex flex-wrap items-center justify-between gap-2">
+  1201→              <Label>{t("wactions.caHeaders")}</Label>
+  1202→              <span className="text-xs text-muted-foreground">{t("wactions.caHeadersHint")}</span>
+  1203→            </div>
+  1204→            {draft.headerRows.map((h, i) => (
+  1205→              <div key={i} className="space-y-1">
+  1206→                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+
+[showing lines 587-1206 of 1791; use offset=1207 with limit to continue reading]

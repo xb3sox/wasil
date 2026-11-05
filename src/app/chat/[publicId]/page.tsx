@@ -67,7 +67,9 @@ export default async function AgentSharePage({ params }: PageParams) {
           </div>
           <h1 className="text-lg font-semibold text-gray-900">{dict.notAvailable}</h1>
           <p className="mt-2 text-sm leading-relaxed text-gray-500">{dict.notAvailableDesc}</p>
-          <p className="mt-6 text-xs text-gray-400" dir="ltr">
+          {/* dir="auto": poweredBy is a localized mixed AR/Latin string — a
+              forced LTR base direction scrambled the Arabic run order. */}
+          <p className="mt-6 text-xs text-gray-400" dir="auto">
             {dict.poweredBy}
           </p>
         </div>

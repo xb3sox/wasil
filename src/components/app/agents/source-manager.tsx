@@ -197,14 +197,14 @@ export function SourceManager({
           <BookOpen className="size-3" aria-hidden />
           {t("agents.smTotal")}: {fmtNumber(stats.total, lang)}
         </Badge>
-        <Badge variant="outline" className="gap-1.5 border-success/40 text-success">
+        <Badge variant="success" className="gap-1.5">
           {t("agents.smReady")}: {fmtNumber(stats.ready, lang)}
         </Badge>
-        <Badge variant="outline" className="gap-1.5 border-warning/40 text-warning">
+        <Badge variant="warning" className="gap-1.5">
           {t("agents.smProcessing")}: {fmtNumber(stats.processing, lang)}
         </Badge>
         {stats.failed > 0 ? (
-          <Badge variant="outline" className="gap-1.5 border-destructive/40 text-destructive">
+          <Badge variant="destructive" className="gap-1.5">
             <CircleAlert className="size-3" aria-hidden />
             {t("agents.smFailed")}: {fmtNumber(stats.failed, lang)}
           </Badge>
@@ -329,7 +329,7 @@ export function SourceManager({
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell className="hidden text-sm text-muted-foreground md:table-cell">{agentName(s.agentId)}</TableCell>
+                  <TableCell className="hidden text-xs text-muted-foreground md:table-cell">{agentName(s.agentId)}</TableCell>
                   <TableCell>
                     {s.status === "FAILED" && s.error ? (
                       <Tooltip>

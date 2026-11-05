@@ -1,12 +1,13 @@
 "use client";
 import * as React from "react";
 import {
-  Bot, CreditCard, LifeBuoy, Plug, Rocket, Search, ShieldCheck, Users, X,
+  Bot, CreditCard, LifeBuoy, Plug, Rocket, Search, SearchX, ShieldCheck, Users, X,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { EmptyState } from "@/components/shared/ui-bits";
 import { cn } from "@/lib/utils";
 
 /**
@@ -225,7 +226,8 @@ export function HelpView() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <h1 className="text-2xl font-bold tracking-tight rtl:tracking-normal">{c.title}</h1>
+      {/* PageHeader-consistent scale (text-xl → sm:text-2xl), like every view. */}
+      <h1 className="text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{c.title}</h1>
       <p className="mt-1 text-sm text-muted-foreground">{c.sub}</p>
 
       {/* 1 — Search first: filters every answer as you type. */}
@@ -294,13 +296,17 @@ export function HelpView() {
               ))}
             </div>
           ) : (
-            <div className="rounded-xl border border-dashed bg-card/50 p-8 text-center">
-              <p className="text-sm font-semibold">{c.noResults}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{c.noResultsSub}</p>
-              <Button asChild variant="outline" size="sm" className="mt-4 min-h-11 sm:min-h-9">
-                <a href="mailto:support@wasil.ai">{c.contactBtn}</a>
-              </Button>
-            </div>
+            <EmptyState
+              icon={SearchX}
+              title={c.noResults}
+              description={c.noResultsSub}
+              className="border border-dashed bg-card/50"
+              action={
+                <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-9">
+                  <a href="mailto:support@wasil.ai">{c.contactBtn}</a>
+                </Button>
+              }
+            />
           )}
         </section>
       ) : (
@@ -309,10 +315,8 @@ export function HelpView() {
             <section key={cat.id} aria-label={cat.title}>
               <div className="mb-2 flex items-center gap-2 px-1">
                 <cat.icon className="size-4 text-primary" aria-hidden />
-                <h2 className="text-sm font-bold">{cat.title}</h2>
-                <span className="text-[11px] text-muted-foreground" dir="ltr">
-                  {cat.faqs.length}
-                </span>
+                <h2 className="text-sm font-semibold">{cat.title}</h2>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{cat.faqs.length}</span>
               </div>
               <div className="divide-y rounded-xl border bg-card">
                 {cat.faqs.map((f, i) => (

@@ -1,0 +1,757 @@
+     1→"use client";
+     2→import * as React from "react";
+     3→import { useQuery, useQueryClient } from "@tanstack/react-query";
+     4→import { cn } from "@/lib/utils";
+     5→import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
+     6→import { useApp, can, isView, viewToQuery, type View } from "@/lib/store";
+     7→import { pluralAr, useI18n } from "@/lib/i18n";
+     8→import { useTheme } from "next-themes";
+     9→import { Button } from "@/components/ui/button";
+    10→import { Badge } from "@/components/ui/badge";
+    11→import { Avatar } from "@/components/shared/ui-bits";
+    12→import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+    13→import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+    14→import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+    15→import { Skeleton } from "@/components/ui/skeleton";
+    16→import { useToast } from "@/hooks/use-toast";
+    17→import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/lib/types";
+    18→import {
+    19→  Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
+    20→  Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2, Sparkles,
+    21→  AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X, LifeBuoy,
+    22→} from "lucide-react";
+    23→import { OverviewView } from "./overview/overview-view";
+    24→import { HelpView } from "./help/help-view";
+    25→import { AgentsView } from "./agents/agents-view";
+    26→import { AgentDetail } from "./agents/agent-detail";
+    27→import { KnowledgeView } from "./knowledge/knowledge-view";
+    28→import { InboxView } from "./inbox/inbox-view";
+    29→import { LeadsView } from "./leads/leads-view";
+    30→import { AppointmentsView } from "./appointments/appointments-view";
+    31→import { ChannelsView } from "./channels/channels-view";
+    32→import { SettingsView } from "./settings/settings-view";
+    33→import dynamic from "next/dynamic";
+    34→
+    35→// Chart-heavy / rarely-visited views are split out of the initial bundle —
+    36→// recharts alone is ~100KB gzipped and the first paint is the overview, not
+    37→// analytics. ssr:false: this shell is a client SPA already mounted on the
+    38→// client, and the lazy chunks need window anyway.
+    39→const AnalyticsView = dynamic(() => import("./analytics/analytics-view").then((m) => m.AnalyticsView), {
+    40→  ssr: false,
+    41→  loading: () => (
+    42→    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
+    43→      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
+    44→    </div>
+    45→  ),
+    46→});
+    47→const PlatformView = dynamic(() => import("./platform/platform-view").then((m) => m.PlatformView), {
+    48→  ssr: false,
+    49→  loading: () => (
+    50→    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
+    51→      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
+    52→    </div>
+    53→  ),
+    54→});
+    55→const BillingView = dynamic(() => import("./billing/billing-view").then((m) => m.BillingView), {
+    56→  ssr: false,
+    57→  loading: () => (
+    58→    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
+    59→      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
+    60→    </div>
+    61→  ),
+    62→});
+    63→import { planOf } from "@/lib/plans";
+    64→import { fmtNumber, fmtRelative } from "@/lib/format";
+    65→
+    66→interface NavItem {
+    67→  view: View;
+    68→  icon: React.ComponentType<{ className?: string }>;
+    69→  labelKey: string;
+    70→  minRole: "VIEWER" | "SUPPORT_AGENT" | "AGENT_MANAGER" | "ADMIN" | "OWNER";
+    71→  group: "work" | "intelligence" | "business" | "admin";
+    72→  /** Hidden from (and deep-link-blocked for) non-Wasil-staff users. */
+    73→  requiresPlatformAdmin?: boolean;
+    74→}
+    75→
+    76→const NAV: NavItem[] = [
+    77→  { view: "overview", icon: LayoutDashboard, labelKey: "nav.overview", minRole: "VIEWER", group: "work" },
+    78→  { view: "inbox", icon: InboxIcon, labelKey: "nav.inbox", minRole: "SUPPORT_AGENT", group: "work" },
+    79→  // Help Center: a first-class, searchable view — visible to every role.
+    80→  { view: "help", icon: LifeBuoy, labelKey: "nav.help", minRole: "VIEWER", group: "work" },
+    81→  { view: "agents", icon: Bot, labelKey: "nav.agents", minRole: "AGENT_MANAGER", group: "intelligence" },
+    82→  { view: "knowledge", icon: BookOpen, labelKey: "nav.knowledge", minRole: "AGENT_MANAGER", group: "intelligence" },
+    83→  { view: "leads", icon: Users, labelKey: "nav.leads", minRole: "SUPPORT_AGENT", group: "business" },
+    84→  { view: "appointments", icon: CalendarDays, labelKey: "nav.appointments", minRole: "SUPPORT_AGENT", group: "business" },
+    85→  { view: "analytics", icon: BarChart3, labelKey: "nav.analytics", minRole: "VIEWER", group: "business" },
+    86→  { view: "channels", icon: Plug, labelKey: "nav.channels", minRole: "ADMIN", group: "admin" },
+    87→  { view: "billing", icon: CreditCard, labelKey: "nav.billing", minRole: "ADMIN", group: "admin" },
+    88→  { view: "settings", icon: Settings, labelKey: "nav.settings", minRole: "ADMIN", group: "admin" },
+    89→  { view: "platform", icon: ShieldCheck, labelKey: "pl.nav", minRole: "VIEWER", group: "admin", requiresPlatformAdmin: true },
+    90→];
+    91→
+    92→/**
+    93→ * View → minimum role, derived from the NAV table above — the same map that
+    94→ * drives nav filtering also gates URL deep links (?view=…), so a shared or
+    95→ * bookmarked link cannot land a lesser role inside a hidden view. agent-detail
+    96→ * is not a nav destination (opened from agent cards) — its deep links gate
+    97→ * exactly like the agents list.
+    98→ */
+    99→const MIN_ROLE_BY_VIEW: Record<View, NavItem["minRole"]> = (() => {
+   100→  const map = {} as Record<View, NavItem["minRole"]>;
+   101→  for (const n of NAV) map[n.view] = n.minRole;
+   102→  map["agent-detail"] = "AGENT_MANAGER";
+   103→  return map;
+   104→})();
+   105→
+   106→/** Views gated behind Wasil-staff status in addition to the role check. */
+   107→const isPlatformGated = (v: View): boolean =>
+   108→  NAV.find((n) => n.view === v)?.requiresPlatformAdmin === true;
+   109→
+   110→const GROUP_LABEL: Record<NavItem["group"], string> = {
+   111→  work: "nav.groupWork",
+   112→  intelligence: "nav.groupIntelligence",
+   113→  business: "nav.groupBusiness",
+   114→  admin: "nav.groupAdmin",
+   115→};
+   116→
+   117→const ROLE_KEY: Record<Role, string> = {
+   118→  OWNER: "st.roleOwner",
+   119→  ADMIN: "st.roleAdmin",
+   120→  AGENT_MANAGER: "st.roleAgentManager",
+   121→  SUPPORT_AGENT: "st.roleSupportAgent",
+   122→  VIEWER: "st.roleViewer",
+   123→};
+   124→
+   125→// Notification rows reuse the nav-item icon slot contract — token colors only
+   126→// (warning/primary/muted) so both themes stay readable.
+   127→const NOTIF_ICON: Record<NotificationType, React.ComponentType<{ className?: string }>> = {
+   128→  ESCALATION: AlertTriangle,
+   129→  LEAD: UserPlus,
+   130→  APPOINTMENT: CalendarClock,
+   131→  SYSTEM: Info,
+   132→};
+   133→
+   134→const NOTIF_ICON_CLS: Record<NotificationType, string> = {
+   135→  ESCALATION: "bg-warning/15 text-warning",
+   136→  LEAD: "bg-primary/10 text-primary",
+   137→  APPOINTMENT: "bg-secondary text-secondary-foreground",
+   138→  SYSTEM: "bg-muted text-muted-foreground",
+   139→};
+   140→
+   141→export function AppShell() {
+   142→  const { t, lang, setLang } = useI18n();
+   143→  const { resolvedTheme, setTheme } = useTheme();
+   144→  // Selector form: the shell re-rendered on EVERY store change (sidebar,
+   145→  // nav, org-selector flag…), re-rendering the entire mounted view tree.
+   146→  // Actions are stable create-time references — safe to select directly.
+   147→  const view = useApp((s) => s.view);
+   148→  const user = useApp((s) => s.user);
+   149→  const activeOrg = useApp((s) => s.activeOrg);
+   150→  const activeRole = useApp((s) => s.activeRole);
+   151→  const isPlatformAdmin = !!useApp((s) => s.user)?.isPlatformAdmin;
+   152→  const sidebarOpen = useApp((s) => s.sidebarOpen);
+   153→  const deepConversationId = useApp((s) => s.conversationId);
+   154→  const navigate = useApp((s) => s.navigate);
+   155→  const setSidebarOpen = useApp((s) => s.setSidebarOpen);
+   156→  const setActiveOrg = useApp((s) => s.setActiveOrg);
+   157→  const qc = useQueryClient();
+   158→  const { toast } = useToast();
+   159→
+   160→  const usage = useQuery({
+   161→    queryKey: ["usage-summary"],
+   162→    queryFn: () => api.usage.summary(),
+   163→    staleTime: 30_000,
+   164→  });
+   165→
+   166→  const membershipsQ = useQuery({
+   167→    queryKey: ["memberships"],
+   168→    queryFn: () => api.org.memberships(),
+   169→    enabled: true,
+   170→    staleTime: 60_000,
+   171→  });
+   172→  const memberships = membershipsQ.data ?? [];
+   173→
+   174→  // ── Notification bell ────────────────────────────────────────────────────
+   175→  // Polls every 20s while signed in. Failures stay silent (empty bell) — a
+   176→  // broken feed must never block the dashboard; polling reconciles later.
+   177→  const [notifOpen, setNotifOpen] = React.useState(false);
+   178→  // Trial/quota banner dismissal — per-page-load (NOT persisted), keyed to the
+   179→  // banner kind so a NEW, more severe condition still surfaces after a dismiss.
+   180→  const [dismissedBanner, setDismissedBanner] = React.useState<string | null>(null);
+   181→  const notifQ = useQuery({
+   182→    queryKey: ["notifications"],
+   183→    queryFn: () => api.notifications.list(),
+   184→    refetchInterval: 20_000,
+   185→    enabled: !!user,
+   186→  });
+   187→  const notifications = notifQ.data?.notifications ?? [];
+   188→  const unreadCount = notifQ.data?.unreadCount ?? 0;
+   189→  // Inbox nav badge (light) — unread escalations only, derived from the data
+   190→  // the bell already polls; no extra request.
+   191→  const unreadEscalations = notifications.filter((n) => !n.read && n.type === "ESCALATION").length;
+   192→
+   193→  const markAllNotificationsRead = async () => {
+   194→    try {
+   195→      await api.notifications.markRead(undefined, true);
+   196→      await qc.invalidateQueries({ queryKey: ["notifications"] });
+   197→    } catch {
+   198→      /* silent — refetch on next poll reconciles */
+   199→    }
+   200→  };
+   201→
+   202→  const openNotification = async (n: NotificationDTO) => {
+   203→    setNotifOpen(false);
+   204→    if (!n.read) {
+   205→      try {
+   206→        await api.notifications.markRead([n.id]);
+   207→        await qc.invalidateQueries({ queryKey: ["notifications"] });
+   208→      } catch {
+   209→        /* silent — navigation still proceeds */
+   210→      }
+   211→    }
+   212→    // LEAD/ESCALATION/APPOINTMENT rows carry a conversation id in resourceRef;
+   213→    // deep-link the inbox through the store (mirrors ?view=inbox&conv=…).
+   214→    // Roles matrix: the bell is VIEWER-visible, but inbox is SUPPORT_AGENT+ —
+   215→    // landing a lesser role on a gated view would just trigger the deep-link
+   216→    // bounce toast, so observers go to their dashboard root instead.
+   217→    if (n.resourceRef) {
+   218→      if (can(useApp.getState().activeRole, "SUPPORT_AGENT")) navigate("inbox", { conversationId: n.resourceRef });
+   219→      else navigate("overview");
+   220→    }
+   221→  };
+   222→
+   223→  // URL ⇄ view sync: a hard refresh (or shared link) on ?view=… reopens that
+   224→  // view; browser Back/Forward walk through the dashboard views the user
+   225→  // visited. applyNavigation is popstate-safe (no push, no dirty check).
+   226→  React.useEffect(() => {
+   227→    const applyFromLocation = () => {
+   228→      const sp = new URLSearchParams(window.location.search);
+   229→      const v = sp.get("view");
+   230→      const s = useApp.getState();
+   231→      if (!isView(v)) {
+   232→        // Popped (or landed) on a bare URL — Overview is the dashboard root.
+   233→        if (s.view !== "overview") s.applyNavigation("overview");
+   234→        return;
+   235→      }
+   236→      // Deep-link guards: the sidebar hides gated views, but a shared or
+   237→      // bookmarked URL would still boot straight into them. Bounce to Overview
+   238→      // (replaceState — the gated URL must not linger in history) and say why.
+   239→      // Platform view additionally requires Wasil-staff status on the account.
+   240→      if (!can(s.activeRole, MIN_ROLE_BY_VIEW[v]) || (isPlatformGated(v) && !s.user?.isPlatformAdmin)) {
+   241→        s.applyNavigation("overview");
+   242→        try {
+   243→          window.history.replaceState({ wasilView: true }, "", viewToQuery("overview"));
+   244→        } catch {
+   245→          /* opaque origin — the state redirect still applies */
+   246→        }
+   247→        toast({ title: t("shellfix.noAccess") });
+   248→        return;
+   249→      }
+   250→      const agentId = sp.get("agent");
+   251→      const conversationId = sp.get("conv");
+   252→      if (s.view === v && s.agentId === (agentId ?? null) && s.conversationId === (conversationId ?? null)) return;
+   253→      s.applyNavigation(v, { agentId: agentId ?? undefined, conversationId: conversationId ?? undefined });
+   254→    };
+   255→    applyFromLocation();
+   256→    window.addEventListener("popstate", applyFromLocation);
+   257→    return () => window.removeEventListener("popstate", applyFromLocation);
+   258→  }, [t, toast]);
+   259→
+   260→  // Role-change guard: switching into a workspace whose active role no longer
+   261→  // satisfies the current view's gate (e.g. an ADMIN membership → VIEWER one)
+   262→  // must not keep rendering a view the new role cannot open. The org-switch
+   263→  // flow already navigates to Overview — this covers every other path and
+   264→  // repairs the URL to match. Platform view additionally requires
+   265→  // Wasil-staff status, so losing it bounces the same way.
+   266→  React.useEffect(() => {
+   267→    if (!activeRole) return; // role unresolved — nothing to enforce yet
+   268→    const s = useApp.getState();
+   269→    if (can(activeRole, MIN_ROLE_BY_VIEW[s.view]) && !(isPlatformGated(s.view) && !s.user?.isPlatformAdmin)) return;
+   270→    s.applyNavigation("overview");
+   271→    try {
+   272→      window.history.replaceState({ wasilView: true }, "", viewToQuery("overview"));
+   273→    } catch {
+   274→      /* opaque origin — the state redirect still applies */
+   275→    }
+   276→    toast({ title: t("shellfix.noAccess") });
+   277→  }, [activeRole, t, toast]);
+   278→
+   279→  // One switch at a time — double-clicking two memberships races two POSTs
+   280→  // and two full-cache invalidations against each other.
+   281→  const [switchingOrg, setSwitchingOrg] = React.useState(false);
+   282→  const switchOrg = async (m: MembershipDTO) => {
+   283→    if (m.org.id === activeOrg?.id || switchingOrg) return;
+   284→    setSwitchingOrg(true);
+   285→    try {
+   286→      await api.org.switch(m.org.id);
+   287→      setActiveOrgClientId(m.org.id);
+   288→      setActiveOrg(m.org, m.role);
+   289→      // Reset navigation BEFORE invalidating: agent-detail/inbox selections
+   290→      // point at the previous org's rows — their org-scoped queries would 404
+   291→      // and leave permanent retry-forever error screens.
+   292→      useApp.getState().navigate("overview");
+   293→      // Refetch everything — every view is scoped to the active org.
+   294→      await qc.invalidateQueries();
+   295→      toast({ title: t("org.switched", { name: m.org.name }) });
+   296→    } catch (err) {
+   297→      // On failure nothing is reverted — the current org stays active.
+   298→      toast({ title: t("org.switchFailed"), description: errorMessage(err), variant: "destructive" });
+   299→    } finally {
+   300→      setSwitchingOrg(false);
+   301→    }
+   302→  };
+   303→
+   304→  const items = NAV.filter((n) => can(activeRole, n.minRole) && (!n.requiresPlatformAdmin || isPlatformAdmin));
+   305→  const groups: NavItem["group"][] = ["work", "intelligence", "business", "admin"];
+   306→  const plan = activeOrg ? planOf(activeOrg.plan) : null;
+   307→  const usageRatio = usage.data ? usage.data.usedMessages / Math.max(1, usage.data.limitMessages) : 0;
+   308→
+   309→  // ── Trial/quota banner ───────────────────────────────────────────────────
+   310→  // One dismissible row above <main>; highest-severity condition wins:
+   311→  // expired trial → trial ending soon (≤14d) → heavy quota use (≥85%).
+   312→  // Trial banners gate on trialEndsAt != null (belt & braces with the plan id).
+   313→  const trialEndsAt = usage.data?.trialEndsAt ?? null;
+   314→  const daysLeft = trialEndsAt ? Math.ceil((new Date(trialEndsAt).getTime() - Date.now()) / 86_400_000) : null;
+   315→  type Banner = { kind: string; tone: "destructive" | "warning"; body: string; cta?: boolean; progress?: number };
+   316→  let banner: Banner | null = null;
+   317→  if (usage.data?.trialExpired) {
+   318→    banner = { kind: "trial-expired", tone: "destructive", body: t("banner.trialEnded"), cta: true };
+   319→  } else if (plan?.id === "TRIAL" && trialEndsAt != null && daysLeft != null && daysLeft >= 1 && daysLeft <= 14) {
+   320→    const key = pluralAr(daysLeft, { one: "banner.trialEndsOne", few: "banner.trialEndsFew", many: "banner.trialEndsMany" });
+   321→    banner = { kind: "trial-ending", tone: "warning", body: t(key, { days: daysLeft }) };
+   322→  } else if (usage.data && usage.data.limitMessages > 0 && usageRatio >= 0.85) {
+   323→    banner = {
+   324→      kind: "quota",
+   325→      tone: "warning",
+   326→      cta: true,
+   327→      progress: Math.min(100, usageRatio * 100),
+   328→      body: `${t("banner.quotaTitle", { pct: Math.round(usageRatio * 100) })} · ${t("usage.ofLimit", {
+   329→        used: fmtNumber(usage.data.usedMessages, lang),
+   330→        limit: fmtNumber(usage.data.limitMessages, lang),
+   331→      })}`,
+   332→    };
+   333→  }
+   334→  const bannerVisible = banner && banner.kind !== dismissedBanner;
+   335→
+   336→  const sidebar = (
+   337→    <div className="flex h-full flex-col">
+   338→      <div className="flex items-center gap-2.5 px-4 py-4">
+   339→        <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+   340→          <Sparkles className="size-4.5" />
+   341→        </span>
+   342→        <div className="min-w-0 flex-1">
+   343→          {memberships.length > 1 ? (
+   344→            <DropdownMenu>
+   345→              <DropdownMenuTrigger asChild>
+   346→                <button
+   347→                  type="button"
+   348→                  className="group flex min-h-11 w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+   349→                  aria-label={t("a11y.switchOrg")}
+   350→                  aria-busy={switchingOrg}
+   351→                >
+   352→                  <span className="min-w-0">
+   353→                    <span className="block truncate text-sm font-bold">{t("brand")}</span>
+   354→                    <span className="block truncate text-[11px] text-muted-foreground" dir="auto">{activeOrg?.name}</span>
+   355→                  </span>
+   356→                  {/* Flips on open; direction-neutral chevron reads correctly in RTL too. */}
+   357→                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" aria-hidden />
+   358→                </button>
+   359→              </DropdownMenuTrigger>
+   360→              <DropdownMenuContent align="start" className="w-56">
+   361→                <DropdownMenuLabel>{switchingOrg ? t("org.switching") : t("a11y.switchOrg")}</DropdownMenuLabel>
+   362→                <DropdownMenuSeparator />
+   363→                {memberships.map((m) => (
+   364→                  <DropdownMenuItem key={m.org.id} disabled={switchingOrg} onSelect={() => void switchOrg(m)}>
+   365→                    <span className="min-w-0 flex-1">
+   366→                      <span className="block truncate text-sm font-medium" dir="auto">{m.org.name}</span>
+   367→                      <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-[10px]">
+   368→                        {t(ROLE_KEY[m.role])}
+   369→                      </Badge>
+   370→                    </span>
+   371→                    {m.org.id === activeOrg?.id ? <Check className="size-4 shrink-0 text-primary" aria-hidden /> : null}
+   372→                  </DropdownMenuItem>
+   373→                ))}
+   374→              </DropdownMenuContent>
+   375→            </DropdownMenu>
+   376→          ) : (
+   377→            <>
+   378→              <div className="truncate text-sm font-bold">{t("brand")}</div>
+   379→              <div className="truncate text-[11px] text-muted-foreground" dir="auto">{activeOrg?.name}</div>
+   380→            </>
+   381→          )}
+   382→          {membershipsQ.isError && (
+   383→            <button
+   384→              type="button"
+   385→              onClick={() => void membershipsQ.refetch()}
+   386→              className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-destructive hover:underline"
+   387→            >
+   388→              <AlertTriangle className="size-3 shrink-0" aria-hidden />
+   389→              {t("common.retry")}
+   390→            </button>
+   391→          )}
+   392→        </div>
+   393→      </div>
+   394→      <nav className="scroll-slim flex-1 space-y-4 overflow-y-auto px-3 pb-4" aria-label={t("a11y.mainNav")}>
+   395→        {groups.map((g) => {
+   396→          const gItems = items.filter((i) => i.group === g);
+   397→          if (!gItems.length) return null;
+   398→          return (
+   399→            <div key={g}>
+   400→              <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{t(GROUP_LABEL[g])}</div>
+   401→              <ul className="space-y-0.5">
+   402→                {gItems.map((item) => {
+   403→                  const active = view === item.view || (view === "agent-detail" && item.view === "agents");
+   404→                  return (
+   405→                    <li key={item.view}>
+   406→                      <button
+   407→                        onClick={() => navigate(item.view)}
+   408→                        aria-current={active ? "page" : undefined}
+   409→                        className={cn(
+   410→                          // h-11 on mobile (44px hit target), h-10 on desktop;
+   411→                          // focus ring matches the rest of the app's buttons.
+   412→                          "flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-10",
+   413→                          active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+   414→                        )}
+   415→                      >
+   416→                        <item.icon className="size-4.5 shrink-0" />
+   417→                        <span className="truncate">{t(item.labelKey)}</span>
+   418→                        {item.view === "inbox" && unreadEscalations > 0 && (
+   419→                          <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1.5 text-[10px] font-semibold leading-none text-warning tabular-nums">
+   420→                            {unreadEscalations > 9 ? "9+" : fmtNumber(unreadEscalations, lang)}
+   421→                          </span>
+   422→                        )}
+   423→                      </button>
+   424→                    </li>
+   425→                  );
+   426→                })}
+   427→              </ul>
+   428→            </div>
+   429→          );
+   430→        })}
+   431→      </nav>
+   432→      {usage.isError ? (
+   433→        <div className="mx-3 mb-4 flex items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs">
+   434→          <span className="flex min-w-0 items-center gap-1.5 text-destructive">
+   435→            <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+   436→            {t("common.error")}
+   437→          </span>
+   438→          <button
+   439→            type="button"
+   440→            onClick={() => void usage.refetch()}
+   441→            className="shrink-0 font-medium text-primary hover:underline"
+   442→          >
+   443→            {t("common.retry")}
+   444→          </button>
+   445→        </div>
+   446→      ) : usage.data && (
+   447→        <div className="mx-3 mb-4 rounded-xl border bg-card p-3">
+   448→          <div className="mb-1.5 flex items-center justify-between text-xs">
+   449→            <span className="font-semibold">{t("usage.messages")}</span>
+   450→            {/* Shared UsageMeter format — "used / limit" (Latin digits via fmtNumber). */}
+   451→            <span className="tabular-nums text-muted-foreground">
+   452→              {t("usage.ofLimit", { used: fmtNumber(usage.data.usedMessages, lang), limit: fmtNumber(usage.data.limitMessages, lang) })}
+   453→            </span>
+   454→          </div>
+   455→          {/* Mirror the shared UsageMeter semantics (ui-bits) — a bare div
+   456→              gives screen readers nothing. */}
+   457→          <div
+   458→            className="h-1.5 overflow-hidden rounded-full bg-muted"
+   459→            role="progressbar"
+   460→            aria-label={t("usage.messages")}
+   461→            aria-valuemin={0}
+   462→            aria-valuemax={100}
+   463→            aria-valuenow={Math.round(Math.min(100, usageRatio * 100))}
+   464→          >
+   465→            <div
+   466→              className={cn("h-full rounded-full", usageRatio > 0.85 ? "bg-destructive" : "bg-primary")}
+   467→              style={{ width: `${Math.min(100, usageRatio * 100)}%` }}
+   468→            />
+   469→          </div>
+   470→          <div className="mt-1 text-[10px] text-muted-foreground">
+   471→            {plan && plan.priceSAR > 0
+   472→              ? `${lang === "en" ? plan.nameEn : plan.nameAr} · ${fmtNumber(plan.messagesPerMonth, lang)} ${t("common.perMonth")}`
+   473→              : t("plan.free")}
+   474→          </div>
+   475→          {usageRatio > 0.85 && can(activeRole, "ADMIN") && (
+   476→            <button
+   477→              type="button"
+   478→              onClick={() => navigate("billing")}
+   479→              className="mt-1.5 text-[11px] font-medium text-primary hover:underline"
+   480→            >
+   481→              {t("usage.upgrade")}
+   482→            </button>
+   483→          )}
+   484→        </div>
+   485→      )}
+   486→    </div>
+   487→  );
+   488→
+   489→  return (
+   490→    <div className="flex h-dvh overflow-hidden bg-background">
+   491→      {/* Skip link — first focusable element, visible only on focus. */}
+   492→      <a
+   493→        href="#main-scroll"
+   494→        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-md"
+   495→      >
+   496→        {t("a11y.skipToContent")}
+   497→      </a>
+   498→      {/* Desktop sidebar */}
+   499→      <aside className="hidden w-60 shrink-0 border-e bg-sidebar lg:block">{sidebar}</aside>
+   500→
+   501→      {/* Mobile sidebar */}
+   502→      <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+   503→        <SheetContent side={lang === "ar" ? "right" : "left"} className="w-72 bg-sidebar p-0">
+   504→          <SheetTitle className="sr-only">{t("a11y.mainNav")}</SheetTitle>
+   505→          {sidebar}
+   506→        </SheetContent>
+   507→      </Sheet>
+   508→
+   509→      <div className="flex min-w-0 flex-1 flex-col">
+   510→        {/* Topbar */}
+   511→        <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
+   512→          <button
+   513→            className="flex size-10 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 lg:hidden"
+   514→            onClick={() => setSidebarOpen(true)}
+   515→            aria-label={t("a11y.toggleSidebar")}
+   516→          >
+   517→            <Menu className="size-5" />
+   518→          </button>
+   519→          <div className="lg:hidden">
+   520→            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+   521→              <Sparkles className="size-4" />
+   522→            </span>
+   523→          </div>
+   524→
+   525→          <div className="flex-1" />
+   526→
+   527→          <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
+   528→            <Languages className="size-4.5" />
+   529→          </Button>
+   530→          <Button variant="ghost" size="icon" className="size-11" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
+   531→            {/* CSS-swapped icons render both states server-side — no mounted
+   532→                guard needed, no hydration mismatch, no icon flash. Click uses
+   533→                resolvedTheme so "system" flips correctly too. */}
+   534→            <Sun className="size-4.5 dark:hidden" />
+   535→            <Moon className="hidden size-4.5 dark:block" />
+   536→          </Button>
+   537→
+   538→          {/* Notification bell — unread badge sits visually in the icon's end
+   539→              corner; -end-* keeps it on the trailing side in RTL and LTR. */}
+   540→          <Popover open={notifOpen} onOpenChange={setNotifOpen}>
+   541→            <PopoverTrigger asChild>
+   542→              <Button variant="ghost" size="icon" className="relative size-10" aria-label={t("notif.a11yBell")} title={t("notif.a11yBell")}>
+   543→                <Bell className="size-4.5" />
+   544→                {unreadCount > 0 && (
+   545→                  <span
+   546→                    className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground tabular-nums"
+   547→                    aria-hidden
+   548→                  >
+   549→                    {unreadCount > 9 ? "9+" : fmtNumber(unreadCount, lang)}
+   550→                  </span>
+   551→                )}
+   552→              </Button>
+   553→            </PopoverTrigger>
+   554→            <PopoverContent align="end" className="w-80 p-0">
+   555→              <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
+   556→                <span className="text-sm font-semibold">{t("notif.title")}</span>
+   557→                {unreadCount > 0 && (
+   558→                  <button
+   559→                    type="button"
+   560→                    onClick={() => void markAllNotificationsRead()}
+   561→                    className="flex min-h-9 items-center text-xs font-medium text-primary hover:underline"
+   562→                  >
+   563→                    {t("notif.markAllRead")}
+   564→                  </button>
+   565→                )}
+   566→              </div>
+   567→              <div className="scroll-slim max-h-96 overflow-y-auto">
+   568→                {notifQ.isLoading ? (
+   569→                  <div className="space-y-2 p-3">
+   570→                    {Array.from({ length: 3 }).map((_, i) => (
+   571→                      <Skeleton key={i} className="h-11 w-full rounded-lg" />
+   572→                    ))}
+   573→                  </div>
+   574→                ) : notifQ.isError ? (
+   575→                  <div className="flex items-center justify-between gap-2 px-4 py-4 text-sm text-destructive" role="alert">
+   576→                    <span className="flex min-w-0 items-center gap-1.5">
+   577→                      <AlertTriangle className="size-4 shrink-0" aria-hidden />
+   578→                      {t("common.error")}
+   579→                    </span>
+   580→                    <Button size="sm" variant="outline" onClick={() => void notifQ.refetch()}>
+   581→                      {t("common.retry")}
+   582→                    </Button>
+   583→                  </div>
+   584→                ) : !notifications.length ? (
+   585→                  <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("notif.empty")}</p>
+   586→                ) : (
+   587→                  <ul>
+   588→                    {notifications.map((n) => {
+   589→                      const NotifIcon = NOTIF_ICON[n.type];
+   590→                      return (
+   591→                        <li key={n.id}>
+   592→                          <button
+   593→                            type="button"
+   594→                            onClick={() => void openNotification(n)}
+   595→                            className={cn(
+   596→                              "flex w-full items-start gap-2.5 px-3 py-2.5 text-start transition-colors hover:bg-accent",
+   597→                              !n.read && "bg-muted/40",
+   598→                            )}
+   599→                          >
+   600→                            <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg", NOTIF_ICON_CLS[n.type])}>
+   601→                              <NotifIcon className="size-4" aria-hidden />
+   602→                            </span>
+   603→                            <span className="min-w-0 flex-1">
+   604→                              <span className={cn("block truncate text-[13px] text-foreground", n.read ? "font-medium" : "font-semibold")} dir="auto">
+   605→                                {n.title}
+   606→                              </span>
+   607→                              {n.body ? (
+   608→                                <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground" dir="auto">{n.body}</span>
+   609→                              ) : null}
+   610→                              <span className="mt-1 block text-[11px] text-muted-foreground">{fmtRelative(n.createdAt, lang)}</span>
+   611→                            </span>
+   612→                            {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />}
+   613→                          </button>
+   614→                        </li>
+   615→                      );
+   616→                    })}
+   617→                  </ul>
+   618→                )}
+   619→              </div>
+   620→            </PopoverContent>
+   621→          </Popover>
+   622→
+   623→          <DropdownMenu>
+   624→            <DropdownMenuTrigger asChild>
+   625→              <button className="flex items-center gap-2 rounded-full p-1 ps-2 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50" aria-label={t("a11y.userMenu")}>
+   626→                <span className="hidden text-sm sm:block">{user?.name}</span>
+   627→                <Avatar name={user?.name ?? "?"} />
+   628→                <ChevronDown className="size-3.5 text-muted-foreground" />
+   629→              </button>
+   630→            </DropdownMenuTrigger>
+   631→            <DropdownMenuContent align="end" className="w-56">
+   632→              <DropdownMenuLabel>
+   633→                <div className="text-sm font-semibold">{user?.name}</div>
+   634→                <div className="truncate text-xs font-normal text-muted-foreground" dir="ltr">{user?.email}</div>
+   635→                {/* F-11 (audit): the account menu previously showed no role or
+   636→                    staff status — a platform staff member looked identical to
+   637→                    any workspace user. Badge = active workspace role; staff
+   638→                    badge = Wasil platform administration (separate concept). */}
+   639→                {(activeRole || user?.isPlatformAdmin) && (
+   640→                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+   641→                    {activeRole ? (
+   642→                      <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+   643→                        {t(ROLE_KEY[activeRole])}
+   644→                      </Badge>
+   645→                    ) : null}
+   646→                    {user?.isPlatformAdmin ? (
+   647→                      <Badge className="border-primary/25 bg-primary/10 px-1.5 py-0 text-[10px] font-normal text-primary">
+   648→                        {t("pl.nav")}
+   649→                      </Badge>
+   650→                    ) : null}
+   651→                  </div>
+   652→                )}
+   653→                {activeOrg && (
+   654→                  <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
+   655→                    <Building2 className="size-3" />
+   656→                    {activeOrg.name}
+   657→                  </div>
+   658→                )}
+   659→              </DropdownMenuLabel>
+   660→              <DropdownMenuSeparator />
+   661→              <DropdownMenuItem onSelect={() => navigate("help")}>
+   662→                  <Info className="size-4" />
+   663→                  {t("helpCenter")}
+   664→              </DropdownMenuItem>
+   665→              <DropdownMenuItem
+   666→                onClick={async () => {
+   667→                  try {
+   668→                    await api.auth.logout();
+   669→                  } catch (err) {
+   670→                    toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+   671→                  } finally {
+   672→                    // Always clear local state — never keep the previous
+   673→                    // account's cached data (agents, usage, …) around.
+   674→                    qc.clear();
+   675→                    qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
+   676→                    setActiveOrgClientId(null);
+   677→                    useApp.getState().setUser(null);
+   678→                    useApp.getState().setActiveOrg(null, null);
+   679→                    useApp.getState().navigate("overview");
+   680→                  }
+   681→                }}
+   682→              >
+   683→                <LogOut className="size-4" />
+   684→                {t("auth.signOut")}
+   685→              </DropdownMenuItem>
+   686→            </DropdownMenuContent>
+   687→          </DropdownMenu>
+   688→        </header>
+   689→
+   690→        {/* Trial/quota banner — one row, highest-severity condition only.
+   691→            Dismissal is per-page-load state keyed to the banner kind, so a
+   692→            different/new condition still re-surfaces within this page load. */}
+   693→        {bannerVisible && banner && (
+   694→          <div
+   695→            role={banner.tone === "destructive" ? "alert" : "status"}
+   696→            className={cn(
+   697→              "flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm sm:px-6",
+   698→              banner.tone === "destructive"
+   699→                ? "border-destructive/30 bg-destructive/10 text-destructive"
+   700→                : "border-warning/30 bg-warning/10 text-warning",
+   701→            )}
+   702→          >
+   703→            <AlertTriangle className="size-4 shrink-0" aria-hidden />
+   704→            <span className="min-w-0 flex-1 font-medium" dir="auto">
+   705→              {banner.body}
+   706→            </span>
+   707→            {banner.kind === "quota" && (
+   708→              <span className="hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-warning/25 sm:block" aria-hidden>
+   709→                <span className="block h-full rounded-full bg-warning" style={{ width: `${banner.progress ?? 0}%` }} />
+   710→              </span>
+   711→            )}
+   712→            {banner.cta && can(activeRole, "ADMIN") && (
+   713→              <Button
+   714→                size="sm"
+   715→                variant={banner.tone === "destructive" ? "destructive" : "outline"}
+   716→                onClick={() => navigate("billing")}
+   717→              >
+   718→                {t("usage.upgrade")}
+   719→              </Button>
+   720→            )}
+   721→            <button
+   722→              type="button"
+   723→              onClick={() => setDismissedBanner(banner.kind)}
+   724→              aria-label={t("common.close")}
+   725→              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/10 dark:hover:bg-white/10"
+   726→            >
+   727→              <X className="size-4" aria-hidden />
+   728→            </button>
+   729→          </div>
+   730→        )}
+   731→
+   732→        {/* Content */}
+   733→        <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll">
+   734→          <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
+   735→            {view === "overview" && <OverviewView />}
+   736→            {view === "agents" && <AgentsView />}
+   737→            {view === "agent-detail" && <AgentDetail />}
+   738→            {view === "knowledge" && <KnowledgeView />}
+   739→            {/* key: a Back/Forward into inbox with a different ?conv remounts
+   740→                the view so its deep-link consume runs exactly like a fresh
+   741→                cross-view navigation. */}
+   742→            {view === "inbox" && <InboxView key={deepConversationId ?? "inbox"} />}
+   743→            {view === "leads" && <LeadsView />}
+   744→            {view === "appointments" && <AppointmentsView />}
+   745→            {view === "analytics" && <AnalyticsView />}
+   746→            {view === "channels" && <ChannelsView />}
+   747→            {view === "billing" && <BillingView />}
+   748→            {view === "settings" && <SettingsView />}
+   749→            {view === "platform" && <PlatformView />}
+   750→            {view === "help" && <HelpView />}
+   751→          </div>
+   752→        </main>
+   753→      </div>
+   754→    </div>
+   755→  );
+   756→}
+   757→

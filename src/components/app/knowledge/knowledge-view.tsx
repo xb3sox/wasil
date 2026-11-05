@@ -2,12 +2,11 @@
 // KnowledgeView — org-wide knowledge base: stats header + shared SourceManager.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, errorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber } from "@/lib/format";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState, PageHeader, StatCard } from "@/components/shared/ui-bits";
+import { EmptyState, ErrRetry, PageHeader, StatCard } from "@/components/shared/ui-bits";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { BookOpen, CircleCheck, CircleAlert, LoaderCircle } from "lucide-react";
 
@@ -38,7 +37,7 @@ export function KnowledgeView() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader title={t("agents.kvTitle")} subtitle={t("agents.kvSubtitle")} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -49,12 +48,7 @@ export function KnowledgeView() {
       </div>
 
       {sourcesQ.isError ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
-          <span className="flex-1">{errorMessage(sourcesQ.error)}</span>
-          <Button variant="outline" size="sm" onClick={() => void sourcesQ.refetch()}>
-            {t("common.retry")}
-          </Button>
-        </div>
+        <ErrRetry onRetry={() => void sourcesQ.refetch()} />
       ) : null}
 
       <SourceManager

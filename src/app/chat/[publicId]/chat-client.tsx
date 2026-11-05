@@ -272,6 +272,10 @@ export default function ChatClient({
     if (typeof document !== "undefined") {
       document.documentElement.lang = next;
       document.documentElement.dir = next === "ar" ? "rtl" : "ltr";
+      // Persist into wasil_lang too — the cookie decides the server-painted
+      // first render, so a repeat visitor's <html dir> matches their saved
+      // choice before hydration instead of flipping post-paint.
+      document.cookie = `wasil_lang=${next}; path=/; max-age=31536000; samesite=lax`;
     }
     try {
       window.localStorage.setItem(LANG_KEY, next);
@@ -744,8 +748,10 @@ export default function ChatClient({
             </>
           )}
           {config.showBranding && (
-            // F-18: gray-500 (was gray-400) meets AA contrast on the light page
-            <p className="pb-2 text-center text-[11px] text-gray-500" dir="ltr">
+            // F-18: gray-500 (was gray-400) meets AA contrast on the light page.
+            // dir="auto": poweredBy is a localized mixed AR/Latin string — a
+            // forced LTR base direction scrambled the Arabic run order.
+            <p className="pb-2 text-center text-[11px] text-gray-500" dir="auto">
               {strings.poweredBy}
             </p>
           )}

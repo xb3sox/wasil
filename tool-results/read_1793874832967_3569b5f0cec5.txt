@@ -1,0 +1,631 @@
+  1161→                  <SelectValue />
+  1162→                </SelectTrigger>
+  1163→                <SelectContent>
+  1164→                  <SelectItem value="GET">GET</SelectItem>
+  1165→                  <SelectItem value="POST">POST</SelectItem>
+  1166→                </SelectContent>
+  1167→              </Select>
+  1168→            </div>
+  1169→          </div>
+  1170→          <div className="space-y-1.5">
+  1171→            <Label htmlFor={`ca-desc-${draft.id}`}>{t("wactions.caDesc")}</Label>
+  1172→            <Textarea
+  1173→              id={`ca-desc-${draft.id}`}
+  1174→              rows={2}
+  1175→              value={draft.description}
+  1176→              maxLength={200}
+  1177→              onChange={(e) => onUpdate({ description: e.target.value })}
+  1178→              placeholder={t("wactions.caDescPh")}
+  1179→              className="scroll-slim"
+  1180→              aria-invalid={Boolean(errors?.desc)}
+  1181→            />
+  1182→            <FieldError k={errors?.desc} />
+  1183→          </div>
+  1184→          <div className="space-y-1.5">
+  1185→            <Label htmlFor={`ca-url-${draft.id}`}>{t("wactions.caUrl")}</Label>
+  1186→            <Input
+  1187→              id={`ca-url-${draft.id}`}
+  1188→              dir="ltr"
+  1189→              value={draft.url}
+  1190→              maxLength={500}
+  1191→              onChange={(e) => onUpdate({ url: e.target.value })}
+  1192→              placeholder={t("wactions.caUrlPh")}
+  1193→              className="font-mono text-xs"
+  1194→              aria-invalid={Boolean(errors?.url)}
+  1195→            />
+  1196→            <p className="text-xs text-muted-foreground">{t("wactions.caUrlHint")}</p>
+  1197→            <FieldError k={errors?.url} />
+  1198→          </div>
+  1199→          <div className="space-y-2">
+  1200→            <div className="flex flex-wrap items-center justify-between gap-2">
+  1201→              <Label>{t("wactions.caHeaders")}</Label>
+  1202→              <span className="text-xs text-muted-foreground">{t("wactions.caHeadersHint")}</span>
+  1203→            </div>
+  1204→            {draft.headerRows.map((h, i) => (
+  1205→              <div key={i} className="space-y-1">
+  1206→                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+  1207→                  <Input
+  1208→                    dir="ltr"
+  1209→                    value={h.key}
+  1210→                    maxLength={50}
+  1211→                    onChange={(e) => updateHeaderRow(i, { key: e.target.value })}
+  1212→                    placeholder={t("wactions.caHeaderKeyPh")}
+  1213→                    className="font-mono text-xs"
+  1214→                    aria-invalid={Boolean(errors?.headers?.[i] === "key")}
+  1215→                  />
+  1216→                  <Input
+  1217→                    dir="ltr"
+  1218→                    value={h.value}
+  1219→                    maxLength={200}
+  1220→                    onChange={(e) => updateHeaderRow(i, { value: e.target.value })}
+  1221→                    placeholder={t("wactions.caHeaderValuePh")}
+  1222→                    className="font-mono text-xs"
+  1223→                    aria-invalid={Boolean(errors?.headers?.[i] === "value")}
+  1224→                  />
+  1225→                  <Button
+  1226→                    type="button"
+  1227→                    variant="ghost"
+  1228→                    size="icon"
+  1229→                    className="shrink-0 text-muted-foreground hover:text-destructive"
+  1230→                    onClick={() => removeHeaderRow(i)}
+  1231→                    aria-label={t("wactions.caRemoveHeader")}
+  1232→                  >
+  1233→                    <X className="size-4" aria-hidden />
+  1234→                  </Button>
+  1235→                </div>
+  1236→                {errors?.headers?.[i] ? <FieldError k={errors.headers[i] === "key" ? "wactions.errHeaderKey" : "wactions.errHeaderValue"} /> : null}
+  1237→              </div>
+  1238→            ))}
+  1239→            <Button type="button" variant="outline" size="sm" onClick={addHeaderRow} disabled={draft.headerRows.length >= MAX_HEADER_ROWS}>
+  1240→              <Plus className="size-4" aria-hidden />
+  1241→              {t("wactions.caAddHeader")}
+  1242→            </Button>
+  1243→          </div>
+  1244→          {draft.method === "POST" ? (
+  1245→            <div className="space-y-1.5">
+  1246→              <Label htmlFor={`ca-body-${draft.id}`}>{t("wactions.caBody")}</Label>
+  1247→              <Textarea
+  1248→                id={`ca-body-${draft.id}`}
+  1249→                dir="ltr"
+  1250→                rows={3}
+  1251→                value={draft.body}
+  1252→                maxLength={1000}
+  1253→                onChange={(e) => onUpdate({ body: e.target.value })}
+  1254→                placeholder={t("wactions.caBodyPh")}
+  1255→                className="scroll-slim font-mono text-xs"
+  1256→                aria-invalid={Boolean(errors?.body)}
+  1257→              />
+  1258→              <p className="text-xs text-muted-foreground">{t("wactions.caBodyHint")}</p>
+  1259→              <FieldError k={errors?.body} />
+  1260→            </div>
+  1261→          ) : null}
+  1262→          <div className="space-y-1.5">
+  1263→            <Label htmlFor={`ca-kw-${draft.id}`}>{t("wactions.caKeywords")}</Label>
+  1264→            <Input
+  1265→              id={`ca-kw-${draft.id}`}
+  1266→              value={draft.keywordsRaw}
+  1267→              onChange={(e) => onUpdate({ keywordsRaw: e.target.value })}
+  1268→              placeholder={t("wactions.caKeywordsPh")}
+  1269→              aria-invalid={Boolean(errors?.keywords)}
+  1270→            />
+  1271→            <p className="text-xs text-muted-foreground">{t("wactions.caKeywordsHint")}</p>
+  1272→            <FieldError k={errors?.keywords} />
+  1273→          </div>
+  1274→        </fieldset>
+  1275→      </CollapsibleContent>
+  1276→    </Collapsible>
+  1277→  );
+  1278→}
+  1279→
+  1280→/* ─────────────────────────── Channels tab ─────────────────────────── */
+  1281→
+  1282→/** Last-saved snapshot of the widget-config draft — the dirty flag compares against it. */
+  1283→type ChBaseline = {
+  1284→  color: string;
+  1285→  position: "start" | "end";
+  1286→  welcomeMessage: string;
+  1287→  displayName: string;
+  1288→  prompts: string;
+  1289→  showBranding: boolean;
+  1290→  delayRaw: string;
+  1291→  hideBranding: boolean;
+  1292→  avatarInitial: string;
+  1293→};
+  1294→
+  1295→function widgetBaselineOf(a: AgentDTO): ChBaseline {
+  1296→  const wc = (a.widgetConfig ?? {}) as WidgetConfigEx;
+  1297→  return {
+  1298→    color: wc.color ?? WIDGET_COLORS[0],
+  1299→    position: wc.position ?? "end",
+  1300→    welcomeMessage: wc.welcomeMessage ?? "",
+  1301→    displayName: wc.displayName ?? "",
+  1302→    prompts: JSON.stringify(wc.suggestedPrompts?.length ? wc.suggestedPrompts.slice(0, MAX_PROMPTS) : [""]),
+  1303→    showBranding: wc.showBranding ?? true,
+  1304→    delayRaw: String(wc.delay ?? 0),
+  1305→    hideBranding: Boolean(wc.hideBranding),
+  1306→    avatarInitial: wc.avatarInitial ?? "",
+  1307→  };
+  1308→}
+  1309→
+  1310→function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+  1311→  const { t } = useI18n();
+  1312→  const { toast } = useToast();
+  1313→
+  1314→  const [color, setColor] = React.useState(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
+  1315→  const [position, setPosition] = React.useState<"start" | "end">(agent.widgetConfig?.position ?? "end");
+  1316→  const [welcomeMessage, setWelcomeMessage] = React.useState(agent.widgetConfig?.welcomeMessage ?? "");
+  1317→  const [displayName, setDisplayName] = React.useState(agent.widgetConfig?.displayName ?? "");
+  1318→  // Prompt starters always render at least one (possibly blank) row — blank rows
+  1319→  // are dropped on save. Branding is on by default when absent.
+  1320→  const [prompts, setPrompts] = React.useState<string[]>(
+  1321→    agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""],
+  1322→  );
+  1323→  const [showBranding, setShowBranding] = React.useState(agent.widgetConfig?.showBranding ?? true);
+  1324→  // Task 4-b — auto-open delay (0 = off), white-label v2 and the bubble letter.
+  1325→  const [delayRaw, setDelayRaw] = React.useState(String((agent.widgetConfig as WidgetConfigEx).delay ?? 0));
+  1326→  const [delayError, setDelayError] = React.useState(false);
+  1327→  const [hideBranding, setHideBranding] = React.useState(Boolean((agent.widgetConfig as WidgetConfigEx).hideBranding));
+  1328→  const [avatarInitial, setAvatarInitial] = React.useState((agent.widgetConfig as WidgetConfigEx).avatarInitial ?? "");
+  1329→  const [origin, setOrigin] = React.useState("");
+  1330→  const [copied, setCopied] = React.useState(false);
+  1331→  const copyTimerRef = React.useRef<number | null>(null);
+  1332→  const [baseline, setBaseline] = React.useState<ChBaseline>(() => widgetBaselineOf(agent));
+  1333→
+  1334→  const seededWidgetRef = React.useRef<string | null>(null);
+  1335→  React.useEffect(() => {
+  1336→    if (seededWidgetRef.current === agent.id) return;
+  1337→    seededWidgetRef.current = agent.id;
+  1338→    setBaseline(widgetBaselineOf(agent));
+  1339→    setColor(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
+  1340→    setPosition(agent.widgetConfig?.position ?? "end");
+  1341→    setWelcomeMessage(agent.widgetConfig?.welcomeMessage ?? "");
+  1342→    setDisplayName(agent.widgetConfig?.displayName ?? "");
+  1343→    setPrompts(agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""]);
+  1344→    setShowBranding(agent.widgetConfig?.showBranding ?? true);
+  1345→    setDelayRaw(String((agent.widgetConfig as WidgetConfigEx).delay ?? 0));
+  1346→    setDelayError(false);
+  1347→    setHideBranding(Boolean((agent.widgetConfig as WidgetConfigEx).hideBranding));
+  1348→    setAvatarInitial((agent.widgetConfig as WidgetConfigEx).avatarInitial ?? "");
+  1349→  }, [agent.id, agent.widgetConfig]);
+  1350→
+  1351→  React.useEffect(() => {
+  1352→    setOrigin(window.location.origin);
+  1353→  }, []);
+  1354→
+  1355→  // Clear the "copied" timeout on unmount so it never fires on a dead component.
+  1356→  React.useEffect(
+  1357→    () => () => {
+  1358→      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  1359→    },
+  1360→    [],
+  1361→  );
+  1362→
+  1363→  const saveMut = useMutation({
+  1364→    mutationFn: (cfg: WidgetConfigEx) => api.agents.update(agent.id, { widgetConfig: cfg }),
+  1365→    onSuccess: () => {
+  1366→      toast({ title: t("agents.savedToast") });
+  1367→      invalidate();
+  1368→    },
+  1369→    onError: (err) => {
+  1370→      // Failed save restores the agent baseline so the form stays dirty.
+  1371→      setBaseline(widgetBaselineOf(agent));
+  1372→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+  1373→    },
+  1374→  });
+  1375→
+  1376→  // Dirty = draft differs from the last saved snapshot; reported up so the
+  1377→  // parent can demand confirmation before a tab switch unmounts the form.
+  1378→  const dirty =
+  1379→    color !== baseline.color ||
+  1380→    position !== baseline.position ||
+  1381→    welcomeMessage !== baseline.welcomeMessage ||
+  1382→    displayName !== baseline.displayName ||
+  1383→    JSON.stringify(prompts) !== baseline.prompts ||
+  1384→    showBranding !== baseline.showBranding ||
+  1385→    delayRaw !== baseline.delayRaw ||
+  1386→    hideBranding !== baseline.hideBranding ||
+  1387→    avatarInitial !== baseline.avatarInitial;
+  1388→
+  1389→  React.useEffect(() => {
+  1390→    onDirtyChange?.(dirty);
+  1391→  }, [dirty, onDirtyChange]);
+  1392→
+  1393→  const updatePrompt = (i: number, v: string) => setPrompts((prev) => prev.map((p, j) => (j === i ? v : p)));
+  1394→  const removePrompt = (i: number) => setPrompts((prev) => (prev.length <= 1 ? [""] : prev.filter((_, j) => j !== i)));
+  1395→  const addPrompt = () => setPrompts((prev) => (prev.length >= MAX_PROMPTS ? prev : [...prev, ""]));
+  1396→
+  1397→  const snippet = `<script src="${origin}/widget.js" data-agent="${agent.publicId}" defer></script>`;
+  1398→
+  1399→  const copySnippet = async () => {
+  1400→    try {
+  1401→      await navigator.clipboard.writeText(snippet);
+  1402→      setCopied(true);
+  1403→      toast({ title: t("common.copied") });
+  1404→      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  1405→      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
+  1406→    } catch {
+  1407→      toast({ title: t("common.error"), description: t("agents.clipboardFail"), variant: "destructive" });
+  1408→    }
+  1409→  };
+  1410→
+  1411→  return (
+  1412→    <div className="grid gap-4 lg:grid-cols-2">
+  1413→      <SectionCard title={t("agents.chTitle")} subtitle={t("agents.chSub")}>
+  1414→        <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+  1415→          <div className="space-y-1.5">
+  1416→            <Label>{t("agents.chColor")}</Label>
+  1417→            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t("agents.chColor")}>
+  1418→              {WIDGET_COLORS.map((c) => (
+  1419→                <button
+  1420→                  key={c}
+  1421→                  type="button"
+  1422→                  role="radio"
+  1423→                  aria-checked={color === c}
+  1424→                  aria-label={`${t("agents.chColor")} ${c}`}
+  1425→                  onClick={() => setColor(c)}
+  1426→                  className={cn("size-9 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:scale-105")}
+  1427→                  style={{ backgroundColor: c }}
+  1428→                />
+  1429→              ))}
+  1430→            </div>
+  1431→          </div>
+  1432→          <div className="space-y-1.5">
+  1433→            <Label>{t("agents.chPosition")}</Label>
+  1434→            <RadioGroup value={position} onValueChange={(v) => setPosition(v as "start" | "end")} className="grid grid-cols-2 gap-2">
+  1435→              {(["start", "end"] as const).map((p) => (
+  1436→                <Label
+  1437→                  key={p}
+  1438→                  htmlFor={`ch-pos-${p}`}
+  1439→                  className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", position === p ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+  1440→                >
+  1441→                  <RadioGroupItem id={`ch-pos-${p}`} value={p} />
+  1442→                  {t(p === "start" ? "agents.chPosStart" : "agents.chPosEnd")}
+  1443→                </Label>
+  1444→              ))}
+  1445→            </RadioGroup>
+  1446→          </div>
+  1447→          <div className="space-y-1.5">
+  1448→            <Label htmlFor="ch-welcome">{t("agents.chWelcome")}</Label>
+  1449→            <Input id="ch-welcome" value={welcomeMessage} onChange={(e) => setWelcomeMessage(e.target.value)} placeholder={t("agents.chWelcomePh")} />
+  1450→          </div>
+  1451→          <div className="space-y-1.5">
+  1452→            <Label htmlFor="ch-display">{t("agents.chDisplayName")}</Label>
+  1453→            <Input id="ch-display" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t("agents.chDisplayNamePh")} />
+  1454→          </div>
+  1455→          <div className="space-y-1.5">
+  1456→            <Label htmlFor="ch-prompt-0">{t("widgetCfg.promptsTitle")}</Label>
+  1457→            <p className="text-xs text-muted-foreground">{t("widgetCfg.promptsSub")}</p>
+  1458→            <div className="space-y-2" role="list" aria-label={t("widgetCfg.promptsTitle")}>
+  1459→              {prompts.map((p, i) => (
+  1460→                <div key={i} role="listitem" className="flex items-center gap-2">
+  1461→                  <Input
+  1462→                    id={`ch-prompt-${i}`}
+  1463→                    value={p}
+  1464→                    onChange={(e) => updatePrompt(i, e.target.value)}
+  1465→                    placeholder={t("widgetCfg.promptsPh")}
+  1466→                    maxLength={120}
+  1467→                  />
+  1468→                  <Button
+  1469→                    type="button"
+  1470→                    variant="ghost"
+  1471→                    size="icon"
+  1472→                    className="shrink-0 text-muted-foreground hover:text-destructive"
+  1473→                    disabled={prompts.length <= 1}
+  1474→                    onClick={() => removePrompt(i)}
+  1475→                    aria-label={t("common.remove")}
+  1476→                  >
+  1477→                    <X className="size-4" aria-hidden />
+  1478→                  </Button>
+  1479→                </div>
+  1480→              ))}
+  1481→            </div>
+  1482→            <Button type="button" variant="outline" size="sm" onClick={addPrompt} disabled={prompts.length >= MAX_PROMPTS}>
+  1483→              <Plus className="size-4" aria-hidden />
+  1484→              {t("widgetCfg.addPrompt")}
+  1485→            </Button>
+  1486→          </div>
+  1487→          <div className="grid gap-4 sm:grid-cols-2">
+  1488→            <div className="space-y-1.5">
+  1489→              <Label htmlFor="ch-delay">{t("wactions.delay")}</Label>
+  1490→              <Input
+  1491→                id="ch-delay"
+  1492→                type="number"
+  1493→                min={0}
+  1494→                max={60}
+  1495→                step={1}
+  1496→                inputMode="numeric"
+  1497→                dir="ltr"
+  1498→                value={delayRaw}
+  1499→                onChange={(e) => {
+  1500→                  setDelayRaw(e.target.value);
+  1501→                  setDelayError(false);
+  1502→                }}
+  1503→                aria-invalid={delayError}
+  1504→              />
+  1505→              {delayError ? (
+  1506→                <p className="text-xs text-destructive" role="alert">{t("wactions.delayInvalid")}</p>
+  1507→              ) : (
+  1508→                <p className="text-xs text-muted-foreground">{t("wactions.delayHint")}</p>
+  1509→              )}
+  1510→            </div>
+  1511→            <div className="space-y-1.5">
+  1512→              <Label htmlFor="ch-avatar-initial">{t("wactions.avatarInitial")}</Label>
+  1513→              <Input
+  1514→                id="ch-avatar-initial"
+  1515→                value={avatarInitial}
+  1516→                maxLength={2}
+  1517→                onChange={(e) => setAvatarInitial(e.target.value)}
+  1518→                placeholder={t("wactions.avatarInitialPh")}
+  1519→              />
+  1520→              <p className="text-xs text-muted-foreground">{t("wactions.avatarInitialHint")}</p>
+  1521→            </div>
+  1522→          </div>
+  1523→          <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
+  1524→            <Label htmlFor="ch-branding" className="text-sm font-semibold">{t("widgetCfg.branding")}</Label>
+  1525→            <Switch id="ch-branding" checked={showBranding} onCheckedChange={setShowBranding} className="shrink-0" />
+  1526→          </div>
+  1527→          <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
+  1528→            <div className="min-w-0">
+  1529→              <Label htmlFor="ch-hide-branding" className="text-sm font-semibold">{t("wactions.hideBranding")}</Label>
+  1530→              <p className="mt-0.5 text-xs text-muted-foreground">{t("wactions.hideBrandingHint")}</p>
+  1531→            </div>
+  1532→            <Switch id="ch-hide-branding" checked={hideBranding} onCheckedChange={setHideBranding} className="shrink-0" />
+  1533→          </div>
+  1534→          <Button
+  1535→            onClick={() => {
+  1536→              // Blank/whitespace rows are dropped, trimmed and capped at 4; the
+  1537→              // rest of widgetConfig (color/position/welcome/displayName) is
+  1538→              // merged as before so nothing previously saved is lost.
+  1539→              const suggestedPrompts = prompts.map((p) => p.trim()).filter(Boolean).slice(0, MAX_PROMPTS);
+  1540→              const delay = parseDelaySeconds(delayRaw);
+  1541→              if (delay === null) {
+  1542→                setDelayError(true);
+  1543→                return;
+  1544→              }
+  1545→              setDelayError(false);
+  1546→              // Surrogate-safe trim to ≤2 characters. Empty string is sent
+  1547→              // deliberately — the PATCH merge is spread-based, so "" is the
+  1548→              // only way to clear a previously saved initial ("" = derived
+  1549→              // from displayName inside the widget).
+  1550→              const avInitial = Array.from(avatarInitial.trim()).slice(0, 2).join("");
+  1551→              const cfg: WidgetConfigEx = {
+  1552→                ...(agent.widgetConfig as WidgetConfigEx),
+  1553→                color,
+  1554→                position,
+  1555→                welcomeMessage,
+  1556→                displayName,
+  1557→                suggestedPrompts,
+  1558→                showBranding,
+  1559→                delay,
+  1560→                hideBranding,
+  1561→                avatarInitial: avInitial,
+  1562→              };
+  1563→              // Snapshot the raw form (pre-normalization) so the dirty flag goes
+  1564→              // quiet right away; a failed save restores the agent baseline.
+  1565→              setBaseline({ color, position, welcomeMessage, displayName, prompts: JSON.stringify(prompts), showBranding, delayRaw, hideBranding, avatarInitial });
+  1566→              saveMut.mutate(cfg);
+  1567→            }}
+  1568→            disabled={!canManage || saveMut.isPending}
+  1569→          >
+  1570→            {saveMut.isPending ? <Spinner /> : null}
+  1571→            {t("common.save")}
+  1572→          </Button>
+  1573→        </fieldset>
+  1574→      </SectionCard>
+  1575→
+  1576→      <SectionCard
+  1577→        title={t("agents.chEmbed")}
+  1578→        actions={
+  1579→          <Button variant="outline" size="sm" onClick={() => void copySnippet()}>
+  1580→            <Copy className="size-4" aria-hidden />
+  1581→            {copied ? t("common.copied") : t("agents.chCopy")}
+  1582→          </Button>
+  1583→        }
+  1584→      >
+  1585→        <pre dir="ltr" className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 text-start text-xs leading-relaxed">
+  1586→          <code>{snippet}</code>
+  1587→        </pre>
+  1588→        <p className="mt-2 text-xs text-muted-foreground">{t("agents.chEmbedNote")}</p>
+  1589→      </SectionCard>
+  1590→    </div>
+  1591→  );
+  1592→}
+  1593→
+  1594→/* ─────────────────────────── Settings tab ─────────────────────────── */
+  1595→
+  1596→/** Last-saved snapshot of the settings draft — the dirty flag compares against it. */
+  1597→type SetBaseline = {
+  1598→  name: string;
+  1599→  description: string;
+  1600→  purpose: AgentPurpose;
+  1601→  limitRaw: string;
+  1602→};
+  1603→
+  1604→function metaBaselineOf(a: AgentDTO): SetBaseline {
+  1605→  return {
+  1606→    name: a.name,
+  1607→    description: a.description ?? "",
+  1608→    purpose: a.purpose,
+  1609→    limitRaw: a.usageLimitMessages != null ? String(a.usageLimitMessages) : "",
+  1610→  };
+  1611→}
+  1612→
+  1613→function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+  1614→  const { t } = useI18n();
+  1615→  const { toast } = useToast();
+  1616→  const qc = useQueryClient();
+  1617→  const navigate = useApp((s) => s.navigate);
+  1618→
+  1619→  const [name, setName] = React.useState(agent.name);
+  1620→  const [description, setDescription] = React.useState(agent.description ?? "");
+  1621→  const [purpose, setPurpose] = React.useState<AgentPurpose>(agent.purpose);
+  1622→  const [limitRaw, setLimitRaw] = React.useState(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
+  1623→  const [limitError, setLimitError] = React.useState(false);
+  1624→  const [baseline, setBaseline] = React.useState<SetBaseline>(() => metaBaselineOf(agent));
+  1625→
+  1626→  const seededMetaRef = React.useRef<string | null>(null);
+  1627→  React.useEffect(() => {
+  1628→    if (seededMetaRef.current === agent.id) return;
+  1629→    seededMetaRef.current = agent.id;
+  1630→    setBaseline(metaBaselineOf(agent));
+  1631→    setName(agent.name);
+  1632→    setDescription(agent.description ?? "");
+  1633→    setPurpose(agent.purpose);
+  1634→    setLimitRaw(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
+  1635→  }, [agent.id, agent.name, agent.description, agent.purpose, agent.usageLimitMessages]);
+  1636→
+  1637→  const saveMut = useMutation({
+  1638→    mutationFn: () =>
+  1639→      api.agents.update(agent.id, {
+  1640→        name: name.trim(),
+  1641→        description: description.trim() || null,
+  1642→        purpose,
+  1643→        // null explicitly clears the limit — sending undefined would leave the
+  1644→        // stored value untouched (the API PATCH ignores missing fields).
+  1645→        usageLimitMessages: limitRaw.trim() === "" ? null : Math.floor(Number(limitRaw)),
+  1646→      }),
+  1647→    onSuccess: () => {
+  1648→      toast({ title: t("agents.savedToast") });
+  1649→      invalidate();
+  1650→      qc.invalidateQueries({ queryKey: ["agents"] });
+  1651→    },
+  1652→    onError: (err) => {
+  1653→      // Failed save restores the agent baseline so the form stays dirty.
+  1654→      setBaseline(metaBaselineOf(agent));
+  1655→      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+  1656→    },
+  1657→  });
+  1658→
+  1659→  // Dirty = draft differs from the last saved snapshot; reported up so the
+  1660→  // parent can demand confirmation before a tab switch unmounts the form.
+  1661→  const dirty =
+  1662→    name !== baseline.name ||
+  1663→    description !== baseline.description ||
+  1664→    purpose !== baseline.purpose ||
+  1665→    limitRaw !== baseline.limitRaw;
+  1666→
+  1667→  React.useEffect(() => {
+  1668→    onDirtyChange?.(dirty);
+  1669→  }, [dirty, onDirtyChange]);
+  1670→
+  1671→  const save = () => {
+  1672→    const trimmed = limitRaw.trim();
+  1673→    if (trimmed !== "") {
+  1674→      const n = Number(trimmed);
+  1675→      // Product range: 100–100000 (or empty = unlimited). NaN/0/negatives
+  1676→      // previously slipped through as null (unlimited) — now surfaced inline.
+  1677→      if (!Number.isFinite(n) || !Number.isInteger(n) || n < 100 || n > 100000) {
+  1678→        setLimitError(true);
+  1679→        return;
+  1680→      }
+  1681→    }
+  1682→    setLimitError(false);
+  1683→    setBaseline({ name, description, purpose, limitRaw });
+  1684→    saveMut.mutate();
+  1685→  };
+  1686→
+  1687→  const removeMut = useMutation({
+  1688→    mutationFn: () => api.agents.remove(agent.id),
+  1689→    onSuccess: () => {
+  1690→      qc.invalidateQueries({ queryKey: ["agents"] });
+  1691→      toast({ title: t("agents.deletedToast") });
+  1692→      navigate("agents");
+  1693→    },
+  1694→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+  1695→  });
+  1696→
+  1697→  return (
+  1698→    <div className="space-y-4">
+  1699→      <SectionCard title={t("agents.setTitle")} subtitle={t("agents.setSub")}>
+  1700→        <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+  1701→          <div className="grid gap-4 sm:grid-cols-2">
+  1702→            <div className="space-y-1.5">
+  1703→              <Label htmlFor="set-name">{t("agents.setName")}</Label>
+  1704→              <Input id="set-name" value={name} onChange={(e) => setName(e.target.value)} />
+  1705→            </div>
+  1706→            <div className="space-y-1.5">
+  1707→              <Label>{t("agents.setPurpose")}</Label>
+  1708→              <Select value={purpose} onValueChange={(v) => setPurpose(v as AgentPurpose)}>
+  1709→                <SelectTrigger aria-label={t("agents.setPurpose")}>
+  1710→                  <SelectValue />
+  1711→                </SelectTrigger>
+  1712→                <SelectContent>
+  1713→                  <SelectItem value="SUPPORT">{t("agents.purposeSUPPORT")}</SelectItem>
+  1714→                  <SelectItem value="SALES">{t("agents.purposeSALES")}</SelectItem>
+  1715→                  <SelectItem value="APPOINTMENTS">{t("agents.purposeAPPOINTMENTS")}</SelectItem>
+  1716→                  <SelectItem value="GENERAL">{t("agents.purposeGENERAL")}</SelectItem>
+  1717→                </SelectContent>
+  1718→              </Select>
+  1719→            </div>
+  1720→          </div>
+  1721→          <div className="space-y-1.5">
+  1722→            <Label htmlFor="set-desc">{t("agents.setDesc")}</Label>
+  1723→            <Textarea id="set-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("agents.bizDescPh")} className="scroll-slim" />
+  1724→          </div>
+  1725→          <div className="space-y-1.5 sm:max-w-xs">
+  1726→            <Label htmlFor="set-limit">{t("agents.setUsageLimit")}</Label>
+  1727→            <Input
+  1728→              id="set-limit"
+  1729→              type="number"
+  1730→              min={100}
+  1731→              max={100000}
+  1732→              step={1}
+  1733→              inputMode="numeric"
+  1734→              dir="ltr"
+  1735→              value={limitRaw}
+  1736→              onChange={(e) => {
+  1737→                setLimitRaw(e.target.value);
+  1738→                setLimitError(false);
+  1739→              }}
+  1740→              placeholder={t("agents.setUsageLimitPh")}
+  1741→              aria-invalid={limitError}
+  1742→            />
+  1743→            {limitError ? (
+  1744→              <p className="text-xs text-destructive" role="alert">{t("agents.usageLimitInvalid")}</p>
+  1745→            ) : (
+  1746→              <p className="text-xs text-muted-foreground">{t("agents.setUsageLimitHint")}</p>
+  1747→            )}
+  1748→          </div>
+  1749→          <Button onClick={save} disabled={!canManage || saveMut.isPending || !name.trim()}>
+  1750→            {saveMut.isPending ? <Spinner /> : null}
+  1751→            {t("common.save")}
+  1752→          </Button>
+  1753→        </fieldset>
+  1754→      </SectionCard>
+  1755→
+  1756→      <section className="rounded-xl border border-destructive/50 bg-destructive/5 p-4" aria-label={t("agents.dangerTitle")}>
+  1757→        <h2 className="text-sm font-bold text-destructive">{t("agents.dangerTitle")}</h2>
+  1758→        <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">{t("agents.dangerDesc")}</p>
+  1759→        <AlertDialog>
+  1760→          <AlertDialogTrigger asChild>
+  1761→            <Button variant="destructive" size="sm" className="mt-3" disabled={!canManage || removeMut.isPending}>
+  1762→              {removeMut.isPending ? <Spinner /> : <Trash2 className="size-4" aria-hidden />}
+  1763→              {t("agents.dangerDelete")}
+  1764→            </Button>
+  1765→          </AlertDialogTrigger>
+  1766→          <AlertDialogContent>
+  1767→            <AlertDialogHeader>
+  1768→              <AlertDialogTitle>{t("agents.deleteTitle")}</AlertDialogTitle>
+  1769→              <AlertDialogDescription>{t("agents.deleteDesc", { name: agent.name })}</AlertDialogDescription>
+  1770→            </AlertDialogHeader>
+  1771→            <AlertDialogFooter>
+  1772→              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+  1773→              <AlertDialogAction
+  1774→                className={destructiveDialogAction}
+  1775→                disabled={removeMut.isPending}
+  1776→                onClick={(e) => {
+  1777→                  e.preventDefault();
+  1778→                  removeMut.mutate();
+  1779→                }}
+  1780→              >
+  1781→                {removeMut.isPending ? <Spinner /> : null}
+  1782→                {t("agents.dangerDelete")}
+  1783→              </AlertDialogAction>
+  1784→            </AlertDialogFooter>
+  1785→          </AlertDialogContent>
+  1786→        </AlertDialog>
+  1787→      </section>
+  1788→    </div>
+  1789→  );
+  1790→}
+  1791→

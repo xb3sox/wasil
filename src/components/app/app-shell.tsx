@@ -8,7 +8,7 @@ import { pluralAr, useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Avatar } from "@/components/shared/ui-bits";
+import { Avatar, PageSpinner, UsageMeter } from "@/components/shared/ui-bits";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -38,27 +38,15 @@ import dynamic from "next/dynamic";
 // client, and the lazy chunks need window anyway.
 const AnalyticsView = dynamic(() => import("./analytics/analytics-view").then((m) => m.AnalyticsView), {
   ssr: false,
-  loading: () => (
-    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
-      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
-    </div>
-  ),
+  loading: () => <PageSpinner />,
 });
 const PlatformView = dynamic(() => import("./platform/platform-view").then((m) => m.PlatformView), {
   ssr: false,
-  loading: () => (
-    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
-      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
-    </div>
-  ),
+  loading: () => <PageSpinner />,
 });
 const BillingView = dynamic(() => import("./billing/billing-view").then((m) => m.BillingView), {
   ssr: false,
-  loading: () => (
-    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
-      <div className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground" />
-    </div>
-  ),
+  loading: () => <PageSpinner />,
 });
 import { planOf } from "@/lib/plans";
 import { fmtNumber, fmtRelative } from "@/lib/format";
@@ -452,21 +440,15 @@ export function AppShell() {
               {t("usage.ofLimit", { used: fmtNumber(usage.data.usedMessages, lang), limit: fmtNumber(usage.data.limitMessages, lang) })}
             </span>
           </div>
-          {/* Mirror the shared UsageMeter semantics (ui-bits) — a bare div
-              gives screen readers nothing. */}
-          <div
-            className="h-1.5 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-label={t("usage.messages")}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(Math.min(100, usageRatio * 100))}
-          >
-            <div
-              className={cn("h-full rounded-full", usageRatio > 0.85 ? "bg-destructive" : "bg-primary")}
-              style={{ width: `${Math.min(100, usageRatio * 100)}%` }}
-            />
-          </div>
+          {/* Shared UsageMeter (compact) — was a hand-rolled bare-div mirror. */}
+          <UsageMeter
+            label={t("usage.messages")}
+            used={usage.data.usedMessages}
+            limit={usage.data.limitMessages}
+            lang={lang}
+            compact
+            hideCounts
+          />
           <div className="mt-1 text-[10px] text-muted-foreground">
             {plan && plan.priceSAR > 0
               ? `${lang === "en" ? plan.nameEn : plan.nameAr} · ${fmtNumber(plan.messagesPerMonth, lang)} ${t("common.perMonth")}`
@@ -524,10 +506,11 @@ export function AppShell() {
 
           <div className="flex-1" />
 
+          {/* Topbar controls — one icon-button size (size-10) across the row. */}
           <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
             <Languages className="size-4.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="size-11" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
+          <Button variant="ghost" size="icon" className="size-10" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
             {/* CSS-swapped icons render both states server-side — no mounted
                 guard needed, no hydration mismatch, no icon flash. Click uses
                 resolvedTheme so "system" flips correctly too. */}
@@ -593,7 +576,7 @@ export function AppShell() {
                             type="button"
                             onClick={() => void openNotification(n)}
                             className={cn(
-                              "flex w-full items-start gap-2.5 px-3 py-2.5 text-start transition-colors hover:bg-accent",
+                              "flex w-full items-start gap-2.5 px-3 py-2.5 text-start transition-colors hover:bg-accent/50",
                               !n.read && "bg-muted/40",
                             )}
                           >

@@ -1,0 +1,719 @@
+     1→     1→     1→"use client";
+     2→     2→     2→// SourceManager — shared knowledge-sources table (agent tab + org-wide view).
+     3→     3→     3→import * as React from "react";
+     4→     4→     4→import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+     5→     5→     5→import { api, errorMessage } from "@/lib/api";
+     6→     6→     6→import { useApp, can } from "@/lib/store";
+     7→     7→     7→import { pluralAr, useI18n } from "@/lib/i18n";
+     8→     8→     8→import { fmtNumber, fmtRelative } from "@/lib/format";
+     9→     9→     9→import { isValidHttpUrl } from "@/lib/utils";
+    10→    10→    10→import type { KnowledgeSourceDTO, KnowledgeType } from "@/lib/types";
+    11→    11→    11→import { useToast } from "@/hooks/use-toast";
+    12→    12→    12→import { Button } from "@/components/ui/button";
+    13→    13→    13→import { Checkbox } from "@/components/ui/checkbox";
+    14→    14→    14→import { Input } from "@/components/ui/input";
+    15→    15→    15→import { Label } from "@/components/ui/label";
+    16→    16→    16→import { Textarea } from "@/components/ui/textarea";
+    17→    17→    17→import { Badge } from "@/components/ui/badge";
+    18→    18→    18→import { Skeleton } from "@/components/ui/skeleton";
+    19→    19→    19→import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+    20→    20→    20→import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+    21→    21→    21→import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+    22→    22→    22→import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+    23→    23→    23→import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+    24→    24→    24→import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+    25→    25→    25→import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+    26→    26→    26→import { StatusBadge, EmptyState, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+    27→    27→    27→import {
+    28→    28→    28→  BookOpen, CircleAlert, Ellipsis, Eye, FileText, FileType2, FolderUp, Link as LinkIcon,
+    29→    29→    29→  MessageSquareQuote, Paperclip, Plus, RotateCcw, Search, Trash2, X,
+    30→    30→    30→} from "lucide-react";
+    31→    31→    31→
+    32→    32→    32→type AddKind = "file" | "url" | "text" | "faq";
+    33→    33→    33→const MAX_FILE_BYTES = 10 * 1024 * 1024;
+    34→    34→    34→
+    35→    35→    35→function TypeIcon({ type }: { type: KnowledgeType }) {
+    36→    36→    36→  if (type === "URL") return <LinkIcon className="size-4" aria-hidden />;
+    37→    37→    37→  if (type === "FAQ") return <MessageSquareQuote className="size-4" aria-hidden />;
+    38→    38→    38→  if (type === "TEXT") return <FileType2 className="size-4" aria-hidden />;
+    39→    39→    39→  return <FileText className="size-4" aria-hidden />;
+    40→    40→    40→}
+    41→    41→    41→
+    42→    42→    42→export function SourceManager({
+    43→    43→    43→  agentId,
+    44→    44→    44→  showAgentFilter = false,
+    45→    45→    45→  /** Optional view-level overrides for the list's loading/zero-states —
+    46→    46→    46→   *  defaults keep the built-in skeleton/EmptyState (agent-detail tab). */
+    47→    47→    47→  loadingState,
+    48→    48→    48→  emptyState,
+    49→    49→    49→}: {
+    50→    50→    50→  agentId?: string;
+    51→    51→    51→  showAgentFilter?: boolean;
+    52→    52→    52→  loadingState?: React.ReactNode;
+    53→    53→    53→  emptyState?: React.ReactNode;
+    54→    54→    54→}) {
+    55→    55→    55→  const { t, lang } = useI18n();
+    56→    56→    56→  const { activeRole } = useApp();
+    57→    57→    57→  const { toast } = useToast();
+    58→    58→    58→  const qc = useQueryClient();
+    59→    59→    59→  const canManage = can(activeRole, "AGENT_MANAGER");
+    60→    60→    60→
+    61→    61→    61→  const [search, setSearch] = React.useState("");
+    62→    62→    62→  const [agentFilter, setAgentFilter] = React.useState<string>("all");
+    63→    63→    63→  const [addKind, setAddKind] = React.useState<AddKind | null>(null);
+    64→    64→    64→  const [previewId, setPreviewId] = React.useState<string | null>(null);
+    65→    65→    65→  const [deleteTarget, setDeleteTarget] = React.useState<KnowledgeSourceDTO | null>(null);
+    66→    66→    66→
+    67→    67→    67→  const effectiveAgentId = agentId ?? (agentFilter !== "all" ? agentFilter : undefined);
+    68→    68→    68→  // Org-wide view: the agent filter must drive BOTH the cache key and the
+    69→    69→    69→  // query — otherwise the dropdown renders but the list never changes.
+    70→    70→    70→  const qKey = agentId ?? agentFilter;
+    71→    71→    71→
+    72→    72→    72→  const sourcesQ = useQuery({
+    73→    73→    73→    queryKey: ["knowledge", qKey],
+    74→    74→    74→    queryFn: () => api.knowledge.list(effectiveAgentId ? { agentId: effectiveAgentId } : undefined),
+    75→    75→    75→    // Poll only while something is actually processing — and never hammer a
+    76→    76→    76→    // failing endpoint (the 3s tick + retry:1 would double-fire forever).
+    77→    77→    77→    refetchInterval: (q) => {
+    78→    78→    78→      if (q.state.error || !q.state.data) return false;
+    79→    79→    79→      return q.state.data.some((s) => s.status === "PENDING" || s.status === "PROCESSING") ? 3000 : false;
+    80→    80→    80→    },
+    81→    81→    81→  });
+    82→    82→    82→
+    83→    83→    83→  const agentsQ = useQuery({
+    84→    84→    84→    queryKey: ["agents"],
+    85→    85→    85→    queryFn: () => api.agents.list(),
+    86→    86→    86→    staleTime: 30_000,
+    87→    87→    87→  });
+    88→    88→    88→
+    89→    89→    89→  const previewQ = useQuery({
+    90→    90→    90→    queryKey: ["knowledge-detail", previewId],
+    91→    91→    91→    queryFn: () => api.knowledge.get(previewId as string),
+    92→    92→    92→    enabled: !!previewId,
+    93→    93→    93→    staleTime: 0,
+    94→    94→    94→  });
+    95→    95→    95→
+    96→    96→    96→  const sources = sourcesQ.data ?? [];
+    97→    97→    97→  const stats = React.useMemo(
+    98→    98→    98→    () => ({
+    99→    99→    99→      total: sources.length,
+   100→   100→   100→      ready: sources.filter((s) => s.status === "READY").length,
+   101→   101→   101→      processing: sources.filter((s) => s.status === "PENDING" || s.status === "PROCESSING").length,
+   102→   102→   102→      failed: sources.filter((s) => s.status === "FAILED").length,
+   103→   103→   103→    }),
+   104→   104→   104→    [sources],
+   105→   105→   105→  );
+   106→   106→   106→
+   107→   107→   107→  const filtered = React.useMemo(() => {
+   108→   108→   108→    const term = search.trim().toLowerCase();
+   109→   109→   109→    return sources.filter((s) => {
+   110→   110→   110→      if (term && !s.title.toLowerCase().includes(term)) return false;
+   111→   111→   111→      return true;
+   112→   112→   112→    });
+   113→   113→   113→  }, [sources, search]);
+   114→   114→   114→
+   115→   115→   115→  const agentName = (id?: string | null) => (id ? (agentsQ.data?.find((a) => a.id === id)?.name ?? t("agents.smScopeOrg")) : t("agents.smScopeOrg"));
+   116→   116→   116→
+   117→   117→   117→  const invalidate = () => {
+   118→   118→   118→    qc.invalidateQueries({ queryKey: ["knowledge", qKey] });
+   119→   119→   119→    qc.invalidateQueries({ queryKey: ["knowledge"] });
+   120→   120→   120→  };
+   121→   121→   121→
+   122→   122→   122→  const addTextMut = useMutation({
+   123→   123→   123→    mutationFn: (v: { title: string; text: string }) => api.knowledge.addText({ ...v, agentId: effectiveAgentId }),
+   124→   124→   124→    onSuccess: () => {
+   125→   125→   125→      toast({ title: t("agents.smAddedToast") });
+   126→   126→   126→      invalidate();
+   127→   127→   127→      setAddKind(null);
+   128→   128→   128→    },
+   129→   129→   129→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   130→   130→   130→  });
+   131→   131→   131→
+   132→   132→   132→  const addFaqMut = useMutation({
+   133→   133→   133→    mutationFn: (v: { question: string; answer: string }) => api.knowledge.addFaq({ ...v, agentId: effectiveAgentId }),
+   134→   134→   134→    onSuccess: () => {
+   135→   135→   135→      toast({ title: t("agents.smAddedToast") });
+   136→   136→   136→      invalidate();
+   137→   137→   137→      setAddKind(null);
+   138→   138→   138→    },
+   139→   139→   139→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   140→   140→   140→  });
+   141→   141→   141→
+   142→   142→   142→  const addUrlMut = useMutation({
+   143→   143→   143→    // `crawl` rides along as an extra JSON field — api.ts's addUrl signature
+   144→   144→   144→    // doesn't declare it yet (spread props skip excess-property checks) and the
+   145→   145→   145→    // URL route accepts it optionally.
+   146→   146→   146→    mutationFn: (v: { url: string; crawl?: boolean }) => api.knowledge.addUrl({ ...v, agentId: effectiveAgentId }),
+   147→   147→   147→    onSuccess: (src, vars) => {
+   148→   148→   148→      const info = src as KnowledgeSourceDTO & { pagesFound?: number; pagesFailed?: number };
+   149→   149→   149→      if (vars.crawl) {
+   150→   150→   150→        // Interpolated numbers stay plain Latin digits in both locales.
+   151→   151→   151→        const parts = [t("crawler.crawled", { pages: info.pagesFound ?? 1 })];
+   152→   152→   152→        if (info.pagesFailed) parts.push(t("crawler.crawlFailed", { failed: info.pagesFailed }));
+   153→   153→   153→        toast({ title: parts.join(" · ") });
+   154→   154→   154→      } else {
+   155→   155→   155→        toast({ title: t("agents.smAddedToast") });
+   156→   156→   156→      }
+   157→   157→   157→      invalidate();
+   158→   158→   158→      setAddKind(null);
+   159→   159→   159→    },
+   160→   160→   160→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   161→   161→   161→  });
+   162→   162→   162→
+   163→   163→   163→  const uploadMut = useMutation({
+   164→   164→   164→    mutationFn: (v: { file: File }) => api.knowledge.uploadFile(v.file, effectiveAgentId),
+   165→   165→   165→    onSuccess: () => {
+   166→   166→   166→      toast({ title: t("agents.smAddedToast") });
+   167→   167→   167→      invalidate();
+   168→   168→   168→      setAddKind(null);
+   169→   169→   169→    },
+   170→   170→   170→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   171→   171→   171→  });
+   172→   172→   172→
+   173→   173→   173→  const reprocessMut = useMutation({
+   174→   174→   174→    mutationFn: (id: string) => api.knowledge.reprocess(id),
+   175→   175→   175→    onSuccess: () => {
+   176→   176→   176→      toast({ title: t("agents.smReprocessedToast") });
+   177→   177→   177→      invalidate();
+   178→   178→   178→    },
+   179→   179→   179→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   180→   180→   180→  });
+   181→   181→   181→
+   182→   182→   182→  const removeMut = useMutation({
+   183→   183→   183→    mutationFn: (id: string) => api.knowledge.remove(id),
+   184→   184→   184→    onSuccess: () => {
+   185→   185→   185→      toast({ title: t("agents.smDeletedToast") });
+   186→   186→   186→      invalidate();
+   187→   187→   187→      setDeleteTarget(null);
+   188→   188→   188→    },
+   189→   189→   189→    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+   190→   190→   190→  });
+   191→   191→   191→
+   192→   192→   192→  return (
+   193→   193→   193→    <div className="space-y-3">
+   194→   194→   194→      {/* Stats chips */}
+   195→   195→   195→      <div className="flex flex-wrap items-center gap-2">
+   196→   196→   196→        <Badge variant="secondary" className="gap-1.5">
+   197→   197→   197→          <BookOpen className="size-3" aria-hidden />
+   198→   198→   198→          {t("agents.smTotal")}: {fmtNumber(stats.total, lang)}
+   199→   199→   199→        </Badge>
+   200→   200→   200→        <Badge variant="outline" className="gap-1.5 border-success/40 text-success">
+   201→   201→   201→          {t("agents.smReady")}: {fmtNumber(stats.ready, lang)}
+   202→   202→   202→        </Badge>
+   203→   203→   203→        <Badge variant="outline" className="gap-1.5 border-warning/40 text-warning">
+   204→   204→   204→          {t("agents.smProcessing")}: {fmtNumber(stats.processing, lang)}
+   205→   205→   205→        </Badge>
+   206→   206→   206→        {stats.failed > 0 ? (
+   207→   207→   207→          <Badge variant="outline" className="gap-1.5 border-destructive/40 text-destructive">
+   208→   208→   208→            <CircleAlert className="size-3" aria-hidden />
+   209→   209→   209→            {t("agents.smFailed")}: {fmtNumber(stats.failed, lang)}
+   210→   210→   210→          </Badge>
+   211→   211→   211→        ) : null}
+   212→   212→   212→      </div>
+   213→   213→   213→
+   214→   214→   214→      {/* Toolbar */}
+   215→   215→   215→      <div className="flex flex-wrap items-center gap-2">
+   216→   216→   216→        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+   217→   217→   217→          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+   218→   218→   218→          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("agents.smSearchPh")} className="ps-8" aria-label={t("agents.smSearchPh")} />
+   219→   219→   219→        </div>
+   220→   220→   220→        {showAgentFilter ? (
+   221→   221→   221→          <Select value={agentFilter} onValueChange={setAgentFilter}>
+   222→   222→   222→            <SelectTrigger className="min-w-44 max-w-56" aria-label={t("agents.smAgent")}>
+   223→   223→   223→              <SelectValue />
+   224→   224→   224→            </SelectTrigger>
+   225→   225→   225→            <SelectContent>
+   226→   226→   226→              <SelectItem value="all">{t("agents.smAllAgents")}</SelectItem>
+   227→   227→   227→              {(agentsQ.data ?? []).map((a) => (
+   228→   228→   228→                <SelectItem key={a.id} value={a.id}>
+   229→   229→   229→                  {a.name}
+   230→   230→   230→                </SelectItem>
+   231→   231→   231→              ))}
+   232→   232→   232→            </SelectContent>
+   233→   233→   233→          </Select>
+   234→   234→   234→        ) : null}
+   235→   235→   235→        {canManage ? (
+   236→   236→   236→          <DropdownMenu>
+   237→   237→   237→            <DropdownMenuTrigger asChild>
+   238→   238→   238→              <Button size="sm">
+   239→   239→   239→                <Plus className="size-4" aria-hidden />
+   240→   240→   240→                {t("agents.smAdd")}
+   241→   241→   241→              </Button>
+   242→   242→   242→            </DropdownMenuTrigger>
+   243→   243→   243→            <DropdownMenuContent align="end" className="w-44">
+   244→   244→   244→              <DropdownMenuItem onClick={() => setAddKind("file")}>
+   245→   245→   245→                <Paperclip className="size-4" aria-hidden />
+   246→   246→   246→                {t("agents.typeFILE")}
+   247→   247→   247→              </DropdownMenuItem>
+   248→   248→   248→              <DropdownMenuItem onClick={() => setAddKind("url")}>
+   249→   249→   249→                <LinkIcon className="size-4" aria-hidden />
+   250→   250→   250→                {t("agents.typeURL")}
+   251→   251→   251→              </DropdownMenuItem>
+   252→   252→   252→              <DropdownMenuItem onClick={() => setAddKind("text")}>
+   253→   253→   253→                <FileType2 className="size-4" aria-hidden />
+   254→   254→   254→                {t("agents.typeTEXT")}
+   255→   255→   255→              </DropdownMenuItem>
+   256→   256→   256→              <DropdownMenuItem onClick={() => setAddKind("faq")}>
+   257→   257→   257→                <MessageSquareQuote className="size-4" aria-hidden />
+   258→   258→   258→                {t("agents.typeFAQ")}
+   259→   259→   259→              </DropdownMenuItem>
+   260→   260→   260→            </DropdownMenuContent>
+   261→   261→   261→          </DropdownMenu>
+   262→   262→   262→        ) : (
+   263→   263→   263→          <Tooltip>
+   264→   264→   264→            <TooltipTrigger asChild>
+   265→   265→   265→              <span tabIndex={0} className="inline-block rounded-md">
+   266→   266→   266→                <Button size="sm" disabled>
+   267→   267→   267→                  <Plus className="size-4" aria-hidden />
+   268→   268→   268→                  {t("agents.smAdd")}
+   269→   269→   269→                </Button>
+   270→   270→   270→              </span>
+   271→   271→   271→            </TooltipTrigger>
+   272→   272→   272→            <TooltipContent>{t("agents.noPermission")}</TooltipContent>
+   273→   273→   273→          </Tooltip>
+   274→   274→   274→        )}
+   275→   275→   275→      </div>
+   276→   276→   276→
+   277→   277→   277→      {/* Table */}
+   278→   278→   278→      {sourcesQ.isLoading ? (
+   279→   279→   279→        loadingState ?? (
+   280→   280→   280→          <div className="space-y-2 rounded-xl border bg-card p-4">
+   281→   281→   281→            {[0, 1, 2].map((i) => (
+   282→   282→   282→              <Skeleton key={i} className="h-10 w-full" />
+   283→   283→   283→            ))}
+   284→   284→   284→          </div>
+   285→   285→   285→        )
+   286→   286→   286→      ) : sourcesQ.isError ? (
+   287→   287→   287→        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
+   288→   288→   288→          <span className="flex-1">{errorMessage(sourcesQ.error)}</span>
+   289→   289→   289→          <Button variant="outline" size="sm" onClick={() => void sourcesQ.refetch()}>
+   290→   290→   290→            {t("common.retry")}
+   291→   291→   291→          </Button>
+   292→   292→   292→        </div>
+   293→   293→   293→      ) : sources.length === 0 ? (
+   294→   294→   294→        emptyState ?? <EmptyState icon={BookOpen} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
+   295→   295→   295→      ) : filtered.length === 0 ? (
+   296→   296→   296→        // Search filtered everything out — this is a "no match", not an empty
+   297→   297→   297→        // database; telling users to add sources here would mislead them.
+   298→   298→   298→        <EmptyState icon={Search} title={t("agents.smNoMatch")} description={t("agents.smNoMatchDesc")} />
+   299→   299→   299→      ) : (
+   300→   300→   300→        <div className="scroll-slim max-h-[480px] overflow-y-auto rounded-xl border bg-card">
+   301→   301→   301→          <Table>
+   302→   302→   302→            <TableHeader className="sticky top-0 z-10 bg-card">
+   303→   303→   303→              <TableRow>
+   304→   304→   304→                <TableHead>{t("agents.smColSource")}</TableHead>
+   305→   305→   305→                <TableHead className="hidden md:table-cell">{t("agents.smColScope")}</TableHead>
+   306→   306→   306→                <TableHead>{t("agents.smColStatus")}</TableHead>
+   307→   307→   307→                <TableHead className="hidden sm:table-cell">{t("agents.smColSize")}</TableHead>
+   308→   308→   308→                <TableHead className="hidden sm:table-cell">{t("agents.smColUpdated")}</TableHead>
+   309→   309→   309→                <TableHead className="w-10" aria-label={t("common.actions")} />
+   310→   310→   310→              </TableRow>
+   311→   311→   311→            </TableHeader>
+   312→   312→   312→            <TableBody>
+   313→   313→   313→              {filtered.map((s) => (
+   314→   314→   314→                <TableRow key={s.id}>
+   315→   315→   315→                  <TableCell className="max-w-52">
+   316→   316→   316→                    <div className="flex items-start gap-2">
+   317→   317→   317→                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+   318→   318→   318→                        <TypeIcon type={s.type} />
+   319→   319→   319→                      </span>
+   320→   320→   320→                      <div className="min-w-0">
+   321→   321→   321→                        <div className="truncate text-sm font-medium" title={s.title}>
+   322→   322→   322→                          {s.title}
+   323→   323→   323→                        </div>
+   324→   324→   324→                        {s.status === "FAILED" && s.error ? (
+   325→   325→   325→                          <div className="truncate text-[11px] text-destructive" title={s.error}>
+   326→   326→   326→                            {s.error}
+   327→   327→   327→                          </div>
+   328→   328→   328→                        ) : null}
+   329→   329→   329→                      </div>
+   330→   330→   330→                    </div>
+   331→   331→   331→                  </TableCell>
+   332→   332→   332→                  <TableCell className="hidden text-sm text-muted-foreground md:table-cell">{agentName(s.agentId)}</TableCell>
+   333→   333→   333→                  <TableCell>
+   334→   334→   334→                    {s.status === "FAILED" && s.error ? (
+   335→   335→   335→                      <Tooltip>
+   336→   336→   336→                        <TooltipTrigger asChild>
+   337→   337→   337→                          <span className="inline-block cursor-help">
+   338→   338→   338→                            <StatusBadge status={s.status} />
+   339→   339→   339→                          </span>
+   340→   340→   340→                        </TooltipTrigger>
+   341→   341→   341→                        <TooltipContent className="max-w-64">{s.error}</TooltipContent>
+   342→   342→   342→                      </Tooltip>
+   343→   343→   343→                    ) : (
+   344→   344→   344→                      <StatusBadge status={s.status} />
+   345→   345→   345→                    )}
+   346→   346→   346→                  </TableCell>
+   347→   347→   347→                  <TableCell className="hidden text-xs text-muted-foreground tabular-nums sm:table-cell">
+   348→   348→   348→                    {typeof s.charCount === "number" ? t("agents.smChars", { count: fmtNumber(s.charCount, lang) }) : "—"}
+   349→   349→   349→                    {typeof s.chunkCount === "number" && s.chunkCount > 0 ? (
+   350→   350→   350→                      <span className="block">{t("agents.smChunks", { count: fmtNumber(s.chunkCount, lang) })}</span>
+   351→   351→   351→                    ) : null}
+   352→   352→   352→                  </TableCell>
+   353→   353→   353→                  <TableCell className="hidden text-xs text-muted-foreground tabular-nums sm:table-cell">
+   354→   354→   354→                    {s.lastProcessedAt ? fmtRelative(s.lastProcessedAt, lang) : t("agents.smNever")}
+   355→   355→   355→                  </TableCell>
+   356→   356→   356→                  <TableCell>
+   357→   357→   357→                    {canManage ? (
+   358→   358→   358→                      <DropdownMenu>
+   359→   359→   359→                        <DropdownMenuTrigger asChild>
+   360→   360→   360→                          <Button variant="ghost" size="icon" className="size-9" aria-label={t("common.actions")}>
+   361→   361→   361→                            <Ellipsis className="size-4" aria-hidden />
+   362→   362→   362→                          </Button>
+   363→   363→   363→                        </DropdownMenuTrigger>
+   364→   364→   364→                        <DropdownMenuContent align="end" className="w-40">
+   365→   365→   365→                          <DropdownMenuItem onClick={() => setPreviewId(s.id)}>
+   366→   366→   366→                            <Eye className="size-4" aria-hidden />
+   367→   367→   367→                            {t("agents.smPreview")}
+   368→   368→   368→                          </DropdownMenuItem>
+   369→   369→   369→                          <DropdownMenuItem onClick={() => reprocessMut.mutate(s.id)}>
+   370→   370→   370→                            <RotateCcw className="size-4" aria-hidden />
+   371→   371→   371→                            {t("agents.smReprocess")}
+   372→   372→   372→                          </DropdownMenuItem>
+   373→   373→   373→                          <DropdownMenuSeparator />
+   374→   374→   374→                          <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(s)}>
+   375→   375→   375→                            <Trash2 className="size-4" aria-hidden />
+   376→   376→   376→                            {t("agents.smDelete")}
+   377→   377→   377→                          </DropdownMenuItem>
+   378→   378→   378→                        </DropdownMenuContent>
+   379→   379→   379→                      </DropdownMenu>
+   380→   380→   380→                    ) : (
+   381→   381→   381→                      <Tooltip>
+   382→   382→   382→                        <TooltipTrigger asChild>
+   383→   383→   383→                          <span tabIndex={0} className="inline-block rounded-md">
+   384→   384→   384→                            <Button variant="ghost" size="icon" className="size-9" disabled aria-label={t("common.actions")}>
+   385→   385→   385→                              <Ellipsis className="size-4" aria-hidden />
+   386→   386→   386→                            </Button>
+   387→   387→   387→                          </span>
+   388→   388→   388→                        </TooltipTrigger>
+   389→   389→   389→                        <TooltipContent>{t("agents.noPermission")}</TooltipContent>
+   390→   390→   390→                      </Tooltip>
+   391→   391→   391→                    )}
+   392→   392→   392→                  </TableCell>
+   393→   393→   393→                </TableRow>
+   394→   394→   394→              ))}
+   395→   395→   395→            </TableBody>
+   396→   396→   396→          </Table>
+   397→   397→   397→        </div>
+   398→   398→   398→      )}
+   399→   399→   399→
+   400→   400→   400→      {/* Add dialogs */}
+   401→   401→   401→      <AddSourceDialog
+   402→   402→   402→        kind={addKind}
+   403→   403→   403→        onClose={() => setAddKind(null)}
+   404→   404→   404→        onFile={(file) => uploadMut.mutate({ file })}
+   405→   405→   405→        uploadBusy={uploadMut.isPending}
+   406→   406→   406→        onUrl={(url, crawl) => addUrlMut.mutate({ url, crawl })}
+   407→   407→   407→        urlBusy={addUrlMut.isPending}
+   408→   408→   408→        onText={(title, text) => addTextMut.mutate({ title, text })}
+   409→   409→   409→        textBusy={addTextMut.isPending}
+   410→   410→   410→        onFaq={(question, answer) => addFaqMut.mutate({ question, answer })}
+   411→   411→   411→        faqBusy={addFaqMut.isPending}
+   412→   412→   412→      />
+   413→   413→   413→
+   414→   414→   414→      {/* Preview sheet */}
+   415→   415→   415→      <Sheet open={!!previewId} onOpenChange={(o) => { if (!o) setPreviewId(null); }}>
+   416→   416→   416→        <SheetContent side={lang === "ar" ? "left" : "right"} className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
+   417→   417→   417→          <SheetHeader className="border-b px-4 py-3">
+   418→   418→   418→            <SheetTitle className="truncate text-start">{previewQ.data?.title ?? t("agents.smPreviewTitle")}</SheetTitle>
+   419→   419→   419→            {previewQ.data ? (
+   420→   420→   420→              <div className="flex items-center gap-2 pt-1">
+   421→   421→   421→                <StatusBadge status={previewQ.data.status} />
+   422→   422→   422→                {typeof previewQ.data.charCount === "number" ? (
+   423→   423→   423→                  <span className="text-xs text-muted-foreground">
+   424→   424→   424→                    {pluralAr(previewQ.data.charCount, {
+   425→   425→   425→                      one: t("agents.smChars", { count: fmtNumber(previewQ.data.charCount, lang) }),
+   426→   426→   426→                      few: t("agents.smCharsFew", { count: fmtNumber(previewQ.data.charCount, lang) }),
+   427→   427→   427→                      many: t("agents.smChars", { count: fmtNumber(previewQ.data.charCount, lang) }),
+   428→   428→   428→                    })}
+   429→   429→   429→                  </span>
+   430→   430→   430→                ) : null}
+   431→   431→   431→              </div>
+   432→   432→   432→            ) : null}
+   433→   433→   433→          </SheetHeader>
+   434→   434→   434→          <div className="scroll-slim flex-1 space-y-2 overflow-y-auto p-4">
+   435→   435→   435→            {previewQ.isLoading ? (
+   436→   436→   436→              [0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)
+   437→   437→   437→            ) : previewQ.isError ? (
+   438→   438→   438→              <div className="flex flex-col items-center gap-2 py-6">
+   439→   439→   439→                <p className="flex items-center gap-1.5 text-sm text-destructive">
+   440→   440→   440→                  <CircleAlert className="size-4" aria-hidden />
+   441→   441→   441→                  {t("common.error")}
+   442→   442→   442→                </p>
+   443→   443→   443→                <Button variant="outline" size="sm" onClick={() => void previewQ.refetch()}>
+   444→   444→   444→                  <RotateCcw className="size-3.5" aria-hidden />
+   445→   445→   445→                  {t("common.retry")}
+   446→   446→   446→                </Button>
+   447→   447→   447→              </div>
+   448→   448→   448→            ) : (previewQ.data?.chunks ?? []).length === 0 ? (
+   449→   449→   449→              <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">{t("agents.smNoChunks")}</p>
+   450→   450→   450→            ) : (
+   451→   451→   451→              (previewQ.data?.chunks ?? []).map((c) => (
+   452→   452→   452→                <div key={c.id} className="rounded-lg border bg-background p-3">
+   453→   453→   453→                  <div className="mb-1 text-[10px] font-semibold text-primary">#{c.idx + 1}</div>
+   454→   454→   454→                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{c.content}</p>
+   455→   455→   455→                </div>
+   456→   456→   456→              ))
+   457→   457→   457→            )}
+   458→   458→   458→          </div>
+   459→   459→   459→        </SheetContent>
+   460→   460→   460→      </Sheet>
+   461→   461→   461→
+   462→   462→   462→      {/* Delete confirm */}
+   463→   463→   463→      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
+   464→   464→   464→        <AlertDialogContent>
+   465→   465→   465→          <AlertDialogHeader>
+   466→   466→   466→            <AlertDialogTitle>{t("agents.smDeleteTitle")}</AlertDialogTitle>
+   467→   467→   467→            <AlertDialogDescription>{t("agents.smDeleteDesc", { title: deleteTarget?.title ?? "" })}</AlertDialogDescription>
+   468→   468→   468→          </AlertDialogHeader>
+   469→   469→   469→          <AlertDialogFooter>
+   470→   470→   470→            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+   471→   471→   471→            <AlertDialogAction
+   472→   472→   472→              className={destructiveDialogAction}
+   473→   473→   473→              disabled={removeMut.isPending}
+   474→   474→   474→              onClick={(e) => {
+   475→   475→   475→                e.preventDefault();
+   476→   476→   476→                if (deleteTarget) removeMut.mutate(deleteTarget.id);
+   477→   477→   477→              }}
+   478→   478→   478→            >
+   479→   479→   479→              {removeMut.isPending ? <Spinner /> : null}
+   480→   480→   480→              {t("common.delete")}
+   481→   481→   481→            </AlertDialogAction>
+   482→   482→   482→          </AlertDialogFooter>
+   483→   483→   483→        </AlertDialogContent>
+   484→   484→   484→      </AlertDialog>
+   485→   485→   485→    </div>
+   486→   486→   486→  );
+   487→   487→   487→}
+   488→   488→   488→
+   489→   489→   489→/** Add-source dialog — one Dialog, dynamic body per kind. */
+   490→   490→   490→function AddSourceDialog({
+   491→   491→   491→  kind,
+   492→   492→   492→  onClose,
+   493→   493→   493→  onFile,
+   494→   494→   494→  uploadBusy,
+   495→   495→   495→  onUrl,
+   496→   496→   496→  urlBusy,
+   497→   497→   497→  onText,
+   498→   498→   498→  textBusy,
+   499→   499→   499→  onFaq,
+   500→   500→   500→  faqBusy,
+   501→   501→   501→}: {
+   502→   502→   502→  kind: AddKind | null;
+   503→   503→   503→  onClose: () => void;
+   504→   504→   504→  onFile: (file: File) => void;
+   505→   505→   505→  uploadBusy: boolean;
+   506→   506→   506→  onUrl: (url: string, crawl: boolean) => void;
+   507→   507→   507→  urlBusy: boolean;
+   508→   508→   508→  onText: (title: string, text: string) => void;
+   509→   509→   509→  textBusy: boolean;
+   510→   510→   510→  onFaq: (question: string, answer: string) => void;
+   511→   511→   511→  faqBusy: boolean;
+   512→   512→   512→}) {
+   513→   513→   513→  const { t } = useI18n();
+   514→   514→   514→  const { toast } = useToast();
+   515→   515→   515→  const [file, setFile] = React.useState<File | null>(null);
+   516→   516→   516→  const [dragOver, setDragOver] = React.useState(false);
+   517→   517→   517→  const [url, setUrl] = React.useState("");
+   518→   518→   518→  // Soft URL validation — the inline error and disabled submit only kick in
+   519→   519→   519→  // after the first submit attempt, but an invalid URL is never submitted.
+   520→   520→   520→  const [urlTouched, setUrlTouched] = React.useState(false);
+   521→   521→   521→  const [crawl, setCrawl] = React.useState(false);
+   522→   522→   522→  const [title, setTitle] = React.useState("");
+   523→   523→   523→  const [text, setText] = React.useState("");
+   524→   524→   524→  const [question, setQuestion] = React.useState("");
+   525→   525→   525→  const [answer, setAnswer] = React.useState("");
+   526→   526→   526→  const inputRef = React.useRef<HTMLInputElement | null>(null);
+   527→   527→   527→
+   528→   528→   528→  const normalizeUrl = (raw: string) => (/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw) ? raw : `https://${raw}`);
+   529→   529→   529→  const urlValid = isValidHttpUrl(normalizeUrl(url.trim()));
+   530→   530→   530→  const showUrlError = urlTouched && !urlValid;
+   531→   531→   531→
+   532→   532→   532→  React.useEffect(() => {
+   533→   533→   533→    if (kind) {
+   534→   534→   534→      setFile(null);
+   535→   535→   535→      setDragOver(false);
+   536→   536→   536→      setUrl("");
+   537→   537→   537→      setUrlTouched(false);
+   538→   538→   538→      setCrawl(false);
+   539→   539→   539→      setTitle("");
+   540→   540→   540→      setText("");
+   541→   541→   541→      setQuestion("");
+   542→   542→   542→      setAnswer("");
+   543→   543→   543→    }
+   544→   544→   544→  }, [kind]);
+   545→   545→   545→
+   546→   546→   546→  const pickFile = (f: File | undefined | null) => {
+   547→   547→   547→    if (!f) return;
+   548→   548→   548→    if (f.size > MAX_FILE_BYTES) {
+   549→   549→   549→      toast({ title: t("common.error"), description: t("agents.fileTooLarge"), variant: "destructive" });
+   550→   550→   550→      return;
+   551→   551→   551→    }
+   552→   552→   552→    setFile(f);
+   553→   553→   553→  };
+   554→   554→   554→
+   555→   555→   555→  const busy = kind === "file" ? uploadBusy : kind === "url" ? urlBusy : kind === "text" ? textBusy : faqBusy;
+   556→   556→   556→  const titleKey = kind === "file" ? "agents.smDialogTitleFile" : kind === "url" ? "agents.smDialogTitleUrl" : kind === "text" ? "agents.smDialogTitleText" : "agents.smDialogTitleFaq";
+   557→   557→   557→
+   558→   558→   558→  const submit = () => {
+   559→   559→   559→    if (!kind) return;
+   560→   560→   560→    if (kind === "file") {
+   561→   561→   561→      if (file) onFile(file);
+   562→   562→   562→      return;
+   563→   563→   563→    }
+   564→   564→   564→    if (kind === "url") {
+   565→   565→   565→      const u = normalizeUrl(url.trim());
+   566→   566→   566→      // Auto-prepend https:// for protocol-less input — parity with the wizard.
+   567→   567→   567→      if (!isValidHttpUrl(u)) {
+   568→   568→   568→        setUrlTouched(true); // first failed attempt — inline error, submit disabled until fixed
+   569→   569→   569→        return;
+   570→   570→   570→      }
+   571→   571→   571→      onUrl(u, crawl);
+   572→   572→   572→      return;
+   573→   573→   573→    }
+   574→   574→   574→    if (kind === "text") {
+   575→   575→   575→      if (!title.trim() || !text.trim()) return;
+   576→   576→   576→      onText(title.trim(), text.trim());
+   577→   577→   577→      return;
+   578→   578→   578→    }
+   579→   579→   579→    if (!question.trim() || !answer.trim()) return;
+   580→   580→   580→    onFaq(question.trim(), answer.trim());
+   581→   581→   581→  };
+   582→   582→   582→
+   583→   583→   583→  return (
+   584→   584→   584→    <Dialog open={!!kind} onOpenChange={(o) => { if (!o) onClose(); }}>
+   585→   585→   585→      <DialogContent className="sm:max-w-md">
+   586→   586→   586→        <DialogHeader>
+   587→   587→   587→          <DialogTitle>{t(titleKey)}</DialogTitle>
+   588→   588→   588→          <DialogDescription className="sr-only">{t("agents.smAdd")}</DialogDescription>
+   589→   589→   589→        </DialogHeader>
+   590→   590→   590→
+   591→   591→   591→        {kind === "file" ? (
+   592→   592→   592→          <div className="space-y-3">
+   593→   593→   593→            <div
+   594→   594→   594→              role="button"
+   595→   595→   595→              tabIndex={0}
+   596→   596→   596→              onClick={() => inputRef.current?.click()}
+   597→   597→   597→              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") inputRef.current?.click(); }}
+   598→   598→   598→              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+   599→   599→   599→              onDragLeave={() => setDragOver(false)}
+   600→   600→   600→              onDrop={(e) => {
+   601→   601→   601→                e.preventDefault();
+   602→   602→   602→                setDragOver(false);
+   603→   603→   603→                pickFile(e.dataTransfer.files?.[0]);
+   604→   604→   604→              }}
+   605→   605→   605→              className={cnDrop(dragOver)}
+   606→   606→   606→            >
+   607→   607→   607→              <FolderUp className="mx-auto size-6 text-muted-foreground" aria-hidden />
+   608→   608→   608→              <p className="mt-2 text-sm font-medium">{t("agents.smFileDrop")}</p>
+   609→   609→   609→              <p className="mt-1 text-xs text-muted-foreground">{t("agents.smFileTypes")}</p>
+   610→   610→   610→              <Button type="button" variant="outline" size="sm" className="mt-3" tabIndex={-1}>
+   611→   611→   611→                {t("agents.smChooseFile")}
+   612→   612→   612→              </Button>
+   613→   613→   613→            </div>
+   614→   614→   614→            <input
+   615→   615→   615→              ref={inputRef}
+   616→   616→   616→              type="file"
+   617→   617→   617→              accept=".pdf,.txt,.md,.docx"
+   618→   618→   618→              className="hidden"
+   619→   619→   619→              onChange={(e) => {
+   620→   620→   620→                pickFile(e.target.files?.[0]);
+   621→   621→   621→                e.target.value = "";
+   622→   622→   622→              }}
+   623→   623→   623→            />
+   624→   624→   624→            {file ? (
+   625→   625→   625→              <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+   626→   626→   626→                <span className="truncate text-sm">{file.name}</span>
+   627→   627→   627→                <button type="button" onClick={() => setFile(null)} className="text-muted-foreground hover:text-foreground" aria-label={t("common.remove")}>
+   628→   628→   628→                  <X className="size-4" aria-hidden />
+   629→   629→   629→                </button>
+   630→   630→   630→              </div>
+   631→   631→   631→            ) : null}
+   632→   632→   632→          </div>
+   633→   633→   633→        ) : null}
+   634→   634→   634→
+   635→   635→   635→        {kind === "url" ? (
+   636→   636→   636→          <div className="space-y-3">
+   637→   637→   637→            <div className="space-y-2">
+   638→   638→   638→              <Label htmlFor="sm-url">{t("agents.knUrlLabel")}</Label>
+   639→   639→   639→              <Input
+   640→   640→   640→                id="sm-url"
+   641→   641→   641→                dir="ltr"
+   642→   642→   642→                value={url}
+   643→   643→   643→                onChange={(e) => setUrl(e.target.value)}
+   644→   644→   644→                placeholder={t("agents.knUrlPh")}
+   645→   645→   645→                aria-invalid={showUrlError}
+   646→   646→   646→                aria-describedby={showUrlError ? "sm-url-error" : undefined}
+   647→   647→   647→              />
+   648→   648→   648→              {showUrlError ? (
+   649→   649→   649→                <p id="sm-url-error" className="text-xs text-destructive" role="alert">{t("agents.urlInvalid")}</p>
+   650→   650→   650→              ) : (
+   651→   651→   651→                <p className="text-xs text-muted-foreground">{t("agents.smUrlNote")}</p>
+   652→   652→   652→              )}
+   653→   653→   653→            </div>
+   654→   654→   654→            <label
+   655→   655→   655→              htmlFor="sm-url-crawl"
+   656→   656→   656→              className="flex cursor-pointer items-start gap-2.5 rounded-lg border bg-muted/30 p-3 transition-colors hover:bg-muted/50"
+   657→   657→   657→            >
+   658→   658→   658→              <Checkbox id="sm-url-crawl" checked={crawl} onCheckedChange={(v) => setCrawl(v === true)} disabled={busy} className="mt-0.5" />
+   659→   659→   659→              <span className="min-w-0 space-y-0.5">
+   660→   660→   660→                <span className="block text-sm font-medium leading-snug">{t("crawler.crawlOption")}</span>
+   661→   661→   661→                <span className="block text-xs text-muted-foreground leading-snug">{t("crawler.crawlHint")}</span>
+   662→   662→   662→              </span>
+   663→   663→   663→            </label>
+   664→   664→   664→          </div>
+   665→   665→   665→        ) : null}
+   666→   666→   666→
+   667→   667→   667→        {kind === "text" ? (
+   668→   668→   668→          <div className="space-y-3">
+   669→   669→   669→            <div className="space-y-1.5">
+   670→   670→   670→              <Label htmlFor="sm-text-title">{t("agents.knTextTitle")}</Label>
+   671→   671→   671→              <Input id="sm-text-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} />
+   672→   672→   672→            </div>
+   673→   673→   673→            <div className="space-y-1.5">
+   674→   674→   674→              <Label htmlFor="sm-text-body">{t("agents.knTextContent")}</Label>
+   675→   675→   675→              <Textarea id="sm-text-body" rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" />
+   676→   676→   676→            </div>
+   677→   677→   677→          </div>
+   678→   678→   678→        ) : null}
+   679→   679→   679→
+   680→   680→   680→        {kind === "faq" ? (
+   681→   681→   681→          <div className="space-y-3">
+   682→   682→   682→            <div className="space-y-1.5">
+   683→   683→   683→              <Label htmlFor="sm-faq-q">{t("agents.knFaqQ")}</Label>
+   684→   684→   684→              <Input id="sm-faq-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("agents.knFaqQPh")} />
+   685→   685→   685→            </div>
+   686→   686→   686→            <div className="space-y-1.5">
+   687→   687→   687→              <Label htmlFor="sm-faq-a">{t("agents.knFaqA")}</Label>
+   688→   688→   688→              <Textarea id="sm-faq-a" rows={4} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("agents.knFaqAPh")} className="scroll-slim" />
+   689→   689→   689→            </div>
+   690→   690→   690→          </div>
+   691→   691→   691→        ) : null}
+   692→   692→   692→
+   693→   693→   693→        <DialogFooter>
+   694→   694→   694→          <Button type="button" variant="outline" onClick={onClose}>
+   695→   695→   695→            {t("common.cancel")}
+   696→   696→   696→          </Button>
+   697→   697→   697→          <Button
+   698→   698→   698→            type="button"
+   699→   699→   699→            onClick={submit}
+   700→   700→   700→            disabled={
+   701→   701→   701→              busy ||
+   702→   702→   702→              (kind === "file" ? !file : kind === "url" ? showUrlError || url.trim().length < 4 : kind === "text" ? !title.trim() || !text.trim() : !question.trim() || !answer.trim())
+   703→   703→   703→            }
+   704→   704→   704→          >
+   705→   705→   705→            {busy ? <Spinner /> : null}
+   706→   706→   706→            {t("common.add")}
+   707→   707→   707→          </Button>
+   708→   708→   708→        </DialogFooter>
+   709→   709→   709→      </DialogContent>
+   710→   710→   710→    </Dialog>
+   711→   711→   711→  );
+   712→   712→   712→}
+   713→   713→   713→
+   714→   714→   714→function cnDrop(dragOver: boolean) {
+   715→   715→   715→  return `flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+   716→   716→   716→    dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/40"
+   717→   717→   717→  }`;
+   718→   718→   718→}
+   719→   719→   719→

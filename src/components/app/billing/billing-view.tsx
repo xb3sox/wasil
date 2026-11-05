@@ -2,14 +2,14 @@
 // Billing — current plan with entitlement meters, plan grid (sandbox or live Stripe checkout), usage ledger, ZATCA note.
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BadgeCheck, Check, Receipt, RefreshCw, ShieldAlert } from "lucide-react";
+import { BadgeCheck, Check, Receipt, RefreshCw, ShieldAlert } from "lucide-react";
 import type { PlanId } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf, type PlanDef } from "@/lib/plans";
 import { fmtCost, fmtDateTime, fmtNumber, fmtSAR } from "@/lib/format";
-import { EmptyState, PageHeader, SectionCard, UsageMeter } from "@/components/shared/ui-bits";
+import { EmptyState, ErrRetry, PageHeader, SectionCard, UsageMeter } from "@/components/shared/ui-bits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -79,11 +79,11 @@ export function BillingView() {
         return;
       }
       const name = lang === "ar" ? planOf(planId).nameAr : planOf(planId).nameEn;
-      toast({ description: t("bl.subscribeToast", { name }) });
+      toast({ title: t("common.success"), description: t("bl.subscribeToast", { name }) });
       setPendingPlan(null);
       qc.invalidateQueries();
     },
-    onError: (err) => toast({ description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
   });
 
   // Stripe checkout return (?view=billing&stripe=success|cancel): toast the
@@ -97,7 +97,7 @@ export function BillingView() {
     sp.delete("stripe");
     const qs = sp.toString();
     window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
-    toast({ description: stripe === "success" ? t("bl.stripeSuccess") : t("bl.stripeCancel") });
+    toast({ title: stripe === "success" ? t("common.success") : t("common.error"), description: stripe === "success" ? t("bl.stripeSuccess") : t("bl.stripeCancel") });
     if (stripe !== "success") return;
     // The webhook may land moments after the redirect — refresh immediately
     // and once more shortly after so the org plan reflects the subscription.
@@ -131,14 +131,7 @@ export function BillingView() {
         {summary.isLoading ? (
           <Skeleton className="h-28 w-full rounded-lg" />
         ) : summary.isError ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-sm text-destructive">
-            <ShieldAlert className="size-4" aria-hidden />
-            <span>{errorMessage(summary.error)}</span>
-            <Button variant="outline" size="sm" onClick={() => void summary.refetch()}>
-              <RefreshCw className="size-3.5" aria-hidden />
-              {t("common.retry")}
-            </Button>
-          </div>
+          <ErrRetry onRetry={() => void summary.refetch()} />
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -279,14 +272,7 @@ export function BillingView() {
             ))}
           </div>
         ) : records.isError ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
-            <AlertTriangle className="size-4" />
-            <span>{errorMessage(records.error)}</span>
-            <Button variant="outline" size="sm" onClick={() => records.refetch()}>
-              <RefreshCw className="size-3.5" />
-              {t("common.retry")}
-            </Button>
-          </div>
+          <ErrRetry onRetry={() => records.refetch()} />
         ) : !records.data?.length ? (
           <div className="p-4">
             <EmptyState icon={Receipt} title={t("bl.emptyLedger")} />
@@ -310,8 +296,8 @@ export function BillingView() {
                   {records.data.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell className="whitespace-nowrap text-xs tabular-nums">{fmtDateTime(r.createdAt, lang)}</TableCell>
-                      <TableCell className="text-xs">{opLabel(r.operation, t)}</TableCell>
-                      <TableCell className="max-w-40 truncate text-xs" title={r.agentName || undefined}>{r.agentName || "—"}</TableCell>
+                      <TableCell className="text-sm">{opLabel(r.operation, t)}</TableCell>
+                      <TableCell className="max-w-40 truncate text-sm" title={r.agentName || undefined}>{r.agentName || "—"}</TableCell>
                       <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.inputTokens, lang)}</TableCell>
                       <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.outputTokens, lang)}</TableCell>
                       <TableCell className="text-end text-xs tabular-nums">{fmtCost(r.providerCost, lang)}</TableCell>

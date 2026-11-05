@@ -501,7 +501,7 @@ export function InboxView() {
                     aria-current={selectedId === c.id ? "true" : undefined}
                     className={cn(
                       "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                      selectedId === c.id ? "bg-accent" : "hover:bg-accent/60",
+                      selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
                     )}
                   >
                     <Avatar name={contactTitle(c, t("inbox.guest"))} className="size-9" />
@@ -563,15 +563,13 @@ export function InboxView() {
         aria-label={t("inbox.selectChat")}
       >
         {!selectedId ? (
-          <div className="flex flex-1 items-center justify-center p-6">
-            <div className="max-w-sm text-center">
-              <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <MessagesSquare className="size-6" />
-              </span>
-              <h2 className="mt-4 text-base font-semibold">{t("inbox.selectChat")}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">{t("inbox.selectChatHint")}</p>
-            </div>
-          </div>
+          <EmptyState
+            compact
+            icon={MessagesSquare}
+            title={t("inbox.selectChat")}
+            description={t("inbox.selectChatHint")}
+            className="h-full"
+          />
         ) : (
           <>
             {/* Chat header */}
