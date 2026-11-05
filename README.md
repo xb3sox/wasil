@@ -1,9 +1,10 @@
-# Wasl AI (واصل AI) — Arabic-first AI customer-support SaaS
+# Wasil AI (واصل AI) — Arabic-first AI customer-support SaaS
 
-Multitenant platform to build, train, and publish AI support agents: knowledge base (text/URL/FAQ/file RAG), website widget + WhatsApp channel, shared inbox with human takeover, leads & appointments capture, analytics, usage metering, Stripe billing, and a platform-ops console for Wasl staff.
+Multitenant platform to build, train, and publish AI support agents: knowledge base (text/URL/FAQ/file RAG), website widget + WhatsApp channel, shared inbox with human takeover, leads & appointments capture, analytics, usage metering, Stripe billing, and a platform-ops console for Wasil staff.
 
 ## Stack
-Next.js 16 (App Router) · TypeScript · Tailwind 4 + shadcn/ui · Prisma + SQLite · Bun · Redis-backed rate limiting (in-memory fallback) · Stripe · Resend · Sentry (optional).
+
+Next.js 16 (App Router) · TypeScript 5 · Tailwind CSS 4 + shadcn/ui (New York, Lucide icons) · Prisma + SQLite · Bun · TanStack Query (server state) + Zustand (client state) · In-memory rate limiting & caching by default (Redis strictly optional for multi-instance production) · z-ai-web-dev-sdk AI (streaming) · Stripe · Resend · Sentry (optional) · framer-motion · next-themes.
 
 ## Quick start
 ```bash
@@ -17,7 +18,25 @@ Demo accounts (only when `DEMO_MODE=true`, password `demo1234`):
 `demo@wasil.ai` (owner) · `admin@wasil.ai` · `manager@wasil.ai` · `noura@wasil.ai` (agent) · `viewer@wasil.ai` · `platform@wasil.ai` (platform ops).
 
 ## Scripts
-`dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `db:push` · `db:generate`.
+`dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `db:push` · `db:generate` · `db:migrate` · `db:reset` (`postinstall` runs `prisma generate`).
+
+## Project structure
+```
+src/
+  app/                  # App Router: / (SPA shell), /chat/[publicId] public widget,
+                        #   /help (Help Center), /legal, error/loading states, /api/*
+  components/ui/        # shadcn/ui primitives (RTL-aware: logical ps-/pe-/start-/end-)
+  components/app/       # Product views (dashboard views, auth panel, widget client)
+  components/shared/    # Cross-view pieces (chat bubble, shared widgets)
+  lib/i18n/             # Compile-time ar/en dictionaries — Arabic-first, t() falls back to ar
+  lib/server/           # Auth/sessions, config (Zod-validated env), rate limiting,
+                        #   RAG retrieval (TF-IDF in-process), billing, chat engine
+  lib/                  # Client API helpers, plans, shared types, utils
+prisma/schema.prisma    # SQLite schema (dev db at db/custom.db)
+scripts/dev-watchdog.sh # Sandbox self-healing dev server (see Sandbox dev-ops)
+mini-services/          # Optional side services (currently none active)
+agent-ctx/              # Historical build-agent work notes
+```
 
 ## Production deployment (Docker)
 ```bash
@@ -25,10 +44,22 @@ docker build -t wasil-ai .
 docker run -p 3000:3000 --env-file .env.production -v wasil-data:/app/data wasil-ai
 ```
 Required env: `DATABASE_URL` (persist on a volume), `AUTH_SECRET` (32+ random bytes), `APP_URL`.
-Recommended: `REDIS_URL`, `CRON_SECRET`, `SENTRY_DSN`, `STRIPE_*`, `RESEND_API_KEY`.
-`DEMO_MODE` must be unset/false in production (demo login & seed endpoints 404).
+Recommended: `REDIS_URL` (only for multi-instance rate limiting), `CRON_SECRET`, `SENTRY_DSN`, `STRIPE_*`, `RESEND_API_KEY`.
+`DEMO_MODE` must be unset/false in production (demo login & seed endpoints 404). See `.env.example` for the full annotated variable list.
 
 Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
+
+## Sandbox dev-ops (self-healing watchdog)
+The sandbox runs with 4GB RAM; the Turbopack dev server plateaus around 1.8GB RSS and the kernel OOM-kills it under memory pressure (surfaced to users as "Internal Server Error" from the gateway). `scripts/dev-watchdog.sh` runs detached and:
+- health-checks port 3000 every 30s and restarts `bun run dev` if dead;
+- **proactively** restarts if `next-server` RSS exceeds 2.3GB (observed warm plateau: ~1.82GB) — a controlled restart beats a random OOM death;
+- preserves the previous `dev.log` as `dev.log.prev` for crash forensics;
+- pre-warms hot routes after every restart, so users never hit the cold-compile window.
+
+Start once per sandbox boot (log: `dev-watchdog.log`):
+```bash
+setsid -f bash -c 'exec scripts/dev-watchdog.sh'
+```
 
 ## Background jobs
 The retention sweeper runs in-process (boot + every 6h). In multi-instance setups, keep exactly one instance with the sweeper or call `POST /api/cron/retention` (Bearer `CRON_SECRET`) from external cron instead.

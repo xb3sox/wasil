@@ -1,4 +1,4 @@
-# Wasl AI — production image (Next.js standalone + Bun runtime)
+# Wasil AI — production image (Next.js standalone + Bun runtime)
 # Build:  docker build -t wasil-ai .
 # Run:    docker run -p 3000:3000 --env-file .env.production -v wasil-data:/app/data wasil-ai
 

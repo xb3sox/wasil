@@ -1,9 +1,24 @@
 # Wasil AI — واصل AI — PROGRESS.md
 
 ## Current phase
-**Phase 18 (round-8 review: broken upload route restored + CSRF gate + capability hashing + UX hardening) — complete, browser-verified.**
+**Phase 19 (round-9: feedback hydration + RTL/select polish verified, OOM root-caused with self-healing watchdog, docs aligned to the default stack) — complete, browser-verified.**
 
-## Round-8 review (latest session) — issues found & fixed
+## Round-9 (latest session) — issues found & fixed
+Frontend (P1):
+1. **Chat feedback vanished on reload + double-rating** — the widget messages API never returned persisted `rating`/`ratingNote`, so hydrated thumbs rendered un-voted and users could re-rate. API now selects/maps both fields; the client hydrates thumbs (disabled, correct state, `aria-pressed`) and echoes a submitted note instead of re-opening the note form.
+2. **Select dropdown checkmark overlapped item text** (both directions) — the indicator sat `start-2` while only trailing space (`pe-8`) was reserved; moved to `end-2`. Verified AR (trailing-left) + EN (trailing-right) via DOM geometry.
+
+Frontend (P3):
+3. **Pagination `sm:pl-2.5` physical class** — last real RTL leak found in the physical-class sweep; now `sm:ps-2.5`.
+4. **Chatbase-parity re-verified** — API keys, webhooks, retrain, and the full essential-feature UI confirmed implemented and live (corrected an earlier audit claim that they were missing).
+
+Ops (P1):
+5. **Dev server randomly killed by the kernel OOM-killer** (4GB sandbox; Turbopack warm plateau ~1.8GB; users saw gateway "Internal Server Error" while the app was dead; dmesg: `Out of memory: Killed process (next-server) anon-rss:1.59GB`). Fix: `scripts/dev-watchdog.sh` (see DECISIONS D18) — 30s health checks, proactive restart when RSS > 2.3GB, previous log preserved as `dev.log.prev`, and hot routes pre-warmed after every restart (verified: kill test → recovered in ~16s → `GET /` served warm in 0.04s).
+
+Docs/meta:
+6. **Docs aligned with the default tech stack** — README (Wasl→Wasil typo, stack line corrected to in-memory-by-default/Redis-optional, full scripts list, project-structure map, sandbox dev-ops section), new `.env.example` matching the Zod env schema, `package.json` identity (`wasil-ai` v1.0.0, `bun.lock` root synced, `--frozen-lockfile` re-verified green), Dockerfile header typo.
+
+## Round-8 review (previous session) — issues found & fixed
 Backend (P1):
 1. **`/api/knowledge/upload` route missing — file upload 405'd on every attempt** (regression: the route documented as fixed in an earlier round had vanished from the tree while `api.knowledge.uploadFile` + the "إضافة ملف" dialog still POST to it). Restored: multipart-only, 10 MB dual gate (content-length pre-gate + parsed size), extension allowlist (PDF/DOCX/TXT/MD/CSV/JSON), shared `kadd` rate-limit bucket, extraction BEFORE row creation (an unparseable file fails fast with an actionable Arabic message instead of leaving a FAILED row that reprocess can never fix).
 

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "nextjs_tailwind_shadcn_ts",
+      "name": "wasil-ai",
       "dependencies": {
         "@hookform/resolvers": "^5.1.1",
         "@prisma/client": "^6.11.1",
