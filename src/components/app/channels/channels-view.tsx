@@ -167,11 +167,12 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
 
           {agent ? (
             <>
-              <div className="relative">
-                <pre
-                  dir="ltr"
-                  className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 pe-14 text-xs leading-relaxed"
-                >
+              {/* dir="ltr" on the wrapper (not just the <pre>): the copy
+                  button anchors to `end`, and if the wrapper stays RTL its
+                  end is the LEFT edge — the same edge the LTR code starts
+                  on, so the icon overlapped the first characters. */}
+              <div className="relative" dir="ltr">
+                <pre className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 pe-14 text-start text-xs leading-relaxed">
                   <code>{snippet || "…"}</code>
                 </pre>
                 <Button
@@ -386,7 +387,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
-                    className="h-11 min-w-11 sm:h-9"
+                    className="min-h-11 min-w-11 sm:min-h-8"
                     disabled={simulate.isPending || !simText.trim() || !simFromValid}
                     onClick={() => simulate.mutate()}
                   >

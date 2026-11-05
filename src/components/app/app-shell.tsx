@@ -614,7 +614,14 @@ export function AppShell() {
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuLabel>
                 <div className="text-sm font-semibold">{user?.name}</div>
-                <div className="truncate text-xs font-normal text-muted-foreground" dir="ltr">{user?.email}</div>
+                {/* Inline span (not a dir="ltr" block): an LTR block inside
+                    the RTL menu resolves its own text-align:start to the LEFT
+                    edge, so the email sat on the opposite side from the name.
+                    As inline content it keeps LTR glyph order while aligning
+                    to the menu's start edge like every other line here. */}
+                <div className="truncate text-xs font-normal text-muted-foreground">
+                  <span dir="ltr">{user?.email}</span>
+                </div>
                 {/* F-11 (audit): the account menu previously showed no role or
                     staff status — a platform staff member looked identical to
                     any workspace user. Badge = active workspace role; staff

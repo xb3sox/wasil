@@ -1,0 +1,775 @@
+     1→"use client";
+     2→
+     3→// Public agent share page — standalone chat client (Task 4-c, upgraded 2-d).
+     4→// Reuses the SAME public widget API as the embedded website widget (same
+     5→// origin, no auth): session (with echo-verified resume) → messages POST (poll)
+     6→// → message (SSE) → rate. Self-contained by design: strings come from the
+     7→// shared sharepage dict (plain data module — works on both sides), and there
+     8→// is deliberately NO link back to the dashboard — a visitor must only ever
+     9→// see the agent's brand.
+    10→//
+    11→// Route contracts (verified against src/app/api/widget/[publicId]/*):
+    12→// - POST /session  {visitorId[, conversationId, sessionToken]} →
+    13→//   {conversationId, sessionToken, ...} — a matching pair is echoed back,
+    14→//   anything else starts a FRESH thread (capability is never re-issued).
+    15→// - POST /messages {conversationId, sessionToken} →
+    16→//   {status, handlingMode, messages:[{id, senderType, content, createdAt}]}
+    17→//   — newest 50 chronological, VISITOR|AI|AGENT|SYSTEM (internal NOTE never
+    18→//   returned). POST keeps the capability pair out of URLs.
+    19→// - senderType SYSTEM rows carry escalation notices ("تم تحويل المحادثة…"),
+    20→//   staff replies arrive as senderType AGENT, conversation.handlingMode flips
+    21→//   to "HUMAN" on takeover — all three are honest handoff signals.
+    22→
+    23→import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+    24→import { ThumbsDown, ThumbsUp } from "lucide-react";
+    25→import { sharepage } from "@/lib/i18n/dicts/sharepage";
+    26→
+    27→export interface SharePageConfig {
+    28→  displayName: string;
+    29→  avatarInitial: string;
+    30→  welcomeMessage: string;
+    31→  /** Validated hex color (server-side) — used for header bar, bubbles, buttons. */
+    32→  color: string;
+    33→  suggestedPrompts: string[];
+    34→  showBranding: boolean;
+    35→}
+    36→
+    37→interface ChatMsg {
+    38→  /** Client-local identity (also the React key). */
+    39→  key: string;
+    40→  role: "user" | "assistant" | "system";
+    41→  content: string;
+    42→  /** Streaming placeholder until the first delta arrives. */
+    43→  pending?: boolean;
+    44→  /** Persisted server message id (SSE "done" / poll row) — unlocks CSAT. */
+    45→  serverId?: string;
+    46→  /** AGENT (human staff) reply — never gets CSAT thumbs, like the widget. */
+    47→  staff?: boolean;
+    48→  rating?: "UP" | "DOWN";
+    49→}
+    50→
+    51→interface SessionInfo {
+    52→  conversationId: string;
+    53→  sessionToken: string;
+    54→  visitorId: string;
+    55→}
+    56→
+    57→/** Row shape returned by POST /api/widget/[publicId]/messages. */
+    58→interface ThreadMessage {
+    59→  id: string;
+    60→  senderType: string;
+    61→  content: string;
+    62→  createdAt?: string;
+    63→}
+    64→
+    65→interface ThreadResponse {
+    66→  status?: string;
+    67→  handlingMode?: string;
+    68→  messages: ThreadMessage[];
+    69→}
+    70→
+    71→const SS_KEY = "wasil_share_session";
+    72→const LANG_KEY = "wasil_share_lang";
+    73→const POLL_MS = 6000;
+    74→/** Escalation SYSTEM row markers persisted by the chat engine (ar + en). */
+    75→const ESCALATION_MARKERS = ["تم تحويل المحادثة", "transferred to the team"];
+    76→
+    77→/** IDs ≥8 chars — the widget session route validates visitorId min 8. */
+    78→function newId(): string {
+    79→  try {
+    80→    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    81→      return crypto.randomUUID();
+    82→    }
+    83→  } catch {
+    84→    /* fall through */
+    85→  }
+    86→  return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    87→}
+    88→
+    89→function getVisitorId(): string {
+    90→  try {
+    91→    const k = "wasil_share_visitor";
+    92→    const existing = window.sessionStorage.getItem(k);
+    93→    if (existing) return existing;
+    94→    const id = newId();
+    95→    window.sessionStorage.setItem(k, id);
+    96→    return id;
+    97→  } catch {
+    98→    return newId(); // private mode — in-memory only
+    99→  }
+   100→}
+   101→
+   102→/** Session triple for THIS agent+visitor, from sessionStorage (survives reload). */
+   103→function loadSavedSession(publicId: string, visitorId: string): { conversationId: string; sessionToken: string } | null {
+   104→  try {
+   105→    const raw = window.sessionStorage.getItem(SS_KEY);
+   106→    if (!raw) return null;
+   107→    const parsed = JSON.parse(raw) as Record<string, unknown>;
+   108→    if (parsed.publicId !== publicId || parsed.visitorId !== visitorId) return null;
+   109→    if (typeof parsed.conversationId !== "string" || typeof parsed.sessionToken !== "string") return null;
+   110→    return { conversationId: parsed.conversationId, sessionToken: parsed.sessionToken };
+   111→  } catch {
+   112→    return null;
+   113→  }
+   114→}
+   115→
+   116→function saveSession(publicId: string, visitorId: string, conversationId: string, sessionToken: string): void {
+   117→  try {
+   118→    window.sessionStorage.setItem(SS_KEY, JSON.stringify({ publicId, visitorId, conversationId, sessionToken }));
+   119→  } catch {
+   120→    /* private mode — session lives in memory for this page view only */
+   121→  }
+   122→}
+   123→
+   124→/**
+   125→ * Fetches the visitor-visible thread. Returns null on ANY failure (network,
+   126→ * HTTP status, malformed payload) — callers treat null as "skip silently".
+   127→ */
+   128→async function fetchThread(publicId: string, s: SessionInfo): Promise<ThreadResponse | null> {
+   129→  try {
+   130→    const res = await fetch(`/api/widget/${publicId}/messages`, {
+   131→      method: "POST",
+   132→      headers: { "content-type": "application/json" },
+   133→      body: JSON.stringify({ conversationId: s.conversationId, sessionToken: s.sessionToken }),
+   134→    });
+   135→    if (!res.ok) return null;
+   136→    const data = (await res.json()) as Record<string, unknown>;
+   137→    if (!Array.isArray(data.messages)) return null;
+   138→    return { status: data.status as string | undefined, handlingMode: data.handlingMode as string | undefined, messages: data.messages as ThreadMessage[] };
+   139→  } catch {
+   140→    return null;
+   141→  }
+   142→}
+   143→
+   144→function isEscalationNotice(row: ThreadMessage): boolean {
+   145→  return row.senderType === "SYSTEM" && ESCALATION_MARKERS.some((marker) => row.content.includes(marker));
+   146→}
+   147→
+   148→function rowToMsg(row: ThreadMessage): ChatMsg | null {
+   149→  const key = `srv-${row.id}`;
+   150→  switch (row.senderType) {
+   151→    case "VISITOR":
+   152→      return { key, role: "user", content: row.content };
+   153→    case "AI":
+   154→      return { key, role: "assistant", content: row.content, serverId: row.id };
+   155→    case "AGENT":
+   156→      return { key, role: "assistant", content: row.content, serverId: row.id, staff: true };
+   157→    case "SYSTEM":
+   158→      return { key, role: "system", content: row.content };
+   159→    default:
+   160→      return null;
+   161→  }
+   162→}
+   163→
+   164→// ── Inline icons (no extra deps; mirrored via scaleX(-1) in RTL) ────────────
+   165→
+   166→function SendIcon(props: React.SVGProps<SVGSVGElement>) {
+   167→  return (
+   168→    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+   169→      <path d="m22 2-7 20-4-9-9-4Z" />
+   170→      <path d="M22 2 11 13" />
+   171→    </svg>
+   172→  );
+   173→}
+   174→
+   175→function ThumbIcon({ down, ...props }: React.SVGProps<SVGSVGElement> & { down?: boolean }) {
+   176→  // Lucide's standard thumbs — the previous hand-rolled paths were mangled
+   177→  // (mixed up/down geometry) and rendered as deformed blobs in the chat.
+   178→  return down ? <ThumbsDown {...props} /> : <ThumbsUp {...props} />;
+   179→}
+   180→
+   181→function DownloadIcon(props: React.SVGProps<SVGSVGElement>) {
+   182→  return (
+   183→    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+   184→      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+   185→      <path d="m7 10 5 5 5-5" />
+   186→      <path d="M12 15V3" />
+   187→    </svg>
+   188→  );
+   189→}
+   190→
+   191→function UsersIcon(props: React.SVGProps<SVGSVGElement>) {
+   192→  return (
+   193→    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+   194→      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+   195→      <circle cx="9" cy="7" r="4" />
+   196→      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+   197→      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+   198→    </svg>
+   199→  );
+   200→}
+   201→
+   202→/** Streaming-safe SSE reader: newline-delimited `data: {json}` frames. */
+   203→async function readSse(res: Response, onEvent: (ev: Record<string, unknown>) => void): Promise<void> {
+   204→  const reader = res.body!.getReader();
+   205→  const decoder = new TextDecoder();
+   206→  let buffer = "";
+   207→  const handleLine = (line: string) => {
+   208→    const t = line.trim();
+   209→    if (!t.startsWith("data:")) return;
+   210→    const payload = t.slice(5).trim();
+   211→    if (!payload || payload === "[DONE]") return;
+   212→    try {
+   213→      onEvent(JSON.parse(payload) as Record<string, unknown>);
+   214→    } catch {
+   215→      /* skip malformed frame — never crash the page on a bad chunk */
+   216→    }
+   217→  };
+   218→  for (;;) {
+   219→    const { done, value } = await reader.read();
+   220→    if (done) break;
+   221→    buffer += decoder.decode(value, { stream: true });
+   222→    const lines = buffer.split("\n");
+   223→    buffer = lines.pop() ?? "";
+   224→    for (const line of lines) handleLine(line);
+   225→  }
+   226→  buffer += decoder.decode();
+   227→  if (buffer.trim()) handleLine(buffer);
+   228→}
+   229→
+   230→export default function ChatClient({
+   231→  publicId,
+   232→  lang: initialLang,
+   233→  config,
+   234→}: {
+   235→  publicId: string;
+   236→  lang: "ar" | "en";
+   237→  config: SharePageConfig;
+   238→}) {
+   239→  const [lang, setLang] = useState<"ar" | "en">(initialLang);
+   240→  const rtl = lang === "ar";
+   241→  const strings = sharepage[lang].sharepage;
+   242→  const [messages, setMessages] = useState<ChatMsg[]>(() => [
+   243→    { key: "welcome", role: "assistant", content: config.welcomeMessage },
+   244→  ]);
+   245→  const [input, setInput] = useState("");
+   246→  const [session, setSession] = useState<SessionInfo | null>(null);
+   247→  const [bootFailed, setBootFailed] = useState(false);
+   248→  const [bootNonce, setBootNonce] = useState(0);
+   249→  const [sending, setSending] = useState(false);
+   250→  const [error, setError] = useState<string | null>(null);
+   251→  const [humanJoined, setHumanJoined] = useState(false);
+   252→  const scrollRef = useRef<HTMLDivElement>(null);
+   253→  /** Server row ids already rendered — hydration seeds it, polls dedupe on it. */
+   254→  const seenIds = useRef<Set<string>>(new Set());
+   255→  const sendingRef = useRef(false);
+   256→  const hydratingRef = useRef(false);
+   257→  /** Hydration failed → the first successful poll re-fetches the full thread. */
+   258→  const needBackfill = useRef(false);
+   259→
+   260→  const assistantTint = useMemo(
+   261→    () => `color-mix(in srgb, ${config.color} 10%, #ffffff)`,
+   262→    [config.color],
+   263→  );
+   264→  const assistantBorder = useMemo(
+   265→    () => `color-mix(in srgb, ${config.color} 24%, #ffffff)`,
+   266→    [config.color],
+   267→  );
+   268→
+   269→  // ── Language toggle (client-only; server painted initialLang) ──────────────
+   270→  const applyLang = useCallback((next: "ar" | "en") => {
+   271→    setLang(next);
+   272→    if (typeof document !== "undefined") {
+   273→      document.documentElement.lang = next;
+   274→      document.documentElement.dir = next === "ar" ? "rtl" : "ltr";
+   275→      // Persist into wasil_lang too — the cookie decides the server-painted
+   276→      // first render, so a repeat visitor's <html dir> matches their saved
+   277→      // choice before hydration instead of flipping post-paint.
+   278→      document.cookie = `wasil_lang=${next}; path=/; max-age=31536000; samesite=lax`;
+   279→    }
+   280→    try {
+   281→      window.localStorage.setItem(LANG_KEY, next);
+   282→    } catch {
+   283→      /* private mode — toggle stays in-memory */
+   284→    }
+   285→  }, []);
+   286→
+   287→  // A previously chosen language wins over the cookie-derived default.
+   288→  useEffect(() => {
+   289→    try {
+   290→      const saved = window.localStorage.getItem(LANG_KEY);
+   291→      if ((saved === "ar" || saved === "en") && saved !== initialLang) applyLang(saved);
+   292→    } catch {
+   293→      /* private mode */
+   294→    }
+   295→  }, [initialLang, applyLang]);
+   296→
+   297→  // ── Seen-id merge (hydration + polling share one path) ─────────────────────
+   298→  const mergeThread = useCallback((data: ThreadResponse, includeVisitor: boolean) => {
+   299→    const rows = Array.isArray(data.messages) ? data.messages : [];
+   300→    const fresh: ChatMsg[] = [];
+   301→    let staffReplied = false;
+   302→    let escalated = false;
+   303→    for (const row of rows) {
+   304→      if (!row || typeof row.id !== "string" || typeof row.content !== "string" || !row.content.trim()) continue;
+   305→      if (row.senderType === "VISITOR" && !includeVisitor) continue; // own turns render locally
+   306→      if (seenIds.current.has(row.id)) continue;
+   307→      seenIds.current.add(row.id);
+   308→      if (row.senderType === "AGENT") staffReplied = true;
+   309→      if (isEscalationNotice(row)) escalated = true;
+   310→      const mapped = rowToMsg(row);
+   311→      if (mapped) fresh.push(mapped);
+   312→    }
+   313→    if (fresh.length) setMessages((m) => [...m, ...fresh]);
+   314→    // Honest handoff signals only — never synthesized presence.
+   315→    if (staffReplied || escalated || data.handlingMode === "HUMAN") setHumanJoined(true);
+   316→  }, []);
+   317→
+   318→  // ── Session boot: resume the saved capability pair, else start fresh ───────
+   319→  useEffect(() => {
+   320→    let cancelled = false;
+   321→    setBootFailed(false);
+   322→    (async () => {
+   323→      try {
+   324→        const visitorId = getVisitorId();
+   325→        const saved = loadSavedSession(publicId, visitorId);
+   326→        const res = await fetch(`/api/widget/${publicId}/session`, {
+   327→          method: "POST",
+   328→          headers: { "content-type": "application/json" },
+   329→          body: JSON.stringify(
+   330→            saved ? { visitorId, conversationId: saved.conversationId, sessionToken: saved.sessionToken } : { visitorId },
+   331→          ),
+   332→        });
+   333→        if (!res.ok) throw new Error(`session HTTP ${res.status}`);
+   334→        const data = (await res.json()) as { conversationId?: unknown; sessionToken?: unknown };
+   335→        if (typeof data.conversationId !== "string" || typeof data.sessionToken !== "string") {
+   336→          throw new Error("session payload invalid");
+   337→        }
+   338→        const s: SessionInfo = {
+   339→          conversationId: data.conversationId,
+   340→          sessionToken: data.sessionToken,
+   341→          visitorId,
+   342→        };
+   343→        if (cancelled) return;
+   344→        saveSession(publicId, visitorId, s.conversationId, s.sessionToken);
+   345→        setSession(s);
+   346→
+   347→        // Echo-verified resume → hydrate the persisted thread. A /messages
+   348→        // hiccup never blocks the chat: start empty silently and let the
+   349→        // first successful poll backfill instead.
+   350→        if (saved && s.conversationId === saved.conversationId && s.sessionToken === saved.sessionToken) {
+   351→          hydratingRef.current = true;
+   352→          const thread = await fetchThread(publicId, s);
+   353→          hydratingRef.current = false;
+   354→          if (cancelled) return;
+   355→          if (thread) mergeThread(thread, true);
+   356→          else needBackfill.current = true;
+   357→        }
+   358→      } catch {
+   359→        if (!cancelled) setBootFailed(true);
+   360→      }
+   361→    })();
+   362→    return () => {
+   363→      cancelled = true;
+   364→      hydratingRef.current = false;
+   365→    };
+   366→  }, [publicId, bootNonce, mergeThread]);
+   367→
+   368→  // ── Staff-reply polling: 6s, visible-tab only, dies after 2 failures ───────
+   369→  useEffect(() => {
+   370→    if (!session) return;
+   371→    let dead = false;
+   372→    let failures = 0;
+   373→    let timer: ReturnType<typeof setInterval> | null = null;
+   374→    const tick = async () => {
+   375→      if (dead) return;
+   376→      if (document.visibilityState !== "visible") return; // pause on hidden tabs
+   377→      if (hydratingRef.current || sendingRef.current) return; // SSE owns the thread meanwhile
+   378→      const data = await fetchThread(publicId, session);
+   379→      if (dead) return;
+   380→      if (!data) {
+   381→        failures += 1;
+   382→        if (failures >= 2) {
+   383→          dead = true;
+   384→          if (timer) clearInterval(timer);
+   385→        }
+   386→        return;
+   387→      }
+   388→      failures = 0;
+   389→      const includeVisitor = needBackfill.current; // degraded boot → full backfill once
+   390→      needBackfill.current = false;
+   391→      mergeThread(data, includeVisitor);
+   392→    };
+   393→    timer = setInterval(() => {
+   394→      void tick();
+   395→    }, POLL_MS);
+   396→    const onVisibility = () => {
+   397→      if (document.visibilityState === "visible") void tick();
+   398→    };
+   399→    document.addEventListener("visibilitychange", onVisibility);
+   400→    return () => {
+   401→      dead = true;
+   402→      if (timer) clearInterval(timer);
+   403→      document.removeEventListener("visibilitychange", onVisibility);
+   404→    };
+   405→  }, [publicId, session, mergeThread]);
+   406→
+   407→  // Keep the newest message in view (container-scoped, never the whole page).
+   408→  useEffect(() => {
+   409→    const el = scrollRef.current;
+   410→    if (el) el.scrollTop = el.scrollHeight;
+   411→  }, [messages, sending, humanJoined]);
+   412→
+   413→  const rate = useCallback(
+   414→    async (msgKey: string, serverId: string, rating: "UP" | "DOWN") => {
+   415→      if (!session) return;
+   416→      // Optimistic mark; the POST is best-effort (a failed vote must never
+   417→      // disturb the conversation — the route's own errors stay silent too).
+   418→      setMessages((m) => m.map((x) => (x.key === msgKey ? { ...x, rating } : x)));
+   419→      try {
+   420→        await fetch(`/api/widget/${publicId}/rate`, {
+   421→          method: "POST",
+   422→          headers: { "content-type": "application/json" },
+   423→          body: JSON.stringify({
+   424→            conversationId: session.conversationId,
+   425→            sessionToken: session.sessionToken,
+   426→            messageId: serverId,
+   427→            rating,
+   428→          }),
+   429→        });
+   430→      } catch {
+   431→        /* keep the optimistic mark */
+   432→      }
+   433→    },
+   434→    [publicId, session],
+   435→  );
+   436→
+   437→  const send = useCallback(
+   438→    async (raw: string) => {
+   439→      const text = raw.trim();
+   440→      if (!session || sendingRef.current || !text) return;
+   441→      const userKey = newId();
+   442→      const aiKey = newId();
+   443→      setMessages((m) => [
+   444→        ...m,
+   445→        { key: userKey, role: "user", content: text },
+   446→        { key: aiKey, role: "assistant", content: "", pending: true },
+   447→      ]);
+   448→      setInput("");
+   449→      sendingRef.current = true;
+   450→      setSending(true);
+   451→      setError(null);
+   452→      let streamFailed = false;
+   453→      try {
+   454→        const res = await fetch(`/api/widget/${publicId}/message`, {
+   455→          method: "POST",
+   456→          headers: { "content-type": "application/json" },
+   457→          body: JSON.stringify({
+   458→            visitorId: session.visitorId,
+   459→            sessionToken: session.sessionToken,
+   460→            conversationId: session.conversationId,
+   461→            message: text,
+   462→          }),
+   463→        });
+   464→        if (!res.ok || !res.body) throw new Error(`message HTTP ${res.status}`);
+   465→        await readSse(res, (ev) => {
+   466→          if (ev.type === "meta" && typeof ev.conversationId === "string") {
+   467→            const conversationId = ev.conversationId;
+   468→            setSession((s) => {
+   469→              if (!s || s.conversationId === conversationId) return s;
+   470→              saveSession(publicId, s.visitorId, conversationId, s.sessionToken);
+   471→              return { ...s, conversationId };
+   472→            });
+   473→          } else if (ev.type === "delta" && typeof ev.text === "string" && ev.text) {
+   474→            const chunk = ev.text;
+   475→            setMessages((m) =>
+   476→              m.map((x) => (x.key === aiKey ? { ...x, content: x.content + chunk, pending: false } : x)),
+   477→            );
+   478→          } else if (ev.type === "done") {
+   479→            // The persisted AI row is already on screen — polls must skip it.
+   480→            if (typeof ev.messageId === "string") seenIds.current.add(ev.messageId);
+   481→            setMessages((m) =>
+   482→              m.map((x) =>
+   483→                x.key === aiKey
+   484→                  ? {
+   485→                      ...x,
+   486→                      pending: false,
+   487→                      serverId: typeof ev.messageId === "string" ? ev.messageId : x.serverId,
+   488→                    }
+   489→                  : x,
+   490→              ),
+   491→            );
+   492→          } else if (ev.type === "action" && ev.action === "escalated") {
+   493→            setHumanJoined(true); // live escalation notice — no polling wait
+   494→          } else if (ev.type === "error") {
+   495→            streamFailed = true;
+   496→          }
+   497→        });
+   498→      } catch {
+   499→        streamFailed = true;
+   500→      }
+   501→      // Settle the turn: drop an assistant bubble that never got content, and
+   502→      // surface a localized error when the stream failed outright.
+   503→      setMessages((m) => m.filter((x) => x.key !== aiKey || x.content.trim().length > 0));
+   504→      if (streamFailed) setError(strings.errorGeneric);
+   505→      sendingRef.current = false;
+   506→      setSending(false);
+   507→    },
+   508→    [publicId, session, strings.errorGeneric],
+   509→  );
+   510→
+   511→  // ── Transcript download (.txt, UTF-8 BOM, latin-digit ISO date) ────────────
+   512→  const downloadTranscript = useCallback(() => {
+   513→    if (messages.length === 0) return;
+   514→    const now = new Date();
+   515→    const p = (n: number) => String(n).padStart(2, "0"); // latin digits always
+   516→    const datePart = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+   517→    const lines: string[] = [
+   518→      config.displayName,
+   519→      `${datePart} ${p(now.getHours())}:${p(now.getMinutes())}`,
+   520→      "",
+   521→      "────────────────────────",
+   522→      "",
+   523→    ];
+   524→    for (const m of messages) {
+   525→      if (m.pending && !m.content.trim()) continue;
+   526→      const who =
+   527→        m.role === "user" ? strings.transcriptMe : m.role === "system" ? strings.transcriptSystem : strings.transcriptAgent;
+   528→      lines.push(`${who}: ${m.content}`);
+   529→    }
+   530→    try {
+   531→      const blob = new Blob([`\uFEFF${lines.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
+   532→      const url = URL.createObjectURL(blob);
+   533→      const a = document.createElement("a");
+   534→      a.href = url;
+   535→      a.download = `wasil-chat-${datePart}.txt`;
+   536→      document.body.appendChild(a);
+   537→      a.click();
+   538→      a.remove();
+   539→      URL.revokeObjectURL(url);
+   540→    } catch {
+   541→      /* download is best-effort — never disturb the chat */
+   542→    }
+   543→  }, [messages, config.displayName, strings.transcriptMe, strings.transcriptAgent, strings.transcriptSystem]);
+   544→
+   545→  const showSuggestions = messages.length === 1 && !sending; // welcome only
+   546→  const canDownload = messages.length > 0;
+   547→
+   548→  return (
+   549→    <div dir={rtl ? "rtl" : "ltr"} className="flex h-dvh flex-col bg-[#f6f7f8]">
+   550→      {/* ── Header ── */}
+   551→      <header className="shrink-0 bg-white">
+   552→        <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
+   553→          <div
+   554→            className="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white"
+   555→            style={{ backgroundColor: config.color }}
+   556→            aria-hidden
+   557→          >
+   558→            {config.avatarInitial}
+   559→          </div>
+   560→          <div className="min-w-0 flex-1">
+   561→            <p className="truncate text-sm font-semibold text-gray-900">{config.displayName}</p>
+   562→            <p className="flex items-center gap-1.5 text-xs text-gray-400">
+   563→              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+   564→              {strings.onlineNow}
+   565→            </p>
+   566→          </div>
+   567→          {/* Header actions — 44px (h-11) touch targets, mobile-first */}
+   568→          <button
+   569→            type="button"
+   570→            onClick={downloadTranscript}
+   571→            disabled={!canDownload}
+   572→            aria-label={strings.saveTranscript}
+   573→            title={strings.saveTranscript}
+   574→            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-700 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+   575→          >
+   576→            <DownloadIcon className="h-[18px] w-[18px]" />
+   577→            <span className="sr-only">{strings.saveTranscript}</span>
+   578→          </button>
+   579→          <button
+   580→            type="button"
+   581→            onClick={() => applyLang(rtl ? "en" : "ar")}
+   582→            aria-label={strings.langToggle}
+   583→            title={strings.langToggle}
+   584→            className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold text-gray-600 transition-colors hover:bg-black/5 hover:text-gray-800"
+   585→          >
+   586→            {rtl ? "English" : "العربية"}
+   587→          </button>
+   588→        </div>
+   589→        <div className="h-1 w-full" style={{ backgroundColor: config.color }} aria-hidden />
+   590→      </header>
+   591→
+   592→      {/* ── Messages ── */}
+   593→      <main ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+   594→        <div role="log" aria-live="polite" aria-label={config.displayName} className="mx-auto flex w-full max-w-2xl flex-col gap-2 px-4 py-4">
+   595→          {messages.map((m) =>
+   596→            m.role === "user" ? (
+   597→              <div key={m.key} className="flex flex-col items-end">
+   598→                <div
+   599→                  className="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-white"
+   600→                  style={{ backgroundColor: config.color }}
+   601→                >
+   602→                  <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
+   603→                </div>
+   604→              </div>
+   605→            ) : m.role === "system" ? (
+   606→              <div key={m.key} className="flex justify-center">
+   607→                <div
+   608→                  dir="auto"
+   609→                  className="w-fit max-w-full rounded-full border border-gray-200 bg-white/70 px-3.5 py-1 text-center text-[11px] leading-relaxed text-gray-500"
+   610→                >
+   611→                  {m.content}
+   612→                </div>
+   613→              </div>
+   614→            ) : (
+   615→              <div key={m.key} className="flex flex-col items-start">
+   616→                <div
+   617→                  className="max-w-[85%] rounded-2xl border px-4 py-2.5 text-sm leading-relaxed text-gray-900"
+   618→                  style={{ backgroundColor: assistantTint, borderColor: assistantBorder }}
+   619→                >
+   620→                  {m.pending && !m.content ? (
+   621→                    <>
+   622→                      <TypingDots color={config.color} />
+   623→                      <span className="sr-only">{strings.thinking}</span>
+   624→                    </>
+   625→                  ) : (
+   626→                    <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
+   627→                  )}
+   628→                </div>
+   629→                {/* CSAT — per-message thumbs on persisted AI replies only
+   630→                    (never staff replies, mirroring the widget) */}
+   631→                {m.serverId && !m.pending && !m.staff && (
+   632→                  <div className="mt-1 flex items-center gap-1 self-start">
+   633→                    <button
+   634→                      type="button"
+   635→                      aria-label={strings.rateUp}
+   636→                      title={strings.rateUp}
+   637→                      disabled={!!m.rating}
+   638→                      onClick={() => rate(m.key, m.serverId!, "UP")}
+   639→                      className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
+   640→                        m.rating === "UP" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
+   641→                      }`}
+   642→                      style={m.rating === "UP" ? { backgroundColor: config.color } : undefined}
+   643→                    >
+   644→                      <ThumbIcon className="h-3.5 w-3.5" />
+   645→                    </button>
+   646→                    <button
+   647→                      type="button"
+   648→                      aria-label={strings.rateDown}
+   649→                      title={strings.rateDown}
+   650→                      disabled={!!m.rating}
+   651→                      onClick={() => rate(m.key, m.serverId!, "DOWN")}
+   652→                      className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
+   653→                        m.rating === "DOWN" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
+   654→                      }`}
+   655→                      style={m.rating === "DOWN" ? { backgroundColor: config.color } : undefined}
+   656→                    >
+   657→                      <ThumbIcon down className="h-3.5 w-3.5" />
+   658→                    </button>
+   659→                  </div>
+   660→                )}
+   661→              </div>
+   662→            ),
+   663→          )}
+   664→
+   665→          {/* Prompt starters (Chatbase parity) — before the first user message */}
+   666→          {showSuggestions && config.suggestedPrompts.length > 0 && (
+   667→            <div className="mt-1 flex flex-wrap gap-2">
+   668→              {config.suggestedPrompts.map((p) => (
+   669→                <button
+   670→                  key={p}
+   671→                  type="button"
+   672→                  onClick={() => send(p)}
+   673→                  className="rounded-full border bg-white px-3.5 py-2 text-start text-xs leading-relaxed text-gray-700 transition-colors hover:bg-black/5"
+   674→                  style={{ borderColor: assistantBorder }}
+   675→                  dir="auto"
+   676→                >
+   677→                  {p}
+   678→                </button>
+   679→              ))}
+   680→            </div>
+   681→          )}
+   682→        </div>
+   683→      </main>
+   684→
+   685→      {/* ── Composer ── */}
+   686→      <footer className="shrink-0 bg-white">
+   687→        <div className="mx-auto w-full max-w-2xl px-4">
+   688→          {bootFailed ? (
+   689→            <div className="flex flex-col items-center gap-2 py-4 text-center">
+   690→              <p className="text-sm text-gray-500">{strings.sessionError}</p>
+   691→              <button
+   692→                type="button"
+   693→                onClick={() => setBootNonce((n) => n + 1)}
+   694→                className="rounded-full px-4 py-2 text-sm font-medium text-white"
+   695→                style={{ backgroundColor: config.color }}
+   696→              >
+   697→                {strings.retry}
+   698→              </button>
+   699→            </div>
+   700→          ) : (
+   701→            <>
+   702→              {/* Handoff banner — real server signals only (see mergeThread) */}
+   703→              {humanJoined && (
+   704→                <div role="status" className="px-1 pt-2">
+   705→                  <div
+   706→                    className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed text-gray-700"
+   707→                    style={{ borderColor: assistantBorder, backgroundColor: assistantTint }}
+   708→                  >
+   709→                    <UsersIcon className="h-4 w-4 shrink-0" style={{ color: config.color }} />
+   710→                    <span>{strings.humanJoined}</span>
+   711→                  </div>
+   712→                </div>
+   713→              )}
+   714→              {error && <p className="px-1 pt-2 text-xs text-red-600">{error}</p>}
+   715→              <form
+   716→                className="flex items-end gap-2 py-3"
+   717→                onSubmit={(e) => {
+   718→                  e.preventDefault();
+   719→                  void send(input);
+   720→                }}
+   721→              >
+   722→                <textarea
+   723→                  value={input}
+   724→                  onChange={(e) => setInput(e.target.value)}
+   725→                  onKeyDown={(e) => {
+   726→                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+   727→                      e.preventDefault();
+   728→                      void send(input);
+   729→                    }
+   730→                  }}
+   731→                  placeholder={strings.inputPlaceholder}
+   732→                  rows={1}
+   733→                  maxLength={2000}
+   734→                  disabled={!session || sending}
+   735→                  className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-base leading-relaxed text-gray-900 outline-none transition-colors placeholder:text-gray-400 focus:border-gray-300 disabled:opacity-60"
+   736→                  dir="auto"
+   737→                />
+   738→                <button
+   739→                  type="submit"
+   740→                  aria-label={strings.send}
+   741→                  disabled={!session || sending || !input.trim()}
+   742→                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
+   743→                  style={{ backgroundColor: config.color }}
+   744→                >
+   745→                  <SendIcon className="h-5 w-5" style={{ transform: rtl ? "scaleX(-1)" : undefined }} />
+   746→                </button>
+   747→              </form>
+   748→            </>
+   749→          )}
+   750→          {config.showBranding && (
+   751→            // F-18: gray-500 (was gray-400) meets AA contrast on the light page.
+   752→            // dir="auto": poweredBy is a localized mixed AR/Latin string — a
+   753→            // forced LTR base direction scrambled the Arabic run order.
+   754→            <p className="pb-2 text-center text-[11px] text-gray-500" dir="auto">
+   755→              {strings.poweredBy}
+   756→            </p>
+   757→          )}
+   758→        </div>
+   759→      </footer>
+   760→    </div>
+   761→  );
+   762→}
+   763→
+   764→function TypingDots({ color }: { color: string }) {
+   765→  // Uses the global .typing-dot animation (globals.css) so the shared
+   766→  // prefers-reduced-motion rule disables it — animate-bounce is NOT covered.
+   767→  return (
+   768→    <span className="flex items-center gap-1 py-1" aria-hidden>
+   769→      {[0, 1, 2].map((i) => (
+   770→        <span key={i} className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: color, opacity: 0.55 }} />
+   771→      ))}
+   772→    </span>
+   773→  );
+   774→}
+   775→

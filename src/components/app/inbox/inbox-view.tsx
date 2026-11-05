@@ -823,7 +823,7 @@ export function InboxView() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-11 w-11 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-9 sm:w-9"
+                            className="size-11 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50 sm:size-9"
                             disabled={!selectedId || (suggestMut.isPending && suggestMut.variables === selectedId)}
                             onClick={() => selectedId && suggestMut.mutate(selectedId)}
                             aria-label={t("inbox.suggestReply")}
@@ -841,7 +841,7 @@ export function InboxView() {
                     <Button
                       size="sm"
                       variant={noteMode ? "secondary" : "default"}
-                      className="h-11 sm:h-9"
+                      className="min-h-11 sm:min-h-8"
                       onClick={doSend}
                       disabled={!text.trim() || sendMut.isPending}
                       aria-label={t("inbox.sendAria")}

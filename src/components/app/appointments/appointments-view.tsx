@@ -128,7 +128,7 @@ export function AppointmentsView() {
             onClick={() => setFilter(s)}
             aria-pressed={filter === s}
             className={cn(
-              "inline-flex h-11 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-9",
+              "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-9",
               filter === s
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",

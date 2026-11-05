@@ -238,7 +238,7 @@ export function LeadsView() {
             <Button
               size="sm"
               variant="outline"
-              className="h-11 px-3.5 sm:h-8"
+              className="min-h-11 px-3.5 sm:min-h-8"
               onClick={exportCsv}
               disabled={exporting || leads.length === 0}
               title={t("exports.exportHint")}

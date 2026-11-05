@@ -302,7 +302,7 @@ export function HelpView() {
               description={c.noResultsSub}
               className="border border-dashed bg-card/50"
               action={
-                <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-9">
+                <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-8">
                   <a href="mailto:support@wasil.ai">{c.contactBtn}</a>
                 </Button>
               }
@@ -346,7 +346,7 @@ export function HelpView() {
           <div className="text-sm font-semibold">{c.contact}</div>
           <div className="mt-0.5 text-xs text-muted-foreground" dir="auto">{c.contactSub}</div>
         </div>
-        <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-9">
+        <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-8">
           <a href="mailto:support@wasil.ai" dir="ltr">support@wasil.ai</a>
         </Button>
       </section>

@@ -199,7 +199,7 @@ export function ErrRetry({ onRetry, className }: { onRetry: () => void; classNam
         <AlertTriangle className="size-5" aria-hidden />
       </span>
       <p className="text-sm text-muted-foreground">{t("common.errorDesc")}</p>
-      <Button type="button" variant="outline" size="sm" onClick={onRetry} className="h-11 min-w-28 sm:h-8">
+      <Button type="button" variant="outline" size="sm" onClick={onRetry} className="min-h-11 min-w-28 sm:min-h-8">
         <RotateCcw className="size-3.5" aria-hidden />
         {t("common.retry")}
       </Button>

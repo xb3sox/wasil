@@ -84,7 +84,7 @@ export function AgentsView() {
         subtitle={t("agents.subtitle")}
         actions={
           canManage ? (
-            <Button className="h-11 sm:h-9" onClick={() => setWizardOpen(true)}>
+            <Button className="min-h-11 sm:min-h-9" onClick={() => setWizardOpen(true)}>
               <Plus className="size-4" aria-hidden />
               {t("agents.newAgent")}
             </Button>
@@ -92,7 +92,7 @@ export function AgentsView() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <span tabIndex={0} className="inline-block rounded-md">
-                  <Button disabled className="h-11 sm:h-9">
+                  <Button disabled className="min-h-11 sm:min-h-9">
                     <Plus className="size-4" aria-hidden />
                     {t("agents.newAgent")}
                   </Button>

@@ -36,16 +36,34 @@ import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 
-const INDUSTRIES = ["RETAIL", "RESTAURANTS", "REAL_ESTATE", "HEALTH", "EDUCATION", "SERVICES", "TECH", "OTHER"] as const;
+// One industry taxonomy across the app: signup (auth-panel) and the agent
+// wizard use ECOMMERCE/REAL_ESTATE/SERVICES/APPOINTMENTS/OTHER — settings used
+// to own a DIFFERENT set (RETAIL, RESTAURANTS, …), so orgs created via signup
+// rendered a raw "ECOMMERCE" enum in this trigger. The canonical five come
+// first; the legacy values stay selectable so pre-existing orgs keep a label.
+const INDUSTRIES = [
+  "ECOMMERCE",
+  "REAL_ESTATE",
+  "SERVICES",
+  "APPOINTMENTS",
+  "OTHER",
+  "RETAIL",
+  "RESTAURANTS",
+  "HEALTH",
+  "EDUCATION",
+  "TECH",
+] as const;
 const INDUSTRY_LABEL: Record<string, string> = {
+  ECOMMERCE: "auth.industryEcommerce",
+  REAL_ESTATE: "auth.industryRealEstate",
+  SERVICES: "auth.industryServices",
+  APPOINTMENTS: "auth.industryAppointments",
+  OTHER: "auth.industryOther",
   RETAIL: "st.indRetail",
   RESTAURANTS: "st.indRestaurants",
-  REAL_ESTATE: "st.indRealEstate",
   HEALTH: "st.indHealth",
   EDUCATION: "st.indEducation",
-  SERVICES: "st.indServices",
   TECH: "st.indTech",
-  OTHER: "st.indOther",
 };
 
 const ROLE_LABEL: Record<Role, string> = {
@@ -356,7 +374,7 @@ function TeamTab() {
           isAdmin ? (
           <Dialog open={inviteOpen} onOpenChange={closeInvite}>
             <DialogTrigger asChild>
-              <Button size="sm" className="h-11 sm:h-9">
+              <Button size="sm" className="min-h-11 sm:min-h-8">
                 <UserPlus className="size-4" />
                 {t("st.invite")}
               </Button>
@@ -516,7 +534,9 @@ function TeamTab() {
                           (m.role === "ADMIN" && !isOwner)
                         }
                       >
-                        <SelectTrigger className="w-36">
+                        {/* size="sm": in-table control — matches the leads and
+                            inbox tables so every in-row select is the same height. */}
+                        <SelectTrigger size="sm" className="w-36">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1160,7 +1180,7 @@ function IntegrationsTab() {
         actions={
           <Dialog open={whOpen} onOpenChange={closeWh}>
             <DialogTrigger asChild>
-              <Button size="sm" className="h-11 sm:h-9">
+              <Button size="sm" className="min-h-11 sm:min-h-8">
                 <Webhook className="size-4" />
                 {t("integrations.addWebhook")}
               </Button>

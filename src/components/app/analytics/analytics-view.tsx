@@ -165,7 +165,7 @@ export function AnalyticsView() {
               <Button
                 size="sm"
                 variant="outline"
-                className="h-11 px-3.5 sm:h-8"
+                className="min-h-11 px-3.5 sm:min-h-8"
                 onClick={exportCsv}
                 disabled={exporting}
                 title={t("exports.exportHint")}
@@ -180,7 +180,7 @@ export function AnalyticsView() {
                   key={r.key}
                   size="sm"
                   variant={range.key === r.key ? "default" : "ghost"}
-                  className="h-11 px-3 text-xs sm:h-8"
+                  className="min-h-11 px-3 text-xs sm:min-h-8"
                   onClick={() => setRange({ key: r.key })}
                 >
                   {t(r.labelKey)}
@@ -191,7 +191,7 @@ export function AnalyticsView() {
                   <Button
                     size="sm"
                     variant={range.key === "custom" ? "default" : "ghost"}
-                    className="h-11 px-3 text-xs sm:h-8"
+                    className="min-h-11 px-3 text-xs sm:min-h-8"
                   >
                     {range.key === "custom" && range.from && range.to ? (
                       <span dir="ltr">{range.from} → {range.to}</span>

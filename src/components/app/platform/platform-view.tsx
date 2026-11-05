@@ -157,7 +157,7 @@ export function PlatformView() {
                               onValueChange={(v) => orgAction.mutate({ orgId: tn.id, action: "SET_PLAN", plan: v })}
                               disabled={rowPending}
                             >
-                              <SelectTrigger className="h-8 w-36" aria-label={t("pl.setPlan")}>
+                              <SelectTrigger size="sm" className="w-36" aria-label={t("pl.setPlan")}>
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
