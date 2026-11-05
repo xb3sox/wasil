@@ -21,6 +21,7 @@ import {
   AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X,
 } from "lucide-react";
 import { OverviewView } from "./overview/overview-view";
+import { HelpSheet } from "./help-sheet";
 import { AgentsView } from "./agents/agents-view";
 import { AgentDetail } from "./agents/agent-detail";
 import { KnowledgeView } from "./knowledge/knowledge-view";
@@ -153,6 +154,8 @@ export function AppShell() {
   const setActiveOrg = useApp((s) => s.setActiveOrg);
   const qc = useQueryClient();
   const { toast } = useToast();
+  // In-app Help Center sheet (account menu) — no new tab, no standalone page.
+  const [helpOpen, setHelpOpen] = React.useState(false);
 
   const usage = useQuery({
     queryKey: ["usage-summary"],
@@ -503,6 +506,9 @@ export function AppShell() {
         </SheetContent>
       </Sheet>
 
+      {/* Help Center — opens inside the product (account menu trigger). */}
+      <HelpSheet open={helpOpen} onOpenChange={setHelpOpen} />
+
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
         <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
@@ -655,11 +661,9 @@ export function AppShell() {
                 )}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <a href="/help" target="_blank" rel="noopener">
+              <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setHelpOpen(true); }}>
                   <Info className="size-4" />
                   {t("helpCenter")}
-                </a>
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={async () => {
