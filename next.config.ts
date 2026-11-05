@@ -34,6 +34,10 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   reactStrictMode: true,
+  // Hide the floating Next.js dev-tools badge (the angular "N" bubble in the
+  // screen corner). It leaked onto every page in dev — most visibly on the
+  // standalone Help Center tab — and was mistaken for third-party branding.
+  devIndicators: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
