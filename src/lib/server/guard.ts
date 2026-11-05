@@ -13,6 +13,35 @@ const ROLE_LEVEL: Record<string, number> = {
   OWNER: 5,
 };
 
+/**
+ * CANONICAL ROLES MATRIX (client `can()` in store.ts + NAV table in
+ * app-shell.tsx mirror this — keep all three in sync when changing gates).
+ *
+ * | View / capability        | Nav minRole    | Server gate (requireAuth)         |
+ * |--------------------------|----------------|-----------------------------------|
+ * | overview (KPIs, charts)  | VIEWER         | analytics/usage/onboarding VIEWER |
+ * | analytics                | VIEWER         | VIEWER (agents table embedded)    |
+ * | notifications bell       | VIEWER         | VIEWER (click → inbox only SA+)   |
+ * | inbox (read + reply)     | SUPPORT_AGENT  | SUPPORT_AGENT (list/detail/msg)   |
+ * | leads / appointments     | SUPPORT_AGENT  | SUPPORT_AGENT (incl. export)      |
+ * | agent playground         | (in detail)    | SUPPORT_AGENT                     |
+ * | agents (create/publish)  | AGENT_MANAGER  | AGENT_MANAGER (delete = ADMIN)    |
+ * | knowledge (sources/FAQ)  | AGENT_MANAGER  | AGENT_MANAGER (reindex = ADMIN)   |
+ * | conversations CSV export | (in analytics) | AGENT_MANAGER                     |
+ * | channels                 | ADMIN          | ADMIN (connect/simulate/disconnect)|
+ * | billing / subscribe      | ADMIN          | ADMIN                             |
+ * | settings (org/team/audit)| ADMIN          | ADMIN (team read tightened)       |
+ * | data export              | (in settings)  | ADMIN                             |
+ * | ownership transfer       | (in settings)  | OWNER                             |
+ * | data delete-all          | (in settings)  | OWNER                             |
+ * | platform console         | VIEWER + staff | requirePlatformAdmin (orthogonal) |
+ *
+ * Landing view per role: overview (deep-link guard + role-change guard both
+ * bounce there; the notification bell routes below-SUPPORT_AGENT to overview).
+ * Platform staff boot inside the seeded Wasil-HQ workspace so the shell's
+ * active-org requirement is always satisfied (see demo.ts).
+ */
+
 export function roleAtLeast(role: string, min: Role): boolean {
   return (ROLE_LEVEL[role] ?? 0) >= (ROLE_LEVEL[min] ?? 99);
 }

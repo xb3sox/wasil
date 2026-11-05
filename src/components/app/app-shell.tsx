@@ -208,7 +208,13 @@ export function AppShell() {
     }
     // LEAD/ESCALATION/APPOINTMENT rows carry a conversation id in resourceRef;
     // deep-link the inbox through the store (mirrors ?view=inbox&conv=…).
-    if (n.resourceRef) navigate("inbox", { conversationId: n.resourceRef });
+    // Roles matrix: the bell is VIEWER-visible, but inbox is SUPPORT_AGENT+ —
+    // landing a lesser role on a gated view would just trigger the deep-link
+    // bounce toast, so observers go to their dashboard root instead.
+    if (n.resourceRef) {
+      if (can(useApp.getState().activeRole, "SUPPORT_AGENT")) navigate("inbox", { conversationId: n.resourceRef });
+      else navigate("overview");
+    }
   };
 
   // URL ⇄ view sync: a hard refresh (or shared link) on ?view=… reopens that
