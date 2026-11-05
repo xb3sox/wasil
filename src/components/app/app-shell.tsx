@@ -18,10 +18,10 @@ import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/l
 import {
   Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
   Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2, Sparkles,
-  AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X,
+  AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X, LifeBuoy,
 } from "lucide-react";
 import { OverviewView } from "./overview/overview-view";
-import { HelpSheet } from "./help-sheet";
+import { HelpView } from "./help/help-view";
 import { AgentsView } from "./agents/agents-view";
 import { AgentDetail } from "./agents/agent-detail";
 import { KnowledgeView } from "./knowledge/knowledge-view";
@@ -76,6 +76,8 @@ interface NavItem {
 const NAV: NavItem[] = [
   { view: "overview", icon: LayoutDashboard, labelKey: "nav.overview", minRole: "VIEWER", group: "work" },
   { view: "inbox", icon: InboxIcon, labelKey: "nav.inbox", minRole: "SUPPORT_AGENT", group: "work" },
+  // Help Center: a first-class, searchable view — visible to every role.
+  { view: "help", icon: LifeBuoy, labelKey: "nav.help", minRole: "VIEWER", group: "work" },
   { view: "agents", icon: Bot, labelKey: "nav.agents", minRole: "AGENT_MANAGER", group: "intelligence" },
   { view: "knowledge", icon: BookOpen, labelKey: "nav.knowledge", minRole: "AGENT_MANAGER", group: "intelligence" },
   { view: "leads", icon: Users, labelKey: "nav.leads", minRole: "SUPPORT_AGENT", group: "business" },
@@ -154,8 +156,6 @@ export function AppShell() {
   const setActiveOrg = useApp((s) => s.setActiveOrg);
   const qc = useQueryClient();
   const { toast } = useToast();
-  // In-app Help Center sheet (account menu) — no new tab, no standalone page.
-  const [helpOpen, setHelpOpen] = React.useState(false);
 
   const usage = useQuery({
     queryKey: ["usage-summary"],
@@ -506,9 +506,6 @@ export function AppShell() {
         </SheetContent>
       </Sheet>
 
-      {/* Help Center — opens inside the product (account menu trigger). */}
-      <HelpSheet open={helpOpen} onOpenChange={setHelpOpen} />
-
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
         <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
@@ -661,7 +658,7 @@ export function AppShell() {
                 )}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={(e) => { e.preventDefault(); setHelpOpen(true); }}>
+              <DropdownMenuItem onSelect={() => navigate("help")}>
                   <Info className="size-4" />
                   {t("helpCenter")}
               </DropdownMenuItem>
@@ -750,6 +747,7 @@ export function AppShell() {
             {view === "billing" && <BillingView />}
             {view === "settings" && <SettingsView />}
             {view === "platform" && <PlatformView />}
+            {view === "help" && <HelpView />}
           </div>
         </main>
       </div>

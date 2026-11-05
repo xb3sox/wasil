@@ -57,6 +57,7 @@ const VIEW_MIN_ROLE: Record<View, "VIEWER" | "SUPPORT_AGENT" | "AGENT_MANAGER" |
   billing: "ADMIN",
   settings: "ADMIN",
   platform: "VIEWER",
+  help: "VIEWER",
 };
 
 const STEP_LABEL: Record<string, string> = {

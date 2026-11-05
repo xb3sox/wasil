@@ -163,6 +163,13 @@
   .font-display {
     font-weight: 700;
   }
+  /* Help search: hide the native WebKit clear (×) — the component renders
+     its own accessible clear button, otherwise two × appear side by side. */
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
   /* Elegant thin scrollbars */
   .scroll-slim::-webkit-scrollbar {
     width: 6px;

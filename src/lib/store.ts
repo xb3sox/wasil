@@ -14,7 +14,8 @@ export type View =
   | "channels"
   | "billing"
   | "settings"
-  | "platform";
+  | "platform"
+  | "help";
 
 const VIEWS: View[] = [
   "overview",
@@ -29,6 +30,7 @@ const VIEWS: View[] = [
   "billing",
   "settings",
   "platform",
+  "help",
 ];
 
 export function isView(v: string | null | undefined): v is View {
