@@ -38,6 +38,16 @@ const nextConfig: NextConfig = {
   // screen corner). It leaked onto every page in dev — most visibly on the
   // standalone Help Center tab — and was mistaken for third-party branding.
   devIndicators: false,
+  // OOM fix (sandbox, 4GB): without a cap, Turbopack's internal caches grow
+  // with activity until the kernel OOM-kills next-server at ~2.0GB (users saw
+  // gateway "Internal Server Error" — see DECISIONS D18). 1.5GB (bytes) makes
+  // Turbopack shed caches before reaching the kernel's kill line; the dev
+  // watchdog (scripts/dev-watchdog.sh, RSS guard 1.85GB) stays as backstop.
+  // NOTE: Next 16.1.3 has no persistent dev-cache option (probed the zod
+  // schema — turbopack.fileSystemCacheForDev does not exist here).
+  experimental: {
+    turbopackMemoryLimit: 1610612736,
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

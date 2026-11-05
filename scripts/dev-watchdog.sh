@@ -20,7 +20,11 @@
 LOG=/home/z/my-project/dev-watchdog.log
 PROJECT=/home/z/my-project
 URL=http://localhost:3000/
-RSS_LIMIT_KB=${RSS_LIMIT_KB:-1850000}
+RSS_LIMIT_KB=${RSS_LIMIT_KB:-1750000}   # anon MB baseline ~1400; kernel kills ~anon 2000
+# Anti-thrash: if two restarts happen within this window, pause before the next
+# one so a pathological load can't turn the guard into a restart loop.
+BACKOFF_SEC=${BACKOFF_SEC:-120}
+last_restart=0
 
 alive() {
   curl -s -o /dev/null --max-time 10 "$URL"
@@ -29,7 +33,14 @@ alive() {
 server_rss_kb() {
   local pid
   pid=$(pgrep -f "next-server" | head -1)
-  [ -n "$pid" ] && ps -o rss= -p "$pid" 2>/dev/null | tr -d ' '
+  [ -n "$pid" ] || return
+  # Guard on ANONYMOUS memory (what the kernel OOM-killer actually acts on),
+  # not total RSS — post-fix, Turbopack sheds caches to disk and those
+  # file-backed pages inflate RSS while being harmlessly evictable.
+  local anon
+  anon=$(rg -o "^Anonymous:\s+\d+" /proc/"$pid"/smaps_rollup 2>/dev/null | rg -o "\d+")
+  if [ -n "$anon" ]; then echo "$anon"; return; fi
+  ps -o rss= -p "$pid" 2>/dev/null | tr -d ' '
 }
 
 prewarm() {
@@ -40,6 +51,13 @@ prewarm() {
 }
 
 restart_server() {
+  # Backoff: if the previous restart was less than 120s ago, wait first.
+  local now; now=$(date +%s)
+  if [ $((now - last_restart)) -lt "$BACKOFF_SEC" ]; then
+    echo "[$(date '+%F %T')] backoff: restarting again too soon — waiting ${BACKOFF_SEC}s" >> "$LOG"
+    sleep "$BACKOFF_SEC"
+  fi
+  last_restart=$(date +%s)
   echo "[$(date '+%F %T')] restarting dev server — reason: $1" >> "$LOG"
   # Preserve crash evidence before the new boot truncates dev.log.
   [ -f "$PROJECT/dev.log" ] && cp "$PROJECT/dev.log" "$PROJECT/dev.log.prev" 2>/dev/null
@@ -62,7 +80,7 @@ restart_server() {
   fi
 }
 
-echo "[$(date '+%F %T')] watchdog v2 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB)" >> "$LOG"
+echo "[$(date '+%F %T')] watchdog v3 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s)" >> "$LOG"
 
 while true; do
   # --- Memory guard (checked before health so we act before OOM) ---

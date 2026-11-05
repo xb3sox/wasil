@@ -70,7 +70,7 @@ Saudi-first Arabic AI-agent SaaS platform. Statuses: `[x]` done+verified, `[~]` 
 - [x] Settings: workspace, team, data controls (JSON export, destructive delete with typed confirmation, retention), audit log viewer
 
 ## Ops
-- [x] Sandbox self-healing dev-server watchdog (`scripts/dev-watchdog.sh`): 30s health checks, proactive restart on RSS > 1.85GB (between warm plateau and kernel OOM kill line), previous log preserved as `dev.log.prev`, hot routes pre-warmed after every restart (DECISIONS D18)
+- [x] OOM root-cause fix + self-healing: Turbopack cache cap (1.5GB) + V8 heap cap (1GB) in config/scripts; watchdog (`scripts/dev-watchdog.sh`) with anon-memory guard 1.75GB, 120s anti-thrash backoff, `dev.log.prev` forensics, post-restart pre-warm (DECISIONS D18)
 - [x] Docs aligned to the default tech stack: README (name/stack/scripts/structure/watchdog), `.env.example`, `package.json` identity (`wasil-ai` 1.0.0 + lock sync), Dockerfile
 
 ## Verification (executed)

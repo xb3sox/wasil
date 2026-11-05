@@ -50,11 +50,9 @@ Recommended: `REDIS_URL` (only for multi-instance rate limiting), `CRON_SECRET`,
 Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
 
 ## Sandbox dev-ops (self-healing watchdog)
-The sandbox runs with 4GB RAM; the Turbopack dev server plateaus around 1.6–1.8GB RSS and, under sustained activity, keeps growing until the kernel OOM-kills it at ~2.0GB (surfaced to users as "Internal Server Error" from the gateway). `scripts/dev-watchdog.sh` runs detached and:
-- health-checks port 3000 every 30s and restarts `bun run dev` if dead;
-- **proactively** restarts if `next-server` RSS exceeds 1.85GB — *between* the warm plateau and the kernel's observed kill line — so a controlled ~15s pre-warmed restart replaces random deaths;
-- preserves the previous `dev.log` as `dev.log.prev` for crash forensics;
-- pre-warms hot routes after every restart, so users never hit the cold-compile window.
+The sandbox runs with 4GB RAM; without limits the dev server's memory grows under activity until the kernel OOM-kills it at ~2.0GB anonymous (surfaced to users as "Internal Server Error" from the gateway). Two layers fix this:
+1. **Root cause** — `next.config.ts` caps Turbopack's internal caches (`experimental.turbopackMemoryLimit: 1.5GB`, so it sheds caches instead of growing into the kill zone) and the dev script caps the V8 heap (`NODE_OPTIONS=--max-old-space-size=1024`, so GC runs under pressure).
+2. **Backstop** — `scripts/dev-watchdog.sh` runs detached: 30s health checks, a guard on the server's **anonymous** memory (>1.75GB → controlled restart, well below the kernel's ~2.0GB kill line), 120s anti-thrash backoff, previous `dev.log` preserved as `dev.log.prev`, and hot routes pre-warmed after every restart (no cold-compile window).
 
 Start once per sandbox boot (log: `dev-watchdog.log`):
 ```bash
