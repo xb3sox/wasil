@@ -50,9 +50,9 @@ Recommended: `REDIS_URL` (only for multi-instance rate limiting), `CRON_SECRET`,
 Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
 
 ## Sandbox dev-ops (self-healing watchdog)
-The sandbox runs with 4GB RAM; the Turbopack dev server plateaus around 1.8GB RSS and the kernel OOM-kills it under memory pressure (surfaced to users as "Internal Server Error" from the gateway). `scripts/dev-watchdog.sh` runs detached and:
+The sandbox runs with 4GB RAM; the Turbopack dev server plateaus around 1.6–1.8GB RSS and, under sustained activity, keeps growing until the kernel OOM-kills it at ~2.0GB (surfaced to users as "Internal Server Error" from the gateway). `scripts/dev-watchdog.sh` runs detached and:
 - health-checks port 3000 every 30s and restarts `bun run dev` if dead;
-- **proactively** restarts if `next-server` RSS exceeds 2.3GB (observed warm plateau: ~1.82GB) — a controlled restart beats a random OOM death;
+- **proactively** restarts if `next-server` RSS exceeds 1.85GB — *between* the warm plateau and the kernel's observed kill line — so a controlled ~15s pre-warmed restart replaces random deaths;
 - preserves the previous `dev.log` as `dev.log.prev` for crash forensics;
 - pre-warms hot routes after every restart, so users never hit the cold-compile window.
 

@@ -2,16 +2,16 @@
 # Wasil AI dev-server watchdog (v2).
 #
 # Why: this sandbox has 4GB RAM. The Next.js dev server (Turbopack) plateaus
-# around 1.8GB RSS once warm; if a recompile spike coincides with other
-# memory-heavy processes, the kernel OOM-killer terminates next-server and the
+# around 1.6-1.8GB RSS and, under sustained activity, keeps growing until the
+# kernel OOM-killer terminates next-server at ~1.99GB (observed twice) and the
 # app goes down (gateway shows "Internal Server Error").
 #
 # What it does:
 #   1. Health check every 30s — restarts `bun run dev` if port 3000 is dead.
-#   2. Memory guard — if next-server RSS exceeds RSS_LIMIT_KB (default ~2.3GB,
-#      well above the observed 1.85GB warm plateau), restarts proactively so
-#      the OOM-killer never strikes at a random moment. A controlled restart
-#      (~15s, pre-warmed) beats a random death.
+#   2. Memory guard — if next-server RSS exceeds RSS_LIMIT_KB (default 1.85GB,
+#      i.e. BETWEEN the warm plateau and the kernel's observed kill line),
+#      restarts proactively so the OOM-killer never strikes at a random moment.
+#      A controlled ~15s pre-warmed restart beats a random death.
 #   3. Preserves the previous dev.log as dev.log.prev on every restart
 #      (crash evidence; tee truncates dev.log on boot).
 #   4. Pre-warms hot routes after every restart so the first user request is
@@ -20,7 +20,7 @@
 LOG=/home/z/my-project/dev-watchdog.log
 PROJECT=/home/z/my-project
 URL=http://localhost:3000/
-RSS_LIMIT_KB=${RSS_LIMIT_KB:-2300000}
+RSS_LIMIT_KB=${RSS_LIMIT_KB:-1850000}
 
 alive() {
   curl -s -o /dev/null --max-time 10 "$URL"
