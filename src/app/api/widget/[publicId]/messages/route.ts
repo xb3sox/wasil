@@ -67,7 +67,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       where: { conversationId: conv.id, senderType: { not: "NOTE" } },
       orderBy: { createdAt: "desc" },
       take: 50,
-      select: { id: true, senderType: true, content: true, createdAt: true },
+      select: { id: true, senderType: true, content: true, createdAt: true, rating: true, ratingNote: true },
     });
     rows.reverse();
 
@@ -80,6 +80,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
           senderType: m.senderType,
           content: m.content,
           createdAt: m.createdAt.toISOString(),
+          rating: m.rating,
+          ratingNote: m.ratingNote,
         })),
       }),
       cors,

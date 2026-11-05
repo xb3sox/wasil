@@ -46,6 +46,12 @@ interface ChatMsg {
   /** AGENT (human staff) reply — never gets CSAT thumbs, like the widget. */
   staff?: boolean;
   rating?: "UP" | "DOWN";
+  /** Persisted thumbs-down comment (hydrated from the thread). */
+  note?: string;
+  /** Thumbs-down comment draft — client-local, per message. */
+  noteDraft?: string;
+  /** Thumbs-down comment submitted — the form swaps to a thanks line. */
+  noteSent?: boolean;
 }
 
 interface SessionInfo {
@@ -60,6 +66,8 @@ interface ThreadMessage {
   senderType: string;
   content: string;
   createdAt?: string;
+  rating?: "UP" | "DOWN" | null;
+  ratingNote?: string | null;
 }
 
 interface ThreadResponse {
@@ -151,7 +159,17 @@ function rowToMsg(row: ThreadMessage): ChatMsg | null {
     case "VISITOR":
       return { key, role: "user", content: row.content };
     case "AI":
-      return { key, role: "assistant", content: row.content, serverId: row.id };
+      // Hydrate the persisted CSAT mark so thumbs show as already-rated
+      // after a reload instead of silently re-arming (double-rating bug).
+      return {
+        key,
+        role: "assistant",
+        content: row.content,
+        serverId: row.id,
+        rating: row.rating ?? undefined,
+        note: row.ratingNote ?? undefined,
+        noteSent: row.ratingNote ? true : undefined,
+      };
     case "AGENT":
       return { key, role: "assistant", content: row.content, serverId: row.id, staff: true };
     case "SYSTEM":
@@ -635,6 +653,7 @@ export default function ChatClient({
                       aria-label={strings.rateUp}
                       title={strings.rateUp}
                       disabled={!!m.rating}
+                      aria-pressed={m.rating === "UP"}
                       onClick={() => rate(m.key, m.serverId!, "UP")}
                       className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
                         m.rating === "UP" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
@@ -648,6 +667,7 @@ export default function ChatClient({
                       aria-label={strings.rateDown}
                       title={strings.rateDown}
                       disabled={!!m.rating}
+                      aria-pressed={m.rating === "DOWN"}
                       onClick={() => rate(m.key, m.serverId!, "DOWN")}
                       className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
                         m.rating === "DOWN" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"

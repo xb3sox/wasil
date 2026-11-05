@@ -738,6 +738,8 @@ export function InboxView() {
                     content={m.content}
                     citations={m.meta?.citations}
                     simulate={m.meta?.simulation}
+                    rating={m.rating}
+                    ratingNote={m.ratingNote}
                   />
                 ))
               )}

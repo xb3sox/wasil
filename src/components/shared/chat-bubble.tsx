@@ -2,7 +2,7 @@
 import { cn } from "@/lib/utils";
 import { textDirection } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { Bot, User, StickyNote, Info } from "lucide-react";
+import { Bot, User, StickyNote, Info, ThumbsUp, ThumbsDown } from "lucide-react";
 import type { Citation, SenderType } from "@/lib/types";
 
 export function ChatBubble({
@@ -10,11 +10,17 @@ export function ChatBubble({
   content,
   citations,
   simulate,
+  rating,
+  ratingNote,
 }: {
   senderType: SenderType;
   content: string;
   citations?: Citation[];
   simulate?: boolean;
+  /** Persisted visitor CSAT mark (AI replies only) — read-only in the dashboard. */
+  rating?: "UP" | "DOWN" | null;
+  /** Comment the visitor attached to the rating. */
+  ratingNote?: string | null;
 }) {
   const { t } = useI18n();
   const isVisitor = senderType === "VISITOR";
@@ -79,6 +85,32 @@ export function ChatBubble({
           <span className="mt-0.5 block text-[10px] text-muted-foreground" dir={dir}>
             {t("inbox.simulatedTag")}
           </span>
+        )}
+        {/* Visitor CSAT — read-only badge so staff sees feedback without an
+            editor (the widget owns rating; the dashboard only mirrors it). */}
+        {senderType === "AI" && (rating || ratingNote) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5" dir="auto">
+            {rating && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
+                  rating === "UP" ? "border-success/40 bg-success/10 text-success" : "border-destructive/40 bg-destructive/10 text-destructive",
+                )}
+              >
+                {rating === "UP" ? <ThumbsUp className="size-3" aria-hidden /> : <ThumbsDown className="size-3" aria-hidden />}
+                <span>{rating === "UP" ? t("csat.up") : t("csat.down")}</span>
+              </span>
+            )}
+            {ratingNote && (
+              <span
+                className="inline-flex max-w-56 items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                title={t("csat.note")}
+              >
+                <StickyNote className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">{ratingNote}</span>
+              </span>
+            )}
+          </div>
         )}
       </div>
       {isVisitor && (

@@ -112,7 +112,9 @@ function SelectItem({
       )}
       {...props}
     >
-      <span className="absolute start-2 flex size-3.5 items-center justify-center">
+      {/* Check sits on the trailing edge (end) where `pe-8` reserves space —
+          `start-2` overlapped the item text in both LTR and RTL. */}
+      <span className="absolute end-2 flex size-3.5 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
           <CheckIcon className="size-4" />
         </SelectPrimitive.ItemIndicator>

@@ -198,6 +198,9 @@ export const core = {
       rated: "{n} تقييم",
       ratedFew: "{n} تقييمات",
       noRatings: "لا توجد تقييمات بعد — تقييمات الزوار من الويدجت تظهر هنا",
+      up: "رد مفيد",
+      down: "رد غير مفيد",
+      note: "تعليق الزائر",
     },
     topics: {
       title: "المواضيع الأكثر تكرارًا",
@@ -447,6 +450,9 @@ export const core = {
       rated: "{n} ratings",
       ratedFew: "{n} ratings",
       noRatings: "No ratings yet — visitor ratings from the widget appear here",
+      up: "Helpful reply",
+      down: "Not helpful",
+      note: "Visitor comment",
     },
     topics: {
       title: "Trending topics",
