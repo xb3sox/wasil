@@ -10,6 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
+import {
+  MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
+  MessageScrollerProvider, MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/shared/ui-bits";
 import { RotateCcw, SendHorizontal, Sparkles } from "lucide-react";
 
@@ -42,26 +46,13 @@ export function Playground({
   const [streamText, setStreamText] = React.useState("");
   const conversationRef = React.useRef<string | null>(null);
   const cancelRef = React.useRef<(() => void) | null>(null);
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   React.useEffect(() => () => cancelRef.current?.(), []);
 
-  // Stick-to-bottom only while the reader is already at (or near) the bottom —
-  // same rule as the inbox log. Unconditionally forcing scrollTop on every
-  // delta used to yank the user back down while they scrolled up a long reply.
-  const stickRef = React.useRef(true);
-  const onMessagesScroll = React.useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  }, []);
-
-  React.useEffect(() => {
-    if (!stickRef.current) return;
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, streamText, streaming]);
+  // Stick-to-bottom / stream-follow / jump-to-latest are owned by
+  // MessageScroller (autoScroll + defaultScrollPosition="end") — the
+  // hand-rolled stickRef/scrollTop logic is gone (ISSUE-044).
 
   // Auto-resize keyed on the VALUE, not the native input event: suggestion
   // chips set the textarea programmatically (no input event fires), which
@@ -77,8 +68,6 @@ export function Playground({
     const text = (raw ?? input).trim();
     if (!text || streaming) return;
     setInput("");
-    // A fresh send always means the user wants to follow the reply.
-    stickRef.current = true;
     setMessages((m) => [...m, { id: nextId(), senderType: "VISITOR", content: text }]);
     setStreaming(true);
     setStreamText("");
@@ -159,41 +148,48 @@ export function Playground({
         </div>
       )}
 
-      {/* Messages */}
-      <div
-        ref={scrollRef}
-        onScroll={onMessagesScroll}
-        className={cn("scroll-slim flex flex-1 flex-col gap-3 overflow-y-auto p-4", compact ? "h-[300px]" : "h-[420px]")}
-        role="log"
-        aria-live="polite"
-        aria-label={t("agents.pgTitle")}
-      >
-        {hasGreeting ? <ChatBubble senderType="AI" content={greeting as string} /> : null}
+      {/* Messages — MessageScroller owns scroll follow + jump-to-latest */}
+      <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+        <MessageScroller
+          className={cn(compact ? "h-[300px]" : "h-[420px]")}
+          aria-label={t("agents.pgTitle")}
+        >
+          <MessageScrollerViewport className="scroll-slim" aria-label={t("agents.pgTitle")}>
+            <MessageScrollerContent className="gap-3 p-4">
+              {hasGreeting ? (
+                <MessageScrollerItem messageId="greeting">
+                  <ChatBubble senderType="AI" content={greeting as string} />
+                </MessageScrollerItem>
+              ) : null}
 
-        {showEmptyHint ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
-              <Sparkles className="size-5" />
-            </span>
-            <p className="text-sm font-semibold">{t("agents.pgEmptyTitle")}</p>
-            <p className="max-w-xs text-xs text-muted-foreground">{t("agents.pgEmptyDesc")}</p>
-          </div>
-        ) : null}
+              {showEmptyHint ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-10 text-center">
+                  <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
+                    <Sparkles className="size-5" />
+                  </span>
+                  <p className="text-sm font-semibold">{t("agents.pgEmptyTitle")}</p>
+                  <p className="max-w-xs text-xs text-muted-foreground">{t("agents.pgEmptyDesc")}</p>
+                </div>
+              ) : null}
 
-        {messages.map((m) => (
-          <ChatBubble key={m.id} senderType={m.senderType} content={m.content} citations={m.citations} />
-        ))}
+              {messages.map((m) => (
+                <MessageScrollerItem key={m.id} messageId={m.id}>
+                  <ChatBubble senderType={m.senderType} content={m.content} citations={m.citations} />
+                </MessageScrollerItem>
+              ))}
 
-        {streaming ? (
-          streamText ? (
-            <ChatBubble senderType="AI" content={`${streamText}▍`} />
-          ) : (
-            <div className="ps-9">
-              <TypingDots label={t("agents.pgThinking")} />
-            </div>
-          )
-        ) : null}
-      </div>
+              {streaming ? (
+                streamText ? (
+                  <ChatBubble senderType="AI" content={`${streamText}▍`} />
+                ) : (
+                  <TypingDots label={t("agents.pgThinking")} />
+                )
+              ) : null}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton direction="end" />
+        </MessageScroller>
+      </MessageScrollerProvider>
 
       {/* Suggestions + input */}
       <div className="border-t p-3">
