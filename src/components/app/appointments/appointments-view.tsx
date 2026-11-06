@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -118,25 +119,30 @@ export function AppointmentsView() {
         <AlertDescription>{t("biz.appointments.info")}</AlertDescription>
       </Alert>
 
-      {/* Status chips */}
-      <div className="scroll-slim flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t("common.status")}>
+      {/* Status chips — shadcn ToggleGroup (single) replaces the hand-rolled
+          button array; value guard prevents deselect-to-empty (type="single"
+          allows unsetting). */}
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        value={filter}
+        onValueChange={(v) => {
+          if (v) setFilter(v as "ALL" | AppointmentStatus);
+        }}
+        className="scroll-slim w-full gap-1.5 overflow-x-auto rounded-none bg-transparent pb-1 shadow-none"
+        aria-label={t("common.status")}
+      >
         {(["ALL", ...APPT_STATUSES] as const).map((s) => (
-          <button
+          <ToggleGroupItem
             key={s}
-            type="button"
-            onClick={() => setFilter(s)}
-            aria-pressed={filter === s}
-            className={cn(
-              "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-9",
-              filter === s
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-            )}
+            value={s}
+            className="flex-none min-h-11 rounded-full px-3.5 text-xs font-medium first:rounded-full last:rounded-full data-[variant=outline]:border data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary sm:min-h-9"
           >
             {s === "ALL" ? t("biz.appointments.all") : t(`status.${s}`)}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
 
       {apptsQ.isLoading ? (
         <div className="overflow-hidden rounded-xl border bg-card">
