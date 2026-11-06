@@ -71,13 +71,15 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-035 | 035-frontend-asset-hygiene.md | next/font, next/image, tailwind config fix | EP6 | medium | — |
 | ISSUE-036 | 036-production-readiness-gate.md | Production readiness gate (final validation) | EP1 | critical | ISSUE-004, ISSUE-009, ISSUE-011, ISSUE-012, ISSUE-013, ISSUE-014, ISSUE-016, ISSUE-021, ISSUE-025, ISSUE-031, ISSUE-032, ISSUE-033, ISSUE-034 |
 | ISSUE-037 | 037-spa-view-error-boundaries.md | SPA view error boundaries | EP6 | medium | — |
+| ISSUE-038 | 038-billing-period-daily-reset-bug.md | Billing period is DAY-granular — monthly caps reset daily (found by ISSUE-031 suite) | EP6 | high | — |
+| ISSUE-039 | 039-mapped-ipv6-ssrf-bypass.md | SSRF blocklist bypass via IPv4-mapped IPv6 hex literals (found by ISSUE-031 suite) | EP3 | high | — |
 
 ## Execution waves (dependency-safe; within a wave = parallel-safe unless noted)
 
 | Wave | Issues | Notes |
 |---|---|---|
 | 1 — foundations (docs/process/tests) | 001, 002, 003, 006, 007, 011, 016, 020, 021, 022, 023, 031, 032, 033 | All parallel-safe; 032 after 031 (same wave). Conflicts: 001 (here) & 008 (wave 2) both touch README → sequence 001→008. 023 touches many view files — run solo or coordinate. |
-| 2 — security & CI core | 004 (after 031), 005 (after 002), 008 (after 001), 010, 012, 013, 014, 018, 024, 035 | Conflicts: 010 & 014 & 013 all touch `src/lib/server/*` — parallel-safe (different files), coordinate on `config.ts` (010). |
+| 2 — security & CI core | 004 (after 031), 005 (after 002), 008 (after 001), 010, 012, 013, 014, 018, 024, 035, 038, 039 | Conflicts: 010 & 014 & 013 all touch `src/lib/server/*` — parallel-safe (different files), coordinate on `config.ts` (010). 038 touches `usage.ts` only; 039 touches `ingest.ts` only — both parallel-safe and unblock nothing (can run anytime after 031 lands). |
 | 3 — scale, embed & resilience | 009, 015 (after 014), 017 (after 010), 025 (after 009), 026, 034 (after 014), 037 | 009 → 025 (both touch CSP config). 037 touches `app-shell.tsx` only — parallel-safe. |
 | 4 — external prerequisites | 027 (after 012), 028 (after 027), 029 (after 016), 030 (after 012) | Blocked on credentials/legal; prepare code behind flags. |
 | 5 — gate | 036 | Runs last; re-validates everything. |

@@ -55,3 +55,16 @@ All 17 applicable domains assessed (see COVERAGE_MATRIX); every non-excluded gap
 - Docker runtime hardening (ISSUE-034) verifiable only in CI/local-docker, not this sandbox.
 - OpenAPI (033) will drift unless regenerated when routes change — mitigate via CI check in ISSUE-004 scope note.
 - Postgres migration (014) needs a real staging environment to validate beyond compose.
+
+## Addenda (post-report net-new gaps, found by the ISSUE-031 suite)
+The regression suite's first run — its intended purpose — surfaced two
+verified gaps, filed as ISSUE-038 and ISSUE-039 (indexed in README.md, wave 2):
+- **ISSUE-038 (EP6, high)** — `currentPeriodStart` (usage.ts:10-18) is
+  DAY-granular despite its "billing month" docstring (en-CA `{year, month,
+  day}` → `YYYY-MM-DD`): monthly plan caps reset daily (~30× overage).
+  Pinned as-implemented in `tests/unit/usage-period.test.ts`.
+- **ISSUE-039 (EP3, high)** — `assertSafeWebhookUrl` (ingest.ts:227) is
+  bypassed by IPv4-mapped IPv6 hex literals (`[::ffff:10.0.0.1]` canonicalizes
+  to `[::ffff:a00:1]`; the mapped-IPv4 dotted-quad regex never matches).
+  Pinned as a known gap in `tests/integration/ssrf.test.ts`.
+Issue count is now 39.
