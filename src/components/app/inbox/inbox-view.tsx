@@ -30,6 +30,10 @@ import {
 } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
+import {
+  MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
+  MessageScrollerProvider, MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
@@ -174,21 +178,9 @@ export function InboxView() {
   });
   const messages = React.useMemo(() => msgsQ.data ?? [], [msgsQ.data]);
 
-  // Auto-scroll: stick to bottom only when the user is already near the bottom.
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
-  const stickRef = React.useRef(true);
-  React.useEffect(() => {
-    stickRef.current = true;
-  }, [selectedId]);
-  React.useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
-
-  const onMessagesScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
-  };
+  // Stick-to-bottom / stream-follow are owned by MessageScroller (ISSUE-044);
+  // the Provider is keyed by conversation so a switch remounts it and the
+  // "end" default scroll applies fresh — replacing the old stickRef resets.
 
   const invalidateConv = (id: string | null) => {
     if (id) qc.invalidateQueries({ queryKey: ["conversation", id] });
@@ -233,7 +225,6 @@ export function InboxView() {
       // the user may have switched conversations and started a new draft.
       if (selectedIdRef.current === v.id) {
         setText("");
-        stickRef.current = true;
       }
       qc.invalidateQueries({ queryKey: ["messages", v.id] });
       invalidateConv(v.id);
@@ -338,7 +329,6 @@ export function InboxView() {
   const selectConversation = React.useCallback((id: string) => {
     setSelectedId(id);
     setPane("chat");
-    stickRef.current = true;
     // Never carry a draft across conversations — an un-flushed reply typed for
     // conversation A would otherwise be delivered to B on the next Enter
     // (sendMut posts to the currently selected id). The note toggle too.
@@ -706,54 +696,60 @@ export function InboxView() {
               )}
             </header>
 
-            {/* Messages */}
-            <div
-              ref={scrollRef}
-              onScroll={onMessagesScroll}
-              role="log"
-              aria-live="polite"
-              aria-label={t("inbox.logLabel")}
-              className="scroll-slim min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-4"
-            >
-              {msgsQ.isLoading ? (
-                <div className="space-y-3">
-                  {Array.from({ length: 4 }).map((_, i) => (
-                    <div key={i} className={cn("flex", i % 2 === 0 ? "justify-start" : "justify-end")}>
-                      <Skeleton className={cn("h-10 rounded-2xl", i % 2 === 0 ? "w-2/3" : "w-1/2")} />
-                    </div>
-                  ))}
-                </div>
-              ) : msgsQ.isError ? (
-                <EmptyState
-                  title={t("common.error")}
-                  description={errorMessage(msgsQ.error)}
-                  action={
-                    <Button size="sm" variant="outline" onClick={() => msgsQ.refetch()}>
-                      {t("common.retry")}
-                    </Button>
-                  }
-                />
-              ) : messages.length === 0 ? (
-                <div className="flex h-full items-center justify-center p-4">
-                  <EmptyState icon={MessagesSquare} title={t("inbox.noMessages")} description={t("inbox.noMessagesHint")} />
-                </div>
-              ) : (
-                messages.map((m: MessageDTO) => (
-                  <ChatBubble
-                    key={m.id}
-                    senderType={m.senderType}
-                    content={m.content}
-                    citations={m.meta?.citations}
-                    simulate={m.meta?.simulation}
-                    rating={m.rating}
-                    ratingNote={m.ratingNote}
-                  />
-                ))
-              )}
-              {conv?.status === "AI_HANDLING" && messages.at(-1)?.senderType === "VISITOR" && (
-                <TypingDots label={t("inbox.agentTyping")} />
-              )}
-            </div>
+            {/* Messages — MessageScroller owns follow + jump-to-latest */}
+            <MessageScrollerProvider key={selectedId ?? "none"} autoScroll defaultScrollPosition="end">
+              <MessageScroller className="min-h-0 flex-1">
+                <MessageScrollerViewport
+                  className="scroll-slim overscroll-contain"
+                  role="log"
+                  aria-live="polite"
+                  aria-label={t("inbox.logLabel")}
+                >
+                  <MessageScrollerContent className="gap-2.5 p-4">
+                    {msgsQ.isLoading ? (
+                      <div className="space-y-3">
+                        {Array.from({ length: 4 }).map((_, i) => (
+                          <div key={i} className={cn("flex", i % 2 === 0 ? "justify-start" : "justify-end")}>
+                            <Skeleton className={cn("h-10 rounded-2xl", i % 2 === 0 ? "w-2/3" : "w-1/2")} />
+                          </div>
+                        ))}
+                      </div>
+                    ) : msgsQ.isError ? (
+                      <EmptyState
+                        title={t("common.error")}
+                        description={errorMessage(msgsQ.error)}
+                        action={
+                          <Button size="sm" variant="outline" onClick={() => msgsQ.refetch()}>
+                            {t("common.retry")}
+                          </Button>
+                        }
+                      />
+                    ) : messages.length === 0 ? (
+                      <div className="flex flex-1 items-center justify-center p-4">
+                        <EmptyState icon={MessagesSquare} title={t("inbox.noMessages")} description={t("inbox.noMessagesHint")} />
+                      </div>
+                    ) : (
+                      messages.map((m: MessageDTO) => (
+                        <MessageScrollerItem key={m.id} messageId={m.id}>
+                          <ChatBubble
+                            senderType={m.senderType}
+                            content={m.content}
+                            citations={m.meta?.citations}
+                            simulate={m.meta?.simulation}
+                            rating={m.rating}
+                            ratingNote={m.ratingNote}
+                          />
+                        </MessageScrollerItem>
+                      ))
+                    )}
+                    {conv?.status === "AI_HANDLING" && messages.at(-1)?.senderType === "VISITOR" && (
+                      <TypingDots label={t("inbox.agentTyping")} />
+                    )}
+                  </MessageScrollerContent>
+                </MessageScrollerViewport>
+                <MessageScrollerButton direction="end" />
+              </MessageScroller>
+            </MessageScrollerProvider>
 
             {/* Banners */}
             {status === "RESOLVED" && (
