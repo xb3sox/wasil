@@ -33,3 +33,22 @@ jobs:
           DATABASE_URL: file:./ci.db
           # Keep CI honest: no demo data, no auth secret needed at build time.
           DEMO_MODE: "false"
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Prisma generate
+        run: bun run db:generate
+
+      # globalSetup creates a throwaway SQLite DB (prisma db push) and removes it on teardown.
+      - name: Test
+        run: bun run test
