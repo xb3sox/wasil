@@ -71,12 +71,12 @@ git diff --stat                   # config + small annotations only
 ```
 
 ## Acceptance Criteria
-- [ ] `tsconfig.json` has `noImplicitAny:true`; `tsc --noEmit` exits 0.
-- [ ] `no-unused-vars` at error; `no-explicit-any` error in `src/lib/server/**`;
+- [x] `tsconfig.json` has `noImplicitAny:true`; `tsc --noEmit` exits 0.
+- [x] `no-unused-vars` at error; `no-explicit-any` error in `src/lib/server/**`;
       `no-console` + `exhaustive-deps` at warn with documented allowances.
-- [ ] `bun run lint` exits 0 (staged warnings allowed, each justified inline).
-- [ ] `bun test` green — no behavior change from the tightening.
-- [ ] No mass refactors: diff limited to configs + minimal annotations.
+- [x] `bun run lint` exits 0 (staged warnings allowed, each justified inline).
+- [x] `bun test` green — no behavior change from the tightening.
+- [x] No mass refactors: diff limited to configs + minimal annotations.
 
 ## Context & Hints for AI Agents
 - Order matters: 031's tests before this, stages before fixes. If a stage
@@ -87,3 +87,27 @@ git diff --stat                   # config + small annotations only
   naturally by doing its asset work — leave that rule off here to avoid overlap.
 - Related: ISSUE-031 (prerequisite), ISSUE-018 (console formalization),
   ISSUE-036 (gate asserts strictness landed).
+
+## Execution Notes (2026-11-06)
+- Landed as 5 stage commits (bisectable per constraint):
+  `noImplicitAny:true` (zero fallout — codebase already clean) →
+  `no-unused-vars` error + 25 dead imports/vars removed across 17 files +
+  bare `catch` in widget.js → `no-explicit-any` **error everywhere** (zero
+  hits exist, so stronger than the staged server-only requirement; config
+  comment documents the rationale) → `no-console` warn (32 allowances, all
+  server/ops/seed/instrumentation sites — ISSUE-018 will formalize) →
+  `exhaustive-deps` warn + 8 unambiguous fixes + 4 inline-justified disables.
+- exhaustive-deps fixes: 3× unnecessary `toast` dep (module object), 1×
+  unnecessary `lang` dep, `STRONG_DIR_RE` hoisted to module scope (regex
+  literals are immutable → stable identity, no per-render allocation),
+  2× `sources` wrapped in the rule's own suggested `useMemo`.
+- The 4 agent-detail baseline effects keep field-scoped deps BY DESIGN —
+  whole-`agent` dep would clobber in-progress drafts on every background
+  refetch; each has an inline `-- justified` disable (no silent rule-offs).
+- Dev server was found DOWN mid-session (health 000, no log crash line) —
+  restarted once with the standard `bun run dev`; health 200 afterwards.
+- Browser sanity after deps changes: login → overview renders, zero console
+  errors; usage window shows month-granular count (ISSUE-038 effect visible).
+- Verified final: `bun run test` 139 passed + 2 todo · `bun run typecheck`
+  0 errors · `bun run lint` 0 errors / 33 warnings (32 documented no-console
+  allowances + 1 pre-existing benign font warning) · health 200.
