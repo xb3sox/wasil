@@ -2,7 +2,10 @@
 
 One file = one GitHub issue (`NNN-slug.md`, front-matter id `ISSUE-NNN`). Evidence base:
 `REPOSITORY_ASSESSMENT.md` (domain statuses + file:line proof) · `COVERAGE_MATRIX.md`
-(domain → gap → issue map) · `FINAL_COVERAGE_REPORT.md` (post-generation validation).
+(domain → gap → issue map).
+
+## Landed
+- **ISSUE-031** — vitest regression suite: 138 tests green (`bun run test`); commits `73c0846` + hardening `4846ad2` (independent-review pass closed 4 MAJOR isolation gaps). Its first run surfaced ISSUE-038 + ISSUE-039.
 
 ## Issue schema (every file, no exceptions)
 
@@ -90,7 +93,7 @@ All issues carry `agent-ready` + `production-grade`.
 2. Check `depends_on`; if open, stop and report.
 3. Inspect existing files before modifying; extend, never rebuild working functionality.
 4. Obey **Do Not Modify** scopes; keep diffs minimal.
-5. Verification in sandbox: `bun run lint`, `bun run typecheck`, `bun test` (after ISSUE-031),
+5. Verification in sandbox: `bun run lint`, `bun run typecheck`, `bun run test`,
    targeted browser checks. **Never `next build` beside the dev server** (D18b) — build
    verification happens in CI (ISSUE-004). Use `scripts/load-validate.sh` for memory/hot-path changes.
 6. Never bypass failing checks, disable security controls, or claim done without running the
@@ -100,3 +103,10 @@ All issues carry `agent-ready` + `production-grade`.
    (root stub remains) — aim ADR entries there. `.env.example` (010, 014, 015, 018, 019,
    020, 027, 030, 034) and `ci.yml` (004 owns; 019, 022, 024 add) are multi-issue files —
    coordinate, one edit wins.
+
+## Residual risks (carry into execution)
+- Redis limiter under real load is UNVERIFIED — exercised by ISSUE-010 verification.
+- Docker runtime hardening (ISSUE-034) is verifiable only in CI/local-docker, not this sandbox.
+- OpenAPI (ISSUE-033) will drift unless regenerated on route changes — mitigate via a CI check in ISSUE-004.
+- Postgres migration (ISSUE-014) needs a real staging environment beyond compose.
+- Backlog completion ≠ production readiness — the gate is ISSUE-036.

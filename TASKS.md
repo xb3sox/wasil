@@ -1,6 +1,7 @@
 # Wasil AI — واصل AI — TASKS.md
 
-Saudi-first Arabic AI-agent SaaS platform. Statuses: `[x]` done+verified, `[~]` done (verified via API/browser), `[B]` blocked (external), `[ ]` not implemented.
+Saudi-first Arabic AI-agent SaaS platform. **Product-scope checklist** — statuses: `[x]` done+verified, `[~]` done (verified via API/browser), `[B]` blocked (external), `[ ]` not implemented.
+Production-readiness backlog lives in `docs/issues/` (39 issues, gate = ISSUE-036) · fix history in `docs/archive/PROGRESS-rounds-1-10.md` · decisions in `DECISIONS.md`.
 
 ## P0 — Vertical slices
 
@@ -25,7 +26,7 @@ Saudi-first Arabic AI-agent SaaS platform. Statuses: `[x]` done+verified, `[~]` 
 - [x] Status lifecycle (PENDING/PROCESSING/READY/FAILED) + actionable Arabic error messages
 - [x] Reprocess + delete (cascades chunks; retrieval excludes non-READY)
 - [x] Cross-lingual query expansion (EN → AR knowledge)
-- [~] Ingestion is synchronous (sandbox scale) — background job queue deferred (recorded in DECISIONS)
+- [~] Ingestion is synchronous (sandbox scale) — background job queue deferred (swap point isolated in the ingestion pipeline)
 
 ### SLICE D — Website chatbot & conversations
 - [x] Embeddable vanilla-JS widget (`public/widget.js`) — scoped styles, RTL, mobile panel, persistence
@@ -70,19 +71,17 @@ Saudi-first Arabic AI-agent SaaS platform. Statuses: `[x]` done+verified, `[~]` 
 - [x] Settings: workspace, team, data controls (JSON export, destructive delete with typed confirmation, retention), audit log viewer
 
 ## Ops
-- [x] OOM root-cause fix + self-healing, tuned by measurement: Turbopack cap 512MB + V8 heap 768MB; watchdog v4 anon guard 1.72GB @15s, 120s backoff, `dev.log.prev` forensics, post-restart pre-warm (DECISIONS D18/D18a); load validation harness `scripts/load-validate.sh` — 0 failures/0 OOM over 8min
-- [x] Deployment 500 fixed at the source: production AUTH_SECRET auto-generated + persisted beside the DB; APP_URL enforced only with email configured (DECISIONS D19); `.env.example` recreated/annotated — live deployment needs one redeploy
-- [x] Docs aligned to the default tech stack: README (name/stack/scripts/structure/watchdog), `.env.example`, `package.json` identity (`wasil-ai` 1.0.0 + lock sync), Dockerfile
+- [x] OOM defense + self-healing dev server (watchdog v4.1, measured caps — DECISIONS D18–D18b) and production config auto-bootstrap (D19); docs aligned to the default tech stack (README, `.env.example`, `package.json`, Dockerfile)
+- [x] Automated regression suite (ISSUE-031): vitest, 138 tests green (`bun run test`)
 
 ## Verification (executed)
+- `bun run test` → 138 passed, 2 todo (vitest regression suite, ISSUE-031)
 - `bunx tsc --noEmit` → 0 errors (project code)
 - `bun run lint` → 0 errors (1 benign warning: Google Fonts link in App Router layout)
-- API E2E (curl): auth/demo-login/me, agents CRUD, knowledge add (text/url/faq/upload), conversations + handoff actions, leads, appointments, analytics, usage, billing subscribe, channels + WhatsApp simulate, audit, onboarding → all 200 with correct tenant scoping
-- Streaming E2E: widget + playground SSE — Arabic delta streaming verified char-perfect after decoder/line-buffering fixes
-- Browser E2E (Agent Browser): landing → auth dialog → demo login → onboarding → inbox → escalation takeover → human reply → agent detail → playground → analytics → channels → mobile (390px, no overflow) → sign-out
-- Round-8 E2E (curl): upload TXT → 201 READY (Arabic extracted) / `.exe` → 415; CSRF evil-Origin → 403, same-origin → passes; widget echo-resume → same thread, wrong token → fresh thread, poll right 200 / wrong 404; DB: 0 raw tokens, hash present; self-role-change → 403; SSE turn → usage settled with actual tokens
-- Round-8 Browser E2E: URL sync (?view=… Back/Forward + refresh restore + agent deep link) → real UI file upload → جاهز row → playground chip focus/resize + no scroll-yank → settings dirty-guard (dismiss keeps edits, accept navigates) → takeover/resume-ai under CSRF gate → sign-out clears ?view → widget echo-verify handshake + grounded reply (450 ريال) + same-thread resume after reload → mobile 390px clean
-- AI quality: grounded prices (450/120/890 SAR) match knowledge verbatim; English query answered in English; lead directive → lead row created; missing-info → honest fallback
+- API E2E (curl, rounds 1–10): auth/demo-login/me, agents CRUD, knowledge, conversations + handoff, leads, appointments, analytics, usage, billing, channels + WhatsApp simulate, audit, onboarding → all 200 with correct tenant scoping
+- Streaming E2E: widget + playground SSE — Arabic delta streaming char-perfect
+- Browser E2E (Agent Browser): landing → demo login → onboarding → inbox takeover → playground → analytics → channels → mobile (390px) → sign-out; URL sync, dirty-guard, widget echo-verify
+- AI quality: grounded prices (450/120/890 SAR) match knowledge verbatim; EN query → EN answer; lead directive → lead row; missing-info → honest fallback
 
 ## Blocked (external prerequisites)
 - [B] TurboStarter Core Kit (license/repo unavailable in sandbox) → equivalent foundation implemented (see DECISIONS.md D1)
