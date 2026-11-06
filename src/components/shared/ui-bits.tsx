@@ -1,12 +1,37 @@
 "use client";
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert";
+import { Avatar as AvatarPrimitive, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner as SpinnerPrimitive } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n";
 import type { AgentPurpose } from "@/lib/types";
-import { AlertTriangle, CalendarDays, Headphones, Inbox, Loader2, RotateCcw, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarDays, Headphones, Inbox, RotateCcw, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
@@ -28,9 +53,10 @@ export const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?
   GENERAL: Sparkles,
 };
 
-/** Inline loading spinner — replaces the copy-pasted border-circle <span> spinners. */
+/** Inline loading spinner — thin wrapper over the shadcn Spinner primitive
+ *  (primitive owns role="status" + aria-label). */
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cn("size-4 animate-spin", className)} aria-hidden />;
+  return <SpinnerPrimitive className={className} />;
 }
 
 /** Conversation status → dot color, shared by overview + inbox (was duplicated with drift).
@@ -113,27 +139,30 @@ export function StatCard({
           ? "bg-success/10 text-success"
           : "bg-muted text-muted-foreground";
   return (
-    <div className="card-hover rounded-xl border bg-card p-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
+    <Card className="card-hover gap-1 rounded-xl px-4 py-4 shadow-none">
+      <CardHeader className="flex-row items-center justify-between gap-2 px-0">
+        <CardTitle className="text-[13px] font-medium text-muted-foreground">{label}</CardTitle>
         {Icon ? (
           <span className={cn("flex size-8 items-center justify-center rounded-lg", toneCls)}>
             <Icon className="size-4" />
           </span>
         ) : null}
-      </div>
-      {loading ? (
-        <Skeleton className="mt-2 h-7 w-16" />
-      ) : (
-        <div className="mt-1 text-2xl font-bold tabular-nums">{value}</div>
-      )}
-      {hint ? <div className="mt-1 text-xs text-muted-foreground">{hint}</div> : null}
-    </div>
+      </CardHeader>
+      <CardContent className="px-0">
+        {loading ? (
+          <Skeleton className="h-7 w-16" />
+        ) : (
+          <div className="text-2xl font-bold tabular-nums">{value}</div>
+        )}
+        {hint ? <CardDescription className="mt-1 text-xs">{hint}</CardDescription> : null}
+      </CardContent>
+    </Card>
   );
 }
 
-/** Empty state. `compact` = inline variant for table/list "no rows" slots
- *  (no dashed box, smaller chip) — the full variant is for page-level empties. */
+/** Empty state over the shadcn Empty primitives. `compact` = inline variant for
+ *  table/list "no rows" slots (smaller chip/tight spacing) — full variant is for
+ *  page-level empties. */
 export function EmptyState({
   icon: Icon = Inbox,
   title,
@@ -150,27 +179,35 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div
+    <Empty
       className={cn(
-        "flex flex-col items-center justify-center text-center",
-        compact ? "px-4 py-8" : "rounded-xl border border-dashed bg-card/50 px-6 py-14",
+        compact
+          ? "gap-0 rounded-xl border-0 bg-transparent p-4 py-8 md:p-4 md:py-8"
+          : "gap-0 rounded-xl border border-dashed bg-card/50 p-6 py-14 md:p-6 md:py-14",
         className,
       )}
     >
-      <span
-        className={cn(
-          "flex items-center justify-center bg-primary/10 text-primary",
-          compact ? "size-10 rounded-xl" : "size-12 rounded-2xl",
-        )}
-      >
-        <Icon className={compact ? "size-5" : "size-6"} />
-      </span>
-      <h3 className={cn("font-semibold", compact ? "mt-3 text-sm" : "mt-4 text-base")}>{title}</h3>
-      {description ? (
-        <p className={cn("mt-1 max-w-sm text-muted-foreground", compact ? "text-xs" : "text-sm")}>{description}</p>
-      ) : null}
-      {action ? <div className="mt-4">{action}</div> : null}
-    </div>
+      <EmptyHeader>
+        <EmptyMedia
+          variant="icon"
+          className={cn(
+            "bg-primary/10 text-primary",
+            compact ? "size-10 rounded-xl" : "size-12 rounded-2xl",
+          )}
+        >
+          <Icon className={compact ? "size-5" : "size-6"} />
+        </EmptyMedia>
+        <EmptyTitle className={compact ? "mt-3 text-sm font-semibold" : "mt-4 text-base font-semibold"}>
+          {title}
+        </EmptyTitle>
+        {description ? (
+          <EmptyDescription className={compact ? "max-w-sm text-xs" : "max-w-sm text-sm"}>
+            {description}
+          </EmptyDescription>
+        ) : null}
+      </EmptyHeader>
+      {action ? <EmptyContent className="mt-4">{action}</EmptyContent> : null}
+    </Empty>
   );
 }
 
@@ -179,37 +216,40 @@ export function EmptyState({
 export function PageSpinner({ label }: { label?: string }) {
   return (
     <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
-      <Loader2 className="size-8 animate-spin text-muted-foreground" aria-hidden />
+      <SpinnerPrimitive className="size-8 text-muted-foreground" aria-hidden />
       <span className="sr-only">{label}</span>
     </div>
   );
 }
 
-/** Shared load-error + retry block — was re-drawn in 6+ shapes across views. */
+/** Shared load-error + retry block — an Alert (destructive) callout, per the
+ *  "callouts use Alert" rule; was re-drawn in 6+ shapes across views. */
 export function ErrRetry({ onRetry, className }: { onRetry: () => void; className?: string }) {
   const { t } = useI18n();
   return (
-    <div
+    <Alert
+      variant="destructive"
       className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-card/50 px-6 py-10 text-center",
+        "flex flex-col items-center gap-3 rounded-xl border-dashed bg-card/50 px-6 py-10 text-center",
         className,
       )}
     >
-      <span className="flex size-10 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
-        <AlertTriangle className="size-5" aria-hidden />
-      </span>
-      <p className="text-sm text-muted-foreground">{t("common.errorDesc")}</p>
-      <Button type="button" variant="outline" size="sm" onClick={onRetry} className="min-h-11 min-w-28 sm:min-h-8">
-        <RotateCcw className="size-3.5" aria-hidden />
-        {t("common.retry")}
-      </Button>
-    </div>
+      <AlertTriangle className="size-5" aria-hidden />
+      <AlertTitle className="sr-only">{t("common.error")}</AlertTitle>
+      <AlertDescription className="flex flex-col items-center gap-3">
+        <p className="text-sm text-muted-foreground">{t("common.errorDesc")}</p>
+        <Button type="button" variant="outline" size="sm" onClick={onRetry} className="min-h-11 min-w-28 sm:min-h-8">
+          <RotateCcw className="size-3.5" aria-hidden />
+          {t("common.retry")}
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 
 export function LoadingBlock({ className }: { className?: string }) {
   return (
-    <div className={cn("space-y-3", className)}>
+    <div className={cn("flex flex-col gap-3", className)}>
       <Skeleton className="h-4 w-1/3" />
       <Skeleton className="h-24 w-full" />
       <Skeleton className="h-24 w-full" />
@@ -233,18 +273,21 @@ export function SectionCard({
   contentClassName?: string;
 }) {
   return (
-    <section className={cn("rounded-xl border bg-card", className)}>
+    <Card className={cn("gap-0 rounded-xl py-0 shadow-none", className)}>
       {(title || actions) && (
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-          <div>
-            {title ? <h2 className="text-sm font-semibold">{title}</h2> : null}
-            {subtitle ? <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p> : null}
-          </div>
-          {actions}
-        </header>
+        <>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <div className="min-w-0">
+              {title ? <CardTitle className="text-sm font-semibold">{title}</CardTitle> : null}
+              {subtitle ? <CardDescription className="mt-0.5 text-xs">{subtitle}</CardDescription> : null}
+            </div>
+            {actions ? <CardAction className="flex flex-wrap items-center gap-2">{actions}</CardAction> : null}
+          </CardHeader>
+          <Separator />
+        </>
       )}
-      <div className={cn("p-4", contentClassName)}>{children}</div>
-    </section>
+      <CardContent className={cn("p-4", contentClassName)}>{children}</CardContent>
+    </Card>
   );
 }
 
@@ -279,16 +322,12 @@ export function UsageMeter({
           </span>
         </div>
       )}
-      <div
-        className={cn("overflow-hidden rounded-full bg-muted", compact ? "h-1.5" : "h-2")}
-        role="progressbar"
-        aria-valuenow={pct}
-        aria-valuemin={0}
-        aria-valuemax={100}
+      <Progress
+        value={pct}
+        indicatorClassName={tone}
+        className={cn("bg-muted", compact ? "h-1.5" : "h-2")}
         aria-label={label}
-      >
-        <div className={cn("h-full rounded-full transition-all", tone)} style={{ width: `${pct}%` }} />
-      </div>
+      />
     </div>
   );
 }
@@ -304,6 +343,8 @@ const AVATAR_COLORS = [
   "oklch(0.38 0.05 80)",
 ];
 
+/** Deterministic initials avatar over the shadcn Avatar primitives — the
+ *  AvatarFallback guarantees content when no image source ever loads. */
 export function Avatar({ name, className }: { name: string; className?: string }) {
   const initials = name
     .split(/\s+/)
@@ -313,12 +354,14 @@ export function Avatar({ name, className }: { name: string; className?: string }
     .toUpperCase();
   const idx = [...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
   return (
-    <span
-      className={cn("flex size-9 shrink-0 select-none items-center justify-center rounded-full text-xs font-bold text-white", className)}
-      style={{ background: AVATAR_COLORS[idx] }}
-      aria-hidden
-    >
-      {initials}
-    </span>
+    <AvatarPrimitive className={cn("size-9", className)}>
+      <AvatarFallback
+        className="select-none text-xs font-bold text-white"
+        style={{ background: AVATAR_COLORS[idx] }}
+        aria-hidden
+      >
+        {initials}
+      </AvatarFallback>
+    </AvatarPrimitive>
   );
 }

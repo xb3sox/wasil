@@ -8,8 +8,12 @@ import { cn } from "@/lib/utils"
 function Progress({
   className,
   value,
+  indicatorClassName,
   ...props
-}: React.ComponentProps<typeof ProgressPrimitive.Root>) {
+}: React.ComponentProps<typeof ProgressPrimitive.Root> & {
+  /** Override the fill color (e.g. tone-based usage meters). Track via `className`. */
+  indicatorClassName?: string;
+}) {
   return (
     <ProgressPrimitive.Root
       data-slot="progress"
@@ -23,7 +27,7 @@ function Progress({
           in RTL without translateX tricks. */}
       <ProgressPrimitive.Indicator
         data-slot="progress-indicator"
-        className="bg-primary h-full transition-all"
+        className={cn("bg-primary h-full transition-all", indicatorClassName)}
         style={{ width: `${value ?? 0}%` }}
       />
     </ProgressPrimitive.Root>
