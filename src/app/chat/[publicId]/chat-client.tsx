@@ -23,6 +23,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { sharepage } from "@/lib/i18n/dicts/sharepage";
+import {
+  MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
+  MessageScrollerProvider, MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Marker, MarkerContent } from "@/components/ui/marker";
 
 export interface SharePageConfig {
   displayName: string;
@@ -267,7 +273,6 @@ export default function ChatClient({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [humanJoined, setHumanJoined] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
   /** Server row ids already rendered — hydration seeds it, polls dedupe on it. */
   const seenIds = useRef<Set<string>>(new Set());
   const sendingRef = useRef(false);
@@ -422,11 +427,8 @@ export default function ChatClient({
     };
   }, [publicId, session, mergeThread]);
 
-  // Keep the newest message in view (container-scoped, never the whole page).
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, sending, humanJoined]);
+  // Stream-follow + jump-to-latest are owned by MessageScroller (ISSUE-044) —
+  // the hand-rolled scrollTop-on-messages effect is gone.
 
   const rate = useCallback(
     async (msgKey: string, serverId: string, rating: "UP" | "DOWN") => {
@@ -607,100 +609,112 @@ export default function ChatClient({
         <div className="h-1 w-full" style={{ backgroundColor: config.color }} aria-hidden />
       </header>
 
-      {/* ── Messages ── */}
-      <main ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div role="log" aria-live="polite" aria-label={config.displayName} className="mx-auto flex w-full max-w-2xl flex-col gap-2 px-4 py-4">
-          {messages.map((m) =>
-            m.role === "user" ? (
-              <div key={m.key} className="flex flex-col items-end">
-                <div
-                  className="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-white"
-                  style={{ backgroundColor: config.color }}
-                >
-                  <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
-                </div>
-              </div>
-            ) : m.role === "system" ? (
-              <div key={m.key} className="flex justify-center">
-                <div
-                  dir="auto"
-                  className="w-fit max-w-full rounded-full border border-gray-200 bg-white/70 px-3.5 py-1 text-center text-[11px] leading-relaxed text-gray-500"
-                >
-                  {m.content}
-                </div>
-              </div>
-            ) : (
-              <div key={m.key} className="flex flex-col items-start">
-                <div
-                  className="max-w-[85%] rounded-2xl border px-4 py-2.5 text-sm leading-relaxed text-gray-900"
-                  style={{ backgroundColor: assistantTint, borderColor: assistantBorder }}
-                >
-                  {m.pending && !m.content ? (
-                    <>
-                      <TypingDots color={config.color} />
-                      <span className="sr-only">{strings.thinking}</span>
-                    </>
-                  ) : (
-                    <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
-                  )}
-                </div>
-                {/* CSAT — per-message thumbs on persisted AI replies only
-                    (never staff replies, mirroring the widget) */}
-                {m.serverId && !m.pending && !m.staff && (
-                  <div className="mt-1 flex items-center gap-1 self-start">
-                    <button
-                      type="button"
-                      aria-label={strings.rateUp}
-                      title={strings.rateUp}
-                      disabled={!!m.rating}
-                      aria-pressed={m.rating === "UP"}
-                      onClick={() => rate(m.key, m.serverId!, "UP")}
-                      className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
-                        m.rating === "UP" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
-                      }`}
-                      style={m.rating === "UP" ? { backgroundColor: config.color } : undefined}
+      {/* ── Messages — MessageScroller owns follow + jump-to-latest ── */}
+      <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+        <MessageScroller className="h-auto min-h-0 flex-1">
+          <MessageScrollerViewport className="overscroll-contain">
+            <MessageScrollerContent
+              className="mx-auto flex w-full max-w-2xl flex-col gap-2 px-4 py-4"
+              aria-label={config.displayName}
+            >
+              {messages.map((m) => (
+                <MessageScrollerItem key={m.key} messageId={m.key}>
+                {m.role === "user" ? (
+                  <Bubble align="end" variant="outline" className="max-w-[85%] border-none shadow-none">
+                    <BubbleContent
+                      className="rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-white"
+                      style={{ backgroundColor: config.color }}
                     >
-                      <ThumbIcon className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={strings.rateDown}
-                      title={strings.rateDown}
-                      disabled={!!m.rating}
-                      aria-pressed={m.rating === "DOWN"}
-                      onClick={() => rate(m.key, m.serverId!, "DOWN")}
-                      className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
-                        m.rating === "DOWN" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
-                      }`}
-                      style={m.rating === "DOWN" ? { backgroundColor: config.color } : undefined}
+                      <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
+                    </BubbleContent>
+                  </Bubble>
+                ) : m.role === "system" ? (
+                  <Marker className="justify-center">
+                    <MarkerContent
+                      dir="auto"
+                      className="w-fit max-w-full rounded-full border border-gray-200 bg-white/70 px-3.5 py-1 text-center text-[11px] leading-relaxed text-gray-500"
                     >
-                      <ThumbIcon down className="h-3.5 w-3.5" />
-                    </button>
+                      {m.content}
+                    </MarkerContent>
+                  </Marker>
+                ) : (
+                  <div className="flex flex-col items-start">
+                    <Bubble align="start" variant="outline" className="max-w-[85%] border-none shadow-none">
+                      <BubbleContent
+                        className="rounded-2xl border px-4 py-2.5 text-sm leading-relaxed text-gray-900"
+                        style={{ backgroundColor: assistantTint, borderColor: assistantBorder }}
+                      >
+                        {m.pending && !m.content ? (
+                          <>
+                            <TypingDots color={config.color} />
+                            <span className="sr-only">{strings.thinking}</span>
+                          </>
+                        ) : (
+                          <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
+                        )}
+                      </BubbleContent>
+                    </Bubble>
+                    {/* CSAT — per-message thumbs on persisted AI replies only
+                        (never staff replies, mirroring the widget) */}
+                    {m.serverId && !m.pending && !m.staff && (
+                      <div className="mt-1 flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label={strings.rateUp}
+                          title={strings.rateUp}
+                          disabled={!!m.rating}
+                          aria-pressed={m.rating === "UP"}
+                          onClick={() => rate(m.key, m.serverId!, "UP")}
+                          className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
+                            m.rating === "UP" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
+                          }`}
+                          style={m.rating === "UP" ? { backgroundColor: config.color } : undefined}
+                        >
+                          <ThumbIcon className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={strings.rateDown}
+                          title={strings.rateDown}
+                          disabled={!!m.rating}
+                          aria-pressed={m.rating === "DOWN"}
+                          onClick={() => rate(m.key, m.serverId!, "DOWN")}
+                          className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
+                            m.rating === "DOWN" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
+                          }`}
+                          style={m.rating === "DOWN" ? { backgroundColor: config.color } : undefined}
+                        >
+                          <ThumbIcon down className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            ),
-          )}
-
-          {/* Prompt starters (Chatbase parity) — before the first user message */}
-          {showSuggestions && config.suggestedPrompts.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-2">
-              {config.suggestedPrompts.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => send(p)}
-                  className="rounded-full border bg-white px-3.5 py-2 text-start text-xs leading-relaxed text-gray-700 transition-colors hover:bg-black/5"
-                  style={{ borderColor: assistantBorder }}
-                  dir="auto"
-                >
-                  {p}
-                </button>
+                </MessageScrollerItem>
               ))}
-            </div>
-          )}
-        </div>
-      </main>
+
+              {/* Prompt starters (Chatbase parity) — before the first user message */}
+              {showSuggestions && config.suggestedPrompts.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {config.suggestedPrompts.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => send(p)}
+                      className="rounded-full border bg-white px-3.5 py-2 text-start text-xs leading-relaxed text-gray-700 transition-colors hover:bg-black/5"
+                      style={{ borderColor: assistantBorder }}
+                      dir="auto"
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton direction="end" />
+        </MessageScroller>
+      </MessageScrollerProvider>
 
       {/* ── Composer ── */}
       <footer className="shrink-0 bg-white">
