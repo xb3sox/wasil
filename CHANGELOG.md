@@ -13,10 +13,31 @@ All notable changes per review round (newest first). Format loosely follows
   (tenant-isolation & security pins; commits `73c0846` + hardening `4846ad2`).
 - **Known open bug:** knowledge file upload — client posts to `/api/knowledge/upload`
   (`src/lib/api.ts:323`) but the route is absent from the tree → 404. Fix scoped in ISSUE-015.
-- Production-readiness roadmap: 39 agent-ready issues in `issues/` (gate = ISSUE-036).
+- Production-readiness roadmap: 36 agent-ready issues in `issues/` (gate = ISSUE-036).
   Externally blocked: live WhatsApp (Meta), Saudi PSP, ZATCA, native shells.
 
 ## Changelog (one entry per review round; newest first)
+
+### [2026-11-06] — shadcn/ui epic, wave 1 (ISSUE-043…045)
+- ISSUE-043: idle kit adopted where it accelerates — analytics on ChartContainer/ChartTooltip
+  (config-driven AR labels, `--color-*` tokens); custom range = one range Calendar (arSA
+  locale, dir-aware, future disabled; 3 orphaned dict keys dropped); appointments chips →
+  ToggleGroup single; inbox list + leads sheet → ScrollArea; load-more footers → Pagination
+  (infinite-query behavior unchanged).
+- ISSUE-044: chat migrated to `@shadcn` chat primitives — message/message-scroller/bubble/
+  marker added (+ `@shadcn/react`, `radix-ui`; button synced to upstream current with
+  icon-* sizes); `chat-bubble.tsx` rebuilt as composition (per-message textDirection kept);
+  playground, inbox log, public chat client all on MessageScroller (hand-rolled
+  stick-to-bottom deleted; Provider keyed per conversation; jump-to-latest buttons).
+  Widget bubbles use outline variant + inline brand colors (default variant forced
+  `text-primary-foreground` over the page palette).
+- ISSUE-045: styling sweep — 181× `space-y-*` → `flex flex-col gap-*` (17 files, class-only,
+  subagent-executed + reviewed); `dark:` overrides → semantic tokens; semantic exceptions
+  documented (Sun/Moon swap, 2 status pulses).
+- Verified per issue: typecheck 0 errors, lint 0 errors (1 known warning), 138 tests green,
+  browser pass (charts + AR calendar + filters + streaming follow in all 3 chat surfaces,
+  light & dark).
+- Tracker: ISSUE-040…045 all closed; next free ID `ISSUE-046`.
 
 ### [2026-11-06] — shadcn/ui epic, wave 0 (ISSUE-040…042)
 - shadcn skill installed (`skills/shadcn/`, gitignored); full-kit usage audit against its rules.
