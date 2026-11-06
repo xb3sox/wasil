@@ -1,45 +1,76 @@
-# 002 — Adopt conventional commits + PR template + branch naming
+---
+name: "Conventional commits + PR template"
+id: "ISSUE-002"
+labels: ["epic:repo-governance", "agent-ready", "production-grade", "priority:medium"]
+depends_on: []
+assignees: []
+milestone: "v1.0-readiness"
+---
 
-| | |
-|---|---|
-| **Epic** | EP1 — Repo & process (GitHub-friendliness) |
-| **Labels** | `docs` |
-| **Priority** | P2 |
-| **Estimate** | S |
-| **Depends on** | — |
+# ISSUE-002 — Conventional commits + PR template
 
-## Problem
-Git history is full of UUID-named auto-commits — 52 of them
-(`git log --oneline | grep -E '^[0-9a-f]{7} [0-9a-f]{8}-'`), e.g.
-`b82bf56 fed30b8d-8451-4ecc-a270-899bae5b746e`. History is unreadable, changes
-are unreviewable, and no changelog tooling can parse it (blocks issue 005).
+## Overview
+17 of the last 20 commits are bare UUID subjects (e.g. `b82bf56 fed30b8d-…`), making
+history unreadable, changes unreviewable, and changelog tooling impossible (blocks
+ISSUE-005). Outcome: a written commit convention, a PR template, and branch naming —
+documented, lightweight, no CI gates.
 
-## Context
-- No `CONTRIBUTING.md`, no `.github/PULL_REQUEST_TEMPLATE.md` exist
-- Real history already uses readable prefixes on good commits (`ops:`, `copy:`),
-  so the team gravitates to conventional style — it just isn't written down
-- Must stay lightweight: this is a solo/small-team repo, not an enterprise gate
+## Current State & Identified Gap
+- `git log --oneline -20` → 17/20 UUID subjects; history is unusable for review or
+  automated changelogs.
+- 3 good commits prove the team already gravitates to `type: summary`:
+  `7bc4a03 docs:`, `475f2ea copy:`, `0def3f4 ops:` — the convention just isn't written down.
+- No `CONTRIBUTING.md`, no `.github/PULL_REQUEST_TEMPLATE.md` (verified: `.github/` holds
+  only `workflows/ci.yml`).
 
-## Acceptance criteria
-- [ ] `CONTRIBUTING.md` (or `docs/contributing.md`) documents conventional
-      commits (`feat|fix|ops|copy|docs|chore: ...`) with Arabic-friendly PR
-      description rules — AR and EN both welcome, copy may be authored in Arabic
-- [ ] `.github/PULL_REQUEST_TEMPLATE.md` added: What/Why, Screenshots (RTL-aware),
-      checklist (lint, typecheck, issue checkbox update)
-- [ ] Branch naming documented: `feat/`, `fix/`, `ops/` prefixes
-- [ ] Optional: lightweight commitlint (config-only, no CI gate) — skip if it
-      adds friction; the written convention is the requirement
-- [ ] No over-engineering: no signed-commit policy, no squash-bot, no heavy bots
+## Target Files & Path Scope
+**Create:**
+- `CONTRIBUTING.md` — commit convention, branch naming, PR rules (AR/EN).
+- `.github/PULL_REQUEST_TEMPLATE.md` — What/Why, screenshots, checklist.
+**Modify:**
+- Nothing else — the two files above are the entire diff.
+**Do Not Modify:**
+- `.github/workflows/**` (no commitlint CI job, no bots), anything under `src/`,
+  `docs/issues/**`, git history (never rewrite/filter UUID commits).
 
-## Out of scope
-- Rewriting/git-filtering existing history (UUID commits stay as history)
-- Changelog generation (issue 005, depends on this one)
+## Detailed Technical Requirements
+1. `CONTRIBUTING.md` documents conventional commits `feat|fix|ops|copy|docs|chore: summary`
+   — the prefixes already proven in good history plus the obvious standard ones.
+2. Arabic-friendly rule: PR descriptions and `copy:`/`docs:` summaries may be authored in
+   Arabic; AR and EN both welcome. State it explicitly so agents don't "normalize" it away.
+3. Branch naming: `feat/…`, `fix/…`, `ops/…` prefixes, one example each.
+4. PR template sections: What/Why · Screenshots (RTL-aware — ask for AR + EN shots on UI
+   changes) · Checklist: `bun run lint` 0 errors, `bun run typecheck` clean, issue
+   checkboxes updated, Do-Not-Modify scopes honored.
+5. Optional: commitlint as config-only dependency — no CI gate, no git hooks. Skip it if
+   it adds friction; the written convention is the requirement.
 
-## Verification
-- `ls CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md` → both exist
-- New commits follow `type: summary` (spot-check `git log --oneline` after a week)
-- Open a test PR: template renders with the AR/EN guidance visible
+## Implementation Constraints
+- Deliberately lightweight (solo/small-team repo): no signed-commit policy, no squash-bot,
+  no heavy automation, no workflow changes, no over-engineering.
+- Existing UUID commits stay as history — out of scope: any history rewrite.
+- Changelog generation belongs to ISSUE-005 (it parses this convention).
 
-## References
-- `git log --oneline` (UUID-commit evidence), README.md
-- docs/issues/README.md — label/PR conventions context
+## Agent Self-Verification Commands
+```bash
+ls CONTRIBUTING.md .github/PULL_REQUEST_TEMPLATE.md       # both exist
+grep -cE "feat|fix|ops|copy|docs|chore" CONTRIBUTING.md   # convention stated
+grep -c "bun run lint" .github/PULL_REQUEST_TEMPLATE.md
+git log --oneline -5                                      # your commits follow type: summary
+git diff --name-only                                      # only the 2 new files
+bun run lint && bun run typecheck                         # docs-only, stays clean
+```
+
+## Acceptance Criteria
+- [ ] `CONTRIBUTING.md` exists with commit types, AR/EN rule, and branch naming.
+- [ ] `.github/PULL_REQUEST_TEMPLATE.md` exists; renders on a new PR with AR/EN guidance.
+- [ ] Optional commitlint is config-only or skipped; no CI gate added.
+- [ ] `git diff --name-only` shows only the two new files.
+- [ ] All commits made for this issue follow `type: summary`.
+
+## Context & Hints for AI Agents
+- The PR-template checklist mirrors the agent contract (`docs/issues/README.md` steps 5–7)
+  and ISSUE-007's DoD — keep wording consistent, don't invent new gates.
+- Keep both files ~1 screen each; long CONTRIBUTING files go unread.
+- Related: ISSUE-005 (changelog parses `type:` prefixes — blocked on this), ISSUE-003
+  (same `.github/` area, different files — parallel-safe).

@@ -1,48 +1,72 @@
-# 001 — Stop tracking the runtime SQLite DB; add seed script
+---
+name: "Stop tracking the runtime SQLite DB; add idempotent seed"
+id: "ISSUE-001"
+labels: ["epic:repo-governance", "agent-ready", "production-grade", "priority:high"]
+depends_on: []
+assignees: []
+milestone: "v1.0-readiness"
+---
 
-| | |
-|---|---|
-| **Epic** | EP1 — Repo & process (GitHub-friendliness) |
-| **Labels** | `infra` |
-| **Priority** | P1 |
-| **Estimate** | S |
-| **Depends on** | — |
+# ISSUE-001 — Stop tracking the runtime SQLite DB; add idempotent seed
 
-## Problem
-`db/custom.db` is git-tracked (`git ls-files db/` → `db/custom.db`) and churns on
-every validation run — recent commits (e.g. `475f2ea`, `0def3f4`) carry binary DB
-noise. Every clone starts from a stale snapshot instead of a reproducible seed,
-and diffs/PRs are polluted by megabytes of SQLite churn.
+## Overview
+`db/custom.db` (932KB) is git-tracked and churns on every validation run, producing
+meaningless binary diffs and polluting PRs. Outcome: the DB leaves version control, a
+seed script recreates the demo workspace deterministically, and fresh clones get a
+working app with one command.
 
-## Context
-- Demo dataset already exists and is idempotent: `src/lib/server/demo.ts`
-  (`DEMO_EMAIL = "demo@wasil.ai"`, agent `public-demo`, Saudi-perfumes corpus);
-  runtime seeding via `DEMO_MODE` (`src/lib/server/config.ts:57`) and
-  `src/app/api/demo/seed/route.ts`
-- Demo accounts documented in README Quick start (password `demo1234`)
-- No seed entrypoint exists today (no `db/seed.ts`, no `prisma/seed`)
-- DECISIONS D10 — demo data strategy
+## Current State & Identified Gap
+- `db/custom.db` tracked (verified: `git ls-files db/`); modified in most work sessions.
+- Demo data exists as idempotent seed logic in `src/lib/server/demo.ts`
+  (`ensureDemoData`, 568 lines, D10 — Saudi-business demo, `demo@wasil.ai`).
+- No seed script/CLI entry point; `.gitignore` has no `db/*.db` rule.
+- New contributors cloning the repo get a tracked-but-stale DB instead of a seeded one.
 
-## Acceptance criteria
-- [ ] `db/custom.db` untracked (`git rm --cached`) and `.gitignore` covers `db/*.db`
-- [ ] Seed script added (`db/seed.ts`, run via `bun run db:seed`) wrapping
-      `src/lib/server/demo.ts` upserts — idempotent, no password force-reset (F-03)
-- [ ] Seed reproduces the public demo: `demo@wasil.ai` owner + demo agents +
-      knowledge base, so demo login works on a fresh clone
-- [ ] README Quick start documents the fresh-setup flow:
-      `bun install` → `bun run db:push` → `bun run db:seed` → `bun run dev`
-- [ ] CI stays honest: build step keeps `DEMO_MODE=false` (no demo data at build)
+## Target Files & Path Scope
+**Create:**
+- `scripts/seed.ts` — thin CLI wrapper: load config, run `ensureDemoData()`, log summary, exit 0/1.
+**Modify:**
+- `.gitignore` — add `db/*.db` (and `db/*.db-journal`).
+- `package.json` — add `"db:seed": "bun scripts/seed.ts"`.
+- `README.md` — Quick start: replace "tracked DB included" implication with `bun run db:push && bun run db:seed`.
+**Do Not Modify:**
+- `src/lib/server/demo.ts` (working, idempotent — D10), `prisma/schema.prisma`,
+  `src/lib/db.ts`, any `src/` code, `scripts/dev-watchdog.sh`, `scripts/load-validate.sh`.
 
-## Out of scope
-- Postgres migration path / migrations discipline (issue 014)
-- Changes to the demo dataset content itself
+## Detailed Technical Requirements
+1. Seed script imports `ensureDemoData` from `@/lib/server/demo` (tsconfig paths work in
+   bun) and `config.ts` for `DATABASE_URL`; must be idempotent (2nd run = no-op summary).
+2. Untrack without deleting: `git rm --cached db/custom.db` (file stays on disk; dev server
+   keeps running against it — do NOT touch the live DB).
+3. Ignore pattern must not cover `prisma/` or migrations added later by ISSUE-014.
+4. README quick-start must list exact commands in order and note DEMO_MODE default in dev.
 
-## Verification
-- `git ls-files db/` → empty
-- `rm db/custom.db && bun run db:push && bun run db:seed && bun run dev`, then
-  `curl -sf -X POST localhost:3000/api/auth/demo-login` → 2xx and dashboard loads
-- `git status` clean after a dev-server run (DB changes ignored)
+## Implementation Constraints
+- Backward compatibility: existing local DBs keep working; nothing reads the repo for DB
+  presence at runtime. Do not run destructive commands (`db:reset`, `rm db/*`).
+- Sandbox rule: do NOT stop/restart the dev server for this task (D18b); no `next build`.
+- Out of scope: migrations (ISSUE-014), Postgres, any schema change.
 
-## References
-- `src/lib/server/demo.ts`, `src/app/api/demo/seed/route.ts`, `src/lib/server/config.ts`
-- README "Quick start", DECISIONS.md D10
+## Agent Self-Verification Commands
+```bash
+git ls-files db/            # must print nothing
+git check-ignore db/custom.db && echo IGNORED
+bun run db:seed && bun run db:seed   # 2nd run: idempotent no-op
+curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health  # 200
+sqlite3 db/custom.db "select count(*) from Organization where slug='wasil-hq';" # ≥1 (or bun one-liner if sqlite3 CLI absent)
+bun run lint && bun run typecheck
+```
+
+## Acceptance Criteria
+- [ ] `git ls-files db/` returns empty; `db/custom.db` ignored and still on disk.
+- [ ] `bun run db:seed` exists, is idempotent, recreates demo org/agent/knowledge from scratch (tested on a throwaway `DATABASE_URL=file:./db/seed-test.db`).
+- [ ] README Quick start matches reality; no other docs contradicted.
+- [ ] Dev server untouched and healthy (health 200) after the change.
+- [ ] `bun run lint` 0 errors · `bun run typecheck` exit 0.
+
+## Context & Hints for AI Agents
+- `ensureDemoData` is called automatically in dev boot (DEMO_MODE) — the seed script is
+  for explicit/fresh environments; keep both paths consistent.
+- `sqlite3` CLI may be absent in the sandbox; verify via `bun -e` with Prisma instead.
+- Pitfall: `git rm --cached` only — deleting the file would break the running dev server.
+- Related: ISSUE-008 (docs consolidation — coordinate if it moves README sections).

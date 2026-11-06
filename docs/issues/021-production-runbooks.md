@@ -1,45 +1,101 @@
-# 021 — Production runbooks (crash, memory, gateway, rollback)
+---
+name: "Production runbooks (5 scenarios)"
+id: "ISSUE-021"
+labels: ["epic:observability", "agent-ready", "production-grade", "priority:high"]
+depends_on: []
+assignees: []
+milestone: "v1.0-readiness"
+---
 
-| | |
-|---|---|
-| **Epic** | EP5 — Observability & ops |
-| **Labels** | `docs` `infra` |
-| **Priority** | P1 |
-| **Estimate** | M |
-| **Depends on** | — |
+# ISSUE-021 — Production runbooks (5 scenarios)
 
-## Problem
-Incident knowledge lives in DECISIONS D18/D18a/D18b/D19 prose and tribal memory. Every
-recurring failure (gateway "Internal Server Error" after a kernel OOM kill, watchdog thrash
-loops, DB locked mid-migration) was re-diagnosed from scratch. Operators and AI collaborators
-need copy-paste runbooks, not archaeology.
+## Overview
+Incident knowledge lives in DECISIONS D18/D18a/D18b/D19 prose and tribal memory; every
+recurring failure (gateway "Internal Server Error" after a kernel OOM kill, watchdog
+thrash loops, DB locked mid-migration) was re-diagnosed from scratch. Outcome:
+`docs/runbooks/` with five copy-paste runbooks, each in **symptoms → diagnosis → action
+→ verify** form, consolidating DECISIONS facts by reference.
 
-## Context
-- New folder `docs/runbooks/`; five runbooks + an index README
-- Hard-won facts to consolidate by **reference** (do not re-derive): kernel kill line is
-  relative to total host pressure (D18b) — never run `next build` next to the dev server;
-  watchdog v4.1 = 1.72GB anon guard @15s, 120s backoff, 45s restart grace, pre-warm,
-  `dev.log.prev` forensics
-- Issue 016 owns backup/restore; 014 owns migrations discipline — link, don't duplicate
-- Every runbook follows: **symptoms → diagnosis → action → verify**
+## Current State & Identified Gap
+- No `docs/runbooks/` exists (verified); DECISIONS.md carries the hard-won facts
+  (D18: watchdog + Turbopack/V8 caps · D18a: measured stepwise descent · D18b: 45s
+  restart grace + thrash-loop fix · D19: `.auth-secret` bootstrap) but no operator path.
+- Watchdog v4.1 facts to preserve: anon-RSS guard at ~1.72GB (`RSS_LIMIT_KB`,
+  scripts/dev-watchdog.sh:30 — steady ~1.4GB, kernel kill observed at 1.848GB), check
+  every 15s via `smaps_rollup`, 120s backoff (`BACKOFF_SEC:33`), 45s restart grace,
+  pre-warm, and `dev.log.prev` preserved on every restart for forensics.
+- D18b core law: the kernel kill line moves with TOTAL host pressure — never run
+  `next build` beside the dev server.
+- Recurring scenarios have no written recovery: server down, memory pressure, gateway
+  5xx (Caddyfile → `:3000`), SQLite locked / migration interruption, rollback.
 
-## Acceptance criteria
-- [ ] `docs/runbooks/README.md` index + 5 runbooks, each in symptoms → diagnosis → action → verify form
-- [ ] `server-down.md`: watchdog expectations (~16s pre-warmed restart), `dev.log.prev` forensics, when to intervene vs wait
-- [ ] `memory-pressure.md`: anon-guard semantics, kill-line-moves-with-total-pressure (D18b), the never-build-beside-dev-server rule, reading `smaps_rollup`
-- [ ] `gateway-5xx.md`: Caddy → `:3000` checks, liveness vs readiness (020) to distinguish controlled restart from crash
-- [ ] `db-locked-migration.md`: SQLite lock recovery, safe `prisma migrate` procedure (links 014)
-- [ ] `rollback.md`: env/artifact rollback steps, links 016 backup/restore; each DECISIONS fact cited as a link, not restated
-- [ ] Spot-checked live: at least two runbooks' commands executed verbatim during the issue
+## Target Files & Path Scope
+**Create:**
+- `docs/runbooks/README.md` — index: scenario list, severity expectations, link out to
+  DECISIONS entries (reference, never restate) and to `docs/observability/uptime.md` (020).
+- `docs/runbooks/server-down.md` — watchdog expectations (~16s pre-warmed restart),
+  `dev.log.prev` forensics, when to intervene vs wait.
+- `docs/runbooks/memory-pressure.md` — anon-guard semantics, kill-line-moves-with-total-
+  pressure (D18b), the never-build-beside-dev-server rule, reading `smaps_rollup`.
+- `docs/runbooks/gateway-5xx.md` — Caddy → `:3000` checks; use liveness vs readiness
+  (ISSUE-020 split) to distinguish controlled restart from crash.
+- `docs/runbooks/db-locked-migration.md` — SQLite lock recovery, safe `prisma migrate`
+  procedure (links ISSUE-014).
+- `docs/runbooks/rollback.md` — env/artifact rollback steps (links ISSUE-016 for
+  backup/restore and ISSUE-005 for tagged releases).
+**Modify:**
+- None outside `docs/runbooks/` (DECISIONS.md gains at most a one-line pointer under
+  D18 if the team wants discoverability — optional, ask first).
+**Do Not Modify:**
+- `scripts/dev-watchdog.sh`, `scripts/load-validate.sh`, `DECISIONS.md` content (facts are
+  cited by link), `Caddyfile`, any `src/` code.
 
-## Out of scope
-- Postgres ops (014), backup scripts (016), alerting infrastructure, status pages
+## Detailed Technical Requirements
+1. Every runbook follows the fixed skeleton: **Symptoms → Diagnosis → Action → Verify**,
+   each step as a runnable command or an observable check — no "investigate as needed".
+2. Facts from DECISIONS are cited as links (`see D18b`), not restated — a changed
+   constant must have exactly one source of truth.
+3. `memory-pressure.md` must state the D18b law verbatim-in-meaning: the kernel kill line
+   is relative to total host pressure, so headroom on an idle machine is not headroom;
+   never `next build` beside the dev server; include how to read
+   `/proc/<pid>/smaps_rollup` Anonymous and match it against `RSS_LIMIT_KB`.
+4. `gateway-5xx.md` distinguishes: (a) health 200 but gateway 5xx → gateway path, (b)
+   readiness 503 + liveness 200 → dependency down, (c) both fail → process down →
+   cross-link `server-down.md`.
+5. `rollback.md` covers env bootstrap (D19), standalone artifact, and DB restore pointer;
+   no backup scripts of its own (ISSUE-016 owns them).
+6. Keep each runbook ≤ ~120 lines; commands must be sandbox-safe (read-only) by default.
 
-## Verification
-- `ls docs/runbooks` shows README + 5 files; each ≤ ~120 lines
-- Drill: stop the dev server → watchdog recovers → `curl -s localhost:3000/api/health` returns 200
-- Run two runbooks' diagnosis commands as written (e.g. watchdog status check, health split)
+## Implementation Constraints
+- Sandbox rules (D18b): do NOT stop/restart the dev server to "test" the watchdog drill;
+  the kill-drill narrative is documented but marked operator-run. In-sandbox, verify
+  diagnosis commands read-only.
+- Out of scope: Postgres ops (ISSUE-014), backup scripts (ISSUE-016), alerting
+  infrastructure, status pages, container signal handling (ISSUE-034).
 
-## References
-- DECISIONS D18/D18a/D18b/D19, `scripts/dev-watchdog.sh`, `scripts/load-validate.sh`, `Caddyfile`
-- Issues 014, 016, 020
+## Agent Self-Verification Commands
+```bash
+ls docs/runbooks                            # README + 5 files
+bun run lint && bun run typecheck           # docs-only, but confirm no accidents
+curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health   # 200
+rg -o "^Anonymous:\s+\d+" /proc/$(pgrep -f next-server | head -1)/smaps_rollup   # diagnosis cmd works
+rg -n "D18b" docs/runbooks/memory-pressure.md               # DECISIONS cited by reference
+rg -n "dev\.log\.prev" docs/runbooks/server-down.md         # forensics path present
+```
+
+## Acceptance Criteria
+- [ ] `docs/runbooks/` has README + 5 runbooks, each ≤ ~120 lines in the fixed skeleton.
+- [ ] All five scenarios covered with runnable, read-only-safe diagnosis commands.
+- [ ] D18/D18a/D18b/D19 facts cited by reference; watchdog constants not duplicated.
+- [ ] At least two runbooks' diagnosis commands executed verbatim in-sandbox (paste
+      output in the PR); no dev-server restart performed.
+- [ ] Cross-links correct: 014, 016, 020, 005 referenced where owned.
+
+## Context & Hints for AI Agents
+- The watchdog script header (`scripts/dev-watchdog.sh:1-33`) is the authoritative
+  summary of its own semantics — read it before writing `server-down.md`.
+- Write for the tired operator AND the AI agent: explicit command blocks, expected
+  output snippets, and a stop-condition ("if X, escalate instead").
+- Pitfall: copying DECISIONS prose into runbooks creates drift — link, don't duplicate.
+- Related: ISSUE-016 (backup/restore drill — separate runbook there), ISSUE-014
+  (migration discipline), ISSUE-020 (health split), ISSUE-034 (container restarts).

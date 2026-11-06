@@ -1,109 +1,94 @@
-# docs/issues — Issue Backlog
+# docs/issues — Agent-Ready Issue Roadmap (master index)
 
-One file = one GitHub issue. Files are numbered (`NNN-slug.md`) and grouped into epics.
-When filing on GitHub, copy the file body into the issue, apply the labels from the
-metadata table, and paste this folder's link in the description for context.
+One file = one GitHub issue (`NNN-slug.md`, front-matter id `ISSUE-NNN`). Evidence base:
+`REPOSITORY_ASSESSMENT.md` (domain statuses + file:line proof) · `COVERAGE_MATRIX.md`
+(domain → gap → issue map) · `FINAL_COVERAGE_REPORT.md` (post-generation validation).
 
-## Conventions
+## Issue schema (every file, no exceptions)
 
-**File name:** `NNN-short-slug.md` — three digits, kebab-case.
-
-**Metadata table** (top of every issue):
-
-| Field | Values |
-|---|---|
-| Epic | `EP1`–`EP7` (see below) |
-| Labels | `security` `hardening` `ci` `docs` `infra` `quality` `billing` `blocked` |
-| Priority | `P0` production blocker / `P1` high / `P2` medium / `P3` nice-to-have |
-| Estimate | `S` ≤2h · `M` ≤1d · `L` ≤3d · `XL` needs breakdown |
-| Depends on | Issue numbers, or `—` |
-
-**Issue template** (keep every issue ≤ 90 lines):
-
-```md
-# NNN — Title
-
-| | |
-|---|---|
-| **Epic** | EPx — Name |
-| **Labels** | `...` |
-| **Priority** | Px |
-| **Estimate** | S/M/L/XL |
-| **Depends on** | — |
-
-## Problem
-2–4 lines. Evidence with file paths / DECISIONS refs.
-
-## Context
-- files, constraints, related decisions
-
-## Acceptance criteria
-- [ ] observable, checkable outcomes
-
-## Out of scope
-- explicit non-goals
-
-## Verification
-- exact commands / steps to prove it
-
-## References
-- files, DECISIONS entries
+```yaml
+---
+name: "Title"
+id: "ISSUE-NNN"
+labels: ["epic:<slug>", "agent-ready", "production-grade", "priority:critical|high|medium|low"]
+depends_on: ["ISSUE-NNN"]   # [] if none
+assignees: []
+milestone: "v1.0-readiness"
+---
 ```
 
-## Epics
+Body sections, in order: **Overview · Current State & Identified Gap · Target Files & Path
+Scope (Create / Modify / Do Not Modify) · Detailed Technical Requirements · Implementation
+Constraints · Agent Self-Verification Commands · Acceptance Criteria · Context & Hints for
+AI Agents.** Keep ≤ 110 lines/file.
 
-| Epic | Theme | Issues |
+## Epics & labels
+`epic:repo-governance` (EP1) · `epic:agent-experience` (EP2) · `epic:security` (EP3) ·
+`epic:data-scale` (EP4) · `epic:observability` (EP5) · `epic:product-quality` (EP6) ·
+`epic:production-blockers` (EP7) · `epic:testing-qa` (EP8) · `epic:code-quality` (EP9).
+Priority: `critical` = production blocker/security · `high` · `medium` · `low`.
+All issues carry `agent-ready` + `production-grade`.
+
+## Master index
+
+| ID | File | Title | Epic | Priority | Depends on |
+|---|---|---|---|---|---|
+| ISSUE-001 | 001-stop-tracking-runtime-db.md | Stop tracking runtime DB; idempotent seed | EP1 | high | — |
+| ISSUE-002 | 002-conventional-commits-pr-template.md | Conventional commits + PR template | EP1 | medium | — |
+| ISSUE-003 | 003-issue-templates-codeowners.md | Issue templates, labels, CODEOWNERS | EP1 | medium | — |
+| ISSUE-004 | 004-harden-ci.md | Harden CI (cache, concurrency, test+E2E jobs, artifacts) | EP1 | high | ISSUE-031 |
+| ISSUE-005 | 005-release-flow.md | Release flow: tags, changelog, GHCR | EP1 | medium | ISSUE-002 |
+| ISSUE-006 | 006-agents-md.md | AGENTS.md onboarding for autonomous agents | EP2 | high | — |
+| ISSUE-007 | 007-definition-of-done.md | Definition of Done + verification protocol | EP2 | high | — |
+| ISSUE-008 | 008-consolidate-docs.md | Consolidate docs/ + ADR index | EP2 | medium | — |
+| ISSUE-009 | 009-csp-nonce-middleware.md | CSP nonce via middleware (drop unsafe-inline) | EP3 | high | — |
+| ISSUE-010 | 010-shared-rate-limiting.md | Unify rate limiting; Redis adapter via config | EP3 | high | — |
+| ISSUE-011 | 011-security-md-dependabot.md | SECURITY.md + Dependabot | EP3 | high | — |
+| ISSUE-012 | 012-webhook-signature-replay-audit.md | Webhook audit + replay tolerance + tests | EP3 | critical | — |
+| ISSUE-013 | 013-session-auth-hardening.md | Session/auth hardening review | EP3 | high | — |
+| ISSUE-014 | 014-postgres-migrations.md | Prisma migrations baseline + Postgres path | EP4 | high | — |
+| ISSUE-015 | 015-object-storage-knowledge.md | Object storage for knowledge files | EP4 | medium | ISSUE-014 |
+| ISSUE-016 | 016-backup-restore-runbook.md | Backup/restore runbook + drill | EP4 | high | — |
+| ISSUE-017 | 017-multi-instance-state-audit.md | Multi-instance shared-state audit | EP4 | medium | ISSUE-010 |
+| ISSUE-018 | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
+| ISSUE-019 | 019-sentry-wiring-alert-policy.md | Sentry wiring + alert policy | EP5 | medium | ISSUE-018 |
+| ISSUE-020 | 020-health-endpoint-uptime.md | Health depth + uptime monitoring | EP5 | medium | — |
+| ISSUE-021 | 021-production-runbooks.md | Production runbooks (5 scenarios) | EP5 | high | — |
+| ISSUE-022 | 022-i18n-parity-ci.md | i18n AR/EN parity CI + server messages | EP6 | medium | — |
+| ISSUE-023 | 023-accessibility-audit.md | Accessibility audit + fixes | EP6 | high | — |
+| ISSUE-024 | 024-performance-budgets-ci.md | Performance budgets in CI | EP6 | medium | — |
+| ISSUE-025 | 025-widget-embed-hardening.md | Widget embed hardening (frame-ancestors, loader) | EP6 | high | ISSUE-009 |
+| ISSUE-026 | 026-help-onboarding-content.md | Help center & onboarding content | EP6 | medium | — |
+| ISSUE-027 | 027-live-saudi-psp-payments.md | Live Saudi PSP + webhook verification | EP7 | critical | ISSUE-012 |
+| ISSUE-028 | 028-zatca-e-invoicing.md | ZATCA e-invoicing | EP7 | critical | ISSUE-027 |
+| ISSUE-029 | 029-pdpl-compliance.md | PDPL compliance completion | EP7 | critical | ISSUE-016 |
+| ISSUE-030 | 030-whatsapp-production.md | WhatsApp production + templates | EP7 | high | ISSUE-012 |
+| ISSUE-031 | 031-test-infrastructure-regression-suite.md | Vitest infra + tenant-isolation/security regression suite | EP8 | high | — |
+| ISSUE-032 | 032-type-lint-strictness.md | Restore type/lint strictness (noImplicitAny, rules) | EP9 | high | — |
+| ISSUE-033 | 033-api-contract-openapi.md | OpenAPI contract for public/widget APIs | EP9 | medium | — |
+| ISSUE-034 | 034-container-runtime-hardening.md | Container hardening + signal handlers | EP5 | high | ISSUE-014 |
+| ISSUE-035 | 035-frontend-asset-hygiene.md | next/font, next/image, tailwind config fix | EP6 | medium | — |
+| ISSUE-036 | 036-production-readiness-gate.md | Production readiness gate (final validation) | EP1 | critical | 004, 012, 013, 014, 016, 021, 031, 034 |
+
+## Execution waves (dependency-safe; within a wave = parallel-safe unless noted)
+
+| Wave | Issues | Notes |
 |---|---|---|
-| EP1 | Repo & process (GitHub-friendliness) | 001–005 |
-| EP2 | Agent experience (AI-collaborator readiness) | 006–008 |
-| EP3 | Security hardening | 009–013 |
-| EP4 | Data & scale | 014–017 |
-| EP5 | Observability & ops | 018–021 |
-| EP6 | Product quality | 022–026 |
-| EP7 | Production blockers (external prerequisites) | 027–030 |
+| 1 — foundations (docs/process/tests) | 001, 002, 003, 006, 007, 011, 016, 020, 021, 022, 023, 031, 032, 033 | All parallel-safe. Conflicts: 001 & 008 both touch README → sequence 001→008. 023 touches many view files — run solo or coordinate. |
+| 2 — security & CI core | 004 (after 031), 005 (after 002), 008 (after 001), 010, 012, 013, 014, 018, 024, 025 (after 009), 035 | Conflicts: 010 & 014 & 013 all touch `src/lib/server/*` — parallel-safe (different files), coordinate on `config.ts` (010). |
+| 3 — scale & embed | 009, 015 (after 014), 017 (after 010), 026, 034 (after 014) | 009 & 025 both touch CSP config → sequence 009→025. |
+| 4 — external prerequisites | 027 (after 012), 028 (after 027), 029 (after 016), 030 (after 012) | Blocked on credentials/legal; prepare code behind flags. |
+| 5 — gate | 036 | Runs last; re-validates everything. |
 
-## Index
+## Agent contract
 
-| # | Issue | Epic | P | Size |
-|---|---|---|---|---|
-| 001 | Stop tracking the runtime SQLite DB; add seed script | EP1 | P1 | S |
-| 002 | Adopt conventional commits + PR template + branch naming | EP1 | P2 | S |
-| 003 | Issue templates, label set, CODEOWNERS | EP1 | P2 | S |
-| 004 | Harden CI: E2E job, bundle-size check, artifact build | EP1 | P1 | M |
-| 005 | Release flow: tags, changelog, Docker image publish | EP1 | P2 | M |
-| 006 | AGENTS.md — AI-collaborator onboarding guide | EP2 | P1 | S |
-| 007 | Definition of Done + verification protocol | EP2 | P1 | S |
-| 008 | Consolidate project docs into docs/ with ADR index | EP2 | P2 | M |
-| 009 | CSP nonce hardening via middleware (drop unsafe-inline) | EP3 | P1 | M |
-| 010 | Shared rate limiting for multi-instance (Redis) | EP3 | P1 | M |
-| 011 | SECURITY.md + dependency scanning (Dependabot) | EP3 | P1 | S |
-| 012 | Webhook signature & replay audit (Stripe/WhatsApp) | EP3 | P0 | M |
-| 013 | Session & auth hardening review | EP3 | P1 | M |
-| 014 | Postgres migration path + Prisma migrations discipline | EP4 | P1 | L |
-| 015 | Object storage for knowledge files (S3-compatible) | EP4 | P2 | L |
-| 016 | Backup & restore runbook | EP4 | P1 | M |
-| 017 | Multi-instance shared-state audit | EP4 | P2 | M |
-| 018 | Structured logging + request IDs | EP5 | P1 | M |
-| 019 | Sentry wiring review + alert policy | EP5 | P2 | S |
-| 020 | Health endpoint depth + uptime monitoring | EP5 | P2 | S |
-| 021 | Production runbooks (crash, memory, gateway, rollback) | EP5 | P1 | M |
-| 022 | i18n AR/EN parity check in CI | EP6 | P2 | S |
-| 023 | Accessibility audit (RTL, focus, contrast) | EP6 | P1 | L |
-| 024 | Performance budgets (LCP/INP/bundle) in CI | EP6 | P2 | M |
-| 025 | Widget embed hardening (frame-ancestors, versioned loader) | EP6 | P1 | M |
-| 026 | Help center & onboarding content expansion | EP6 | P2 | M |
-| 027 | Live Saudi PSP payments + webhook verification | EP7 | P0 | L |
-| 028 | ZATCA e-invoicing | EP7 | P0 | L |
-| 029 | PDPL compliance completion | EP7 | P0 | M |
-| 030 | WhatsApp production approval + template management | EP7 | P1 | M |
-
-## Agent contract (for AI collaborators executing an issue)
-
-1. Read the issue fully; do not expand scope beyond **Acceptance criteria**.
-2. Check **Depends on** first — if dependencies are open, stop and say so.
-3. Follow the repo's verification protocol (issue 007): `bun run lint`,
-   `bun run typecheck`, targeted browser check; run `scripts/load-validate.sh`
-   if the change touches server memory or hot paths.
-4. Never run `next build` or heavy processes next to the dev server in the
-   sandbox (DECISIONS D18b — kernel kill line is relative to total pressure).
-5. Update the issue's checkboxes as you complete criteria; link the PR.
+1. Read the issue + `REPOSITORY_ASSESSMENT.md` do-not-regress list before coding.
+2. Check `depends_on`; if open, stop and report.
+3. Inspect existing files before modifying; extend, never rebuild working functionality.
+4. Obey **Do Not Modify** scopes; keep diffs minimal.
+5. Verification in sandbox: `bun run lint`, `bun run typecheck`, `bun test` (after ISSUE-031),
+   targeted browser checks. **Never `next build` beside the dev server** (D18b) — build
+   verification happens in CI (ISSUE-004). Use `scripts/load-validate.sh` for memory/hot-path changes.
+6. Never bypass failing checks, disable security controls, or claim done without running the
+   issue's self-verification commands and pasting output.
+7. Update the issue's checkboxes in the PR description; link evidence.

@@ -1,42 +1,108 @@
-# 013 — Session & auth hardening review
+---
+name: "Session/auth hardening review"
+id: "ISSUE-013"
+labels: ["epic:security", "agent-ready", "production-grade", "priority:high"]
+depends_on: []
+assignees: []
+milestone: "v1.0-readiness"
+---
 
-| | |
-|---|---|
-| **Epic** | EP3 — Security hardening |
-| **Labels** | `security` `hardening` |
-| **Priority** | P1 |
-| **Estimate** | M |
-| **Depends on** | — |
+# ISSUE-013 — Session/auth hardening review
 
-## Problem
-Auth primitives were added incrementally and never reviewed as a whole: sessions
-are random tokens hashed SHA-256-at-rest (D19), a CSRF origin check rejects evil
-origins, 2FA exists, field encryption keys off AUTH_SECRET. Un-reviewed gaps:
-cookie flags, token lifecycle on privilege change, and the localStorage bearer
-fallback that the CSP comment in `next.config.ts` calls an XSS amplifier.
+## Overview
+Auth primitives were built incrementally and are largely sound (scrypt passwords,
+SHA-256 token-at-rest, CSRF proof inside every guard, 30d sliding + 90d absolute
+session cap) — this issue is an evidence-cited review that fixes the audited gaps,
+decides the localStorage bearer fallback, and records a threat-model summary.
+Evidence over assumption: verified facts below drive each work item.
 
-## Context
-- `src/lib/server/auth.ts` (sessions), `src/lib/server/totp.ts` (2FA),
-  `src/lib/server/crypto.ts` (field encryption; D19 auto-generated secret),
-  `src/app/api/auth/*`, role changes under `src/app/api/team/*`
-- CSRF origin check exists (evil origin → 403); issue 009 drops `unsafe-inline`, shrinking XSS impact
-- The bearer fallback needs a decision (remove or bound), not an assumption
+## Current State & Identified Gap
+- Cookie flags OK (verified, do not regress): dual-mode `cookieFlags()` — https →
+  SameSite=None+Secure, else Lax (`auth.ts:107-116`), `httpOnly` always (:126-131).
+- Session lifecycle OK: 30d sliding + 90d absolute cap (`auth.ts:17`,
+  enforcement :205-210); `invalidateOtherSessions` revokes OTHER sessions on password
+  change (`api/auth/password/route.ts:39`) and 2FA toggle (`api/auth/2fa/route.ts:55,65`).
+- GAP 1 — bearer fallback unbounded: server accepts `Authorization: Bearer <session
+  token>` on EVERY guarded route (`auth.ts:143-157`); client persists the token in
+  localStorage (`wasil_token`, `src/lib/api.ts:26,49-57`) and sends it on all requests
+  (:79-83). `next.config.ts` comments call this an XSS amplifier. It exists for embedded
+  preview iframes where third-party cookies are blocked. Needs a decision: remove, bound
+  (scope + lifetime), or replace with a per-context token.
+- GAP 2 — role-change revocation: team role update / transfer-ownership routes do NOT
+  call `invalidateOtherSessions` (verified absent in `api/team/role`,
+  `api/team/transfer-ownership`) — a demoted user's existing sessions stay live.
+- GAP 3 — 2FA completeness: routes exist (`/api/auth/2fa`, `totp.ts` exports
+  generate/verify/otpauthUri); audit that disabling REQUIRES a valid TOTP confirm and
+  recovery path is documented.
+- CSRF proof on every guard verified (`guard.ts:62,88,98`); orgId always
+  server-resolved (:65-71). 66/85 routes guarded; the rest are the public surface
+  audited in ISSUE-012.
 
-## Acceptance criteria
-- [ ] Cookie flags audited and fixed where needed (Secure, HttpOnly, SameSite) — table in PR
-- [ ] Session token rotation on privilege/role change (role change, transfer-ownership, 2FA enrollment/disable) implemented or explicitly waived with rationale
-- [ ] localStorage bearer fallback decided: removed, or bounded (scope + lifetime) with the XSS argument recorded
-- [ ] 2FA enrollment flow complete: disabling requires a valid TOTP confirm; recovery path documented
-- [ ] Threat-model summary added under docs/ (trust boundaries, session lifecycle, fallback decision)
+## Target Files & Path Scope
+**Create:**
+- `docs/security-threat-model.md` — trust boundaries, session lifecycle, bearer-fallback
+  decision + XSS argument, public-surface pointer to ISSUE-012's audit table.
+**Modify:**
+- `src/lib/server/auth.ts` and/or `src/app/api/auth/*` — implement the bearer decision
+  (bound: e.g. only honored for the embedded-preview context, or short-TTL embedded
+  token) OR remove it; whatever ships must keep the dashboard usable in preview iframes.
+- `src/app/api/team/role/route.ts`, `src/app/api/team/transfer-ownership/route.ts` —
+  session revocation on demotion/transfer (or explicit waiver with rationale).
+- `DECISIONS.md` — bearer-fallback decision entry.
+**Do Not Modify:**
+- Password hashing (scrypt), token hashing scheme, cookie flag logic (verified correct),
+  `guard.ts` CSRF enforcement (do-not-regress), CSP nonces (ISSUE-009), rate limiting
+  (ISSUE-010), widget sessionToken mechanism (public widget ≠ dashboard auth).
 
-## Out of scope
-- CSP nonces (issue 009); SSO/OAuth providers; password policy or hashing changes; rate-limit policies (issue 010)
+## Detailed Technical Requirements
+1. Bearer decision is IMPLEMENTED, not just recommended: pick remove / path-scoped /
+   short-TTL-bound; document in DECISIONS with the XSS argument and the iframe
+   compatibility story. After landing, localStorage holds no unbounded long-lived
+   dashboard token (or the fallback is gone).
+2. Role-change revocation: when a member's role is lowered (or ownership transferred
+   away), invalidate their other sessions; the acting session and the affected user's
+   current one may be kept only with rationale.
+3. 2FA audit checklist in the threat-model doc: enable requires verified TOTP, disable
+   requires valid TOTP confirm, secret stored encrypted (crypto.ts), recovery path
+   documented (email reset flow) — fix anything that fails the checklist.
+4. Cookie-flag audit table (all Set-Cookie sites: session, active-org, actions) goes in
+   the PR — recording the verified flags, not changing them without cause.
 
-## Verification
-- `bun run lint && bun run typecheck`
-- `curl -si` on a login response → `Set-Cookie` carries the audited flags
-- Cross-origin request with a forged Origin header → 403 (re-prove the CSRF check)
-- Browser pass: localStorage holds no long-lived bearer token after the decision is implemented
+## Implementation Constraints
+- Do not break embedded preview iframes (same constraint as ISSUE-009's embeddability) —
+  the bearer exists BECAUSE of them; test the preview panel after the change.
+- Keep dual-mode cookie behavior (https → None/Secure) — browsers reject Secure/None
+  over HTTP and that previously broke login (auth.ts:100-105 comment).
+- Sandbox law: no `next build`/restarts beside the dev server (D18b).
+- Out of scope: SSO/OAuth, password policy/hashing changes, CSP (009), rate limits (010),
+  widget public-token design (already hash-at-rest, ISSUE-012 audited).
 
-## References
-- `src/lib/server/auth.ts`, `totp.ts`, `crypto.ts`, `config.ts` (D19), `next.config.ts` comment, DECISIONS D19
+## Agent Self-Verification Commands
+```bash
+bun run lint && bun run typecheck
+curl -si -X POST http://localhost:3000/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"demo@wasil.ai","password":"demo1234"}' | grep -i 'set-cookie'   # audited flags visible
+# CSRF re-proof: forged origin → 403
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:3000/api/auth/logout \
+  -H 'Origin: https://evil.example' \
+  -H 'Cookie: wasil_session=x' ; echo "expect 403"
+rg -n 'wasil_token' src/lib/api.ts   # confirm the stored token matches the decision implemented
+```
+
+## Acceptance Criteria
+- [ ] Bearer fallback decided AND implemented (removed / bounded / replaced); DECISIONS
+      entry records the XSS argument; preview-iframe flow still works (manual check).
+- [ ] Role demotion / ownership transfer revokes the affected user's sessions, or the
+      waiver is written with rationale in the threat-model doc.
+- [ ] 2FA checklist passes end-to-end (enable → disable requires TOTP) — evidence in PR.
+- [ ] Cookie-flag audit table in PR matches the verified state (or fixes a found defect).
+- [ ] `docs/security-threat-model.md` committed; `bun run lint` 0 errors · typecheck 0.
+
+## Context & Hints for AI Agents
+- The preview iframe is the same app served inside a panel — cookie partitioning, not
+  path authorization, is what the bearer works around; a path-scoped bound must account
+  for which API paths the iframe shell actually calls.
+- If you bound the bearer with a TTL, remember the 90d absolute cap logic (auth.ts:17)
+  and sliding refresh only touch DB sessions — an embedded token needs its own expiry
+  story or it silently outlives the session. Removing it outright breaks the preview
+  panel silently (cookies are dropped, not erroring) — verify the panel, not just curl.

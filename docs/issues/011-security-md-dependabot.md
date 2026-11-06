@@ -1,37 +1,88 @@
-# 011 — SECURITY.md + dependency scanning (Dependabot)
+---
+name: "SECURITY.md + Dependabot"
+id: "ISSUE-011"
+labels: ["epic:security", "agent-ready", "production-grade", "priority:high"]
+depends_on: []
+assignees: []
+milestone: "v1.0-readiness"
+---
 
-| | |
-|---|---|
-| **Epic** | EP3 — Security hardening |
-| **Labels** | `security` `ci` `docs` |
-| **Priority** | P1 |
-| **Estimate** | S |
-| **Depends on** | — |
+# ISSUE-011 — SECURITY.md + Dependabot
 
-## Problem
-There is no SECURITY.md: no disclosure contact, no response SLA, no scope
-statement — well-intentioned reports land in public issues or nowhere. Dependency
-advisories are not checked anywhere, so CVEs surface only by accident.
+## Overview
+There is no SECURITY.md and no `.github/dependabot.yml` (both verified absent): no
+disclosure contact, no response SLA, no scope statement — well-intentioned reports land
+in public issues or nowhere — and dependency advisories surface only by accident.
+Outcome: a disclosure policy, weekly automated advisory checks, and a report-only
+advisory job that makes CVEs visible without gating merges.
 
-## Context
-- GitHub-native repo; `bun.lock` is the lockfile; no `.github/dependabot.yml` today
-- Report-only stance first: advisories must be visible before they can gate merges
-- Issue 003 owns issue templates/labels/CODEOWNERS — keep the two efforts apart
+## Current State & Identified Gap
+- GitHub-native repo, `bun.lock` lockfile, CI in `.github/workflows/ci.yml` (single
+  `verify` job: install → prisma → lint → typecheck → build).
+- No security policy, no advisory scanning anywhere in CI, no Dependabot config.
+- Report-first stance: findings must be visible and triaged before anything gates merges
+  (gating is a later decision once triage exists).
+- ISSUE-004 (hardened CI) reworks `ci.yml` — keep this issue's CI addition OUT of that
+  file to avoid collisions.
 
-## Acceptance criteria
-- [ ] `SECURITY.md` at repo root: disclosure contact, response SLA (e.g. ack ≤72h, fix targets per severity), supported versions, in/out of scope
-- [ ] `.github/dependabot.yml`: `bun` ecosystem weekly (root), plus `github-actions` / `docker` ecosystems where manifests exist
-- [ ] Advisory check CI job, report-only: runs and publishes findings but does not fail the build (gating becomes possible once triage exists)
-- [ ] README links to SECURITY.md
-- [ ] First Dependabot run validates the config (no config-error notices in repo Insights)
+## Target Files & Path Scope
+**Create:**
+- `SECURITY.md` (repo root) — disclosure contact, response SLA, scope, supported versions.
+- `.github/dependabot.yml` — `bun` ecosystem (root, weekly) plus `github-actions` for
+  `.github/workflows/` and `docker` for the root `Dockerfile`.
+- `.github/workflows/advisories.yml` — advisory/audit job, report-only (separate file so
+  ISSUE-004's `ci.yml` rework and this ship independently).
+**Modify:**
+- `README.md` — one line linking SECURITY.md.
+**Do Not Modify:**
+- `.github/workflows/ci.yml` (ISSUE-004 owns it), `bun.lock`, any dependency versions,
+  issue templates/labels/CODEOWNERS (ISSUE-003 owns those).
 
-## Out of scope
-- Auto-merge or mass lockfile bumps; SBOM generation; secret scanning (separate surface)
+## Detailed Technical Requirements
+1. SECURITY.md contents (all four mandatory): private disclosure channel (security
+   contact — an email alias or GitHub Security Advisories; state which), response SLA
+   (e.g. ack ≤72h, fix targets per severity), scope (in: the app, widget.js, APIs,
+   infra config; out: sandbox paste artifacts, third-party service accounts), supported
+   versions (v1.0-readiness line / main only).
+2. Dependabot: weekly schedule for `bun` ecosystem at root; `github-actions` and `docker`
+   ecosystems only where manifests exist (they do: `.github/workflows/`, `Dockerfile`).
+3. Advisory job: report-only — runs the lockfile audit (e.g. `bun pm` audit equivalent or
+   a gov-ready action), publishes findings as job output/annotation, always exits green;
+   a comment in the file states gating comes after triage exists.
+4. No auto-merge, no mass lockfile bumps — visibility only.
 
-## Verification
-- `bun run lint && bun run typecheck`
-- CI run shows the advisory job green with report-only output — link in PR
-- After merge: Dependabot tab shows no config errors and scheduled weekly runs
+## Implementation Constraints
+- Sandbox cannot exercise GitHub Actions or Dependabot scheduling — config correctness is
+  validated by YAML parse + the documented first-run check after merge.
+- Keep SECURITY.md honest about deployment reality (single standalone Node deploy, D2) —
+  do not promise response infra that does not exist.
+- Out of scope: auto-merge/renovate, SBOM generation, secret scanning, CI hardening
+  (ISSUE-004), issue templates (ISSUE-003).
 
-## References
-- README.md, `.github/` layout, issue 003 (repo process), issue 007 (Definition of Done)
+## Agent Self-Verification Commands
+```bash
+bun run lint && bun run typecheck   # untouched code paths stay green
+bun -e 'const y=await Bun.file(".github/dependabot.yml").text();
+const {parse}=await import("yaml"); console.log(Object.keys(parse(y).updates ?? {}));'
+# expect the configured ecosystems (bun, github-actions, docker) — install yaml only as devDep if needed
+bun -e 'await Bun.file(".github/workflows/advisories.yml").text(); console.log("yaml readable")'
+ls SECURITY.md && rg -c 'contact|SLA|scope|versions' SECURITY.md   # all four sections present
+```
+
+## Acceptance Criteria
+- [ ] `SECURITY.md` at repo root with disclosure contact, SLA, scope, supported versions.
+- [ ] `.github/dependabot.yml` valid (bun weekly; actions/docker as applicable) — after
+      merge, the Dependabot tab shows no config errors and weekly runs scheduled.
+- [ ] `advisories.yml` runs report-only and stays green with findings visible (link the
+      CI run in the PR); `ci.yml` untouched.
+- [ ] README links to SECURITY.md.
+- [ ] `bun run lint` 0 errors · `bun run typecheck` exit 0.
+
+## Context & Hints for AI Agents
+- Prefer GitHub Security Advisories as the intake channel if no monitored mailbox exists —
+  SECURITY.md must name a REAL channel, not a placeholder.
+- `bun audit` availability varies by bun version; the workflow may use the npm advisory
+  endpoint against `bun.lock` contents — pick one and document it in the file comments.
+- Pitfall: Dependabot `bun` ecosystem expects the registry config at repo root; a wrong
+  `directory:` path fails silently in the UI.
+- Related: ISSUE-003 (repo process docs), ISSUE-007 (DoD — the SLA should align with it).

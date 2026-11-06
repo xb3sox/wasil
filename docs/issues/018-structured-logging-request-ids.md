@@ -1,44 +1,99 @@
-# 018 — Structured logging + request IDs
+---
+name: "Structured logging + request IDs"
+id: "ISSUE-018"
+labels: ["epic:observability", "agent-ready", "production-grade", "priority:high"]
+depends_on: []
+assignees: []
+milestone: "v1.0-readiness"
+---
 
-| | |
-|---|---|
-| **Epic** | EP5 — Observability & ops |
-| **Labels** | `infra` `quality` |
-| **Priority** | P1 |
-| **Estimate** | M |
-| **Depends on** | — |
+# ISSUE-018 — Structured logging + request IDs
 
-## Problem
-Server logs are unstructured `console.*` scattered across `src/lib/server/*`; there is no
-request correlation ID, so a user-reported failure cannot be tied to log lines. `handleApiError`
-(`src/lib/server/http.ts`) logs `[api] unhandled` then returns a generic 500 with no traceable
-id. Dev forensics after OOM incidents (DECISIONS D18/D18b) depend on grepping `dev.log` —
-harder than it should be.
+## Overview
+Server logging is unstructured `console.*` with zero request correlation: a user-reported
+failure cannot be tied to log lines. Outcome: a JSON-lines logger (`src/lib/server/logger.ts`)
+with level control and PII redaction, and an `x-request-id` that is accepted, generated,
+echoed on every response (including error JSON), and stamped on server log lines.
 
-## Context
-- Dev runs `bun run dev` → `| tee dev.log`; watchdog preserves `dev.log.prev` for forensics
-- No `src/middleware.ts` exists yet; issue 009 introduces one for CSP nonces — land on the
-  same pass or keep this issue standalone (instrumentation fallback)
-- `jsonError`/`handleApiError` in `src/lib/server/http.ts` is the single error funnel
-- Auth flows log emails/phones — PII must be redacted at the emitter, not per-call
+## Current State & Identified Gap
+- 30 `console.*` call sites in `src/` (17 in `src/lib/server/*`, verified by grep); no
+  structured logger exists; `handleApiError` (`src/lib/server/http.ts:125-131`) logs
+  `[api] unhandled` then returns a generic Arabic 500 with no traceable id.
+- 0 matches for `x-request-id` anywhere in `src/`; no `src/middleware.ts` exists yet
+  (ISSUE-009 introduces one for CSP nonces).
+- Dev logs via `bun run dev … | tee dev.log` (package.json:9); forensics after OOM
+  incidents (D18/D18a/D18b) depend on grepping `dev.log` / `dev.log.prev` — harder
+  than it should be without ids and levels.
+- Auth flows log emails/phones — PII must be redacted at the emitter, not per-call.
 
-## Acceptance criteria
-- [ ] `src/lib/server/logger.ts` emits JSON lines (level, msg, requestId, route, durationMs) and is adopted by `handleApiError` + existing `console.*` call sites in `src/lib/server`
-- [ ] Middleware (or instrumentation fallback) generates/propagates `x-request-id` (honoring an inbound value) and echoes it on every response, including error JSON
-- [ ] 500 responses carry `requestId`; `src/app/error.tsx` / `global-error.tsx` surface it (AR+EN copy) for support correlation
-- [ ] Emitter redacts PII (email/phone/token patterns) — no raw credentials or bearer tokens in any log line
-- [ ] Dev console stays readable: pretty human format in development; `dev.log` carries no per-request spam (lifecycle + warn/error only)
-- [ ] Watchdog forensics still work: `rg` on `dev.log`/`dev.log.prev` finds requestId-tagged errors; `scripts/load-validate.sh` passes unchanged
+## Target Files & Path Scope
+**Create:**
+- `src/lib/server/logger.ts` — level-gated JSON-lines logger: `log(level, msg, fields)`
+  plus `logError/logWarn/logInfo/logDebug`; reads level from env (`LOG_LEVEL`, default
+  `info` in production / `debug` in development); redaction list applied at the emitter
+  (email, phone, bearer/token, authorization headers, password fields).
+**Modify:**
+- `src/lib/server/http.ts` — `handleApiError`/`jsonError` paths log via the logger with
+  `requestId` and echo it in the 500 response body (`details.requestId`) + `x-request-id`
+  response header. Error `code` values and `{code,message,details}` shape stay untouched.
+- Existing `console.*` call sites in `src/lib/server/*` (http, chat-engine, integrations,
+  retention, email, ratelimit-async, audit, ai, demo, config, summary, crypto) — migrate
+  progressively; a pure passthrough (`logInfo → console.info`) in dev keeps output readable.
+- `.env.example` — document `LOG_LEVEL` (+ `x-request-id` passthrough note).
+**Do Not Modify:**
+- SSE frame format (`chat-engine.ts` stream events) and the error-codes contract
+  (`src/lib/types.ts` API_ERROR_CODES + SSE error map ~:448-459).
+- `scripts/dev-watchdog.sh`, `scripts/load-validate.sh` (must pass unchanged).
 
-## Out of scope
-- External log shipping/aggregation (ELK, Datadog), metrics, Sentry events (issue 019)
+## Detailed Technical Requirements
+1. Middleware-less approach is acceptable: attach the request id inside route handlers via
+   the `http.ts` funnel (or `src/instrumentation.ts` boot shim). If ISSUE-009's middleware
+   lands first, prefer generating/propagating `x-request-id` there and note the ordering in
+   the PR — do not duplicate the logic in two places.
+2. Propagation rule: accept an inbound `x-request-id` (length-capped, sanitized to
+   `[A-Za-z0-9_-]`), else generate (crypto UUID). Echo on every response header.
+3. Line format: one JSON object per line — `ts, level, msg, requestId, route, durationMs`
+   (optional fields). No multi-line stack traces: newline-escape or fold into one field.
+4. Dev readability: in development the logger may render human-readable prefixes, but the
+   `dev.log` file must stay greppable — lifecycle + warn/error only, no per-request spam.
+5. Redaction runs centrally in the logger (pattern list: emails, phone numbers, `Bearer …`,
+   token/password/secret keys in objects) — adding a call site must not require remembering
+   redaction.
+6. Migrate call sites in small commits per module; each keeps or improves current log value.
 
-## Verification
-- `bun run lint && bun run typecheck`
-- `bun run dev` then `curl -si localhost:3000/api/health | grep -i x-request-id`
-- `tail dev.log` shows JSON lines containing the same requestId; force a 500 path and match it
-- `bash scripts/load-validate.sh` final run unchanged: health+home 200 at every sample
+## Implementation Constraints
+- Sandbox rules (D18b): no `next build` beside the dev server; do not restart the dev
+  server; verify with `bun run lint/typecheck`, live curl against `localhost:3000`.
+- Out of scope: external log shipping/aggregation (ELK, Datadog), metrics, Sentry events
+  (ISSUE-019), new middleware (ISSUE-009 owns it).
+- Backward compatibility: `load-validate.sh` greps must still hit; `dev.log.prev`
+  forensics workflow (D18b) must keep working with the new line format.
 
-## References
-- `src/lib/server/http.ts`, `src/instrumentation.ts`, `scripts/dev-watchdog.sh`
-- DECISIONS D18/D18a/D18b (dev.log forensics), issue 009 (shared middleware pass)
+## Agent Self-Verification Commands
+```bash
+bun run lint && bun run typecheck
+curl -si http://localhost:3000/api/health | grep -i x-request-id      # header echoed
+curl -si -H 'x-request-id: test-123' http://localhost:3000/api/health | grep -i x-request-id  # inbound honored
+grep -h '"requestId":"test-123"' dev.log | head -3                    # correlated log lines
+tail -5 dev.log                                                       # JSON lines, no PII (manual scan)
+bash scripts/load-validate.sh                                          # unchanged pass
+```
+
+## Acceptance Criteria
+- [ ] `src/lib/server/logger.ts` exists; all `src/lib/server` `console.*` migrated (or
+      thin-wrapped) and `handleApiError` logs with requestId/route/durationMs.
+- [ ] `x-request-id` echoed on every API response; inbound value honored; 500 bodies carry
+      `requestId`; no raw PII/tokens in any emitted line.
+- [ ] Dev console readable; `dev.log` greppable by requestId (verified with the curl above).
+- [ ] `scripts/load-validate.sh` passes unchanged; watchdog forensics (D18b) intact.
+- [ ] `bun run lint` 0 errors · `bun run typecheck` exit 0 · SSE/error contracts untouched.
+
+## Context & Hints for AI Agents
+- `jsonError` (`http.ts:43-45`) is the single error funnel — one edit point covers ~80
+  routes; do not add per-route logging.
+- Keep the logger dependency-free (no pino/stdlib) — a 60-line module is enough; bun/Node
+  both run it.
+- Pitfall: `instrumentation.ts` runs on both Edge and Node runtimes (its own guard at :17
+  exists for a reason) — don't import node-only modules unguarded there.
+- Related: ISSUE-009 (shared middleware pass — coordinate), ISSUE-019 (Sentry release
+  tagging can reuse requestId as fingerprint hint), ISSUE-021 (runbooks cite log fields).
