@@ -6,6 +6,7 @@ import { toConversationDTO } from "@/lib/server/serialize";
 import { generateConversationSummary } from "@/lib/server/summary";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { createNotifications, emitWebhooks } from "@/lib/server/integrations";
+import { logError } from "@/lib/server/logger";
 import { API_ERROR_CODES } from "@/lib/types";
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -46,7 +47,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       try {
         await generateConversationSummary(id);
       } catch (err) {
-        console.error("[takeover] auto-summary failed", err);
+        logError("[takeover] auto-summary failed", { err });
       }
     });
 

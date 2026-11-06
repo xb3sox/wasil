@@ -1,5 +1,6 @@
 import "server-only";
 import { RESEND_API_KEY, EMAIL_FROM, IS_PROD } from "./config";
+import { logError, logInfo } from "./logger";
 
 /**
  * Transactional email. Resend REST API (no SDK — plain fetch, 10s timeout).
@@ -65,7 +66,7 @@ export async function sendEmail(to: string, tpl: MailTemplate): Promise<{ ok: bo
   if (!RESEND_API_KEY) {
     // Sandbox/dev mock — log the full message so local flows can complete.
     const linkMatch = tpl.text.match(/https?:\/\/\S+/);
-    console.info(`[email:mock] to=${to} subject="${tpl.subject}"${linkMatch ? ` link=${linkMatch[0]}` : ""}`);
+    logInfo("[email:mock] sent", { to, subject: tpl.subject, ...(linkMatch ? { link: linkMatch[0] } : {}) });
     return { ok: true, mock: true };
   }
   try {
@@ -77,12 +78,12 @@ export async function sendEmail(to: string, tpl: MailTemplate): Promise<{ ok: bo
     });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      console.error("[email] provider error", res.status, body.slice(0, 300));
+      logError("[email] provider error", { status: res.status, body: body.slice(0, 300) });
       return { ok: false, mock: false, error: `provider ${res.status}` };
     }
     return { ok: true, mock: false };
   } catch (e) {
-    console.error("[email] send failed", e instanceof Error ? e.message : e);
+    logError("[email] send failed", { err: e });
     return { ok: false, mock: false, error: "send_failed" };
   }
 }

@@ -5,6 +5,7 @@ import { sha256Field, decryptField } from "@/lib/server/crypto";
 import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engine";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
+import { logError, logWarn } from "@/lib/server/logger";
 
 /**
  * WhatsApp Cloud API webhook (spec §11).
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
     }
     return new Response("Forbidden", { status: 403 });
   } catch (e) {
-    console.error("[wa-webhook] verify handshake failed", e);
+    logError("[wa-webhook] verify handshake failed", { err: e });
     return new Response("Forbidden", { status: 403 });
   }
 }
@@ -205,7 +206,7 @@ export async function POST(req: NextRequest) {
               try {
                 for await (const ev of runChatTurn(turn)) {
                   if (ev.type === "error") {
-                    console.warn("[wa-webhook] turn error:", ev.code, ev.message);
+                    logWarn("[wa-webhook] turn error", { code: ev.code, message: ev.message });
                   }
                 }
               } catch (msgErr) {
@@ -213,7 +214,7 @@ export async function POST(req: NextRequest) {
                 // the losing insert throws and must not fail the whole webhook.
                 const code = (msgErr as { code?: string })?.code;
                 if (code === "P2002") return;
-                console.error("[wa-webhook] message failed:", msgErr);
+                logError("[wa-webhook] message failed", { err: msgErr });
               }
             });
           } catch (msgErr) {
@@ -221,7 +222,7 @@ export async function POST(req: NextRequest) {
             // the losing insert throws and must not fail the whole webhook.
             const code = (msgErr as { code?: string })?.code;
             if (code === "P2002") continue;
-            console.error("[wa-webhook] message failed:", msgErr);
+            logError("[wa-webhook] message failed", { err: msgErr });
           }
         }
       }
@@ -233,7 +234,7 @@ export async function POST(req: NextRequest) {
     // Always 200 quickly — Meta retries on non-200
     return Response.json({ received: true });
   } catch (e) {
-    console.error("[wa-webhook]", e);
+    logError("[wa-webhook]", { err: e });
     return Response.json({ received: true });
   }
 }

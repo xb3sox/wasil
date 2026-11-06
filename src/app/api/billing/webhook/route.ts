@@ -5,6 +5,7 @@ import { jsonError } from "@/lib/server/http";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { STRIPE_WEBHOOK_SECRET } from "@/lib/server/config";
 import { getStripe } from "@/lib/server/billing";
+import { logError } from "@/lib/server/logger";
 import type { PlanId } from "@/lib/types";
 
 /**
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
   try {
     event = await stripe.webhooks.constructEventAsync(body, signature, STRIPE_WEBHOOK_SECRET);
   } catch (err) {
-    console.error("[stripe-webhook] signature verification failed", err);
+    logError("[stripe-webhook] signature verification failed", { err });
     return new Response("Unauthorized", { status: 400 });
   }
 
@@ -149,7 +150,7 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     // Let Stripe retry (exponential backoff, up to 3 days) on transient
     // failures instead of silently dropping billing state changes.
-    console.error("[stripe-webhook] handler failed", event.type, e);
+    logError("[stripe-webhook] handler failed", { eventType: event.type, err: e });
     return Response.json({ received: false }, { status: 500 });
   }
 }

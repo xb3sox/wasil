@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { logWarn } from "./logger";
 
 /**
  * Central environment configuration — the single place that reads process.env.
@@ -44,7 +45,7 @@ const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {
   // Unknown/invalid env values — fall back to defaults rather than crash, but
   // make the problem loud in the logs.
-  console.warn("[config] invalid environment values — using safe defaults:", parsed.error.flatten().fieldErrors);
+  logWarn("[config] invalid environment values — using safe defaults", { fields: parsed.error.flatten().fieldErrors });
 }
 
 const env = parsed.success
@@ -101,7 +102,7 @@ function resolveAuthSecret(raw: string | undefined, isProd: boolean): { secret: 
 
 const resolvedAuth = resolveAuthSecret(env.AUTH_SECRET, IS_PROD);
 if (resolvedAuth.generated) {
-  console.warn(
+  logWarn(
     "[config] AUTH_SECRET not set — generated a per-deployment secret and persisted it beside the database. " +
       "Set AUTH_SECRET in the deployment environment to control rotation explicitly.",
   );

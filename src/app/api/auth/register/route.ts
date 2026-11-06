@@ -11,6 +11,7 @@ import { tplVerifyEmail, sendEmailSafe } from "@/lib/server/email";
 import { API_ERROR_CODES } from "@/lib/types";
 import { PLANS } from "@/lib/plans";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { logError } from "@/lib/server/logger";
 
 const schema = z.object({
   email: z.string().email().max(200),
@@ -152,7 +153,7 @@ export async function POST(req: NextRequest) {
         const link = `${await baseUrl()}/api/auth/verify-email?token=${verifyToken}`;
         sendEmailSafe(result.user.email, tplVerifyEmail(link, result.user.locale === "en" ? "en" : "ar"));
       } catch (err) {
-        console.error("[register] verification email skipped", err);
+        logError("[register] verification email skipped", { err });
       }
     }
     return jsonOk({

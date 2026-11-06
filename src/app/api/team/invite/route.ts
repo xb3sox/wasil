@@ -10,6 +10,7 @@ import { newToken, baseUrl } from "@/lib/server/auth";
 import { tplTeamInvite, sendEmailSafe } from "@/lib/server/email";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toInviteDTO } from "@/lib/server/serialize";
+import { logError } from "@/lib/server/logger";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -29,7 +30,7 @@ async function sendInviteEmail(orgId: string, email: string, token: string): Pro
     const link = `${await baseUrl()}/?invite=${token}`;
     sendEmailSafe(email, tplTeamInvite(link, org.name, org.locale === "en" ? "en" : "ar"));
   } catch (err) {
-    console.error("[invite] email skipped", err);
+    logError("[invite] email skipped", { err });
   }
 }
 

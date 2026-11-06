@@ -27,7 +27,10 @@ export async function register(): Promise<void> {
     const { assertProductionConfig } = await import("@/lib/server/config");
     assertProductionConfig();
   } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
+    // Dynamic import: the logger pulls node:async_hooks — a static import
+    // would land in the Edge instrumentation bundle and spam runtime warnings.
+    const { logError } = await import("@/lib/server/logger");
+    logError(err instanceof Error ? err.message : String(err));
     throw err; // hard crash — an unusable production config must not serve traffic
   }
 
@@ -40,7 +43,8 @@ export async function register(): Promise<void> {
         tracesSampleRate: 0.1,
       });
     } catch (err) {
-      console.error("[sentry] init failed", err instanceof Error ? err.message : err);
+      const { logError } = await import("@/lib/server/logger");
+      logError("[sentry] init failed", { err: err instanceof Error ? err.message : err });
     }
   }
 
@@ -52,7 +56,8 @@ export async function register(): Promise<void> {
       const { runRetentionSweep } = await import("@/lib/server/retention");
       await runRetentionSweep();
     } catch (err) {
-      console.error("[retention] sweep failed", err instanceof Error ? err.message : err);
+      const { logError } = await import("@/lib/server/logger");
+      logError("[retention] sweep failed", { err: err instanceof Error ? err.message : err });
     }
   };
 

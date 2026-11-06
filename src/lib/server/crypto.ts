@@ -2,6 +2,7 @@ import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
 import { AUTH_SECRET } from "./config";
 import { HttpError } from "./http";
+import { logWarn } from "./logger";
 import { API_ERROR_CODES } from "@/lib/types";
 
 /**
@@ -44,7 +45,7 @@ function deriveKey(): Buffer | null {
     cachedKey = null;
     if (!warnedNoSecret) {
       warnedNoSecret = true;
-      console.warn(
+      logWarn(
         "[crypto] AUTH_SECRET is not configured — field encryption DISABLED " +
           "(secrets stored as plaintext). Set AUTH_SECRET before production.",
       );

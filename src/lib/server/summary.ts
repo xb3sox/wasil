@@ -1,4 +1,5 @@
 import "server-only";
+import { logError } from "./logger";
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
 import { retrieve, type RetrievedChunk } from "./rag";
@@ -106,7 +107,7 @@ export async function chatComplete(opts: {
     } as never);
     return (completion.choices?.[0]?.message?.content ?? "").trim();
   } catch (err) {
-    console.error("[summary] completion failed", err);
+    logError("[summary] completion failed", { err });
     return "";
   }
 }

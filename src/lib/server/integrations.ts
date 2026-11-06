@@ -5,6 +5,7 @@ import { HttpError } from "./http";
 import { parseJson } from "./json";
 import { decryptField } from "./crypto";
 import { API_ERROR_CODES, type NotificationType, type WebhookEvent } from "@/lib/types";
+import { logError } from "./logger";
 
 // ───────────────────────── Public API keys ─────────────────────────
 
@@ -89,7 +90,7 @@ export function emitWebhooks(orgId: string, event: string, data: Record<string, 
       });
       await Promise.all(matching.map((endpoint) => deliver(endpoint, event, data)));
     } catch (err) {
-      console.error("[webhooks] emit failed", err);
+      logError("[webhooks] emit failed", { err });
     }
   })();
 }
@@ -156,7 +157,7 @@ export function createNotifications(
   if (!items.length) return;
   void db.notification
     .createMany({ data: items.map((i) => ({ ...i, orgId })) })
-    .catch((err) => console.error("[notifications] create failed", err));
+    .catch((err) => logError("[notifications] create failed", { err }));
 }
 
 /** Delivers a one-off `ping` event to an endpoint and returns the HTTP status (0 = transport failure). */

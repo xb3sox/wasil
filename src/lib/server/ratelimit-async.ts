@@ -1,4 +1,5 @@
 import "server-only";
+import { logWarn } from "./logger";
 
 /**
  * Async rate limiter — Redis fixed-window with automatic in-memory fallback.
@@ -31,7 +32,7 @@ function warnThrottled(msg: string): void {
   const now = Date.now();
   if (now - lastWarnAt < WARN_EVERY_MS) return;
   lastWarnAt = now;
-  console.warn(`[ratelimit-async] ${msg}`);
+  logWarn(`[ratelimit-async] ${msg}`);
 }
 
 // ---------------------------------------------------------------------------

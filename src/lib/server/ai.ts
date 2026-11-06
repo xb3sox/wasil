@@ -2,6 +2,7 @@ import "server-only";
 import { chatCompleteStream, getZaiClient, type ChatMessage } from "./ai-provider";
 import { citationsOf, type RetrievedChunk } from "./rag";
 import { parseJson } from "./json";
+import { logError } from "./logger";
 import type { AgentDTO, MessageMeta, WidgetConfig, AgentActions, SseErrorCode } from "@/lib/types";
 
 /**
@@ -249,7 +250,7 @@ export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<Strea
       }
     }
   } catch (err) {
-    console.error("[ai] completion failed", err);
+    logError("[ai] completion failed", { err });
     yield {
       type: "error",
       code: "AI_PROVIDER",

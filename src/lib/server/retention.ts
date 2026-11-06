@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { logInfo } from "./logger";
 
 /**
  * Data-retention sweeper — honors each org's `dataRetentionDays` setting
@@ -118,7 +119,7 @@ async function sweep(): Promise<SweepResult> {
     result.sessions ||
     result.invitesExpired
   ) {
-    console.info("[retention] sweep", JSON.stringify(result));
+    logInfo("[retention] sweep", { result });
   }
   return result;
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { logError } from "./logger";
 
 export async function audit(data: {
   orgId?: string | null;
@@ -21,7 +22,7 @@ export async function audit(data: {
       },
     });
   } catch (e) {
-    console.error("[audit] failed to record", data.action, e);
+    logError("[audit] failed to record", { action: data.action, err: e });
   }
 }
 

@@ -8,6 +8,7 @@ import { audit, AUDIT_ACTIONS } from "./audit";
 import { createNotifications, emitWebhooks } from "./integrations";
 import { toAgentDTO } from "./serialize";
 import { assertSafeWebhookUrl } from "./ingest";
+import { logError } from "./logger";
 import type { MessageMeta, AgentActions } from "@/lib/types";
 
 export interface ChatEngineParams {
@@ -492,7 +493,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     try {
       actionSystemMessage = await runCustomActions(agentDto.actions, message);
     } catch (e) {
-      console.error("[chat-engine] custom action execution error", e);
+      logError("[chat-engine] custom action execution error", { err: e });
     }
 
     // Turn-scoped injection: the SDK message union is user|assistant only (the
@@ -713,7 +714,7 @@ export function sseStream(gen: AsyncGenerator<StreamEvent>): ReadableStream {
           send(`data: ${JSON.stringify(ev)}\n\n`);
         }
       } catch (e) {
-        console.error("[sse] stream error", e);
+        logError("[sse] stream error", { err: e });
         send(`data: ${JSON.stringify({ type: "error", code: "INTERNAL", message: "خطأ داخلي" })}\n\n`);
       }
       send("data: [DONE]\n\n");
