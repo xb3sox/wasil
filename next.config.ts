@@ -49,10 +49,14 @@ const nextConfig: NextConfig = {
   // 512MB (bytes) lowers both the steady state and the burst ceiling so the
   // guard only trips on sustained growth, not normal browsing. Trade-off:
   // dev recompiles get slower when caches are evicted — acceptable in this
-  // sandbox. The dev watchdog (scripts/dev-watchdog.sh, anon guard 1.65GB
+  // sandbox. The dev watchdog (scripts/dev-watchdog.sh, anon guard 1.72GB
   // @15s) stays as backstop.
-  // NOTE: Next 16.1.3 has no persistent dev-cache option (probed the zod
-  // schema — turbopack.fileSystemCacheForDev does not exist here).
+  // NOTE: persistent FS caching is already active — Next 16.1.3 ships
+  // experimental.turbopackFileSystemCacheForDev defaulting to true (verified
+  // in the installed config-shared.js; the on-disk cache lives in
+  // .next/cache). The memory lever that matters is turbopackMemoryLimit,
+  // which the engine treats as an eviction target, not a hard cap — spikes
+  // above it are possible, hence the watchdog.
   experimental: {
     turbopackMemoryLimit: 536870912,
   },

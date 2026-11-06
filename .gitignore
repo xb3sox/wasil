@@ -52,3 +52,6 @@ prompt
 server.log
 # Skills directory
 /skills/
+# sandbox scratch + crash-evidence logs (dev.log* pattern is covered, but .prev is not)
+dev.log.*
+/tool-results/

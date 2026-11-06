@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wasil AI dev-server watchdog (v4).
+# Wasil AI dev-server watchdog (v4.1).
 #
 # Why: this sandbox has 4GB RAM. The Next.js dev server (Turbopack) keeps
 # growing under sustained activity until a GLOBAL kernel OOM-kill terminates
@@ -87,12 +87,19 @@ restart_server() {
   fi
 }
 
-echo "[$(date '+%F %T')] watchdog v4 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s)" >> "$LOG"
+echo "[$(date '+%F %T')] watchdog v4.1 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s, restart-grace 45s)" >> "$LOG"
 
 while true; do
   # --- Memory guard (checked before health so we act before OOM) ---
+  # Post-restart grace: the pre-warm burst itself compiles 5 routes back to
+  # back and can transiently graze the guard (observed twice on 2026-11-06:
+  # guard re-tripped 15s after "pre-warm done", causing a 120s-backoff restart
+  # loop under load). Skip the guard for 45s after our own restart — anon
+  # settles at ~1.35GB well inside that window; real growth trips later checks.
+  now=$(date +%s)
   rss=$(server_rss_kb)
-  if [ -n "$rss" ] && [ "$rss" -gt "$RSS_LIMIT_KB" ] 2>/dev/null; then
+  if [ -n "$rss" ] && [ "$rss" -gt "$RSS_LIMIT_KB" ] 2>/dev/null \
+     && [ $((now - last_restart)) -ge 45 ]; then
     restart_server "next-server RSS ${rss}KB exceeds limit ${RSS_LIMIT_KB}KB"
     sleep 15
     continue

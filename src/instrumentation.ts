@@ -8,6 +8,14 @@
  * inert (zero SDK work) when the DSN is absent, so dev/self-host stay clean.
  */
 export async function register(): Promise<void> {
+  // register() runs in BOTH the Node.js and Edge runtimes. Only the Node.js
+  // runtime needs anything here; the guard below is statically evaluated by
+  // Turbopack/webpack per-runtime, so the Edge build drops the whole body —
+  // without it, node:fs/node:path/node:crypto from config.ts get bundled
+  // into the Edge instrumentation and spam "not supported in the Edge
+  // Runtime" warnings on every dev compile.
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+
   // Skip build phase (`next build` runs instrumentation with this env set).
   if (process.env.NEXT_PHASE === "phase-production-build") return;
 
