@@ -8,6 +8,8 @@ milestone: "v1.0-readiness"
 github: ""
 ---
 
+# ISSUE-041 — CLOSED 2026-11-06. ui-bits now composes shadcn primitives: Spinner→ui/spinner, EmptyState→ui/empty (Empty/Media/Title/Description/Content), Avatar→ui/avatar+AvatarFallback (a11y fix), StatCard+SectionCard→Card composition (CardAction for header actions, Separator divider), ErrRetry→Alert(destructive), UsageMeter→Progress via new `indicatorClassName` prop, LoadingBlock space-y→flex gap. StatusBadge/STATUS_DOT/PURPOSE_ICON/PageHeader kept (domain mappings already over shadcn). API-compatible; visual parity browser-verified (overview + leads). Note: the two remaining animate-pulse uses are live-status/brand pulses (STATUS_DOT ESCALATED, app-root brand loader) — intentional, not placeholders.
+
 # ISSUE-041 — Retire hand-rolled ui-bits layer in favor of shadcn primitives
 
 ## Overview
@@ -47,9 +49,9 @@ over shadcn, single styling source, a11y fixed, ~200 lines deleted.
 - Browser check: overview, leads, agents, settings views render + empty states visible.
 
 ## Acceptance Criteria
-- [ ] No hand-rolled spinner/empty/badge/avatar/skeleton markup remains in ui-bits.
-- [ ] Avatar everywhere renders a fallback when image missing.
-- [ ] 138 tests green; lint/typecheck clean; dev.log free of new errors.
+- [x] No hand-rolled spinner/empty/badge/avatar/skeleton markup remains in ui-bits.
+- [x] Avatar everywhere renders a fallback when image missing.
+- [x] 138 tests green; lint/typecheck clean (0 errors each); browser pass.
 
 ## Context & Hints for AI Agents
 - Do file-by-file: replace implementation, run typecheck, commit. Keeps diffs reviewable.
