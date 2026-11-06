@@ -1,9 +1,20 @@
 "use client";
+// Chat rows — composition over the shadcn chat primitives (ISSUE-044).
+// Message/MessageAvatar/MessageContent own the row layout (align + RTL
+// mirroring); Bubble owns the bubble chrome; Marker owns system notes.
+// Per-message text direction is still decided by textDirection(content).
 import { cn } from "@/lib/utils";
 import { textDirection } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { Bot, User, StickyNote, Info, ThumbsUp, ThumbsDown } from "lucide-react";
 import type { Citation, SenderType } from "@/lib/types";
+import { Message, MessageAvatar, MessageContent } from "@/components/ui/message";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Marker, MarkerIcon, MarkerContent } from "@/components/ui/marker";
+
+function MessageAvatarIcon({ kind }: { kind: "bot" | "user" }) {
+  return kind === "bot" ? <Bot className="size-4" /> : <User className="size-4" />;
+}
 
 export function ChatBubble({
   senderType,
@@ -29,50 +40,66 @@ export function ChatBubble({
   const dir = textDirection(content);
 
   if (isSystem) {
+    // System notes → Marker (kit-owned divider row).
     return (
-      <div className="flex justify-center py-1" dir={dir}>
-        <span className="inline-flex max-w-[90%] items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-center text-xs text-muted-foreground">
-          <Info className="size-3 shrink-0" />
-          <span className="whitespace-pre-wrap">{content}</span>
-        </span>
-      </div>
+      <Marker className="justify-center py-1" dir={dir}>
+        <MarkerIcon className="size-3"><Info className="size-3" /></MarkerIcon>
+        <MarkerContent className="rounded-full bg-muted px-3 py-1 text-center text-xs">
+          {content}
+        </MarkerContent>
+      </Marker>
     );
   }
 
   if (isNote) {
+    // Internal staff notes — outline bubble tinted warning; not a chat
+    // participant row (no avatar/align), same as before.
     return (
       <div className="flex justify-start" dir={dir}>
-        <div className="max-w-[85%] rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
-          <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-warning">
-            <StickyNote className="size-3" />
-            {t("common.internalNote")}
-          </div>
-          <p className="whitespace-pre-wrap text-sm leading-relaxed">{content}</p>
-        </div>
+        <Bubble
+          variant="outline"
+          align="start"
+          className="max-w-[85%] *:data-[slot=bubble-content]:border-warning/40 *:data-[slot=bubble-content]:bg-warning/10"
+        >
+          <BubbleContent className="rounded-lg px-3 py-2">
+            <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-warning">
+              <StickyNote className="size-3" />
+              {t("common.internalNote")}
+            </div>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">{content}</p>
+          </BubbleContent>
+        </Bubble>
       </div>
     );
   }
 
   return (
-    <div className={cn("flex w-full gap-2", isVisitor ? "justify-start" : "justify-end")}>
-      {!isVisitor && (
-        <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden>
-          <Bot className="size-4" />
-        </span>
-      )}
-      <div className={cn("max-w-[85%] min-w-0", isVisitor ? "items-start" : "items-end")}>
-        <div
-          className={cn(
-            "rounded-2xl px-3.5 py-2 text-sm leading-relaxed",
-            isVisitor ? "rounded-es-sm bg-muted text-foreground" : "rounded-ee-sm bg-primary text-primary-foreground",
-          )}
-          dir={dir}
+    <Message
+      align={isVisitor ? "start" : "end"}
+      dir={dir}
+      className={isVisitor ? "justify-start" : "justify-end"}
+    >
+      <MessageAvatar
+        aria-hidden
+        className={cn(
+          "mt-1 size-7 shrink-0 min-w-0 self-start",
+          isVisitor ? "bg-secondary text-secondary-foreground" : "bg-primary/10 text-primary",
+        )}
+      >
+        <MessageAvatarIcon kind={isVisitor ? "user" : "bot"} />
+      </MessageAvatar>
+      <MessageContent className="max-w-[85%] gap-1">
+        <Bubble
+          variant={isVisitor ? "muted" : "default"}
+          className="text-sm"
           style={isVisitor ? undefined : { textAlign: "start" }}
         >
-          <p className="whitespace-pre-wrap break-words">{content}</p>
-        </div>
+          <BubbleContent className="rounded-2xl px-3.5 py-2 leading-relaxed">
+            <p className="whitespace-pre-wrap break-words">{content}</p>
+          </BubbleContent>
+        </Bubble>
         {citations && citations.length > 0 && (
-          <div className="mt-1 flex flex-wrap gap-1" dir={dir}>
+          <div className="flex flex-wrap gap-1" dir={dir}>
             {citations.slice(0, 3).map((c, i) => (
               <span key={i} className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-[10px] text-muted-foreground" title={c.title}>
                 <span className="text-primary">[{i + 1}]</span>
@@ -82,14 +109,14 @@ export function ChatBubble({
           </div>
         )}
         {simulate && (
-          <span className="mt-0.5 block text-[10px] text-muted-foreground" dir={dir}>
+          <span className="block text-[10px] text-muted-foreground" dir={dir}>
             {t("inbox.simulatedTag")}
           </span>
         )}
         {/* Visitor CSAT — read-only badge so staff sees feedback without an
             editor (the widget owns rating; the dashboard only mirrors it). */}
         {senderType === "AI" && (rating || ratingNote) && (
-          <div className="mt-1 flex flex-wrap items-center gap-1.5" dir="auto">
+          <div className="flex flex-wrap items-center gap-1.5" dir="auto">
             {rating && (
               <span
                 className={cn(
@@ -112,28 +139,28 @@ export function ChatBubble({
             )}
           </div>
         )}
-      </div>
-      {isVisitor && (
-        <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground" aria-hidden>
-          <User className="size-4" />
-        </span>
-      )}
-    </div>
+      </MessageContent>
+    </Message>
   );
 }
 
 export function TypingDots({ label }: { label?: string }) {
   return (
-    <div className="flex items-center gap-1.5 text-muted-foreground" aria-live="polite">
-      <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden>
+    <Message align="end" dir="auto" className="w-fit justify-end" aria-live="polite">
+      <MessageAvatar
+        aria-hidden
+        className="mt-1 size-7 shrink-0 min-w-0 self-start bg-primary/10 text-primary"
+      >
         <Bot className="size-4" />
-      </span>
-      <span className="inline-flex items-center gap-1 rounded-2xl bg-muted px-3 py-2.5">
-        <span className="typing-dot size-1.5 rounded-full bg-current" />
-        <span className="typing-dot size-1.5 rounded-full bg-current" />
-        <span className="typing-dot size-1.5 rounded-full bg-current" />
-        {label ? <span className="ms-1 text-xs">{label}</span> : null}
-      </span>
-    </div>
+      </MessageAvatar>
+      <Bubble variant="muted" className="text-muted-foreground">
+        <BubbleContent className="flex items-center gap-1.5 rounded-2xl px-3 py-2.5">
+          <span className="typing-dot size-1.5 rounded-full bg-current" />
+          <span className="typing-dot size-1.5 rounded-full bg-current" />
+          <span className="typing-dot size-1.5 rounded-full bg-current" />
+          {label ? <span className="ms-1 text-xs">{label}</span> : null}
+        </BubbleContent>
+      </Bubble>
+    </Message>
   );
 }
