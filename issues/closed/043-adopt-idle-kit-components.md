@@ -50,9 +50,25 @@ custom markup.
 - Browser: analytics overview renders charts; inbox filters work; appointment picker opens.
 
 ## Acceptance Criteria
-- [ ] Chart/ScrollArea/ToggleGroup/Calendar/Pagination each have ≥1 real consumer.
-- [ ] No duplicate chart tooltip/legend code; 138 tests green.
+- [x] Chart/ScrollArea/ToggleGroup/Calendar/Pagination each have ≥1 real consumer.
+- [x] No duplicate chart tooltip/legend code; 138 tests green.
 
 ## Context & Hints for AI Agents
 - One component family per commit. Skip `sidebar`/`command` without explicit approval —
   they restructure the shell.
+
+## Execution Notes (2026-11-06)
+- Landed as 3 commits: Chart+Calendar (`429ba7f`), ToggleGroup status chips in
+  appointments (`0a50f5a`), ScrollArea lists + Pagination footers (`5b0e886`).
+- Consumer counts at close: chart 1 (analytics bar+line via ChartContainer), scroll-area 2,
+  toggle-group 1 (appointments filter chips), calendar 1 (analytics custom-range Popover,
+  AR locale arSA + RTL verified), pagination 2 (inbox, leads).
+- Note: Calendar landed in the analytics custom-range picker instead of appointments —
+  appointments has no date-entry field of its own; range picker was the real gap.
+- Browser-verified (demo owner, RTL): analytics charts render with AR axis labels;
+  custom-range Calendar opens with AR week labels + disabled future dates; ToggleGroup
+  chips switch; inbox/leads lists scroll via ScrollArea with custom scrollbar.
+- `sidebar`/`command` intentionally skipped per constraint (shell restructuring) —
+  remains a candidate for a future approved issue.
+- Verified: `bun run test` 138 passed + 2 todo · `bun run typecheck` 0 errors ·
+  `bun run lint` 0 errors (1 benign font warning).

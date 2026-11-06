@@ -51,9 +51,25 @@ RTL-safe bubbles everywhere.
   verify streaming follow + jump-to-latest + Arabic direction.
 
 ## Acceptance Criteria
-- [ ] No hand-rolled bubble divs or scroll-follow hooks remain.
-- [ ] Streaming works in all three surfaces; 138 tests green.
+- [x] No hand-rolled bubble divs or scroll-follow hooks remain.
+- [x] Streaming works in all three surfaces; 138 tests green.
 
 ## Context & Hints for AI Agents
 - If a primitive doesn't map cleanly (e.g. rating row), compose inside Bubble content —
   do not fork the primitive.
+
+## Execution Notes (2026-11-06)
+- Landed as 5 commits, one surface per commit per constraint:
+  primitives (`98b648e`) → chat-bubble rebuild (`128be0f`) → playground (`c89adcb`) →
+  inbox (`a245b46`) → public widget client (`7ff9acb`).
+- `chat-bubble.tsx` is now a composition over `Message`/`Bubble`/`Marker` (citations +
+  CSAT stay in the Bubble content slot); `textDirection()` still applied per-message.
+- All three surfaces mount `MessageScrollerProvider autoScroll defaultScrollPosition="end"`;
+  hand-rolled stick-to-bottom refs/effects deleted (rg: 0 remaining, comments only).
+- Assistant activity/tool lines use `Marker`; no primitive forked.
+- Browser-verified streaming end-to-end as demo owner and as public visitor:
+  playground send → stream follow + citations [1][2][3]; inbox log renders marker +
+  citations + composer; `/chat/public-demo` send → stream + CSAT row + handoff marker.
+  Zero console errors; widget session/messages APIs 200.
+- Verified: `bun run test` 138 passed + 2 todo · `bun run typecheck` 0 errors ·
+  `bun run lint` 0 errors (1 benign font warning).
