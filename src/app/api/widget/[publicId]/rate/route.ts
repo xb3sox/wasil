@@ -82,10 +82,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       data: { rating, ratingNote: note },
     });
 
-    return withCors(jsonOk({ ok: true }), cors);
+    return withCors(await jsonOk({ ok: true }), cors);
   } catch (e) {
     const { publicId } = await params;
     const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } }).catch(() => null);
-    return withCors(handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
+    return withCors(await handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
   }
 }

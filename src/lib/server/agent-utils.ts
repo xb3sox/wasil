@@ -190,6 +190,8 @@ export function widgetCorsHeaders(
     "access-control-allow-headers": "content-type",
     "access-control-allow-methods": "GET, POST, OPTIONS",
     "access-control-max-age": "86400",
+    // ISSUE-018: let embedded widget JS read the correlated request id.
+    "access-control-expose-headers": "x-request-id",
     vary: "origin",
   };
   const origin = req.headers.get("origin") ?? "";

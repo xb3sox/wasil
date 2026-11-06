@@ -60,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const rl = rateLimit(`wmsg:${clientIp(req)}`, 30, 5 * 60_000); // IP-only key: visitorId is client-controlled
     if (!rl.ok) {
       return withCors(
-        jsonOk(
+        await jsonOk(
           { code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الرسائل — انتظر قليلًا ثم أعد المحاولة." },
           { status: 429 },
         ),
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const ipDaily = rateLimit(`wmsg:${clientIp(req)}:${dayKey}`, PER_IP_DAILY_LIMIT, DAILY_WINDOW_MS);
     if (!ipDaily.ok) {
       return withCors(
-        jsonOk(
+        await jsonOk(
           { code: API_ERROR_CODES.RATE_LIMIT, message: "تم تجاوز الحد اليومي للرسائل من هذا الجهاز — حاول مجددًا غدًا." },
           { status: 429 },
         ),
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const ents = await getEntitlements(agent.orgId);
     if (ents.usedMessages >= ents.messagesPerMonth) {
       return withCors(
-        jsonOk(
+        await jsonOk(
           { code: API_ERROR_CODES.QUOTA, message: "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار." },
           { status: 429 },
         ),
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const orgDaily = rateLimit(`worg:${agent.orgId}:${dayKey}`, orgDailyCap, DAILY_WINDOW_MS);
     if (!orgDaily.ok) {
       return withCors(
-        jsonOk(
+        await jsonOk(
           { code: API_ERROR_CODES.RATE_LIMIT, message: "تم تجاوز الحد اليومي لرسائل هذه المساحة — حاول مجددًا غدًا." },
           { status: 429 },
         ),
@@ -144,6 +144,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
   } catch (e) {
     const { publicId } = await params;
     const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } }).catch(() => null);
-    return withCors(handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
+    return withCors(await handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
   }
 }

@@ -2,6 +2,42 @@ import { NextRequest } from "next/server";
 import { headers } from "next/headers";
 import { ZodError, ZodType } from "zod";
 import { API_ERROR_CODES } from "@/lib/types";
+import {
+  acceptRequestId,
+  logDebug,
+  logError,
+  logWarn,
+  newRequestId,
+} from "./logger";
+
+/**
+ * Request-id plumbing (ISSUE-018, middleware-less).
+ *
+ * `resolveRequestId` = sanitized inbound `x-request-id` when present, else a
+ * generated UUID. Every funnel below calls it, so the logged id and the
+ * echoed `x-request-id` response header are the same value for a given
+ * response. Always safe outside a request scope (headers() throws there —
+ * background tasks, bare unit tests → generated UUID).
+ *
+ * When ISSUE-009's middleware lands, it should generate/forward the id as a
+ * REQUEST header; these funnels pick it up with zero further changes.
+ * Whole-request context (route, durationMs) is deferred to that middleware —
+ * an ALS guard-level init cannot cover the handler body (enterWith inside a
+ * callee does not propagate to the caller's continuation).
+ */
+async function resolveRequestId(): Promise<string> {
+  try {
+    return acceptRequestId((await headers()).get("x-request-id"));
+  } catch {
+    return newRequestId();
+  }
+}
+
+function withHeader(init: ResponseInit | undefined, requestId: string): ResponseInit {
+  const h = new Headers(init?.headers);
+  h.set("x-request-id", requestId);
+  return { ...init, headers: h };
+}
 
 /**
  * CSRF proof for cookie-authenticated mutating routes. The session cookie is
@@ -36,12 +72,29 @@ export async function assertSameOrigin(): Promise<void> {
   throw new HttpError(API_ERROR_CODES.FORBIDDEN, "Cross-site request blocked", 403);
 }
 
-export function jsonOk<T>(data: T, init?: ResponseInit) {
-  return Response.json(data as object, init);
+/**
+ * Success funnel — every guarded + most public responses flow through here,
+ * so echoing `x-request-id` here covers ~all API responses (SSE streams build
+ * raw `Response`s and are the documented exception). Async: resolves the id
+ * from the request context / inbound header. Emits ONE debug-level access
+ * line per response so dev.log stays greppable by requestId (production
+ * default level `info` keeps access lines out unless LOG_LEVEL=debug).
+ */
+export async function jsonOk<T>(data: T, init?: ResponseInit): Promise<Response> {
+  const requestId = await resolveRequestId();
+  logDebug("api ok", { requestId, status: init?.status ?? 200 });
+  return Response.json(data as object, withHeader(init, requestId));
 }
 
-export function jsonError(code: string, message: string, status: number, details?: unknown) {
-  return Response.json({ code, message, details }, { status });
+export async function jsonError(
+  code: string,
+  message: string,
+  status: number,
+  details?: unknown,
+  requestId?: string,
+): Promise<Response> {
+  const rid = requestId ?? (await resolveRequestId());
+  return Response.json({ code, message, details }, withHeader({ status }, rid));
 }
 
 export class HttpError extends Error {
@@ -122,10 +175,33 @@ export async function parseBody<T>(req: NextRequest, schema: ZodType<T>): Promis
   }
 }
 
-export function handleApiError(err: unknown) {
+/**
+ * Error funnel — resolves the request id ONCE (so the logged id and the
+ * echoed `x-request-id` header can never diverge), logs via the structured
+ * logger (warn for client errors, error + stack for 5xx), and injects
+ * `requestId` into the 500 response body so a user-reported failure maps to
+ * `grep '"requestId":"…"' dev.log`. 4xx `details` shape is untouched (tests
+ * pin zod issue arrays); only 5xx bodies gain the id.
+ */
+export async function handleApiError(err: unknown): Promise<Response> {
+  const requestId = await resolveRequestId();
   if (err instanceof HttpError) {
-    return jsonError(err.code, err.message, err.status, err.details);
+    if (err.status >= 500) {
+      logError("[api] handler error", { code: err.code, status: err.status, requestId, err });
+    } else {
+      logWarn("[api] handler error", { code: err.code, status: err.status, requestId });
+    }
+    const details = err.status >= 500 ? injectRequestId(err.details, requestId) : err.details;
+    return jsonError(err.code, err.message, err.status, details, requestId);
   }
-  console.error("[api] unhandled", err);
-  return jsonError(API_ERROR_CODES.INTERNAL, "حدث خطأ داخلي — حاول مجددًا", 500);
+  logError("[api] unhandled", { requestId, err });
+  return jsonError(API_ERROR_CODES.INTERNAL, "حدث خطأ داخلي — حاول مجددًا", 500, { requestId }, requestId);
+}
+
+function injectRequestId(details: unknown, requestId: string): unknown {
+  if (details === undefined || details === null) return { requestId };
+  if (typeof details === "object" && !Array.isArray(details)) {
+    return { ...(details as object), requestId };
+  }
+  return { details, requestId };
 }

@@ -95,7 +95,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       if (conv && (!conv.visitorId || conv.visitorId === visitorId)) {
         const pub = publicAgentData(agent);
         return withCors(
-          jsonOk({
+          await jsonOk({
             conversationId: conv.id,
             sessionToken,
             displayName: pub.displayName,
@@ -124,7 +124,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     });
     const pub = publicAgentData(agent);
     return withCors(
-      jsonOk({
+      await jsonOk({
         conversationId: conversation.id,
         sessionToken: token,
         displayName: pub.displayName,
@@ -138,6 +138,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
   } catch (e) {
     const { publicId } = await params;
     const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } }).catch(() => null);
-    return withCors(handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
+    return withCors(await handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
   }
 }

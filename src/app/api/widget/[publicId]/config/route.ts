@@ -42,7 +42,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
     // every page load of a customer site must still be bounded per IP.
     const rl = rateLimit(`wcfg:${clientIp(req)}`, 30, 60_000);
     if (!rl.ok) {
-      return withCors(jsonOk({ code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الطلبات" }, { status: 429 }), widgetCorsHeaders("[]", req));
+      return withCors(await jsonOk({ code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الطلبات" }, { status: 429 }), widgetCorsHeaders("[]", req));
     }
     const agent = await db.agent.findUnique({ where: { publicId } });
     if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
     const cors = widgetCorsHeaders(agent.allowedOrigins, req);
 
     if (agent.status !== "ACTIVE") {
-      return withCors(jsonOk({ active: false, reason: agent.status }), cors);
+      return withCors(await jsonOk({ active: false, reason: agent.status }), cors);
     }
     const pub = publicAgentData(agent);
     const cfg = parseJson<PublicWidgetConfig>(agent.widgetConfig, {});
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
     // defensively: NaN/negatives/huge values all degrade to sane bounds.
     const rawDelay = typeof cfg.delay === "number" && Number.isFinite(cfg.delay) ? Math.floor(cfg.delay) : 0;
     return withCors(
-      jsonOk({
+      await jsonOk({
         active: true,
         publicId,
         displayName: pub.displayName,
@@ -87,6 +87,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
   } catch (e) {
     const { publicId } = await params;
     const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } }).catch(() => null);
-    return withCors(handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
+    return withCors(await handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
   }
 }

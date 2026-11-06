@@ -51,7 +51,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
 
     const rl = rateLimit(`wpoll:${clientIp(req)}`, 60, 60_000);
     if (!rl.ok) {
-      return withCors(jsonOk({ code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الطلبات" }, { status: 429 }), cors);
+      return withCors(await jsonOk({ code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الطلبات" }, { status: 429 }), cors);
     }
 
     const { conversationId, sessionToken } = await parseBody(req, bodySchema);
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     rows.reverse();
 
     return withCors(
-      jsonOk({
+      await jsonOk({
         status: conv.status,
         handlingMode: conv.handlingMode,
         messages: rows.map((m) => ({
@@ -89,6 +89,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
   } catch (e) {
     const { publicId } = await params;
     const agent = await db.agent.findUnique({ where: { publicId }, select: { allowedOrigins: true } }).catch(() => null);
-    return withCors(handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
+    return withCors(await handleApiError(e), widgetCorsHeaders(agent?.allowedOrigins ?? "[]", req));
   }
 }
