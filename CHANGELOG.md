@@ -1,7 +1,9 @@
-# Wasil AI — واصل AI — PROGRESS.md
+# Changelog — Wasil AI (واصل AI)
 
-Concise changelog. Full round-by-round history: `docs/archive/PROGRESS-rounds-1-10.md`.
-Decisions: `DECISIONS.md` · Product scope: `TASKS.md` · Roadmap: `docs/issues/`.
+All notable changes per review round (newest first). Format loosely follows
+[Keep a Changelog](https://keepachangelog.com). Full round-by-round history:
+`docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `DECISIONS.md` · Product scope:
+`TASKS.md` · Roadmap: `docs/issues/`.
 
 ## Current status (2026-11-06)
 
@@ -16,35 +18,65 @@ Decisions: `DECISIONS.md` · Product scope: `TASKS.md` · Roadmap: `docs/issues/
 
 ## Changelog (one entry per review round; newest first)
 
-- **Round 10** — Production 500 root-caused (env-only): `AUTH_SECRET` auto-generated + persisted
+### [2026-11-06] — repo hygiene
+- Docs reorganized & deduplicated (CHANGELOG introduced; archive created).
+- ISSUE-001 executed: runtime DB `db/custom.db` + `upload/*` + `.zscripts/*.pid` untracked
+  and ignored (files kept on disk); idempotent seed CLI added (`bun run db:seed`); fresh
+  clones bootstrap with `bun run db:push && bun run db:seed`.
+- Dead files removed: inert Tailwind v3 `tailwind.config.ts` (TW4 is CSS-first `@theme`),
+  orphaned `tests/*.sh` platform smoke scripts, `download/` placeholder.
+- Standards added: purpose-grouped `.gitignore`, `.dockerignore`, `.editorconfig`;
+  `server-only` declared as a real dependency (needed by the seed CLI outside Next's bundler).
+- Historical `agent-ctx/` build notes archived to `docs/archive/agent-ctx/`.
+
+### Round 10
+- Production 500 root-caused (env-only): `AUTH_SECRET` auto-generated + persisted
   beside the DB, `APP_URL` gated on email config (D19). OOM defense tuned by measurement
   (512MB Turbopack / 768MB heap / 1.72GB anon guard @15s, D18a). Full load validation green
   (0 failures, 0 kernel kills, 8min sampling).
-- **Round 9** — Widget rating hydration + double-rating fix; Select checkmark overlap (RTL+LTR);
+
+### Round 9
+- Widget rating hydration + double-rating fix; Select checkmark overlap (RTL+LTR);
   last RTL physical-class leak; dev-server OOM root-cause + watchdog v3 (D18); docs aligned to stack.
-- **Round 8** — Restored missing `/api/knowledge/upload` route (later dropped from the tree —
+
+### Round 8
+- Restored missing `/api/knowledge/upload` route (later dropped from the tree —
   see Current status); CSRF same-origin proof for bodyless cookie POSTs (D15); widget session
   token hash-at-rest + echo-verify handshake (D14); quota reserve→settle→release (D16); URL sync
   for views; settings dirty-guard; 17 more UI/a11y fixes.
-- **Round 7** — Session tokens hashed at rest; widget capability token redesign (256-bit server
+
+### Round 7
+- Session tokens hashed at rest; widget capability token redesign (256-bit server
   token, POST polling); WhatsApp tenant routing by indexed `phoneNumberId` (no newest-org fallback);
   hot-path indexes; widget SSE error localization.
-- **Round 6** — Visitor messages persisted before human-handling guard; per-conversation turn
+
+### Round 6
+- Visitor messages persisted before human-handling guard; per-conversation turn
   serialization; in-flight turns respect takeover/pause; single directive scrubber for stream+persist;
   bounded URL ingestion; complete PDPL export; 26 more fixes.
-- **Round 5** — Org-wide knowledge sources (`agentId:null`) reachable; public widget route
+
+### Round 5
+- Org-wide knowledge sources (`agentId:null`) reachable; public widget route
   rate-limits before body parse (bounded reader); AI provider timeouts (total+idle); visitor
   reply poll endpoint (staff replies reach widget <5s); role-aware overview.
-- **Round 4** — WhatsApp GET verify across all orgs; file-upload route first ship; demo seed
+
+### Round 4
+- WhatsApp GET verify across all orgs; file-upload route first ship; demo seed
   quota-enforced; typed agent `actions`/`widgetConfig` schemas; invite `@@unique([orgId,email])`;
   inbox draft-leak fixes.
-- **Round 3** — Invite deep-links fixed (email-bound); PDPL export payload; widget CORS + absolute
+
+### Round 3
+- Invite deep-links fixed (email-bound); PDPL export payload; widget CORS + absolute
   API base; body-size caps everywhere; timing-safe HMAC; playground quota + agent binding; WCAG AA
   token contrast pass.
-- **Round 2** — WhatsApp webhook actually executes turns (P0: async generator never drained);
+
+### Round 2
+- WhatsApp webhook actually executes turns (P0: async generator never drained);
   engine-level quota guard (org + per-agent caps); SSRF redirect re-validation + DNS checks;
   cross-tenant webhook routing fix; providerMessageId idempotency.
-- **Round 1** — Dual-mode sessions (bearer + SameSite=None cookie) for embedded contexts;
+
+### Round 1
+- Dual-mode sessions (bearer + SameSite=None cookie) for embedded contexts;
   first-org creation unblocked (requireUser); clientIp spoofing closed; widget zombie-launcher fix.
 
 ## Verification (standing)

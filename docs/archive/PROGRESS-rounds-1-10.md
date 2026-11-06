@@ -1,7 +1,7 @@
 # PROGRESS — full session log (ARCHIVED)
 
 > Frozen historical record of build/review rounds 1–10. Superseded by the concise
-> changelog at `/PROGRESS.md`. Decisions referenced here live in `/DECISIONS.md`.
+> changelog at `/CHANGELOG.md`. Decisions referenced here live in `/DECISIONS.md`.
 
 # Wasil AI — واصل AI — PROGRESS.md
 

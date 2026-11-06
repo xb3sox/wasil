@@ -11,6 +11,7 @@ Next.js 16 (App Router) · TypeScript 5 · Tailwind CSS 4 + shadcn/ui (New York,
 bun install
 cp .env.example .env          # fill what you need; dev works with defaults
 bun run db:push
+bun run db:seed               # idempotent demo workspace (org, agents, knowledge, inbox data)
 bun run dev                   # http://localhost:3000
 ```
 
@@ -18,7 +19,7 @@ Demo accounts (only when `DEMO_MODE=true`, password `demo1234`):
 `demo@wasil.ai` (owner) · `admin@wasil.ai` · `manager@wasil.ai` · `noura@wasil.ai` (agent) · `viewer@wasil.ai` · `platform@wasil.ai` (platform ops).
 
 ## Scripts
-`dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `test` · `db:push` · `db:generate` · `db:migrate` · `db:reset` (`postinstall` runs `prisma generate`).
+`dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `test` · `db:push` · `db:generate` · `db:migrate` · `db:seed` · `db:reset` (`postinstall` runs `prisma generate`).
 
 ## Tests
 ```bash
@@ -31,7 +32,7 @@ Unit tests are pure; integration tests invoke route handlers as direct function 
 |---|---|
 | `DECISIONS.md` | Decision log (ADR-style): architecture, security, sandbox ops (D1–D19) |
 | `TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
-| `PROGRESS.md` | Concise changelog + standing verification results |
+| `CHANGELOG.md` | Concise changelog (Keep-a-Changelog style) + standing verification results |
 | `docs/issues/` | Production-readiness roadmap: 39 agent-ready issues, 5 waves, index + assessment + coverage matrix |
 | `docs/archive/` | Frozen full session log (`PROGRESS-rounds-1-10.md`) |
 | `.env.example` | Annotated env variable list |
@@ -49,9 +50,9 @@ src/
                         #   RAG retrieval (TF-IDF in-process), billing, chat engine
   lib/                  # Client API helpers, plans, shared types, utils
 prisma/schema.prisma    # SQLite schema (dev db at db/custom.db)
-scripts/dev-watchdog.sh # Sandbox self-healing dev server (see Sandbox dev-ops)
-mini-services/          # Optional side services (currently none active)
-agent-ctx/              # Historical build-agent work notes
+scripts/               # dev-watchdog.sh (sandbox self-healing), load-validate.sh, seed.ts
+                       #   (db:seed — idempotent demo workspace)
+mini-services/         # Optional side services (currently none active)
 ```
 
 ## Production deployment (Docker)

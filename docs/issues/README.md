@@ -6,6 +6,8 @@ One file = one GitHub issue (`NNN-slug.md`, front-matter id `ISSUE-NNN`). Eviden
 
 ## Landed
 - **ISSUE-031** — vitest regression suite: 138 tests green (`bun run test`); commits `73c0846` + hardening `4846ad2` (independent-review pass closed 4 MAJOR isolation gaps). Its first run surfaced ISSUE-038 + ISSUE-039.
+- **ISSUE-001** — runtime artifacts untracked + ignored (`db/custom.db`, `upload/*`, `.zscripts/*.pid`); idempotent seed CLI `bun run db:seed` (`scripts/seed.ts`, run with `--conditions react-server`); README Quick start shows `db:push && db:seed`. Historical `agent-ctx/` notes archived to `docs/archive/agent-ctx/` (superset of the issue's delete option).
+- **ISSUE-035 (partial)** — dead Tailwind v3 `tailwind.config.ts` deleted (TW4 CSS-first `@theme` in `globals.css` is authoritative); next/image + next/font remain open.
 
 ## Issue schema (every file, no exceptions)
 

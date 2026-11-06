@@ -10,16 +10,17 @@ milestone: "v1.0-readiness"
 # ISSUE-008 — Consolidate docs/ + ADR index
 
 ## Overview
-The project-history docs live at root: README (6.7KB), DECISIONS.md (17.3KB, D1–D19+ ADR
-log), PROGRESS.md (52KB append-only history), TASKS.md (7.7KB slice planning). Root is
-cluttered and newcomers (human or AI) can't tell which doc is authoritative for what.
+The history docs were consolidated on 2026-11-06: README (docs map), DECISIONS.md
+(ADR log), CHANGELOG.md (concise, Keep-a-Changelog style), TASKS.md (slice planning),
+`docs/archive/` (frozen round history), `docs/issues/` (backlog). Remaining gap: move
+DECISIONS/TASKS/CHANGELOG under `docs/` behind root pointer stubs, add ADR index + runbooks dir.
 Outcome: a clean `docs/` tree, root pointer stubs, and a README link map — zero
 information loss.
 
 ## Current State & Identified Gap
-- Verified sizes: README 6.7KB · DECISIONS.md 17.3KB (D1–D19, incl. the D18→D18a→D18b
-  extend-chain) · PROGRESS.md 52KB · TASKS.md 7.7KB — all at repo root; `docs/` holds
-  only `issues/`.
+- Verified now: root holds README · DECISIONS.md · CHANGELOG.md · TASKS.md; `docs/`
+  holds `issues/` + `archive/` (full session log + agent-ctx notes). The D18 extend-chain
+  was deduplicated (D18 final + D18a/D18b short addenda).
 - D-IDs are cited from code comments (`next.config.ts` D18) and across issue files, and
   TASKS.md slice planning is referenced by other issues (e.g. Slice H) — moving files
   naively breaks provenance.
@@ -28,9 +29,9 @@ information loss.
 
 ## Target Files & Path Scope
 **Create:**
-- `docs/decisions/DECISIONS.md`, `docs/TASKS.md`, `docs/PROGRESS.md` — via `git mv`.
+- `docs/decisions/DECISIONS.md`, `docs/TASKS.md`, `docs/CHANGELOG.md` — via `git mv`.
 - `docs/runbooks/README.md` — placeholder reserving the dir for ISSUE-021.
-- Root stubs `DECISIONS.md`, `TASKS.md`, `PROGRESS.md` — 3-line pointer files.
+- Root stubs `DECISIONS.md`, `TASKS.md`, `CHANGELOG.md` — 3-line pointer files.
 **Modify:**
 - `README.md` — add the link map section only (ISSUE-001 owns the Quick-start text).
 **Do Not Modify:**
@@ -45,7 +46,7 @@ information loss.
    entries append D20+). The ADR log stays a single file — do not split per-ADR.
 4. README link map (one table, six anchors): README (what/how to run) ·
    docs/decisions/DECISIONS.md (why — ADRs) · docs/TASKS.md (what's planned) ·
-   docs/PROGRESS.md (what happened) · docs/issues/ (agent-ready backlog) ·
+   docs/CHANGELOG.md (what happened) · docs/issues/ (agent-ready backlog) ·
    docs/runbooks/ (reserved for ISSUE-021).
 5. Byte counts of moved files preserved (DECISIONS.md may grow only by the top index).
 
@@ -59,15 +60,15 @@ information loss.
 ```bash
 git status --short                          # renames (R) + new stubs/docs visible
 git log --follow --oneline -- docs/decisions/DECISIONS.md | head -3   # history followed
-wc -c DECISIONS.md TASKS.md PROGRESS.md     # root stubs are tiny pointers
+wc -c DECISIONS.md TASKS.md CHANGELOG.md     # root stubs are tiny pointers
 head -2 DECISIONS.md                        # stub points to docs/decisions/DECISIONS.md
-wc -c docs/TASKS.md docs/PROGRESS.md        # content intact after move
+wc -c docs/TASKS.md docs/CHANGELOG.md        # content intact after move
 grep -rn "DECISIONS D18" next.config.ts     # code citations unaffected (source untouched)
 bun run lint && bun run typecheck           # docs-only, stays clean
 ```
 
 ## Acceptance Criteria
-- [ ] `docs/decisions/DECISIONS.md`, `docs/TASKS.md`, `docs/PROGRESS.md` exist via git mv;
+- [ ] `docs/decisions/DECISIONS.md`, `docs/TASKS.md`, `docs/CHANGELOG.md` exist via git mv;
       moved content byte-identical (DECISIONS.md: + top index only).
 - [ ] Root stubs redirect each doc; every pre-existing reference (code comments, issue
       files, AGENTS.md) still resolves.

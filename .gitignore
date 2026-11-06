@@ -1,4 +1,6 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# ------------------------------------------------------------------
+# Wasil AI — .gitignore (grouped by purpose; runtime artifacts never tracked)
+# ------------------------------------------------------------------
 
 # dependencies
 node_modules
@@ -7,52 +9,58 @@ node_modules
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
-!.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# next.js build output
 /.next/
 /out/
 
-# production
+# production build
 /build
+
+# typescript incremental builds
+*.tsbuildinfo
+
+# env files (template committed; real .env never is)
+.env*
+!.env.example
+
+# logs
+*.log
+dev.log.*
+server.log
+
+# runtime artifacts — dev databases, uploads, pids, scratch (ISSUE-001)
+# note: *.db is global — prisma resolves SQLite URLs relative to the schema dir
+*.db
+*.db-journal
+upload/
+download/
+.zscripts/*.pid
+.zscripts/*.log
+/tool-results/
+
+# testing
+/coverage
 
 # misc
 .DS_Store
 *.pem
 
-# debug
+# debuggers / package managers
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
-
-# env files (template is committed; real .env never is)
-.env*
-!.env.example
-
-# vercel
 .vercel
 
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# editor/platform locals
 local-*
 .claude
 .z-ai-config
-*.log
-dev.log
-dev.out.log
-test
-prompt
-
-server.log
-# Skills directory
 /skills/
-# sandbox scratch + crash-evidence logs (dev.log* pattern is covered, but .prev is not)
-dev.log.*
-/tool-results/
+next-env.d.ts
+
+# root-level scratch (anchored — never ignore subdir files by accident)
+/test
+/prompt

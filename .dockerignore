@@ -1,0 +1,49 @@
+# Docker build context — keep images lean; dev/runtime files never enter the build
+# (companion to Dockerfile; pattern follows the Next.js `with-docker` example)
+
+# dependencies (installed fresh inside the image)
+node_modules
+bun.lock
+
+# next.js build output (rebuilt inside the image)
+.next
+out
+
+# version control & CI
+.git
+.gitignore
+.github
+
+# docs & archives
+docs
+*.md
+!README.md
+
+# tests & tooling (build does not need them)
+tests
+coverage
+eslint.config.mjs
+vitest.config.ts
+tsconfig.tsbuildinfo
+
+# runtime artifacts
+db/*.db
+db/*.db-journal
+upload
+download
+*.log
+
+# env files (real env injected at runtime; template not needed in image)
+.env*
+!.env.example
+
+# sandbox-only infra
+Caddyfile
+scripts/dev-watchdog.sh
+scripts/load-validate.sh
+
+# misc
+.DS_Store
+.claude
+.z-ai-config
+/skills

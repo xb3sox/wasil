@@ -19,9 +19,9 @@ must be visible, not hidden. Runs last (wave 5).
 
 ## Current State & Identified Gap
 - No readiness checklist or gate exists; readiness claims live scattered across
-  TASKS.md/PROGRESS.md prose. DECISIONS.md (D1-D19) holds the ADR log that the
+  TASKS.md/CHANGELOG.md prose. DECISIONS.md (D1-D19) holds the ADR log that the
   gate cross-checks. Verified verification stack available to the gate:
-  `bun run lint`, `bun run typecheck`, `bun test` (after ISSUE-031),
+  `bun run lint`, `bun run typecheck`, `bun run test` (landed),
   `scripts/load-validate.sh`, curl E2E rounds, health probe — plus CI build
   (ISSUE-004; local builds banned in sandbox per D18b).
 
