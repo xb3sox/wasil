@@ -2,9 +2,10 @@
 // Analytics — period chips + custom range, KPI grid, growth & leads charts, agents table, usage panel.
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import {
-  Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { arSA, enUS } from "date-fns/locale";
+import type { DateRange } from "react-day-picker";
 import {
   AlertTriangle, Bot, CalendarDays, CheckCircle2, Coins, Download, MessageSquare, MessagesSquare,
   RefreshCw, Target, ThumbsDown, ThumbsUp, UserPlus, Users,
@@ -23,8 +24,7 @@ import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, StatCard, UsageMeter } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,14 +32,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
-const TOOLTIP_STYLE = {
-  background: "var(--card)",
-  border: "1px solid var(--border)",
-  borderRadius: 12,
-  fontSize: 12,
-};
-// Tooltip direction follows the UI language (was hardcoded RTL).
-const tooltipStyle = (lang: string) => ({ ...TOOLTIP_STYLE, direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" });
 const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
 
 const RANGES: { key: Exclude<AnalyticsRange["key"], "custom">; labelKey: string }[] = [
@@ -88,8 +80,7 @@ export function AnalyticsView() {
   const { t, lang } = useI18n();
   const activeRole = useApp((s) => s.activeRole);
   const [range, setRange] = useState<AnalyticsRange>({ key: "7d" });
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
+  const [customRange, setCustomRange] = useState<DateRange | undefined>(undefined);
   const [customOpen, setCustomOpen] = useState(false);
 
   // CSV export — fetch + blob so a failed download surfaces as an error toast
@@ -104,10 +95,15 @@ export function AnalyticsView() {
       .finally(() => setExporting(false));
   };
 
-  // Local-date ISO ceiling for the custom-range inputs — toISOString() is UTC
-  // and would wrongly block "today" for UTC+ timezones late in the evening.
-  const now = new Date();
-  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  // Local-date helpers — toISOString() is UTC and would wrongly include/exclude
+  // "today" for UTC+ timezones late in the evening.
+  const today = new Date();
+  const isoDay = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const parseDay = (s: string) => {
+    const [y, m, d] = s.split("-").map(Number);
+    return new Date(y, (m ?? 1) - 1, d ?? 1);
+  };
 
   const rangeKey = range.key === "custom" ? `custom:${range.from ?? ""}:${range.to ?? ""}` : range.key;
 
@@ -118,19 +114,14 @@ export function AnalyticsView() {
   });
 
   const applyCustom = () => {
-    if (!customFrom || !customTo) {
+    if (!customRange?.from || !customRange?.to) {
       // Proper sentence copy — the label pair ("From date / To date") wasn't
       // an actionable message.
       toast.error(t("common.error"), { description: t("an.customRequired") });
       return;
     }
-    // from > to would silently render an all-zero period — block it with a
-    // readable message instead.
-    if (new Date(customFrom) > new Date(customTo)) {
-      toast.error(t("common.error"), { description: t("an.customRangeInvalid") });
-      return;
-    }
-    setRange({ key: "custom", from: customFrom, to: customTo });
+    // The range calendar can't produce from > to, so that check is gone.
+    setRange({ key: "custom", from: isoDay(customRange.from), to: isoDay(customRange.to) });
     setCustomOpen(false);
   };
 
@@ -149,6 +140,19 @@ export function AnalyticsView() {
     count: s.count,
   }));
   const usage = data?.usage;
+
+  // shadcn chart configs — labels follow the UI language, colors resolve via
+  // ChartStyle-injected `--color-<key>` tokens (visual parity with the old
+  // hardcoded `--chart-*` strokes).
+  const growthConfig = {
+    conversations: { label: t("an.seriesConversations"), color: "var(--chart-1)" },
+    leads: { label: t("an.seriesLeads"), color: "var(--chart-3)" },
+  } satisfies ChartConfig;
+  const leadsConfig = {
+    count: { label: t("an.count"), color: "var(--chart-2)" },
+  } satisfies ChartConfig;
+  // Tooltip direction follows the UI language (was hardcoded RTL originally).
+  const tipDir = { direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" };
 
   return (
     <div className="space-y-6" data-view="analytics">
@@ -185,7 +189,17 @@ export function AnalyticsView() {
                   {t(r.labelKey)}
                 </Button>
               ))}
-              <Popover open={customOpen} onOpenChange={setCustomOpen}>
+              <Popover
+                open={customOpen}
+                onOpenChange={(o) => {
+                  // Re-seed the calendar from the active range so edits resume
+                  // where the last applied range left off.
+                  if (o && range.key === "custom" && range.from && range.to) {
+                    setCustomRange({ from: parseDay(range.from), to: parseDay(range.to) });
+                  }
+                  setCustomOpen(o);
+                }}
+              >
                 <PopoverTrigger asChild>
                   <Button
                     size="sm"
@@ -199,16 +213,19 @@ export function AnalyticsView() {
                     )}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-72 space-y-3">
-                  <div className="space-y-1">
-                    <Label htmlFor="an-from">{t("an.customFrom")}</Label>
-                    <Input id="an-from" type="date" dir="ltr" max={todayIso} value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+                <PopoverContent align="end" className="w-auto p-0">
+                  <Calendar
+                    mode="range"
+                    dir={lang === "ar" ? "rtl" : "ltr"}
+                    locale={lang === "ar" ? arSA : enUS}
+                    disabled={{ after: today }}
+                    selected={customRange}
+                    onSelect={setCustomRange}
+                    numberOfMonths={1}
+                  />
+                  <div className="border-t p-2">
+                    <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
                   </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="an-to">{t("an.customTo")}</Label>
-                    <Input id="an-to" type="date" dir="ltr" max={todayIso} value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
-                  </div>
-                  <Button className="w-full" size="sm" onClick={applyCustom}>{t("an.apply")}</Button>
                 </PopoverContent>
               </Popover>
             </div>
@@ -336,7 +353,7 @@ export function AnalyticsView() {
             </div>
           ) : (
             <div dir="ltr">
-              <ResponsiveContainer width="100%" height={260}>
+              <ChartContainer config={growthConfig} className="h-[260px] w-full">
                 <LineChart data={growthSeries} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
                   <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                   <XAxis
@@ -348,11 +365,14 @@ export function AnalyticsView() {
                     minTickGap={24}
                   />
                   <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
-                  <Tooltip contentStyle={tooltipStyle(lang)} labelFormatter={(d) => fmtDayLabel(String(d), lang)} />
-                  <Line type="monotone" dataKey="conversations" name={t("an.seriesConversations")} stroke="var(--chart-1)" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="leads" name={t("an.seriesLeads")} stroke="var(--chart-3)" strokeWidth={2} strokeDasharray="6 4" dot={false} />
+                  <ChartTooltip
+                    wrapperStyle={tipDir}
+                    content={<ChartTooltipContent labelFormatter={(d) => fmtDayLabel(String(d), lang)} />}
+                  />
+                  <Line type="monotone" dataKey="conversations" stroke="var(--color-conversations)" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="leads" stroke="var(--color-leads)" strokeWidth={2} strokeDasharray="6 4" dot={false} />
                 </LineChart>
-              </ResponsiveContainer>
+              </ChartContainer>
             </div>
           )}
         </SectionCard>
@@ -364,15 +384,15 @@ export function AnalyticsView() {
             <EmptyState title={t("an.chartLeadsStatus")} description={t("an.noLeads")} />
           ) : (
             <div dir="ltr">
-              <ResponsiveContainer width="100%" height={260}>
+              <ChartContainer config={leadsConfig} className="h-[260px] w-full">
                 <BarChart data={leadsStatus} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
                   <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={false} interval={0} />
                   <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
-                  <Tooltip contentStyle={tooltipStyle(lang)} cursor={{ fill: "var(--muted)" }} />
-                  <Bar dataKey="count" name={t("an.count")} fill="var(--chart-2)" radius={[6, 6, 0, 0]} maxBarSize={48} />
+                  <ChartTooltip cursor={{ fill: "var(--muted)" }} wrapperStyle={tipDir} content={<ChartTooltipContent />} />
+                  <Bar dataKey="count" fill="var(--color-count)" radius={[6, 6, 0, 0]} maxBarSize={48} />
                 </BarChart>
-              </ResponsiveContainer>
+              </ChartContainer>
             </div>
           )}
         </SectionCard>
