@@ -66,10 +66,11 @@ git diff --stat                 # src/ limited to src/lib/server/ingest.ts
 ```
 
 ## Acceptance Criteria
-- [ ] All four mapped-form URLs in Requirement 3 are rejected with
+- [x] All four mapped-form URLs in Requirement 3 are rejected with
       HttpError 400 VALIDATION; public IPv6/IPv4 URLs still pass.
-- [ ] tests/integration/ssrf.test.ts "rejects" suite green (todo removed).
-- [ ] Full suite green; lint/typecheck exit 0; src/ diff limited to ingest.ts.
+- [x] tests/integration/ssrf.test.ts "rejects" suite green (todo removed).
+- [x] Full suite green; lint/typecheck exit 0; src/ diff limited to ingest.ts.
+- [x] Full suite green; lint/typecheck exit 0; src/ diff limited to ingest.ts.
 
 ## Context & Hints for AI Agents
 - Root cause: `new URL().hostname` canonicalizes embedded IPv4 to hex and
@@ -79,3 +80,21 @@ git diff --stat                 # src/ limited to src/lib/server/ingest.ts
   (documented tradeoff); closing THIS registration gate is the scoped fix.
 - Related: ISSUE-031 (suite that found it), ISSUE-017 (shared-state/delivery
   audit — consider a delivery-time re-check there, not here).
+
+## Execution Notes (2026-11-06)
+- Fix: `isPrivateIp` now normalizes BOTH IPv4-mapped (::ffff:0:0/96) and
+  IPv4-compatible (::/96) literals — dotted AND hex spellings — to the embedded
+  dotted-quad and recurses into the IPv4 branch. Regexes `^::(?:ffff:)?(quad)$`
+  + `^::(?:ffff:)?(hex):(hex)$`; no new deps, still pure/sync/no-DNS.
+- Root cause confirmed empirically: `new URL("http://[0:0:0:0:0:ffff:10.0.0.1]/")`
+  → hostname `[::ffff:a00:1]` (hex-compressed) — dotted-only regex missed it.
+- Tests: known-gap block moved into rejects suite with 6 spellings (mapped dotted/
+  uppercase/hex, expanded, compatible dotted/hex) + new allow case for public IPv6
+  (`2606:4700::1111`, `2001:db8::1`) proving no over-blocking. Suite: 139 passed
+  (+1), 0 failed.
+- Verified: `bun run test` 139 passed + 2 todo · `bun run typecheck` 0 errors ·
+  `bun run lint` 0 errors (1 benign font warning) · `git diff --stat` src/ limited
+  to `src/lib/server/ingest.ts`.
+- Out of scope (kept per issue): delivery-time IP re-check in integrations.ts →
+  tracked under ISSUE-017; crawler `assertPublicHop` left untouched (its WHATWG
+  canonicalization + isPrivateIp call now benefits from the same fix).

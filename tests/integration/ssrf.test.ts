@@ -47,12 +47,16 @@ describe("assertSafeWebhookUrl (ingest.ts:227) — rejects internal targets", ()
     expectBlocked("http://[::1]/hook");
   });
 
-  it("KNOWN GAP (ISSUE-039): IPv4-mapped IPv6 in hex form currently bypasses the blocklist", () => {
-    // WHATWG canonicalizes [::ffff:10.0.0.1] → hostname "[::ffff:a00:1]";
-    // isPrivateIp's mapped-IPv4 regex (ingest.ts:196) only matches the
-    // dotted-quad form, so the hex-canonical form passes the gate today.
-    // Deliberately NOT asserted as desired behavior — when ISSUE-039 lands,
-    // move this case into the "rejects" test above.
+  it("rejects IPv4-mapped/compatible IPv6 literals in every spelling (ISSUE-039)", () => {
+    // WHATWG canonicalizes embedded IPv4 to hex and keeps brackets
+    // ([::ffff:10.0.0.1] → hostname "[::ffff:a00:1]") — every mapped/compatible
+    // spelling must normalize to the embedded dotted-quad before the range check.
+    expectBlocked("http://[::ffff:10.0.0.1]/"); // mapped, dotted input → hex hostname
+    expectBlocked("http://[::FFFF:169.254.169.254]/"); // uppercase → metadata
+    expectBlocked("http://[::ffff:a00:1]/"); // hex-canonical form as URL emits it
+    expectBlocked("http://[0:0:0:0:0:ffff:10.0.0.1]/"); // expanded form → compresses to ::ffff:a00:1
+    expectBlocked("http://[::10.0.0.1]/"); // IPv4-compatible dotted form
+    expectBlocked("http://[::a00:1]/"); // IPv4-compatible hex form
   });
 
   it("rejects CGNAT (100.64/10) and reserved/multicast space", () => {
@@ -85,5 +89,10 @@ describe("assertSafeWebhookUrl — allows legitimate public targets", () => {
     expect(() => assertSafeWebhookUrl("https://93.184.216.34/hook")).not.toThrow();
     expect(() => assertSafeWebhookUrl("http://172.32.0.1/hook")).not.toThrow(); // outside 172.16/12
     expect(() => assertSafeWebhookUrl("http://11.0.0.1/hook")).not.toThrow(); // public (DoD space)
+  });
+
+  it("accepts public IPv6 literals (mapped-form normalization must not over-block)", () => {
+    expect(() => assertSafeWebhookUrl("http://[2606:4700::1111]/hook")).not.toThrow(); // Cloudflare public
+    expect(() => assertSafeWebhookUrl("http://[2001:db8::1]/hook")).not.toThrow(); // documentation range
   });
 });

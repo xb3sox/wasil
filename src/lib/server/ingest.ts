@@ -193,8 +193,20 @@ function isPrivateIp(ip: string): boolean {
   if (isIP(ip) === 6) {
     const lower = ip.toLowerCase();
     if (lower === "::1" || lower === "::") return true;
-    const mapped = lower.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+    // IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96) literals embed an
+    // IPv4 address in the low 32 bits. WHATWG URL canonicalization emits the
+    // hex-compressed form (`::ffff:a00:1` for `::ffff:10.0.0.1`), while raw
+    // input may use the dotted-quad style — normalize BOTH to dotted-quad and
+    // recurse into the IPv4 branch (ISSUE-039: the dotted-only regex let the
+    // hex-canonical form bypass the blocklist).
+    const mapped = lower.match(/^::(?:ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/);
     if (mapped) return isPrivateIp(mapped[1]);
+    const mappedHex = lower.match(/^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1], 16);
+      const lo = parseInt(mappedHex[2], 16);
+      return isPrivateIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
     if (/^f[cd][0-9a-f]{2}:/.test(lower)) return true; // fc00::/7 unique-local
     if (/^fe[89ab][0-9a-f]{2}:/.test(lower)) return true; // fe80::/10 link-local
     return false;
