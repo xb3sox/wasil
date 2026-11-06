@@ -28,6 +28,8 @@ import {
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
+import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -475,15 +477,21 @@ export function LeadsView() {
           </div>
         </div>
         {leadsQ.hasNextPage ? (
-          <Button
-            variant="ghost"
-            className="w-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-            disabled={leadsQ.isFetchingNextPage}
-            onClick={() => leadsQ.fetchNextPage()}
-          >
-            {leadsQ.isFetchingNextPage ? <Spinner className="size-4" /> : null}
-            {t("inbox.loadMore")}
-          </Button>
+          <Pagination>
+            <PaginationContent>
+              <PaginationItem>
+                <Button
+                  variant="ghost"
+                  className="w-full min-w-56 text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                  disabled={leadsQ.isFetchingNextPage}
+                  onClick={() => leadsQ.fetchNextPage()}
+                >
+                  {leadsQ.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+                  {t("inbox.loadMore")}
+                </Button>
+              </PaginationItem>
+            </PaginationContent>
+          </Pagination>
         ) : null}
         </>
       )}
@@ -591,7 +599,8 @@ function LeadSheetBody({
         </div>
       </SheetHeader>
 
-      <div className="scroll-slim flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+      <ScrollArea className="flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
+        <div className="space-y-4 px-4 pb-4">
         <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">{t("common.phone")}</p>
@@ -686,6 +695,7 @@ function LeadSheetBody({
           )}
         </div>
       </div>
+      </ScrollArea>
 
       {lead.conversationId && (
         <div className="border-t p-4">

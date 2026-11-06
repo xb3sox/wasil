@@ -28,6 +28,8 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
@@ -461,7 +463,7 @@ export function InboxView() {
           ) : null}
         </div>
 
-        <div className="scroll-slim min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <ScrollArea className="scroll-slim min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
           {convs.isLoading ? (
             <div className="space-y-2 p-3">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -537,18 +539,24 @@ export function InboxView() {
           )}
           {convs.hasNextPage && list.length > 0 ? (
             <div className="p-2 pt-0">
-              <Button
-                variant="ghost"
-                className="w-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-                disabled={convs.isFetchingNextPage}
-                onClick={() => convs.fetchNextPage()}
-              >
-                {convs.isFetchingNextPage ? <Spinner className="size-4" /> : null}
-                {t("inbox.loadMore")}
-              </Button>
+              <Pagination className="justify-start">
+                <PaginationContent>
+                  <PaginationItem>
+                    <Button
+                      variant="ghost"
+                      className="w-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                      disabled={convs.isFetchingNextPage}
+                      onClick={() => convs.fetchNextPage()}
+                    >
+                      {convs.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+                      {t("inbox.loadMore")}
+                    </Button>
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
             </div>
           ) : null}
-        </div>
+        </ScrollArea>
       </aside>
 
       {/* ── Pane 2: chat ──────────────────────────────────────────────────── */}
