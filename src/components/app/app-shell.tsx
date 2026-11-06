@@ -9,6 +9,7 @@ import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, PageSpinner, UsageMeter } from "@/components/shared/ui-bits";
+import { ViewErrorBoundary } from "@/components/shared/view-error-boundary";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -139,6 +140,7 @@ export function AppShell() {
   const isPlatformAdmin = !!useApp((s) => s.user)?.isPlatformAdmin;
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const deepConversationId = useApp((s) => s.conversationId);
+  const deepAgentId = useApp((s) => s.agentId);
   const navigate = useApp((s) => s.navigate);
   const setSidebarOpen = useApp((s) => s.setSidebarOpen);
   const setActiveOrg = useApp((s) => s.setActiveOrg);
@@ -721,22 +723,28 @@ export function AppShell() {
         {/* Content */}
         <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll">
           <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
-            {view === "overview" && <OverviewView />}
-            {view === "agents" && <AgentsView />}
-            {view === "agent-detail" && <AgentDetail />}
-            {view === "knowledge" && <KnowledgeView />}
-            {/* key: a Back/Forward into inbox with a different ?conv remounts
-                the view so its deep-link consume runs exactly like a fresh
-                cross-view navigation. */}
-            {view === "inbox" && <InboxView key={deepConversationId ?? "inbox"} />}
-            {view === "leads" && <LeadsView />}
-            {view === "appointments" && <AppointmentsView />}
-            {view === "analytics" && <AnalyticsView />}
-            {view === "channels" && <ChannelsView />}
-            {view === "billing" && <BillingView />}
-            {view === "settings" && <SettingsView />}
-            {view === "platform" && <PlatformView />}
-            {view === "help" && <HelpView />}
+            {/* Per-view render-crash boundary (ISSUE-037): a crash inside any
+                single view shows the in-shell fallback — sidebar/nav stay
+                alive — and the key resets it on navigation (incl. context ids
+                so two agents/conversations inside one view never share state). */}
+            <ViewErrorBoundary key={`${view}:${deepAgentId ?? ""}:${deepConversationId ?? ""}`} view={view}>
+              {view === "overview" && <OverviewView />}
+              {view === "agents" && <AgentsView />}
+              {view === "agent-detail" && <AgentDetail />}
+              {view === "knowledge" && <KnowledgeView />}
+              {/* key: a Back/Forward into inbox with a different ?conv remounts
+                  the view so its deep-link consume runs exactly like a fresh
+                  cross-view navigation. */}
+              {view === "inbox" && <InboxView key={deepConversationId ?? "inbox"} />}
+              {view === "leads" && <LeadsView />}
+              {view === "appointments" && <AppointmentsView />}
+              {view === "analytics" && <AnalyticsView />}
+              {view === "channels" && <ChannelsView />}
+              {view === "billing" && <BillingView />}
+              {view === "settings" && <SettingsView />}
+              {view === "platform" && <PlatformView />}
+              {view === "help" && <HelpView />}
+            </ViewErrorBoundary>
           </div>
         </main>
       </div>
