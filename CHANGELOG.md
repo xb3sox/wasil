@@ -3,7 +3,7 @@
 All notable changes per review round (newest first). Format loosely follows
 [Keep a Changelog](https://keepachangelog.com). Full round-by-round history:
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `DECISIONS.md` · Product scope:
-`TASKS.md` · Roadmap: `docs/issues/`.
+`TASKS.md` · Roadmap: `issues/`.
 
 ## Current status (2026-11-06)
 
@@ -13,10 +13,26 @@ All notable changes per review round (newest first). Format loosely follows
   (tenant-isolation & security pins; commits `73c0846` + hardening `4846ad2`).
 - **Known open bug:** knowledge file upload — client posts to `/api/knowledge/upload`
   (`src/lib/api.ts:323`) but the route is absent from the tree → 404. Fix scoped in ISSUE-015.
-- Production-readiness roadmap: 39 agent-ready issues in `docs/issues/` (gate = ISSUE-036).
+- Production-readiness roadmap: 39 agent-ready issues in `issues/` (gate = ISSUE-036).
   Externally blocked: live WhatsApp (Meta), Saudi PSP, ZATCA, native shells.
 
 ## Changelog (one entry per review round; newest first)
+
+### [2026-11-06] — audit, AI-native & GitHub standards
+- **Local issue tracker restructured** to `/issues` with lifecycle folders
+  `open/`·`in-progress/`·`closed/` (001 & 031 closed; 035 partial-stays-open), stable
+  `ISSUE-NNN` ids preserved, bug/feature/task templates added; README now defines the
+  explicit manual-only GitHub-sync policy (`github:` frontmatter field).
+- **AI-native entry point**: `AGENTS.md` (stack, commands, sandbox memory law, agent
+  contract pointers) + thin `CLAUDE.md` pointer — no tool-specific duplication.
+- **GitHub community standards**: `.github/ISSUE_TEMPLATE/` (bug & feature YAML forms +
+  `config.yml`, blank issues disabled), `PULL_REQUEST_TEMPLATE.md`, `CODEOWNERS`,
+  `dependabot.yml` (github-actions + bun), plus root `LICENSE` (proprietary),
+  `CONTRIBUTING.md`, `SECURITY.md` (disclosure policy + SLA).
+- **CI runs the regression suite**: new `test` job (`bun run test`) alongside lint,
+  typecheck, build.
+- **Dead code removed** (verified 0 importers): `src/components/ui/form.tsx` and its
+  orphaned deps `react-hook-form`, `@hookform/resolvers`.
 
 ### [2026-11-06] — repo hygiene
 - Docs reorganized & deduplicated (CHANGELOG introduced; archive created).

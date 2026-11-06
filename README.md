@@ -25,17 +25,21 @@ Demo accounts (only when `DEMO_MODE=true`, password `demo1234`):
 ```bash
 bun run test     # vitest regression suite (ISSUE-031) — 138 tests, no server needed
 ```
-Unit tests are pure; integration tests invoke route handlers as direct function calls against a throwaway SQLite DB (`db/test-vitest.db`, pushed by `prisma db push` in globalSetup, deleted on teardown — `next/headers`/`after()` are shimmed at the module boundary, AI SDK is stubbed). Run via `bun run test` — NOT bun's built-in `bun test` runner. CI wiring lands with ISSUE-004.
+Unit tests are pure; integration tests invoke route handlers as direct function calls against a throwaway SQLite DB (`db/test-vitest.db`, pushed by `prisma db push` in globalSetup, deleted on teardown — `next/headers`/`after()` are shimmed at the module boundary, AI SDK is stubbed). Run via `bun run test` — NOT bun's built-in `bun test` runner. CI runs lint + typecheck + tests + build on every push/PR.
 
 ## Documentation
 | Doc | Purpose |
 |---|---|
+| `AGENTS.md` | **AI-agent entry point** — stack, commands, sandbox law, conventions (shared standard; `CLAUDE.md` points to it) |
 | `DECISIONS.md` | Decision log (ADR-style): architecture, security, sandbox ops (D1–D19) |
 | `TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
 | `CHANGELOG.md` | Concise changelog (Keep-a-Changelog style) + standing verification results |
-| `docs/issues/` | Production-readiness roadmap: 39 agent-ready issues, 5 waves, index + assessment + coverage matrix |
+| `issues/` | Local markdown issue tracker + production-readiness roadmap: 39 agent-ready issues in `open/`·`in-progress/`·`closed/`, 5 waves, index + assessment + coverage matrix |
 | `docs/archive/` | Frozen full session log (`PROGRESS-rounds-1-10.md`) |
 | `.env.example` | Annotated env variable list |
+
+## Community & governance
+`LICENSE` (proprietary) · `CONTRIBUTING.md` (setup + workflow) · `SECURITY.md` (disclosure policy) · `CODEOWNERS` · `.github/PULL_REQUEST_TEMPLATE.md` · `.github/ISSUE_TEMPLATE/` (bug & feature forms) · `.github/dependabot.yml` · `.github/workflows/ci.yml`.
 
 ## Project structure
 ```
