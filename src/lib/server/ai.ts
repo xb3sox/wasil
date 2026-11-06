@@ -1,10 +1,8 @@
 import "server-only";
-import { db } from "@/lib/db";
 import { chatCompleteStream, getZaiClient, type ChatMessage } from "./ai-provider";
-import { retrieve, citationsOf, type RetrievedChunk } from "./rag";
+import { citationsOf, type RetrievedChunk } from "./rag";
 import { parseJson } from "./json";
 import type { AgentDTO, MessageMeta, WidgetConfig, AgentActions, SseErrorCode } from "@/lib/types";
-import type { UsageSummary } from "@/lib/types";
 
 /**
  * ZAI SDK client accessor — retained for existing consumers (summary.ts).

@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
 import { parseJson } from "./json";

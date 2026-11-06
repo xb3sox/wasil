@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { handleApiError, parseBody, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { getOrgAgent } from "@/lib/server/agent-utils";
 import { runChatTurn, sseStream } from "@/lib/server/chat-engine";

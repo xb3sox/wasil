@@ -2,12 +2,11 @@ import { NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
+import { handleApiError, parseBody, jsonOk } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toChannelDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { encryptField, sha256Field } from "@/lib/server/crypto";
-import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
   phone: z.string().regex(/^\+?\d{8,20}$/, "رقم واتساب غير صالح — مثال: +9665xxxxxxxx"),

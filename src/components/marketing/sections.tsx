@@ -18,7 +18,6 @@ import {
   PenLine,
   Quote,
   Rocket,
-  Scale,
   ShieldCheck,
   ShoppingCart,
   Briefcase,

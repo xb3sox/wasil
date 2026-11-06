@@ -2,7 +2,7 @@
 // Leads — captured prospects table with details sheet + manual add (Task 2-c).
 
 import * as React from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import {
   api,
   ApiError,

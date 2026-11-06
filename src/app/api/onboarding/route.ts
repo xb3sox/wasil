@@ -1,7 +1,6 @@
 import { handleApiError, jsonOk } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { db } from "@/lib/db";
-import { AUDIT_ACTIONS } from "@/lib/server/audit";
 import type { OnboardingStep } from "@/lib/types";
 
 /** Onboarding checklist derived from real data — never fabricated. */

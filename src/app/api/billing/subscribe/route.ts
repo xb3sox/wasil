@@ -5,7 +5,6 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireAuth } from "@/lib/server/guard";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { isSandboxBilling } from "@/lib/plans";
-import { isStripeConfigured } from "@/lib/server/config";
 import { getStripe, getOrCreateCustomer, createCheckoutSession, stripePriceIdForPlan } from "@/lib/server/billing";
 import { API_ERROR_CODES } from "@/lib/types";
 

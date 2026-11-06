@@ -5,7 +5,6 @@ import { sha256Field, decryptField } from "@/lib/server/crypto";
 import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engine";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
-import { API_ERROR_CODES } from "@/lib/types";
 
 /**
  * WhatsApp Cloud API webhook (spec §11).

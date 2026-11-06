@@ -8,7 +8,7 @@ import { CloseLabelContext } from "@/components/ui/close-label";
 import { api, setUnauthorizedHandler, setActiveOrgClientId } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { AppShell } from "@/components/app/app-shell";
-import { AuthPanel, CreateOrgPanel } from "@/components/app/auth-panel";
+import { CreateOrgPanel } from "@/components/app/auth-panel";
 import { Landing } from "@/components/marketing/landing";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, Loader2, RefreshCw, Sparkles } from "lucide-react";

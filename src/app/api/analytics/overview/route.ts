@@ -4,7 +4,6 @@ import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { riyadhDayKey } from "@/lib/tz";
 import { getEntitlements, currentPeriodStart } from "@/lib/server/usage";
-import { API_ERROR_CODES } from "@/lib/types";
 import type { AnalyticsOverview } from "@/lib/types";
 
 // Topic extraction: function words only — no new deps, pure token counting.

@@ -6,7 +6,7 @@ import type {
   WebhookEndpoint,
 } from "@prisma/client";
 import type {
-  AgentActions, AgentDTO, AgentPurpose, AgentStatus, AnalyticsOverview, ApiKeyDTO, AppointmentDTO, AuditDTO,
+  AgentActions, AgentDTO, AgentPurpose, AgentStatus, ApiKeyDTO, AppointmentDTO, AuditDTO,
   ChannelDTO, ConversationDTO, KnowledgeSourceDTO, LeadDTO, MessageDTO, NotificationDTO, ResponseLength, Role, Tone,
   UsageRecordDTO, WebhookEndpointDTO, WidgetConfig, TeamMemberDTO,
 } from "@/lib/types";

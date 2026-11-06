@@ -36,7 +36,7 @@
   var API_BASE = "";
   try {
     if (script && script.src) API_BASE = new URL(script.src).origin;
-  } catch (e) { /* relative src — stay same-origin */ }
+  } catch { /* relative src — stay same-origin */ }
 
   // Real locale detection (the previous ternary returned "ar" in both branches,
   // making every English string unreachable and forcing RTL on EN host sites).
@@ -71,7 +71,7 @@
       var hex = "";
       for (var i = 0; i < bytes.length; i++) hex += ("0" + bytes[i].toString(16)).slice(-2);
       return "v-" + hex;
-    } catch (e) {
+    } catch {
       return "v-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
     }
   }
@@ -92,7 +92,7 @@
       }
       cachedVisitorId = v;
       return v;
-    } catch (e) {
+    } catch {
       cachedVisitorId = uid();
       return cachedVisitorId;
     }
@@ -101,7 +101,7 @@
     try {
       if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null");
       localStorage.setItem(k, JSON.stringify(v));
-    } catch (e) {}
+    } catch {}
     return null;
   }
 
@@ -289,7 +289,7 @@
         }
         return out;
       }
-    } catch (e) { /* older engine — fall through */ }
+    } catch { /* older engine — fall through */ }
     // Code-point slice (surrogate-safe) — best we can do without Segmenter.
     return Array.from(text).slice(0, n).join("");
   }
@@ -886,7 +886,7 @@
                   lastSseError = ev.message || null; // the poll must not render the same error again
                   sysMsg(errText(ev.code, ev.message));
                 }
-              } catch (e) {}
+              } catch {}
             });
             return pump();
           });

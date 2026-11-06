@@ -27,7 +27,7 @@ type ToggleAction = "pause" | "resume" | "archive" | "duplicate";
 const FILTERS: StatusFilter[] = ["ALL", "DRAFT", "ACTIVE", "PAUSED", "ARCHIVED"];
 
 export function AgentsView() {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const { navigate, activeRole } = useApp();
   const qc = useQueryClient();
   const canManage = can(activeRole, "AGENT_MANAGER");
