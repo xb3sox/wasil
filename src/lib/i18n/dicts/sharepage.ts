@@ -15,17 +15,17 @@ export const sharepage = {
       inputPlaceholder: "اكتب رسالتك…",
       send: "إرسال",
       thinking: "يكتب الآن…",
-      errorGeneric: "تعذر إرسال الرسالة، حاول مجددًا.",
-      sessionError: "تعذر بدء المحادثة — تحقق من الاتصال وأعد المحاولة.",
-      retry: "إعادة المحاولة",
-      welcomeFallback: "مرحبًا! كيف أقدر أخدمك اليوم؟",
+      errorGeneric: "تعذر الإرسال، حاول مجددًا.",
+      sessionError: "تعذر بدء المحادثة — تحقق من الاتصال وحاول مجددًا.",
+      retry: "أعد المحاولة",
+      welcomeFallback: "مرحبًا! كيف أساعدك؟",
       rateUp: "رد مفيد",
       rateDown: "رد غير مفيد",
       onlineNow: "متصل الآن",
       // ── Handoff / staff replies ─────────────────────────────────
-      humanJoined: "فريق الدعم انضم — سيصلك رد الموظف هنا",
+      humanJoined: "انضم فريق الدعم — سيصلك الرد هنا",
       // ── Header actions ──────────────────────────────────────────
-      saveTranscript: "تنزيل نسخة من المحادثة",
+      saveTranscript: "تنزيل المحادثة",
       langToggle: "تغيير اللغة",
       // ── Transcript labels ───────────────────────────────────────
       transcriptMe: "أنا",
@@ -34,8 +34,8 @@ export const sharepage = {
       // ── Branding ─────────────────────────────────────────────────
       poweredBy: "مدعوم من واصل AI",
       // ── Not-available screen ─────────────────────────────────────
-      notAvailable: "هذه الصفحة غير متاحة",
-      notAvailableDesc: "قد يكون الرابط غير صحيح أو أن الوكيل لم يعد نشطًا. تواصل مع صاحب النشاط للحصول على رابط صحيح.",
+      notAvailable: "الصفحة غير متاحة",
+      notAvailableDesc: "قد يكون الرابط خاطئًا أو الوكيل غير نشط. تواصل مع صاحب النشاط لرابط صحيح.",
     },
   },
   en: {
@@ -44,17 +44,17 @@ export const sharepage = {
       inputPlaceholder: "Type your message…",
       send: "Send",
       thinking: "Typing…",
-      errorGeneric: "Could not send the message — please try again.",
-      sessionError: "Could not start the chat — check your connection and retry.",
+      errorGeneric: "Couldn't send — try again.",
+      sessionError: "Couldn't start the chat — check your connection and retry.",
       retry: "Retry",
-      welcomeFallback: "Hi! How can I help you today?",
+      welcomeFallback: "Hi! How can I help?",
       rateUp: "Helpful reply",
       rateDown: "Not helpful",
       onlineNow: "Online now",
       // ── Handoff / staff replies ─────────────────────────────────
-      humanJoined: "Our team joined — staff replies will appear here",
+      humanJoined: "Our team joined — replies will appear here",
       // ── Header actions ──────────────────────────────────────────
-      saveTranscript: "Save chat transcript",
+      saveTranscript: "Save transcript",
       langToggle: "Switch language",
       // ── Transcript labels ───────────────────────────────────────
       transcriptMe: "Me",
@@ -63,8 +63,8 @@ export const sharepage = {
       // ── Branding ─────────────────────────────────────────────────
       poweredBy: "Powered by Wasil AI",
       // ── Not-available screen ─────────────────────────────────────
-      notAvailable: "This page is not available",
-      notAvailableDesc: "The link may be incorrect or the agent is no longer active. Please contact the business for a valid link.",
+      notAvailable: "Page not available",
+      notAvailableDesc: "The link may be wrong or the agent is no longer active. Contact the business for a valid one.",
     },
   },
 } as const;

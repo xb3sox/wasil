@@ -8,13 +8,13 @@ export const wactions = {
     wactions: {
       // ── Widget behaviour (widgetConfig) ─────────────────────────
       delay: "الفتح التلقائي (بالثواني)",
-      delayHint: "يُفتح مربع المحادثة تلقائيًا بعد هذه المدة من تحميل الصفحة — 0 يعني معطّل",
+      delayHint: "يُفتح مربع المحادثة تلقائيًا بعد تحميل الصفحة — 0 يعني معطّل",
       delayInvalid: "أدخل رقمًا بين 0 و 60",
       hideBranding: "إخفاء العلامة",
       hideBrandingHint: "إخفاء شريط «مدعوم بواسطة واصل AI» من مربع المحادثة",
       avatarInitial: "الحرف التعريفي",
       avatarInitialPh: "مثال: و",
-      avatarInitialHint: "حرف أو حرفان يظهران مكان أيقونة الروبوت — اتركه فارغًا ليُستخدم أول حرف من الاسم المعروض",
+      avatarInitialHint: "حرف أو حرفان يظهران بدل الأيقونة الافتراضية — اتركه فارغًا ليُستخدم أول حرف من الاسم المعروض",
 
       // ── Custom AI actions (actions.customActions) ───────────────
       caTitle: "إجراءات مخصصة عبر API",
@@ -61,13 +61,13 @@ export const wactions = {
     wactions: {
       // ── Widget behaviour (widgetConfig) ─────────────────────────
       delay: "Auto-open delay (seconds)",
-      delayHint: "Opens the chat panel automatically this many seconds after page load — 0 keeps it off",
+      delayHint: "Opens the chat panel automatically after page load — 0 keeps it off",
       delayInvalid: "Enter a number between 0 and 60",
       hideBranding: "Hide branding",
       hideBrandingHint: "Hide the \"Powered by Wasil AI\" bar from the chat widget",
       avatarInitial: "Avatar initial",
       avatarInitialPh: "e.g. W",
-      avatarInitialHint: "One or two letters shown instead of the bot icon — leave empty to reuse the first letter of the display name",
+      avatarInitialHint: "One or two letters shown instead of the default icon — leave empty to reuse the first letter of the display name",
 
       // ── Custom AI actions (actions.customActions) ───────────────
       caTitle: "Custom API actions",

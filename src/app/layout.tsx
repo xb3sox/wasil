@@ -11,13 +11,13 @@ const META = {
   ar: {
     title: "واصل AI — Wasil AI | موظفون أذكياء يخدمون عملاءك 24/7",
     description:
-      "منصة سعودية أولًا لإنشاء وكلاء أذكياء يردون على عملائك بالعربية والإنجليزية، يجمعون العملاء المحتملين، يحجزون المواعيد، ويعملون عبر موقعك وواتساب.",
+      "منصة سعودية أولًا لإنشاء وكلاء أذكياء يردون على عملائك بالعربية والإنجليزية، يجمعون العملاء المحتملين، ويحجزون المواعيد — عبر موقعك وواتساب.",
     keywords: ["واصل", "Wasil AI", "ذكاء اصطناعي", "chatbot", "السعودية", "واتساب", "خدمة عملاء"],
   },
   en: {
     title: "Wasil AI — Hire an AI employee that serves your customers 24/7",
     description:
-      "It answers your customers' questions from your own knowledge, captures leads, takes appointment requests, and hands over to your team when needed — on your website and WhatsApp.",
+      "Answers your customers from your own knowledge, captures leads, books appointments, and hands over to your team — on your website and WhatsApp.",
     keywords: ["Wasil AI", "AI agent", "chatbot", "Saudi Arabia", "WhatsApp", "customer service", "Arabic AI"],
   },
 } as const;

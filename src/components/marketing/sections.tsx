@@ -144,8 +144,8 @@ const TRUST_QUOTES: {
 }[] = [
   {
     quote: {
-      ar: "ركّبنا الوكيل في أقل من ساعة، وصار يرد على أسئلة الشحن والمنتجات فورًا — فريقنا صار يشتغل على الطلبات بدل الردود المتكررة.",
-      en: "We set up the agent in under an hour, and it now answers shipping and product questions instantly — our team focuses on orders instead of repetitive replies.",
+      ar: "ركّبنا الوكيل في أقل من ساعة — الآن يرد على أسئلة الشحن والمنتجات فورًا، وفريقنا يشتغل على الطلبات بدل الردود المتكررة.",
+      en: "We set up the agent in under an hour — it now answers shipping and product questions instantly, and our team focuses on orders instead of repetitive replies.",
     },
     name: { ar: "أبو فهد", en: "Abu Fahad" },
     role: { ar: "صاحب متجر إلكتروني", en: "E-commerce store owner" },
@@ -160,8 +160,8 @@ const TRUST_QUOTES: {
   },
   {
     quote: {
-      ar: "المرضى يحجزون مواعيدهم من الموقع أو الواتساب بدون انتظار، والردود مؤدبة وواضحة، والتسليم للموظفة يتم بسلاسة لما يتدخل بشري.",
-      en: "Patients book from the website or WhatsApp without waiting, replies are polite and clear, and handoff to our staff is seamless when a human steps in.",
+      ar: "المرضى يحجزون من الموقع أو الواتساب بدون انتظار، والردود مهذبة وواضحة، والتسليم للموظفة سلس عند التدخل البشري.",
+      en: "Patients book from the website or WhatsApp without waiting, replies are polite and clear, and handoff to our staff is seamless.",
     },
     name: { ar: "د. نورة ق.", en: "Dr. Noura Q." },
     role: { ar: "مديرة عيادة", en: "Clinic manager" },

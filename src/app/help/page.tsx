@@ -17,37 +17,37 @@ const COPY = {
     faq: [
       {
         q: "كيف أنشئ أول وكيل ذكاء اصطناعي؟",
-        a: "من لوحة التحكم: «الوكلاء» ← «إنشاء وكيل»، اتبع معالج الإعداد من 5 خطوات (الاسم، اللغة، التخصص، قواعد الرد، القنوات). بعد الحفظ اضغط «نشر» ليصبح جاهزًا للزوار.",
+        a: "لوحة التحكم ← «الوكلاء» ← «إنشاء وكيل». أكمل 5 خطوات (الاسم، اللغة، التخصص، قواعد الرد، القنوات) ثم اضغط «نشر».",
       },
       {
         q: "كيف أضيف معرفة للوكيل؟",
-        a: "داخل صفحة الوكيل ← تبويب «المعرفة»: أضف نصًا مباشرًا، صفحة ويب (نقرأها تلقائيًا)، أسئلة وأجوبة، أو ارفع ملفًا (PDF / DOCX / TXT حتى 10 ميجابايت). تُفهرس المحتويات تلقائيًا وتُستخدم في الردود.",
+        a: "صفحة الوكيل ← تبويب «المعرفة»: نص مباشر، صفحة ويب، أسئلة وأجوبة، أو ملف (PDF / DOCX / TXT حتى 10 ميجابايت). تُفهرس المحتويات تلقائيًا للردود.",
       },
       {
-        q: "كيف أثبّت الدردشة على موقعي؟",
-        a: "القنوات ← «نسخ كود التضمين»، ثم الصق الكود قبل نهاية <body> في موقعك. يدعم التخصيص (اللون، رسالة الترحيب، اسم الوكيل) من إعدادات الوكيل.",
+        q: "كيف أضيف المحادثة إلى موقعي؟",
+        a: "القنوات ← «نسخ كود التضمين»، ثم الصق الكود قبل نهاية <body>. خصّص اللون ورسالة الترحيب واسم الوكيل من إعدادات الوكيل.",
       },
       {
         q: "كيف أربط واتساب؟",
-        a: "القنوات ← واتساب: أدخل معرّف رقم الهاتف ومعرّف WABA من حساب Meta Cloud API، ثم في Meta أضف رابط الويب هوك: https://نطاقك/api/webhooks/whatsapp ورمز التحقق الظاهر في صفحة القنوات.",
+        a: "القنوات ← واتساب: أدخل معرّف الهاتف ومعرّف WABA من Meta Cloud API. في Meta أضف رابط الويب هوك https://نطاقك/api/webhooks/whatsapp ورمز التحقق الظاهر في صفحة القنوات.",
       },
       {
         // F-11: owner/admin separated — org roles never called "أدمن";
         // platform staff administration is a separate Wasil-team scope.
         q: "ما صلاحيات كل دور في الفريق؟",
-        a: "مالك المساحة: كل الإعدادات والفواتير والفريق. مدير المساحة: إدارة الفريق والوكلاء دون الفواتير. مدير الوكلاء: الوكلاء والمعرفة وصندوق الوارد والمحادثات. موظف الدعم: صندوق الوارد والمحادثات فقط. المشاهد: قراءة فقط. هذه الأدوار تخص المساحة فقط — إدارة منصة واصل صلاحية منفصلة لفريق واصل.",
+        a: "مالك المساحة: كل الإعدادات والفواتير والفريق • مدير المساحة: الفريق والوكلاء دون الفواتير • مدير الوكلاء: الوكلاء والمعرفة وصندوق الوارد • موظف الدعم: صندوق الوارد والمحادثات فقط • المشاهد: قراءة فقط. هذه الأدوار تخص المساحة فقط — إدارة منصة واصل صلاحية منفصلة لفريق واصل.",
       },
       {
         q: "كيف يعمل الحساب التجريبي والترقية؟",
-        a: "كل حساب جديد يبدأ بخطة تجريبية 14 يومًا. ترى العداد في أعلى اللوحة؛ عند الانتهاء فعّل خطة من صفحة «الفواتير» (دفع آمن عبر Stripe). الحصة الشهرية للرسائل تظهر في عداد الشريط الجانبي.",
+        a: "كل حساب جديد يبدأ بتجربة 14 يومًا. عند الانتهاء فعّل الاشتراك من «الفواتير» (دفع آمن عبر Stripe). حصة الرسائل الشهرية تظهر في الشريط الجانبي.",
       },
       {
         q: "بيانات عملائي آمنة؟ وهل يمكن حذفها؟",
-        a: "نعم — كل بيانات مؤسستك معزولة تمامًا، وأسرار التكامل مشفّرة، ويمكن لصاحب الحساب تصدير كل البيانات أو حذفها نهائيًا من «الإعدادات ← البيانات». مدة الاحتفاظ قابلة للضبط (90/180/365 يومًا) وفق نظام حماية البيانات الشخصية.",
+        a: "نعم — بيانات مؤسستك معزولة تمامًا وأسرار التكامل مشفّرة. يصدر صاحب الحساب كل البيانات أو يحذفها نهائيًا من «الإعدادات ← البيانات». مدة الاحتفاظ قابلة للضبط (90/180/365 يومًا) وفق نظام حماية البيانات الشخصية.",
       },
       {
-        q: "الوكيل لا يعرف إجابة سؤال — ماذا يفعل؟",
-        a: "الوكيل مصمم ليقول إنه لا يعلم ويعرض تحويل العميل لفريق بشري بدل اختلاق معلومات. أضف المعرفة الناقصة من تبويب «المعرفة» وسيُحدث فورًا.",
+        q: "ماذا لو لم يعرف الوكيل الإجابة؟",
+        a: "يقول إنه لا يعرف ويعرض تحويل العميل لفريق بشري بدل اختلاق معلومات. أضف المعرفة الناقصة من تبويب «المعرفة» وستُطبّق فورًا.",
       },
     ],
   },
@@ -59,37 +59,37 @@ const COPY = {
     faq: [
       {
         q: "How do I create my first AI agent?",
-        a: "Dashboard → Agents → Create agent. Follow the 5-step wizard (name, language, focus, reply rules, channels), then press Publish to make it live for visitors.",
+        a: "Dashboard → Agents → Create agent. Complete the 5-step wizard (name, language, focus, reply rules, channels), then press Publish.",
       },
       {
         q: "How do I add knowledge to my agent?",
-        a: "Agent page → Knowledge tab: add raw text, a web page URL (we fetch it), Q&A pairs, or upload a file (PDF / DOCX / TXT up to 10 MB). Content is chunked and indexed automatically for answering.",
+        a: "Agent page → Knowledge tab: raw text, a web page URL, Q&A pairs, or a file (PDF / DOCX / TXT up to 10 MB). Content is indexed automatically.",
       },
       {
         q: "How do I embed the chat on my website?",
-        a: "Channels → copy the embed snippet, then paste it before </body> on your site. Customize color, welcome message, and agent name in the agent's widget settings.",
+        a: "Channels → copy the embed snippet and paste it before </body>. Customize color, welcome message, and agent name in the agent settings.",
       },
       {
         q: "How do I connect WhatsApp?",
-        a: "Channels → WhatsApp: enter your Phone Number ID and WABA ID from Meta Cloud API, then in Meta set the webhook URL to https://your-domain/api/webhooks/whatsapp with the verify token shown in the Channels page.",
+        a: "Channels → WhatsApp: enter your Phone Number ID and WABA ID from Meta Cloud API. In Meta, set the webhook URL to https://your-domain/api/webhooks/whatsapp with the verify token from the Channels page.",
       },
       {
         // F-11: owner/admin separated; platform staff administration is a
         // separate Wasil-team scope, not a workspace role.
         q: "What can each team role do?",
-        a: "Workspace owner: everything, including billing and team management. Workspace admin: team and agent management, without billing. Agent Manager: agents, knowledge, inbox. Support Agent: inbox and conversations only. Viewer: read-only access. These roles apply to this workspace only — Wasil platform staff administration is separate.",
+        a: "Workspace owner: everything, including billing and team • Workspace admin: team and agents, without billing • Agent Manager: agents, knowledge, inbox • Support Agent: inbox and conversations only • Viewer: read-only. These roles apply to this workspace only — Wasil platform staff administration is separate.",
       },
       {
         q: "How does the trial and upgrading work?",
-        a: "Every new org starts with a 14-day trial — you'll see the countdown banner at the top. When it ends, pick a plan on the Billing page (secure Stripe checkout). The monthly message quota is shown in the sidebar meter.",
+        a: "Every new org starts with a 14-day trial. When it ends, pick a plan on the Billing page (secure Stripe checkout). The monthly message quota shows in the sidebar meter.",
       },
       {
         q: "Is my customers' data safe? Can I delete it?",
-        a: "Yes — each organization's data is fully isolated, integration secrets are encrypted at rest, and the owner can export or permanently delete all data under Settings → Data. Retention is configurable (90/180/365 days) in line with PDPL.",
+        a: "Yes — your organization's data is fully isolated and integration secrets are encrypted. The owner can export or permanently delete all data under Settings → Data. Retention is configurable (90/180/365 days) per PDPL.",
       },
       {
         q: "My agent doesn't know an answer — what happens?",
-        a: "It's designed to admit it doesn't know and offer a human handoff instead of inventing information. Add the missing content in the Knowledge tab and it takes effect immediately.",
+        a: "It says it doesn't know and offers a human handoff instead of inventing answers. Add the missing content in the Knowledge tab — it applies immediately.",
       },
     ],
   },

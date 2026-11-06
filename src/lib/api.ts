@@ -439,14 +439,14 @@ export const api = {
  */
 const ERROR_MESSAGES_EN: Record<string, string> = {
   UNAUTHORIZED: "Invalid email or password",
-  FORBIDDEN: "You do not have permission to perform this action",
+  FORBIDDEN: "You don't have permission for this action",
   NOT_FOUND: "The requested item was not found",
   CONFLICT: "This record conflicts with an existing one",
-  VALIDATION: "Please check the entered values and try again",
+  VALIDATION: "Check the entered values and try again",
   RATE_LIMIT: "Too many attempts — wait a moment and try again",
-  QUOTA_EXCEEDED: "You've used your plan's monthly messages — upgrade to continue",
+  QUOTA_EXCEEDED: "Monthly message limit reached — upgrade to continue",
   QUOTA: "Plan limit reached — upgrade to continue",
-  INTERNAL: "Something went wrong — please try again",
+  INTERNAL: "Something went wrong — try again",
 };
 
 function uiLang(): "ar" | "en" {
@@ -459,15 +459,15 @@ function uiLang(): "ar" | "en" {
 
 export function errorMessage(err: unknown, fallback?: string): string {
   const lang = uiLang();
-  const defaultFallback = lang === "en" ? ERROR_MESSAGES_EN.INTERNAL : "حدث خطأ — حاول مجددًا";
+  const defaultFallback = lang === "en" ? ERROR_MESSAGES_EN.INTERNAL : "حدث خطأ — أعد المحاولة";
   const fb = fallback ?? defaultFallback;
   if (err instanceof ApiError) {
     if (err.code === "QUOTA_EXCEEDED")
       return lang === "en"
         ? ERROR_MESSAGES_EN.QUOTA_EXCEEDED
-        : "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار";
+        : "استهلكت رصيد رسائل خطتك لهذا الشهر — رقِّ الخطة للمتابعة";
     if (err.code === "RATE_LIMIT")
-      return lang === "en" ? ERROR_MESSAGES_EN.RATE_LIMIT : "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة";
+      return lang === "en" ? ERROR_MESSAGES_EN.RATE_LIMIT : "محاولات كثيرة — انتظر قليلًا ثم أعد المحاولة";
     if (err.code === "NETWORK")
       return lang === "en" ? "Network error — check your connection" : "خطأ في الشبكة — تحقق من اتصالك";
     const msg = err.message || fb;
@@ -492,27 +492,27 @@ export function errorMessage(err: unknown, fallback?: string): string {
 const SSE_ERROR_MESSAGES: Record<string, { ar: string; en: string }> = {
   NOT_FOUND: {
     ar: "المحادثة غير متاحة — ابدأ محادثة جديدة",
-    en: "This conversation is unavailable — start a new one",
+    en: "Conversation unavailable — start a new one",
   },
   AGENT_PAUSED: {
-    ar: "هذا الوكيل متوقف مؤقتًا — قم بتشغيله لإجراء الاختبار",
-    en: "This agent is paused — resume it to test",
+    ar: "الوكيل موقوف — فعّله للاختبار",
+    en: "Agent paused — resume it to test",
   },
   AGENT_ARCHIVED: {
-    ar: "هذا الوكيل مؤرشف — استرجعه لإجراء الاختبار",
-    en: "This agent is archived — restore it to test",
+    ar: "الوكيل مؤرشف — استرجعه للاختبار",
+    en: "Agent archived — restore it to test",
   },
   HUMAN_HANDLING: {
-    ar: "المحادثة محوّلة لعضو الفريق — استأنف الذكاء الاصطناعي للمتابعة",
-    en: "This conversation is handled by staff — resume AI to continue",
+    ar: "المحادثة مع موظف — استأنف الذكاء للمتابعة",
+    en: "Conversation is with staff — resume AI to continue",
   },
   AI_PROVIDER: {
-    ar: "تعذّر توليد الرد الآن — حاول مرة أخرى",
-    en: "Could not generate a reply right now — please try again",
+    ar: "تعذر توليد الرد — أعد المحاولة",
+    en: "Couldn't generate a reply — try again",
   },
   AI_EMPTY: {
     ar: "لم يصل رد من النموذج — أعد المحاولة",
-    en: "The model returned no reply — please try again",
+    en: "No reply from the model — try again",
   },
 };
 
@@ -528,7 +528,7 @@ export function sseErrorMessage(code: unknown, fallback?: string): string {
     }
     return fallback;
   }
-  return lang === "en" ? ERROR_MESSAGES_EN.INTERNAL : "حدث خطأ — حاول مجددًا";
+  return lang === "en" ? ERROR_MESSAGES_EN.INTERNAL : "حدث خطأ — أعد المحاولة";
 }
 
 export type { Citation };

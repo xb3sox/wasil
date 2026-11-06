@@ -74,7 +74,7 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
       "5,000 رسالة شهريًا",
       "100 مصدر معرفة",
       "تحليلات متقدمة وقياس الأداء",
-      "إجراءات أعمال (عملاء محتملين + مواعيد)",
+      "التقاط العملاء المحتملين وطلبات المواعيد",
       "10 أعضاء فريق",
     ],
     featuresEn: [
@@ -82,7 +82,7 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
       "5,000 messages / month",
       "100 knowledge sources",
       "Advanced analytics",
-      "Business actions (leads + appointments)",
+      "Lead capture + appointment requests",
       "10 team members",
     ],
   },

@@ -23,23 +23,23 @@ export const marketing = {
       a11yLang: "التبديل إلى الإنجليزية",
       a11yMainNav: "تنقل الصفحة الرئيسية",
       authDialogTitle: "إنشاء حساب أو تسجيل الدخول",
-      authDialogDesc: "أنشئ حسابك خلال دقيقة، أو جرّب المنصة بحساب تجريبي جاهز.",
+      authDialogDesc: "أنشئ حسابك خلال دقيقة، أو جرّب الحساب التجريبي الجاهز.",
 
       // ── Hero ───────────────────────────────────────────────────────
       heroBadge: "منصة سعودية أولًا 🇸🇦",
       heroTitle1: "وظّف موظفًا ذكيًا يخدم عملاءك 24/7",
       heroTitle2: "بالعربية فصيحًا وبسعودي لبق",
       heroSub:
-        "يرد على استفسارات عملائك من معرفتك الخاصة، يجمع العملاء المحتملين، يستقبل طلبات المواعيد، ويحوّل للموظفين عند الحاجة — على موقعك وواتساب.",
-      ctaStart: "ابدأ تجربتك المجانية",
-      ctaDemo: "جرّب الوكيل الآن",
+        "يرد على عملائك من قاعدة معرفتك، يجمع العملاء المحتملين، يستقبل طلبات المواعيد، ويسلّم لموظفك عند الحاجة — على موقعك وواتساب.",
+      ctaStart: "ابدأ مجانًا",
+      ctaDemo: "جرّب الوكيل",
       trustReady: "جاهز خلال 5 دقائق",
       trustBilingual: "عربي + إنجليزي",
       trustHandoff: "تسليم فوري لموظف بشري",
       trustNoCode: "بدون كود",
 
       // ── Hero chat mock ─────────────────────────────────────────────
-      chatAgentName: "مساعد واصل",
+      chatAgentName: "وكيل واصل",
       chatAgentStatus: "متصل الآن",
       chatAiChip: "وكيل ذكي",
       chatCite: "سياسة الشحن",
@@ -73,7 +73,7 @@ export const marketing = {
       featuresEyebrow: "لماذا واصل",
       featuresTitle: "مميزات تخدم أعمالك، لا مجرد محادثات",
       featuresSub:
-        "بنينا واصل من اليوم الأول للسوق السعودي: لغة عربية أصيلة، إجراءات بأمان، وقياس واضح لما يحققه وكيلك.",
+        "للسوق السعودي من اليوم الأول: عربية أصيلة، إجراءات آمنة، وقياس واضح لما يحققه وكيلك.",
       howEyebrow: "كيف يعمل",
       howTitle: "من الصفر إلى وكيل يعمل — في أربع خطوات",
       howSub: "لا تحتاج مبرمجًا ولا وقتًا طويلًا. جهّز وكيلك اليوم وواجّه عملاءك الليلة.",
@@ -89,17 +89,17 @@ export const marketing = {
       // ── Features (differentiators) ─────────────────────────────────
       feature1Title: "ذكاء عربي أصلي",
       feature1Desc:
-        "فصحى واضحة ولغة سعودية ودودة، مع دعم كامل للاتجاه من اليمين لليسار والتبديل بين العربية والإنجليزية.",
+        "فصحى واضحة ولمسة سعودية، ودعم كامل للاتجاه من اليمين لليسار والتبديل بين اللغتين.",
       feature2Title: "نتائج أعمال لا مجرد محادثات",
-      feature2Desc: "يقيس العملاء المحتملين وطلبات المواعيد والحلول الفعلية — تعرف بالضبط ماذا أنجز وكيلك.",
+      feature2Desc: "يقيس العملاء المحتملين والمواعيد والحلول — تعرف ماذا أنجز وكيلك.",
       feature3Title: "إنشاء بدون كود",
-      feature3Desc: "معالج مباشر يفهمه صاحب العمل: صف نشاطك، أضف ملفاتك أو موقعك، وانتهى.",
+      feature3Desc: "صف نشاطك، أضف ملفاتك أو موقعك — وانتهى.",
       feature4Title: "إجراءات بضوابط آمنة",
-      feature4Desc: "يجمع بيانات ويستقبل طلبات مواعيد ضمن صلاحيات تحددها أنت — لا خطوة خارج ما تسمح به.",
+      feature4Desc: "يجمع البيانات ويستقبل المواعيد ضمن صلاحيات تحددها أنت — لا أكثر.",
       feature5Title: "تعاون إنسان + ذكاء",
       feature5Desc: "صندوق وارد مشترك يسلّم المحادثة لموظفك بسلاسة دون إزعاج العميل.",
       feature6Title: "شفافية كاملة",
-      feature6Desc: "اعرف استهلاكك وتكاليفك وأداء إجابات وكيلك بوضوح — بدون مفاجآت في الفاتورة.",
+      feature6Desc: "اعرف استهلاكك وتكاليفك وأداء وكيلك — بدون مفاجآت في الفاتورة.",
 
       // ── Features bento showcase ────────────────────────────
       // ASCII hyphen in "2-3": a bare en-dash between digits breaks the RTL number run.
@@ -112,7 +112,7 @@ export const marketing = {
 
       // ── How it works ───────────────────────────────────────────────
       howStep1Title: "أنشئ وكيلك",
-      howStep1Desc: "اكتب اسم نشاطك وهدفه بجملة واضحة — هذا كل المطلوب للبدء.",
+      howStep1Desc: "اكتب اسم نشاطك وهدفه في جملة واحدة — هذا كل المطلوب.",
       howStep2Title: "علّمه أعمالك",
       howStep2Desc: "ملفات PDF وWord أو موقعك أو أسئلة وأجوبة — يتعلم منها ويرد بمعلومات حقيقية.",
       howStep3Title: "جرّبه قبل النشر",
@@ -153,26 +153,26 @@ export const marketing = {
       // ── FAQ ────────────────────────────────────────────────────────
       faqQ1: "هل يفهم اللهجة السعودية؟",
       faqA1:
-        "يفهم الفصحى والعربية المحكية الشائعة، ويرد بلغة العميل — والدقة تتحسن كلما اختبرت وكيلك في ساحة التجربة.",
+        "يفهم الفصحى والعربية الشائعة ويرد بلغة العميل — وجرّبه في ساحة التجربة لترتفع دقته.",
       faqQ2: "كيف يتعلم الوكيل عن أعمالي؟",
       faqA2:
-        "ارفع ملفاتك أو دله على موقعك أو أضف أسئلة وأجوبة، ويجيب من مصادر حقيقية فقط ولا يخترع معلومات.",
+        "ارفع ملفاتك أو دله على موقعك أو أضف أسئلة وأجوبة — يجيب من قاعدة معرفتك فقط ولا يخترع.",
       faqQ3: "هل يستطيع موظف بشري تولي المحادثة؟",
-      faqA3: "نعم — التسليم فوري، وتتوقف الردود الآلية أثناء تدخل الموظف، ويمكن استئنافها متى شئت.",
+      faqA3: "نعم — التسليم فوري، تتوقف الردود الآلية أثناء تدخل الموظف وتستأنف متى شئت.",
       faqQ4: "كيف تُحسب التكلفة؟",
-      faqA4: "باقة شهرية بحدود واضحة، مع شفافية كاملة لاستهلاك الرسائل داخل لوحتك.",
+      faqA4: "اشتراك شهري بحدود واضحة، واستهلاك الرسائل ظاهر في لوحتك.",
       faqQ5: "هل بياناتي آمنة؟",
       faqA5:
-        "عزل كامل لبيانات كل عميل، صلاحيات فريق دقيقة، وسجل تدقيق — بمعايير الأمان المطلوبة للسوق السعودي.",
+        "عزل كامل لبيانات كل عميل، صلاحيات دقيقة، وسجل تدقيق — بمعايير أمان السوق السعودي.",
 
       // ── Final CTA ──────────────────────────────────────────────────
       finalTitle: "جاهز تخدم عملائك أسرع؟",
-      finalSub: "أنشئ وكيلك اليوم — خلال 5 دقائق يكون على موقعك وواتساب يخدم عملاءك.",
+      finalSub: "أنشئ وكيلك اليوم — خلال 5 دقائق يكون على موقعك وواتساب.",
       finalCta: "ابدأ مجانًا الآن",
 
       // ── Footer ─────────────────────────────────────────────────────
       footerTagline:
-        "منصة سعودية لإنشاء موظفين أذكياء يخدمون عملاءك بالعربية والإنجليزية — على موقعك وواتساب.",
+        "منصة سعودية: وكيل يخدم عملاءك بالعربية والإنجليزية — على موقعك وواتساب.",
       footerProduct: "المنتج",
       footerResources: "الموارد",
       footerPrivacy: "الخصوصية",
@@ -209,7 +209,7 @@ export const marketing = {
       a11yLang: "Switch to Arabic",
       a11yMainNav: "Landing page navigation",
       authDialogTitle: "Create an account or sign in",
-      authDialogDesc: "Set up your account in a minute, or explore the platform with a ready demo account.",
+      authDialogDesc: "Create your account in a minute, or try the ready demo account.",
 
       // ── Hero ───────────────────────────────────────────────────────
       heroBadge: "Saudi-first platform 🇸🇦",
@@ -218,16 +218,16 @@ export const marketing = {
       heroTitle1: "Hire an AI employee that serves customers 24/7",
       heroTitle2: "in fluent Saudi Arabic",
       heroSub:
-        "It answers your customers' questions from your own knowledge, captures leads, takes appointment requests, and hands over to your team when needed — on your website and WhatsApp.",
-      ctaStart: "Start your free trial",
-      ctaDemo: "Try the agent now",
+        "Answers from your knowledge base, captures leads, takes appointment requests, and hands over to your team when needed — on your website and WhatsApp.",
+      ctaStart: "Start free",
+      ctaDemo: "Try the agent",
       trustReady: "Ready in 5 minutes",
       trustBilingual: "Arabic + English",
       trustHandoff: "Instant human handoff",
       trustNoCode: "No code",
 
       // ── Hero chat mock ─────────────────────────────────────────────
-      chatAgentName: "Wasil Assistant",
+      chatAgentName: "Wasil Agent",
       chatAgentStatus: "Online",
       chatAiChip: "AI agent",
       chatCite: "Shipping policy",
@@ -257,7 +257,7 @@ export const marketing = {
       featuresEyebrow: "Why Wasil",
       featuresTitle: "Features that run your business, not just chats",
       featuresSub:
-        "Wasil is built from day one for the Saudi market: native Arabic, safe-by-default actions, and clear measurement of what your agent achieves.",
+        "Built for the Saudi market from day one: native Arabic, safe actions, and clear measurement of what your agent achieves.",
       howEyebrow: "How it works",
       howTitle: "From zero to a working agent — in four steps",
       howSub: "No developer, no long setup. Prepare your agent today and let it greet your customers tonight.",
@@ -273,21 +273,21 @@ export const marketing = {
       // ── Features ───────────────────────────────────────────────────
       feature1Title: "Native Arabic intelligence",
       feature1Desc:
-        "Clear Modern Standard Arabic with a warm Saudi tone, full right-to-left support, and seamless Arabic/English switching.",
+        "Clear formal Arabic with a warm Saudi tone, full right-to-left support, and Arabic/English switching.",
       feature2Title: "Business outcomes, not just conversations",
       feature2Desc:
-        "Measures leads captured, appointment requests, and actual resolutions — you know exactly what your agent accomplished.",
+        "Tracks leads, appointments, and resolutions — you know exactly what your agent achieved.",
       feature3Title: "No-code setup",
       feature3Desc:
-        "A wizard any business owner understands: describe your business, add your files or website, and you're done.",
+        "Describe your business, add files or your website — done.",
       feature4Title: "Actions with safe guardrails",
       feature4Desc:
-        "Collects data and takes appointment requests within permissions you define — nothing beyond what you allow.",
+        "Collects data and takes appointments within permissions you set — nothing more.",
       feature5Title: "Human + AI teamwork",
       feature5Desc:
         "A shared inbox that hands the conversation to your employee smoothly, without bothering the customer.",
       feature6Title: "Full transparency",
-      feature6Desc: "Know your usage, costs, and your agent's answer quality — no billing surprises.",
+      feature6Desc: "Know your usage, costs, and agent performance — no billing surprises.",
 
       // ── Features bento showcase ────────────────────────────
       chartLast7: "Last 7 days",
@@ -299,7 +299,7 @@ export const marketing = {
 
       // ── How it works ───────────────────────────────────────────────
       howStep1Title: "Create your agent",
-      howStep1Desc: "Write your business name and goal in one clear sentence — that's all it takes to start.",
+      howStep1Desc: "Write your business name and goal in one sentence — that's all.",
       howStep2Title: "Teach it your business",
       howStep2Desc: "PDF and Word files, your website, or Q&A pairs — it learns and answers from real sources.",
       howStep3Title: "Test before publishing",
@@ -335,32 +335,32 @@ export const marketing = {
       pricingCta: "Get started",
       pricingNote:
         "Prices are monthly. VAT is shown at checkout. Payments require a Saudi payment provider (coming soon).",
-      pricingEnterprise: "Need an enterprise plan with custom pricing? Talk to us.",
+      pricingEnterprise: "Enterprise plan with custom pricing — talk to us.",
 
       // ── FAQ ────────────────────────────────────────────────────────
       faqQ1: "Does it understand the Saudi dialect?",
       faqA1:
-        "It understands Modern Standard Arabic and common spoken Arabic, and replies in your customer's language — accuracy improves as you test it in the playground.",
+        "It understands formal and common spoken Arabic and replies in your customer's language — test it in the playground to sharpen accuracy.",
       faqQ2: "How does the agent learn about my business?",
       faqA2:
-        "Upload your files, point it to your website, or add Q&A pairs — it answers only from real sources and never invents information.",
+        "Upload files, point it to your website, or add Q&A pairs — it answers only from your knowledge base and never invents.",
       faqQ3: "Can a human employee take over the conversation?",
       faqA3:
-        "Yes — handoff is instant, automated replies pause while the employee is engaged, and can resume anytime you like.",
+        "Yes — handoff is instant, automated replies pause while the employee is engaged and resume anytime.",
       faqQ4: "How is the cost calculated?",
-      faqA4: "A monthly plan with clear limits, plus full transparency of message usage inside your dashboard.",
+      faqA4: "A monthly subscription with clear limits; message usage is visible in your dashboard.",
       faqQ5: "Is my data safe?",
       faqA5:
-        "Full isolation of each customer's data, fine-grained team permissions, and an audit log — built to the security standards required for the Saudi market.",
+        "Full data isolation per customer, fine-grained permissions, and an audit log — built to Saudi-market security standards.",
 
       // ── Final CTA ──────────────────────────────────────────────────
       finalTitle: "Ready to serve your customers faster?",
-      finalSub: "Create your agent today — within 5 minutes it's on your website and WhatsApp serving customers.",
+      finalSub: "Create your agent today — live on your website and WhatsApp within 5 minutes.",
       finalCta: "Start free now",
 
       // ── Footer ─────────────────────────────────────────────────────
       footerTagline:
-        "A Saudi platform for creating AI employees that serve your customers in Arabic and English — on your website and WhatsApp.",
+        "A Saudi platform: an AI agent serving your customers in Arabic and English — on your website and WhatsApp.",
       footerProduct: "Product",
       footerResources: "Resources",
       footerPrivacy: "Privacy",

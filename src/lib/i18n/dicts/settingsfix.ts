@@ -8,9 +8,9 @@ export const settingsfix = {
   ar: {
     settingsfix: {
       needsAdmin: "يتطلب صلاحية مدير",
-      auditLocked: "سجل التدقيق متاح لمن يملك صلاحية مدير",
+      auditLocked: "سجل التدقيق للمدير فقط",
       revokeTitle: "إبطال الدعوة؟",
-      revokeDesc: "لن يتمكن أصحاب الرابط من التسجيل بعد الإبطال.",
+      revokeDesc: "لن يعمل الرابط للتسجيل بعد الإبطال.",
       webhookDeleted: "تم حذف الويب هوك",
       integrations: "التكاملات",
       emailInvalid: "أدخل بريدًا إلكترونيًا صحيحًا",
@@ -20,7 +20,7 @@ export const settingsfix = {
   en: {
     settingsfix: {
       needsAdmin: "Requires admin",
-      auditLocked: "The audit log is available to admins",
+      auditLocked: "Audit log is admin-only",
       revokeTitle: "Revoke invite?",
       revokeDesc: "The link can no longer be used to join.",
       webhookDeleted: "Webhook deleted",

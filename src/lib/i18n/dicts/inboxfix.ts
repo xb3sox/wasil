@@ -8,7 +8,7 @@ export const inboxfix = {
     inboxfix: {
       title: "المحادثات",
       resolveTitle: "إنهاء المحادثة؟",
-      resolveDesc: "سيُعلَّم أنها محلولة ويتوقف الذكاء عن الردود.",
+      resolveDesc: "تُعلَّم المحادثة محلولة ويتوقف الذكاء عن الردود.",
       clearSearch: "مسح البحث",
       phoneInvalid: "أدخل رقمًا صحيحًا، مثل \u200E+9665XXXXXXXX",
       filteredHint: "تُطبق التصفية على المحادثات المحمّلة فقط",
