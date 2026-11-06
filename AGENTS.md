@@ -39,6 +39,13 @@ first**, then `README.md` (docs map). One source of truth per topic: why → `DE
   `json.ts`, auth via `src/lib/server/auth.ts` (tenant guard on every data route).
 - Do not touch: `.zscripts/` (platform infra), `db/custom.db`, `upload/` (runtime).
 - `docs/archive/` is frozen history — never edit it.
+- i18n: 15 dict modules in `src/lib/i18n/dicts/` — new user-facing strings go in BOTH
+  `ar` + `en`; `t()` falls back to Arabic.
+- Server guard matrix (`src/lib/server/guard.ts` ↔ `src/components/app/app-shell.tsx`)
+  and CSRF proof (D15) are do-not-regress invariants.
+- Chat directive tokens (`[[LEAD]]` `[[APPT]]` `[[ESCALATE]]`) are parsed by
+  `src/lib/server/chat-engine.ts:107` (`DIRECTIVE_TOKEN_RE`) — never rename the tokens
+  or scrub them from persisted rows; they drive the human-handoff contract.
 
 ## Work items (local issue tracker)
 
@@ -48,6 +55,9 @@ first**, then `README.md` (docs map). One source of truth per topic: why → `DE
 - Definition of Done for any change: `bun run test` + `bun run lint` +
   `bun run typecheck` green → issue checkboxes updated → CHANGELOG entry → conventional
   commit. Full protocol: `issues/README.md` (Agent contract).
+- **[[ESCALATE]] when blocked**: failing checks you cannot explain, scope conflicts,
+  or anything outside the issue's *Do Not Modify* boundary — stop and report instead
+  of improvising (same spirit as the chat-engine handoff contract above).
 
 ## Where to look
 

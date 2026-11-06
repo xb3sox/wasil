@@ -73,6 +73,7 @@ All issues carry `agent-ready` + `production-grade`.
 
 ## Landed
 
+- **ISSUE-006** — root `AGENTS.md` (shared AI-agent standard) + thin `CLAUDE.md` pointer; stack, commands, sandbox memory law, conventions, escalation contract, doc map. Commit `648cd03` + follow-up.
 - **ISSUE-031** — vitest regression suite: 138 tests green (`bun run test`); commits `73c0846` + hardening `4846ad2` (independent-review pass closed 4 MAJOR isolation gaps). Its first run surfaced ISSUE-038 + ISSUE-039.
 - **ISSUE-001** — runtime artifacts untracked + ignored (`db/custom.db`, `upload/*`, `.zscripts/*.pid`); idempotent seed CLI `bun run db:seed` (`scripts/seed.ts`, run with `--conditions react-server`); README Quick start shows `db:push && db:seed`. Historical `agent-ctx/` notes archived to `docs/archive/agent-ctx/` (superset of the issue's delete option).
 - **ISSUE-035 (partial)** — dead Tailwind v3 `tailwind.config.ts` deleted (TW4 CSS-first `@theme` in `globals.css` is authoritative); next/image + next/font remain open.
@@ -86,7 +87,7 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-003 | open | 003-issue-templates-codeowners.md | Issue templates, labels, CODEOWNERS | EP1 | medium | — |
 | ISSUE-004 | open | 004-harden-ci.md | Harden CI (cache, concurrency, test+E2E jobs, artifacts) | EP1 | high | ISSUE-031 |
 | ISSUE-005 | open | 005-release-flow.md | Release flow: tags, changelog, GHCR | EP1 | medium | ISSUE-002 |
-| ISSUE-006 | open | 006-agents-md.md | AGENTS.md onboarding for autonomous agents | EP2 | high | — |
+| ISSUE-006 | closed | 006-agents-md.md | AGENTS.md onboarding for autonomous agents | EP2 | high | — |
 | ISSUE-007 | open | 007-definition-of-done.md | Definition of Done + verification protocol | EP2 | high | — |
 | ISSUE-008 | open | 008-consolidate-docs.md | Consolidate docs/ + ADR index | EP2 | medium | ISSUE-001 |
 | ISSUE-009 | open | 009-csp-nonce-middleware.md | CSP nonce via middleware (drop unsafe-inline) | EP3 | high | — |

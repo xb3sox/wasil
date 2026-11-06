@@ -7,6 +7,8 @@ assignees: []
 milestone: "v1.0-readiness"
 ---
 
+> Progress 2026-11-06: `.github/ISSUE_TEMPLATE/` (bug + feature YAML forms, config.yml blank-issues-disabled) + `CODEOWNERS` (* @z placeholder) added. Remaining: labels sync in repo settings when on GitHub; config.yml references the local tracker instead of a backlog contact URL.
+
 # ISSUE-003 — Issue templates, labels, CODEOWNERS
 
 ## Overview
@@ -79,3 +81,4 @@ bun run lint && bun run typecheck                        # docs-only, stays clea
 - If a YAML linter isn't installed in the sandbox, structural grep + the GitHub editor
   preview are acceptable validation; say which you used.
 - Related: ISSUE-002 (PR template — same directory, different files, parallel-safe).
+

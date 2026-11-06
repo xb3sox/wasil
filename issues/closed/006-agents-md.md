@@ -7,6 +7,8 @@ assignees: []
 milestone: "v1.0-readiness"
 ---
 
+# ISSUE-006 — CLOSED 2026-11-06 (commit 648cd03 + follow-up). AGENTS.md: 71 lines; all paths verified.
+
 # ISSUE-006 — AGENTS.md onboarding for autonomous agents
 
 ## Overview
@@ -74,12 +76,12 @@ bun run lint && bun run typecheck                 # docs-only, stays clean
 ```
 
 ## Acceptance Criteria
-- [ ] Root `AGENTS.md` with stack summary, commands, sandbox memory law, path map, i18n
+- [x] Root `AGENTS.md` with stack summary, commands, sandbox memory law, path map, i18n
       rules, escalation warning, DoD pointer.
-- [ ] Build ban stated with the D18b citation; memory caps + watchdog numbers verbatim.
-- [ ] Every path in the map resolves (`test -f` checks); dict count = 15.
-- [ ] `[[ESCALATE]]` contract warning present, citing `chat-engine.ts:107`.
-- [ ] No DECISIONS.md prose duplicated; file ≤ ~120 lines.
+- [x] Build ban stated with the D18b citation; memory caps + watchdog numbers verbatim.
+- [x] Every path in the map resolves (`test -f` checks); dict count = 15.
+- [x] `[[ESCALATE]]` contract warning present, citing `chat-engine.ts:107`.
+- [x] No DECISIONS.md prose duplicated; file ≤ ~120 lines.
 
 ## Context & Hints for AI Agents
 - Front-load the memory law and verification commands — stack facts can be terse. This

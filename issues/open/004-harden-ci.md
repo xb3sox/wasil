@@ -7,6 +7,8 @@ assignees: []
 milestone: "v1.0-readiness"
 ---
 
+> Progress 2026-11-06: separate `test` job added to ci.yml (bun run test beside lint/typecheck/build). Remaining: cache, concurrency, artifacts, E2E.
+
 # ISSUE-004 — Harden CI (cache, concurrency, test+E2E jobs, artifacts)
 
 ## Overview
@@ -86,3 +88,4 @@ bun run lint && bun run typecheck                      # repo stays clean
   current build step's env; reuse that pattern.
 - Related: ISSUE-031 (test suite — open dependency), ISSUE-024 (budgets later),
   ISSUE-036 (final gate re-validates this workflow).
+

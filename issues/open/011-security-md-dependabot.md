@@ -7,6 +7,8 @@ assignees: []
 milestone: "v1.0-readiness"
 ---
 
+> Progress 2026-11-06: `SECURITY.md` + `.github/dependabot.yml` (github-actions + bun) added. Remaining: verify dependabot bun ecosystem once on GitHub; set real disclosure email.
+
 # ISSUE-011 — SECURITY.md + Dependabot
 
 ## Overview
@@ -86,3 +88,4 @@ ls SECURITY.md && rg -c 'contact|SLA|scope|versions' SECURITY.md   # all four se
 - Pitfall: Dependabot `bun` ecosystem expects the registry config at repo root; a wrong
   `directory:` path fails silently in the UI.
 - Related: ISSUE-003 (repo process docs), ISSUE-007 (DoD — the SLA should align with it).
+

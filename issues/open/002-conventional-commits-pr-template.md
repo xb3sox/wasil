@@ -7,6 +7,8 @@ assignees: []
 milestone: "v1.0-readiness"
 ---
 
+> Progress 2026-11-06: `.github/PULL_REQUEST_TEMPLATE.md` + `CONTRIBUTING.md` (commit types, AR/EN rule, branch naming) added; commitlint intentionally skipped. Remaining: optional commitlint decision.
+
 # ISSUE-002 — Conventional commits + PR template
 
 ## Overview
@@ -74,3 +76,4 @@ bun run lint && bun run typecheck                         # docs-only, stays cle
 - Keep both files ~1 screen each; long CONTRIBUTING files go unread.
 - Related: ISSUE-005 (changelog parses `type:` prefixes — blocked on this), ISSUE-003
   (same `.github/` area, different files — parallel-safe).
+
