@@ -8,8 +8,10 @@ const __dirname = dirname(__filename);
 
 const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
   rules: {
-    // TypeScript rules
-    "@typescript-eslint/no-explicit-any": "off",
+    // TypeScript rules — ISSUE-032: zero explicit-any hits exist, so the rule
+    // is ERROR everywhere (stricter than the staged server-only requirement);
+    // tenant-security code (src/lib/server/**) stays load-bearing-typed.
+    "@typescript-eslint/no-explicit-any": "error",
     "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
     "@typescript-eslint/no-non-null-assertion": "off",
     "@typescript-eslint/ban-ts-comment": "off",
