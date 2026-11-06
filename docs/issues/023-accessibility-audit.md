@@ -17,10 +17,10 @@ users in the primary (RTL) experience. Outcome: axe-scan clean money surfaces, k
 flows that work, and global focus-visible styles.
 
 ## Current State & Identified Gap
-- aria×190 across 29 files, role×59 across 25 — present but unaudited; icon-only buttons
-  have no coverage guarantee.
-- `:focus-visible` appears only 8 times in 4 shadcn `ui/` files; `src/app/globals.css`
-  has **zero** focus rules (verified) — focus visibility depends on per-component luck.
+- aria×440, role×55, sr-only×26 (occurrence counts) — present but unaudited; icon-only buttons have no coverage guarantee.
+- 57 `:focus-visible` occurrences across components; `src/app/globals.css` has **no
+  `:focus-visible` rule** (only a global `outline-ring/50` on `*` at `globals.css:144`) —
+  focus visibility depends on per-component rules.
 - RTL discipline is good but not complete: logical props (ps/pe/ms/me) are the norm;
   physical `pl-/pr-/ml-/mr-` survive in 3 shadcn files (menubar, context-menu, command).
 - RTL comes from server-rendered `lang`/`dir` on `<html>` from the `wasil_lang` cookie

@@ -33,6 +33,8 @@ baseline that replaces the destructive boot push.
 **Create:**
 - Signal-handling module imported from `src/instrumentation.ts` (or in-file) —
   see Requirements 4.
+- `.dockerignore` — exclude `node_modules`, `.next`, `db/*.db*`, `.env*`, `.auth-secret`,
+  `upload/`, `agent-ctx/`, dev logs from the build context (file verified absent).
 **Modify:**
 - `Dockerfile` — USER, HEALTHCHECK, CMD replacement.
 - `src/instrumentation.ts` — register SIGTERM/unhandledRejection/
@@ -61,6 +63,8 @@ baseline that replaces the destructive boot push.
    logger if it has landed; else `console.error` with a marker) then exit 1.
 5. Keep everything inert in dev: handlers must not fight the sandbox dev server
    or watchdog (guard on `NODE_ENV`/entrypoint as needed).
+6. `.dockerignore` per the Create list — keeps secrets (`.env`, `.auth-secret`),
+   runtime DBs, and dev debris out of image layers and build context.
 
 ## Implementation Constraints
 - **Verification honesty (be precise about where):** `docker build`/`run` is
@@ -83,6 +87,7 @@ docker build -t wasil-check . 2>&1 | tail -1 || echo "docker unavailable — CI 
 
 ## Acceptance Criteria
 - [ ] Image runs as non-root; `/app/data` writable; HEALTHCHECK passes.
+- [ ] `.dockerignore` covers env/secrets, `db/*.db*`, `node_modules`, `.next`.
 - [ ] CMD no longer contains `--accept-data-loss`; migrate deploy documented or
       guarded push behind explicit opt-in with loud warning.
 - [ ] SIGTERM drains connections + SSE and exits 0 (harness evidence);

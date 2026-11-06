@@ -41,6 +41,9 @@ sandbox-verifiable fixes with visual checks.
 - The 4 `<img>` files listed above → `next/image` (static import of
   `/logo.svg`), preserving alt/aria attributes and dimensions.
 - `tailwind.config.ts` — see Requirement 3 (fix or delete + record).
+- `package.json` + delete `src/components/ui/form.tsx` — remove the dead form stack:
+  `react-hook-form`, `@hookform/resolvers` (verified: zero usages outside the stock
+  wrapper; no `useForm`/`zodResolver` anywhere in app code).
 **Do Not Modify:**
 - `src/app/globals.css` `@theme` tokens (beyond adding font variables), i18n
   dicts, `postcss.config.mjs`, cookie/lang logic in `layout.tsx`.
@@ -60,6 +63,8 @@ sandbox-verifiable fixes with visual checks.
    currently used must keep working — verify one, e.g. accordion animation).
 4. RTL integrity: run the browser checks with `wasil_lang=ar` (default) and
    `en`; logical props must be unaffected.
+5. Dead form stack: delete `ui/form.tsx`, drop the two deps; typecheck plus a
+   broad UI click-pass must stay green (they were never imported).
 
 ## Implementation Constraints
 - Out of scope: performance budgets (ISSUE-024), a11y audit (ISSUE-023),
@@ -88,6 +93,8 @@ grep -rn "@config" src/app/globals.css || echo "tailwind config truly unwired"
       including the verification evidence; animations still work.
 - [ ] Visual browser check: landing/auth/legal/404 in ar+en — glyphs correct,
       RTL intact, no layout shift regressions.
+- [ ] Dead form stack gone: `react-hook-form`/`@hookform/resolvers` removed,
+      `ui/form.tsx` deleted, typecheck + UI unaffected.
 - [ ] `bun run lint` 0 errors/warnings · `typecheck` exit 0 · health 200.
 
 ## Context & Hints for AI Agents

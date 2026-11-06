@@ -2,7 +2,7 @@
 name: "ZATCA e-invoicing"
 id: "ISSUE-028"
 labels: ["epic:production-blockers", "agent-ready", "production-grade", "priority:critical"]
-depends_on: ["ISSUE-027"]
+depends_on: ["ISSUE-014", "ISSUE-027"]
 assignees: []
 milestone: "v1.0-readiness"
 ---

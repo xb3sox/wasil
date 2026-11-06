@@ -2,7 +2,7 @@
 name: "Production readiness gate (final validation)"
 id: "ISSUE-036"
 labels: ["epic:repo-governance", "agent-ready", "production-grade", "priority:critical"]
-depends_on: ["ISSUE-004", "ISSUE-012", "ISSUE-013", "ISSUE-014", "ISSUE-016", "ISSUE-021", "ISSUE-031", "ISSUE-034"]
+depends_on: ["ISSUE-004", "ISSUE-009", "ISSUE-011", "ISSUE-012", "ISSUE-013", "ISSUE-014", "ISSUE-016", "ISSUE-021", "ISSUE-025", "ISSUE-031", "ISSUE-032", "ISSUE-033", "ISSUE-034"]
 assignees: []
 milestone: "v1.0-readiness"
 ---
@@ -91,5 +91,6 @@ grep -n "D1[0-9]\|D[1-9]" DECISIONS.md | tail -5   # ADR log current
 - A no-go verdict with precise blockers is a SUCCESSFUL completion of this
   issue; a false go is a failure. Checklist is the single source future gates
   re-run — keep it regenerable from this issue's text.
-- Related: everything. Directly aggregates 004, 012, 013, 014, 016, 021, 027-034;
-  read `REPOSITORY_ASSESSMENT.md` do-not-regress list before judging item 4.
+- Related: everything. Directly aggregates 004, 009, 011, 012, 013, 014, 016,
+  021, 025, 031, 032, 033, 034; read `REPOSITORY_ASSESSMENT.md` do-not-regress
+  list before judging item 4.

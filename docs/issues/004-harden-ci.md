@@ -20,6 +20,8 @@ and serves; lint+types green has shipped 500s before. Outcome: cached CI with a 
   build with `DATABASE_URL=file:./ci.db`, `DEMO_MODE: "false"`.
 - Missing: bun dependency cache, workflow-level `concurrency` (rapid pushes waste runner
   minutes), a test job, artifact upload, any boot/smoke proof.
+- Toolchain floats: setup-bun uses `bun-version: latest`; `package.json` has no
+  `engines`/`packageManager` fields (grep clean) — CI is not reproducible.
 - `scripts/load-validate.sh` Phase A = demo-login + 12 warm targets (9 API routes
   `/api/auth/me`, `/api/org/memberships`, `/api/notifications`, `/api/conversations`,
   `/api/usage/summary`, `/api/onboarding`, `/api/analytics/overview?range=7d`,
@@ -43,6 +45,8 @@ and serves; lint+types green has shipped 500s before. Outcome: cached CI with a 
    route list above after demo-login → fail on any non-2xx. AI turns excluded or mocked —
    no provider keys in CI.
 5. Upload `.next/standalone` as a build artifact on every run (retention ≤ 7 days).
+6. Pin the toolchain: `packageManager` field (or setup-bun `bun-version:` pin) plus
+   `engines` in `package.json` — the workflow must not float on `latest`.
 
 ## Implementation Constraints
 - CI runs `bun run build` on GitHub runners — fine there. Sandbox agents must NOT run
@@ -71,6 +75,7 @@ bun run lint && bun run typecheck                      # repo stays clean
 - [ ] `e2e-smoke` job curls the 12 Phase A warm targets (incl. `/api/health`, `/`,
       `/chat/public-demo`, `/help`) and fails on non-2xx; AI turns excluded/mocked.
 - [ ] Build artifact (`.next/standalone`) uploaded on every run.
+- [ ] Bun pinned in CI + `package.json` (`packageManager`/`engines`); no `latest` left.
 - [ ] First post-change Actions run is green; run URL + summary pasted in the PR.
 
 ## Context & Hints for AI Agents

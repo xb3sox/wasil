@@ -20,6 +20,8 @@ working app with one command.
 - Demo data exists as idempotent seed logic in `src/lib/server/demo.ts`
   (`ensureDemoData`, 568 lines, D10 — Saudi-business demo, `demo@wasil.ai`).
 - No seed script/CLI entry point; `.gitignore` has no `db/*.db` rule.
+- Same tracking disease beyond the DB: `upload/*`×9 (dev paste debris), `agent-ctx/*`×6,
+  `.zscripts/dev.pid`, `download/README.md` are git-tracked runtime artifacts (`git ls-files`).
 - New contributors cloning the repo get a tracked-but-stale DB instead of a seeded one.
 
 ## Target Files & Path Scope
@@ -27,6 +29,8 @@ working app with one command.
 - `scripts/seed.ts` — thin CLI wrapper: load config, run `ensureDemoData()`, log summary, exit 0/1.
 **Modify:**
 - `.gitignore` — add `db/*.db` (and `db/*.db-journal`).
+- `.gitignore` + untrack — the other runtime artifacts above (`upload/`, `agent-ctx/`,
+  `.zscripts/*.pid`; decide `download/README.md`: remove or keep with a note).
 - `package.json` — add `"db:seed": "bun scripts/seed.ts"`.
 - `README.md` — Quick start: replace "tracked DB included" implication with `bun run db:push && bun run db:seed`.
 **Do Not Modify:**
@@ -40,6 +44,8 @@ working app with one command.
    keeps running against it — do NOT touch the live DB).
 3. Ignore pattern must not cover `prisma/` or migrations added later by ISSUE-014.
 4. README quick-start must list exact commands in order and note DEMO_MODE default in dev.
+5. Artifact untracking uses the same pattern: verify nothing in `src/` or config reads
+   those paths, then `git rm --cached` + ignore; keep files on disk.
 
 ## Implementation Constraints
 - Backward compatibility: existing local DBs keep working; nothing reads the repo for DB
@@ -50,6 +56,7 @@ working app with one command.
 ## Agent Self-Verification Commands
 ```bash
 git ls-files db/            # must print nothing
+git ls-files upload/ agent-ctx/ | wc -l   # 0 after the artifact pass
 git check-ignore db/custom.db && echo IGNORED
 bun run db:seed && bun run db:seed   # 2nd run: idempotent no-op
 curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health  # 200
@@ -59,6 +66,7 @@ bun run lint && bun run typecheck
 
 ## Acceptance Criteria
 - [ ] `git ls-files db/` returns empty; `db/custom.db` ignored and still on disk.
+- [ ] `upload/`, `agent-ctx/`, `.zscripts/*.pid` untracked + ignored (files remain on disk).
 - [ ] `bun run db:seed` exists, is idempotent, recreates demo org/agent/knowledge from scratch (tested on a throwaway `DATABASE_URL=file:./db/seed-test.db`).
 - [ ] README Quick start matches reality; no other docs contradicted.
 - [ ] Dev server untouched and healthy (health 200) after the change.

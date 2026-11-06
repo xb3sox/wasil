@@ -10,17 +10,17 @@ Issue IDs: `ISSUE-001`…`ISSUE-036` (file `docs/issues/NNN-*.md`).
 | Architecture, Modularity & Design System | I | None material (guard matrix mirrored, SPA shell, tokens) | — | shadcn/ui is the design system; a11y/consistency issues (023) cover drift |
 | Code Quality, Tooling & Developer Experience | P | ~25 ESLint safety rules off (`eslint.config.mjs:10-44`); `noImplicitAny:false` (`tsconfig.json:13`); inert tailwind content globs; no `test` script | 032, 035, 031 | — |
 | Testing Strategy & Quality Assurance | M | Zero frameworks/tests; regression + tenant-isolation coverage only manual (TASKS.md:80-84) | 031, 004 | — |
-| CI/CD, Deployment & Release Automation | P | No cache/concurrency/artifacts/test job (`ci.yml`); no release workflow/changelog; deploy proven but unpolished | 004, 005, 033 | — |
+| CI/CD, Deployment & Release Automation | P | No cache/concurrency/artifacts/test job (`ci.yml`); Bun unpinned (`latest`; no `engines`/`packageManager`); no release workflow/changelog; deploy proven but unpolished | 004, 005, 033 | — |
 | Security, Secrets & Supply-Chain Integrity | I core / P edges | CSP `unsafe-inline` (no middleware); bearer fallback (`auth.ts:143-157`); rate-limit module split + `REDIS_URL` bypass (`ratelimit-async.ts:144`); no SECURITY.md/Dependabot; webhook replay tolerance untested | 009, 010, 011, 012, 013 | — |
-| Observability, Logging & Error Handling | P | console-only (30 sites), no request IDs, Sentry inert, no signal handlers | 018, 019, 020, 034 | — |
+| Observability, Logging & Error Handling | P | console-only (30 sites), no request IDs, Sentry inert, no signal handlers; no per-view error boundary (SPA view crash blanks the whole shell, `app-shell.tsx:725-740`) | 018, 019, 020, 034, 037 | — |
 | Documentation, API Specs & Developer Onboarding | P | No OpenAPI/contract for `/api/v1/messages` + widget API; help content thin; docs sprawl at root | 033, 026, 008 | — |
 | Infrastructure, Containers & Environment | P | Dockerfile root user, no HEALTHCHECK, boot-time `db push --accept-data-loss` (`Dockerfile:31`); .env.example present (fixed) | 034 | Caddyfile = sandbox gateway only (N/A externally) |
-| Database, Data Integrity & Migration Mgmt | P | `db push` only, no migrations; JSON-as-String; multi-instance state unverified | 014, 015, 016, 017 | — |
+| Database, Data Integrity & Migration Mgmt | P | `db push` only, no migrations; JSON-as-String; multi-instance state unverified; knowledge file upload BROKEN (client `api.ts:319-333` posts multipart to nonexistent route) | 014, 015, 016, 017 | — |
 | Performance, Scalability & Optimization | P | No next/image / next/font; minimal memoization; in-memory default limits; budgets unmeasured | 024, 035, 010 | Vector DB excluded — TF-IDF grounding by design (D3) |
-| Accessibility, UX & Design Consistency | P | focus-visible sparse; a11y never audited end-to-end; perf of RTL views unmeasured | 023 | — |
+| Accessibility, UX & Design Consistency | P | No `:focus-visible` rule in globals.css (only global outline-ring, `:144`); axe/keyboard walkthrough never run; 3 stock shadcn files keep physical pl/pr props | 023 | — |
 | Reliability, Backup & Disaster Recovery | P | No backups/restore drill/RPO-RTO; no SIGTERM handlers; watchdog covers dev-sandbox only | 016, 034 | — |
 | Privacy, Compliance & Data Governance | P | Legal dialogs DRAFT; ZATCA/PSP/WhatsApp externally blocked; PDPL evidence incomplete | 027, 028, 029, 030 | — |
-| Technical Debt & Feature Improvements | P | Tracked runtime artifacts; inert tailwind config; module split ratelimit; UUID history | 001, 032, 035, 002 | — |
+| Technical Debt & Feature Improvements | P | Tracked runtime artifacts; inert tailwind config; module split ratelimit; UUID history; dead deps (`react-hook-form`, `ui/form.tsx`) | 001, 032, 035, 002 | — |
 | Integration, Production Readiness & Final Validation | P | No readiness gate/checklist; external prerequisites open | 036, 027–030 | Native shells excluded (no toolchain/store accounts) |
 
 ## Gap → issue completeness check

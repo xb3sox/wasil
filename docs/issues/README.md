@@ -27,20 +27,21 @@ AI Agents.** Keep ≤ 110 lines/file.
 `epic:data-scale` (EP4) · `epic:observability` (EP5) · `epic:product-quality` (EP6) ·
 `epic:production-blockers` (EP7) · `epic:testing-qa` (EP8) · `epic:code-quality` (EP9).
 Priority: `critical` = production blocker/security · `high` · `medium` · `low`.
+ISSUE-030 is deliberately `high`, not `critical` (no payment/legal exposure) — conscious choice.
 All issues carry `agent-ready` + `production-grade`.
 
 ## Master index
 
 | ID | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|
-| ISSUE-001 | 001-stop-tracking-runtime-db.md | Stop tracking runtime DB; idempotent seed | EP1 | high | — |
+| ISSUE-001 | 001-stop-tracking-runtime-db.md | Stop tracking the runtime SQLite DB; add idempotent seed | EP1 | high | — |
 | ISSUE-002 | 002-conventional-commits-pr-template.md | Conventional commits + PR template | EP1 | medium | — |
 | ISSUE-003 | 003-issue-templates-codeowners.md | Issue templates, labels, CODEOWNERS | EP1 | medium | — |
 | ISSUE-004 | 004-harden-ci.md | Harden CI (cache, concurrency, test+E2E jobs, artifacts) | EP1 | high | ISSUE-031 |
 | ISSUE-005 | 005-release-flow.md | Release flow: tags, changelog, GHCR | EP1 | medium | ISSUE-002 |
 | ISSUE-006 | 006-agents-md.md | AGENTS.md onboarding for autonomous agents | EP2 | high | — |
 | ISSUE-007 | 007-definition-of-done.md | Definition of Done + verification protocol | EP2 | high | — |
-| ISSUE-008 | 008-consolidate-docs.md | Consolidate docs/ + ADR index | EP2 | medium | — |
+| ISSUE-008 | 008-consolidate-docs.md | Consolidate docs/ + ADR index | EP2 | medium | ISSUE-001 |
 | ISSUE-009 | 009-csp-nonce-middleware.md | CSP nonce via middleware (drop unsafe-inline) | EP3 | high | — |
 | ISSUE-010 | 010-shared-rate-limiting.md | Unify rate limiting; Redis adapter via config | EP3 | high | — |
 | ISSUE-011 | 011-security-md-dependabot.md | SECURITY.md + Dependabot | EP3 | high | — |
@@ -52,31 +53,32 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-017 | 017-multi-instance-state-audit.md | Multi-instance shared-state audit | EP4 | medium | ISSUE-010 |
 | ISSUE-018 | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
 | ISSUE-019 | 019-sentry-wiring-alert-policy.md | Sentry wiring + alert policy | EP5 | medium | ISSUE-018 |
-| ISSUE-020 | 020-health-endpoint-uptime.md | Health depth + uptime monitoring | EP5 | medium | — |
+| ISSUE-020 | 020-health-endpoint-uptime.md | Health endpoint depth + uptime monitoring | EP5 | medium | — |
 | ISSUE-021 | 021-production-runbooks.md | Production runbooks (5 scenarios) | EP5 | high | — |
 | ISSUE-022 | 022-i18n-parity-ci.md | i18n AR/EN parity CI + server messages | EP6 | medium | — |
 | ISSUE-023 | 023-accessibility-audit.md | Accessibility audit + fixes | EP6 | high | — |
 | ISSUE-024 | 024-performance-budgets-ci.md | Performance budgets in CI | EP6 | medium | — |
-| ISSUE-025 | 025-widget-embed-hardening.md | Widget embed hardening (frame-ancestors, loader) | EP6 | high | ISSUE-009 |
+| ISSUE-025 | 025-widget-embed-hardening.md | Widget embed hardening (frame-ancestors, versioned loader) | EP6 | high | ISSUE-009 |
 | ISSUE-026 | 026-help-onboarding-content.md | Help center & onboarding content | EP6 | medium | — |
 | ISSUE-027 | 027-live-saudi-psp-payments.md | Live Saudi PSP + webhook verification | EP7 | critical | ISSUE-012 |
-| ISSUE-028 | 028-zatca-e-invoicing.md | ZATCA e-invoicing | EP7 | critical | ISSUE-027 |
+| ISSUE-028 | 028-zatca-e-invoicing.md | ZATCA e-invoicing | EP7 | critical | ISSUE-014, ISSUE-027 |
 | ISSUE-029 | 029-pdpl-compliance.md | PDPL compliance completion | EP7 | critical | ISSUE-016 |
 | ISSUE-030 | 030-whatsapp-production.md | WhatsApp production + templates | EP7 | high | ISSUE-012 |
 | ISSUE-031 | 031-test-infrastructure-regression-suite.md | Vitest infra + tenant-isolation/security regression suite | EP8 | high | — |
-| ISSUE-032 | 032-type-lint-strictness.md | Restore type/lint strictness (noImplicitAny, rules) | EP9 | high | — |
+| ISSUE-032 | 032-type-lint-strictness.md | Restore type/lint strictness (noImplicitAny, rules) | EP9 | high | ISSUE-031 |
 | ISSUE-033 | 033-api-contract-openapi.md | OpenAPI contract for public/widget APIs | EP9 | medium | — |
 | ISSUE-034 | 034-container-runtime-hardening.md | Container hardening + signal handlers | EP5 | high | ISSUE-014 |
 | ISSUE-035 | 035-frontend-asset-hygiene.md | next/font, next/image, tailwind config fix | EP6 | medium | — |
-| ISSUE-036 | 036-production-readiness-gate.md | Production readiness gate (final validation) | EP1 | critical | 004, 012, 013, 014, 016, 021, 031, 034 |
+| ISSUE-036 | 036-production-readiness-gate.md | Production readiness gate (final validation) | EP1 | critical | ISSUE-004, ISSUE-009, ISSUE-011, ISSUE-012, ISSUE-013, ISSUE-014, ISSUE-016, ISSUE-021, ISSUE-025, ISSUE-031, ISSUE-032, ISSUE-033, ISSUE-034 |
+| ISSUE-037 | 037-spa-view-error-boundaries.md | SPA view error boundaries | EP6 | medium | — |
 
 ## Execution waves (dependency-safe; within a wave = parallel-safe unless noted)
 
 | Wave | Issues | Notes |
 |---|---|---|
-| 1 — foundations (docs/process/tests) | 001, 002, 003, 006, 007, 011, 016, 020, 021, 022, 023, 031, 032, 033 | All parallel-safe. Conflicts: 001 & 008 both touch README → sequence 001→008. 023 touches many view files — run solo or coordinate. |
-| 2 — security & CI core | 004 (after 031), 005 (after 002), 008 (after 001), 010, 012, 013, 014, 018, 024, 025 (after 009), 035 | Conflicts: 010 & 014 & 013 all touch `src/lib/server/*` — parallel-safe (different files), coordinate on `config.ts` (010). |
-| 3 — scale & embed | 009, 015 (after 014), 017 (after 010), 026, 034 (after 014) | 009 & 025 both touch CSP config → sequence 009→025. |
+| 1 — foundations (docs/process/tests) | 001, 002, 003, 006, 007, 011, 016, 020, 021, 022, 023, 031, 032, 033 | All parallel-safe; 032 after 031 (same wave). Conflicts: 001 (here) & 008 (wave 2) both touch README → sequence 001→008. 023 touches many view files — run solo or coordinate. |
+| 2 — security & CI core | 004 (after 031), 005 (after 002), 008 (after 001), 010, 012, 013, 014, 018, 024, 035 | Conflicts: 010 & 014 & 013 all touch `src/lib/server/*` — parallel-safe (different files), coordinate on `config.ts` (010). |
+| 3 — scale, embed & resilience | 009, 015 (after 014), 017 (after 010), 025 (after 009), 026, 034 (after 014), 037 | 009 → 025 (both touch CSP config). 037 touches `app-shell.tsx` only — parallel-safe. |
 | 4 — external prerequisites | 027 (after 012), 028 (after 027), 029 (after 016), 030 (after 012) | Blocked on credentials/legal; prepare code behind flags. |
 | 5 — gate | 036 | Runs last; re-validates everything. |
 
@@ -92,3 +94,7 @@ All issues carry `agent-ready` + `production-grade`.
 6. Never bypass failing checks, disable security controls, or claim done without running the
    issue's self-verification commands and pasting output.
 7. Update the issue's checkboxes in the PR description; link evidence.
+8. Shared files: after ISSUE-008, `DECISIONS.md` lives at `docs/decisions/DECISIONS.md`
+   (root stub remains) — aim ADR entries there. `.env.example` (010, 014, 015, 018, 019,
+   020, 027, 030, 034) and `ci.yml` (004 owns; 019, 022, 024 add) are multi-issue files —
+   coordinate, one edit wins.
