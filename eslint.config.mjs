@@ -33,7 +33,11 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     // General JavaScript rules
     "prefer-const": "off",
     "no-unused-vars": "off", // JS-side handled by @typescript-eslint/no-unused-vars above
-    "no-console": "off",
+    // ISSUE-032: warn (not error) until ISSUE-018 lands the structured logger.
+    // Legitimate allowances (documented, not silenced): src/instrumentation.ts
+    // boot logs, src/lib/server/** server-side operational logging, and the
+    // public widget script (public/widget.js runs in third-party pages).
+    "no-console": "warn",
     "no-debugger": "off",
     "no-empty": "off",
     "no-irregular-whitespace": "off",
