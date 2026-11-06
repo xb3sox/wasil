@@ -92,7 +92,7 @@ export function SourceManager({
     staleTime: 0,
   });
 
-  const sources = sourcesQ.data ?? [];
+  const sources = React.useMemo(() => sourcesQ.data ?? [], [sourcesQ.data]);
   const stats = React.useMemo(
     () => ({
       total: sources.length,

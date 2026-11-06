@@ -672,6 +672,7 @@ function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agen
     setResponseLength(b.responseLength);
     setGreeting(b.greeting);
     setLanguage(b.language);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- field-scoped by design: `agent` gets a new object identity on every background refetch; depending on it wholesale would clobber in-progress draft edits; re-sync only on field change
   }, [agent.id, agent.instructions, agent.escalationRules, agent.tone, agent.responseLength, agent.greeting, agent.defaultLanguage]);
 
   const saveMut = useMutation({
@@ -841,6 +842,7 @@ function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: Ag
     setCustomActions(((agent.actions as AgentActionsEx | undefined)?.customActions ?? []).slice(0, MAX_CUSTOM_ACTIONS).map(draftFromStored));
     setCaErrors({});
     setOpenCaIds([]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- field-scoped by design: `agent` gets a new object identity on every background refetch; depending on it wholesale would clobber in-progress draft edits; re-sync only on field change
   }, [agent.id, agent.actions]);
 
   const saveMut = useMutation({
@@ -1342,6 +1344,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     setDelayError(false);
     setHideBranding(Boolean((agent.widgetConfig as WidgetConfigEx).hideBranding));
     setAvatarInitial((agent.widgetConfig as WidgetConfigEx).avatarInitial ?? "");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- field-scoped by design: `agent` gets a new object identity on every background refetch; depending on it wholesale would clobber in-progress draft edits; re-sync only on field change
   }, [agent.id, agent.widgetConfig]);
 
   React.useEffect(() => {
@@ -1627,6 +1630,7 @@ function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     setDescription(agent.description ?? "");
     setPurpose(agent.purpose);
     setLimitRaw(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- field-scoped by design: `agent` gets a new object identity on every background refetch; depending on it wholesale would clobber in-progress draft edits; re-sync only on field change
   }, [agent.id, agent.name, agent.description, agent.purpose, agent.usageLimitMessages]);
 
   const saveMut = useMutation({

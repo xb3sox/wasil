@@ -103,7 +103,7 @@ export function BillingView() {
     qc.invalidateQueries();
     const timer = setTimeout(() => void qc.invalidateQueries(), 2500);
     return () => clearTimeout(timer);
-  }, [qc, t, toast]);
+  }, [qc, t]);
 
   const canManage = activeRole === "ADMIN" || activeRole === "OWNER";
   const currentPlan = activeOrg ? planOf(activeOrg.plan) : null;

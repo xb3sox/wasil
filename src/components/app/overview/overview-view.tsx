@@ -148,7 +148,7 @@ export function OverviewView() {
       value: byChannel.find((c) => c.channel === key)?.count ?? 0,
       fill: CHART_COLORS[i % CHART_COLORS.length],
     })).filter((d) => d.value > 0 || byChannel.length === 0);
-  }, [analytics.data, lang, t]);
+  }, [analytics.data, t]);
 
   const escPct = totals && totals.conversations > 0 ? totals.escalations / totals.conversations : 0;
 

@@ -242,7 +242,7 @@ export function AppShell() {
     applyFromLocation();
     window.addEventListener("popstate", applyFromLocation);
     return () => window.removeEventListener("popstate", applyFromLocation);
-  }, [t, toast]);
+  }, [t]);
 
   // Role-change guard: switching into a workspace whose active role no longer
   // satisfies the current view's gate (e.g. an ADMIN membership → VIEWER one)
@@ -261,7 +261,7 @@ export function AppShell() {
       /* opaque origin — the state redirect still applies */
     }
     toast(t("shellfix.noAccess"));
-  }, [activeRole, t, toast]);
+  }, [activeRole, t]);
 
   // One switch at a time — double-clicking two memberships races two POSTs
   // and two full-cache invalidations against each other.

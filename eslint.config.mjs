@@ -19,7 +19,9 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "@typescript-eslint/no-unused-disable-directive": "off",
 
     // React rules
-    "react-hooks/exhaustive-deps": "off",
+    // ISSUE-032: warn only — fix unambiguous deps arrays; judgement calls stay
+    // visible until a dedicated pass (no mass refactors allowed in this issue).
+    "react-hooks/exhaustive-deps": "warn",
     "react-hooks/purity": "off",
     "react/no-unescaped-entities": "off",
     "react/display-name": "off",
