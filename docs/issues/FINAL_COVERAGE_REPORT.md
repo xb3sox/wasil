@@ -48,7 +48,7 @@ All 17 applicable domains assessed (see COVERAGE_MATRIX); every non-excluded gap
 ## Status honesty (per instructions)
 - **Assessment coverage:** complete (17/17 domains, evidence-based, re-audited post-generation).
 - **Planned implementation coverage:** 37 issues planned, dependency-ordered in 5 waves; waves 1–3 are actionable now; wave 4 (027–030) blocked on external credentials/legal.
-- **Verified implementation status:** the app's core (auth, tenancy, chat+SSE, payments sandbox, widget) is verified working via manual E2E rounds + load harness — but **zero automated tests exist** (ISSUE-031 is the highest-leverage next step), the knowledge file-upload path is BROKEN until ISSUE-015, and issues 027–030 + 036 remain open. Backlog completion ≠ production readiness; the gate is ISSUE-036.
+- **Verified implementation status:** the app's core (auth, tenancy, chat+SSE, payments sandbox, widget) is verified working via manual E2E rounds + load harness — and an automated regression suite now pins 139 tenant-isolation/security behaviors (ISSUE-031 landed; run `bun run test`); the knowledge file-upload path is BROKEN until ISSUE-015, and issues 027–030 + 036 remain open. Backlog completion ≠ production readiness; the gate is ISSUE-036.
 
 ## Residual risks / uncertainties
 - Redis limiter under real load is UNVERIFIED (exercised by ISSUE-010 verification).

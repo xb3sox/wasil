@@ -70,7 +70,9 @@ describe("encryptField / decryptField (crypto.ts:65-104)", () => {
   it("fails CLOSED on tampered ciphertext — HttpError 500 INTERNAL, never garbage", () => {
     const stored = encryptField("webhook-secret-value");
     const body = stored.slice("enc1:".length);
-    // Corrupt the final base64 char (inside the GCM ciphertext region).
+    // Corrupt the blob: prepend a flipped base64 char and drop the last —
+    // the mutation lands in the IV-prefix region. GCM must fail closed on
+    // ANY bit change, wherever it lands.
     const last = body.at(-1) as string;
     const flipped = (last === "A" ? "B" : "A") + body.slice(0, -1);
     expect(() => decryptField(`enc1:${flipped}`)).toThrowError(HttpError);

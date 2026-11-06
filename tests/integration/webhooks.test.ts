@@ -13,7 +13,7 @@ import { createHmac } from "node:crypto";
  *    HMAC → 400 (constructEventAsync fail-closed); a VALID signature for an
  *    unhandled event type → 200 {received:true} (ack contract, line 144-148).
  *  - webhooks/whatsapp/route.ts:99-119: without the X-Hub-Signature-256
- *    header → 401; wrong HMAC → 401 (timing-safe compare); a valid HMAC with
+ *    header → 401; wrong HMAC → 401 (fail-closed compare); a valid HMAC with
  *    a message-free payload → 200 {received:true} (fast-ack contract).
  * Secrets are provided by tests/setup/env.ts so both gates are CONFIGURED —
  * the unconfigured 503 paths are separate fail-closed behaviors (noted in
@@ -92,7 +92,7 @@ describe("WhatsApp webhook — X-Hub-Signature-256 gate (webhooks/whatsapp/route
     await drainAfterCallbacks(); // after() is registered BEFORE the gate
   });
 
-  it("rejects a WRONG signature with 401 — timing-safe compare (line 119)", async () => {
+  it("rejects a WRONG signature with 401 — fail closed (line 119)", async () => {
     const res = await callRoute(
       whatsappPOST,
       buildRequest("/api/webhooks/whatsapp", {

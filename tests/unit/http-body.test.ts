@@ -55,9 +55,11 @@ describe("parseBody (http.ts:87)", () => {
     // 1MB+ payload without a content-length header → the bounded reader
     // (http.ts:63-85) must cut the stream mid-flight.
     const huge = JSON.stringify({ name: "x".repeat(1024 * 1024 + 64) });
-    await expect(
-      parseBody(request({ headers: { "content-type": "application/json" }, body: huge }), schema),
-    ).rejects.toMatchObject({ status: 413, code: "VALIDATION" });
+    const streamed = request({ headers: { "content-type": "application/json" }, body: huge });
+    // Precondition: undici really omitted content-length — otherwise this
+    // test silently degrades to the header-branch above while still passing.
+    expect(streamed.headers.get("content-length")).toBeNull();
+    await expect(parseBody(streamed, schema)).rejects.toMatchObject({ status: 413, code: "VALIDATION" });
   });
 
   it("rejects malformed JSON with 400", async () => {
