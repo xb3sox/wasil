@@ -1,0 +1,45 @@
+name: "✨ Feature request"
+description: "Suggest a capability or improvement for Wasil AI."
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Internal roadmap & work items** live in the local tracker
+        [`issues/`](./issues/README.md) — do not duplicate them here. Use this form
+        for product capability suggestions only.
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem / motivation"
+      description: "What are you trying to achieve? What is the current pain?"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed solution"
+      description: "What should happen? Keep it outcome-focused."
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Alternatives considered"
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      options:
+        - "Inbox / conversations"
+        - "Agents"
+        - "Knowledge / RAG"
+        - "Widget embed"
+        - "Channels (WhatsApp)"
+        - "Billing / plans"
+        - "Auth / tenancy"
+        - "Other"
+    validations:
+      required: true

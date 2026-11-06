@@ -1,0 +1,7 @@
+# GitHub issue forms live in this directory (.github/ISSUE_TEMPLATE/).
+#
+# Internal roadmap & engineering work items are NOT tracked here — they live in the
+# local markdown tracker /issues (see issues/README.md) with open|in-progress|closed
+# lifecycle folders and stable ISSUE-NNN ids. Sync between the two is explicit and
+# manual only (recorded via the `github:` frontmatter field) — never automatic.
+blank_issues_enabled: false

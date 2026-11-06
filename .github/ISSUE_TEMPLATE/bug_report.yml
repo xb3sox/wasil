@@ -1,0 +1,59 @@
+name: "🐞 Bug report"
+description: "Something is broken in Wasil AI — reproducible product bugs only."
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **Internal roadmap & work items** live in the local tracker
+        [`issues/`](./issues/README.md) — do not duplicate them here. Use this form
+        for reproducible product defects only.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: "What happened?"
+      description: "Expected behavior vs actual behavior. If UI-related, note whether it affects the Arabic or English locale."
+      placeholder: "The knowledge upload button returns a 404…"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      placeholder: |
+        1. Go to '…'
+        2. Click '…'
+        3. See error
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      options:
+        - "Inbox / conversations"
+        - "Agents"
+        - "Knowledge / RAG"
+        - "Widget embed"
+        - "Channels (WhatsApp)"
+        - "Billing / plans"
+        - "Auth / tenancy"
+        - "Other"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Logs / screenshots"
+      description: "`dev.log` tail, browser console output, screenshots."
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: "Environment"
+      placeholder: "OS, browser, bun version"
+    validations:
+      required: false
