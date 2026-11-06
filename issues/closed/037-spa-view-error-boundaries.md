@@ -81,14 +81,14 @@ curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/  # 200
 ```
 
 ## Acceptance Criteria
-- [ ] A forced crash in any view shows the in-shell fallback (shell chrome
+- [x] A forced crash in any view shows the in-shell fallback (shell chrome
       usable), never the root error page.
-- [ ] Retry clears the fallback; navigating to another view resets it
+- [x] Retry clears the fallback; navigating to another view resets it
       (`key`-based reset verified).
-- [ ] Bilingual fallback (AR + EN) verified by toggling `wasil_lang`; fallback
+- [x] Bilingual fallback (AR + EN) verified by toggling `wasil_lang`; fallback
       has `role="alert"`.
-- [ ] Root `error.tsx` untouched and still reachable for true route errors.
-- [ ] `bun run lint` 0 errors · `bun run typecheck` exit 0 · health 200.
+- [x] Root `error.tsx` untouched and still reachable for true route errors.
+- [x] `bun run lint` 0 errors · `bun run typecheck` exit 0 · health 200.
 
 ## Context & Hints for AI Agents
 - The mounting site is one switch-like block in `app-shell.tsx` — wrap the
@@ -102,3 +102,23 @@ curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/  # 200
 - Related: ISSUE-023 (a11y of the fallback: `role="alert"` + focus),
   ISSUE-018 (logger, optional), ISSUE-031 (add a boundary unit test when the
   suite exists), D2 (SPA shell — this issue exists because of it).
+
+## Execution Notes (2026-11-06)
+- `view-error-boundary.tsx`: class boundary (getDerivedStateFromError +
+  componentDidCatch), sync `wasil_lang` cookie read (works even if the I18n
+  provider crashed), inline AR-first bilingual copy, role="alert" fallback with
+  retry + reload, one console.error per crash (view name + 200-char message
+  digest, no PII) + optional Sentry lazy-capture mirroring error.tsx.
+- app-shell: boundary wraps the whole mounted-view switch ONCE (per hint),
+  keyed `${view}:${agentId}:${conversationId}` — context ids included per the
+  pitfall note; only additions are the import, one store selector, the key.
+- Browser-verified end-to-end with a temporary throw in HelpView:
+  fallback renders INSIDE the shell (sidebar/nav/lang toggle alive, never the
+  root error page) → navigation to overview resets it (key-based) → retry with
+  the crash still active re-arms the fallback (correct) → probe removed →
+  retry restores the view fully. EN fallback verified via wasil_lang=en cookie
+  (role=alert shows "This view hit an error"); restored to ar afterwards.
+- Root error.tsx untouched. Probe fully removed (rg: 0 hits).
+- Verified: `bun run test` 139 passed + 2 todo · `bun run typecheck` 0 errors ·
+  `bun run lint` 0 errors / 34 warnings (33 documented + the boundary's crash
+  logger, which matches the ISSUE-032 no-console allowance pattern) · health 200.
