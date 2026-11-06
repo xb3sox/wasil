@@ -31,7 +31,7 @@ must be visible, not hidden. Runs last (wave 5).
   (checkbox table with evidence links, maintained going forward).
 **Modify:**
 - `README.md` — link the checklist from the deployment section.
-- `docs/issues/` checkboxes in this file as items complete.
+- `issues/` checkboxes in this file as items complete.
 **Do Not Modify:**
 - Any production source, scripts (`dev-watchdog.sh`, `load-validate.sh`), CI
   workflows (fixes belong in their own issues), other issues' scope.

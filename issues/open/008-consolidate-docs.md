@@ -12,7 +12,7 @@ milestone: "v1.0-readiness"
 ## Overview
 The history docs were consolidated on 2026-11-06: README (docs map), DECISIONS.md
 (ADR log), CHANGELOG.md (concise, Keep-a-Changelog style), TASKS.md (slice planning),
-`docs/archive/` (frozen round history), `docs/issues/` (backlog). Remaining gap: move
+`docs/archive/` (frozen round history), `issues/` (backlog). Remaining gap: move
 DECISIONS/TASKS/CHANGELOG under `docs/` behind root pointer stubs, add ADR index + runbooks dir.
 Outcome: a clean `docs/` tree, root pointer stubs, and a README link map — zero
 information loss.
@@ -36,7 +36,7 @@ information loss.
 - `README.md` — add the link map section only (ISSUE-001 owns the Quick-start text).
 **Do Not Modify:**
 - Any doc's content (no rewrites/truncation/summarizing), any `src/` code,
-  `docs/issues/**` content, `next.config.ts`.
+  `issues/**` content, `next.config.ts`.
 
 ## Detailed Technical Requirements
 1. Use `git mv` for all three docs so history follows (`git log --follow` must stay rich).
@@ -46,14 +46,14 @@ information loss.
    entries append D20+). The ADR log stays a single file — do not split per-ADR.
 4. README link map (one table, six anchors): README (what/how to run) ·
    docs/decisions/DECISIONS.md (why — ADRs) · docs/TASKS.md (what's planned) ·
-   docs/CHANGELOG.md (what happened) · docs/issues/ (agent-ready backlog) ·
+   docs/CHANGELOG.md (what happened) · issues/ (agent-ready backlog) ·
    docs/runbooks/ (reserved for ISSUE-021).
 5. Byte counts of moved files preserved (DECISIONS.md may grow only by the top index).
 
 ## Implementation Constraints
 - Zero information loss is the hard rule: move, never rewrite; stubs are additions only.
 - `docs/runbooks/` stays empty except the placeholder README (ISSUE-021 fills it).
-- Out of scope: splitting DECISIONS.md into per-ADR files, editing `docs/issues/**`,
+- Out of scope: splitting DECISIONS.md into per-ADR files, editing `issues/**`,
   touching source files that cite D-IDs.
 
 ## Agent Self-Verification Commands

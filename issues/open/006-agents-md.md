@@ -31,7 +31,7 @@ D18b) is buried. Outcome: one root file an agent reads first, before touching an
 - Nothing else — this is a one-file issue.
 **Do Not Modify:**
 - `DECISIONS.md` (link, don't duplicate ADR prose), `next.config.ts`, `package.json`,
-  `scripts/**`, `docs/issues/**`, anything under `src/`, `prisma/schema.prisma`.
+  `scripts/**`, `issues/**`, anything under `src/`, `prisma/schema.prisma`.
 
 ## Detailed Technical Requirements
 1. Stack summary (≤10 lines): Next.js 16 App Router single-route SPA shell (D2), Bun 1.3,
@@ -55,7 +55,7 @@ D18b) is buried. Outcome: one root file an agent reads first, before touching an
 6. Escalation-marker warning: `[[ESCALATE(:REASON)]]` and sibling directives matched by
    `DIRECTIVE_TOKEN_RE` (`src/lib/server/chat-engine.ts:107`) are functional contract
    strings — do not reword them.
-7. Pointer to the DoD/verification protocol: `docs/issues/007-definition-of-done.md`.
+7. Pointer to the DoD/verification protocol: `issues/007-definition-of-done.md`.
 
 ## Implementation Constraints
 - Link DECISIONS.md entries (D2, D3, D11, D18/D18a/D18b, D19) — never paste ADR prose.

@@ -1,7 +1,7 @@
 # COVERAGE_MATRIX.md — every applicable domain → status → gap → issue (or justified exclusion)
 
 Legend: `I` IMPLEMENTED · `P` PARTIAL · `B` BROKEN · `M` MISSING · `U` UNVERIFIED · `N/A` excluded.
-Issue IDs: `ISSUE-001`…`ISSUE-039` (file `docs/issues/NNN-*.md`).
+Issue IDs: `ISSUE-001`…`ISSUE-039` (file `issues/NNN-*.md`).
 
 | Domain | Status | Identified gaps (evidence) | Issues | Exclusion rationale |
 |---|---|---|---|---|

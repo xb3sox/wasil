@@ -31,7 +31,7 @@ documented, lightweight, no CI gates.
 - Nothing else — the two files above are the entire diff.
 **Do Not Modify:**
 - `.github/workflows/**` (no commitlint CI job, no bots), anything under `src/`,
-  `docs/issues/**`, git history (never rewrite/filter UUID commits).
+  `issues/**`, git history (never rewrite/filter UUID commits).
 
 ## Detailed Technical Requirements
 1. `CONTRIBUTING.md` documents conventional commits `feat|fix|ops|copy|docs|chore: summary`
@@ -69,7 +69,7 @@ bun run lint && bun run typecheck                         # docs-only, stays cle
 - [ ] All commits made for this issue follow `type: summary`.
 
 ## Context & Hints for AI Agents
-- The PR-template checklist mirrors the agent contract (`docs/issues/README.md` steps 5–7)
+- The PR-template checklist mirrors the agent contract (`issues/README.md` steps 5–7)
   and ISSUE-007's DoD — keep wording consistent, don't invent new gates.
 - Keep both files ~1 screen each; long CONTRIBUTING files go unread.
 - Related: ISSUE-005 (changelog parses `type:` prefixes — blocked on this), ISSUE-003

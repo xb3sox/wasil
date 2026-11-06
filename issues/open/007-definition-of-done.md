@@ -10,7 +10,7 @@ milestone: "v1.0-readiness"
 # ISSUE-007 — Definition of Done + verification protocol
 
 ## Overview
-The agent contract in `docs/issues/README.md` says "Follow the repo's verification
+The agent contract in `issues/README.md` says "Follow the repo's verification
 protocol" — but the target file doesn't exist, so "done" is implicit: lint/typecheck pass,
 maybe a browser glance, and the load-validate thresholds live only inside the script's
 comments. Outcome: `docs/definition-of-done.md` — the checkable DoD every agent, the
@@ -31,7 +31,7 @@ must be pasted.
 - Nothing else — the agent contract and ISSUE-002's PR template already reference this
   path; they resolve once the file exists.
 **Do Not Modify:**
-- `scripts/load-validate.sh`, `scripts/dev-watchdog.sh`, `docs/issues/README.md`,
+- `scripts/load-validate.sh`, `scripts/dev-watchdog.sh`, `issues/README.md`,
   `DECISIONS.md`, any `src/` code.
 
 ## Detailed Technical Requirements

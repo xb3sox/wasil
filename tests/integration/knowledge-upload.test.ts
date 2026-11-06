@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
  * ISSUE-031 — upload type-allowlist pin (DEFERRED).
  *
  * The issue's Requirement 2 lists "upload .exe → 415" as a behavior to pin.
- * Verified current reality (docs/issues/FINAL_COVERAGE_REPORT.md, C-audit):
+ * Verified current reality (issues/FINAL_COVERAGE_REPORT.md, C-audit):
  *   - the client DOES post multipart to POST /api/knowledge/upload
  *     (src/lib/api.ts:319-333, source-manager.tsx:164) but the ROUTE DOES
  *     NOT EXIST → runtime 404;
