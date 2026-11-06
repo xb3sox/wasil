@@ -74,6 +74,7 @@ All issues carry `agent-ready` + `production-grade`.
 ## Landed
 
 - **ISSUE-006** — root `AGENTS.md` (shared AI-agent standard) + thin `CLAUDE.md` pointer; stack, commands, sandbox memory law, conventions, escalation contract, doc map. Commit `648cd03` + follow-up.
+- **ISSUE-040** — shadcn kit refresh (wave-0): field/input-group/item/kbd/empty/spinner added; 10 components refreshed; RTL-customized dropdown-menu/select/sheet/dialog/alert/card kept local with corrupted selectors fixed; browser-verified RTL pass.
 - **ISSUE-031** — vitest regression suite: 138 tests green (`bun run test`); commits `73c0846` + hardening `4846ad2` (independent-review pass closed 4 MAJOR isolation gaps). Its first run surfaced ISSUE-038 + ISSUE-039.
 - **ISSUE-001** — runtime artifacts untracked + ignored (`db/custom.db`, `upload/*`, `.zscripts/*.pid`); idempotent seed CLI `bun run db:seed` (`scripts/seed.ts`, run with `--conditions react-server`); README Quick start shows `db:push && db:seed`. Historical `agent-ctx/` notes archived to `docs/archive/agent-ctx/` (superset of the issue's delete option).
 - **ISSUE-035 (partial)** — dead Tailwind v3 `tailwind.config.ts` deleted (TW4 CSS-first `@theme` in `globals.css` is authoritative); next/image + next/font remain open.
@@ -121,7 +122,7 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-037 | open | 037-spa-view-error-boundaries.md | SPA view error boundaries | EP6 | medium | — |
 | ISSUE-038 | open | 038-billing-period-daily-reset-bug.md | Billing period is DAY-granular — monthly caps reset daily (found by ISSUE-031 suite) | EP6 | high | — |
 | ISSUE-039 | open | 039-mapped-ipv6-ssrf-bypass.md | SSRF blocklist bypass via IPv4-mapped IPv6 hex literals (found by ISSUE-031 suite) | EP3 | high | — |
-| ISSUE-040 | open | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
+| ISSUE-040 | closed | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
 | ISSUE-041 | open | 041-retire-ui-bits-hand-rolled.md | Retire hand-rolled ui-bits layer in favor of shadcn primitives | EP9 | high | ISSUE-040 |
 | ISSUE-042 | open | 042-consolidate-toast-sonner.md | Consolidate toast to sonner (radix-base standard) | EP9 | medium | ISSUE-041 |
 | ISSUE-043 | open | 043-adopt-idle-kit-components.md | Adopt idle shadcn kit where it accelerates features (Chart, ScrollArea, ToggleGroup, Calendar, Pagination) | EP6 | medium | ISSUE-041 |

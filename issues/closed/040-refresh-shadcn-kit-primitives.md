@@ -8,6 +8,8 @@ milestone: "v1.0-readiness"
 github: ""
 ---
 
+# ISSUE-040 — CLOSED 2026-11-06. 6 primitives added (field, input-group, item, kbd, empty, spinner); 10 components refreshed (button incl. class-bug fix, card→kept-local, badge, skeleton, avatar, separator, label, alert→kept-local, input, textarea, tabs, alert-dialog); 4 RTL-customized files restored (dropdown-menu, select, sheet, dialog) + corrupted `data-ighlighted]:` selectors fixed to `data-highlighted:`; badge success/warning variants re-added; `cn`/`radix-ui` stray deps removed; registry-internal imports rewritten to @/components/ui. Verified: typecheck 0 / lint 0+1 / 138 tests / browser RTL pass.
+
 # ISSUE-040 — Refresh shadcn kit to current registry; add new primitives
 
 ## Overview
@@ -50,10 +52,10 @@ patterns require (Field, InputGroup, Spinner, Empty, Item, Kbd).
 - `bunx --bun shadcn@latest info --json` lists refreshed components.
 
 ## Acceptance Criteria
-- [ ] 6 new primitives installed; no duplicate/legacy leftovers.
-- [ ] Button outline-variant class bug gone.
-- [ ] API-compatible: all existing app imports compile unchanged.
-- [ ] 138 tests green; typecheck/lint clean.
+- [x] 6 new primitives installed; no duplicate/legacy leftovers.
+- [x] Button outline-variant class bug gone.
+- [x] API-compatible: all existing app imports compile unchanged.
+- [x] 138 tests green; typecheck/lint clean.
 
 ## Context & Hints for AI Agents
 - Do the highest-traffic components first: button, card, badge, dialog, sheet, tabs,
