@@ -47,10 +47,15 @@ first**, then `README.md` (docs map). One source of truth per topic: why → `DE
   `src/lib/server/chat-engine.ts:107` (`DIRECTIVE_TOKEN_RE`) — never rename the tokens
   or scrub them from persisted rows; they drive the human-handoff contract.
 
+## Reporting (every task, no exceptions)
+
+- End every task with a **super short, clear report**: table of what changed + status,
+  one-line verification results, one-line next step. No walls of text.
+
 ## Work items (local issue tracker)
 
 - One file per issue in `issues/open|in-progress|closed/` — schema, workflow and sync
-  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-040**.
+  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-046**.
 - Pick from `issues/open/`, respect `depends_on` and the issue's *Do Not Modify* scope.
 - Definition of Done for any change: `bun run test` + `bun run lint` +
   `bun run typecheck` green → issue checkboxes updated → CHANGELOG entry → conventional
