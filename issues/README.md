@@ -21,7 +21,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-040`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-046`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -121,11 +121,18 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-037 | open | 037-spa-view-error-boundaries.md | SPA view error boundaries | EP6 | medium | — |
 | ISSUE-038 | open | 038-billing-period-daily-reset-bug.md | Billing period is DAY-granular — monthly caps reset daily (found by ISSUE-031 suite) | EP6 | high | — |
 | ISSUE-039 | open | 039-mapped-ipv6-ssrf-bypass.md | SSRF blocklist bypass via IPv4-mapped IPv6 hex literals (found by ISSUE-031 suite) | EP3 | high | — |
+| ISSUE-040 | open | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
+| ISSUE-041 | open | 041-retire-ui-bits-hand-rolled.md | Retire hand-rolled ui-bits layer in favor of shadcn primitives | EP9 | high | ISSUE-040 |
+| ISSUE-042 | open | 042-consolidate-toast-sonner.md | Consolidate toast to sonner (radix-base standard) | EP9 | medium | ISSUE-041 |
+| ISSUE-043 | open | 043-adopt-idle-kit-components.md | Adopt idle shadcn kit where it accelerates features (Chart, ScrollArea, ToggleGroup, Calendar, Pagination) | EP6 | medium | ISSUE-041 |
+| ISSUE-044 | open | 044-chat-primitives-migration.md | Migrate chat surfaces to shadcn chat primitives (MessageScroller/Bubble/Trace) | EP6 | high | ISSUE-041, ISSUE-043 |
+| ISSUE-045 | open | 045-styling-rule-sweep.md | Styling rule sweep: space-*→gap, dark:→semantic tokens, animate-pulse→Skeleton | EP9 | low | ISSUE-041, ISSUE-042, ISSUE-043 |
 
 ## Execution waves (dependency-safe; within a wave = parallel-safe unless noted)
 
 | Wave | Issues | Notes |
 |---|---|---|
+| 0 — shadcn/ui epic (skill-driven) | 040 → 041 → {042, 043} → 044 → 045 | Sequential spine 040→041; 042/043 parallel-safe after 041 (different files); 044 last structural; 045 final sweep. Verify each with test/lint/typecheck + browser spot-check. |
 | 1 — foundations (docs/process/tests) | 002, 003, 006, 007, 011, 016, 020, 021, 022, 023, 031, 032, 033 | All parallel-safe; 032 after 031 (same wave). 023 touches many view files — run solo or coordinate. |
 | 2 — security & CI core | 004 (after 031), 005 (after 002), 008 (after 001), 010, 012, 013, 014, 018, 024, 035, 038, 039 | Conflicts: 010 & 014 & 013 all touch `src/lib/server/*` — parallel-safe (different files), coordinate on `config.ts` (010). 038 touches `usage.ts` only; 039 touches `ingest.ts` only — both parallel-safe and unblock nothing. |
 | 3 — scale, embed & resilience | 009, 015 (after 014), 017 (after 010), 025 (after 009), 026, 034 (after 014), 037 | 009 → 025 (both touch CSP config). 037 touches `app-shell.tsx` only — parallel-safe. |
