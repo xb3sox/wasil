@@ -40,8 +40,23 @@ behavior change; do it after the structural issues to avoid rebase churn.
 - `bun run test` · `bun run lint` · `bun run typecheck`
 
 ## Acceptance Criteria
-- [ ] Counts above are 0; no visual regressions in overview/inbox/settings.
+- [x] `rg -c "space-[xy]-[0-9]" src/components/app src/components/shared` → 0 (181 conversions,
+      17 files, all rule-2 `space-y-*` → `flex flex-col gap-*`; zero horizontal `space-x-*` existed).
+- [x] `dark:` → semantic tokens: `destructiveDialogAction` (drop `dark:bg-destructive/60`),
+      banner close hover → `hover:bg-foreground/10`.
+- [x] No visual regressions — browser pass in light + dark: overview, settings, agent detail,
+      inbox, appointments, analytics, public widget.
+- [x] 138 tests green; lint/typecheck clean.
 
 ## Context & Hints for AI Agents
 - Tailwind v4 `space-x-*` uses logical props (RTL-safe), so this sweep is stylistic —
   never let it block a release.
+
+## Execution Notes (2026-11-06)
+- Delegated mechanical sweep to a subagent with a strict class-only contract; orchestrator
+  reviewed diff + browser-verified. All 181 conversions were vertical spacing.
+- Kept 3 semantic exceptions (documented, not placeholders): ESCALATED status-dot
+  `animate-pulse` (attention signal), app-root logo pulse (branded boot mark), Sun/Moon
+  `dark:hidden`/`dark:block` icon swap (canonical shadcn theme-toggle pattern).
+- Out-of-scope leftovers for a future tail sweep: `src/components/marketing/sections.tsx`
+  (5× `space-y-*`), `src/components/ui/alert-dialog.tsx` (already flex — trivial swap).

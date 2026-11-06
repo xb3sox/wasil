@@ -112,7 +112,7 @@ export function BillingView() {
   const nameOf = (p: PlanDef) => (lang === "ar" ? p.nameAr : p.nameEn);
 
   return (
-    <div className="space-y-6" data-view="billing">
+    <div className="flex flex-col gap-6" data-view="billing">
       {/* Header */}
       <PageHeader title={t("bl.title")} subtitle={t("bl.subtitle")} />
 
@@ -214,7 +214,7 @@ export function BillingView() {
                   <span className="text-2xl font-bold">{t("bl.freePlan")}</span>
                 )}
               </div>
-              <ul className="mt-4 flex-1 space-y-2">
+              <ul className="mt-4 flex flex-1 flex-col gap-2">
                 {featuresOf(p).map((f) => (
                   <li key={f} className="flex items-start gap-2 text-sm text-muted-foreground">
                     <Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
@@ -265,7 +265,7 @@ export function BillingView() {
       {/* Usage ledger */}
       <SectionCard title={t("bl.ledger")} subtitle={t("bl.ledgerSub")} contentClassName="p-0">
         {records.isLoading ? (
-          <div className="space-y-3 p-4">
+          <div className="flex flex-col gap-3 p-4">
             {Array.from({ length: 5 }).map((_, i) => (
               <Skeleton key={i} className="h-8 w-full" />
             ))}

@@ -155,7 +155,7 @@ export function AnalyticsView() {
   const tipDir = { direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" };
 
   return (
-    <div className="space-y-6" data-view="analytics">
+    <div className="flex flex-col gap-6" data-view="analytics">
       {/* Header + range chips */}
       <PageHeader
         title={t("an.title")}
@@ -271,7 +271,7 @@ export function AnalyticsView() {
           {analytics.isLoading && !data ? (
             <Skeleton className="h-16 w-full rounded-lg" />
           ) : csat && csat.total > 0 ? (
-            <div className="space-y-4">
+            <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <div className="text-3xl font-bold leading-none text-primary tabular-nums">
@@ -311,7 +311,7 @@ export function AnalyticsView() {
           {analytics.isLoading && !data ? (
             <Skeleton className="h-16 w-full rounded-lg" />
           ) : topics.length ? (
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3">
               <div className="flex flex-wrap gap-1.5">
                 {topics.map((tp) => (
                   <Badge key={tp.token} variant="secondary" className="max-w-full">
@@ -401,7 +401,7 @@ export function AnalyticsView() {
       {/* Agents table */}
       <SectionCard title={t("an.agentsTitle")} contentClassName="p-0">
         {analytics.isLoading && !data ? (
-          <div className="space-y-3 p-4">
+          <div className="flex flex-col gap-3 p-4">
             {Array.from({ length: 3 }).map((_, i) => (
               <Skeleton key={i} className="h-9 w-full" />
             ))}
@@ -451,7 +451,7 @@ export function AnalyticsView() {
           <Skeleton className="h-24 w-full rounded-lg" />
         ) : usage ? (
           <div className="grid gap-6 lg:grid-cols-2">
-            <div className="space-y-4">
+            <div className="flex flex-col gap-4">
               <UsageMeter label={t("an.meterMessages")} used={usage.usedMessages} limit={usage.limitMessages} lang={lang} />
               <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
                 <span className="text-muted-foreground">
@@ -465,7 +465,7 @@ export function AnalyticsView() {
                 </span>
               </div>
             </div>
-            <div className={cn("space-y-1.5 self-end text-xs text-muted-foreground")}>
+            <div className={cn("flex flex-col gap-1.5 self-end text-xs text-muted-foreground")}>
               <p>{t("an.costNote")}</p>
               <p>{t("an.renewNote")}</p>
             </div>

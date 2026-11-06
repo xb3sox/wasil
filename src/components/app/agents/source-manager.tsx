@@ -189,7 +189,7 @@ export function SourceManager({
   });
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       {/* Stats chips */}
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary" className="gap-1.5">
@@ -276,7 +276,7 @@ export function SourceManager({
       {/* Table */}
       {sourcesQ.isLoading ? (
         loadingState ?? (
-          <div className="space-y-2 rounded-xl border bg-card p-4">
+          <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-10 w-full" />
             ))}
@@ -430,7 +430,7 @@ export function SourceManager({
               </div>
             ) : null}
           </SheetHeader>
-          <div className="scroll-slim flex-1 space-y-2 overflow-y-auto p-4">
+          <div className="scroll-slim flex flex-1 flex-col gap-2 overflow-y-auto p-4">
             {previewQ.isLoading ? (
               [0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)
             ) : previewQ.isError ? (
@@ -587,7 +587,7 @@ function AddSourceDialog({
         </DialogHeader>
 
         {kind === "file" ? (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-3">
             <div
               role="button"
               tabIndex={0}
@@ -631,8 +631,8 @@ function AddSourceDialog({
         ) : null}
 
         {kind === "url" ? (
-          <div className="space-y-3">
-            <div className="space-y-2">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2">
               <Label htmlFor="sm-url">{t("agents.knUrlLabel")}</Label>
               <Input
                 id="sm-url"
@@ -654,7 +654,7 @@ function AddSourceDialog({
               className="flex cursor-pointer items-start gap-2.5 rounded-lg border bg-muted/30 p-3 transition-colors hover:bg-muted/50"
             >
               <Checkbox id="sm-url-crawl" checked={crawl} onCheckedChange={(v) => setCrawl(v === true)} disabled={busy} className="mt-0.5" />
-              <span className="min-w-0 space-y-0.5">
+              <span className="min-w-0 flex flex-col gap-0.5">
                 <span className="block text-sm font-medium leading-snug">{t("crawler.crawlOption")}</span>
                 <span className="block text-xs text-muted-foreground leading-snug">{t("crawler.crawlHint")}</span>
               </span>
@@ -663,12 +663,12 @@ function AddSourceDialog({
         ) : null}
 
         {kind === "text" ? (
-          <div className="space-y-3">
-            <div className="space-y-1.5">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="sm-text-title">{t("agents.knTextTitle")}</Label>
               <Input id="sm-text-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="sm-text-body">{t("agents.knTextContent")}</Label>
               <Textarea id="sm-text-body" rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" />
             </div>
@@ -676,12 +676,12 @@ function AddSourceDialog({
         ) : null}
 
         {kind === "faq" ? (
-          <div className="space-y-3">
-            <div className="space-y-1.5">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="sm-faq-q">{t("agents.knFaqQ")}</Label>
               <Input id="sm-faq-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("agents.knFaqQPh")} />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="sm-faq-a">{t("agents.knFaqA")}</Label>
               <Textarea id="sm-faq-a" rows={4} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("agents.knFaqAPh")} className="scroll-slim" />
             </div>

@@ -84,7 +84,7 @@ export function SettingsView() {
   // whole tab is hidden below that so VIEWER/SUPPORT_AGENT never see a 403 UI.
   const isAdmin = can(activeRole, "ADMIN");
   return (
-    <div className="space-y-6" data-view="settings">
+    <div className="flex flex-col gap-6" data-view="settings">
       <PageHeader title={t("st.title")} subtitle={t("st.subtitle")} />
       <Tabs defaultValue="workspace">
         <TabsList className="h-auto w-full flex-wrap justify-start sm:w-auto sm:flex-nowrap">
@@ -168,7 +168,7 @@ function WorkspaceTab() {
     <div className="grid gap-4 lg:grid-cols-3">
       <SectionCard title={t("st.wsTitle")} className="lg:col-span-2">
         <form
-          className="space-y-4"
+          className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             if (!isAdmin || !name.trim()) return;
@@ -176,11 +176,11 @@ function WorkspaceTab() {
           }}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="ws-name">{t("st.wsName")}</Label>
               <Input id="ws-name" value={name} onChange={(e) => setName(e.target.value)} disabled={!isAdmin} required />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="ws-industry">{t("st.wsIndustry")}</Label>
               <Select value={industry} onValueChange={setIndustry} disabled={!isAdmin}>
                 <SelectTrigger id="ws-industry" className="w-full">
@@ -196,11 +196,11 @@ function WorkspaceTab() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="ws-website">{t("st.wsWebsite")}</Label>
               <Input id="ws-website" dir="ltr" value={website} onChange={(e) => setWebsite(e.target.value)} disabled={!isAdmin} placeholder="https://" className="text-start" />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="ws-locale">{t("st.wsLocale")}</Label>
               <Select
                 value={activeOrg.locale}
@@ -224,7 +224,7 @@ function WorkspaceTab() {
               </Select>
             </div>
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="ws-desc">{t("st.wsDescription")}</Label>
             <Textarea id="ws-desc" value={description} onChange={(e) => setDescription(e.target.value)} disabled={!isAdmin} rows={3} placeholder={t("st.wsDescriptionPh")} />
           </div>
@@ -239,7 +239,7 @@ function WorkspaceTab() {
       </SectionCard>
 
       <SectionCard title={t("st.identity")}>
-        <dl className="space-y-4 text-sm">
+        <dl className="flex flex-col gap-4 text-sm">
           <div>
             <dt className="text-xs text-muted-foreground">{t("st.identity")}</dt>
             <dd dir="ltr" className="mt-0.5 text-start font-medium tabular-nums">{activeOrg.slug}</dd>
@@ -359,7 +359,7 @@ function TeamTab() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <SectionCard
         title={t("st.tabTeam")}
         // Scope disclaimer: org roles are per-workspace — Wasil platform
@@ -419,7 +419,7 @@ function TeamTab() {
                       error surface — the browser bubble would be English-only
                       on an Arabic-first UI and duplicate the same message. */}
                   <form
-                    className="space-y-3"
+                    className="flex flex-col gap-3"
                     noValidate
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -427,7 +427,7 @@ function TeamTab() {
                       invite.mutate();
                     }}
                   >
-                    <div className="space-y-1.5">
+                    <div className="flex flex-col gap-1.5">
                       <Label htmlFor="inv-email">{t("st.inviteEmail")}</Label>
                       <Input
                         id="inv-email"
@@ -446,7 +446,7 @@ function TeamTab() {
                         </p>
                       ) : null}
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="flex flex-col gap-1.5">
                       <Label htmlFor="inv-role">{t("st.inviteRole")}</Label>
                       <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as Role)}>
                         <SelectTrigger id="inv-role" className="w-full">
@@ -476,7 +476,7 @@ function TeamTab() {
         }
       >
         {teamQ.isLoading ? (
-          <div className="space-y-3 p-4">
+          <div className="flex flex-col gap-3 p-4">
             {Array.from({ length: 3 }).map((_, i) => (
               <div key={i} className="flex items-center gap-3">
                 <Skeleton className="size-9 rounded-full" />
@@ -751,7 +751,7 @@ function DataTab() {
     <div className="grid gap-4 lg:grid-cols-2">
       {/* Retention */}
       <SectionCard title={t("st.retention")}>
-        <div className="max-w-xs space-y-1.5">
+        <div className="flex max-w-xs flex-col gap-1.5">
           <Label htmlFor="retention">{t("st.retention")}</Label>
           <Select
             value={String(activeOrg.dataRetentionDays)}
@@ -837,7 +837,7 @@ function DataTab() {
                 <AlertDialogTitle>{t("st.dangerTitle")}</AlertDialogTitle>
                 <AlertDialogDescription>{t("st.dangerDesc")}</AlertDialogDescription>
               </AlertDialogHeader>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="danger-confirm">{t("st.dangerType")}</Label>
                 <Input
                   id="danger-confirm"
@@ -1048,10 +1048,10 @@ function IntegrationsTab() {
   });
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       {/* API keys */}
       <SectionCard title={t("integrations.apiKeysTitle")} subtitle={t("integrations.apiKeysSub")}>
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           <form
             className="flex flex-col gap-2 sm:flex-row sm:items-end"
             onSubmit={(e) => {
@@ -1060,7 +1060,7 @@ function IntegrationsTab() {
               createKey.mutate();
             }}
           >
-            <div className="flex-1 space-y-1.5">
+            <div className="flex flex-1 flex-col gap-1.5">
               <Label htmlFor="apikey-name">{t("integrations.keyName")}</Label>
               <Input
                 id="apikey-name"
@@ -1082,9 +1082,9 @@ function IntegrationsTab() {
           ) : null}
 
           {keysQ.isLoading ? (
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3">
               {Array.from({ length: 2 }).map((_, i) => (
-                <div key={i} className="space-y-1.5">
+                <div key={i} className="flex flex-col gap-1.5">
                   <Skeleton className="h-4 w-40" />
                   <Skeleton className="h-3 w-64" />
                 </div>
@@ -1183,14 +1183,14 @@ function IntegrationsTab() {
               </DialogHeader>
               {/* Form so Enter submits — the create button alone ignored it. */}
               <form
-                className="space-y-3"
+                className="flex flex-col gap-3"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!whUrlOk || whEvents.length === 0 || createWebhook.isPending) return;
                   createWebhook.mutate();
                 }}
               >
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="wh-url">{t("integrations.webhookUrl")}</Label>
                   <Input
                     id="wh-url"
@@ -1202,7 +1202,7 @@ function IntegrationsTab() {
                     className="text-start"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label id="wh-events-label">
                     {t("integrations.events")}
                   </Label>
@@ -1223,7 +1223,7 @@ function IntegrationsTab() {
                     ))}
                   </div>
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="wh-desc">{t("integrations.webhookDesc")}</Label>
                   <Input id="wh-desc" value={whDesc} onChange={(e) => setWhDesc(e.target.value)} maxLength={200} />
                 </div>
@@ -1243,13 +1243,13 @@ function IntegrationsTab() {
           </Dialog>
         }
       >
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           {whSecret ? (
             <SecretOnceBox value={whSecret} hint={t("integrations.secretOnceWebhook")} onDismiss={() => setWhSecret(null)} />
           ) : null}
 
           {webhooksQ.isLoading ? (
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3">
               {Array.from({ length: 2 }).map((_, i) => (
                 <Skeleton key={i} className="h-10 w-full" />
               ))}
@@ -1400,7 +1400,7 @@ function AuditTab() {
   return (
     <SectionCard title={t("st.tabAudit")} contentClassName="p-0">
       {auditQ.isLoading ? (
-        <div className="space-y-3 p-4">
+        <div className="flex flex-col gap-3 p-4">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-8 w-full" />
           ))}
@@ -1581,16 +1581,16 @@ function SecurityTab() {
       )}
 
       <SectionCard title={t("authfix.pwTitle")}>
-        <form onSubmit={submitPassword} className="space-y-4">
-          <div className="space-y-1.5">
+        <form onSubmit={submitPassword} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="sec-pw-cur">{t("authfix.pwCurrent")}</Label>
             <Input id="sec-pw-cur" type="password" dir="ltr" autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} className="text-start" />
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="sec-pw-new">{t("authfix.pwNew")}</Label>
             <Input id="sec-pw-new" type="password" dir="ltr" autoComplete="new-password" required minLength={8} value={nw} onChange={(e) => setNw(e.target.value)} className="text-start" />
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="sec-pw-cf">{t("authfix.pwConfirm")}</Label>
             <Input id="sec-pw-cf" type="password" dir="ltr" autoComplete="new-password" required minLength={8} value={cf} onChange={(e) => setCf(e.target.value)} className="text-start" />
           </div>
@@ -1607,7 +1607,7 @@ function SecurityTab() {
       </SectionCard>
 
       <SectionCard title={t("authfix.twoFaTitle")}>
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               {twoFaEnabled ? <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden /> : <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
@@ -1644,8 +1644,8 @@ function SecurityTab() {
             <DialogDescription>{t("authfix.twoFaSetupDesc")}</DialogDescription>
           </DialogHeader>
           {setup && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="twofa-secret">{t("authfix.twoFaSecret")}</Label>
                 <div className="flex items-center gap-2" dir="ltr">
                   <code id="twofa-secret" className="flex-1 select-all rounded-md bg-muted px-3 py-2 font-mono text-xs break-all">
@@ -1656,7 +1656,7 @@ function SecurityTab() {
                   </Button>
                 </div>
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="twofa-code">{t("authfix.twoFaCode")}</Label>
                 <Input
                   id="twofa-code"
@@ -1696,8 +1696,8 @@ function SecurityTab() {
             <DialogTitle>{t("authfix.twoFaDisableTitle")}</DialogTitle>
             <DialogDescription>{t("authfix.twoFaDisableDesc")}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1.5">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="twofa-disable-code">{t("authfix.twoFaCode")}</Label>
               <Input
                 id="twofa-disable-code"

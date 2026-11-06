@@ -393,7 +393,7 @@ export function InboxView() {
         )}
         aria-label={t("nav.inbox")}
       >
-        <div className="space-y-2 border-b p-3">
+        <div className="flex flex-col gap-2 border-b p-3">
           <div className="relative">
             <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -455,11 +455,11 @@ export function InboxView() {
 
         <ScrollArea className="scroll-slim min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
           {convs.isLoading ? (
-            <div className="space-y-2 p-3">
+            <div className="flex flex-col gap-2 p-3">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className="flex items-center gap-2.5 rounded-lg p-2">
                   <Skeleton className="size-9 rounded-full" />
-                  <div className="flex-1 space-y-1.5">
+                  <div className="flex flex-1 flex-col gap-1.5">
                     <Skeleton className="h-3.5 w-2/3" />
                     <Skeleton className="h-3 w-1/2" />
                   </div>
@@ -483,7 +483,7 @@ export function InboxView() {
               <EmptyState title={t("inbox.empty")} description={t("inbox.emptyHint")} />
             </div>
           ) : (
-            <ul className="space-y-0.5 p-2">
+            <ul className="flex flex-col gap-0.5 p-2">
               {list.map((c) => (
                 <li key={c.id}>
                   <button
@@ -687,7 +687,7 @@ export function InboxView() {
               ) : (
                 <div className="flex flex-1 items-center gap-2">
                   <Skeleton className="size-9 rounded-full" />
-                  <div className="flex-1 space-y-1.5">
+                  <div className="flex flex-1 flex-col gap-1.5">
                     <Skeleton className="h-3.5 w-40" />
                     <Skeleton className="h-3 w-24" />
                   </div>
@@ -707,7 +707,7 @@ export function InboxView() {
                 >
                   <MessageScrollerContent className="gap-2.5 p-4">
                     {msgsQ.isLoading ? (
-                      <div className="space-y-3">
+                      <div className="flex flex-col gap-3">
                         {Array.from({ length: 4 }).map((_, i) => (
                           <div key={i} className={cn("flex", i % 2 === 0 ? "justify-start" : "justify-end")}>
                             <Skeleton className={cn("h-10 rounded-2xl", i % 2 === 0 ? "w-2/3" : "w-1/2")} />
@@ -781,7 +781,7 @@ export function InboxView() {
 
             {/* Composer */}
             {showComposer && (
-              <div className="space-y-2 border-t bg-card/50 p-3">
+              <div className="flex flex-col gap-2 border-t bg-card/50 p-3">
                 <div className="flex items-center gap-2">
                   <Switch
                     id="inbox-note-toggle"
@@ -889,7 +889,7 @@ export function InboxView() {
         {!selectedId || !conv ? (
           <p className="p-4 text-sm text-muted-foreground">{t("inbox.detailsIdle")}</p>
         ) : (
-          <div className="space-y-4 p-4">
+          <div className="flex flex-col gap-4 p-4">
             {/* AI summary — staff-only pane; rendered only once the backend has
                 generated a summary (auto-generated on takeover). */}
             {conv.aiSummary ? (
@@ -917,7 +917,7 @@ export function InboxView() {
                   </Tooltip>
                 }
               >
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <p className="max-h-40 scroll-slim overflow-y-auto whitespace-pre-wrap text-start text-sm leading-relaxed">
                     {conv.aiSummary}
                   </p>
@@ -932,7 +932,7 @@ export function InboxView() {
             ) : null}
 
             {/* Contact */}
-            <SectionCard title={t("inbox.contact")} contentClassName="space-y-2 p-4">
+            <SectionCard title={t("inbox.contact")} contentClassName="flex flex-col gap-2 p-4">
               <p className="text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</p>
               {conv.contactPhone && (
                 <p className="text-sm text-muted-foreground text-start" dir="ltr">
@@ -981,7 +981,7 @@ export function InboxView() {
             {/* Lead */}
             <SectionCard title={t("inbox.leadSection")} contentClassName="p-4">
               {leadsQ.isLoading ? (
-                <div className="space-y-2">
+                <div className="flex flex-col gap-2">
                   <Skeleton className="h-4 w-1/2" />
                   <Skeleton className="h-8 w-full" />
                 </div>
@@ -994,7 +994,7 @@ export function InboxView() {
                   </Button>
                 </div>
               ) : lead ? (
-                <div className="space-y-3">
+                <div className="flex flex-col gap-3">
                   <div className="flex items-center gap-2">
                     <Avatar name={lead.name} className="size-8" />
                     <div className="min-w-0">
@@ -1046,7 +1046,7 @@ export function InboxView() {
             {/* Appointment requests */}
             <SectionCard title={t("inbox.apptSection")} contentClassName="p-4">
               {apptsQ.isLoading ? (
-                <div className="space-y-2">
+                <div className="flex flex-col gap-2">
                   <Skeleton className="h-4 w-2/3" />
                   <Skeleton className="h-4 w-1/2" />
                 </div>
@@ -1061,7 +1061,7 @@ export function InboxView() {
               ) : convAppts.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t("inbox.apptNone")}</p>
               ) : (
-                <ul className="space-y-3">
+                <ul className="flex flex-col gap-3">
                   {convAppts.map((a: AppointmentDTO) => (
                     <li key={a.id} className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -1139,8 +1139,8 @@ function LeadCreateInline({
       </CollapsibleTrigger>
       <CollapsibleContent>
         {/* Form so Enter in any field submits — the plain button ignored it. */}
-        <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-          <div className="space-y-1">
+        <form className="mt-3 flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          <div className="flex flex-col gap-1">
             <Label htmlFor="lead-name" className="text-xs">
               {t("common.name")}
             </Label>
@@ -1151,7 +1151,7 @@ function LeadCreateInline({
               className="h-8 text-sm"
             />
           </div>
-          <div className="space-y-1">
+          <div className="flex flex-col gap-1">
             <Label htmlFor="lead-phone" className="text-xs">
               {t("common.phone")}
             </Label>
@@ -1172,7 +1172,7 @@ function LeadCreateInline({
               </p>
             ) : null}
           </div>
-          <div className="space-y-1">
+          <div className="flex flex-col gap-1">
             <Label htmlFor="lead-interest" className="text-xs">
               {t("inbox.leadInterest")}
             </Label>

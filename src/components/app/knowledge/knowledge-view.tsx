@@ -37,7 +37,7 @@ export function KnowledgeView() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <PageHeader title={t("agents.kvTitle")} subtitle={t("agents.kvSubtitle")} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -58,11 +58,11 @@ export function KnowledgeView() {
         // skeleton; the empty state is knowledge-page specific copy. The
         // toolbar (incl. the Add-source button) stays visible in both.
         loadingState={
-          <div className="space-y-2 rounded-xl border bg-card p-4" role="status" aria-label={t("agents.kvLoading")} aria-busy="true">
+          <div className="flex flex-col gap-2 rounded-xl border bg-card p-4" role="status" aria-label={t("agents.kvLoading")} aria-busy="true">
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="flex items-center gap-3">
                 <Skeleton className="size-9 shrink-0 rounded-lg" />
-                <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="min-w-0 flex flex-1 flex-col gap-1.5">
                   <Skeleton className="h-3.5 w-2/5" />
                   <Skeleton className="h-3 w-1/4" />
                 </div>

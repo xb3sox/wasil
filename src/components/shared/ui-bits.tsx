@@ -71,9 +71,11 @@ export const STATUS_DOT: Record<string, string> = {
   RESOLVED: "bg-muted-foreground/40",
 };
 
-/** Shared destructive confirm-button styling (AlertDialogAction) — was duplicated 8×. */
+/** Shared destructive confirm-button styling (AlertDialogAction) — was duplicated 8×.
+ *  Semantic tokens only (ISSUE-045): the kit's destructive button owns dark-mode
+ *  handling, so no dark: override is needed here. */
 export const destructiveDialogAction =
-  "bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive/60";
+  "bg-destructive text-destructive-foreground hover:bg-destructive/90";
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline" | "success" | "warning"> = {
   ACTIVE: "success",

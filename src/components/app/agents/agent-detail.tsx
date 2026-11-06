@@ -283,7 +283,7 @@ export function AgentDetail() {
 
   if (agentQ.isLoading) {
     return (
-      <div className="space-y-4">
+      <div className="flex flex-col gap-4">
         <Skeleton className="h-24 rounded-xl" />
         <Skeleton className="h-9 w-full max-w-xl rounded-lg" />
         <LoadingBlock />
@@ -322,7 +322,7 @@ export function AgentDetail() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {/* Header card */}
       <section className="rounded-xl border bg-card p-4 sm:p-6" aria-label={agent.name}>
         <div className="flex flex-wrap items-start gap-3">
@@ -486,7 +486,7 @@ export function AgentDetail() {
           <TabsTrigger value="settings">{t("agents.tabSettings")}</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="space-y-3 outline-none">
+        <TabsContent value="overview" className="flex flex-col gap-3 outline-none">
           <OverviewTab agent={agent} stats={statsQ.data} loading={statsQ.isLoading} />
         </TabsContent>
 
@@ -717,19 +717,19 @@ function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agen
 
   return (
     <SectionCard title={t("agents.insTitle")} subtitle={t("agents.insSub")}>
-      <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
-        <div className="space-y-1.5">
+      <fieldset disabled={!canManage} className="flex flex-col gap-4 disabled:opacity-70">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="ag-instructions">{t("agents.insInstructions")}</Label>
           <Textarea id="ag-instructions" rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t("agents.insInstructionsHint")} className="scroll-slim" />
           <p className="text-xs text-muted-foreground">{t("agents.insInstructionsHint")}</p>
         </div>
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="ag-escalation">{t("agents.insEscalation")}</Label>
           <Textarea id="ag-escalation" rows={3} value={escalationRules} onChange={(e) => setEscalationRules(e.target.value)} placeholder={t("agents.insEscalationHint")} className="scroll-slim" />
           <p className="text-xs text-muted-foreground">{t("agents.insEscalationHint")}</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label>{t("agents.insTone")}</Label>
             <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
               <SelectTrigger aria-label={t("agents.insTone")}>
@@ -743,7 +743,7 @@ function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agen
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label>{t("agents.insLength")}</Label>
             <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} className="flex flex-wrap gap-2">
               {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
@@ -759,11 +759,11 @@ function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agen
             </RadioGroup>
           </div>
         </div>
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="ag-greeting">{t("agents.insGreeting")}</Label>
           <Textarea id="ag-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
         </div>
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <Label>{t("agents.insLanguage")}</Label>
           <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} className="flex flex-wrap gap-2">
             {(["ar", "en"] as const).map((l) => (
@@ -936,8 +936,8 @@ function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: Ag
 
   return (
     <SectionCard title={t("agents.actTitle")} subtitle={t("agents.actSub")}>
-      <div className="space-y-3">
-        <fieldset disabled={!canManage} className="space-y-3 disabled:opacity-70">
+      <div className="flex flex-col gap-3">
+        <fieldset disabled={!canManage} className="flex flex-col gap-3 disabled:opacity-70">
           <ActionRow
             checked={captureLead}
             onCheckedChange={setCaptureLead}
@@ -951,7 +951,7 @@ function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: Ag
             desc={t("agents.actAppointmentDesc")}
           />
           {appointmentBooking ? (
-            <div className="space-y-2 rounded-xl border p-4">
+            <div className="flex flex-col gap-2 rounded-xl border p-4">
               <Label htmlFor="ag-services">{t("agents.actServices")}</Label>
               <Input
                 id="ag-services"
@@ -1009,7 +1009,7 @@ function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: Ag
           {customActions.length === 0 ? (
             <p className="mt-3 text-xs text-muted-foreground">{t("wactions.caEmpty")}</p>
           ) : (
-            <div className="mt-3 space-y-2">
+            <div className="mt-3 flex flex-col gap-2">
               {customActions.map((d) => (
                 <CustomActionCard
                   key={d.id}
@@ -1137,9 +1137,9 @@ function CustomActionCard({
         </Button>
       </div>
       <CollapsibleContent>
-        <fieldset disabled={!canManage} className="space-y-4 border-t p-4 disabled:opacity-70">
+        <fieldset disabled={!canManage} className="flex flex-col gap-4 border-t p-4 disabled:opacity-70">
           <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor={`ca-name-${draft.id}`}>{t("wactions.caName")}</Label>
               <Input
                 id={`ca-name-${draft.id}`}
@@ -1151,7 +1151,7 @@ function CustomActionCard({
               />
               <FieldError k={errors?.name} />
             </div>
-            <div className="space-y-1.5 sm:w-32">
+            <div className="flex flex-col gap-1.5 sm:w-32">
               <Label htmlFor={`ca-method-${draft.id}`}>{t("wactions.caMethod")}</Label>
               <Select value={draft.method} onValueChange={(v) => onUpdate({ method: v === "POST" ? "POST" : "GET" })}>
                 <SelectTrigger id={`ca-method-${draft.id}`} aria-label={t("wactions.caMethod")}>
@@ -1164,7 +1164,7 @@ function CustomActionCard({
               </Select>
             </div>
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor={`ca-desc-${draft.id}`}>{t("wactions.caDesc")}</Label>
             <Textarea
               id={`ca-desc-${draft.id}`}
@@ -1178,7 +1178,7 @@ function CustomActionCard({
             />
             <FieldError k={errors?.desc} />
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor={`ca-url-${draft.id}`}>{t("wactions.caUrl")}</Label>
             <Input
               id={`ca-url-${draft.id}`}
@@ -1193,13 +1193,13 @@ function CustomActionCard({
             <p className="text-xs text-muted-foreground">{t("wactions.caUrlHint")}</p>
             <FieldError k={errors?.url} />
           </div>
-          <div className="space-y-2">
+          <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>{t("wactions.caHeaders")}</Label>
               <span className="text-xs text-muted-foreground">{t("wactions.caHeadersHint")}</span>
             </div>
             {draft.headerRows.map((h, i) => (
-              <div key={i} className="space-y-1">
+              <div key={i} className="flex flex-col gap-1">
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
                   <Input
                     dir="ltr"
@@ -1239,7 +1239,7 @@ function CustomActionCard({
             </Button>
           </div>
           {draft.method === "POST" ? (
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor={`ca-body-${draft.id}`}>{t("wactions.caBody")}</Label>
               <Textarea
                 id={`ca-body-${draft.id}`}
@@ -1256,7 +1256,7 @@ function CustomActionCard({
               <FieldError k={errors?.body} />
             </div>
           ) : null}
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor={`ca-kw-${draft.id}`}>{t("wactions.caKeywords")}</Label>
             <Input
               id={`ca-kw-${draft.id}`}
@@ -1407,8 +1407,8 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <SectionCard title={t("agents.chTitle")} subtitle={t("agents.chSub")}>
-        <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
-          <div className="space-y-1.5">
+        <fieldset disabled={!canManage} className="flex flex-col gap-4 disabled:opacity-70">
+          <div className="flex flex-col gap-1.5">
             <Label>{t("agents.chColor")}</Label>
             <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t("agents.chColor")}>
               {WIDGET_COLORS.map((c) => (
@@ -1425,7 +1425,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
               ))}
             </div>
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label>{t("agents.chPosition")}</Label>
             <RadioGroup value={position} onValueChange={(v) => setPosition(v as "start" | "end")} className="grid grid-cols-2 gap-2">
               {(["start", "end"] as const).map((p) => (
@@ -1440,18 +1440,18 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
               ))}
             </RadioGroup>
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="ch-welcome">{t("agents.chWelcome")}</Label>
             <Input id="ch-welcome" value={welcomeMessage} onChange={(e) => setWelcomeMessage(e.target.value)} placeholder={t("agents.chWelcomePh")} />
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="ch-display">{t("agents.chDisplayName")}</Label>
             <Input id="ch-display" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t("agents.chDisplayNamePh")} />
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="ch-prompt-0">{t("widgetCfg.promptsTitle")}</Label>
             <p className="text-xs text-muted-foreground">{t("widgetCfg.promptsSub")}</p>
-            <div className="space-y-2" role="list" aria-label={t("widgetCfg.promptsTitle")}>
+            <div className="flex flex-col gap-2" role="list" aria-label={t("widgetCfg.promptsTitle")}>
               {prompts.map((p, i) => (
                 <div key={i} role="listitem" className="flex items-center gap-2">
                   <Input
@@ -1481,7 +1481,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
             </Button>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="ch-delay">{t("wactions.delay")}</Label>
               <Input
                 id="ch-delay"
@@ -1504,7 +1504,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
                 <p className="text-xs text-muted-foreground">{t("wactions.delayHint")}</p>
               )}
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="ch-avatar-initial">{t("wactions.avatarInitial")}</Label>
               <Input
                 id="ch-avatar-initial"
@@ -1690,15 +1690,15 @@ function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
   });
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <SectionCard title={t("agents.setTitle")} subtitle={t("agents.setSub")}>
-        <fieldset disabled={!canManage} className="space-y-4 disabled:opacity-70">
+        <fieldset disabled={!canManage} className="flex flex-col gap-4 disabled:opacity-70">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="set-name">{t("agents.setName")}</Label>
               <Input id="set-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label>{t("agents.setPurpose")}</Label>
               <Select value={purpose} onValueChange={(v) => setPurpose(v as AgentPurpose)}>
                 <SelectTrigger aria-label={t("agents.setPurpose")}>
@@ -1713,11 +1713,11 @@ function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
               </Select>
             </div>
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="set-desc">{t("agents.setDesc")}</Label>
             <Textarea id="set-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("agents.bizDescPh")} className="scroll-slim" />
           </div>
-          <div className="space-y-1.5 sm:max-w-xs">
+          <div className="flex flex-col gap-1.5 sm:max-w-xs">
             <Label htmlFor="set-limit">{t("agents.setUsageLimit")}</Label>
             <Input
               id="set-limit"

@@ -29,7 +29,7 @@ export function ChannelsView() {
   const channelsQ = useQuery({ queryKey: ["channels"], queryFn: () => api.channels.list() });
 
   return (
-    <div className="space-y-6" data-view="channels">
+    <div className="flex flex-col gap-6" data-view="channels">
       <PageHeader title={t("ch.title")} subtitle={t("ch.subtitle")} />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -147,8 +147,8 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
       ) : !eligible.length ? (
         <EmptyState icon={Bot} title={t("ch.noAgents")} action={<Button variant="outline" size="sm" onClick={() => navigate("agents")}>{t("ch.goAgents")}</Button>} />
       ) : (
-        <div className="space-y-4">
-          <div className="space-y-1.5">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="ch-agent">{t("ch.pickAgent")}</Label>
             <Select value={agent?.id ?? ""} onValueChange={setSelectedId}>
               <SelectTrigger id="ch-agent" className="w-full">
@@ -275,7 +275,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
 
   return (
     <SectionCard title={t("ch.whatsapp")} subtitle={t("ch.whatsappDesc")}>
-      <div className="space-y-4">
+      <div className="flex flex-col gap-4">
         {/* Sandbox banner */}
         <div
           role="note"
@@ -294,7 +294,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
         ) : disconnected ? (
           /* Connect form */
           <form
-            className="space-y-4"
+            className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
               if (!phoneValid) {
@@ -305,7 +305,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
               connect.mutate();
             }}
           >
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="wa-phone">{t("ch.phone")}</Label>
               <Input
                 id="wa-phone"
@@ -327,7 +327,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 </p>
               ) : null}
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="wa-name">{t("ch.displayName")}</Label>
               <Input
                 id="wa-name"
@@ -367,12 +367,12 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
             <div className="rounded-xl border p-4">
               <h3 className="text-sm font-semibold">{t("ch.simulator")}</h3>
               <p className="mb-3 mt-0.5 text-xs text-muted-foreground">{t("ch.simulatorSub")}</p>
-              <div className="space-y-3">
-                <div className="space-y-1.5">
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="wa-from">{t("ch.simFrom")}</Label>
                   <Input id="wa-from" dir="ltr" value={simFrom} onChange={(e) => setSimFrom(e.target.value)} placeholder="+9665xxxxxxx" className="text-start" />
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="wa-text">{t("ch.simText")}</Label>
                   <Textarea
                     id="wa-text"

@@ -271,12 +271,12 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
         {/* Step body */}
         <div className="scroll-slim max-h-[55vh] min-h-72 overflow-y-auto pe-1">
           {step === 0 ? (
-            <div className="space-y-4">
+            <div className="flex flex-col gap-4">
               <div>
                 <h3 className="text-sm font-semibold">{t("agents.bizTitle")}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.bizSub")}</p>
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="wz-biz-name">{t("agents.bizName")}</Label>
                 <Input
                   id="wz-biz-name"
@@ -286,7 +286,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   aria-describedby={stepError ? "wz-step-error" : undefined}
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label>{t("agents.bizIndustry")}</Label>
                 <Select value={industry} onValueChange={setIndustry}>
                   <SelectTrigger aria-label={t("agents.bizIndustry")}>
@@ -301,12 +301,12 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="wz-biz-site">{t("agents.bizWebsite")}</Label>
                 <Input id="wz-biz-site" dir="ltr" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder={t("agents.bizWebsitePh")} />
                 <p className="text-xs text-muted-foreground">{t("agents.bizWebsiteHint")}</p>
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="wz-biz-desc">
                   {t("agents.bizDesc")} <span className="text-destructive">*</span>
                 </Label>
@@ -324,7 +324,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
           ) : null}
 
           {step === 1 ? (
-            <div className="space-y-4">
+            <div className="flex flex-col gap-4">
               <div>
                 <h3 className="text-sm font-semibold">{t("agents.purposeTitle")}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.purposeSub")}</p>
@@ -367,9 +367,9 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
           {step === 2 ? <KnowledgeStep pending={pending} onAdd={addPending} onRemove={(key) => setPending((p) => p.filter((x) => x.key !== key))} /> : null}
 
           {step === 3 ? (
-            <div className="space-y-4">
+            <div className="flex flex-col gap-4">
               <h3 className="text-sm font-semibold">{t("agents.perTitle")}</h3>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="wz-agent-name">{t("agents.perName")}</Label>
                 <Input
                   id="wz-agent-name"
@@ -380,7 +380,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   }}
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label>{t("agents.perTone")}</Label>
                 <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
                   <SelectTrigger aria-label={t("agents.perTone")}>
@@ -394,12 +394,12 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="wz-greeting">{t("agents.perGreeting")}</Label>
                 <Textarea id="wz-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
                 <p className="text-xs text-muted-foreground">{t("agents.perGreetingHint")}</p>
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label>{t("agents.perLanguage")}</Label>
                 <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} className="grid grid-cols-2 gap-2">
                   {(["ar", "en"] as const).map((l) => (
@@ -417,7 +417,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   ))}
                 </RadioGroup>
               </div>
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label>{t("agents.perLength")}</Label>
                 <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
@@ -442,7 +442,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
           ) : null}
 
           {step === 4 ? (
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3">
               <div>
                 <h3 className="text-sm font-semibold">{t("agents.crTitle")}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.crSub")}</p>
@@ -468,7 +468,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
           ) : null}
 
           {step === 5 ? (
-            <div className="space-y-4">
+            <div className="flex flex-col gap-4">
               <h3 className="text-sm font-semibold">{t("agents.pubTitle")}</h3>
               <div className="rounded-xl border">
                 <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5 text-sm">
@@ -614,7 +614,7 @@ function KnowledgeStep({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <div>
         <h3 className="text-sm font-semibold">{t("agents.knTitle")}</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.knNote")}</p>
@@ -629,12 +629,12 @@ function KnowledgeStep({
 
         <TabsContent value="text" className="pt-3">
           {/* Form so Enter adds the source — the plain button ignored it. */}
-          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <div className="space-y-1.5">
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="wz-kn-title">{t("agents.knTextTitle")}</Label>
               <Input id="wz-kn-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} aria-describedby={err ? "wz-kn-error" : undefined} />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="wz-kn-text">{t("agents.knTextContent")}</Label>
               <Textarea id="wz-kn-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" aria-describedby={err ? "wz-kn-error" : undefined} />
             </div>
@@ -645,8 +645,8 @@ function KnowledgeStep({
         </TabsContent>
 
         <TabsContent value="url" className="pt-3">
-          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <div className="space-y-1.5">
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="wz-kn-url">{t("agents.knUrlLabel")}</Label>
               <Input id="wz-kn-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} aria-describedby={err ? "wz-kn-error" : undefined} />
             </div>
@@ -657,12 +657,12 @@ function KnowledgeStep({
         </TabsContent>
 
         <TabsContent value="faq" className="pt-3">
-          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <div className="space-y-1.5">
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="wz-kn-q">{t("agents.knFaqQ")}</Label>
               <Input id="wz-kn-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("agents.knFaqQPh")} aria-describedby={err ? "wz-kn-error" : undefined} />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="wz-kn-a">{t("agents.knFaqA")}</Label>
               <Textarea id="wz-kn-a" rows={3} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("agents.knFaqAPh")} className="scroll-slim" aria-describedby={err ? "wz-kn-error" : undefined} />
             </div>
@@ -684,7 +684,7 @@ function KnowledgeStep({
         {pending.length === 0 ? (
           <p className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground">{t("agents.knPendingEmpty")}</p>
         ) : (
-          <ul className="scroll-slim max-h-40 space-y-1.5 overflow-y-auto pe-1">
+          <ul className="scroll-slim flex max-h-40 flex-col gap-1.5 overflow-y-auto pe-1">
             {pending.map((s) => (
               <li key={s.key} className="flex items-center gap-2 rounded-lg border bg-muted/30 px-2.5 py-1.5">
                 <span className="text-primary" aria-hidden>

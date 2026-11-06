@@ -70,7 +70,7 @@ export function PlatformView() {
   };
 
   return (
-    <div className="space-y-6" data-view="platform">
+    <div className="flex flex-col gap-6" data-view="platform">
       <PageHeader title={t("pl.title")} subtitle={t("pl.subtitle")} />
 
       {overview.isPending ? (

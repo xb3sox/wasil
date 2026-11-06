@@ -218,7 +218,7 @@ export function LeadsView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={t("biz.leads.title")}
         subtitle={t("biz.leads.subtitle")}
@@ -258,7 +258,7 @@ export function LeadsView() {
       />
 
       {/* Filters */}
-      <div className="space-y-3">
+      <div className="flex flex-col gap-3">
         <div className="relative max-w-sm">
           <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
@@ -310,7 +310,7 @@ export function LeadsView() {
                   <TableCell>
                     <div className="flex items-center gap-2.5">
                       <Skeleton className="size-9 rounded-full" />
-                      <div className="space-y-1.5">
+                      <div className="flex flex-col gap-1.5">
                         <Skeleton className="h-3.5 w-28" />
                         <Skeleton className="h-3 w-20" />
                       </div>
@@ -600,7 +600,7 @@ function LeadSheetBody({
       </SheetHeader>
 
       <ScrollArea className="flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
-        <div className="space-y-4 px-4 pb-4">
+        <div className="flex flex-col gap-4 px-4 pb-4">
         <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">{t("common.phone")}</p>
@@ -641,7 +641,7 @@ function LeadSheetBody({
           </div>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colStatus")}</p>
           {canAgent ? (
             <Select
@@ -672,7 +672,7 @@ function LeadSheetBody({
 
         <Separator />
 
-        <div className="space-y-2">
+        <div className="flex flex-col gap-2">
           <Label htmlFor="lead-notes">
             {t("biz.leads.notes")}
           </Label>
@@ -774,7 +774,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             would fire before the inline errors below ever render. */}
         <form
           noValidate
-          className="space-y-3"
+          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (!name.trim() || createMut.isPending) return;
@@ -790,12 +790,12 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             createMut.mutate();
           }}
         >
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="add-lead-name">{t("common.name")}</Label>
             <Input id="add-lead-name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="add-lead-phone">{t("common.phone")}</Label>
               <Input
                 id="add-lead-phone"
@@ -815,7 +815,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
                 </p>
               ) : null}
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="add-lead-email">{t("common.email")}</Label>
               <Input
                 id="add-lead-email"
@@ -837,7 +837,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
               ) : null}
             </div>
           </div>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="add-lead-interest">{t("biz.leads.interest")}</Label>
             <Input id="add-lead-interest" value={interest} onChange={(e) => setInterest(e.target.value)} />
           </div>

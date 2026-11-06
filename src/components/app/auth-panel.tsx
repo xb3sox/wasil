@@ -304,14 +304,14 @@ export function AuthPanel() {
         </Feedback>
       )}
 
-      <form onSubmit={submit} className="mt-6 space-y-4">
+      <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
         {mode === "signup" && (
           <>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="auth-name">{t("auth.name")}</Label>
               <Input id="auth-name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("auth.namePh")} />
             </div>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="auth-org">{t("auth.orgName")}</Label>
               <Input id="auth-org" autoComplete="organization" value={form.orgName} onChange={(e) => setForm({ ...form, orgName: e.target.value })} placeholder={t("auth.orgNamePh")} />
             </div>
@@ -319,7 +319,7 @@ export function AuthPanel() {
         )}
 
         {mode !== "reset" && (
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="auth-email">{t("auth.email")}</Label>
             {/* dir="ltr" wrapper: the email content is LTR, so the leading
                 Mail icon and its inline-start padding resolve in LTR terms. */}
@@ -343,7 +343,7 @@ export function AuthPanel() {
         )}
 
         {(mode === "signin" || mode === "signup" || mode === "reset") && (
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             {/* Forgot-password sits inline beside its field's label — users
                 reach it where the problem occurs, not after the CTA. */}
             <div className="flex items-center justify-between gap-2">
@@ -398,7 +398,7 @@ export function AuthPanel() {
         )}
 
         {twoFaNeeded && mode === "signin" && (
-          <div className="space-y-1.5 rounded-xl border border-primary/25 bg-primary/5 p-3">
+          <div className="flex flex-col gap-1.5 rounded-xl border border-primary/25 bg-primary/5 p-3">
             <Label htmlFor="auth-2fa">{t("authfix.twoFaLoginTitle")}</Label>
             <div className="relative" dir="ltr">
               <KeyRound className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -572,15 +572,15 @@ export function CreateOrgPanel() {
   };
 
   return (
-    <form onSubmit={submit} className="w-full max-w-sm space-y-4">
+    <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
       <div>
         <h2 className="text-xl font-bold tracking-tight rtl:tracking-normal">{t("auth.creatingOrg")}</h2>
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="org-name">{t("auth.orgName")}</Label>
         <Input id="org-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder={t("auth.orgNamePh")} />
       </div>
-      <div className="space-y-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="org-industry">{t("auth.industry")}</Label>
         <Select value={industry} onValueChange={setIndustry}>
           <SelectTrigger id="org-industry" className="w-full" aria-label={t("auth.industry")}>

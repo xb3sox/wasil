@@ -153,7 +153,7 @@ export function OverviewView() {
   const escPct = totals && totals.conversations > 0 ? totals.escalations / totals.conversations : 0;
 
   return (
-    <div className="space-y-6" data-view="overview">
+    <div className="flex flex-col gap-6" data-view="overview">
       {/* Greeting */}
       <PageHeader
         title={t("ov.greeting", { name: firstName })}
@@ -387,7 +387,7 @@ export function OverviewView() {
                 }
               >
               {recent.isLoading ? (
-                <div className="space-y-3 p-4">
+                <div className="flex flex-col gap-3 p-4">
                   {Array.from({ length: 4 }).map((_, i) => (
                     <div key={i} className="flex items-center gap-3">
                       <Skeleton className="size-9 rounded-full" />

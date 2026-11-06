@@ -378,14 +378,14 @@ export function AppShell() {
           )}
         </div>
       </div>
-      <nav className="scroll-slim flex-1 space-y-4 overflow-y-auto px-3 pb-4" aria-label={t("a11y.mainNav")}>
+      <nav className="scroll-slim flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4" aria-label={t("a11y.mainNav")}>
         {groups.map((g) => {
           const gItems = items.filter((i) => i.group === g);
           if (!gItems.length) return null;
           return (
             <div key={g}>
               <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{t(GROUP_LABEL[g])}</div>
-              <ul className="space-y-0.5">
+              <ul className="flex flex-col gap-0.5">
                 {gItems.map((item) => {
                   const active = view === item.view || (view === "agent-detail" && item.view === "agents");
                   return (
@@ -548,7 +548,7 @@ export function AppShell() {
               </div>
               <div className="scroll-slim max-h-96 overflow-y-auto">
                 {notifQ.isLoading ? (
-                  <div className="space-y-2 p-3">
+                  <div className="flex flex-col gap-2 p-3">
                     {Array.from({ length: 3 }).map((_, i) => (
                       <Skeleton key={i} className="h-11 w-full rounded-lg" />
                     ))}
@@ -711,7 +711,7 @@ export function AppShell() {
               type="button"
               onClick={() => setDismissedBanner(banner.kind)}
               aria-label={t("common.close")}
-              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/10 dark:hover:bg-white/10"
+              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-foreground/10"
             >
               <X className="size-4" aria-hidden />
             </button>

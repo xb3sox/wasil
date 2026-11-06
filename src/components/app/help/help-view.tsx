@@ -310,7 +310,7 @@ export function HelpView() {
           )}
         </section>
       ) : (
-        <div className="mt-6 space-y-5">
+        <div className="mt-6 flex flex-col gap-5">
           {categories.map((cat) => (
             <section key={cat.id} aria-label={cat.title}>
               <div className="mb-2 flex items-center gap-2 px-1">

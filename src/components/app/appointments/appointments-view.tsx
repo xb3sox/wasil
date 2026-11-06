@@ -95,7 +95,7 @@ export function AppointmentsView() {
   const [confirmTarget, setConfirmTarget] = React.useState<{ id: string; status: AppointmentStatus } | null>(null);
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={t("biz.appointments.title")}
         subtitle={t("biz.appointments.subtitle")}
