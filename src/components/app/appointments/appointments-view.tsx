@@ -21,7 +21,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { EmptyState, PageHeader, Spinner, StatusBadge, destructiveDialogAction } from "@/components/shared/ui-bits";
 import {
   CalendarDays, Check, CheckCheck, Ellipsis, Info, MessageSquare, X, XCircle,
@@ -62,7 +62,6 @@ export function AppointmentsView() {
   const { activeRole, navigate } = useApp();
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   const [filter, setFilter] = React.useState<"ALL" | AppointmentStatus>("ALL");
 
@@ -80,10 +79,10 @@ export function AppointmentsView() {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ["appointments"] });
       const key = APPT_TOAST[v.status];
-      if (key) toast({ title: t(key) });
+      if (key) toast(t(key));
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
     // The terminal-transition confirm dialog closes only when the mutation
     // settles — closing it on click was optimistic: a rejected request would
     // silently "succeed" (Task 2-e).

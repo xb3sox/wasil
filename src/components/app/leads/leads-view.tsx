@@ -45,7 +45,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Separator } from "@/components/ui/separator";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { Avatar, destructiveDialogAction, EmptyState, PageHeader, Spinner, StatusBadge } from "@/components/shared/ui-bits";
 import { CalendarClock, Download, Mail, MessageSquareText, Phone, Plus, Search, Trash2, UserPlus } from "lucide-react";
 
@@ -126,7 +126,6 @@ export function LeadsView() {
   const { activeRole, navigate } = useApp();
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   const [q, setQ] = React.useState("");
   const dq = useDebounced(q, 300);
@@ -144,7 +143,7 @@ export function LeadsView() {
     setExporting(true);
     downloadCsv("/api/leads/export", "leads.csv")
       .catch((err: unknown) =>
-        toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+        toast.error(t("common.error"), { description: errorMessage(err) }),
       )
       .finally(() => setExporting(false));
   };
@@ -189,10 +188,10 @@ export function LeadsView() {
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast({ title: t("biz.leads.statusUpdated") });
+      toast(t("biz.leads.statusUpdated"));
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   // Row-level delete — the API route exists but no UI surfaced it (Task 2-e).
@@ -203,10 +202,10 @@ export function LeadsView() {
       qc.invalidateQueries({ queryKey: ["leads"] });
       // Drop the details sheet if it was showing the deleted lead.
       setSheetLead((cur) => (cur?.id === lead.id ? null : cur));
-      toast({ title: t("datafix.leadDeleted") });
+      toast(t("datafix.leadDeleted"));
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
     // Close the confirm dialog only when the mutation settles — a failed
     // delete must not look like a silent success.
     onSettled: () => setDeleteTarget(null),
@@ -544,7 +543,6 @@ function LeadSheetBody({
   const { activeRole } = useApp();
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   const [notes, setNotes] = React.useState(lead.notes ?? "");
   // Local status mirror: the sheet lead is a snapshot (so filter changes can't
@@ -556,14 +554,14 @@ function LeadSheetBody({
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast({ title: t("biz.leads.statusUpdated") });
+      toast(t("biz.leads.statusUpdated"));
     },
     onError: (err) => {
       // The Select updated optimistically — roll it back so the sheet doesn't
       // keep showing a status the server rejected (the snapshot lead never
       // re-syncs from the list).
       setStatus(lead.status);
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("common.error"), { description: errorMessage(err) });
     },
   });
 
@@ -571,10 +569,10 @@ function LeadSheetBody({
     mutationFn: () => api.leads.update(lead.id, { notes }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast({ title: t("biz.leads.notesSaved") });
+      toast(t("biz.leads.notesSaved"));
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   return (
@@ -710,7 +708,6 @@ function LeadSheetBody({
 function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
@@ -729,7 +726,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast({ title: t("biz.leads.toastCreated") });
+      toast(t("biz.leads.toastCreated"));
       setName("");
       setPhone("");
       setEmail("");
@@ -738,7 +735,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       onOpenChange(false);
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const closeWithReset = (o: boolean) => {

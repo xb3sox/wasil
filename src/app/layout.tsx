@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import "./globals.css";
-import { Toaster } from "@/components/ui/toaster";
+import { Toaster } from "@/components/ui/sonner";
 import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 
 // Keep in sync with the landing hero copy (src/lib/i18n/dicts/marketing.ts —

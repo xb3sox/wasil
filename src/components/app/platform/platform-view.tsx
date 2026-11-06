@@ -24,7 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 
 type OrgActionInput = { orgId: string; action: "SET_PLAN" | "SUSPEND" | "UNSUSPEND"; plan?: string };
 
@@ -39,7 +39,6 @@ function tenantStatus(tn: PlatformTenant): "suspended" | "trial" | "active" {
 
 export function PlatformView() {
   const { t, lang } = useI18n();
-  const { toast } = useToast();
   const qc = useQueryClient();
   const user = useApp((s) => s.user);
   const [search, setSearch] = useState("");
@@ -56,7 +55,7 @@ export function PlatformView() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["platform", "overview"] });
     },
-    onError: () => toast({ title: t("pl.actionFailed"), variant: "destructive" }),
+    onError: () => toast.error(t("pl.actionFailed")),
   });
 
   const k = overview.data?.kpis;

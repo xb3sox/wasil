@@ -8,7 +8,7 @@ import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtNumber, fmtRelative } from "@/lib/format";
 import { isValidHttpUrl } from "@/lib/utils";
 import type { KnowledgeSourceDTO, KnowledgeType } from "@/lib/types";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -54,7 +54,6 @@ export function SourceManager({
 }) {
   const { t, lang } = useI18n();
   const { activeRole } = useApp();
-  const { toast } = useToast();
   const qc = useQueryClient();
   const canManage = can(activeRole, "AGENT_MANAGER");
 
@@ -122,21 +121,21 @@ export function SourceManager({
   const addTextMut = useMutation({
     mutationFn: (v: { title: string; text: string }) => api.knowledge.addText({ ...v, agentId: effectiveAgentId }),
     onSuccess: () => {
-      toast({ title: t("agents.smAddedToast") });
+      toast(t("agents.smAddedToast"));
       invalidate();
       setAddKind(null);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
   });
 
   const addFaqMut = useMutation({
     mutationFn: (v: { question: string; answer: string }) => api.knowledge.addFaq({ ...v, agentId: effectiveAgentId }),
     onSuccess: () => {
-      toast({ title: t("agents.smAddedToast") });
+      toast(t("agents.smAddedToast"));
       invalidate();
       setAddKind(null);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
   });
 
   const addUrlMut = useMutation({
@@ -150,43 +149,43 @@ export function SourceManager({
         // Interpolated numbers stay plain Latin digits in both locales.
         const parts = [t("crawler.crawled", { pages: info.pagesFound ?? 1 })];
         if (info.pagesFailed) parts.push(t("crawler.crawlFailed", { failed: info.pagesFailed }));
-        toast({ title: parts.join(" · ") });
+        toast(parts.join(" · "));
       } else {
-        toast({ title: t("agents.smAddedToast") });
+        toast(t("agents.smAddedToast"));
       }
       invalidate();
       setAddKind(null);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
   });
 
   const uploadMut = useMutation({
     mutationFn: (v: { file: File }) => api.knowledge.uploadFile(v.file, effectiveAgentId),
     onSuccess: () => {
-      toast({ title: t("agents.smAddedToast") });
+      toast(t("agents.smAddedToast"));
       invalidate();
       setAddKind(null);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
   });
 
   const reprocessMut = useMutation({
     mutationFn: (id: string) => api.knowledge.reprocess(id),
     onSuccess: () => {
-      toast({ title: t("agents.smReprocessedToast") });
+      toast(t("agents.smReprocessedToast"));
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
   });
 
   const removeMut = useMutation({
     mutationFn: (id: string) => api.knowledge.remove(id),
     onSuccess: () => {
-      toast({ title: t("agents.smDeletedToast") });
+      toast(t("agents.smDeletedToast"));
       invalidate();
       setDeleteTarget(null);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err) }),
+    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
   });
 
   return (
@@ -511,7 +510,6 @@ function AddSourceDialog({
   faqBusy: boolean;
 }) {
   const { t } = useI18n();
-  const { toast } = useToast();
   const [file, setFile] = React.useState<File | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
   const [url, setUrl] = React.useState("");
@@ -546,7 +544,7 @@ function AddSourceDialog({
   const pickFile = (f: File | undefined | null) => {
     if (!f) return;
     if (f.size > MAX_FILE_BYTES) {
-      toast({ title: t("common.error"), description: t("agents.fileTooLarge"), variant: "destructive" });
+      toast.error(t("common.error"), { description: t("agents.fileTooLarge") });
       return;
     }
     setFile(f);

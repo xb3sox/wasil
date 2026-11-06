@@ -1,7 +1,7 @@
 "use client";
 // Playground — live testing panel that streams agent replies (SSE).
 import * as React from "react";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { streamChat, sseErrorMessage } from "@/lib/api";
 import type { Citation } from "@/lib/types";
@@ -35,7 +35,6 @@ export function Playground({
   compact?: boolean;
 }) {
   const { t } = useI18n();
-  const { toast } = useToast();
 
   const [messages, setMessages] = React.useState<PgMessage[]>([]);
   const [input, setInput] = React.useState("");
@@ -116,7 +115,7 @@ export function Playground({
         // Localize by code — the engine's message strings are Arabic-only and
         // leaked into the EN UI (paused agent / quota / human-handling paths).
         const msg = sseErrorMessage(evt.code, typeof evt.message === "string" ? evt.message : undefined);
-        toast({ title: t("common.error"), description: msg });
+        toast(t("common.error"), { description: msg });
         setMessages((m) => [...m, { id: nextId(), senderType: "SYSTEM", content: msg }]);
         setStreamText("");
         setStreaming(false);

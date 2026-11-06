@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 
 const TOOLTIP_STYLE = {
   background: "var(--card)",
@@ -80,7 +80,6 @@ export function OverviewView() {
   const { t, lang } = useI18n();
   const { user, navigate, activeRole } = useApp();
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   const firstName = user?.name?.split(/\s+/)[0] ?? "";
   const todayLong = useMemo(
@@ -112,16 +111,16 @@ export function OverviewView() {
   const setDismissed = useMutation({
     mutationFn: (dismissed: boolean) => api.org.update({ onboardingDismissed: dismissed }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["onboarding"] }),
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const seed = useMutation({
     mutationFn: () => api.demo.seed(),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("ov.seedToast") });
+      toast.success(t("common.success"), { description: t("ov.seedToast") });
       qc.invalidateQueries();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const totals = analytics.data?.totals;

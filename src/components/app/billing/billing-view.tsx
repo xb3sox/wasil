@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const PLAN_ORDER: Exclude<PlanId, "ENTERPRISE">[] = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"];
@@ -54,7 +54,6 @@ export function BillingView() {
   const { t, lang } = useI18n();
   const { activeOrg, activeRole } = useApp();
   const qc = useQueryClient();
-  const { toast } = useToast();
   const [pendingPlan, setPendingPlan] = useState<PlanDef | null>(null);
 
   const summary = useQuery({ queryKey: ["usage-summary"], queryFn: () => api.usage.summary() });
@@ -79,11 +78,11 @@ export function BillingView() {
         return;
       }
       const name = lang === "ar" ? planOf(planId).nameAr : planOf(planId).nameEn;
-      toast({ title: t("common.success"), description: t("bl.subscribeToast", { name }) });
+      toast.success(t("common.success"), { description: t("bl.subscribeToast", { name }) });
       setPendingPlan(null);
       qc.invalidateQueries();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   // Stripe checkout return (?view=billing&stripe=success|cancel): toast the
@@ -97,7 +96,7 @@ export function BillingView() {
     sp.delete("stripe");
     const qs = sp.toString();
     window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
-    toast({ title: stripe === "success" ? t("common.success") : t("common.error"), description: stripe === "success" ? t("bl.stripeSuccess") : t("bl.stripeCancel") });
+    toast.success(stripe === "success" ? t("common.success") : t("common.error"), { description: stripe === "success" ? t("bl.stripeSuccess") : t("bl.stripeCancel") });
     if (stripe !== "success") return;
     // The webhook may land moments after the redirect — refresh immediately
     // and once more shortly after so the org plan reflects the subscription.

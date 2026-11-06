@@ -20,7 +20,7 @@ import { PageHeader, SectionCard, EmptyState, StatusBadge, destructiveDialogActi
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 
 export function ChannelsView() {
   const { t } = useI18n();
@@ -79,7 +79,6 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
   const { t } = useI18n();
   const { navigate } = useApp();
   const qc = useQueryClient();
-  const { toast } = useToast();
   const [selectedId, setSelectedId] = useState("");
   const [origin] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
   // Preview re-runs via a tick — script injection and the window-global widget
@@ -95,9 +94,9 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
   const copySnippet = async () => {
     try {
       await navigator.clipboard.writeText(snippet);
-      toast({ title: t("common.success"), description: t("ch.copiedToast") });
+      toast.success(t("common.success"), { description: t("ch.copiedToast") });
     } catch {
-      toast({ title: t("common.error"), variant: "destructive" });
+      toast.error(t("common.error"));
     }
   };
 
@@ -216,7 +215,6 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
   const { t } = useI18n();
   const { navigate } = useApp();
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   const [phone, setPhone] = useState("");
   // Inline validation state for the connect form — a submit with a malformed
@@ -243,33 +241,33 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
   const connect = useMutation({
     mutationFn: () => api.channels.connectWhatsapp({ phone, displayName: displayName || undefined }),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("ch.connectToast") });
+      toast.success(t("common.success"), { description: t("ch.connectToast") });
       setPhone("");
       setDisplayName("");
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const disconnect = useMutation({
     mutationFn: (id: string) => api.channels.disconnect(id),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("ch.disconnectedToast") });
+      toast.success(t("common.success"), { description: t("ch.disconnectedToast") });
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const simulate = useMutation({
     mutationFn: () => api.channels.simulateInbound({ from: simFrom, text: simText }),
     onSuccess: (res) => {
-      toast({ title: t("common.success"), description: t("ch.simToast") });
+      toast.success(t("common.success"), { description: t("ch.simToast") });
       setLastConversationId(res.conversationId);
       setSimText("");
       invalidate();
       qc.invalidateQueries({ queryKey: ["conversations-recent"] });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const phoneValid = /^\+?\d{9,15}$/.test(phone.replace(/[\s-]/g, ""));

@@ -29,7 +29,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const TOOLTIP_STYLE = {
@@ -87,7 +87,6 @@ async function downloadCsv(path: string, fallbackName: string): Promise<void> {
 export function AnalyticsView() {
   const { t, lang } = useI18n();
   const activeRole = useApp((s) => s.activeRole);
-  const { toast } = useToast();
   const [range, setRange] = useState<AnalyticsRange>({ key: "7d" });
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
@@ -100,7 +99,7 @@ export function AnalyticsView() {
     setExporting(true);
     downloadCsv("/api/conversations/export", "conversations.csv")
       .catch((err: unknown) =>
-        toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+        toast.error(t("common.error"), { description: errorMessage(err) }),
       )
       .finally(() => setExporting(false));
   };
@@ -122,13 +121,13 @@ export function AnalyticsView() {
     if (!customFrom || !customTo) {
       // Proper sentence copy — the label pair ("From date / To date") wasn't
       // an actionable message.
-      toast({ title: t("common.error"), description: t("an.customRequired"), variant: "destructive" });
+      toast.error(t("common.error"), { description: t("an.customRequired") });
       return;
     }
     // from > to would silently render an all-zero period — block it with a
     // readable message instead.
     if (new Date(customFrom) > new Date(customTo)) {
-      toast({ title: t("common.error"), description: t("an.customRangeInvalid"), variant: "destructive" });
+      toast.error(t("common.error"), { description: t("an.customRangeInvalid") });
       return;
     }
     setRange({ key: "custom", from: customFrom, to: customTo });

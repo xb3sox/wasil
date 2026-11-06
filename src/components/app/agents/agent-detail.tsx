@@ -7,7 +7,7 @@ import { useApp, can } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber, percent } from "@/lib/format";
 import type { AgentActions, AgentDTO, AgentPurpose, ResponseLength, Tone, WidgetConfig } from "@/lib/types";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -182,7 +182,6 @@ function parseDelaySeconds(raw: string): number | null {
 
 export function AgentDetail() {
   const { t } = useI18n();
-  const { toast } = useToast();
   const qc = useQueryClient();
   const agentId = useApp((s) => s.agentId);
   const navigate = useApp((s) => s.navigate);
@@ -221,23 +220,23 @@ export function AgentDetail() {
     },
     onSuccess: (_d, action) => {
       invalidateAgent();
-      if (action === "publish") toast({ title: t("agents.published"), description: t("agents.publishedDesc") });
-      else if (action === "pause") toast({ title: t("agents.pausedToast") });
-      else if (action === "resume") toast({ title: t("agents.resumedToast") });
-      else if (action === "archive") toast({ title: t("agents.archivedToast") });
-      else toast({ title: t("agents.duplicatedToast") });
+      if (action === "publish") toast(t("agents.published"), { description: t("agents.publishedDesc") });
+      else if (action === "pause") toast(t("agents.pausedToast"));
+      else if (action === "resume") toast(t("agents.resumedToast"));
+      else if (action === "archive") toast(t("agents.archivedToast"));
+      else toast(t("agents.duplicatedToast"));
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const removeMut = useMutation({
     mutationFn: (id: string) => api.agents.remove(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents"] });
-      toast({ title: t("agents.deletedToast") });
+      toast(t("agents.deletedToast"));
       navigate("agents");
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   // Header ⋯ menu delete must confirm first — same irreversible action as the
@@ -314,11 +313,11 @@ export function AgentDetail() {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/chat/${agent.publicId}`);
       setLinkCopied(true);
-      toast({ title: t("agents.linkCopied") });
+      toast(t("agents.linkCopied"));
       if (linkCopiedTimer.current !== null) window.clearTimeout(linkCopiedTimer.current);
       linkCopiedTimer.current = window.setTimeout(() => setLinkCopied(false), 1500);
     } catch {
-      toast({ title: t("common.error"), description: t("agents.clipboardFail"), variant: "destructive" });
+      toast.error(t("common.error"), { description: t("agents.clipboardFail") });
     }
   };
 
@@ -649,7 +648,6 @@ function insBaselineOf(a: AgentDTO): InsBaseline {
 
 function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useI18n();
-  const { toast } = useToast();
 
   const [instructions, setInstructions] = React.useState(agent.instructions ?? "");
   const [escalationRules, setEscalationRules] = React.useState(agent.escalationRules ?? "");
@@ -687,14 +685,14 @@ function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agen
         defaultLanguage: language,
       }),
     onSuccess: () => {
-      toast({ title: t("agents.savedToast") });
+      toast(t("agents.savedToast"));
       invalidate();
     },
     onError: (err) => {
       // Failed save restores the agent baseline so the form stays dirty
       // (unsaved edits must not be silently discarded).
       setBaseline(insBaselineOf(agent));
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("common.error"), { description: errorMessage(err) });
     },
   });
 
@@ -816,7 +814,6 @@ function actBaselineOf(a: AgentDTO): ActBaseline {
 
 function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useI18n();
-  const { toast } = useToast();
 
   const [captureLead, setCaptureLead] = React.useState(Boolean(agent.actions?.captureLead));
   const [appointmentBooking, setAppointmentBooking] = React.useState(Boolean(agent.actions?.appointmentBooking));
@@ -849,14 +846,14 @@ function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: Ag
   const saveMut = useMutation({
     mutationFn: (actions: AgentActionsEx) => api.agents.update(agent.id, { actions }),
     onSuccess: () => {
-      toast({ title: t("agents.savedToast") });
+      toast(t("agents.savedToast"));
       invalidate();
       setCaErrors({});
     },
     onError: (err) => {
       // Failed save restores the agent baseline so the form stays dirty.
       setBaseline(actBaselineOf(agent));
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("common.error"), { description: errorMessage(err) });
     },
   });
 
@@ -879,7 +876,7 @@ function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: Ag
     const errIds = Object.keys(errs);
     if (errIds.length) {
       setOpenCaIds((prev) => Array.from(new Set([...prev, ...errIds]))); // surface the broken cards
-      toast({ title: t("common.error"), description: t("wactions.caFixErrors"), variant: "destructive" });
+      toast.error(t("common.error"), { description: t("wactions.caFixErrors") });
       return;
     }
     setBaseline({
@@ -1309,7 +1306,6 @@ function widgetBaselineOf(a: AgentDTO): ChBaseline {
 
 function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useI18n();
-  const { toast } = useToast();
 
   const [color, setColor] = React.useState(agent.widgetConfig?.color ?? WIDGET_COLORS[0]);
   const [position, setPosition] = React.useState<"start" | "end">(agent.widgetConfig?.position ?? "end");
@@ -1363,13 +1359,13 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
   const saveMut = useMutation({
     mutationFn: (cfg: WidgetConfigEx) => api.agents.update(agent.id, { widgetConfig: cfg }),
     onSuccess: () => {
-      toast({ title: t("agents.savedToast") });
+      toast(t("agents.savedToast"));
       invalidate();
     },
     onError: (err) => {
       // Failed save restores the agent baseline so the form stays dirty.
       setBaseline(widgetBaselineOf(agent));
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("common.error"), { description: errorMessage(err) });
     },
   });
 
@@ -1400,11 +1396,11 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     try {
       await navigator.clipboard.writeText(snippet);
       setCopied(true);
-      toast({ title: t("common.copied") });
+      toast(t("common.copied"));
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      toast({ title: t("common.error"), description: t("agents.clipboardFail"), variant: "destructive" });
+      toast.error(t("common.error"), { description: t("agents.clipboardFail") });
     }
   };
 
@@ -1612,7 +1608,6 @@ function metaBaselineOf(a: AgentDTO): SetBaseline {
 
 function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useI18n();
-  const { toast } = useToast();
   const qc = useQueryClient();
   const navigate = useApp((s) => s.navigate);
 
@@ -1645,14 +1640,14 @@ function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
         usageLimitMessages: limitRaw.trim() === "" ? null : Math.floor(Number(limitRaw)),
       }),
     onSuccess: () => {
-      toast({ title: t("agents.savedToast") });
+      toast(t("agents.savedToast"));
       invalidate();
       qc.invalidateQueries({ queryKey: ["agents"] });
     },
     onError: (err) => {
       // Failed save restores the agent baseline so the form stays dirty.
       setBaseline(metaBaselineOf(agent));
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("common.error"), { description: errorMessage(err) });
     },
   });
 
@@ -1688,10 +1683,10 @@ function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     mutationFn: () => api.agents.remove(agent.id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents"] });
-      toast({ title: t("agents.deletedToast") });
+      toast(t("agents.deletedToast"));
       navigate("agents");
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   return (

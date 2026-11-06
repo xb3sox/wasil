@@ -8,6 +8,8 @@ milestone: "v1.0-readiness"
 github: ""
 ---
 
+# ISSUE-042 — CLOSED 2026-11-06. 129 calls across 15 files migrated to sonner (error→toast.error, common.success→toast.success, neutral→toast); progress toast adapted to sonner loading API (`toast.loading` + `toast.dismiss(id)`); shorthand `{title}` call fixed; layout mounts ui/sonner; ui/toast + ui/toaster + hooks/use-toast deleted; @radix-ui/react-toast dep removed. Browser-verified: toaster mounts, status-change toast fires (RTL position correct). 138 tests green.
+
 # ISSUE-042 — Consolidate toast to sonner (radix-base standard)
 
 ## Overview
@@ -42,8 +44,8 @@ system, fewer deps, RTL/AR-friendly toasts unchanged.
 - `bun run test` · `bun run lint` · `bun run typecheck`
 
 ## Acceptance Criteria
-- [ ] Single toast system (sonner); legacy files + dep removed.
-- [ ] All user flows still surface feedback (spot-check: leads, settings, billing).
+- [x] Single toast system (sonner); legacy files + dep removed.
+- [x] All user flows still surface feedback (spot-check: leads, settings, billing).
 
 ## Context & Hints for AI Agents
 - Migrate file-by-file with typecheck between; layout switch last.

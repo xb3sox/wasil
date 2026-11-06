@@ -34,7 +34,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 
 // One industry taxonomy across the app: signup (auth-panel) and the agent
 // wizard use ECOMMERCE/REAL_ESTATE/SERVICES/APPOINTMENTS/OTHER — settings used
@@ -128,7 +128,6 @@ function WorkspaceTab() {
   const { t, lang, setLang } = useI18n();
   const { activeOrg, activeRole, setActiveOrg, setSettingsDirty } = useApp();
   const qc = useQueryClient();
-  const { toast } = useToast();
   const isAdmin = can(activeRole, "ADMIN");
 
   const [name, setName] = useState(activeOrg?.name ?? "");
@@ -155,10 +154,10 @@ function WorkspaceTab() {
     mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
     onSuccess: (res) => {
       setActiveOrg(res.org, activeRole);
-      toast({ title: t("common.success"), description: t("st.savedToast") });
+      toast.success(t("common.success"), { description: t("st.savedToast") });
       qc.invalidateQueries({ queryKey: ["me"] });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   if (!activeOrg) return null;
@@ -278,7 +277,6 @@ function TeamTab() {
   const { t, lang } = useI18n();
   const { user, activeRole } = useApp();
   const qc = useQueryClient();
-  const { toast } = useToast();
   const isAdmin = can(activeRole, "ADMIN");
   // F-17: modifying ADMIN rows (role change) is OWNER-only — mirrored from the
   // server guard in /api/team/role; the UI keeps the two surfaces in sync.
@@ -303,28 +301,28 @@ function TeamTab() {
     mutationFn: () => api.team.invite(inviteEmail.trim(), inviteRole),
     onSuccess: (res) => {
       setInvited(res.invite);
-      toast({ title: t("common.success"), description: t("st.inviteToast") });
+      toast.success(t("common.success"), { description: t("st.inviteToast") });
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const setRole = useMutation({
     mutationFn: ({ membershipId, role }: { membershipId: string; role: string }) => api.team.setRole(membershipId, role),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("st.roleChangedToast") });
+      toast.success(t("common.success"), { description: t("st.roleChangedToast") });
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const remove = useMutation({
     mutationFn: (membershipId: string) => api.team.remove(membershipId),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("st.removedToast") });
+      toast.success(t("common.success"), { description: t("st.removedToast") });
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   // F-16: ownership transfer — target becomes OWNER, current owner becomes
@@ -333,20 +331,20 @@ function TeamTab() {
   const transfer = useMutation({
     mutationFn: (membershipId: string) => api.team.transferOwnership(membershipId),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("st.transferToast") });
+      toast.success(t("common.success"), { description: t("st.transferToast") });
       invalidate();
       qc.invalidateQueries({ queryKey: ["me"] });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const revoke = useMutation({
     mutationFn: (inviteId: string) => api.team.revokeInvite(inviteId),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("st.revokeToast") });
+      toast.success(t("common.success"), { description: t("st.revokeToast") });
       invalidate();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const inviteLink = invited && typeof window !== "undefined" ? `${window.location.origin}/?invite=${invited.token}` : "";
@@ -397,9 +395,9 @@ function TeamTab() {
                       onClick={async () => {
                         try {
                           await navigator.clipboard.writeText(inviteLink);
-                          toast({ title: t("common.success"), description: t("common.copied") });
+                          toast.success(t("common.success"), { description: t("common.copied") });
                         } catch {
-                          toast({ title: t("common.error"), description: t("common.error"), variant: "destructive" });
+                          toast.error(t("common.error"), { description: t("common.error") });
                         }
                       }}
                     >
@@ -697,7 +695,6 @@ function DataTab() {
   const { t } = useI18n();
   const { activeOrg, activeRole, setActiveOrg } = useApp();
   const qc = useQueryClient();
-  const { toast } = useToast();
   const isAdmin = can(activeRole, "ADMIN");
   // Server enforces OWNER for org deletion — gating the UI on ADMIN would let
   // non-owners reach an enabled danger zone that always 403s.
@@ -710,10 +707,10 @@ function DataTab() {
     mutationFn: (data: Parameters<typeof api.org.update>[0]) => api.org.update(data),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ["me"] });
-      toast({ title: t("common.success"), description: t("st.savedToast") });
+      toast.success(t("common.success"), { description: t("st.savedToast") });
       if (res.org) setActiveOrg(res.org, activeRole);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const exportAll = useMutation({
@@ -728,9 +725,9 @@ function DataTab() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      toast({ title: t("common.success"), description: t("st.exportToast") });
+      toast.success(t("common.success"), { description: t("st.exportToast") });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const deleteAll = useMutation({
@@ -739,13 +736,13 @@ function DataTab() {
     mutationFn: ({ name, password }: { name: string; password: string }) =>
       api.data.deleteAll(name, password),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("st.dangerToast") });
+      toast.success(t("common.success"), { description: t("st.dangerToast") });
       setConfirmName("");
       setConfirmPassword("");
       setDangerOpen(false);
       qc.invalidateQueries();
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   if (!activeOrg) return null;
@@ -905,7 +902,6 @@ const EVENT_LABEL: Record<string, string> = {
 // highlighted box, LTR + break-all, one-tap copy, dismiss to acknowledge.
 function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string; onDismiss: () => void }) {
   const { t } = useI18n();
-  const { toast } = useToast();
   return (
     <div className="rounded-lg border border-primary/30 bg-primary/10 p-3">
       <div className="flex items-center gap-2">
@@ -919,9 +915,9 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value);
-              toast({ title: t("common.success"), description: t("common.copied") });
+              toast.success(t("common.success"), { description: t("common.copied") });
             } catch {
-              toast({ title: t("common.error"), description: t("common.error"), variant: "destructive" });
+              toast.error(t("common.error"), { description: t("common.error") });
             }
           }}
         >
@@ -942,7 +938,6 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
 function IntegrationsTab() {
   const { t, lang } = useI18n();
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   const keysQ = useQuery({ queryKey: ["apiKeys"], queryFn: () => api.apiKeys.list() });
   const webhooksQ = useQuery({ queryKey: ["webhooks"], queryFn: () => api.webhooks.list() });
@@ -958,7 +953,7 @@ function IntegrationsTab() {
       setKeyName("");
       qc.invalidateQueries({ queryKey: ["apiKeys"] });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const revokeKey = useMutation({
@@ -974,7 +969,7 @@ function IntegrationsTab() {
     },
     onError: (err, _id, ctx) => {
       if (ctx?.prev) qc.setQueryData(["apiKeys"], ctx.prev);
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("common.error"), { description: errorMessage(err) });
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["apiKeys"] }),
   });
@@ -1006,7 +1001,7 @@ function IntegrationsTab() {
       closeWh(false);
       qc.invalidateQueries({ queryKey: ["webhooks"] });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const toggleWebhook = useMutation({
@@ -1022,7 +1017,7 @@ function IntegrationsTab() {
     },
     onError: (err, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["webhooks"], ctx.prev);
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("common.error"), { description: errorMessage(err) });
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
   });
@@ -1031,29 +1026,25 @@ function IntegrationsTab() {
     mutationFn: (id: string) => api.webhooks.test(id),
     onSuccess: (res) => {
       if (res.ok) {
-        toast({ title: t("st.webhookTestOk"), description: `HTTP ${fmtNumber(res.status, lang)}` });
+        toast(t("st.webhookTestOk"), { description: `HTTP ${fmtNumber(res.status, lang)}` });
       } else {
-        toast({
-          title: t("st.webhookTestFail"),
-          description: `HTTP ${fmtNumber(res.status, lang)}`,
-          variant: "destructive",
-        });
+        toast.error(t("st.webhookTestFail"), { description: `HTTP ${fmtNumber(res.status, lang)}` });
       }
       qc.invalidateQueries({ queryKey: ["webhooks"] });
     },
     // 5xx from the endpoint (e.g. 502) arrives as an ApiError with an Arabic
     // message — surface it verbatim via errorMessage().
     onError: (err) =>
-      toast({ title: t("st.webhookTestFail"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("st.webhookTestFail"), { description: errorMessage(err) }),
   });
 
   const removeWebhook = useMutation({
     mutationFn: (id: string) => api.webhooks.remove(id),
     onSuccess: () => {
-      toast({ title: t("common.success"), description: t("settingsfix.webhookDeleted") });
+      toast.success(t("common.success"), { description: t("settingsfix.webhookDeleted") });
       qc.invalidateQueries({ queryKey: ["webhooks"] });
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   return (
@@ -1465,7 +1456,6 @@ function AuditTab() {
 function SecurityTab() {
   const { t } = useI18n();
   const { user } = useApp();
-  const { toast } = useToast();
   const qc = useQueryClient();
 
   // Password change form
@@ -1503,7 +1493,7 @@ function SecurityTab() {
       setCur("");
       setNw("");
       setCf("");
-      toast({ title: t("common.success"), description: t("authfix.pwUpdated") });
+      toast.success(t("common.success"), { description: t("authfix.pwUpdated") });
       await qc.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
       setPwError(errorMessage(err));
@@ -1536,7 +1526,7 @@ function SecurityTab() {
       setSetupOpen(false);
       setSetup(null);
       setCode("");
-      toast({ title: t("common.success"), description: t("authfix.twoFaEnabled") });
+      toast.success(t("common.success"), { description: t("authfix.twoFaEnabled") });
       await qc.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
       setTwoFaError(errorMessage(err));
@@ -1552,7 +1542,7 @@ function SecurityTab() {
       await api.auth.twoFa({ action: "disable", code: code.trim() });
       setDisableOpen(false);
       setCode("");
-      toast({ title: t("common.success"), description: t("authfix.twoFaDisabled") });
+      toast.success(t("common.success"), { description: t("authfix.twoFaDisabled") });
       await qc.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
       setTwoFaError(errorMessage(err));
@@ -1565,9 +1555,9 @@ function SecurityTab() {
     setResendBusy(true);
     try {
       await api.auth.resendVerification();
-      toast({ title: t("common.success"), description: t("authfix.verifyResent") });
+      toast.success(t("common.success"), { description: t("authfix.verifyResent") });
     } catch (err) {
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("common.error"), { description: errorMessage(err) });
     } finally {
       setResendBusy(false);
     }

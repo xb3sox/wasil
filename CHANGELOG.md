@@ -18,6 +18,20 @@ All notable changes per review round (newest first). Format loosely follows
 
 ## Changelog (one entry per review round; newest first)
 
+### [2026-11-06] — shadcn/ui epic, wave 0 (ISSUE-040…042)
+- shadcn skill installed (`skills/shadcn/`, gitignored); full-kit usage audit against its rules.
+- ISSUE-040: kit refreshed — 6 new primitives (field, input-group, item, kbd, empty, spinner);
+  10 components updated from the registry (button class-bug fixed, aria-invalid states);
+  RTL-customized kit files (dropdown-menu, select, sheet, dialog, alert, card) deliberately
+  kept local, corrupted `data-ighlighted]:` selectors fixed; badge success/warning variants restored.
+- ISSUE-041: hand-rolled `ui-bits` layer rebuilt over shadcn primitives (spinner/empty/avatar+fallback/card/alert/progress
+  with new `indicatorClassName`); a11y AvatarFallback gap closed; API-compatible for 15+ views.
+- ISSUE-042: toast consolidated to sonner — 129 calls / 15 files migrated, legacy toast/toaster/use-toast
+  and @radix-ui/react-toast removed; progress toast → `toast.loading`/`toast.dismiss(id)`.
+- Verified per issue: typecheck 0 errors, lint 0 errors (1 known warning), 138 tests green,
+  browser pass (RTL landing/login/overview/agents/leads; live sonner toast).
+
+
 ### [2026-11-06] — audit, AI-native & GitHub standards
 - **Local issue tracker restructured** to `/issues` with lifecycle folders
   `open/`·`in-progress/`·`closed/` (001 & 031 closed; 035 partial-stays-open), stable

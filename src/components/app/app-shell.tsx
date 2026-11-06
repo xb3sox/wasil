@@ -13,7 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/lib/types";
 import {
   Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
@@ -143,7 +143,6 @@ export function AppShell() {
   const setSidebarOpen = useApp((s) => s.setSidebarOpen);
   const setActiveOrg = useApp((s) => s.setActiveOrg);
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   const usage = useQuery({
     queryKey: ["usage-summary"],
@@ -232,7 +231,7 @@ export function AppShell() {
         } catch {
           /* opaque origin — the state redirect still applies */
         }
-        toast({ title: t("shellfix.noAccess") });
+        toast(t("shellfix.noAccess"));
         return;
       }
       const agentId = sp.get("agent");
@@ -261,7 +260,7 @@ export function AppShell() {
     } catch {
       /* opaque origin — the state redirect still applies */
     }
-    toast({ title: t("shellfix.noAccess") });
+    toast(t("shellfix.noAccess"));
   }, [activeRole, t, toast]);
 
   // One switch at a time — double-clicking two memberships races two POSTs
@@ -280,10 +279,10 @@ export function AppShell() {
       useApp.getState().navigate("overview");
       // Refetch everything — every view is scoped to the active org.
       await qc.invalidateQueries();
-      toast({ title: t("org.switched", { name: m.org.name }) });
+      toast(t("org.switched", { name: m.org.name }));
     } catch (err) {
       // On failure nothing is reverted — the current org stays active.
-      toast({ title: t("org.switchFailed"), description: errorMessage(err), variant: "destructive" });
+      toast.error(t("org.switchFailed"), { description: errorMessage(err) });
     } finally {
       setSwitchingOrg(false);
     }
@@ -657,7 +656,7 @@ export function AppShell() {
                   try {
                     await api.auth.logout();
                   } catch (err) {
-                    toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" });
+                    toast.error(t("common.error"), { description: errorMessage(err) });
                   } finally {
                     // Always clear local state — never keep the previous
                     // account's cached data (agents, usage, …) around.

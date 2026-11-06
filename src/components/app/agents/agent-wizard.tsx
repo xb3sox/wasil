@@ -7,7 +7,7 @@ import { useApp } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtNumber } from "@/lib/format";
 import type { AgentDTO, AgentPurpose, ResponseLength, Tone } from "@/lib/types";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { cn, isValidHttpUrl } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,7 +42,6 @@ const STEPS = ["agents.stepBusiness", "agents.stepPurpose", "agents.stepKnowledg
 
 export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, lang } = useI18n();
-  const { toast } = useToast();
   const qc = useQueryClient();
   const activeOrg = useApp((s) => s.activeOrg);
   const navigate = useApp((s) => s.navigate);
@@ -120,20 +119,20 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
   const createSources = async (agent: AgentDTO) => {
     let done = 0;
     let okCount = 0;
-    const prog = toast({ title: t("agents.creating") });
+    const progId = toast.loading(t("agents.creating"));
     for (const s of pending) {
       done += 1;
-      prog.update({ id: prog.id, title: t("agents.creatingSources", { done: fmtNumber(done, lang), total: fmtNumber(pending.length, lang) }) });
+      toast.loading(t("agents.creatingSources", { done: fmtNumber(done, lang), total: fmtNumber(pending.length, lang) }), { id: progId });
       try {
         if (s.kind === "TEXT") await api.knowledge.addText({ title: s.title, text: s.text ?? "", agentId: agent.id, type: "TEXT" });
         else if (s.kind === "URL") await api.knowledge.addUrl({ url: s.url ?? "", agentId: agent.id });
         else if (s.kind === "FAQ") await api.knowledge.addFaq({ question: s.question ?? "", answer: s.answer ?? "", agentId: agent.id });
         okCount += 1; // only successful adds count toward the knowledge summary
       } catch (err) {
-        toast({ title: t("common.error"), description: errorMessage(err) });
+        toast(t("common.error"), { description: errorMessage(err) });
       }
     }
-    prog.dismiss();
+    toast.dismiss(progId);
     if (okCount > 0) setKnCount((c) => c + okCount);
     setPending([]);
     qc.invalidateQueries({ queryKey: ["knowledge", agent.id] });
@@ -216,13 +215,13 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
     setPublishing(true);
     try {
       await api.agents.publish(created.id);
-      toast({ title: t("agents.published"), description: t("agents.publishedDesc") });
+      toast(t("agents.published"), { description: t("agents.publishedDesc") });
       qc.invalidateQueries({ queryKey: ["agents"] });
       qc.invalidateQueries({ queryKey: ["agent", created.id] });
       onClose();
       navigate("agent-detail", { agentId: created.id });
     } catch (err) {
-      toast({ title: t("agents.publishInvalid"), description: errorMessage(err) });
+      toast(t("agents.publishInvalid"), { description: errorMessage(err) });
     } finally {
       setPublishing(false);
     }

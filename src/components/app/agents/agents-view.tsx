@@ -7,7 +7,7 @@ import { useApp, can } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtRelative } from "@/lib/format";
 import type { AgentDTO, AgentStatus } from "@/lib/types";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -29,7 +29,6 @@ const FILTERS: StatusFilter[] = ["ALL", "DRAFT", "ACTIVE", "PAUSED", "ARCHIVED"]
 export function AgentsView() {
   const { t, lang } = useI18n();
   const { navigate, activeRole } = useApp();
-  const { toast } = useToast();
   const qc = useQueryClient();
   const canManage = can(activeRole, "AGENT_MANAGER");
   // DELETE /api/agents/[id] is ADMIN-gated server-side — the menu item is
@@ -62,19 +61,19 @@ export function AgentsView() {
             : v.action === "archive"
               ? t("agents.archivedToast")
               : t("agents.duplicatedToast");
-      toast({ title });
+      toast(title);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const removeMut = useMutation({
     mutationFn: (id: string) => api.agents.remove(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents"] });
-      toast({ title: t("agents.deletedToast") });
+      toast(t("agents.deletedToast"));
       setDeleteTarget(null);
     },
-    onError: (err) => toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   return (

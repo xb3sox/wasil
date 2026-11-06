@@ -28,7 +28,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
 import { Avatar, destructiveDialogAction, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT } from "@/components/shared/ui-bits";
@@ -76,7 +76,6 @@ export function InboxView() {
   const { activeRole, navigate } = useApp();
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
-  const { toast } = useToast();
 
   // Deep-link: consume useApp().conversationId once, then clear it via navigate("inbox").
   const deepId = useApp((s) => s.conversationId);
@@ -210,10 +209,10 @@ export function InboxView() {
     onSuccess: (_d, v) => {
       if (v.action === "resumeAi") qc.invalidateQueries({ queryKey: ["messages", v.id] });
       invalidateConv(v.id);
-      toast({ title: v.ok });
+      toast(v.ok);
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const [text, setText] = React.useState("");
@@ -236,10 +235,10 @@ export function InboxView() {
       }
       qc.invalidateQueries({ queryKey: ["messages", v.id] });
       invalidateConv(v.id);
-      toast({ title: t(v.asNote ? "inbox.toastNoteAdded" : "inbox.toastReplySent") });
+      toast(t(v.asNote ? "inbox.toastNoteAdded" : "inbox.toastReplySent"));
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const doSend = () => {
@@ -253,10 +252,10 @@ export function InboxView() {
     mutationFn: (id: string) => api.conversations.summary(id),
     onSuccess: (_d, id) => {
       invalidateConv(id);
-      toast({ title: t("inbox.aiSummaryRefreshed") });
+      toast(t("inbox.aiSummaryRefreshed"));
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   // Suggested reply — fills the composer draft only; never auto-sends.
@@ -275,7 +274,7 @@ export function InboxView() {
       }
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   // Details-pane data: linked lead + appointment requests of the conversation.
@@ -313,20 +312,20 @@ export function InboxView() {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast({ title: t("inbox.toastLeadCreated") });
+      toast(t("inbox.toastLeadCreated"));
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const leadStatusMut = useMutation({
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast({ title: t("biz.leads.statusUpdated") });
+      toast(t("biz.leads.statusUpdated"));
     },
     onError: (err) =>
-      toast({ title: t("common.error"), description: errorMessage(err), variant: "destructive" }),
+      toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const status = conv?.status;
