@@ -62,11 +62,11 @@ git diff --stat                 # src/ limited to src/lib/server/usage.ts
 ```
 
 ## Acceptance Criteria
-- [ ] `currentPeriodStart(new Date("2025-07-15T10:00:00Z")).toISOString()`
+- [x] `currentPeriodStart(new Date("2025-07-15T10:00:00Z")).toISOString()`
       === `"2025-06-30T21:00:00.000Z"` (Jul 1 00:00+03) and the boundary
       pair (`20:59:59Z` → June, `21:00:00Z` → July) holds.
-- [ ] tests/unit/usage-period.test.ts updated pins green; full suite green.
-- [ ] src/ diff limited to usage.ts; lint/typecheck exit 0.
+- [x] tests/unit/usage-period.test.ts updated pins green; full suite green.
+- [x] src/ diff limited to usage.ts; lint/typecheck exit 0.
 
 ## Context & Hints for AI Agents
 - The bypass that surfaced this: `en-CA` with `{year, month, day}` yields
@@ -74,3 +74,18 @@ git diff --stat                 # src/ limited to src/lib/server/usage.ts
   which must be completed to `YYYY-MM-01` before Date parsing.
 - Related: ISSUE-031 (suite that found it), ISSUE-024 (perf budgets — the
   fix must not add per-turn allocations).
+
+## Execution Notes (2026-11-06)
+- Fix = drop `day` from the `en-CA` format options and complete the string to
+  `YYYY-MM-01` before Date parsing (single source of truth kept, still pure +
+  allocation-light — one Intl format call per turn, same as before).
+- Unit pins consciously updated to month granularity (boundary pair at 21:00Z,
+  non-31-day month Feb→Mar, Riyadh-day-== 1st assertion on the no-arg default).
+- Integration quota pins (tests/integration/quota.test.ts) stayed green UNCHANGED,
+  as the issue predicted (they hold under both granularities).
+- Verified: `bun run test` 138 passed + 2 todo · `bun run typecheck` 0 errors ·
+  `bun run lint` 0 errors (1 benign font warning) · `git diff --stat` src/ limited
+  to `src/lib/server/usage.ts` (+ its test file + this issue move).
+- Effect: TRIAL 100/mo and GROWTH 5000/mo are now truly monthly — the ≈30×
+  entitlement leak is closed. Widget daily caps (`max(100, monthlyQuota/30)`)
+  untouched by design.

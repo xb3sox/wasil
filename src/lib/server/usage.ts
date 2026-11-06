@@ -6,15 +6,14 @@ import { API_ERROR_CODES } from "@/lib/types";
 
 const RIYADH_TZ = "Asia/Riyadh";
 
-/** Start of the current billing month in Asia/Riyadh (platform default reporting zone). */
+/** Start of the current billing month (1st, 00:00 +03:00) in Asia/Riyadh (platform default reporting zone). */
 export function currentPeriodStart(now = new Date()): Date {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: RIYADH_TZ,
     year: "numeric",
     month: "2-digit",
-    day: "2-digit",
-  }).format(now); // YYYY-MM-DD
-  return new Date(`${parts}T00:00:00+03:00`);
+  }).format(now); // YYYY-MM
+  return new Date(`${parts}-01T00:00:00+03:00`);
 }
 
 export interface Entitlements {
