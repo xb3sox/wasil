@@ -223,8 +223,13 @@ const listLeadsPage = (params?: { status?: string; q?: string; offset?: number }
   return get<{ leads: LeadDTO[]; hasMore: boolean }>(`/api/leads${qs ? `?${qs}` : ""}`);
 };
 
-const listAppointmentsPage = (params?: { status?: string }) =>
-  get<{ appointments: AppointmentDTO[]; hasMore: boolean }>(`/api/appointments${params?.status ? `?status=${params.status}` : ""}`);
+const listAppointmentsPage = (params?: { status?: string; offset?: number }) => {
+  const sp = new URLSearchParams();
+  if (params?.status) sp.set("status", params.status);
+  if (params?.offset) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return get<{ appointments: AppointmentDTO[]; hasMore: boolean }>(`/api/appointments${qs ? `?${qs}` : ""}`);
+};
 
 const listKnowledgePage = (params?: { agentId?: string }) =>
   get<{ sources: KnowledgeSourceDTO[]; hasMore: boolean }>(`/api/knowledge${params?.agentId ? `?agentId=${params.agentId}` : ""}`);
@@ -333,6 +338,8 @@ export const api = {
     },
     get: (id: string) => get<KnowledgeSourceDTO & { chunks?: { id: string; idx: number; content: string }[] }>(`/api/knowledge/${id}`),
     reprocess: (id: string) => post<KnowledgeSourceDTO>(`/api/knowledge/${id}/reprocess`),
+    /** Admin maintenance: re-embeds chunks stamped with an outdated embedding model. */
+    reindex: () => post<{ sources: number; chunks: number }>("/api/knowledge/reindex"),
     remove: (id: string) => del<{ ok: true }>(`/api/knowledge/${id}`),
   },
   conversations: {
@@ -359,8 +366,9 @@ export const api = {
     listPage: listLeadsPage,
     create: (data: { name: string; phone?: string; email?: string; interest?: string; conversationId?: string }) =>
       post<LeadDTO>("/api/leads", data),
-    update: (id: string, data: Partial<{ status: string; notes: string; interest: string; assignedUserId: string; name: string; phone: string; email: string }>) =>
+    update: (id: string, data: Partial<{ status: string; notes: string | null; interest: string | null; assignedUserId: string | null; name: string; phone: string | null; email: string | null }>) =>
       patch<LeadDTO>(`/api/leads/${id}`, data),
+    remove: (id: string) => del<{ ok: true }>(`/api/leads/${id}`),
   },
   appointments: {
     /** @deprecated array view — use {@link listPage} when wiring load-more. */
@@ -532,3 +540,41 @@ export function sseErrorMessage(code: unknown, fallback?: string): string {
 }
 
 export type { Citation };
+
+/**
+ * Authenticated CSV download — streams the response into a blob and triggers
+ * the browser's save dialog. Shared by the leads and analytics exports so the
+ * auth-header plumbing lives in ONE place (it must include the bearer-token
+ * fallback for embedded contexts, like every other client call). The server's
+ * Content-Disposition filename wins when present; `filename` is the fallback.
+ */
+export async function downloadCsv(path: string, filename: string): Promise<void> {
+  const res = await fetch(path, { headers: authHeaders() });
+  if (!res.ok) {
+    let code = "INTERNAL";
+    let message = res.statusText;
+    try {
+      const j = await res.json();
+      code = j.code ?? code;
+      message = j.message ?? message;
+    } catch {
+      /* non-JSON error body */
+    }
+    if (res.status === 401) {
+      setSessionToken(null);
+      unauthorizedHandler?.();
+    }
+    throw new ApiError(code, message, res.status);
+  }
+  const cd = res.headers.get("content-disposition");
+  const m = cd ? /filename="?([^";]+)"?/i.exec(cd) : null;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = m?.[1] ?? filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

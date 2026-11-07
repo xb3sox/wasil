@@ -20,11 +20,15 @@ export async function GET(req: NextRequest) {
     // never reach the Prisma where-clause.
     const status = STATUS_QUERY.safeParse(req.nextUrl.searchParams.get("status") || undefined);
     if (!status.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "قيمة الحالة غير صالحة", 400);
+    // Row-count cursor for the "load more" button (same contract as leads GET).
+    const offsetRaw = Number(req.nextUrl.searchParams.get("offset") ?? "0");
+    const offset = Number.isInteger(offsetRaw) && offsetRaw > 0 && offsetRaw <= 100000 ? offsetRaw : 0;
     const rows = await db.appointmentRequest.findMany({
       where: { orgId: ctx.orgId, ...(status.data ? { status: status.data } : {}) },
       include: { contact: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
       take: PAGE_SIZE + 1,
+      ...(offset ? { skip: offset } : {}),
     });
     // take+1 probe: hasMore without a second COUNT query; slice BEFORE mapping.
     const hasMore = rows.length > PAGE_SIZE;

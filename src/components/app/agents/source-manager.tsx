@@ -46,11 +46,14 @@ export function SourceManager({
    *  defaults keep the built-in skeleton/EmptyState (agent-detail tab). */
   loadingState,
   emptyState,
+  errorState,
 }: {
   agentId?: string;
   showAgentFilter?: boolean;
   loadingState?: React.ReactNode;
   emptyState?: React.ReactNode;
+  /** View-level error override — lets a page replace the inline alert with the shared ErrRetry. */
+  errorState?: React.ReactNode;
 }) {
   const { t, lang } = useI18n();
   const { activeRole } = useApp();
@@ -283,12 +286,14 @@ export function SourceManager({
           </div>
         )
       ) : sourcesQ.isError ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
-          <span className="flex-1">{errorMessage(sourcesQ.error)}</span>
-          <Button variant="outline" size="sm" onClick={() => void sourcesQ.refetch()}>
-            {t("common.retry")}
-          </Button>
-        </div>
+        errorState ?? (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
+            <span className="flex-1">{errorMessage(sourcesQ.error)}</span>
+            <Button variant="outline" size="sm" onClick={() => void sourcesQ.refetch()}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        )
       ) : sources.length === 0 ? (
         emptyState ?? <EmptyState icon={BookOpen} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
       ) : filtered.length === 0 ? (

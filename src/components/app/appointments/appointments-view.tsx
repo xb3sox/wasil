@@ -3,7 +3,7 @@
 // Transitions: REQUESTED → CONFIRMED/REJECTED/CANCELLED · CONFIRMED → COMPLETED/CANCELLED.
 
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
@@ -66,13 +66,23 @@ export function AppointmentsView() {
 
   const [filter, setFilter] = React.useState<"ALL" | AppointmentStatus>("ALL");
 
-  // listPage (not the deprecated array view) — the envelope carries hasMore,
-  // which the count badge needs for its "loaded only" hint.
-  const apptsQ = useQuery({
+  // Infinite pagination (row-count cursor) — mirrors the leads view: the
+  // envelope's hasMore drives a load-more button instead of silently hiding
+  // rows past the first page.
+  const apptsQ = useInfiniteQuery({
     queryKey: ["appointments", filter],
-    queryFn: () => api.appointments.listPage({ status: filter === "ALL" ? undefined : filter }),
+    queryFn: ({ pageParam }) =>
+      api.appointments.listPage({ status: filter === "ALL" ? undefined : filter, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => {
+      if (!lastPage.hasMore) return undefined;
+      return allPages.reduce((n, p) => n + p.appointments.length, 0);
+    },
   });
-  const appts = apptsQ.data?.appointments ?? [];
+  const appts = React.useMemo(
+    () => apptsQ.data?.pages.flatMap((p) => p.appointments) ?? [],
+    [apptsQ.data],
+  );
 
   const updateMut = useMutation({
     mutationFn: (v: { id: string; status: AppointmentStatus }) =>
@@ -107,7 +117,7 @@ export function AppointmentsView() {
               many: t("biz.appointments.count", { count: fmtNumber(appts.length, lang) }),
             })}
             {/* GET /api/appointments returns no total — hint that this counts loaded rows only. */}
-            {apptsQ.data?.hasMore ? (
+            {apptsQ.hasNextPage ? (
               <span className="ms-1 font-normal text-muted-foreground">{t("datafix.loadedOnly")}</span>
             ) : null}
           </Badge>
@@ -315,6 +325,19 @@ export function AppointmentsView() {
               </TableBody>
             </Table>
           </div>
+          {apptsQ.hasNextPage ? (
+            <div className="flex justify-center border-t p-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => apptsQ.fetchNextPage()}
+                disabled={apptsQ.isFetchingNextPage}
+              >
+                {apptsQ.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+                {t("inbox.loadMore")}
+              </Button>
+            </div>
+          ) : null}
         </div>
       )}
 

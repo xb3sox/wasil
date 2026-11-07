@@ -4,7 +4,7 @@ import * as React from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, MailCheck, RefreshCw, ShieldCheck,
+  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, MailCheck, Pencil, RefreshCw, ShieldCheck,
   Trash2, UserPlus, Webhook, X, Zap,
 } from "lucide-react";
 import type { ApiKeyDTO, InviteDTO, Role, TeamMemberDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
@@ -397,7 +397,7 @@ function TeamTab() {
                           await navigator.clipboard.writeText(inviteLink);
                           toast.success(t("common.success"), { description: t("common.copied") });
                         } catch {
-                          toast.error(t("common.error"), { description: t("common.error") });
+                          toast.error(t("common.error"), { description: t("agents.clipboardFail") });
                         }
                       }}
                     >
@@ -917,7 +917,7 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
               await navigator.clipboard.writeText(value);
               toast.success(t("common.success"), { description: t("common.copied") });
             } catch {
-              toast.error(t("common.error"), { description: t("common.error") });
+              toast.error(t("common.error"), { description: t("agents.clipboardFail") });
             }
           }}
         >
@@ -1020,6 +1020,37 @@ function IntegrationsTab() {
       toast.error(t("common.error"), { description: errorMessage(err) });
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["webhooks"] }),
+  });
+
+  /* Webhook editing — PATCH url/events/description without delete + re-create
+     (which would rotate the signing secret). Fields re-seeded on open. */
+  const [whEdit, setWhEdit] = useState<WebhookEndpointDTO | null>(null);
+  const [whEditUrl, setWhEditUrl] = useState("");
+  const [whEditDesc, setWhEditDesc] = useState("");
+  const [whEditEvents, setWhEditEvents] = useState<WebhookEvent[]>([]);
+  const whEditUrlOk = /^https?:\/\/\S+\.\S+/.test(whEditUrl.trim());
+
+  const openEditWebhook = (w: WebhookEndpointDTO) => {
+    setWhEdit(w);
+    setWhEditUrl(w.url);
+    setWhEditDesc(w.description ?? "");
+    // Re-narrow through the WEBHOOK_EVENTS union — the DTO carries string[].
+    setWhEditEvents(w.events.filter((ev): ev is WebhookEvent => (WEBHOOK_EVENTS as readonly string[]).includes(ev)));
+  };
+
+  const editWebhook = useMutation({
+    mutationFn: () =>
+      api.webhooks.update(whEdit!.id, {
+        url: whEditUrl.trim(),
+        events: whEditEvents,
+        description: whEditDesc.trim() || undefined,
+      }),
+    onSuccess: () => {
+      setWhEdit(null);
+      qc.invalidateQueries({ queryKey: ["webhooks"] });
+      toast.success(t("common.success"));
+    },
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const testWebhook = useMutation({
@@ -1310,6 +1341,15 @@ function IntegrationsTab() {
                     <div className="flex items-center gap-1">
                       <Button
                         variant="ghost"
+                        size="icon"
+                        className="size-9 text-muted-foreground hover:text-foreground"
+                        onClick={() => openEditWebhook(w)}
+                        aria-label={t("integrations.editWebhook")}
+                      >
+                        <Pencil className="size-4" aria-hidden />
+                      </Button>
+                      <Button
+                        variant="ghost"
                         size="sm"
                         disabled={testWebhook.isPending && testWebhook.variables !== w.id}
                         onClick={() => testWebhook.mutate(w.id)}
@@ -1363,6 +1403,76 @@ function IntegrationsTab() {
           )}
         </div>
       </SectionCard>
+
+      {/* Edit-webhook dialog — one instance, opened per row via openEditWebhook().
+          Same field set as create; the signing secret is NOT rotated by edits. */}
+      <Dialog open={!!whEdit} onOpenChange={(o) => { if (!o) setWhEdit(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("integrations.editWebhook")}</DialogTitle>
+            <DialogDescription asChild>
+              <span dir="ltr" className="block break-all text-start font-mono text-xs">
+                {whEdit?.url}
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!whEditUrlOk || whEditEvents.length === 0 || editWebhook.isPending) return;
+              editWebhook.mutate();
+            }}
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="wh-edit-url">{t("integrations.webhookUrl")}</Label>
+              <Input
+                id="wh-edit-url"
+                dir="ltr"
+                type="url"
+                value={whEditUrl}
+                onChange={(e) => setWhEditUrl(e.target.value)}
+                placeholder="https://hooks.zapier.com/…"
+                className="text-start"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label id="wh-edit-events-label">{t("integrations.events")}</Label>
+              <div role="group" aria-labelledby="wh-edit-events-label" className="grid gap-2">
+                {WEBHOOK_EVENTS.map((ev) => (
+                  <div key={ev} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`wh-edit-ev-${ev}`}
+                      checked={whEditEvents.includes(ev)}
+                      onCheckedChange={() =>
+                        setWhEditEvents((cur) => (cur.includes(ev) ? cur.filter((x) => x !== ev) : [...cur, ev]))
+                      }
+                    />
+                    <Label htmlFor={`wh-edit-ev-${ev}`} className="font-normal">
+                      {t(EVENT_LABEL[ev])}
+                    </Label>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="wh-edit-desc">{t("integrations.webhookDesc")}</Label>
+              <Input id="wh-edit-desc" value={whEditDesc} onChange={(e) => setWhEditDesc(e.target.value)} maxLength={200} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setWhEdit(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={editWebhook.isPending || !whEditUrlOk || whEditEvents.length === 0}
+              >
+                {editWebhook.isPending ? t("common.loading") : t("common.save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

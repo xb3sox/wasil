@@ -13,10 +13,8 @@ import {
 import type { AnalyticsRange } from "@/lib/types";
 import {
   api,
-  ApiError,
+  downloadCsv,
   errorMessage,
-  getActiveOrgClientId,
-  getSessionToken,
 } from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
@@ -39,42 +37,6 @@ const RANGES: { key: Exclude<AnalyticsRange["key"], "custom">; labelKey: string 
   { key: "7d", labelKey: "an.range7" },
   { key: "30d", labelKey: "an.range30" },
 ];
-
-/** Auth headers mirroring api.ts request() — bearer token + active-org for embedded iframes. */
-function requestAuthHeaders(): Record<string, string> {
-  const h: Record<string, string> = {};
-  const token = getSessionToken();
-  if (token) h["authorization"] = `Bearer ${token}`;
-  const org = getActiveOrgClientId();
-  if (org) h["x-active-org"] = org;
-  return h;
-}
-
-/**
- * CSV export via fetch + blob download (mirrors leads-view).
- * `window.location.href` downloads gave no error signal — a failed export
- * navigated the whole dashboard to the JSON error body. Preserves the server
- * filename from Content-Disposition and revokes the object URL once the
- * browser has picked the download up.
- */
-async function downloadCsv(path: string, fallbackName: string): Promise<void> {
-  const res = await fetch(path, { headers: requestAuthHeaders() });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { code?: string; message?: string } | null;
-    throw new ApiError(body?.code ?? "INTERNAL", body?.message ?? res.statusText, res.status);
-  }
-  const cd = res.headers.get("content-disposition");
-  const m = cd ? /filename="?([^";]+)"?/i.exec(cd) : null;
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = m?.[1] ?? fallbackName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 export function AnalyticsView() {
   const { t, lang } = useI18n();

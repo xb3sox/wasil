@@ -29,7 +29,7 @@ import { WIDGET_PALETTE as WIDGET_COLORS } from "@/lib/widget-brand";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
 import {
-  Archive, ArrowLeft, Bot, Check, ChevronDown, Copy, Ellipsis, ExternalLink, MessageCircle,
+  Archive, ArrowLeft, Bot, CalendarDays, Check, ChevronDown, Copy, Ellipsis, ExternalLink, MessageCircle,
   MessagesSquare, Pause, Play, Plus, Rocket, Sparkles, Trash2, X,
   UserPlus, UserRoundCog,
 } from "lucide-react";
@@ -262,6 +262,16 @@ export function AgentDetail() {
   const onActionsDirty = React.useCallback((d: boolean) => setTabDirty("actions", d), [setTabDirty]);
   const onChannelsDirty = React.useCallback((d: boolean) => setTabDirty("channels", d), [setTabDirty]);
   const onSettingsDirty = React.useCallback((d: boolean) => setTabDirty("settings", d), [setTabDirty]);
+
+  // Cross-view guard: mirror "any tab dirty" into the store so leaving this
+  // view through the sidebar asks before discarding (the tab-switch confirm
+  // below only covers moves between tabs).
+  const setAgentDirty = useApp((s) => s.setAgentDirty);
+  const anyTabDirty = Object.values(dirtyTabs).some(Boolean);
+  React.useEffect(() => {
+    setAgentDirty(anyTabDirty);
+    return () => setAgentDirty(false);
+  }, [anyTabDirty, setAgentDirty]);
 
   const requestTab = (next: string) => {
     if (next === activeTab) return;
@@ -579,11 +589,12 @@ function OverviewTab({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         <StatCard label={t("agents.statConversations")} value={fmtNumber(stats?.conversations30d ?? 0, lang)} icon={MessagesSquare} loading={loading} />
         <StatCard label={t("agents.statMessages")} value={fmtNumber(stats?.messages30d ?? 0, lang)} icon={MessageCircle} loading={loading} tone="primary" />
         <StatCard label={t("agents.statEscalations")} value={fmtNumber(stats?.escalations30d ?? 0, lang)} icon={UserRoundCog} loading={loading} tone="warning" />
         <StatCard label={t("agents.statLeads")} value={fmtNumber(stats?.leads30d ?? 0, lang)} icon={UserPlus} loading={loading} tone="success" />
+        <StatCard label={t("nav.appointments")} value={fmtNumber(stats?.appointments30d ?? 0, lang)} icon={CalendarDays} loading={loading} />
       </div>
 
       <div className="rounded-xl border bg-card p-4">
@@ -1334,6 +1345,60 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
   const copyTimerRef = React.useRef<number | null>(null);
   const [baseline, setBaseline] = React.useState<ChBaseline>(() => widgetBaselineOf(agent));
 
+  // Allowed-origin allowlist (widget hotlinking gate). Server semantics: an
+  // empty list = allow every site; otherwise only listed hosts may embed.
+  const [origins, setOrigins] = React.useState<string[]>(agent.allowedOrigins ?? []);
+  const [originsBaseline, setOriginsBaseline] = React.useState<string[]>(agent.allowedOrigins ?? []);
+  const [originErrors, setOriginErrors] = React.useState<Record<number, boolean>>({});
+  const seededOriginsRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (seededOriginsRef.current === agent.id) return;
+    seededOriginsRef.current = agent.id;
+    setOrigins(agent.allowedOrigins ?? []);
+    setOriginsBaseline(agent.allowedOrigins ?? []);
+  }, [agent.id, agent.allowedOrigins]);
+
+  const originsDirty = JSON.stringify(origins) !== JSON.stringify(originsBaseline);
+
+  const originsMut = useMutation({
+    mutationFn: (list: string[]) => api.agents.update(agent.id, { allowedOrigins: list }),
+    onSuccess: (_d, list) => {
+      setOrigins(list);
+      setOriginsBaseline(list);
+      setOriginErrors({});
+      toast(t("agents.savedToast"));
+      invalidate();
+    },
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
+  });
+
+  // Strip scheme + path so "https://www.example.com/page" normalizes to what
+  // the server-side origin check compares (host[:port]); then validate shape.
+  const normalizeOriginInput = (raw: string) =>
+    raw
+      .trim()
+      .replace(/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//, "")
+      .replace(/\/.*/, "")
+      .toLowerCase();
+  const ORIGIN_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d{1,5})?$/;
+
+  const saveOrigins = () => {
+    const cleaned: string[] = [];
+    const errs: Record<number, boolean> = {};
+    origins.forEach((raw, i) => {
+      const host = normalizeOriginInput(raw);
+      if (!raw.trim()) return; // silently drop blank rows, like prompt starters
+      if (!ORIGIN_RE.test(host)) {
+        errs[i] = true;
+        return;
+      }
+      if (!cleaned.includes(host)) cleaned.push(host);
+    });
+    setOriginErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    originsMut.mutate(cleaned);
+  };
+
   const seededWidgetRef = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (seededWidgetRef.current === agent.id) return;
@@ -1379,6 +1444,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
 
   // Dirty = draft differs from the last saved snapshot; reported up so the
   // parent can demand confirmation before a tab switch unmounts the form.
+  // The origins editor shares the tab: its own baseline participates too.
   const dirty =
     color !== baseline.color ||
     position !== baseline.position ||
@@ -1388,7 +1454,8 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     showBranding !== baseline.showBranding ||
     delayRaw !== baseline.delayRaw ||
     hideBranding !== baseline.hideBranding ||
-    avatarInitial !== baseline.avatarInitial;
+    avatarInitial !== baseline.avatarInitial ||
+    originsDirty;
 
   React.useEffect(() => {
     onDirtyChange?.(dirty);
@@ -1590,6 +1657,62 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
           <code>{snippet}</code>
         </pre>
         <p className="mt-2 text-xs text-muted-foreground">{t("agents.chEmbedNote")}</p>
+      </SectionCard>
+
+      <SectionCard title={t("agents.originsTitle")} subtitle={t("agents.originsSub")}>
+        <fieldset disabled={!canManage} className="flex flex-col gap-3 disabled:opacity-70">
+          {origins.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t("agents.originsAll")}</p>
+          ) : null}
+          <div className="flex flex-col gap-2">
+            {origins.map((o, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <Input
+                  value={o}
+                  onChange={(e) => {
+                    setOrigins((prev) => prev.map((p, j) => (j === i ? e.target.value : p)));
+                    if (originErrors[i]) setOriginErrors((prev) => ({ ...prev, [i]: false }));
+                  }}
+                  dir="ltr"
+                  placeholder={t("agents.originsPh")}
+                  aria-invalid={!!originErrors[i]}
+                  aria-label={`${t("agents.originsTitle")} ${i + 1}`}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                  onClick={() => setOrigins((prev) => prev.filter((_, j) => j !== i))}
+                  aria-label={t("common.remove")}
+                >
+                  <X className="size-4" aria-hidden />
+                </Button>
+              </div>
+            ))}
+            {origins.map((o, i) =>
+              originErrors[i] ? (
+                <p key={`err-${i}`} className="text-xs text-destructive" role="alert">{t("agents.originsInvalid")}</p>
+              ) : null,
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={origins.length >= 20}
+              onClick={() => setOrigins((prev) => [...prev, ""])}
+            >
+              <Plus className="size-4" aria-hidden />
+              {t("agents.originsAdd")}
+            </Button>
+            <Button onClick={saveOrigins} disabled={!canManage || originsMut.isPending || (!originsDirty && origins.length > 0)}>
+              {originsMut.isPending ? <Spinner /> : null}
+              {t("common.save")}
+            </Button>
+          </div>
+        </fieldset>
       </SectionCard>
     </div>
   );

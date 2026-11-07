@@ -80,7 +80,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
       setStepError(null);
       setBusinessName(activeOrg?.name ?? "");
       setWebsite("");
-      setDescription("", );
+      setDescription("");
       setPurpose("SUPPORT");
       setPending([]);
       setKnCount(0);
@@ -173,6 +173,17 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
       if (!description.trim()) {
         setStepError(t("agents.bizDescRequired"));
         return;
+      }
+      // The website field is REAL, not decoration: a valid site URL becomes a
+      // pending knowledge source the user can review (and remove) in the
+      // knowledge step — exactly what bizWebsiteHint promises. Auto-https
+      // matches the knowledge step's own normalization.
+      const siteRaw = website.trim();
+      if (siteRaw) {
+        const u = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(siteRaw) ? siteRaw : `https://${siteRaw}`;
+        if (isValidHttpUrl(u) && !pending.some((s) => s.kind === "URL" && s.url === u)) {
+          addPending({ kind: "URL", title: u, url: u });
+        }
       }
       setStep(1);
       return;
@@ -280,21 +291,6 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   placeholder={t("agents.bizNamePh")}
                   aria-describedby={stepError ? "wz-step-error" : undefined}
                 />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label>{t("agents.bizIndustry")}</Label>
-                <Select value={industry} onValueChange={setIndustry}>
-                  <SelectTrigger aria-label={t("agents.bizIndustry")}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ECOMMERCE">{t("agents.indECOMMERCE")}</SelectItem>
-                    <SelectItem value="REAL_ESTATE">{t("agents.indREAL_ESTATE")}</SelectItem>
-                    <SelectItem value="SERVICES">{t("agents.indSERVICES")}</SelectItem>
-                    <SelectItem value="APPOINTMENTS">{t("agents.indAPPOINTMENTS")}</SelectItem>
-                    <SelectItem value="OTHER">{t("agents.indOTHER")}</SelectItem>
-                  </SelectContent>
-                </Select>
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="wz-biz-site">{t("agents.bizWebsite")}</Label>
@@ -487,16 +483,6 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   <span className="font-medium">{t(`agents.tone${tone}`)}</span>
                 </div>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-sm font-semibold">
-                    <Rocket className="size-4 text-primary" aria-hidden />
-                    {t("agents.channelWidget")}
-                  </div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.channelWidgetDesc")}</p>
-                </div>
-                <Switch checked={widgetOn} onCheckedChange={setWidgetOn} aria-label={t("agents.channelWidget")} />
-              </div>
               <p className="text-xs text-muted-foreground">{t("agents.publishNote")}</p>
             </div>
           ) : null}
@@ -541,7 +527,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 <Button variant="outline" onClick={finish} disabled={publishing}>
                   {t("common.finish")}
                 </Button>
-                <Button onClick={() => { void publish(); }} disabled={publishing || !widgetOn || !created || creating}>
+                <Button onClick={() => { void publish(); }} disabled={publishing || !created || creating}>
                   {publishing ? <Spinner /> : <Rocket className="size-4" aria-hidden />}
                   {t("agents.publish")}
                 </Button>

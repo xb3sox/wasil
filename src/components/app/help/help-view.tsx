@@ -1,10 +1,10 @@
 "use client";
 import * as React from "react";
 import {
-  Bot, CreditCard, LifeBuoy, Plug, Rocket, Search, SearchX, ShieldCheck, Users, X,
+  Bot, Code2, CreditCard, LifeBuoy, Plug, Rocket, Search, SearchX, ShieldCheck, Users, X,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { useApp } from "@/lib/store";
+import { useApp, can } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { EmptyState } from "@/components/shared/ui-bits";
@@ -92,6 +92,21 @@ const CATEGORIES: Record<"ar" | "en", Cat[]> = {
         },
       ],
     },
+    {
+      id: "dev",
+      icon: Code2,
+      title: "واجهة المطورين",
+      faqs: [
+        {
+          q: "كيف أرسل رسالة للوكيل عبر REST API؟",
+          a: 'أنشئ مفتاح API من «الإعدادات ← التكاملات» ثم: POST /api/v1/messages مع الترويسة Authorization: Bearer wasil_… والمحتوى JSON {"publicId" (معرّف الوكيل العام), "message"}. الرد JSON يجمع الرد الكامل مع الاقتباسات. الحد 30 طلبًا/دقيقة لكل IP، وتُحتسب الرسائل من الحصة الشهرية.',
+        },
+        {
+          q: "ما أحداث الويب هوك المتاحة؟",
+          a: 'lead.created و conversation.escalated و appointment.created — يُرسل كل حدث كـ POST موقّع HMAC-SHA256 في الترويسة x-wasil-signature بصيغة sha256=…، ويمكنك اختبار الاستقبال بزر «اختبار» في صفحة التكاملات.',
+        },
+      ],
+    },
   ],
   en: [
     {
@@ -161,6 +176,21 @@ const CATEGORIES: Record<"ar" | "en", Cat[]> = {
         },
       ],
     },
+    {
+      id: "dev",
+      icon: Code2,
+      title: "Developer API",
+      faqs: [
+        {
+          q: "How do I message an agent over the REST API?",
+          a: 'Create an API key under Settings → Integrations, then POST /api/v1/messages with the header Authorization: Bearer wasil_… and a JSON body {"publicId" (the agent\'s public id), "message"}. The reply arrives as one JSON answer with citations. Rate limit: 30 requests/min per IP; messages count against your monthly quota.',
+        },
+        {
+          q: "Which webhook events can I subscribe to?",
+          a: 'lead.created, conversation.escalated and appointment.created — each arrives as an HMAC-SHA256 signed POST in the x-wasil-signature header (sha256=…). Use the Test button on the Integrations page to verify your receiver.',
+        },
+      ],
+    },
   ],
 } as const;
 
@@ -209,6 +239,7 @@ export function HelpView() {
   const { lang } = useI18n();
   const c = COPY[lang];
   const navigate = useApp((s) => s.navigate);
+  const activeRole = useApp((s) => s.activeRole);
   const [query, setQuery] = React.useState("");
   const q = query.trim().toLowerCase();
 
@@ -218,11 +249,14 @@ export function HelpView() {
     ? categories.flatMap((cat) => cat.faqs.filter((f) => f.q.toLowerCase().includes(q) || f.a.toLowerCase().includes(q)).map((faq) => ({ cat, faq })))
     : [];
 
-  const quick = [
-    { icon: Bot, label: c.qaAgents, sub: c.qaAgentsSub, view: "agents" as const },
-    { icon: Plug, label: c.qaChannels, sub: c.qaChannelsSub, view: "channels" as const },
-    { icon: CreditCard, label: c.qaBilling, sub: c.qaBillingSub, view: "billing" as const },
+  // Role-filtered: deep-linking a gated view just bounces back to Overview
+  // with a toast — hide what the current role cannot actually open.
+  const allQuick = [
+    { icon: Bot, label: c.qaAgents, sub: c.qaAgentsSub, view: "agents" as const, minRole: "AGENT_MANAGER" as const },
+    { icon: Plug, label: c.qaChannels, sub: c.qaChannelsSub, view: "channels" as const, minRole: "ADMIN" as const },
+    { icon: CreditCard, label: c.qaBilling, sub: c.qaBillingSub, view: "billing" as const, minRole: "ADMIN" as const },
   ];
+  const quick = allQuick.filter((a) => can(activeRole, a.minRole));
 
   return (
     <div className="mx-auto max-w-3xl">

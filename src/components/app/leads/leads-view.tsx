@@ -5,10 +5,8 @@ import * as React from "react";
 import { useInfiniteQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import {
   api,
-  ApiError,
+  downloadCsv,
   errorMessage,
-  getActiveOrgClientId,
-  getSessionToken,
 } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
@@ -49,7 +47,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import { Avatar, destructiveDialogAction, EmptyState, PageHeader, Spinner, StatusBadge } from "@/components/shared/ui-bits";
-import { CalendarClock, Download, Mail, MessageSquareText, Phone, Plus, Search, Trash2, UserPlus } from "lucide-react";
+import { CalendarClock, Download, MessageSquareText, Plus, Search, Trash2, UserPlus } from "lucide-react";
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
 
@@ -71,57 +69,10 @@ function sourceLabel(lead: LeadDTO, t: (k: string) => string): string {
   }
 }
 
-/** Auth headers mirroring api.ts request() — bearer token + active-org for embedded iframes. */
-function requestAuthHeaders(): Record<string, string> {
-  const h: Record<string, string> = {};
-  const token = getSessionToken();
-  if (token) h["authorization"] = `Bearer ${token}`;
-  const org = getActiveOrgClientId();
-  if (org) h["x-active-org"] = org;
-  return h;
-}
-
 // Loose client-side checks for the manual-add dialog — catching obvious typos
 // only, not full RFC compliance (the server stays the source of truth).
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^\+?[0-9\s-]{8,20}$/;
-
-/**
- * CSV export via fetch + blob download. `window.location.href` downloads gave
- * no error signal — a failed export navigated the whole dashboard to the JSON
- * error body. Preserves the server filename from Content-Disposition and
- * revokes the object URL once the browser has picked the download up.
- */
-async function downloadCsv(path: string, fallbackName: string): Promise<void> {
-  const res = await fetch(path, { headers: requestAuthHeaders() });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { code?: string; message?: string } | null;
-    throw new ApiError(body?.code ?? "INTERNAL", body?.message ?? res.statusText, res.status);
-  }
-  const cd = res.headers.get("content-disposition");
-  const m = cd ? /filename="?([^";]+)"?/i.exec(cd) : null;
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = m?.[1] ?? fallbackName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-/**
- * DELETE /api/leads/[id] — the api client has no leads.remove() yet, so this
- * request mirrors its headers/error envelope locally.
- */
-async function deleteLeadRequest(id: string): Promise<void> {
-  const res = await fetch(`/api/leads/${id}`, { method: "DELETE", headers: requestAuthHeaders() });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { code?: string; message?: string } | null;
-    throw new ApiError(body?.code ?? "INTERNAL", body?.message ?? res.statusText, res.status);
-  }
-}
 
 export function LeadsView() {
   const { t, lang, dir } = useI18n();
@@ -199,7 +150,7 @@ export function LeadsView() {
   // Row-level delete — the API route exists but no UI surfaced it (Task 2-e).
   const [deleteTarget, setDeleteTarget] = React.useState<LeadDTO | null>(null);
   const deleteMut = useMutation({
-    mutationFn: (lead: LeadDTO) => deleteLeadRequest(lead.id),
+    mutationFn: (lead: LeadDTO) => api.leads.remove(lead.id),
     onSuccess: (_d, lead) => {
       qc.invalidateQueries({ queryKey: ["leads"] });
       // Drop the details sheet if it was showing the deleted lead.
@@ -558,6 +509,49 @@ function LeadSheetBody({
   // instead of waiting for the list refetch.
   const [status, setStatus] = React.useState<LeadStatus>(lead.status);
 
+  // Contact-info editing — the backend PATCH accepts name/phone/email/interest;
+  // the sheet previously exposed only status + notes, leaving the rest
+  // API-only. Baseline dirty-tracking mirrors the notes editor below.
+  const [info, setInfo] = React.useState({
+    name: lead.name,
+    phone: lead.phone ?? "",
+    email: lead.email ?? "",
+    interest: lead.interest ?? "",
+  });
+  const [infoErrors, setInfoErrors] = React.useState<{ phone?: string; email?: string }>({});
+  const infoDirty =
+    info.name !== lead.name ||
+    info.phone !== (lead.phone ?? "") ||
+    info.email !== (lead.email ?? "") ||
+    info.interest !== (lead.interest ?? "");
+
+  const infoMut = useMutation({
+    mutationFn: () =>
+      api.leads.update(lead.id, {
+        name: info.name.trim(),
+        phone: info.phone.trim() || null,
+        email: info.email.trim() || null,
+        interest: info.interest.trim() || null,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      toast(t("common.success"));
+    },
+    onError: (err) =>
+      toast.error(t("common.error"), { description: errorMessage(err) }),
+  });
+
+  const saveInfo = () => {
+    if (!info.name.trim()) return;
+    // Same soft checks as the manual-add dialog — filled-but-invalid stays.
+    const next: typeof infoErrors = {};
+    if (info.email.trim() && !EMAIL_RE.test(info.email.trim())) next.email = t("datafix.emailInvalid");
+    if (info.phone.trim() && !PHONE_RE.test(info.phone.trim())) next.phone = t("datafix.phoneInvalid");
+    setInfoErrors(next);
+    if (next.email || next.phone) return;
+    infoMut.mutate();
+  };
+
   const statusMut = useMutation({
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
     onSuccess: () => {
@@ -602,33 +596,62 @@ function LeadSheetBody({
       <ScrollArea className="flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
         <div className="flex flex-col gap-4 px-4 pb-4">
         <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">{t("common.phone")}</p>
-            {lead.phone ? (
-              <p className="mt-0.5 flex items-center gap-1.5 text-sm">
-                <Phone className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <span dir="ltr">{lead.phone}</span>
-              </p>
-            ) : (
-              <p className="mt-0.5 text-sm text-muted-foreground">—</p>
-            )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="lead-edit-name">{t("common.name")}</Label>
+            <Input
+              id="lead-edit-name"
+              value={info.name}
+              onChange={(e) => setInfo((s) => ({ ...s, name: e.target.value }))}
+              disabled={!canAgent || infoMut.isPending}
+            />
           </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">{t("common.email")}</p>
-            {lead.email ? (
-              <p className="mt-0.5 flex items-center gap-1.5 break-all text-sm">
-                <Mail className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <span dir="ltr" className="break-all">{lead.email}</span>
-              </p>
-            ) : (
-              <p className="mt-0.5 text-sm text-muted-foreground">—</p>
-            )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="lead-edit-phone">{t("common.phone")}</Label>
+            <Input
+              id="lead-edit-phone"
+              value={info.phone}
+              onChange={(e) => {
+                setInfo((s) => ({ ...s, phone: e.target.value }));
+                if (infoErrors.phone) setInfoErrors((p) => ({ ...p, phone: undefined }));
+              }}
+              dir="ltr"
+              inputMode="tel"
+              disabled={!canAgent || infoMut.isPending}
+              aria-invalid={!!infoErrors.phone}
+            />
+            {infoErrors.phone ? (
+              <p className="text-xs text-destructive" role="alert">{infoErrors.phone}</p>
+            ) : null}
           </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.interest")}</p>
-            <p className="mt-0.5 text-sm">{lead.interest || "—"}</p>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="lead-edit-email">{t("common.email")}</Label>
+            <Input
+              id="lead-edit-email"
+              value={info.email}
+              onChange={(e) => {
+                setInfo((s) => ({ ...s, email: e.target.value }));
+                if (infoErrors.email) setInfoErrors((p) => ({ ...p, email: undefined }));
+              }}
+              dir="ltr"
+              type="email"
+              inputMode="email"
+              disabled={!canAgent || infoMut.isPending}
+              aria-invalid={!!infoErrors.email}
+            />
+            {infoErrors.email ? (
+              <p className="text-xs text-destructive" role="alert">{infoErrors.email}</p>
+            ) : null}
           </div>
-          <div className="min-w-0">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="lead-edit-interest">{t("biz.leads.interest")}</Label>
+            <Input
+              id="lead-edit-interest"
+              value={info.interest}
+              onChange={(e) => setInfo((s) => ({ ...s, interest: e.target.value }))}
+              disabled={!canAgent || infoMut.isPending}
+            />
+          </div>
+          <div className="min-w-0 sm:col-span-2">
             <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colCreated")}</p>
             <p className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums">
               <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -639,6 +662,18 @@ function LeadSheetBody({
             <p className="text-xs font-medium text-muted-foreground">{t("biz.leads.colAssignee")}</p>
             <p className="mt-0.5 text-sm">{lead.assignedUserName ?? "—"}</p>
           </div>
+          {canAgent ? (
+            <div className="sm:col-span-2">
+              <Button
+                size="sm"
+                onClick={saveInfo}
+                disabled={infoMut.isPending || !infoDirty || !info.name.trim()}
+              >
+                {infoMut.isPending ? <Spinner className="size-4" /> : null}
+                {t("common.save")}
+              </Button>
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-1.5">

@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PageHeader, SectionCard, EmptyState, StatusBadge, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { PageHeader, SectionCard, EmptyState, StatusBadge, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -144,6 +144,10 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
 
       {agentsQ.isLoading ? (
         <Skeleton className="h-10 w-full rounded-md" />
+      ) : agentsQ.isError ? (
+        // A failed agents fetch must not masquerade as "no agents yet" —
+        // that would send the user to create an agent that already exists.
+        <ErrRetry onRetry={() => void agentsQ.refetch()} />
       ) : !eligible.length ? (
         <EmptyState icon={Bot} title={t("ch.noAgents")} action={<Button variant="outline" size="sm" onClick={() => navigate("agents")}>{t("ch.goAgents")}</Button>} />
       ) : (

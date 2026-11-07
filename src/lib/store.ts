@@ -77,12 +77,16 @@ interface AppState {
   // Workspace settings form reports unsaved edits; navigate() asks before
   // discarding them (view switches unmount views, silently dropping input).
   settingsDirty: boolean;
+  // Same contract for agent-detail's four dirty tab forms — without it a
+  // sidebar navigation silently discards the draft the tab guard protects.
+  agentDirty: boolean;
   setUser: (u: AuthUser | null) => void;
   setActiveOrg: (org: OrgDTO | null, role: Role | null) => void;
   navigate: (view: View, opts?: { agentId?: string; conversationId?: string }) => void;
   /** Raw state transition — no dirty check, no history push (popstate/boot restore). */
   applyNavigation: (view: View, opts?: { agentId?: string; conversationId?: string }) => void;
   setSettingsDirty: (dirty: boolean) => void;
+  setAgentDirty: (dirty: boolean) => void;
   setSidebarOpen: (open: boolean) => void;
   setOrgSelectorOpen: (open: boolean) => void;
 }
@@ -97,6 +101,7 @@ export const useApp = create<AppState>((set, get) => ({
   sidebarOpen: false,
   orgSelectorOpen: false,
   settingsDirty: false,
+  agentDirty: false,
   setUser: (user) => set({ user }),
   setActiveOrg: (activeOrg, activeRole) => set({ activeOrg, activeRole }),
   applyNavigation: (view, opts) =>
@@ -116,11 +121,12 @@ export const useApp = create<AppState>((set, get) => ({
       return;
     }
     // Unsaved-changes guard — only for signed-in in-app navigations that leave
-    // settings (logout/org-switch clear the user first, so they pass through).
+    // settings or an agent detail view (logout/org-switch clear the user first,
+    // so they pass through).
+    const leavingDirtySettings = s.view === "settings" && view !== "settings" && s.settingsDirty;
+    const leavingDirtyAgent = s.view === "agent-detail" && view !== "agent-detail" && s.agentDirty;
     if (
-      s.view === "settings" &&
-      view !== "settings" &&
-      s.settingsDirty &&
+      (leavingDirtySettings || leavingDirtyAgent) &&
       s.user &&
       s.activeOrg &&
       typeof window !== "undefined" &&
@@ -128,11 +134,11 @@ export const useApp = create<AppState>((set, get) => ({
       // other language into whichever UI was active.
       !window.confirm(
         wasilLang() === "ar"
-          ? "لديك تغييرات غير محفوظة في الإعدادات — المغادرة دون حفظ؟"
-          : "You have unsaved settings changes — leave without saving?",
+          ? "لديك تغييرات غير محفوظة — المغادرة دون حفظ؟"
+          : "You have unsaved changes — leave without saving?",
       )
     ) {
-      return; // aborted — stay on settings
+      return; // aborted — stay on the current view
     }
     const agentId = opts?.agentId ?? (view === "agent-detail" ? s.agentId : null);
     const conversationId = opts?.conversationId ?? null;
@@ -152,6 +158,7 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
   setSettingsDirty: (settingsDirty) => set({ settingsDirty }),
+  setAgentDirty: (agentDirty) => set({ agentDirty }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setOrgSelectorOpen: (orgSelectorOpen) => set({ orgSelectorOpen }),
 }));

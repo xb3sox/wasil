@@ -7,7 +7,7 @@ import {
   AlertTriangle, Ban, Bot, Building2, FlaskConical, MessageSquare, MessagesSquare, RefreshCw, Users,
 } from "lucide-react";
 import type { PlanId, PlatformTenant } from "@/lib/types";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf } from "@/lib/plans";
@@ -52,10 +52,20 @@ export function PlatformView() {
   // derived from variables so only the touched row's controls disable.
   const orgAction = useMutation({
     mutationFn: (body: OrgActionInput) => api.platform.orgAction(body),
-    onSuccess: () => {
+    onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ["platform", "overview"] });
+      if (v.action === "SET_PLAN") {
+        // Instant-apply is deliberate for staff ops (suspend keeps its own
+        // confirm); the toast is the audit trail users see, and a failed
+        // PATCH reverts the Select via the refetch above.
+        const tn = tenants.find((x) => x.id === v.orgId);
+        if (tn && v.plan) {
+          toast(t("pl.planSet", { name: tn.name, plan: planName(v.plan) }));
+        }
+      }
     },
-    onError: () => toast.error(t("pl.actionFailed")),
+    onError: (err) =>
+      toast.error(t("pl.actionFailed"), { description: errorMessage(err) }),
   });
 
   const k = overview.data?.kpis;
@@ -78,7 +88,7 @@ export function PlatformView() {
       ) : overview.isError ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
           <AlertTriangle className="size-4" />
-          <span>{t("pl.actionFailed")}</span>
+          <span>{errorMessage(overview.error)}</span>
           <Button variant="outline" size="sm" onClick={() => void overview.refetch()}>
             <RefreshCw className="size-3.5" />
             {t("common.retry")}
