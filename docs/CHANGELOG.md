@@ -13,10 +13,28 @@ Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
   `bun run test` (tenant-isolation & security pins; commits `73c0846` + hardening `4846ad2`).
 - **Known open bug:** knowledge file upload — client posts to `/api/knowledge/upload`
   (`src/lib/api.ts`) but the route is absent from the tree → 404. Fix scoped in ISSUE-015.
-- Production-readiness roadmap: 46 issues in `issues/` (32 open · 14 closed, gate = ISSUE-036).
+- Production-readiness roadmap: 46 issues in `issues/` (28 open · 18 closed, gate = ISSUE-036).
   Externally blocked: live WhatsApp (Meta), Saudi PSP, ZATCA, native shells.
 
 ## Changelog (one entry per review round; newest first)
+
+### [2026-11-07] — governance closure batch + production runbooks (ISSUE-002/003/011/021)
+- **002 closed** (verified complete: CONTRIBUTING.md + PR template landed earlier;
+  commitlint skipped permanently by design).
+- **003 closed**: CODEOWNERS moved root → `.github/` (+ /src/ /docs/ lines, TODO marker);
+  feature_request.yml gained the optional EP1–EP9 epic dropdown (tracker taxonomy 1:1).
+  Deferred (externally gated): contact_links URL + labels sync — need the GitHub remote.
+- **011 closed**: dependabot.yml gained the `docker` ecosystem; report-only
+  `.github/workflows/advisories.yml` created (weekly `bun audit`, always green, findings
+  as ::warning + step summary; `bun audit` verified working on bun 1.3.14; ci.yml
+  untouched). All six .github YAML files parse (js-yaml).
+- **021 closed**: `docs/runbooks/` — README index + 5 runbooks (server-down,
+  memory-pressure, gateway-5xx, db-locked-migration, rollback), fixed
+  Symptoms→Diagnosis→Action→Verify skeleton, ≤72 lines each, facts cited by reference.
+  Diagnosis commands executed verbatim in-sandbox; verification surfaced a live unguarded
+  over-limit state (2.23GB anon, watchdog not running) — remediated by starting the
+  watchdog: controlled restart, health 200 in ~15s, forensics preserved, steady 1.36–1.44GB.
+- Verified: 139 tests passing (2 todo) · typecheck 0 · lint 0 errors · health 200.
 
 ### [2026-11-06] — docs consolidation + cleanup (ISSUE-008)
 - `docs/` tree live: `docs/decisions/DECISIONS.md` (ADR index D1–D19 added), `docs/TASKS.md`,

@@ -35,7 +35,7 @@ Unit tests are pure; integration tests invoke route handlers as direct function 
 | `docs/TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
 | `docs/CHANGELOG.md` | Changelog (Keep-a-Changelog style) + standing verification results |
 | `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |
-| `docs/runbooks/` | Reserved for production runbooks (ISSUE-021) |
+| `docs/runbooks/` | Production runbooks — 5 scenarios (server-down, memory-pressure, gateway-5xx, db-locked-migration, rollback) |
 | `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots |
 | `.env.example` | Annotated env variable list |
 

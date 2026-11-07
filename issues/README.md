@@ -101,7 +101,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-018 | closed | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
 | ISSUE-019 | open | 019-sentry-wiring-alert-policy.md | Sentry wiring + alert policy | EP5 | medium | ISSUE-018 |
 | ISSUE-020 | open | 020-health-endpoint-uptime.md | Health endpoint depth + uptime monitoring | EP5 | medium | — |
-| ISSUE-021 | open | 021-production-runbooks.md | Production runbooks (5 scenarios) | EP5 | high | — |
+| ISSUE-021 | closed | 021-production-runbooks.md | Production runbooks (5 scenarios) | EP5 | high | — |
 | ISSUE-022 | open | 022-i18n-parity-ci.md | i18n AR/EN parity CI + server messages | EP6 | medium | — |
 | ISSUE-023 | open | 023-accessibility-audit.md | Accessibility audit + fixes | EP6 | high | — |
 | ISSUE-024 | open | 024-performance-budgets-ci.md | Performance budgets in CI | EP6 | medium | — |
