@@ -187,6 +187,9 @@ export function AgentDetail() {
   const navigate = useApp((s) => s.navigate);
   const activeRole = useApp((s) => s.activeRole);
   const canManage = can(activeRole, "AGENT_MANAGER");
+  // Server enforces ADMIN for DELETE /api/agents/[id] — gating here too means
+  // AGENT_MANAGERs never see a guaranteed-403 button (mirrors agents-view).
+  const canDelete = can(activeRole, "ADMIN");
 
   const agentQ = useQuery({
     queryKey: ["agent", agentId],
@@ -406,10 +409,12 @@ export function AgentDetail() {
                     </DropdownMenuItem>
                   ) : null}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
-                    <Trash2 className="size-4" aria-hidden />
-                    {t("agents.menuDelete")}
-                  </DropdownMenuItem>
+                  {canDelete ? (
+                    <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+                      <Trash2 className="size-4" aria-hidden />
+                      {t("agents.menuDelete")}
+                    </DropdownMenuItem>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : (
@@ -511,7 +516,7 @@ export function AgentDetail() {
         </TabsContent>
 
         <TabsContent value="settings" className="outline-none">
-          <SettingsTab agent={agent} canManage={canManage} invalidate={invalidateAgent} onDirtyChange={onSettingsDirty} />
+          <SettingsTab agent={agent} canManage={canManage} canDelete={canDelete} invalidate={invalidateAgent} onDirtyChange={onSettingsDirty} />
         </TabsContent>
       </Tabs>
     </div>
@@ -1609,7 +1614,7 @@ function metaBaselineOf(a: AgentDTO): SetBaseline {
   };
 }
 
-function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
+function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; canDelete: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const navigate = useApp((s) => s.navigate);
@@ -1752,6 +1757,9 @@ function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
         </fieldset>
       </SectionCard>
 
+      {/* ADMIN-only: the server rejects DELETE for AGENT_MANAGER, so the zone
+          is hidden entirely below ADMIN rather than rendered disabled. */}
+      {canDelete ? (
       <section className="rounded-xl border border-destructive/40 bg-destructive/5 p-4" aria-label={t("agents.dangerTitle")}>
         <h2 className="text-sm font-bold text-destructive">{t("agents.dangerTitle")}</h2>
         <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">{t("agents.dangerDesc")}</p>
@@ -1784,6 +1792,7 @@ function SettingsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
           </AlertDialogContent>
         </AlertDialog>
       </section>
+      ) : null}
     </div>
   );
 }

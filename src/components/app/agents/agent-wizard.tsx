@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -51,7 +50,6 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
 
   // Step 1 — business
   const [businessName, setBusinessName] = React.useState("");
-  const [industry, setIndustry] = React.useState("ECOMMERCE");
   const [website, setWebsite] = React.useState("");
   const [description, setDescription] = React.useState("");
 
@@ -75,16 +73,14 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
   const [publishing, setPublishing] = React.useState(false);
-  const [widgetOn, setWidgetOn] = React.useState(true);
 
   React.useEffect(() => {
     if (open) {
       setStep(0);
       setStepError(null);
       setBusinessName(activeOrg?.name ?? "");
-      setIndustry("ECOMMERCE");
       setWebsite("");
-      setDescription("");
+      setDescription("", );
       setPurpose("SUPPORT");
       setPending([]);
       setKnCount(0);
@@ -93,7 +89,6 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
       setGreeting("");
       setLanguage("ar");
       setResponseLength("BALANCED");
-      setWidgetOn(true);
       setCreated(null);
       setCreating(false);
       setCreateError(null);
