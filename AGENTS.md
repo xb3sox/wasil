@@ -1,8 +1,9 @@
 # AGENTS.md — Wasil AI (واصل AI)
 
 Shared guidance for every AI coding agent (and human) in this repo. **Read this file
-first**, then `README.md` (docs map). One source of truth per topic: why → `DECISIONS.md`
-· product scope → `TASKS.md` · what changed → `CHANGELOG.md` · work items → `issues/`.
+first**, then `README.md` (docs map). One source of truth per topic: why →
+`docs/decisions/DECISIONS.md` · product scope → `docs/TASKS.md` · what changed →
+`docs/CHANGELOG.md` · work items → `issues/`.
 
 ## Stack (do not swap without an ADR)
 
@@ -18,7 +19,7 @@ first**, then `README.md` (docs map). One source of truth per topic: why → `DE
 | Task | Command |
 |---|---|
 | Dev server | `bun run dev` (port 3000; tail `dev.log` for errors) |
-| Tests | `bun run test` — vitest, 138 tests. **Never `bun test`** (wrong runner) |
+| Tests | `bun run test` — vitest regression suite. **Never `bun test`** (wrong runner) |
 | Lint / types | `bun run lint` · `bun run typecheck` |
 | Fresh DB | `bun run db:push && bun run db:seed` |
 | Load/memory check | `scripts/load-validate.sh` (dev server must be up) |
@@ -69,8 +70,8 @@ first**, then `README.md` (docs map). One source of truth per topic: why → `DE
 | Need | File |
 |---|---|
 | Human setup & quick start | `README.md` · `CONTRIBUTING.md` |
-| Why X is the way it is | `DECISIONS.md` (ADR D1–D19) |
-| Product scope / milestones | `TASKS.md` |
-| Changelog / status | `CHANGELOG.md` |
+| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D19, indexed) |
+| Product scope / milestones | `docs/TASKS.md` |
+| Changelog / status | `docs/CHANGELOG.md` |
 | Roadmap, waves, agent contract | `issues/README.md` |
 | History (frozen) | `docs/archive/` |

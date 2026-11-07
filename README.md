@@ -23,7 +23,7 @@ Demo accounts (only when `DEMO_MODE=true`, password `demo1234`):
 
 ## Tests
 ```bash
-bun run test     # vitest regression suite (ISSUE-031) — 138 tests, no server needed
+bun run test     # vitest regression suite — no server needed
 ```
 Unit tests are pure; integration tests invoke route handlers as direct function calls against a throwaway SQLite DB (`db/test-vitest.db`, pushed by `prisma db push` in globalSetup, deleted on teardown — `next/headers`/`after()` are shimmed at the module boundary, AI SDK is stubbed). Run via `bun run test` — NOT bun's built-in `bun test` runner. CI runs lint + typecheck + tests + build on every push/PR.
 
@@ -31,11 +31,12 @@ Unit tests are pure; integration tests invoke route handlers as direct function 
 | Doc | Purpose |
 |---|---|
 | `AGENTS.md` | **AI-agent entry point** — stack, commands, sandbox law, conventions (shared standard; `CLAUDE.md` points to it) |
-| `DECISIONS.md` | Decision log (ADR-style): architecture, security, sandbox ops (D1–D19) |
-| `TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
-| `CHANGELOG.md` | Concise changelog (Keep-a-Changelog style) + standing verification results |
-| `issues/` | Local markdown issue tracker + production-readiness roadmap: 39 agent-ready issues in `open/`·`in-progress/`·`closed/`, 5 waves, index + assessment + coverage matrix |
-| `docs/archive/` | Frozen full session log (`PROGRESS-rounds-1-10.md`) |
+| `docs/decisions/DECISIONS.md` | Decision log (ADR-style, indexed D1–D19; root stub keeps old links alive) |
+| `docs/TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
+| `docs/CHANGELOG.md` | Changelog (Keep-a-Changelog style) + standing verification results |
+| `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |
+| `docs/runbooks/` | Reserved for production runbooks (ISSUE-021) |
+| `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots |
 | `.env.example` | Annotated env variable list |
 
 ## Community & governance
@@ -57,6 +58,7 @@ prisma/schema.prisma    # SQLite schema (dev db at db/custom.db)
 scripts/               # dev-watchdog.sh (sandbox self-healing), load-validate.sh, seed.ts
                        #   (db:seed — idempotent demo workspace)
 mini-services/         # Optional side services (currently none active)
+docs/                  # decisions/ (ADRs) · TASKS · CHANGELOG · runbooks/ · archive/
 ```
 
 ## Production deployment (Docker)
@@ -71,11 +73,11 @@ Recommended: `REDIS_URL` (only for multi-instance rate limiting), `CRON_SECRET`,
 Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
 
 ## Sandbox dev-ops (self-healing watchdog)
-The sandbox runs with 4GB RAM; without limits the dev server's memory grows under activity until a global kernel OOM-kill terminates it (surfaced to users as "Internal Server Error" from the gateway). dmesg showed the kernel killing `next-server` at anon-rss as low as **1.848GB** — the kill line moves with total sandbox/host pressure. Two layers fix this:
-1. **Root cause** — `next.config.ts` caps Turbopack's internal caches (`experimental.turbopackMemoryLimit: 536870912` = 512MB, tuned stepwise down from 1.5GB: 1.5GB rode the guard with zero headroom; 768MB still let a rapid 12-route compile burst graze it) and the dev script caps the V8 heap (`NODE_OPTIONS=--max-old-space-size=768`).
-2. **Backstop** — `scripts/dev-watchdog.sh` runs detached: **15s** health checks + a guard on the server's **anonymous** memory (>1.72GB → controlled restart; steady state measures ~1.35–1.57GB so normal browsing never trips it, while the guard stays below the lowest observed kernel kill), 120s anti-thrash backoff, a 45s post-restart grace on the memory guard (the pre-warm burst itself can transiently graze the guard — without the grace it re-tripped and looped; v4.1), previous `dev.log` preserved as `dev.log.prev`, and hot routes pre-warmed after every restart (~16s recovery, `GET /` 0.04s warm).
+The 4GB sandbox kernel OOM-kills the dev server when memory grows past ~1.85GB, so two measured caps defend it (full rationale, tuning evidence and incident log: `docs/decisions/DECISIONS.md` D18/D18a/D18b):
+1. **Root cause** — `next.config.ts` caps Turbopack caches at 512MB; the dev script caps the V8 heap at 768MB (`NODE_OPTIONS=--max-old-space-size=768`).
+2. **Backstop** — `scripts/dev-watchdog.sh` polls health + anonymous memory every 15s (guard 1.72GB, 45s post-restart grace, 120s backoff, preserves `dev.log.prev`, pre-warms hot routes → ~16s recovery).
 
-Measured over a full validation (`scripts/load-validate.sh`: 12 routes + 4 real Arabic AI chat turns + 8 min sampling): **0 failed requests, 0 kernel OOM kills, anon stable at 1.44–1.57GB** with no leak across repeated chat cycles (+60MB per burst, released).
+**Law: never run `next build` while the dev server is up** — a co-resident build caused two kernel OOM kills (D18b). Validation harness: `scripts/load-validate.sh` (12 routes + real Arabic AI turns + 8min sampling).
 
 Start once per sandbox boot (log: `dev-watchdog.log`):
 ```bash

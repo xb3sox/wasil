@@ -1,8 +1,9 @@
 # issues — Local Markdown Issue Tracker (master index)
 
 Offline-friendly GitHub Issues alternative. One file = one issue: `open/|in-progress/|closed/NNN-slug.md`
-with front-matter id `ISSUE-NNN`. Evidence base: `REPOSITORY_ASSESSMENT.md` (domain statuses +
-file:line proof) · `COVERAGE_MATRIX.md` (domain → gap → issue map).
+with front-matter id `ISSUE-NNN`. Evidence snapshots (early repo assessment + coverage matrix)
+live frozen in `docs/archive/` — the master index below is the live source of truth.
+Landed-work history lives in `docs/CHANGELOG.md`.
 
 ## Layout & status
 
@@ -21,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-046`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-047`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -73,18 +74,8 @@ All issues carry `agent-ready` + `production-grade`.
 
 ## Landed
 
-- **ISSUE-018** — structured logging + request IDs: `src/lib/server/logger.ts` (JSON-lines, LOG_LEVEL gate, emitter-side PII redaction); `x-request-id` accepted/sanitized/echoed via the http.ts funnels, stamped on funnel log lines + 500 bodies; 24 `console.*` call sites migrated; load-validate full pass. Commits `8aec690`→`782646b` + docs.
-- **ISSUE-039** — IPv4-mapped IPv6 SSRF bypass closed: mapped/compatible forms fully normalized before blocklist matching (`d581097`).
-- **ISSUE-038** — billing period DAY-granular reset (≈30× quota leak) fixed to monthly (`36b7b46`).
-- **ISSUE-037** — per-view SPA error boundaries: crash → fallback → reset → restore, AR/EN, browser-verified (`ebb09ab` + `d86004a`).
-- **ISSUE-032** — type/lint strictness restored in 5 bisectable stages: noImplicitAny, no-unused-vars/no-explicit-any at error, no-console warn + documented allowances (`241ce97`).
-- **ISSUE-006** — root `AGENTS.md` (shared AI-agent standard) + thin `CLAUDE.md` pointer; stack, commands, sandbox memory law, conventions, escalation contract, doc map. Commit `648cd03` + follow-up.
-- **ISSUE-042** — toast consolidated to sonner (129 calls / 15 files); legacy toast/toaster/use-toast + @radix-ui/react-toast removed; browser-verified RTL toast.
-- **ISSUE-041** — ui-bits rewritten over shadcn primitives (spinner/empty/avatar+fallback/card/alert/progress); API-compatible, visual parity verified.
-- **ISSUE-040** — shadcn kit refresh (wave-0): field/input-group/item/kbd/empty/spinner added; 10 components refreshed; RTL-customized dropdown-menu/select/sheet/dialog/alert/card kept local with corrupted selectors fixed; browser-verified RTL pass.
-- **ISSUE-031** — vitest regression suite: 138 tests green (`bun run test`); commits `73c0846` + hardening `4846ad2` (independent-review pass closed 4 MAJOR isolation gaps). Its first run surfaced ISSUE-038 + ISSUE-039.
-- **ISSUE-001** — runtime artifacts untracked + ignored (`db/custom.db`, `upload/*`, `.zscripts/*.pid`); idempotent seed CLI `bun run db:seed` (`scripts/seed.ts`, run with `--conditions react-server`); README Quick start shows `db:push && db:seed`. Historical `agent-ctx/` notes archived to `docs/archive/agent-ctx/` (superset of the issue's delete option).
-- **ISSUE-035 (partial)** — dead Tailwind v3 `tailwind.config.ts` deleted (TW4 CSS-first `@theme` in `globals.css` is authoritative); next/image + next/font remain open.
+See `docs/CHANGELOG.md` (newest first) — every closed issue is recorded there with commit
+hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index below).
 
 ## Master index
 
@@ -97,7 +88,7 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-005 | open | 005-release-flow.md | Release flow: tags, changelog, GHCR | EP1 | medium | ISSUE-002 |
 | ISSUE-006 | closed | 006-agents-md.md | AGENTS.md onboarding for autonomous agents | EP2 | high | — |
 | ISSUE-007 | open | 007-definition-of-done.md | Definition of Done + verification protocol | EP2 | high | — |
-| ISSUE-008 | open | 008-consolidate-docs.md | Consolidate docs/ + ADR index | EP2 | medium | ISSUE-001 |
+| ISSUE-008 | closed | 008-consolidate-docs.md | Consolidate docs/ + ADR index | EP2 | medium | ISSUE-001 |
 | ISSUE-009 | open | 009-csp-nonce-middleware.md | CSP nonce via middleware (drop unsafe-inline) | EP3 | high | — |
 | ISSUE-010 | open | 010-shared-rate-limiting.md | Unify rate limiting; Redis adapter via config | EP3 | high | — |
 | ISSUE-011 | open | 011-security-md-dependabot.md | SECURITY.md + Dependabot | EP3 | high | — |
@@ -150,7 +141,7 @@ All issues carry `agent-ready` + `production-grade`.
 
 ## Agent contract
 
-1. Read the issue + `REPOSITORY_ASSESSMENT.md` do-not-regress list before coding.
+1. Read the issue; the do-not-regress invariants below are binding.
 2. Check `depends_on`; if open, stop and report.
 3. Inspect existing files before modifying; extend, never rebuild working functionality.
 4. Obey **Do Not Modify** scopes; keep diffs minimal.
@@ -160,10 +151,24 @@ All issues carry `agent-ready` + `production-grade`.
 6. Never bypass failing checks, disable security controls, or claim done without running the
    issue's self-verification commands and pasting output.
 7. Update the issue's checkboxes in the PR description; link evidence.
-8. Shared files: after ISSUE-008, `DECISIONS.md` lives at `docs/decisions/DECISIONS.md`
-   (root stub remains) — aim ADR entries there. `.env.example` (010, 014, 015, 018, 019,
-   020, 027, 030, 034) and `ci.yml` (004 owns; 019, 022, 024 add) are multi-issue files —
-   coordinate, one edit wins.
+8. Shared files: `docs/decisions/DECISIONS.md` (root stub remains) — aim ADR entries there.
+   `.env.example` (010, 014, 015, 018, 019, 020, 027, 030, 034) and `ci.yml` (004 owns; 019,
+   022, 024 add) are multi-issue files — coordinate, one edit wins.
+
+## Do-not-regress invariants (binding on every issue)
+
+- CSRF same-origin proof enforced inside `requireAuth/requireUser/requirePlatformAdmin`
+  (`guard.ts`) — never add routes that bypass the guard (D15).
+- Org scoping: orgId resolved server-side from the session only — never trust client-supplied
+  orgId.
+- Webhook HMAC verification fail-closed (`webhooks/whatsapp`) — keep fail-closed semantics.
+- SSE pipeline disconnect-safe with localized error frames (`chat-engine.ts`).
+- Quota reserve → settle → release (D16); failed turns never bill.
+- Chat directive tokens `[[LEAD]] [[APPT]] [[ESCALATE]]` drive the handoff contract — never
+  rename or scrub from persisted rows.
+- Regression suite stays green: `bun run test`; extend pins when changing auth/tenancy/quota/
+  SSRF/webhook behavior.
+- i18n dict discipline: keys never renamed; AR + EN in sync (`src/lib/i18n/dicts/`).
 
 ## Residual risks (carry into execution)
 

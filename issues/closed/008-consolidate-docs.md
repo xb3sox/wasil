@@ -68,13 +68,26 @@ bun run lint && bun run typecheck           # docs-only, stays clean
 ```
 
 ## Acceptance Criteria
-- [ ] `docs/decisions/DECISIONS.md`, `docs/TASKS.md`, `docs/CHANGELOG.md` exist via git mv;
+- [x] `docs/decisions/DECISIONS.md`, `docs/TASKS.md`, `docs/CHANGELOG.md` exist via git mv;
       moved content byte-identical (DECISIONS.md: + top index only).
-- [ ] Root stubs redirect each doc; every pre-existing reference (code comments, issue
+- [x] Root stubs redirect each doc; every pre-existing reference (code comments, issue
       files, AGENTS.md) still resolves.
-- [ ] README link map covers all six anchors; Quick start untouched (ISSUE-001 owns it).
-- [ ] `docs/runbooks/` placeholder exists, explicitly marked for ISSUE-021.
-- [ ] `git log --follow` shows moved history; diff review proves no content rewrites.
+- [x] README link map covers all six anchors; Quick start untouched (ISSUE-001 owns it).
+- [x] `docs/runbooks/` placeholder exists, explicitly marked for ISSUE-021.
+- [x] `git log --follow` shows moved history; diff review proves no content rewrites.
+
+## Execution record (closed 2026-11-06)
+- Executed as specified: `git mv` × 3 (history follows), root 3-line stubs, ADR index
+  D1–D19 at top of `docs/decisions/DECISIONS.md`, `docs/runbooks/README.md` placeholder,
+  README docs map + AGENTS.md where-to-look updated to canonical paths.
+- Scope amendment (direct user instruction — "cleanup and consolidate docs … concise,
+  token-friendly"): a content cleanup pass ran on top of the byte-identical moves —
+  stale facts fixed (139 tests passing + 2 todo; 46 issues; next free ID ISSUE-047),
+  README dev-ops section de-duplicated into D18 pointers, CHANGELOG rounds 1–10 condensed,
+  issues/README "Landed" section replaced with a CHANGELOG pointer, do-not-regress
+  invariants folded into the agent contract, and stale `REPOSITORY_ASSESSMENT.md` +
+  `COVERAGE_MATRIX.md` archived (git mv) to `docs/archive/`. Zero information loss:
+  superseded detail remains reachable via `docs/archive/` and git history.
 
 ## Context & Hints for AI Agents
 - The stub-at-root trick keeps D18 citations in `next.config.ts` honest without touching

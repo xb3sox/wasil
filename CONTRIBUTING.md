@@ -22,7 +22,7 @@ bun run dev                   # http://localhost:3000 — logs in dev.log
 4. Before opening a PR — all green, no exceptions:
 
 ```bash
-bun run test       # vitest regression suite (138+ tests)
+bun run test       # vitest regression suite
 bun run lint
 bun run typecheck
 ```

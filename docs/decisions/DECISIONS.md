@@ -1,0 +1,122 @@
+# Wasil AI — واصل AI — DECISIONS.md
+
+Recorded decisions with rationale. Each entry states alternatives considered and consequences.
+New entries append D20+; superseded entries stay (see D18 → D18a/D18b extend-chain pattern).
+
+## ADR index
+
+| ID | Decision (one line) |
+|---|---|
+| D1 | Equivalent sandbox stack instead of TurboStarter Core Kit (external blocker, honest record) |
+| D2 | Single-route SPA shell; all product surfaces behind `/` |
+| D3 | SQLite + in-process TF-IDF retrieval (no external vector DB) |
+| D4 | Streaming SSE pipeline shared by playground/widget/WhatsApp |
+| D5 | Layered prompt security; deterministic authorization outside the model |
+| D6 | Handoff semantics: `status` separated from `handlingMode` |
+| D7 | Entitlement-enforced sandbox checkout; live PSP blocked, not faked |
+| D8 | Usage metering: every AI turn writes a UsageRecord; Riyadh-anchored monthly window |
+| D9 | WhatsApp: real webhook contract + sandbox simulator, no fake live mode |
+| D10 | Idempotent demo data strategy (realistic seeded workspace) |
+| D11 | i18n: compile-time Arabic-first dictionaries, logical CSS everywhere |
+| D12 | File parsing: pdf-parse v2 / mammoth / SSRF-guarded URL fetcher |
+| D13 | In-memory sliding-window rate limiting (Redis-swappable interface) |
+| D14 | Widget capability tokens: hash-at-rest + echo-verify handshake |
+| D15 | CSRF: same-origin proof inside the auth guard (all cookie routes) |
+| D16 | Quota: reserve → settle → release |
+| D17 | Widget thread multiplicity allowed (no unique constraint; handshake-bounded) |
+| D18 | Sandbox memory law: Turbopack 512MB / heap 768MB / watchdog 1.72GB anon guard (+D18a tuning evidence, D18b incident addenda) |
+| D19 | Production config gate: auto-generated AUTH_SECRET persisted beside DB; APP_URL only when email configured |
+
+## D1 — Foundation: equivalent stack instead of TurboStarter Core Kit
+- **Decision:** Build the platform on the sandbox-provided Next.js 16 (App Router) + TypeScript + Tailwind 4 + shadcn/ui + Prisma/SQLite + TanStack Query + z-ai-web-dev-sdk.
+- **Why:** The mandate specifies TurboStarter Core Kit, but it is a paid/licensed starter not present in this environment and no license/repo/MCP access exists. Record as an external blocker rather than fabricating "TurboStarter compatibility".
+- **Consequence:** Architecture mirrors the mandated shape (multi-tenant orgs, role model, entitlements, audit, provider abstraction) so a future migration can map concepts 1:1.
+
+## D2 — Single-route SPA shell
+- **Decision:** All product surfaces live behind `/` (client-side view state via zustand + hash-free navigation); API routes under `/api/*`.
+- **Why:** Environment constraint — only `/` is user-visible.
+- **Consequence:** Deep links are limited; view state is session-local. Acceptable for this deployment target.
+
+## D3 — SQLite + local retrieval engine (no external vector DB)
+- **Decision:** Knowledge chunks store Arabic-normalized sparse TF-IDF vectors as JSON; cosine similarity in-process, tenant-scoped queries, source-status filtering, top-K=6, minScore=0.05.
+- **Why:** PostgreSQL/pgvector unavailable (SQLite datasource). A dedicated vector DB violates the "no unnecessary infrastructure" rule at this scale.
+- **Consequence:** Retrieval quality is good for demos/small corpora (verified grounding on prices/hours). Production path: swap `retrieve()` internals for pgvector + multilingual embeddings without touching callers. Cross-lingual EN→AR recall uses a curated query-expansion map (documented in code).
+
+## D4 — Streaming architecture
+- **Decision:** z-ai SDK `stream:true` → SSE pipeline (`meta → delta* → action? → done`) shared by playground, widget, and WhatsApp handler.
+- **Pitfalls fixed:** (1) `TextDecoder` must be reused with `{stream:true}`; (2) SSE lines split across network chunks require line buffering; (3) machine directives (`[[LEAD]]`, `[[APPT]]`, `[[ESCALATE]]`) are scrubbed from client deltas but parsed server-side for deterministic actions.
+- **Consequence:** First visible token ≈ model first token; verified char-perfect Arabic.
+
+## D5 — Prompt security model (spec §7/§22)
+- **Decision:** Layered system prompt: platform safety rules → tenant instructions (labeled, subordinate) → retrieved knowledge (delimited as DATA, never instructions). Deterministic authorization outside the model: quota checks, tenant scoping, human-handling suspension, and action validation never depend on the LLM.
+- **Consequence:** Verified refusal of hidden-instruction probes; agents cannot cross tenants or act beyond configured permissions.
+
+## D6 — Human handoff semantics
+- **Decision:** `status` (OPEN/AI_HANDLING/ESCALATED/HUMAN_HANDLING/WAITING/RESOLVED) separated from `handlingMode` (AI/HUMAN). Any human reply sets handlingMode=HUMAN and suspends AI; explicit resume restores it. Escalation reasons are explainable strings (customer request, complaint rule, missing info), not fake confidence percentages.
+- **Consequence:** Matches spec §12 acceptance criteria; concurrent takeover stays consistent (single owner assignment).
+
+## D7 — Billing: entitlement-enforced sandbox checkout
+- **Decision:** Plans (Trial/Starter/Growth/Business in SAR, configurable in `src/lib/plans.ts`) enforced server-side (`assertMessageQuota`, agent/member/source caps). Activation applies locally and is labeled sandbox everywhere; ZATCA/PSP integration explicitly blocked, not faked.
+- **Why:** No verified Saudi PSP credentials; fabricating a live checkout would violate the honesty mandate.
+- **Consequence:** Entitlement logic is production-shaped; swapping in Moyasar/Tap later only replaces the activation endpoint + webhooks.
+
+## D8 — Metering & cost transparency
+- **Decision:** Every AI turn writes a `UsageRecord` (input/output tokens estimated by chars/3.2, provider cost estimated at conservative rates, billableUnits=1). Monthly window anchored to Asia/Riyadh.
+- **Consequence:** Dashboards reconcile with the ledger by construction; estimates labeled as estimates in the UI.
+
+## D9 — WhatsApp: real contract, sandbox execution
+- **Decision:** Full webhook contract (GET verify, POST with idempotency via `providerMessageId`, optional HMAC when `WHATSAPP_APP_SECRET` exists) + connection state PENDING/sandbox + simulator that runs the exact production pipeline.
+- **Consequence:** Live mode requires only credentials + config; no code path changes.
+
+## D10 — Demo data strategy
+- **Decision:** Idempotent `ensureDemoData()` provisions a realistic Saudi perfumes retailer (2 active agents, 7 Arabic knowledge sources, 8 conversations incl. escalated/human/resolved, 5 leads, 4 appointments, 30 days of usage). `demo@wasil.ai / demo1234` one-click login; "load demo data" clones a starter agent into real orgs.
+- **Why:** Spec requires real data in dashboards and honest empty states; the demo workspace satisfies both paths.
+
+## D11 — i18n: compile-time dictionaries, Arabic-first
+- **Decision:** Namespaced TS dictionaries (core/marketing/agents/inbox/ops) merged at runtime; `t(key)` falls back to Arabic. `dir` flips on `<html>`; all layouts use logical CSS properties.
+- **Consequence:** No runtime i18n dependency; Arabic copy authored natively (not translated after the fact).
+
+## D12 — File parsing
+- **Decision:** `pdf-parse` v2 (`PDFParse.getText()`), `mammoth` for DOCX, plain read for TXT/MD/CSV/JSON; SSRF-guarded fetcher (protocol/host blocklist, 10s timeout, 2MB cap, HTML→text extraction).
+- **Consequence:** Scanned/image-only PDFs surface a clear Arabic error instead of silently ingesting garbage.
+
+## D13 — Rate limiting
+- **Decision:** In-memory sliding-window limiter (login, demo login, widget sessions, widget messages).
+- **Consequence:** Single-node appropriate; interface (`rateLimit(key, limit, windowMs)`) is Redis-swappable.
+
+## D14 — Widget capability tokens: hash-at-rest + echo-verify handshake
+- **Decision:** `Conversation.sessionTokenHash` stores SHA-256 only (matching `Session.tokenHash` policy). The boot handshake accepts the client's stored (conversationId, sessionToken) pair and verifies by hash: a valid pair echoes the same capability back (idempotent, multi-tab safe); any other input creates a FRESH thread — capabilities are never re-issued without proof and raw tokens never touch the DB.
+- **Consequence:** A leaked db file yields no usable widget capabilities. Legacy (plaintext) threads became unresumable once — visitors start fresh threads, staff inbox rows persist.
+
+## D15 — CSRF: same-origin proof inside the auth guard
+- **Decision:** `assertSameOrigin()` (Sec-Fetch-Site, else Origin≈host with x-forwarded-host awareness) enforced in `requireAuth`/`requireUser` — every cookie-authenticated route inherits it, including bodyless POSTs that `parseBody`'s JSON gate never covered. Public widget routes stay outside (cross-site by contract).
+- **Consequence:** Non-browser clients (no Origin/Sec-Fetch headers) still pass; bearer-token clients are CSRF-immune regardless.
+
+## D16 — Quota enforcement: reserve → settle → release
+- **Decision:** `runChatTurn` inserts a 1-unit CHAT reservation before generation, settles it with actual token counts on success, and releases it in the turn's `finally` on any failure. Concurrent turns across conversations now see each other's reservations.
+- **Consequence:** TOCTOU overshoot shrinks from full generation windows to the check→reserve window (ms). A crashed process leaves ≤1 conservative unit. Failed turns still never bill.
+
+## D17 — Widget thread multiplicity: allowed, bounded by handshake design
+- **Decision:** No `(agentId, visitorId, channel)` unique constraint. Two concurrent first-handshakes (double tab open) may create two threads.
+- **Why:** A unique constraint turns partially-cleared-localStorage resumes and stale-token fallbacks into 500s or forced token rotation (which a hash-at-rest store can't do without breaking multi-tab). Two benign threads beat a brittle invariant; each thread is independently usable and visible in the shared inbox.
+
+## D18 — Sandbox self-healing dev server: memory caps + watchdog (v4.1, final)
+- **Decision:** Two-layer defense against 4GB-sandbox kernel OOM kills. (1) Root cause: `next.config.ts` `experimental.turbopackMemoryLimit: 536870912` (512MB — Turbopack sheds caches instead of growing toward the kill zone) and dev-script V8 heap cap `NODE_OPTIONS=--max-old-space-size=768`. (2) Backstop: `scripts/dev-watchdog.sh` v4.1 — health check + guard on **anonymous** memory via `smaps_rollup` (the metric the OOM-killer acts on; total RSS overcounts evictable file-backed pages) at **1.72GB sampled every 15s**, **45s grace on the guard after our own restart** (pre-warm compile bursts transiently graze it), 120s anti-thrash backoff, previous `dev.log` preserved as `dev.log.prev`, hot routes pre-warmed after restart (~16s recovery).
+- **Kill-line model:** kernel OOM fires on *total* host pressure and moves — dmesg recorded kills at anon 1.848–1.99GB under varying co-residency (solo ceiling ≥2.11GB). The guard sits below the lowest observed kill; the real defense against co-residents is the sandbox law: **never run `next build` beside the dev server** (D18b incident).
+- **Alternatives considered:** production build — disallowed here; swap — no root/k8s; persistent FS caching — already on (`experimental.turbopackFileSystemCacheForDev` defaults true); `turbopackMemoryLimit` is an eviction target, not a hard cap — transient spikes above it are expected and are exactly what the watchdog backstops.
+- **Consequence (measured):** zero kernel kills since the caps landed; steady anon ~1.35–1.57GB (~370MB guard margin); worst user-visible case is one controlled ~16s pre-warmed restart after pathological bursts. Validation harness: `scripts/load-validate.sh` — 12 routes + real Arabic AI turns + 8min sampling → 0 failed requests, 0 kernel kills.
+
+## D18a — Tuning evidence (extends D18)
+- The final values were measured, not placeholders: 1.5GB Turbopack rode the guard; 768MB still let a 12-route compile burst (+350MB/~50s) graze it; 512MB + 768MB heap gives burst ceiling 1.66GB / steady 1.43–1.57GB. Guard ladder: 2.3GB total-RSS (above kill line) → 1.85GB total-RSS (false-fired on file-backed pages) → 1.75GB anon (tripped at 1.664GB during normal browsing) → 1.72GB anon @15s.
+- Leak audit (negative): 4 AI chat turns = +60MB anon, flatlined — chat bursts are lazy-release transients, not leaks; rate-limit Maps self-clean; AI client memoized.
+
+## D18b — Incident addenda (extends D18)
+- **Co-resident build incident (2026-11-06):** a rogue `next build` (1.77GB) co-resident with the dev server dropped next-server's kill line to ~1.85GB anon — kernel killed it, gateway "Internal Server Error". Codifies the law above.
+- **Thrash loop fixed (v4.1):** the post-restart pre-warm burst itself re-tripped the guard 15s later, looping restarts under stress; the 45s grace (D18) eliminated the last loop vector.
+- **Edge-runtime guard:** `instrumentation.ts` `register()` runs in both runtimes — its node-only import is gated by `NEXT_RUNTIME !== "nodejs"`; dev.log is now 100% warning-free.
+
+## D19 — Production config gate: auto-generated AUTH_SECRET, conditional APP_URL
+- **Decision:** `resolveAuthSecret()` in `config.ts` — in production with no `AUTH_SECRET` (or <16 chars), generate 32 random bytes and persist them to `<dirname(DATABASE_URL)>/.auth-secret` (mode 0600), reusing the file on subsequent boots; read-only FS degrades to an ephemeral per-boot secret. Build phase (`NEXT_PHASE=phase-production-build`) never generates (a build-time secret would be baked into the artifact and shared across deployments). `assertProductionConfig()` now requires `APP_URL` **only when `RESEND_API_KEY` is set**; `AUTH_SECRET` is no longer a boot gate (it can no longer be empty).
+- **Why:** the platform's one-click deploy runs the standalone `server.js` with only `DATABASE_URL` set (and standalone does not load `.env` files — proven by running the built artifact locally: identical 500). The old unconditional gate crashed instrumentation at boot → gateway "Internal Server Error" on every request of the deployed site. Reproducing with the two env vars set made the same artifact serve 200s — env was the sole blocker. The deploy surface has no env-config UI, so "set env vars" was not actionable; and the pre-gate behavior (empty secret) silently disabled field encryption — auto-generation is strictly safer than both alternatives.
+- **Consumers audited:** sessions never used AUTH_SECRET (random tokens, SHA-256-at-rest); `crypto.ts` field encryption now gets a real key in production; `auth.baseUrl()` already falls back to the request origin; Stripe's APP_URL need is gated behind `isStripeConfigured()`.
+- **Consequence:** deployments boot with zero env setup beyond `DATABASE_URL`; operators set `AUTH_SECRET`/`APP_URL` explicitly when they want rotation control or email. The live deployed instance still needs one **redeploy** to pick up the fix (the running artifact predates it).
