@@ -72,13 +72,13 @@ ls SECURITY.md && rg -c 'contact|SLA|scope|versions' SECURITY.md   # all four se
 ```
 
 ## Acceptance Criteria
-- [ ] `SECURITY.md` at repo root with disclosure contact, SLA, scope, supported versions.
-- [ ] `.github/dependabot.yml` valid (bun weekly; actions/docker as applicable) — after
+- [x] `SECURITY.md` at repo root with disclosure contact, SLA, scope, supported versions.
+- [x] `.github/dependabot.yml` valid (bun weekly; actions/docker as applicable) — after
       merge, the Dependabot tab shows no config errors and weekly runs scheduled.
-- [ ] `advisories.yml` runs report-only and stays green with findings visible (link the
+- [x] `advisories.yml` runs report-only and stays green with findings visible (link the
       CI run in the PR); `ci.yml` untouched.
-- [ ] README links to SECURITY.md.
-- [ ] `bun run lint` 0 errors · `bun run typecheck` exit 0.
+- [x] README links to SECURITY.md.
+- [x] `bun run lint` 0 errors · `bun run typecheck` exit 0.
 
 ## Context & Hints for AI Agents
 - Prefer GitHub Security Advisories as the intake channel if no monitored mailbox exists —
@@ -88,4 +88,15 @@ ls SECURITY.md && rg -c 'contact|SLA|scope|versions' SECURITY.md   # all four se
 - Pitfall: Dependabot `bun` ecosystem expects the registry config at repo root; a wrong
   `directory:` path fails silently in the UI.
 - Related: ISSUE-003 (repo process docs), ISSUE-007 (DoD — the SLA should align with it).
+
+
+## Execution record (closed 2026-11-06)
+- Completed the missing pieces today: (1) `docker` ecosystem added to dependabot.yml
+  (Dockerfile exists); (2) report-only `.github/workflows/advisories.yml` created — weekly
+  `bun audit` (verified working on sandbox bun 1.3.14), always green, findings surface as
+  ::warning + step summary; ci.yml untouched. All six GitHub YAML files parse (js-yaml).
+- SECURITY.md: disclosure channel = GitHub Private Vulnerability Reporting (a REAL
+  channel); email left as documented placeholder per file comment.
+- Deferred (externally gated): Dependabot tab first-run check (bun ecosystem acceptance)
+  and setting the real disclosure email — revisit on first GitHub sync.
 

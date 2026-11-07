@@ -82,8 +82,8 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
 | ISSUE-001 | closed | 001-stop-tracking-runtime-db.md | Stop tracking the runtime SQLite DB; add idempotent seed | EP1 | high | — |
-| ISSUE-002 | open | 002-conventional-commits-pr-template.md | Conventional commits + PR template | EP1 | medium | — |
-| ISSUE-003 | open | 003-issue-templates-codeowners.md | Issue templates, labels, CODEOWNERS | EP1 | medium | — |
+| ISSUE-002 | closed | 002-conventional-commits-pr-template.md | Conventional commits + PR template | EP1 | medium | — |
+| ISSUE-003 | closed | 003-issue-templates-codeowners.md | Issue templates, labels, CODEOWNERS | EP1 | medium | — |
 | ISSUE-004 | open | 004-harden-ci.md | Harden CI (cache, concurrency, test+E2E jobs, artifacts) | EP1 | high | ISSUE-031 |
 | ISSUE-005 | open | 005-release-flow.md | Release flow: tags, changelog, GHCR | EP1 | medium | ISSUE-002 |
 | ISSUE-006 | closed | 006-agents-md.md | AGENTS.md onboarding for autonomous agents | EP2 | high | — |
@@ -91,7 +91,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-008 | closed | 008-consolidate-docs.md | Consolidate docs/ + ADR index | EP2 | medium | ISSUE-001 |
 | ISSUE-009 | open | 009-csp-nonce-middleware.md | CSP nonce via middleware (drop unsafe-inline) | EP3 | high | — |
 | ISSUE-010 | open | 010-shared-rate-limiting.md | Unify rate limiting; Redis adapter via config | EP3 | high | — |
-| ISSUE-011 | open | 011-security-md-dependabot.md | SECURITY.md + Dependabot | EP3 | high | — |
+| ISSUE-011 | closed | 011-security-md-dependabot.md | SECURITY.md + Dependabot | EP3 | high | — |
 | ISSUE-012 | open | 012-webhook-signature-replay-audit.md | Webhook audit + replay tolerance + tests | EP3 | critical | — |
 | ISSUE-013 | open | 013-session-auth-hardening.md | Session/auth hardening review | EP3 | high | — |
 | ISSUE-014 | open | 014-postgres-migrations.md | Prisma migrations baseline + Postgres path | EP4 | high | — |

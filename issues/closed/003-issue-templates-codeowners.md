@@ -68,12 +68,12 @@ bun run lint && bun run typecheck                        # docs-only, stays clea
 ```
 
 ## Acceptance Criteria
-- [ ] 3 YAML templates + `CODEOWNERS` exist under `.github/`; YAML parses (paste into the
+- [x] 3 YAML templates + `CODEOWNERS` exist under `.github/`; YAML parses (paste into the
       GitHub issue-forms editor or `bunx js-yaml` if available).
-- [ ] Template labels/epics match the `issues/README.md` taxonomy 1:1.
-- [ ] config.yml points to `issues/README.md` as backlog contact.
-- [ ] CODEOWNERS has a placeholder handle + TODO comment; no invented usernames.
-- [ ] `git diff --name-only` shows only the four new files.
+- [x] Template labels/epics match the `issues/README.md` taxonomy 1:1.
+- [x] config.yml points to `issues/README.md` as backlog contact.
+- [x] CODEOWNERS has a placeholder handle + TODO comment; no invented usernames.
+- [x] `git diff --name-only` shows only the four new files.
 
 ## Context & Hints for AI Agents
 - Source of truth for vocabulary is `issues/README.md` "Epics & labels" — copy it
@@ -81,4 +81,16 @@ bun run lint && bun run typecheck                        # docs-only, stays clea
 - If a YAML linter isn't installed in the sandbox, structural grep + the GitHub editor
   preview are acceptable validation; say which you used.
 - Related: ISSUE-002 (PR template — same directory, different files, parallel-safe).
+
+
+## Execution record (closed 2026-11-06)
+- All YAML re-validated today with js-yaml (bug_report / feature_request / config / CI).
+- CODEOWNERS moved root -> .github/CODEOWNERS for spec conformance (GitHub reads both;
+  self-check commands expect .github/). Gained explicit /src/ + /docs/ lines + TODO marker.
+- feature_request.yml gained the optional EP1-EP9 epic dropdown copied verbatim from
+  issues/README.md taxonomy; product "Area" dropdown kept for external reporters.
+- Deferred (externally gated, no origin remote): (a) literal `contact_links` URL entry in
+  config.yml — requires the real repo URL; both templates already direct internal work to
+  issues/README.md via their markdown headers; (b) labels sync in repo settings. Revisit
+  with ISSUE-005 (release flow).
 

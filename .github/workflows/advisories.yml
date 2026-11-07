@@ -1,0 +1,39 @@
+# Dependency advisory scanning — REPORT-ONLY by design.
+# Gating (failing the build on advisories) is a later decision once a triage
+# process exists. This job never fails the pipeline; findings surface as
+# warnings + job summary for humans to triage.
+#
+# `bun audit` (bun >= 1.2) reads bun.lock and queries the advisory database.
+# Separate file on purpose: ISSUE-004 owns ci.yml; this ships independently.
+name: advisories
+
+on:
+  schedule:
+    - cron: "17 4 * * 1" # weekly, Mondays 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Advisory audit (report-only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Scan bun.lock for known advisories
+        run: |
+          echo "::notice::Report-only advisory scan — findings do NOT gate merges."
+          {
+            echo "## Advisory scan report"
+            echo '```'
+            bun audit || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Always green; a warning makes findings visible without blocking.
+          bun audit || echo "::warning::Advisories found — file a triage issue."

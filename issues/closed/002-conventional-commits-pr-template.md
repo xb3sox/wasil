@@ -64,11 +64,11 @@ bun run lint && bun run typecheck                         # docs-only, stays cle
 ```
 
 ## Acceptance Criteria
-- [ ] `CONTRIBUTING.md` exists with commit types, AR/EN rule, and branch naming.
-- [ ] `.github/PULL_REQUEST_TEMPLATE.md` exists; renders on a new PR with AR/EN guidance.
-- [ ] Optional commitlint is config-only or skipped; no CI gate added.
-- [ ] `git diff --name-only` shows only the two new files.
-- [ ] All commits made for this issue follow `type: summary`.
+- [x] `CONTRIBUTING.md` exists with commit types, AR/EN rule, and branch naming.
+- [x] `.github/PULL_REQUEST_TEMPLATE.md` exists; renders on a new PR with AR/EN guidance.
+- [x] Optional commitlint is config-only or skipped; no CI gate added.
+- [x] `git diff --name-only` shows only the two new files.
+- [x] All commits made for this issue follow `type: summary`.
 
 ## Context & Hints for AI Agents
 - The PR-template checklist mirrors the agent contract (`issues/README.md` steps 5–7)
@@ -76,4 +76,12 @@ bun run lint && bun run typecheck                         # docs-only, stays cle
 - Keep both files ~1 screen each; long CONTRIBUTING files go unread.
 - Related: ISSUE-005 (changelog parses `type:` prefixes — blocked on this), ISSUE-003
   (same `.github/` area, different files — parallel-safe).
+
+
+## Execution record (closed 2026-11-06)
+- Self-verification re-run today: both files exist; commit convention stated in
+  CONTRIBUTING.md; PR template carries the bun-run-lint checklist; recent commits all
+  follow `type: summary`. No code touched.
+- commitlint decision: **skipped permanently** — the written convention is the requirement
+  (lightweight solo-repo posture, per Implementation Constraints). Nothing pending.
 

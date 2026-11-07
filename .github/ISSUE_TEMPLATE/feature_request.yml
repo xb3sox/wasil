@@ -43,3 +43,21 @@ body:
         - "Other"
     validations:
       required: true
+  - type: dropdown
+    id: epic
+    attributes:
+      label: "Epic (internal taxonomy — optional)"
+      description: "Optional: internal roadmap epic from issues/README.md (EP1–EP9). Pick 'Not sure' if unknown."
+      options:
+        - "Not sure / N/A"
+        - "EP1 repo-governance"
+        - "EP2 agent-experience"
+        - "EP3 security"
+        - "EP4 data-scale"
+        - "EP5 observability"
+        - "EP6 product-quality"
+        - "EP7 production-blockers"
+        - "EP8 testing-qa"
+        - "EP9 code-quality"
+    validations:
+      required: false

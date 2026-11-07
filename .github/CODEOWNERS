@@ -1,0 +1,8 @@
+# Default owner for everything in this repository.
+# TODO: replace the @z placeholder with the real handle/team when the GitHub
+# remote is created (repo has no origin yet — placeholders are deliberate).
+* @z
+
+# Explicit ownership
+/src/ @z
+/docs/ @z
