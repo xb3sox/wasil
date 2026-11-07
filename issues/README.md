@@ -123,6 +123,7 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-031 | closed | 031-test-infrastructure-regression-suite.md | Vitest infra + tenant-isolation/security regression suite | EP8 | high | — |
 | ISSUE-032 | closed | 032-type-lint-strictness.md | Restore type/lint strictness (noImplicitAny, rules) | EP9 | high | ISSUE-031 |
 | ISSUE-033 | open | 033-api-contract-openapi.md | OpenAPI contract for public/widget APIs | EP9 | medium | — |
+| ISSUE-046 | open | 046-ux-audit-leftovers.md | UX audit leftovers (help i18n, sessions UI, legal, footer) | EP6 | low | ISSUE-022 |
 | ISSUE-034 | open | 034-container-runtime-hardening.md | Container hardening + signal handlers | EP5 | high | ISSUE-014 |
 | ISSUE-035 | open | 035-frontend-asset-hygiene.md | next/font, next/image, tailwind config fix | EP6 | medium | — |
 | ISSUE-036 | open | 036-production-readiness-gate.md | Production readiness gate (final validation) | EP1 | critical | ISSUE-004, ISSUE-009, ISSUE-011, ISSUE-012, ISSUE-013, ISSUE-014, ISSUE-016, ISSUE-021, ISSUE-025, ISSUE-031, ISSUE-032, ISSUE-033, ISSUE-034 |
