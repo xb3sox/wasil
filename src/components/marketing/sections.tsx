@@ -179,6 +179,9 @@ export function TrustStrip() {
           <h2 className="text-2xl font-bold text-balance md:text-3xl">
             {t("landing.trustTitle")}
           </h2>
+          {/* Honesty label — these are illustrative personas, not verifiable
+              customer testimonials; presenting them unlabeled is a compliance risk. */}
+          <p className="mt-2 text-xs text-muted-foreground">{t("landing.trustNote")}</p>
         </Reveal>
         <div className="mt-10 grid gap-5 md:grid-cols-3">
           {TRUST_QUOTES.map((q, i) => (
@@ -197,6 +200,7 @@ export function TrustStrip() {
                     <Star key={s} className="size-4 fill-warning text-warning" />
                   ))}
                 </div>
+                <span className="sr-only">5/5</span>
               </figure>
             </Reveal>
           ))}
@@ -521,6 +525,13 @@ export function Pricing({ onAuth }: { onAuth: () => void }) {
             {t("landing.pricingNote")}
           </p>
           <p className="mt-2 text-sm font-semibold">{t("landing.pricingEnterprise")}</p>
+          {/* Actionable contact — the enterprise line previously ended in dead text. */}
+          <a
+            href="mailto:sales@wasil.ai"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline sm:min-h-0"
+          >
+            {t("landing.pricingEnterpriseCta")}
+          </a>
         </Reveal>
       </div>
     </section>

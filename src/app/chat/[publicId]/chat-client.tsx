@@ -567,6 +567,14 @@ export default function ChatClient({
 
   return (
     <div dir={rtl ? "rtl" : "ltr"} className="flex h-dvh flex-col bg-[#f6f7f8]">
+      {/* Skip link — keyboard users land on the composer in one Tab (the page
+          is otherwise a long scroller). Hidden until focused. */}
+      <a
+        href="#wasil-composer"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-gray-900 focus:shadow"
+      >
+        {strings.skipToChat}
+      </a>
       {/* ── Header ── */}
       <header className="shrink-0 bg-white">
         <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
@@ -745,7 +753,7 @@ export default function ChatClient({
                   </div>
                 </div>
               )}
-              {error && <p className="px-1 pt-2 text-xs text-red-600">{error}</p>}
+              {error && <p className="px-1 pt-2 text-xs text-red-600" role="alert">{error}</p>}
               <form
                 className="flex items-end gap-2 py-3"
                 onSubmit={(e) => {
@@ -754,6 +762,7 @@ export default function ChatClient({
                 }}
               >
                 <textarea
+                  id="wasil-composer"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -763,10 +772,14 @@ export default function ChatClient({
                     }
                   }}
                   placeholder={strings.inputPlaceholder}
+                  aria-label={strings.messageInputLabel}
                   rows={1}
                   maxLength={2000}
                   disabled={!session || sending}
-                  className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-base leading-relaxed text-gray-900 outline-none transition-colors placeholder:text-gray-400 focus:border-gray-300 disabled:opacity-60"
+                  // Focus ring picks up the agent's brand color through the
+                  // ring-color custom property — always visible, never placeholder-only.
+                  className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-base leading-relaxed text-gray-900 outline-none transition-colors placeholder:text-gray-400 focus:border-gray-300 focus:ring-2 disabled:opacity-60"
+                  style={{ "--tw-ring-color": config.color } as React.CSSProperties}
                   dir="auto"
                 />
                 <button

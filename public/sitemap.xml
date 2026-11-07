@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Static sitemap — the public surface only (marketing anchor + help/legal).
+     Dashboard and share-chat pages are session-scoped and stay unlisted. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://wasil.ai/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://wasil.ai/help</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://wasil.ai/legal/privacy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://wasil.ai/legal/terms</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+</urlset>

@@ -27,6 +27,9 @@ export const sharepage = {
       // ── Header actions ──────────────────────────────────────────
       saveTranscript: "تنزيل المحادثة",
       langToggle: "تغيير اللغة",
+      // ── A11y ──────────────────────────────────────────────
+      messageInputLabel: "نص رسالتك",
+      skipToChat: "تخطَّ إلى مربّع الكتابة",
       // ── Transcript labels ───────────────────────────────────────
       transcriptMe: "أنا",
       transcriptAgent: "الوكيل",
@@ -56,6 +59,9 @@ export const sharepage = {
       // ── Header actions ──────────────────────────────────────────
       saveTranscript: "Save transcript",
       langToggle: "Switch language",
+      // ── A11y ──────────────────────────────────────────────
+      messageInputLabel: "Your message text",
+      skipToChat: "Skip to the message box",
       // ── Transcript labels ───────────────────────────────────────
       transcriptMe: "Me",
       transcriptAgent: "Agent",

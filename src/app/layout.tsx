@@ -13,14 +13,21 @@ const META = {
     description:
       "منصة سعودية أولًا لإنشاء وكلاء أذكياء يردون على عملائك بالعربية والإنجليزية، يجمعون العملاء المحتملين، ويحجزون المواعيد — عبر موقعك وواتساب.",
     keywords: ["واصل", "Wasil AI", "ذكاء اصطناعي", "chatbot", "السعودية", "واتساب", "خدمة عملاء"],
+    ogLocale: "ar_SA",
   },
   en: {
     title: "Wasil AI — Hire an AI employee that serves your customers 24/7",
     description:
       "Answers your customers from your own knowledge, captures leads, books appointments, and hands over to your team — on your website and WhatsApp.",
     keywords: ["Wasil AI", "AI agent", "chatbot", "Saudi Arabia", "WhatsApp", "customer service", "Arabic AI"],
+    ogLocale: "en_US",
   },
 } as const;
+
+// Canonical origin for share-preview URLs. Override with NEXT_PUBLIC_SITE_URL
+// when the product is served from a different domain; the fallback is the
+// brand domain already used across the product (widget UA, email links).
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://wasil.ai";
 
 /**
  * Metadata follows the saved UI language (wasil_lang cookie, same source as
@@ -30,11 +37,29 @@ const META = {
 export async function generateMetadata(): Promise<Metadata> {
   const saved = (await cookies()).get("wasil_lang")?.value;
   const lang: "ar" | "en" = saved === "en" ? "en" : "ar";
+  const m = META[lang];
   return {
-    title: META[lang].title,
-    description: META[lang].description,
-    keywords: [...META[lang].keywords],
-    icons: { icon: "/logo.svg" },
+    metadataBase: new URL(SITE_URL),
+    title: m.title,
+    description: m.description,
+    keywords: [...m.keywords],
+    alternates: { canonical: "/" },
+    openGraph: {
+      type: "website",
+      siteName: "Wasil AI",
+      url: "/",
+      title: m.title,
+      description: m.description,
+      locale: m.ogLocale,
+      images: [{ url: "/og.png", width: 1200, height: 630, alt: "Wasil AI" }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: m.title,
+      description: m.description,
+      images: ["/og.png"],
+    },
+    icons: { icon: "/logo.svg", apple: "/logo.svg" },
   };
 }
 

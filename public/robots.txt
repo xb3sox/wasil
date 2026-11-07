@@ -1,14 +1,9 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
+# Public surface is crawlable; session-scoped share-chat threads and the API
+# stay out of indexes. Link-preview bots (Twitter/Facebook) are not affected by
+# crawl rules — they fetch the landing/share pages directly for OG tags.
 User-agent: *
 Allow: /
+Disallow: /chat/
+Disallow: /api/
+
+Sitemap: https://wasil.ai/sitemap.xml

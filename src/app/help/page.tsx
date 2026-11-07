@@ -12,8 +12,8 @@ const COPY = {
   ar: {
     title: "مركز المساعدة",
     sub: "أجوبة سريعة عن أكثر الأسئلة شيوعًا حول واصل AI.",
-    cta: "العودة للوحة التحكم",
-    contact: "لم تجد ما تبحث عنه؟ راسلنا على support@wasil.ai",
+    cta: "العودة للرئيسية",
+    contact: "لم تجد ما تبحث عنه؟ راسلنا:",
     faq: [
       {
         q: "كيف أنشئ أول وكيل ذكاء اصطناعي؟",
@@ -54,8 +54,8 @@ const COPY = {
   en: {
     title: "Help Center",
     sub: "Quick answers to the most common questions about Wasil AI.", // F-12: brand typo
-    cta: "Back to dashboard",
-    contact: "Didn't find what you need? Email us at support@wasil.ai",
+    cta: "Back to home",
+    contact: "Didn't find what you need? Email us:",
     faq: [
       {
         q: "How do I create my first AI agent?",
@@ -124,9 +124,17 @@ export default async function HelpPage() {
           </details>
         ))}
       </div>
-      {/* F-18: dir=auto — the AR sentence must read RTL even with a trailing LTR email */}
+      {/* F-18: dir=auto — the AR sentence must read RTL even with a trailing LTR email.
+          The address is a real mailto link — plain text was unusable for screen readers. */}
       <p className="mt-6 text-sm text-muted-foreground" dir="auto">
-        {c.contact}
+        {c.contact}{" "}
+        <a
+          href="mailto:support@wasil.ai"
+          dir="ltr"
+          className="inline-block min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline sm:min-h-0"
+        >
+          support@wasil.ai
+        </a>
       </p>
       <Link href="/" className={buttonVariants({ variant: "outline", className: "mt-6 min-h-11" })}>
         {c.cta}

@@ -148,7 +148,8 @@ export const marketing = {
       pricingCta: "ابدأ الآن",
       pricingNote:
         "الأسعار شهريًا. تُعرض ضريبة القيمة المضافة عند الدفع. الدفع يتطلب مزود مدفوعات سعودي (قريبًا).",
-      pricingEnterprise: "الخطة المؤسسية بتسعير مخصص — تواصل معنا.",
+      pricingEnterprise: "الخطة المؤسسية بتسعير مخصص.",
+      pricingEnterpriseCta: "تواصل معنا",
 
       // ── FAQ ────────────────────────────────────────────────────────
       faqQ1: "هل يفهم اللهجة السعودية؟",
@@ -184,6 +185,7 @@ export const marketing = {
       // ── TrustStrip (testimonials heading) ─────────────────────────
       trustTitle: "ماذا يقول أصحاب الأعمال عن واصل؟",
       trustAria: "آراء العملاء",
+      trustNote: "أمثلة توضيحية لأعمال مماثلة تستخدم وكلاء محادثة.",
 
       // ── Legal dialogs (explicit DRAFT) ─────────────────────────────
       legalDraftBadge: "مسودة للمراجعة القانونية",
@@ -335,7 +337,8 @@ export const marketing = {
       pricingCta: "Get started",
       pricingNote:
         "Prices are monthly. VAT is shown at checkout. Payments require a Saudi payment provider (coming soon).",
-      pricingEnterprise: "Enterprise plan with custom pricing — talk to us.",
+      pricingEnterprise: "Enterprise plan with custom pricing.",
+      pricingEnterpriseCta: "Talk to us",
 
       // ── FAQ ────────────────────────────────────────────────────────
       faqQ1: "Does it understand the Saudi dialect?",
@@ -372,6 +375,7 @@ export const marketing = {
       // ── TrustStrip (testimonials heading) ─────────────────────────
       trustTitle: "What business owners say about Wasil",
       trustAria: "Customer testimonials",
+      trustNote: "Illustrative examples from businesses like those we serve.",
 
       // ── Legal dialogs (explicit DRAFT) ─────────────────────────────
       legalDraftBadge: "Draft — pending legal review",

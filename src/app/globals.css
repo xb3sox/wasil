@@ -274,3 +274,21 @@
     }
   }
 }
+
+/* ── Global reduced-motion blanket (WCAG 2.3.3 / 2.2 AA companion) ──────────
+   The per-utility guards above cover the custom keyframes; this rule catches
+   everything else — Radix data-[state=open] fades, tw-animate-css entrances,
+   card-hover lifts and transitions — so OS-level "reduce motion" calms the
+   whole app instead of only the four classes that remembered to opt out.
+   Transitions are zeroed too: reduced-motion users get state changes without
+   travel. Non-motion properties (opacity of static UI) are untouched. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

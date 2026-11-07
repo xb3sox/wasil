@@ -199,10 +199,9 @@ export function streamChat(
 // take+1 — no COUNT query). `list()` unwraps to the plain array so existing
 // consumers keep working; `listPage()` exposes hasMore for load-more UIs.
 
-// `offset` is the number of rows already received (row-count cursor). Servers
-// that only return the first page today ignore it (unknown params are dropped
-// by their zod schemas) — load-more UIs degrade to a no-op until offset
-// support lands, then paginate without further client changes.
+// `offset` is the number of rows already received (row-count cursor).
+// Conversations, leads and appointments all honor it; knowledge GET has no
+// offset yet, so its hasMore is informational until load-more lands there.
 const listConversationsPage = (params?: { status?: string; channel?: string; agentId?: string; q?: string; offset?: number }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
