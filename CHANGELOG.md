@@ -18,6 +18,28 @@ All notable changes per review round (newest first). Format loosely follows
 
 ## Changelog (one entry per review round; newest first)
 
+### [2026-11-06] — structured logging + request IDs (ISSUE-018)
+- `src/lib/server/logger.ts` (new): dependency-free JSON-lines logger — LOG_LEVEL gate
+  (debug/info/warn/error; dev default debug, prod default info), emitter-side PII
+  redaction (email / Saudi phone / Bearer / secret-keyed fields → `[redacted]`), Node &
+  Edge-safe (no node:* imports).
+- Request IDs (middleware-less, ISSUE-018 requirement 1): `jsonOk`/`jsonError`/
+  `handleApiError` now resolve `x-request-id` (sanitized inbound `[A-Za-z0-9_-]` ≤64,
+  else UUID), echo it on every funnel response, log it on funnel lines, and inject it
+  into 500 bodies (`details.requestId`) for user-report → `grep dev.log` forensics.
+  Widget CORS exposes the header. `route`/`durationMs` deferred to ISSUE-009 middleware
+  (ALS enterWith in a callee cannot span the handler body — evaluated and dropped).
+- Funnel signature change: `jsonOk`/`jsonError`/`handleApiError` are async;
+  17 `withCors(...)`-wrapped widget call sites gained `await`; plain returns transparent.
+- Console migration: 24 `console.*` call sites → logger (11× lib/server, 3×
+  instrumentation (dynamic import, Edge-safe), 10× route files). Client
+  `view-error-boundary` console intentionally kept.
+- Verified: 139 tests green, typecheck 0, lint 0 errors; live curls — header echo,
+  inbound honored, hostile id rejected → fresh UUID, `grep '"requestId":"test-123"'
+  dev.log` hit, PII scan clean; `load-validate.sh` full pass unchanged (A=0 B=0,
+  anon steady 2296→2307 MB, no deaths).
+- Tracker: ISSUE-018 closed; next free ID `ISSUE-046`.
+
 ### [2026-11-06] — shadcn/ui epic, wave 1 (ISSUE-043…045)
 - ISSUE-043: idle kit adopted where it accelerates — analytics on ChartContainer/ChartTooltip
   (config-driven AR labels, `--color-*` tokens); custom range = one range Calendar (arSA

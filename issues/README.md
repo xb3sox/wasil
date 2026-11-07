@@ -73,6 +73,11 @@ All issues carry `agent-ready` + `production-grade`.
 
 ## Landed
 
+- **ISSUE-018** — structured logging + request IDs: `src/lib/server/logger.ts` (JSON-lines, LOG_LEVEL gate, emitter-side PII redaction); `x-request-id` accepted/sanitized/echoed via the http.ts funnels, stamped on funnel log lines + 500 bodies; 24 `console.*` call sites migrated; load-validate full pass. Commits `8aec690`→`782646b` + docs.
+- **ISSUE-039** — IPv4-mapped IPv6 SSRF bypass closed: mapped/compatible forms fully normalized before blocklist matching (`d581097`).
+- **ISSUE-038** — billing period DAY-granular reset (≈30× quota leak) fixed to monthly (`36b7b46`).
+- **ISSUE-037** — per-view SPA error boundaries: crash → fallback → reset → restore, AR/EN, browser-verified (`ebb09ab` + `d86004a`).
+- **ISSUE-032** — type/lint strictness restored in 5 bisectable stages: noImplicitAny, no-unused-vars/no-explicit-any at error, no-console warn + documented allowances (`241ce97`).
 - **ISSUE-006** — root `AGENTS.md` (shared AI-agent standard) + thin `CLAUDE.md` pointer; stack, commands, sandbox memory law, conventions, escalation contract, doc map. Commit `648cd03` + follow-up.
 - **ISSUE-042** — toast consolidated to sonner (129 calls / 15 files); legacy toast/toaster/use-toast + @radix-ui/react-toast removed; browser-verified RTL toast.
 - **ISSUE-041** — ui-bits rewritten over shadcn primitives (spinner/empty/avatar+fallback/card/alert/progress); API-compatible, visual parity verified.
@@ -102,7 +107,7 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-015 | open | 015-object-storage-knowledge.md | Object storage for knowledge files | EP4 | medium | ISSUE-014 |
 | ISSUE-016 | open | 016-backup-restore-runbook.md | Backup/restore runbook + drill | EP4 | high | — |
 | ISSUE-017 | open | 017-multi-instance-state-audit.md | Multi-instance shared-state audit | EP4 | medium | ISSUE-010 |
-| ISSUE-018 | open | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
+| ISSUE-018 | closed | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
 | ISSUE-019 | open | 019-sentry-wiring-alert-policy.md | Sentry wiring + alert policy | EP5 | medium | ISSUE-018 |
 | ISSUE-020 | open | 020-health-endpoint-uptime.md | Health endpoint depth + uptime monitoring | EP5 | medium | — |
 | ISSUE-021 | open | 021-production-runbooks.md | Production runbooks (5 scenarios) | EP5 | high | — |
@@ -116,14 +121,14 @@ All issues carry `agent-ready` + `production-grade`.
 | ISSUE-029 | open | 029-pdpl-compliance.md | PDPL compliance completion | EP7 | critical | ISSUE-016 |
 | ISSUE-030 | open | 030-whatsapp-production.md | WhatsApp production + templates | EP7 | high | ISSUE-012 |
 | ISSUE-031 | closed | 031-test-infrastructure-regression-suite.md | Vitest infra + tenant-isolation/security regression suite | EP8 | high | — |
-| ISSUE-032 | open | 032-type-lint-strictness.md | Restore type/lint strictness (noImplicitAny, rules) | EP9 | high | ISSUE-031 |
+| ISSUE-032 | closed | 032-type-lint-strictness.md | Restore type/lint strictness (noImplicitAny, rules) | EP9 | high | ISSUE-031 |
 | ISSUE-033 | open | 033-api-contract-openapi.md | OpenAPI contract for public/widget APIs | EP9 | medium | — |
 | ISSUE-034 | open | 034-container-runtime-hardening.md | Container hardening + signal handlers | EP5 | high | ISSUE-014 |
 | ISSUE-035 | open | 035-frontend-asset-hygiene.md | next/font, next/image, tailwind config fix | EP6 | medium | — |
 | ISSUE-036 | open | 036-production-readiness-gate.md | Production readiness gate (final validation) | EP1 | critical | ISSUE-004, ISSUE-009, ISSUE-011, ISSUE-012, ISSUE-013, ISSUE-014, ISSUE-016, ISSUE-021, ISSUE-025, ISSUE-031, ISSUE-032, ISSUE-033, ISSUE-034 |
-| ISSUE-037 | open | 037-spa-view-error-boundaries.md | SPA view error boundaries | EP6 | medium | — |
-| ISSUE-038 | open | 038-billing-period-daily-reset-bug.md | Billing period is DAY-granular — monthly caps reset daily (found by ISSUE-031 suite) | EP6 | high | — |
-| ISSUE-039 | open | 039-mapped-ipv6-ssrf-bypass.md | SSRF blocklist bypass via IPv4-mapped IPv6 hex literals (found by ISSUE-031 suite) | EP3 | high | — |
+| ISSUE-037 | closed | 037-spa-view-error-boundaries.md | SPA view error boundaries | EP6 | medium | — |
+| ISSUE-038 | closed | 038-billing-period-daily-reset-bug.md | Billing period is DAY-granular — monthly caps reset daily (found by ISSUE-031 suite) | EP6 | high | — |
+| ISSUE-039 | closed | 039-mapped-ipv6-ssrf-bypass.md | SSRF blocklist bypass via IPv4-mapped IPv6 hex literals (found by ISSUE-031 suite) | EP3 | high | — |
 | ISSUE-040 | closed | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
 | ISSUE-041 | closed | 041-retire-ui-bits-hand-rolled.md | Retire hand-rolled ui-bits layer in favor of shadcn primitives | EP9 | high | ISSUE-040 |
 | ISSUE-042 | closed | 042-consolidate-toast-sonner.md | Consolidate toast to sonner (radix-base standard) | EP9 | medium | ISSUE-041 |
