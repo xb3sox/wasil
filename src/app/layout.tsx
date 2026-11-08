@@ -59,7 +59,9 @@ export async function generateMetadata(): Promise<Metadata> {
       description: m.description,
       images: ["/og.png"],
     },
-    icons: { icon: "/logo.svg", apple: "/logo.svg" },
+    // Icons come from file conventions (src/app/favicon.ico, icon.svg,
+    // apple-icon.png) which Next.js serves under hashed, immutable URLs —
+    // immune to the path-only cache that once served a stale logo (ISSUE-050).
   };
 }
 

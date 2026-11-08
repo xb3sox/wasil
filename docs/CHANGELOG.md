@@ -5,6 +5,19 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-049] — 2026-11-08 — Wasil brand restored (cache-proof) after sandbox rollback
+
+- **Fixed:** the old Z logo reappeared because the sandbox rolled back to the pre-fix
+  snapshot and `BrandMark` was again `<img src="/logo.svg">` — a path the preview delivery
+  layer serves from a stale cache (path-keyed, ignores `?v=`).
+- **Changed:** `src/components/shared/brand-mark.tsx` now **inlines the Wasil mark as JSX SVG**
+  (zero HTTP fetch — cannot be cache-poisoned); guard comment forbids reverting to `<img>`.
+- **Added:** file-convention icons `src/app/favicon.ico` (32×32 BMP-in-ICO), `icon.svg`,
+  `apple-icon.png` (180×180); removed `metadata.icons` so favicons are served under hashed,
+  immutable URLs.
+- **Verified:** lint 0 errors · tsc 0 · tests 141 (139+2todo) · health ok · agent-browser
+  AR/EN landing + auth dialog + app shell show the Wasil mark, `img[src*="logo"]` = 0.
+
 ## Current status (2026-11-06)
 
 - Core platform complete & verified: auth/tenancy, agent builder, knowledge+RAG, widget,
