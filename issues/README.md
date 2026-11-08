@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-047`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-048`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -121,6 +121,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-037 | closed | 037-spa-view-error-boundaries.md | SPA view error boundaries | EP6 | medium | — |
 | ISSUE-038 | closed | 038-billing-period-daily-reset-bug.md | Billing period is DAY-granular — monthly caps reset daily (found by ISSUE-031 suite) | EP6 | high | — |
 | ISSUE-039 | closed | 039-mapped-ipv6-ssrf-bypass.md | SSRF blocklist bypass via IPv4-mapped IPv6 hex literals (found by ISSUE-031 suite) | EP3 | high | — |
+| ISSUE-047 | closed | 047-shadcn-polish-wave-agent-avatar-input.md | shadcn polish wave: kit refresh (10 comps), avatar gradient redesign, destructive user menu, wizard RadioGroup/Alert, Input sweep | EP9 | high | ISSUE-040, ISSUE-041 |
 | ISSUE-040 | closed | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
 | ISSUE-041 | closed | 041-retire-ui-bits-hand-rolled.md | Retire hand-rolled ui-bits layer in favor of shadcn primitives | EP9 | high | ISSUE-040 |
 | ISSUE-042 | closed | 042-consolidate-toast-sonner.md | Consolidate toast to sonner (radix-base standard) | EP9 | medium | ISSUE-041 |

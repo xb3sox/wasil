@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -320,19 +321,24 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 <h3 className="text-sm font-semibold">{t("agents.purposeTitle")}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.purposeSub")}</p>
               </div>
-              <div role="radiogroup" aria-label={t("agents.purposeTitle")} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {/* Real RadioGroup (not role="radiogroup" buttons): arrow-key
+                  navigation between purpose cards comes free from Radix, and
+                  the card pattern matches the persona selectors in step 4. */}
+              <RadioGroup
+                value={purpose}
+                onValueChange={(v) => setPurpose(v as AgentPurpose)}
+                aria-label={t("agents.purposeTitle")}
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+              >
                 {(["SUPPORT", "SALES", "APPOINTMENTS", "GENERAL"] as AgentPurpose[]).map((p) => {
                   const Icon = PURPOSE_ICON[p];
                   const selected = purpose === p;
                   return (
-                    <button
+                    <Label
                       key={p}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setPurpose(p)}
+                      htmlFor={`wz-purpose-${p}`}
                       className={cn(
-                        "flex flex-col items-start gap-1.5 rounded-xl border p-3 text-start transition",
+                        "flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border p-3 text-start transition",
                         selected ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:border-primary/40",
                       )}
                     >
@@ -340,18 +346,14 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                         <span className={cn("flex size-8 items-center justify-center rounded-lg", selected ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary")}>
                           <Icon className="size-4" aria-hidden />
                         </span>
-                        {selected ? (
-                          <span className="flex size-4.5 items-center justify-center rounded-full bg-primary text-primary-foreground" aria-hidden>
-                            <Check className="size-3" />
-                          </span>
-                        ) : null}
+                        <RadioGroupItem id={`wz-purpose-${p}`} value={p} />
                       </span>
                       <span className="text-sm font-semibold">{t(`agents.purpose${p}`)}</span>
                       <span className="text-xs leading-relaxed text-muted-foreground">{t(`agents.purpose${p}Desc`)}</span>
-                    </button>
+                    </Label>
                   );
                 })}
-              </div>
+              </RadioGroup>
             </div>
           ) : null}
 
@@ -444,14 +446,14 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   <p className="text-sm text-muted-foreground">{t("agents.creating")}</p>
                 </div>
               ) : createError ? (
-                <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-6 text-center" role="alert">
-                  <CircleAlert className="size-6 text-destructive" aria-hidden />
-                  <p className="text-sm font-medium">{t("agents.createFailed")}</p>
-                  <p className="text-xs text-destructive">{createError}</p>
-                  <Button size="sm" variant="outline" onClick={() => { void ensureCreated(); }}>
+                <Alert variant="destructive" role="alert" className="flex flex-col items-center justify-center gap-2 border-destructive/40 bg-destructive/5 py-6 text-center [&>svg]:size-6 [&>svg]:translate-y-0">
+                  <CircleAlert className="size-6" aria-hidden />
+                  <AlertTitle>{t("agents.createFailed")}</AlertTitle>
+                  <AlertDescription className="text-xs">{createError}</AlertDescription>
+                  <Button size="sm" variant="outline" className="mt-1" onClick={() => { void ensureCreated(); }}>
                     {t("common.retry")}
                   </Button>
-                </div>
+                </Alert>
               ) : created ? (
                 <Playground agentId={created.id} agentName={agentName.trim()} greeting={greeting.trim()} compact />
               ) : null}
@@ -489,9 +491,10 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
         </div>
 
         {stepError ? (
-          <p id="wz-step-error" role="alert" aria-live="assertive" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {stepError}
-          </p>
+          <Alert variant="destructive" id="wz-step-error" role="alert" aria-live="assertive">
+            <CircleAlert aria-hidden />
+            <AlertDescription>{stepError}</AlertDescription>
+          </Alert>
         ) : null}
 
         {/* Footer */}
@@ -675,9 +678,16 @@ function KnowledgeStep({
                   <span className="block truncate text-xs font-medium">{s.title}</span>
                   <span className="text-[10px] text-muted-foreground">{t(`agents.type${s.kind}`)}</span>
                 </span>
-                <button type="button" onClick={() => onRemove(s.key)} className="-m-1.5 p-2.5 text-muted-foreground transition-colors hover:text-destructive" aria-label={t("common.remove")}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 text-muted-foreground hover:text-destructive"
+                  onClick={() => onRemove(s.key)}
+                  aria-label={t("common.remove")}
+                >
                   <X className="size-3.5" aria-hidden />
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

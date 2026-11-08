@@ -6,7 +6,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@/components/ui/alert";
-import { Avatar as AvatarPrimitive, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar as AvatarPrimitive, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -335,7 +335,9 @@ export function UsageMeter({
 }
 
 // Curated dark-enough avatar backgrounds — white text keeps ≥ 4.5:1 contrast
-// (hue-random light tones like yellow failed badly).
+// (hue-random light tones like yellow failed badly). Each render mixes a
+// lighter top-light stop + darker bottom shade via color-mix, giving the
+// gradient depth without a second hand-tuned palette.
 const AVATAR_COLORS = [
   "oklch(0.45 0.09 195)",
   "oklch(0.42 0.08 260)",
@@ -345,9 +347,10 @@ const AVATAR_COLORS = [
   "oklch(0.38 0.05 80)",
 ];
 
-/** Deterministic initials avatar over the shadcn Avatar primitives — the
- *  AvatarFallback guarantees content when no image source ever loads. */
-export function Avatar({ name, className }: { name: string; className?: string }) {
+/** Deterministic initials avatar over the shadcn Avatar primitives —
+ *  gradient depth + inset ring, optional `src` renders AvatarImage with the
+ *  AvatarFallback still guaranteeing content when no image source loads. */
+export function Avatar({ name, src, className }: { name: string; src?: string; className?: string }) {
   const initials = name
     .split(/\s+/)
     .slice(0, 2)
@@ -355,11 +358,15 @@ export function Avatar({ name, className }: { name: string; className?: string }
     .join("")
     .toUpperCase();
   const idx = [...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
+  const base = AVATAR_COLORS[idx];
   return (
-    <AvatarPrimitive className={cn("size-9", className)}>
+    <AvatarPrimitive className={cn("size-9 ring-1 ring-inset ring-white/20", className)}>
+      {src ? <AvatarImage src={src} alt="" /> : null}
       <AvatarFallback
         className="select-none text-xs font-bold text-white"
-        style={{ background: AVATAR_COLORS[idx] }}
+        style={{
+          background: `linear-gradient(145deg, color-mix(in oklch, ${base}, white 14%), color-mix(in oklch, ${base}, black 14%))`,
+        }}
         aria-hidden
       >
         {initials}

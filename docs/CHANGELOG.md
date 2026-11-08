@@ -13,10 +13,33 @@ Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
   `bun run test` (tenant-isolation & security pins; commits `73c0846` + hardening `4846ad2`).
 - **Known open bug:** knowledge file upload — client posts to `/api/knowledge/upload`
   (`src/lib/api.ts`) but the route is absent from the tree → 404. Fix scoped in ISSUE-015.
-- Production-readiness roadmap: 46 issues in `issues/` (28 open · 18 closed, gate = ISSUE-036).
+- Production-readiness roadmap: 47 issues in `issues/` (27 open · 20 closed, gate = ISSUE-036).
   Externally blocked: live WhatsApp (Meta), Saudi PSP, ZATCA, native shells.
 
 ## Changelog (one entry per review round; newest first)
+
+### [2026-11-08] — shadcn polish wave: avatar, user menu, wizard, Input sweep, kit refresh (ISSUE-047)
+- **Kit refresh (shadcn@latest, CLI 4.23.0):** 10 blast-radius components updated to the current
+  registry (avatar, dropdown-menu, input, alert, radio-group, button, input-group, label,
+  textarea, dialog). Full-registry refresh (54 files + Radix→Base-UI migration) deliberately
+  deferred to its own risk-assessed issue. Registry regressions caught & re-fixed: logical
+  paddings restored in input-group (RTL), dropdown-menu checkbox/radio/shortcut/inset physical
+  utilities → logical, dialog close X `end-4` + localized sr-only label + `text-start` header,
+  AlertTitle `rtl:tracking-normal`, AvatarBadge `end-0`; `cn` npm-package imports normalized
+  back to `@/lib/utils` (dep removed). Gained: DropdownMenu `variant="destructive"`,
+  AvatarBadge/AvatarGroup, aria-invalid input styles, field-sizing textareas.
+- **Avatar redesign (12+ sites, zero API break):** gradient depth via `color-mix` light/dark
+  stops of the curated oklch palette + inset ring; optional `src` → `AvatarImage` with the
+  fallback still guaranteed.
+- **User menu:** chip-style trigger (border + shadow), identity row with larger avatar,
+  Sign out → destructive variant (red icon/text). F-11 RTL email fix preserved.
+- **Agent wizard:** purpose step → real RadioGroup cards (arrow-key nav verified live:
+  SALES → ArrowDown → APPOINTMENTS); validation + creation errors → shadcn destructive Alert;
+  pending-source remove → ghost icon Button. Full 6-step E2E passed (draft created → detail view).
+- **Input sweep:** help-center search raw `<input>` → shadcn `Input` (computed 40/40 start/end
+  paddings verified AR-RTL + EN-LTR); source-manager hidden file input documented as the one
+  intentional exclusion.
+- DoD: lint 0 errors · tsc 0 · 139 tests passing · health 200 · browser AR+EN screenshots clean.
 
 ### [2026-11-07] — governance closure batch + production runbooks (ISSUE-002/003/011/021)
 - **002 closed** (verified complete: CONTRIBUTING.md + PR template landed earlier;

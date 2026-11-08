@@ -606,22 +606,31 @@ export function AppShell() {
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex items-center gap-2 rounded-full p-1 ps-2 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50" aria-label={t("a11y.userMenu")}>
+              {/* Chip-style trigger: border + card bg + shadow give the menu a
+                  visible affordance instead of a floating bare avatar. */}
+              <button className="flex items-center gap-2 rounded-full border bg-card/80 p-1 ps-2 shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50" aria-label={t("a11y.userMenu")}>
                 <span className="hidden text-sm sm:block">{user?.name}</span>
                 <Avatar name={user?.name ?? "?"} />
-                <ChevronDown className="size-3.5 text-muted-foreground" />
+                <ChevronDown className="me-1 size-3.5 text-muted-foreground" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="w-60">
               <DropdownMenuLabel>
-                <div className="text-sm font-semibold">{user?.name}</div>
-                {/* Inline span (not a dir="ltr" block): an LTR block inside
-                    the RTL menu resolves its own text-align:start to the LEFT
-                    edge, so the email sat on the opposite side from the name.
-                    As inline content it keeps LTR glyph order while aligning
-                    to the menu's start edge like every other line here. */}
-                <div className="truncate text-xs font-normal text-muted-foreground">
-                  <span dir="ltr">{user?.email}</span>
+                {/* Identity row: larger avatar mirrors the trigger and anchors
+                    the menu; name/email stack to its end. */}
+                <div className="flex items-center gap-2.5">
+                  <Avatar name={user?.name ?? "?"} className="size-10" />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold">{user?.name}</div>
+                    {/* Inline span (not a dir="ltr" block): an LTR block inside
+                        the RTL menu resolves its own text-align:start to the LEFT
+                        edge, so the email sat on the opposite side from the name.
+                        As inline content it keeps LTR glyph order while aligning
+                        to the menu's start edge like every other line here. */}
+                    <div className="truncate text-xs font-normal text-muted-foreground">
+                      <span dir="ltr">{user?.email}</span>
+                    </div>
+                  </div>
                 </div>
                 {/* F-11 (audit): the account menu previously showed no role or
                     staff status — a platform staff member looked identical to
@@ -654,6 +663,7 @@ export function AppShell() {
                   {t("helpCenter")}
               </DropdownMenuItem>
               <DropdownMenuItem
+                variant="destructive"
                 onClick={async () => {
                   try {
                     await api.auth.logout();

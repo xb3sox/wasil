@@ -6,6 +6,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { EmptyState } from "@/components/shared/ui-bits";
 import { cn } from "@/lib/utils";
@@ -267,13 +268,13 @@ export function HelpView() {
       {/* 1 — Search first: filters every answer as you type. */}
       <div className="relative mt-5">
         <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <input
+        <Input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={c.searchPh}
           aria-label={c.searchLabel}
-          className="h-11 w-full rounded-xl border bg-card ps-10 pe-10 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="h-11 rounded-xl ps-10 pe-10 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
         />
         {searching && (
           <button
