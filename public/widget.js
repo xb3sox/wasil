@@ -358,6 +358,13 @@
       window.__wasilWidgetLoaded = false;
       return;
     }
+    // Host-page API (additive, namespaced): lets the embedding page open the
+    // chat programmatically — the landing "Try the agent" button uses it.
+    window.WasilWidget = {
+      open: function () { openPanel(true); },
+      close: closePanel,
+      toggle: toggle,
+    };
     var style = document.createElement("style");
     style.textContent = css;
     document.head.appendChild(style);

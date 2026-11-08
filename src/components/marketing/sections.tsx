@@ -454,7 +454,7 @@ export function Solutions() {
 
 const PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;
 
-export function Pricing({ onAuth }: { onAuth: () => void }) {
+export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   return (
     <section id="pricing" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
@@ -511,7 +511,7 @@ export function Pricing({ onAuth }: { onAuth: () => void }) {
                     <Button
                       variant={popular ? "default" : "outline"}
                       className="mt-6 w-full"
-                      onClick={onAuth}
+                      onClick={() => onAuth("signup")}
                     >
                       {t("landing.pricingCta")}
                     </Button>
@@ -589,7 +589,7 @@ export function Faq() {
 
 /* ── Final CTA ───────────────────────────────────────────────────── */
 
-export function FinalCta({ onAuth }: { onAuth: () => void }) {
+export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   return (
     <section className="py-16 md:py-24">
@@ -613,7 +613,7 @@ export function FinalCta({ onAuth }: { onAuth: () => void }) {
               >
                 {t("landing.finalSub")}
               </p>
-              <Button size="lg" className="mt-8 h-12 px-8 text-base" onClick={onAuth}>
+              <Button size="lg" className="mt-8 h-12 px-8 text-base" onClick={() => onAuth("signup")}>
                 {t("landing.finalCta")}
                 <ArrowRight className="size-4 flip-rtl" aria-hidden />
               </Button>

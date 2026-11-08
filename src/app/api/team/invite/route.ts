@@ -27,7 +27,7 @@ async function sendInviteEmail(orgId: string, email: string, token: string): Pro
   try {
     const org = await db.organization.findUnique({ where: { id: orgId }, select: { name: true, locale: true } });
     if (!org) return;
-    const link = `${await baseUrl()}/?invite=${token}`;
+    const link = `${await baseUrl()}/login?invite=${token}`;
     sendEmailSafe(email, tplTeamInvite(link, org.name, org.locale === "en" ? "en" : "ar"));
   } catch (err) {
     logError("[invite] email skipped", { err });

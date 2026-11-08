@@ -33,7 +33,7 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-export function SiteHeader({ onAuth }: { onAuth: () => void }) {
+export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang, setLang } = useI18n();
   const { resolvedTheme, setTheme } = useTheme();
   const [navOpen, setNavOpen] = React.useState(false);
@@ -116,10 +116,10 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
           >
             {t("landing.langBtn")}
           </Button>
-          <Button variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={onAuth}>
+          <Button variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={() => onAuth()}>
             {t("landing.navSignIn")}
           </Button>
-          <Button size="sm" className="font-bold" onClick={onAuth}>
+          <Button size="sm" className="font-bold" onClick={() => onAuth("signup")}>
             {t("landing.navStart")}
           </Button>
 
@@ -174,7 +174,7 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
                   className="w-full font-bold"
                   onClick={() => {
                     setNavOpen(false);
-                    onAuth();
+                    onAuth("signup");
                   }}
                 >
                   {t("landing.navStart")}

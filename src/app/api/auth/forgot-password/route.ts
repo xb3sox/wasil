@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     const user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
     if (user) {
       const token = await createEmailToken(user.id, "RESET", RESET_TTL_MS);
-      const link = `${await baseUrl()}/?reset=${token}`;
+      const link = `${await baseUrl()}/login?reset=${token}`;
       sendEmailSafe(user.email, tplResetPassword(link, user.locale === "en" ? "en" : "ar"));
     }
     return jsonOk({ ok: true });

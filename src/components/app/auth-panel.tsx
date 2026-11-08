@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -123,13 +124,18 @@ function cleanUrlParams(keys: string[]) {
 export function AuthPanel() {
   const { t } = useI18n();
   const qc = useQueryClient();
+  const router = useRouter();
   const { setUser, setActiveOrg } = useApp();
   // Deep links: ?invite=TOKEN (team invite) and ?reset=TOKEN (password reset
   // link from the email) and ?verified=1|0 (email-verification outcome).
+  // ?mode=signup preselects sign-up for the landing "Start free" funnel.
   const [inviteToken] = React.useState(() => urlParam("invite"));
   const [resetToken] = React.useState(() => urlParam("reset"));
   const [verified] = React.useState(() => urlParam("verified"));
-  const [mode, setMode] = React.useState<AuthMode>(resetToken ? "reset" : inviteToken ? "signup" : "signin");
+  const [modeParam] = React.useState(() => urlParam("mode"));
+  const [mode, setMode] = React.useState<AuthMode>(
+    resetToken ? "reset" : inviteToken ? "signup" : modeParam === "signup" ? "signup" : "signin",
+  );
   const [form, setForm] = React.useState({ email: "", password: "", name: "", orgName: "", code: "" });
   const [error, setError] = React.useState<string | null>(null);
   // Info carries a tone so the right icon renders: "success" for completed
@@ -155,7 +161,13 @@ export function AuthPanel() {
       .catch(() => {});
   }, []);
   React.useEffect(() => {
-    cleanUrlParams(["verified", "reset"]);
+    // verified / mode are one-shot context — strip them from the address bar
+    // once consumed so a refresh doesn't replay the banner. reset / invite
+    // tokens STAY in the URL until their flow completes: the panel state
+    // would otherwise survive a refresh only until the first reload wiped
+    // the token and forced the user back to the email link (a real support
+    // complaint class). They are cleaned by the flows that consume them.
+    cleanUrlParams(["verified", "mode"]);
   }, []);
   // Focus the mode's first field so keyboard entry starts immediately when
   // the dialog opens or the user switches modes (the 0ms timeout lets the
@@ -170,7 +182,7 @@ export function AuthPanel() {
     return () => window.clearTimeout(id);
   }, [mode]);
 
-  const applyMe = async (me: MeResponse, preferredView?: View) => {
+  const applyMe = async (me: MeResponse, preferredView?: View): Promise<View | null> => {
     // Cancel any stale in-flight ["me"] fetch first — if it resolved after this
     // setQueryData it would overwrite the fresh session and bounce the user out.
     await qc.cancelQueries({ queryKey: ["me"] });
@@ -193,16 +205,25 @@ export function AuthPanel() {
       }
       useApp.getState().applyNavigation(landing);
     }
+    return landing;
   };
 
-  const finish = async (fn: () => Promise<AuthUser>, preferredView?: View) => {
+  /**
+   * Runs an auth call end-to-end. Resolves with the post-login redirect
+   * target ("/?view=…" or "/") once the session is applied, or null when
+   * the flow must stay on the form (error, or the 2FA challenge opened).
+   * The caller navigates — AuthPanel is mounted on /login, so the app mounts
+   * through a real route change and boots with the token already stored.
+   */
+  const finish = async (fn: () => Promise<AuthUser>, preferredView?: View): Promise<string | null> => {
     setBusy(true);
     setError(null);
     setErrorField(null);
     try {
       await fn();
       setTwoFaNeeded(false);
-      await applyMe(await api.auth.me(), preferredView);
+      const landing = await applyMe(await api.auth.me(), preferredView);
+      return landing ? viewToQuery(landing) : "/";
     } catch (e) {
       if (e instanceof ApiError && e.code === "TWO_FA_REQUIRED") {
         // Correct password — now ask for the authenticator code.
@@ -212,8 +233,16 @@ export function AuthPanel() {
         setErrorField(null);
       } else {
         setError(errorMessage(e, t("common.error")));
-        setErrorField(authErrorField(e));
+        // A wrong 2FA code must not mark the password field (it is correct —
+        // the challenge is on the code): while the challenge is open,
+        // credentials stay unmarked and the code input takes focus instead.
+        setErrorField(twoFaNeeded ? null : authErrorField(e));
+        if (twoFaNeeded) {
+          setForm((f) => ({ ...f, code: "" }));
+          window.setTimeout(() => document.getElementById("auth-2fa")?.focus({ preventScroll: true }), 0);
+        }
       }
+      return null;
     } finally {
       setBusy(false);
     }
@@ -225,7 +254,11 @@ export function AuthPanel() {
     setErrorField(null);
     setInfo(null);
     if (mode === "signin") {
-      finish(() => api.auth.login(form.email.trim(), form.password, twoFaNeeded ? form.code.trim() : undefined));
+      finish(() => api.auth.login(form.email.trim(), form.password, twoFaNeeded ? form.code.trim() : undefined)).then(
+        (target) => {
+          if (target) router.replace(target);
+        },
+      );
     } else if (mode === "forgot") {
       setBusy(true);
       api.auth
@@ -245,6 +278,8 @@ export function AuthPanel() {
         .then(() => {
           setMode("signin");
           setInfo({ text: t("authfix.resetDone"), tone: "success" });
+          // The token is consumed — a refresh must not replay the reset form.
+          cleanUrlParams(["reset"]);
         })
         .catch((err) => setError(errorMessage(err, t("common.error"))))
         .finally(() => setBusy(false));
@@ -262,7 +297,13 @@ export function AuthPanel() {
           orgName: form.orgName.trim() || undefined,
           inviteToken: inviteToken ?? undefined,
         }),
-      );
+      ).then((target) => {
+        if (target) {
+          // Invite + funnel mode consumed — refresh must not replay them.
+          cleanUrlParams(["invite", "mode"]);
+          router.replace(target);
+        }
+      });
     }
   };
 
@@ -488,7 +529,11 @@ export function AuthPanel() {
                   title={acct.email}
                   onClick={() => {
                     setDemoRole(acct.role);
-                    finish(() => api.auth.demoLogin(acct.role), acct.landing).finally(() => setDemoRole(null));
+                    finish(() => api.auth.demoLogin(acct.role), acct.landing)
+                      .then((target) => {
+                        if (target) router.replace(target);
+                      })
+                      .finally(() => setDemoRole(null));
                   }}
                   className="group flex min-h-[52px] items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 text-start transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 active:scale-[0.99]"
                 >

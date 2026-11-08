@@ -10,7 +10,7 @@ import { HeroChat } from "./hero-chat";
 
 const TRUST_KEYS = ["landing.trustReady", "landing.trustBilingual", "landing.trustHandoff", "landing.trustNoCode"] as const;
 
-export function Hero({ onAuth }: { onAuth: () => void }) {
+export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
 
@@ -64,11 +64,25 @@ export function Hero({ onAuth }: { onAuth: () => void }) {
             className="animate-in-up mt-6 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
             style={{ animationDelay: "0.24s" }}
           >
-            <Button size="lg" className="h-12 px-7 text-base" onClick={onAuth}>
+            <Button size="lg" className="h-12 px-7 text-base" onClick={() => onAuth("signup")}>
               {t("landing.ctaStart")}
               <ArrowRight className="size-4 flip-rtl" aria-hidden />
             </Button>
-            <Button size="lg" variant="outline" className="h-12 px-7 text-base" onClick={onAuth}>
+            {/* "Try the agent" opens the embedded public demo widget that
+                floats on this page — it used to open the auth dialog instead,
+                which was both surprising (wrong target) and redundant (the
+                widget was right there). Falls back to auth if the widget
+                hasn't booted (blocked script, slow network). */}
+            <Button
+              size="lg"
+              variant="outline"
+              className="h-12 px-7 text-base"
+              onClick={() => {
+                const w = window as unknown as { WasilWidget?: { open?: () => void } };
+                if (w.WasilWidget?.open) w.WasilWidget.open();
+                else onAuth();
+              }}
+            >
               {t("landing.ctaDemo")}
             </Button>
           </div>

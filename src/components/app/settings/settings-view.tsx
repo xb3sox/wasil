@@ -347,7 +347,7 @@ function TeamTab() {
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
-  const inviteLink = invited && typeof window !== "undefined" ? `${window.location.origin}/?invite=${invited.token}` : "";
+  const inviteLink = invited && typeof window !== "undefined" ? `${window.location.origin}/login?invite=${invited.token}` : "";
 
   const closeInvite = (open: boolean) => {
     setInviteOpen(open);

@@ -182,7 +182,19 @@ function LandingWithDemo() {
   );
 }
 
-export default function AppRoot({ initialLang }: { initialLang: "ar" | "en" }) {
+/**
+ * Shared provider stack for every top-level route (the app at "/" and the
+ * dedicated /login page): query client, theme, i18n, Radix direction and the
+ * dialog close-label bridge. One source of truth — /login must feel identical
+ * to the app (same theme, direction, strings).
+ */
+export function AppProviders({
+  initialLang,
+  children,
+}: {
+  initialLang: "ar" | "en";
+  children: React.ReactNode;
+}) {
   const [qc] = React.useState(
     () =>
       new QueryClient({
@@ -200,12 +212,18 @@ export default function AppRoot({ initialLang }: { initialLang: "ar" | "en" }) {
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
         <I18nProvider initialLang={initialLang}>
           <RadixDirectionBridge>
-            <CloseLabelBridge>
-              <AppGate />
-            </CloseLabelBridge>
+            <CloseLabelBridge>{children}</CloseLabelBridge>
           </RadixDirectionBridge>
         </I18nProvider>
       </ThemeProvider>
     </QueryClientProvider>
+  );
+}
+
+export default function AppRoot({ initialLang }: { initialLang: "ar" | "en" }) {
+  return (
+    <AppProviders initialLang={initialLang}>
+      <AppGate />
+    </AppProviders>
   );
 }

@@ -2,8 +2,8 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { hashToken, baseUrl } from "@/lib/server/auth";
 
-const VERIFY_REDIRECT_OK = "/?verified=1";
-const VERIFY_REDIRECT_FAIL = "/?verified=0";
+const VERIFY_REDIRECT_OK = "/login?verified=1";
+const VERIFY_REDIRECT_FAIL = "/login?verified=0";
 
 /**
  * Email verification link target (GET from the emailed button). Marks the

@@ -1,16 +1,11 @@
 "use client";
-// Landing root — composes the header, hero, all sections, footer, and the
-// auth dialog. Rendered directly by the default page for signed-out visitors.
-// Legal pages moved to standalone routes: /legal/privacy, /legal/terms.
+// Landing root — composes the header, hero, all sections, and footer. The
+// auth surface is a dedicated /login page (ISSUE-050 decision): every CTA
+// routes there, and legacy deep links (?reset / ?invite / ?verified from
+// emails sent before the migration) forward with their params intact.
 
 import * as React from "react";
-import { AuthPanel } from "@/components/app/auth-panel";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { useRouter } from "next/navigation";
 import { Hero } from "./hero";
 import { SiteHeader } from "./site-header";
 import {
@@ -28,23 +23,30 @@ import { useI18n } from "@/lib/i18n";
 
 export function Landing() {
   const { t } = useI18n();
-  const [authOpen, setAuthOpen] = React.useState(false);
+  const router = useRouter();
 
-  const openAuth = React.useCallback(() => setAuthOpen(true), []);
+  // "Sign in" → /login; "Start free" preselects the sign-up mode so new
+  // visitors never land on the wrong form and hunt for the toggle.
+  const openAuth = React.useCallback(
+    (intent?: "signup") => router.push(intent === "signup" ? "/login?mode=signup" : "/login"),
+    [router],
+  );
 
-  // Team invite deep-links (/?invite=TOKEN) used to land on the generic
-  // marketing page with the token silently unread — the invitee had no idea
-  // what the link was for. Auto-open the auth panel so the invite flow starts
-  // immediately. Same for password-reset links (/?reset=TOKEN) from the
-  // transactional email.
+  // Legacy deep-link shim: reset/invite/verified links generated before the
+  // dedicated page existed point at "/". Forward them to /login with their
+  // params — replace (not push) so the intermediate landing hop never
+  // becomes a back-button trap. Fresh links are generated with /login
+  // directly; this shim only serves already-delivered emails.
   React.useEffect(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get("invite") || sp.get("reset") || sp.get("verified")) setAuthOpen(true);
+      if (sp.get("invite") || sp.get("reset") || sp.get("verified")) {
+        router.replace(`/login${window.location.search}`);
+      }
     } catch {
       /* no window (SSR guard) — ignore */
     }
-  }, []);
+  }, [router]);
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
@@ -70,23 +72,6 @@ export function Landing() {
       </main>
 
       <SiteFooter />
-
-      {/* Sign in / sign up — internal scroll container: the sign-up panel is
-          tall (form + demo grid) and stock DialogContent has no max-height, so
-          on phones the demo button + mode toggle were clipped and unreachable.
-          Side margins keep the card floating on narrow viewports;
-          overscroll-contain stops the panel scroll from chaining to the page. */}
-      <Dialog open={authOpen} onOpenChange={setAuthOpen}>
-        <DialogContent className="max-w-[calc(100%-1.5rem)] p-4 sm:p-6">
-          <div className="max-h-[85dvh] overflow-y-auto overscroll-contain scroll-slim">
-            <DialogTitle className="sr-only">{t("landing.authDialogTitle")}</DialogTitle>
-            <DialogDescription className="sr-only">{t("landing.authDialogDesc")}</DialogDescription>
-            <div className="flex justify-center">
-              <AuthPanel />
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

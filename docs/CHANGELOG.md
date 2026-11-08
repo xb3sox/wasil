@@ -5,6 +5,29 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-050] — 2026-11-08 — Dedicated /login page (expert decision) + auth panel fixes
+
+- **Decision (PM/design/eng/security/a11y review):** the auth surface moves from the
+  landing-page dialog to a **dedicated `/login` page** — every hosted flow (signup with org,
+  forgot, reset, 2FA, invite) is full-page-class; the dialog had already needed mobile-clipping
+  patches; a real URL gives shareable deep links, reliable autofill and native scroll/back.
+  Single surface, no hybrid.
+- **Added:** `/login` route (cookie-aware AR/EN metadata, noindex) with a split layout
+  (form card + brand panel; single column on mobile), built on a shared `AppProviders` stack
+  extracted from `AppRoot`; signed-in visitors redirect into the app.
+- **Changed:** landing dialog removed — "Sign in" → `/login`, "Start free"/pricing/final CTAs →
+  `/login?mode=signup` (signup preselected); "Try the agent" now opens the embedded demo widget
+  (was wrongly opening auth) via a new additive `window.WasilWidget` API in `widget.js`;
+  server-generated reset/verify/invite links now point at `/login?…` with a landing shim that
+  keeps pre-migration `/?…` links working.
+- **Fixed (auth panel):** reset/invite tokens survive a mid-form refresh (cleaned on flow
+  completion, not on mount); a wrong 2FA code no longer marks the password field — it clears
+  and refocuses the code input; post-login redirect uses the router with the role-aware
+  landing preserved.
+- **Verified:** lint 0 errors · tsc 0 · tests 141 (139+2todo) · health ok · browser checks:
+  AR/EN/mobile layouts, demo-login golden path, CTA intents, widget open, legacy deep-link
+  forward, wrong-password error state (`aria-invalid` + alert).
+
 ## [ISSUE-049] — 2026-11-08 — Wasil brand restored (cache-proof) after sandbox rollback
 
 - **Fixed:** the old Z logo reappeared because the sandbox rolled back to the pre-fix
