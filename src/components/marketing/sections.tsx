@@ -4,6 +4,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { BrandMark } from "@/components/shared/brand-mark";
 import {
   ArrowRight,
   BarChart3,
@@ -648,8 +649,8 @@ export function SiteFooter() {
         <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
           <div>
             <p className="flex items-center gap-2.5 text-lg font-bold">
-              {/* Wasil brand mark (public/logo.svg) — same chip as the header. */}
-              <img src="/logo.svg" alt="" width={30} height={30} className="rounded-lg" aria-hidden />
+              {/* Shared BrandMark — one logo component everywhere (ISSUE-048). */}
+              <BrandMark size={30} rounded="rounded-lg" />
               {t("brand")}
             </p>
             <p className="mt-3 max-w-sm text-sm leading-loose text-muted-foreground">

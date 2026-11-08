@@ -15,10 +15,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { BrandMark } from "@/components/shared/brand-mark";
 import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/lib/types";
 import {
   Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
-  Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2, Sparkles,
+  Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2,
   AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X, LifeBuoy,
 } from "lucide-react";
 import { OverviewView } from "./overview/overview-view";
@@ -325,9 +326,8 @@ export function AppShell() {
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2.5 px-4 py-4">
-        <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-          <Sparkles className="size-4.5" />
-        </span>
+        {/* Real platform logo — was a hand-rolled Sparkles chip (ISSUE-048). */}
+        <BrandMark size={36} className="shadow-sm" />
         <div className="min-w-0 flex-1">
           {memberships.length > 1 ? (
             <DropdownMenu>
@@ -500,9 +500,7 @@ export function AppShell() {
             <Menu className="size-5" />
           </button>
           <div className="lg:hidden">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Sparkles className="size-4" />
-            </span>
+            <BrandMark size={32} rounded="rounded-lg" />
           </div>
 
           <div className="flex-1" />

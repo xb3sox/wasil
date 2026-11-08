@@ -4,7 +4,8 @@
 // (direction-aware side).
 
 import * as React from "react";
-import { Menu, Moon, Sparkles, Sun } from "lucide-react";
+import { Menu, Moon, Sun } from "lucide-react";
+import { BrandMark } from "@/components/shared/brand-mark";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import {
@@ -76,9 +77,8 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
           onClick={scrollTop}
           className="flex shrink-0 items-center gap-2.5 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-            <Sparkles className="size-5" aria-hidden />
-          </span>
+          {/* Real platform logo — was a hand-rolled Sparkles chip (ISSUE-048). */}
+          <BrandMark size={36} className="shadow-sm" />
           <span className="text-lg font-bold tracking-tight rtl:tracking-normal">{t("brand")}</span>
         </button>
 
@@ -137,7 +137,10 @@ export function SiteHeader({ onAuth }: { onAuth: () => void }) {
             </SheetTrigger>
             <SheetContent side={lang === "ar" ? "right" : "left"} className="w-80">
               <SheetHeader>
-                <SheetTitle className="text-lg font-bold">{t("brand")}</SheetTitle>
+                <SheetTitle className="flex items-center gap-2 text-lg font-bold">
+                  <BrandMark size={28} rounded="rounded-lg" />
+                  {t("brand")}
+                </SheetTitle>
               </SheetHeader>
               <nav aria-label={t("landing.a11yMainNav")} className="flex flex-col gap-1 px-4">
                 {NAV_ITEMS.map((item) => (

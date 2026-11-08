@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { buttonVariants } from "@/components/ui/button";
+import { BrandMark } from "@/components/shared/brand-mark";
 
 // Route pages render outside the I18nProvider (AppRoot lives in page.tsx), so
 // copy is inline and bilingual — the language follows the same wasil_lang
@@ -24,7 +25,7 @@ export default async function NotFound() {
   const c = COPY[lang];
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-background px-4 text-center">
-      <img src="/logo.svg" alt="" width={56} height={56} className="mb-3 rounded-2xl" />
+      <BrandMark size={56} rounded="rounded-2xl" className="mb-3" />
       <p className="text-sm font-bold tabular-nums text-muted-foreground" aria-hidden>
         404
       </p>

@@ -11,14 +11,16 @@ import { AppShell } from "@/components/app/app-shell";
 import { CreateOrgPanel } from "@/components/app/auth-panel";
 import { Landing } from "@/components/marketing/landing";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { BrandMark } from "@/components/shared/brand-mark";
+import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 
 function FullScreenLoader({ label }: { label?: string }) {
   const { t } = useI18n(); // F-18: loading must be announced to assistive tech
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background">
-      <span className="flex size-12 animate-pulse items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-        <Sparkles className="size-6" />
+      {/* Real platform logo (was a hand-rolled Sparkles chip — ISSUE-048). */}
+      <span className="animate-pulse">
+        <BrandMark size={48} rounded="rounded-2xl" />
       </span>
       {label ? (
         <p className="text-sm text-muted-foreground">{label}</p>

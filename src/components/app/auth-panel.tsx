@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/shared/ui-bits";
+import { BrandMark } from "@/components/shared/brand-mark";
 import { Sparkles, Eye, EyeOff, MailCheck, Mail, Lock, KeyRound, Check, Copy, Crown, ShieldCheck, UserCog, Headset, ServerCog, CircleAlert, CircleCheck, Users } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -282,7 +283,7 @@ export function AuthPanel() {
     <div className="w-full max-w-md">
       {/* Brand anchor + centered heading — standard modal-auth hierarchy. */}
       <div className="text-center">
-        <img src="/logo.svg" alt="" aria-hidden className="mx-auto mb-3 size-11 rounded-xl ring-1 ring-border" />
+        <BrandMark size={44} className="mx-auto mb-3 ring-1 ring-border" />
         <h2 className="text-balance text-xl font-bold tracking-tight rtl:tracking-normal">{heading}</h2>
         <p className="mt-1 text-pretty text-sm text-muted-foreground">{subheading}</p>
       </div>
@@ -573,8 +574,11 @@ export function CreateOrgPanel() {
 
   return (
     <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
-      <div>
-        <h2 className="text-xl font-bold tracking-tight rtl:tracking-normal">{t("auth.creatingOrg")}</h2>
+      {/* Brand anchor — this panel renders standalone on a bare full screen
+          (signed-in, no org), so it carries the same identity row as auth. */}
+      <div className="text-center">
+        <BrandMark size={44} className="mx-auto mb-3 ring-1 ring-border" />
+        <h2 className="text-balance text-xl font-bold tracking-tight rtl:tracking-normal">{t("auth.creatingOrg")}</h2>
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="org-name">{t("auth.orgName")}</Label>
@@ -584,7 +588,7 @@ export function CreateOrgPanel() {
         <Label htmlFor="org-industry">{t("auth.industry")}</Label>
         <Select value={industry} onValueChange={setIndustry}>
           <SelectTrigger id="org-industry" className="w-full" aria-label={t("auth.industry")}>
-            <SelectValue placeholder="—" />
+            <SelectValue placeholder={t("auth.industryPh")} />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="ECOMMERCE">{t("auth.industryEcommerce")}</SelectItem>
@@ -595,7 +599,11 @@ export function CreateOrgPanel() {
           </SelectContent>
         </Select>
       </div>
-      {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {error && (
+        <Feedback tone="error" icon={CircleAlert}>
+          {error}
+        </Feedback>
+      )}
       <Button type="submit" className="w-full" size="lg" disabled={busy || !name.trim()}>
         {busy && <Spinner />}
         {t("auth.createOrg")}

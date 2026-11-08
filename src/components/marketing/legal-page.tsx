@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { Scale } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { BrandMark } from "@/components/shared/brand-mark";
 import { marketing } from "@/lib/i18n/dicts/marketing";
 
 /**
@@ -24,7 +25,7 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-4 py-10 sm:py-14">
       <Link href="/" className="mb-8 inline-flex items-center gap-2 self-start text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
-        <img src="/logo.svg" alt="" width={28} height={28} className="rounded-lg" />
+        <BrandMark size={28} rounded="rounded-lg" />
         {/* F-12: brand follows the UI language */}
         {lang === "en" ? "Wasil AI" : "واصل AI"}
       </Link>

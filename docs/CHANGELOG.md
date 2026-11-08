@@ -13,10 +13,25 @@ Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
   `bun run test` (tenant-isolation & security pins; commits `73c0846` + hardening `4846ad2`).
 - **Known open bug:** knowledge file upload — client posts to `/api/knowledge/upload`
   (`src/lib/api.ts`) but the route is absent from the tree → 404. Fix scoped in ISSUE-015.
-- Production-readiness roadmap: 47 issues in `issues/` (27 open · 20 closed, gate = ISSUE-036).
+- Production-readiness roadmap: 48 issues in `issues/` (27 open · 21 closed, gate = ISSUE-036).
   Externally blocked: live WhatsApp (Meta), Saudi PSP, ZATCA, native shells.
 
 ## Changelog (one entry per review round; newest first)
+
+### [2026-11-08] — auth UX review + unified platform logo (ISSUE-048)
+- **BrandMark (new):** `src/components/shared/brand-mark.tsx` — the real `public/logo.svg`
+  as one shared component. Replaced the three divergent hand-rolled `Sparkles` chips
+  (marketing header, app sidebar, full-screen loader) and the four raw `<img>` one-offs
+  (auth panel, footer, legal page, 404) → 8 brand surfaces, one asset, both themes.
+- **Auth/CreateOrgPanel:** CreateOrgPanel got a brand anchor + centered heading, its bare
+  error `<p>` is now the shared destructive `Feedback` block, and the Industry select's
+  `—` placeholder became real copy (`auth.industryPh`, ar+en parity). AuthPanel untouched
+  beyond the logo swap — field errors, 2FA challenge, inline forgot link, demo grid and
+  the dir-isolated LTR inputs stay as verified.
+- DoD: lint 0 errors · tsc 0 · 139 tests passing · health 200 · browser AR-RTL + EN-LTR
+  (landing header, auth dialog, dashboard sidebar, user menu regression, 404, dark mode;
+  console clean). CreateOrgPanel live render not browser-verified (needs an org-less
+  account — destructive to arrange); flagged in the issue.
 
 ### [2026-11-08] — shadcn polish wave: avatar, user menu, wizard, Input sweep, kit refresh (ISSUE-047)
 - **Kit refresh (shadcn@latest, CLI 4.23.0):** 10 blast-radius components updated to the current
