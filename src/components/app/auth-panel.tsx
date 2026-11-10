@@ -407,7 +407,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                     setInfo(null);
                     setErrorField(null);
                   }}
-                  className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("auth.forgotInline")}
                 </button>
@@ -437,7 +437,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
               <button
                 type="button"
                 onClick={() => setShowPw((v) => !v)}
-                className="absolute end-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="absolute end-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 aria-label={t("auth.togglePassword")}
                 aria-pressed={showPw}
               >
@@ -501,7 +501,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
               setInfo(null);
               setErrorField(null);
             }}
-            className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {t("authfix.forgotBack")}
           </button>
@@ -511,7 +511,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
       {mode !== "forgot" && mode !== "reset" && (
         <p className="mt-4 text-center text-sm text-muted-foreground">
           {mode === "signin" ? t("auth.noAccount") : t("auth.haveAccount")}{" "}
-          <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setInfo(null); setErrorField(null); setTwoFaNeeded(false); }} className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setInfo(null); setErrorField(null); setTwoFaNeeded(false); }} className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
             {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
           </button>
         </p>
@@ -543,7 +543,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                       })
                       .finally(() => setDemoRole(null));
                   }}
-                  className="group flex min-h-[52px] items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 text-start transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 active:scale-[0.99]"
+                  className="group flex min-h-[52px] items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 text-start transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 active:scale-[0.99]"
                 >
                   <span
                     className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/15"
@@ -573,7 +573,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                   /* clipboard denied (http) — chip still shows the password */
                 }
               }}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border bg-muted/50 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border bg-muted/50 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               aria-label={copiedPw ? t("auth.copied") : `${t("auth.demoPwLabel")} demo1234`}
             >
               <span>{t("auth.demoPwLabel")}</span>

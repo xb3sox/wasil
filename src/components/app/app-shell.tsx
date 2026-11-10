@@ -346,7 +346,7 @@ export function AppShell() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="group flex min-h-11 w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="group flex min-h-11 w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   aria-label={t("a11y.switchOrg")}
                   aria-busy={switchingOrg}
                 >
@@ -410,7 +410,7 @@ export function AppShell() {
                         className={cn(
                           // h-11 on mobile (44px hit target), h-10 on desktop;
                           // focus ring matches the rest of the app's buttons.
-                          "flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-10",
+                          "flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-10",
                           active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                         )}
                       >
@@ -505,7 +505,7 @@ export function AppShell() {
         {/* Topbar */}
         <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
           <button
-            className="flex size-10 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 lg:hidden"
+            className="flex size-10 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:hidden"
             onClick={() => setSidebarOpen(true)}
             aria-label={t("a11y.toggleSidebar")}
           >
@@ -624,7 +624,7 @@ export function AppShell() {
                   and the title tooltip covers hover discovery. */}
               <button
                 type="button"
-                className="flex size-10 items-center justify-center rounded-full transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-accent"
+                className="flex size-10 items-center justify-center rounded-full transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-accent"
                 title={user?.name}
                 /* Name inside the accessible name: SR users hear whose menu
                    it is even though no name is visible anywhere. */

@@ -412,7 +412,7 @@ export function InboxView() {
                   searchRef.current?.focus();
                 }}
                 aria-label={t("inboxfix.clearSearch")}
-                className="absolute end-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="absolute end-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <X className="size-3.5" aria-hidden />
               </button>
@@ -491,7 +491,7 @@ export function InboxView() {
                     onClick={() => selectConversation(c.id)}
                     aria-current={selectedId === c.id ? "true" : undefined}
                     className={cn(
-                      "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                      "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                       selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
                     )}
                   >
@@ -534,7 +534,7 @@ export function InboxView() {
                   <PaginationItem>
                     <Button
                       variant="ghost"
-                      className="w-full text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                      className="w-full text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                       disabled={convs.isFetchingNextPage}
                       onClick={() => convs.fetchNextPage()}
                     >
@@ -828,7 +828,7 @@ export function InboxView() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="size-11 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50 sm:size-9"
+                            className="size-11 text-muted-foreground hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-9"
                             disabled={!selectedId || (suggestMut.isPending && suggestMut.variables === selectedId)}
                             onClick={() => selectedId && suggestMut.mutate(selectedId)}
                             aria-label={t("inbox.suggestReply")}
@@ -901,7 +901,7 @@ export function InboxView() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="size-7 text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+                        className="size-7 text-muted-foreground hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
                         disabled={summaryMut.isPending && summaryMut.variables === conv.id}
                         onClick={() => summaryMut.mutate(conv.id)}
                         aria-label={t("inbox.aiSummaryRefresh")}

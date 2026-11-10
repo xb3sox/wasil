@@ -228,7 +228,7 @@ export function LeadsView() {
               onClick={() => setStatusF(s)}
               aria-pressed={statusF === s}
               className={cn(
-                "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 statusF === s
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -349,7 +349,7 @@ export function LeadsView() {
                           e.stopPropagation();
                           setSheetLead(lead);
                         }}
-                        className="flex items-center gap-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card rounded-md"
+                        className="flex items-center gap-2.5 text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 rounded-md"
                         aria-label={`${t("biz.leads.viewAria")}: ${lead.name}`}
                       >
                         <Avatar name={lead.name} />
@@ -433,7 +433,7 @@ export function LeadsView() {
               <PaginationItem>
                 <Button
                   variant="ghost"
-                  className="w-full min-w-56 text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="w-full min-w-56 text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   disabled={leadsQ.isFetchingNextPage}
                   onClick={() => leadsQ.fetchNextPage()}
                 >

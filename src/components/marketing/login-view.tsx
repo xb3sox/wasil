@@ -45,7 +45,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
         <header className="flex items-center justify-between">
           <Link
             href="/"
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {/* ArrowLeft + flip-rtl: a "back to site" affordance points back
                 (left) in LTR and mirrors (right) in RTL. The previous
@@ -54,7 +54,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
             <ArrowLeft className="size-4 flip-rtl" aria-hidden />
             {t("auth.backToSite")}
           </Link>
-          <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Wasil AI">
+          <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label="Wasil AI">
             <BrandMark size={32} rounded="rounded-lg" />
           </Link>
         </header>

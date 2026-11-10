@@ -1505,7 +1505,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
                   aria-checked={color === c}
                   aria-label={`${t("agents.chColor")} ${c}`}
                   onClick={() => setColor(c)}
-                  className={cn("size-9 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:scale-105")}
+                  className={cn("size-9 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary" : "hover:scale-105")}
                   style={{ backgroundColor: c }}
                 />
               ))}

@@ -112,7 +112,7 @@ export function AgentsView() {
             onClick={() => setFilter(f)}
             aria-pressed={filter === f}
             className={cn(
-              "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
               filter === f ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:text-foreground",
             )}
           >
@@ -249,7 +249,7 @@ function AgentCard({
           onOpen();
         }
       }}
-      className="card-hover group relative flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
+      className="card-hover group relative flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 outline-none transition focus-visible:ring-[3px] focus-visible:ring-ring/50"
       aria-label={agent.name}
     >
       <div className="flex items-start gap-3">

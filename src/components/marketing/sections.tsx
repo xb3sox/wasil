@@ -682,7 +682,7 @@ export function SiteFooter() {
               <li>
                 <a
                   href="/legal/privacy"
-                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerPrivacy")}
                 </a>
@@ -690,7 +690,7 @@ export function SiteFooter() {
               <li>
                 <a
                   href="/legal/terms"
-                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerTerms")}
                 </a>
@@ -698,7 +698,7 @@ export function SiteFooter() {
               <li>
                 <a
                   href="/help"
-                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerHelp")}
                 </a>
@@ -711,7 +711,7 @@ export function SiteFooter() {
           <button
             type="button"
             onClick={toTop}
-            className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {t("landing.footerTop")}
             <ChevronUp className="size-4" aria-hidden />

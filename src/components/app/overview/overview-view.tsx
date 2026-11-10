@@ -426,7 +426,7 @@ export function OverviewView() {
                     <li key={c.id}>
                       <button
                         onClick={() => navigate("inbox", { conversationId: c.id })}
-                        className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                        className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
                       >
                         <Avatar name={c.title || c.contactName || t("ov.visitor")} />
                         <span className="min-w-0 flex-1">
