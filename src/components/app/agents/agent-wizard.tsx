@@ -446,7 +446,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   <p className="text-sm text-muted-foreground">{t("agents.creating")}</p>
                 </div>
               ) : createError ? (
-                <Alert variant="destructive" role="alert" className="flex flex-col items-center justify-center gap-2 border-destructive/40 bg-destructive/5 py-6 text-center [&>svg]:size-6 [&>svg]:translate-y-0">
+                <Alert variant="destructive" role="alert" className="flex flex-col items-center justify-center gap-2 py-6 text-center [&>svg]:size-6 [&>svg]:translate-y-0">
                   <CircleAlert className="size-6" aria-hidden />
                   <AlertTitle>{t("agents.createFailed")}</AlertTitle>
                   <AlertDescription className="text-xs">{createError}</AlertDescription>

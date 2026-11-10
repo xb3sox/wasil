@@ -23,7 +23,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { EmptyState, PageHeader, Spinner, StatusBadge, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { EmptyState, PageHeader, Spinner, StatusBadge, destructiveDialogAction, ErrRetry } from "@/components/shared/ui-bits";
 import {
   CalendarDays, Check, CheckCheck, Ellipsis, Info, MessageSquare, X, XCircle,
 } from "lucide-react";
@@ -124,7 +124,7 @@ export function AppointmentsView() {
         }
       />
 
-      <Alert className="border-primary/30 bg-primary/5 [&>svg]:text-primary">
+      <Alert variant="info">
         <Info aria-hidden />
         <AlertDescription>{t("biz.appointments.info")}</AlertDescription>
       </Alert>
@@ -194,15 +194,8 @@ export function AppointmentsView() {
           </Table>
         </div>
       ) : apptsQ.isError ? (
-        <EmptyState
-          title={t("common.error")}
-          description={errorMessage(apptsQ.error)}
-          action={
-            <Button size="sm" variant="outline" onClick={() => apptsQ.refetch()}>
-              {t("common.retry")}
-            </Button>
-          }
-        />
+        // DS-03 rule: query-level failure renders the shared ErrRetry.
+        <ErrRetry onRetry={() => apptsQ.refetch()} errorMessage={errorMessage(apptsQ.error)} />
       ) : appts.length === 0 ? (
         filter !== "ALL" ? (
           // Filtered empty — the onboarding state would lie about why it's empty.

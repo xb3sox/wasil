@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/shared/ui-bits";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { Sparkles, Eye, EyeOff, MailCheck, Mail, Lock, KeyRound, Check, Copy, Crown, ShieldCheck, UserCog, Headset, ServerCog, CircleAlert, CircleCheck, Users } from "lucide-react";
@@ -76,20 +77,20 @@ function Feedback({
   className?: string;
   children: React.ReactNode;
 }) {
-  const toneClass = {
-    error: "border-destructive/30 bg-destructive/10 text-destructive",
-    success: "border-success/30 bg-success/10 text-success",
-    info: "border-primary/25 bg-primary/10 text-primary",
-  }[tone];
+  // Delegates to the kit Alert (ISSUE-057): one callout system, the variants
+  // carry the canonical tint recipe. The kit hardcodes role="alert", but a
+  // spread `role: undefined` would clobber it — always pass one explicitly
+  // (alert for errors, polite status for success/info).
   return (
-    <div
+    <Alert
       id={id}
+      variant={tone === "error" ? "destructive" : tone}
       role={tone === "error" ? "alert" : "status"}
-      className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm ${toneClass} ${className}`}
+      className={className}
     >
-      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span className="min-w-0 text-start leading-relaxed">{children}</span>
-    </div>
+      <Icon aria-hidden />
+      <AlertDescription className="text-start leading-relaxed">{children}</AlertDescription>
+    </Alert>
   );
 }
 
@@ -448,7 +449,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
         )}
 
         {twoFaNeeded && mode === "signin" && (
-          <div className="flex flex-col gap-1.5 rounded-xl border border-primary/25 bg-primary/5 p-3">
+          <div className="flex flex-col gap-1.5 rounded-xl border border-primary/30 bg-primary/10 p-3">
             <Label htmlFor="auth-2fa">{t("authfix.twoFaLoginTitle")}</Label>
             <div className="relative" dir="ltr">
               <KeyRound className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />

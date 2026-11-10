@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { AlertTriangle, Bot, Copy, FlaskConical, Globe, MessageCircle, MonitorPlay, RefreshCw, Send } from "lucide-react";
+import { Bot, Copy, FlaskConical, Globe, MessageCircle, MonitorPlay, Send } from "lucide-react";
 import type { AgentDTO, ChannelDTO } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
@@ -434,14 +434,8 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
         ) : null}
 
         {channelsQ.isError ? (
-          <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
-            <AlertTriangle className="size-4" aria-hidden />
-            <span>{errorMessage(channelsQ.error)}</span>
-            <Button variant="outline" size="sm" onClick={() => channelsQ.refetch()}>
-              <RefreshCw className="size-3.5" aria-hidden />
-              {t("common.retry")}
-            </Button>
-          </div>
+          // DS-03 rule: query-level failure renders the shared ErrRetry.
+          <ErrRetry onRetry={() => channelsQ.refetch()} errorMessage={errorMessage(channelsQ.error)} className="py-6" />
         ) : null}
       </div>
     </SectionCard>

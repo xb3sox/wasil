@@ -225,9 +225,19 @@ export function PageSpinner({ label }: { label: string }) {
   );
 }
 
-/** Shared load-error + retry block — an Alert (destructive) callout, per the
- *  "callouts use Alert" rule; was re-drawn in 6+ shapes across views. */
-export function ErrRetry({ onRetry, className }: { onRetry: () => void; className?: string }) {
+/** Shared load-error + retry block — the ONE query-failure affordance (ISSUE-057
+ *  DS-03 rule: query-level failure renders ErrRetry). An Alert (destructive)
+ *  callout; was re-drawn in 6+ shapes across views. `errorMessage` optionally
+ *  surfaces the server error instead of the generic copy. */
+export function ErrRetry({
+  onRetry,
+  className,
+  errorMessage,
+}: {
+  onRetry: () => void;
+  className?: string;
+  errorMessage?: string;
+}) {
   const { t } = useI18n();
   return (
     <Alert
@@ -240,7 +250,9 @@ export function ErrRetry({ onRetry, className }: { onRetry: () => void; classNam
       <AlertTriangle className="size-5" aria-hidden />
       <AlertTitle className="sr-only">{t("common.error")}</AlertTitle>
       <AlertDescription className="flex flex-col items-center gap-3">
-        <p className="text-sm text-muted-foreground">{t("common.errorDesc")}</p>
+        <p className="max-w-sm text-sm leading-relaxed text-muted-foreground" dir="auto">
+          {errorMessage ?? t("common.errorDesc")}
+        </p>
         <Button type="button" variant="outline" size="sm" onClick={onRetry} className="min-h-11 min-w-28 sm:min-h-8">
           <RotateCcw className="size-3.5" aria-hidden />
           {t("common.retry")}

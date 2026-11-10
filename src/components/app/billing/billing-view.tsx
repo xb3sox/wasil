@@ -120,10 +120,10 @@ export function BillingView() {
           gated on the plans query settling so live-billing orgs never flash
           it during load (sandboxBilling defaults true while pending). */}
       {!plans.isPending && sandboxBilling ? (
-        <Alert className="border-warning/40 bg-warning/10 text-warning">
-          <ShieldAlert className="text-warning" />
+        <Alert variant="warning">
+          <ShieldAlert />
           <AlertTitle>{t("bl.sandboxTitle")}</AlertTitle>
-          <AlertDescription className="text-warning">{t("bl.sandboxDesc")}</AlertDescription>
+          <AlertDescription>{t("bl.sandboxDesc")}</AlertDescription>
         </Alert>
       ) : null}
 

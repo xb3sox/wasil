@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Ban, Bot, Building2, FlaskConical, MessageSquare, MessagesSquare, RefreshCw, Users,
+  Ban, Bot, Building2, FlaskConical, MessageSquare, MessagesSquare, Users,
 } from "lucide-react";
 import type { PlanId, PlatformTenant } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import {
-  EmptyState, PageHeader, PageSpinner, SectionCard, Spinner, StatCard, destructiveDialogAction,
+  EmptyState, PageHeader, PageSpinner, SectionCard, Spinner, StatCard, destructiveDialogAction, ErrRetry,
 } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,14 +86,9 @@ export function PlatformView() {
       {overview.isPending ? (
         <PageSpinner label={t("common.loading")} />
       ) : overview.isError ? (
-        <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
-          <AlertTriangle className="size-4" aria-hidden />
-          <span>{errorMessage(overview.error)}</span>
-          <Button variant="outline" size="sm" onClick={() => void overview.refetch()}>
-            <RefreshCw className="size-3.5" aria-hidden />
-            {t("common.retry")}
-          </Button>
-        </div>
+        // DS-03 rule: query-level failure renders the shared ErrRetry
+        // (7th ad-hoc shape retired).
+        <ErrRetry onRetry={() => void overview.refetch()} errorMessage={errorMessage(overview.error)} />
       ) : (
         <>
           {/* KPI row — 7 cards, wraps naturally on smaller breakpoints */}

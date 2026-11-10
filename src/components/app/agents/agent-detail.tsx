@@ -24,12 +24,12 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { StatCard, StatusBadge, EmptyState, SectionCard, LoadingBlock, PURPOSE_ICON, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { StatCard, StatusBadge, SectionCard, LoadingBlock, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
 import { WIDGET_PALETTE as WIDGET_COLORS } from "@/lib/widget-brand";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
 import {
-  Archive, ArrowLeft, Bot, CalendarDays, Check, ChevronDown, Copy, Ellipsis, ExternalLink, MessageCircle,
+  Archive, ArrowLeft, CalendarDays, Check, ChevronDown, Copy, Ellipsis, ExternalLink, MessageCircle,
   MessagesSquare, Pause, Play, Plus, Rocket, Sparkles, Trash2, X,
   UserPlus, UserRoundCog,
 } from "lucide-react";
@@ -316,18 +316,8 @@ export function AgentDetail() {
   }
 
   if (agentQ.isError || !agentQ.data) {
-    return (
-      <EmptyState
-        icon={Bot}
-        title={t("common.error")}
-        description={errorMessage(agentQ.error)}
-        action={
-          <Button variant="outline" onClick={() => void agentQ.refetch()}>
-            {t("common.retry")}
-          </Button>
-        }
-      />
-    );
+    // DS-03 rule: query-level failure renders the shared ErrRetry.
+    return <ErrRetry onRetry={() => void agentQ.refetch()} errorMessage={errorMessage(agentQ.error)} />;
   }
 
   const agent = agentQ.data;
@@ -1894,7 +1884,7 @@ function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyChange }:
       {/* ADMIN-only: the server rejects DELETE for AGENT_MANAGER, so the zone
           is hidden entirely below ADMIN rather than rendered disabled. */}
       {canDelete ? (
-      <section className="rounded-xl border border-destructive/40 bg-destructive/5 p-4" aria-label={t("agents.dangerTitle")}>
+      <section className="rounded-xl border border-destructive/30 bg-destructive/10 p-4" aria-label={t("agents.dangerTitle")}>
         <h2 className="text-sm font-bold text-destructive">{t("agents.dangerTitle")}</h2>
         <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">{t("agents.dangerDesc")}</p>
         <AlertDialog>

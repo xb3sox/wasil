@@ -37,7 +37,7 @@ import {
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
-import { Avatar, destructiveDialogAction, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT } from "@/components/shared/ui-bits";
+import { Avatar, destructiveDialogAction, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT, ErrRetry } from "@/components/shared/ui-bits";
 import {
   AlertTriangle, ArrowLeft, Bot, CheckCircle2, FlaskConical, Info, MessageCircle, MessagesSquare,
   Monitor, RotateCcw, Search, Send, Sparkles, UserCheck, UserPlus, WandSparkles, X,
@@ -467,15 +467,13 @@ export function InboxView() {
               ))}
             </div>
           ) : convs.isError ? (
+            // DS-03 rule: query-level failure renders the shared ErrRetry
+            // (compact — narrow list pane).
             <div className="p-3">
-              <EmptyState
-                title={t("common.error")}
-                description={errorMessage(convs.error)}
-                action={
-                  <Button size="sm" variant="outline" onClick={() => convs.refetch()}>
-                    {t("common.retry")}
-                  </Button>
-                }
+              <ErrRetry
+                onRetry={() => convs.refetch()}
+                errorMessage={errorMessage(convs.error)}
+                className="px-3 py-6"
               />
             </div>
           ) : list.length === 0 ? (
@@ -715,15 +713,8 @@ export function InboxView() {
                         ))}
                       </div>
                     ) : msgsQ.isError ? (
-                      <EmptyState
-                        title={t("common.error")}
-                        description={errorMessage(msgsQ.error)}
-                        action={
-                          <Button size="sm" variant="outline" onClick={() => msgsQ.refetch()}>
-                            {t("common.retry")}
-                          </Button>
-                        }
-                      />
+                      // DS-03 rule: query-level failure renders the shared ErrRetry.
+                      <ErrRetry onRetry={() => msgsQ.refetch()} errorMessage={errorMessage(msgsQ.error)} />
                     ) : messages.length === 0 ? (
                       <div className="flex flex-1 items-center justify-center p-4">
                         <EmptyState icon={MessagesSquare} title={t("inbox.noMessages")} description={t("inbox.noMessagesHint")} />
@@ -947,9 +938,9 @@ export function InboxView() {
 
             {/* Escalation reason */}
             {conv.escalationReason && (
-              <Alert className="border-destructive/30 bg-destructive/5 [&>svg]:text-destructive">
+              <Alert variant="destructive">
                 <AlertTriangle />
-                <AlertTitle className="text-destructive">{t("inbox.escalationReason")}</AlertTitle>
+                <AlertTitle>{t("inbox.escalationReason")}</AlertTitle>
                 <AlertDescription>{conv.escalationReason}</AlertDescription>
               </Alert>
             )}
@@ -986,13 +977,13 @@ export function InboxView() {
                   <Skeleton className="h-8 w-full" />
                 </div>
               ) : leadsQ.isError ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert">
-                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1">{errorMessage(leadsQ.error)}</span>
-                  <Button size="sm" variant="outline" onClick={() => void leadsQ.refetch()}>
-                    {t("common.retry")}
-                  </Button>
-                </div>
+                // DS-03 rule: query-level failure renders the shared ErrRetry
+                // (compact — details pane card).
+                <ErrRetry
+                  onRetry={() => void leadsQ.refetch()}
+                  errorMessage={errorMessage(leadsQ.error)}
+                  className="px-4 py-6"
+                />
               ) : lead ? (
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center gap-2">
@@ -1051,13 +1042,13 @@ export function InboxView() {
                   <Skeleton className="h-4 w-1/2" />
                 </div>
               ) : apptsQ.isError ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert">
-                  <AlertTriangle className="size-4 shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1">{errorMessage(apptsQ.error)}</span>
-                  <Button size="sm" variant="outline" onClick={() => void apptsQ.refetch()}>
-                    {t("common.retry")}
-                  </Button>
-                </div>
+                // DS-03 rule: query-level failure renders the shared ErrRetry
+                // (compact — details pane card).
+                <ErrRetry
+                  onRetry={() => void apptsQ.refetch()}
+                  errorMessage={errorMessage(apptsQ.error)}
+                  className="px-4 py-6"
+                />
               ) : convAppts.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t("inbox.apptNone")}</p>
               ) : (

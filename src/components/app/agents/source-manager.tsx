@@ -23,7 +23,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { StatusBadge, EmptyState, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { StatusBadge, EmptyState, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
 import {
   BookOpen, CircleAlert, Ellipsis, Eye, FileText, FileType2, Link as LinkIcon,
   MessageSquareQuote, Plus, RotateCcw, Search, Trash2,
@@ -273,14 +273,8 @@ export function SourceManager({
           </div>
         )
       ) : sourcesQ.isError ? (
-        errorState ?? (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
-            <span className="flex-1">{errorMessage(sourcesQ.error)}</span>
-            <Button variant="outline" size="sm" onClick={() => void sourcesQ.refetch()}>
-              {t("common.retry")}
-            </Button>
-          </div>
-        )
+        // DS-03 rule: query-level failure renders the shared ErrRetry.
+        errorState ?? <ErrRetry onRetry={() => void sourcesQ.refetch()} errorMessage={errorMessage(sourcesQ.error)} />
       ) : sources.length === 0 ? (
         emptyState ?? <EmptyState icon={BookOpen} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
       ) : filtered.length === 0 ? (

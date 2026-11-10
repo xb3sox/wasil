@@ -11,8 +11,8 @@ import { arSA } from "date-fns/locale/ar-SA";
 import { enUS } from "date-fns/locale/en-US";
 import type { DateRange } from "react-day-picker";
 import {
-  AlertTriangle, Bot, CalendarDays, CheckCircle2, Coins, Download, MessageSquare, MessagesSquare,
-  RefreshCw, Target, ThumbsDown, ThumbsUp, UserPlus, Users,
+  Bot, CalendarDays, CheckCircle2, Coins, Download, MessageSquare, MessagesSquare,
+  Target, ThumbsDown, ThumbsUp, UserPlus, Users,
 } from "lucide-react";
 import type { AnalyticsRange } from "@/lib/types";
 import {
@@ -310,14 +310,8 @@ export function AnalyticsView() {
           {analytics.isLoading && !data ? (
             <Skeleton className="h-[260px] w-full rounded-lg" />
           ) : analytics.isError ? (
-            <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
-              <AlertTriangle className="size-4" />
-              <span>{errorMessage(analytics.error)}</span>
-              <Button variant="outline" size="sm" onClick={() => analytics.refetch()}>
-                <RefreshCw className="size-3.5" />
-                {t("common.retry")}
-              </Button>
-            </div>
+            // DS-03 rule: query-level failure renders the shared ErrRetry.
+            <ErrRetry onRetry={() => analytics.refetch()} errorMessage={errorMessage(analytics.error)} />
           ) : (
             <div dir="ltr">
               <ChartContainer config={growthConfig} className="h-[260px] w-full">

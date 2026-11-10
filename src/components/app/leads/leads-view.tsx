@@ -46,7 +46,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
-import { Avatar, destructiveDialogAction, EmptyState, PageHeader, Spinner, StatusBadge } from "@/components/shared/ui-bits";
+import { Avatar, destructiveDialogAction, EmptyState, PageHeader, Spinner, StatusBadge, ErrRetry } from "@/components/shared/ui-bits";
 import { CalendarClock, Download, MessageSquareText, Plus, Search, Trash2, UserPlus } from "lucide-react";
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
@@ -291,15 +291,8 @@ export function LeadsView() {
           </Table>
         </div>
       ) : leadsQ.isError ? (
-        <EmptyState
-          title={t("common.error")}
-          description={errorMessage(leadsQ.error)}
-          action={
-            <Button size="sm" variant="outline" onClick={() => leadsQ.refetch()}>
-              {t("common.retry")}
-            </Button>
-          }
-        />
+        // DS-03 rule: query-level failure renders the shared ErrRetry.
+        <ErrRetry onRetry={() => leadsQ.refetch()} errorMessage={errorMessage(leadsQ.error)} />
       ) : leads.length === 0 ? (
         statusF !== "ALL" || dq ? (
           // Filtered/searched empty — the "get started" state with the add CTA

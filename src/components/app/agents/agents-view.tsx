@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
 import { AgentWizard } from "@/components/app/agents/agent-wizard";
 import {
   Archive, Bot, Copy, Ellipsis, Pause,
@@ -129,12 +129,8 @@ export function AgentsView() {
           ))}
         </div>
       ) : agentsQ.isError ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">
-          <span className="flex-1">{errorMessage(agentsQ.error)}</span>
-          <Button variant="outline" size="sm" onClick={() => void agentsQ.refetch()}>
-            {t("common.retry")}
-          </Button>
-        </div>
+        // DS-03 rule: query-level failure renders the shared ErrRetry.
+        <ErrRetry onRetry={() => void agentsQ.refetch()} errorMessage={errorMessage(agentsQ.error)} />
       ) : filtered.length === 0 ? (
         agents.length === 0 ? (
           // Truly empty — nothing exists yet.

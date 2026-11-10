@@ -59,7 +59,7 @@ export function ChatBubble({
         <Bubble
           variant="outline"
           align="start"
-          className="max-w-[85%] *:data-[slot=bubble-content]:border-warning/40 *:data-[slot=bubble-content]:bg-warning/10"
+          className="max-w-[85%] *:data-[slot=bubble-content]:border-warning/30 *:data-[slot=bubble-content]:bg-warning/10"
         >
           <BubbleContent className="rounded-xl px-3 py-2">
             <div className="mb-0.5 flex items-center gap-1 text-2xs font-semibold text-warning">
@@ -121,7 +121,7 @@ export function ChatBubble({
               <span
                 className={cn(
                   "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-3xs font-medium",
-                  rating === "UP" ? "border-success/40 bg-success/10 text-success" : "border-destructive/40 bg-destructive/10 text-destructive",
+                  rating === "UP" ? "border-success/30 bg-success/10 text-success" : "border-destructive/30 bg-destructive/10 text-destructive",
                 )}
               >
                 {rating === "UP" ? <ThumbsUp className="size-3" aria-hidden /> : <ThumbsDown className="size-3" aria-hidden />}

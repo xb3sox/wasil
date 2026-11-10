@@ -4,7 +4,7 @@ import * as React from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, MailCheck, Pencil, RefreshCw, ShieldCheck,
+  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, MailCheck, Pencil, ShieldCheck,
   Trash2, UserPlus, Webhook, X, Zap,
 } from "lucide-react";
 import type { ApiKeyDTO, InviteDTO, Role, TeamMemberDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
@@ -15,7 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Avatar, EmptyState, PageHeader, SectionCard, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, PageHeader, SectionCard, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -483,14 +483,8 @@ function TeamTab() {
             ))}
           </div>
         ) : teamQ.isError ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
-            <AlertTriangle className="size-4" />
-            <span>{errorMessage(teamQ.error)}</span>
-            <Button variant="outline" size="sm" onClick={() => teamQ.refetch()}>
-              <RefreshCw className="size-3.5" aria-hidden />
-              {t("common.retry")}
-            </Button>
-          </div>
+          // DS-03 rule: query-level failure renders the shared ErrRetry.
+          <ErrRetry onRetry={() => teamQ.refetch()} errorMessage={errorMessage(teamQ.error)} />
         ) : (
           <div className="scroll-slim overflow-x-auto">
             <Table>
@@ -804,7 +798,7 @@ function DataTab() {
       </SectionCard>
 
       {/* Danger zone */}
-      <section className="rounded-xl border border-destructive/40 bg-destructive/5 lg:col-span-2">
+      <section className="rounded-xl border border-destructive/30 bg-destructive/10 lg:col-span-2">
         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-destructive">{t("st.dangerTitle")}</h2>
@@ -1119,14 +1113,8 @@ function IntegrationsTab() {
               ))}
             </div>
           ) : keysQ.isError ? (
-            <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
-              <AlertTriangle className="size-4" />
-              <span>{errorMessage(keysQ.error)}</span>
-              <Button variant="outline" size="sm" onClick={() => keysQ.refetch()}>
-                <RefreshCw className="size-3.5" aria-hidden />
-                {t("common.retry")}
-              </Button>
-            </div>
+            // DS-03 rule: query-level failure renders the shared ErrRetry.
+            <ErrRetry onRetry={() => keysQ.refetch()} errorMessage={errorMessage(keysQ.error)} className="py-6" />
           ) : !keysQ.data?.keys.length ? (
             <EmptyState compact icon={KeyRound} title={t("integrations.noKeys")} />
           ) : (
@@ -1283,14 +1271,8 @@ function IntegrationsTab() {
               ))}
             </div>
           ) : webhooksQ.isError ? (
-            <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
-              <AlertTriangle className="size-4" />
-              <span>{errorMessage(webhooksQ.error)}</span>
-              <Button variant="outline" size="sm" onClick={() => webhooksQ.refetch()}>
-                <RefreshCw className="size-3.5" aria-hidden />
-                {t("common.retry")}
-              </Button>
-            </div>
+            // DS-03 rule: query-level failure renders the shared ErrRetry.
+            <ErrRetry onRetry={() => webhooksQ.refetch()} errorMessage={errorMessage(webhooksQ.error)} className="py-6" />
           ) : !webhooksQ.data?.webhooks.length ? (
             <EmptyState compact icon={Webhook} title={t("integrations.noWebhooks")} />
           ) : (
@@ -1513,14 +1495,8 @@ function AuditTab() {
           ))}
         </div>
       ) : auditQ.isError ? (
-        <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
-          <AlertTriangle className="size-4" />
-          <span>{errorMessage(auditQ.error)}</span>
-          <Button variant="outline" size="sm" onClick={() => auditQ.refetch()}>
-            <RefreshCw className="size-3.5" aria-hidden />
-            {t("common.retry")}
-          </Button>
-        </div>
+        // DS-03 rule: query-level failure renders the shared ErrRetry.
+        <ErrRetry onRetry={() => auditQ.refetch()} errorMessage={errorMessage(auditQ.error)} />
       ) : !auditQ.data?.length ? (
         <EmptyState compact title={t("st.emptyAudit")} />
       ) : (
@@ -1702,7 +1678,7 @@ function SecurityTab() {
             <Input id="sec-pw-cf" type="password" dir="ltr" autoComplete="new-password" required minLength={8} value={cf} onChange={(e) => setCf(e.target.value)} className="text-start" />
           </div>
           {pwError && (
-            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {pwError}
             </p>
           )}
@@ -1785,7 +1761,7 @@ function SecurityTab() {
                 />
               </div>
               {twoFaError && (
-                <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {twoFaError}
                 </p>
               )}
@@ -1826,7 +1802,7 @@ function SecurityTab() {
               />
             </div>
             {twoFaError && (
-              <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {twoFaError}
               </p>
             )}
