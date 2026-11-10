@@ -5,6 +5,23 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-055] — 2026-11-10 — Avatar-only user-menu trigger (comparison-driven)
+
+- **User question:** drop the chevron and name, avatar only — compare and pick the
+  best option.
+- **Decision (recorded in issue):** avatar-only wins over chip (A), avatar+chevron (C),
+  and name+avatar (D) — it is the canonical shadcn dashboard-01 `user-nav` pattern and
+  the ecosystem standard (Google/GitHub/Linear/Notion/Vercel), turns the topbar into
+  four identical size-10 circular 44px controls, and makes desktop match what mobile
+  already was.
+- **Mitigations for lost cues:** hover halo + `title={name}` tooltip +
+  `data-[state=open]:bg-accent` pressed feedback; name-aware `aria-label` unchanged.
+  `ChevronDown` import kept (org-switcher chip still uses it).
+- **Verified:** lint 0 errors · tsc 0 · tests 141 (139+2todo) baseline · health ok ·
+  agent-browser: AR topbar 4 equal circular controls, EN mirrored, mobile 390×844
+  edge-safe, AR golden-path sign-out → logged-out landing — zero console errors.
+- **Ops:** dev server restored under `scripts/dev-watchdog.sh` v4.1 (detached).
+
 ## [ISSUE-054] — 2026-11-10 — User-menu redesign: minimal account menu, no duplicated links
 
 - **User feedback:** menu had too many details and duplicated links; redesign with

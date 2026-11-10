@@ -604,22 +604,21 @@ export function AppShell() {
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              {/* Chip-style trigger: border + card bg + shadow give the menu a
-                  visible affordance instead of a floating bare avatar. */}
+              {/* Avatar-only trigger (shadcn dashboard-01 user-nav pattern, the
+                  ecosystem standard — Google/GitHub/Linear ship a bare avatar,
+                  no chevron): the topbar reads as one row of equal size-10
+                  circular controls (lang/theme/bell/avatar). Identity lives in
+                  the menu header; the named aria-label keeps SR users oriented
+                  and the title tooltip covers hover discovery. */}
               <button
                 type="button"
-                className="group flex items-center gap-2 rounded-full border bg-card/80 p-1 ps-2 shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                /* Name inside the accessible name: on mobile the visible name
-                   is hidden, so SR users still hear whose menu it is. */
+                className="flex size-10 items-center justify-center rounded-full transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-accent"
+                title={user?.name}
+                /* Name inside the accessible name: SR users hear whose menu
+                   it is even though no name is visible anywhere. */
                 aria-label={user?.name ? `${t("a11y.userMenu")} — ${user.name}` : t("a11y.userMenu")}
               >
-                <span className="hidden text-sm sm:block">{user?.name}</span>
                 <Avatar name={user?.name ?? "?"} />
-                {/* Rotates on open, mirroring the org switcher chip. */}
-                <ChevronDown
-                  className="me-1 size-3.5 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
-                  aria-hidden
-                />
               </button>
             </DropdownMenuTrigger>
             {/* collisionPadding keeps the 14rem menu off viewport edges on
