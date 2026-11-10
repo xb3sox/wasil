@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-053`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-054`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -127,6 +127,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-050 | closed | 050-auth-dedicated-page.md | Expert review → dedicated /login page (dialog retired): provider reuse, CTA intents, legacy deep-link shim, token refresh-resilience, 2FA error targeting, Try-the-agent widget fix | EP9 | high | ISSUE-048, ISSUE-049 |
 | ISSUE-051 | closed | 051-brandmark-hydration-stable-id.md | Fix BrandMark hydration mismatch (useId skew → static gradient id), route loading.tsx shows the real mark, delete poisoned /logo.svg path (now 404s) | EP9 | critical | ISSUE-049 |
 | ISSUE-052 | closed | 052-user-avatar-best-practices.md | User avatar best-practice review: AR "ال" initials fix (عر not عا), grapheme/email-safe derivation, size-scaled typography (numeric size prop), root aria-hidden | EP9 | medium | ISSUE-047, ISSUE-049 |
+| ISSUE-053 | closed | 053-avatar-user-menu-best-practices.md | Avatar & menu: registry audit (kit ahead via RTL fixes), keyboard sign-out fix (onClick→onSelect), named aria-label, rotating chevron, ADMIN-gated Settings item, separator, collisionPadding | EP9 | high | ISSUE-052, ISSUE-047 |
 | ISSUE-040 | closed | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
 | ISSUE-041 | closed | 041-retire-ui-bits-hand-rolled.md | Retire hand-rolled ui-bits layer in favor of shadcn primitives | EP9 | high | ISSUE-040 |
 | ISSUE-042 | closed | 042-consolidate-toast-sonner.md | Consolidate toast to sonner (radix-base standard) | EP9 | medium | ISSUE-041 |

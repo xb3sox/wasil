@@ -497,7 +497,7 @@ export function AppShell() {
             onClick={() => setSidebarOpen(true)}
             aria-label={t("a11y.toggleSidebar")}
           >
-            <Menu className="size-5" />
+            <Menu className="size-5" aria-hidden />
           </button>
           <div className="lg:hidden">
             <BrandMark size={32} rounded="rounded-lg" />
@@ -606,13 +606,25 @@ export function AppShell() {
             <DropdownMenuTrigger asChild>
               {/* Chip-style trigger: border + card bg + shadow give the menu a
                   visible affordance instead of a floating bare avatar. */}
-              <button className="flex items-center gap-2 rounded-full border bg-card/80 p-1 ps-2 shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50" aria-label={t("a11y.userMenu")}>
+              <button
+                type="button"
+                className="group flex items-center gap-2 rounded-full border bg-card/80 p-1 ps-2 shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                /* Name inside the accessible name: on mobile the visible name
+                   is hidden, so SR users still hear whose menu it is. */
+                aria-label={user?.name ? `${t("a11y.userMenu")} — ${user.name}` : t("a11y.userMenu")}
+              >
                 <span className="hidden text-sm sm:block">{user?.name}</span>
                 <Avatar name={user?.name ?? "?"} />
-                <ChevronDown className="me-1 size-3.5 text-muted-foreground" aria-hidden />
+                {/* Rotates on open, mirroring the org switcher chip. */}
+                <ChevronDown
+                  className="me-1 size-3.5 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
+                  aria-hidden
+                />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
+            {/* collisionPadding keeps the 15rem menu off viewport edges on
+                small screens (default 0 can touch the border). */}
+            <DropdownMenuContent align="end" className="w-60" collisionPadding={8}>
               <DropdownMenuLabel>
                 {/* Identity row: larger avatar mirrors the trigger and anchors
                     the menu; name/email stack to its end. */}
@@ -660,23 +672,37 @@ export function AppShell() {
                   <Info className="size-4" />
                   {t("helpCenter")}
               </DropdownMenuItem>
+              {/* Mirrors the sidebar's ADMIN gate — non-admins have no settings
+                  view, so the item must not exist for them at all. */}
+              {can(activeRole, "ADMIN") && (
+                <DropdownMenuItem onSelect={() => navigate("settings")}>
+                  <Settings className="size-4" />
+                  {t("nav.settings")}
+                </DropdownMenuItem>
+              )}
+              {/* Destructive actions always sit below a separator. */}
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
-                onClick={async () => {
-                  try {
-                    await api.auth.logout();
-                  } catch (err) {
-                    toast.error(t("common.error"), { description: errorMessage(err) });
-                  } finally {
-                    // Always clear local state — never keep the previous
-                    // account's cached data (agents, usage, …) around.
-                    qc.clear();
-                    qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
-                    setActiveOrgClientId(null);
-                    useApp.getState().setUser(null);
-                    useApp.getState().setActiveOrg(null, null);
-                    useApp.getState().navigate("overview");
-                  }
+                /* onSelect (not onClick): Radix fires select for pointer AND
+                   keyboard Enter/Space — a bare onClick on role="menuitem"
+                   leaves keyboard-only users unable to sign out. */
+                onSelect={() => {
+                  void api.auth
+                    .logout()
+                    .catch((err) => {
+                      toast.error(t("common.error"), { description: errorMessage(err) });
+                    })
+                    .finally(() => {
+                      // Always clear local state — never keep the previous
+                      // account's cached data (agents, usage, …) around.
+                      qc.clear();
+                      qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
+                      setActiveOrgClientId(null);
+                      useApp.getState().setUser(null);
+                      useApp.getState().setActiveOrg(null, null);
+                      useApp.getState().navigate("overview");
+                    });
                 }}
               >
                 <LogOut className="size-4" />

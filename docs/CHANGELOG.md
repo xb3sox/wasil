@@ -5,6 +5,24 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-053] — 2026-11-10 — Avatar & user-menu best practices (registry audit + a11y fixes)
+
+- **Registry audit:** `ui/avatar.tsx` and `ui/dropdown-menu.tsx` diffed against the live
+  shadcn `new-york-v4` registry — byte-identical except our deliberate RTL upgrades
+  (`right-0`→`end-0`; `pl/pr/ml/mr/left`→`ps/pe/ms/me/start` + `rtl:-scale-x-100`). Kit is
+  ahead of the registry; no refresh (registry still ships physical utilities).
+- **Fixed (a11y, keyboard):** sign-out used `onClick` on a Radix `role="menuitem"` —
+  Enter/Space never fired it, so keyboard-only users could not sign out. Moved to
+  `onSelect`; verified live (keyboard open → arrows → Enter signs out / navigates).
+- **User menu:** trigger gains `type="button"`, name-aware `aria-label`
+  ("User menu — <name>" — the visible name is hidden on mobile), rotating chevron
+  (mirrors org switcher); destructive item separated; new ADMIN-gated Settings item
+  (absent for support/viewer roles, mirrors sidebar gate); `collisionPadding={8}` keeps
+  the menu off viewport edges on mobile; hamburger icon `aria-hidden`.
+- **Verified:** lint 0 errors · tsc 0 · tests 141 (139+2todo) · health ok · agent-browser:
+  owner AR menu (Settings present), keyboard nav + keyboard sign-out, support-agent gate
+  (no Settings), EN LTR menu, mobile 390px collision padding — zero console errors.
+
 ## [ISSUE-052] — 2026-11-10 — User avatar best-practice review & polish
 
 - **Fixed (AR initials):** the definite article polluted fallback initials —
