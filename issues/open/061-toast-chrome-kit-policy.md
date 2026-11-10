@@ -19,3 +19,17 @@ status: open
 
 ## Acceptance
 Toast tones consistent; share-page chrome centralized; ADR filed; touch-target pattern applied; no interactive-in-interactive. DoD battery green.
+
+## Addendum (ISSUE-062 audit, 2026-11-10)
+
+- Orphan-kit census (ARCH-09): exactly **17 files** with zero consumers — aspect-ratio,
+  breadcrumb, command, context-menu, drawer, field, hover-card, input-group, input-otp,
+  item, kbd, menubar, navigation-menu, resizable, sidebar, slider, toggle — plus
+  `src/hooks/use-mobile.ts` (sidebar-only). Adopt-or-prune decision belongs to this
+  issue's ADR. NOTE: sidebar/command/hover-card/breadcrumb/field are adoption targets
+  of roadmap items B2 (⌘K), B4 (Breadcrumb/HoverCard), B5 (sidebar migration) — the
+  ADR should weigh those before pruning.
+- DS-04 resolved in 062: the last physical classes (`ml-auto` in menubar.tsx:238,
+  context-menu.tsx:75) are now `ms-auto`.
+- CSAT buttons confirmed `h-7 w-7` (~chat-client:677,691) for the touch-target sweep;
+  agents-view role="button" card + nested DropdownMenuTrigger confirmed (:242-278).

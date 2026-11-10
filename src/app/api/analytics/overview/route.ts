@@ -98,27 +98,36 @@ export async function GET(req: NextRequest) {
     // null when it is 0 — a fake 0% would mislead a brand-new workspace.
     const resolutionRate = convs === 0 ? null : Math.round((resolvedInRange / convs) * 1000) / 10;
 
-    // Day-bucketed series in Asia/Riyadh
-    const convRows = await db.conversation.findMany({
-      where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } },
-      select: { createdAt: true },
-    });
-    const msgs = await db.message.findMany({
-      where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, senderType: { in: ["VISITOR", "AI"] } },
-      select: { createdAt: true },
-    });
-    const leadRows = await db.lead.findMany({
-      where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } },
-      select: { createdAt: true },
-    });
+    // Day-bucketed series in Asia/Riyadh — DB-2 (audit): loading every row's
+    // createdAt into memory is a self-DoS on wide ranges. SQL-side bucketing
+    // instead. NOTE: Prisma/SQLite stores DateTime as INTEGER milliseconds, so
+    // strftime needs a unixepoch conversion; the '+3 hours' modifier reproduces
+    // riyadhDayKey (+03:00, no DST) exactly — probe-verified against the dev DB.
+    // Bucket semantics are unchanged: a day appears iff ANY series has a row,
+    // other series zero-filled (same as the old ensure() fold).
+    const DAY_BUCKET_EXPR = `strftime('%Y-%m-%d', "createdAt" / 1000, 'unixepoch', '+3 hours')`;
+    const [convBuckets, msgBuckets, leadBuckets] = await Promise.all([
+      db.$queryRawUnsafe<{ day: string; n: number }[]>(
+        `SELECT ${DAY_BUCKET_EXPR} AS day, COUNT(*) AS n FROM "Conversation" WHERE "orgId" = ? AND "createdAt" >= ? AND "createdAt" <= ? GROUP BY day`,
+        ctx.orgId, start, end,
+      ),
+      db.$queryRawUnsafe<{ day: string; n: number }[]>(
+        `SELECT ${DAY_BUCKET_EXPR} AS day, COUNT(*) AS n FROM "Message" WHERE "orgId" = ? AND "createdAt" >= ? AND "createdAt" <= ? AND "senderType" IN ('VISITOR','AI') GROUP BY day`,
+        ctx.orgId, start, end,
+      ),
+      db.$queryRawUnsafe<{ day: string; n: number }[]>(
+        `SELECT ${DAY_BUCKET_EXPR} AS day, COUNT(*) AS n FROM "Lead" WHERE "orgId" = ? AND "createdAt" >= ? AND "createdAt" <= ? GROUP BY day`,
+        ctx.orgId, start, end,
+      ),
+    ]);
     const buckets = new Map<string, { conversations: number; messages: number; leads: number }>();
     const ensure = (k: string) => {
       if (!buckets.has(k)) buckets.set(k, { conversations: 0, messages: 0, leads: 0 });
       return buckets.get(k)!;
     };
-    for (const c of convRows) ensure(riyadhDayKey(c.createdAt)).conversations++;
-    for (const m of msgs) ensure(riyadhDayKey(m.createdAt)).messages++;
-    for (const l of leadRows) ensure(riyadhDayKey(l.createdAt)).leads++;
+    for (const r of convBuckets) ensure(r.day).conversations += Number(r.n);
+    for (const r of msgBuckets) ensure(r.day).messages += Number(r.n);
+    for (const r of leadBuckets) ensure(r.day).leads += Number(r.n);
     const series = [...buckets.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([day, v]) => ({ day, ...v }));
@@ -137,31 +146,67 @@ export async function GET(req: NextRequest) {
     });
     const leadsByStatus = leadStatus.map((g) => ({ status: g.status, count: g._count._all }));
 
+    // API-2/PERF-3 (audit): the per-agent 6-count loop was N×6 sequential-ish
+    // queries per request (a 12-agent org = 72+). Fold each metric into ONE
+    // aggregate over the whole org and index by agentId below. The two
+    // relation-scoped metrics (Message/Lead have no agentId column) use a
+    // parameterized join — raw SQL because Prisma groupBy cannot join.
     const agents = await db.agent.findMany({
       where: { orgId: ctx.orgId, status: { not: "ARCHIVED" } },
       select: { id: true, name: true },
     });
-    const agentRows = await Promise.all(
-      agents.map(async (a) => {
-        const [convCount, msgCount, escCount, leadCount, readySrc, totalSrc] = await Promise.all([
-          db.conversation.count({ where: { orgId: ctx.orgId, agentId: a.id, createdAt: { gte: start, lte: end } } }),
-          db.message.count({ where: { orgId: ctx.orgId, conversation: { agentId: a.id }, createdAt: { gte: start, lte: end }, senderType: { in: ["VISITOR", "AI"] } } }),
-          db.analyticsEvent.count({ where: { orgId: ctx.orgId, agentId: a.id, eventType: "escalated", occurredAt: { gte: start, lte: end } } }),
-          db.lead.count({ where: { orgId: ctx.orgId, conversation: { agentId: a.id }, createdAt: { gte: start, lte: end } } }),
-          db.knowledgeSource.count({ where: { orgId: ctx.orgId, agentId: a.id, status: "READY" } }),
-          db.knowledgeSource.count({ where: { orgId: ctx.orgId, agentId: a.id } }),
-        ]);
-        return {
-          id: a.id,
-          name: a.name,
-          conversations: convCount,
-          messages: msgCount,
-          escalationRate: convCount === 0 ? 0 : escCount / convCount,
-          leadRate: convCount === 0 ? 0 : leadCount / convCount,
-          coverage: totalSrc === 0 ? 0 : readySrc / totalSrc,
-        };
+    const [convByAgent, msgByAgent, escByAgent, leadByAgent, srcByAgentStatus] = await Promise.all([
+      db.conversation.groupBy({
+        by: ["agentId"],
+        where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } },
+        _count: { _all: true },
       }),
-    );
+      db.$queryRawUnsafe<{ agent: string | null; n: number }[]>(
+        `SELECT c."agentId" AS agent, COUNT(*) AS n FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId" WHERE m."orgId" = ? AND m."senderType" IN ('VISITOR','AI') AND m."createdAt" >= ? AND m."createdAt" <= ? GROUP BY c."agentId"`,
+        ctx.orgId, start, end,
+      ),
+      db.analyticsEvent.groupBy({
+        by: ["agentId"],
+        where: { orgId: ctx.orgId, eventType: "escalated", occurredAt: { gte: start, lte: end } },
+        _count: { _all: true },
+      }),
+      db.$queryRawUnsafe<{ agent: string | null; n: number }[]>(
+        `SELECT c."agentId" AS agent, COUNT(*) AS n FROM "Lead" l JOIN "Conversation" c ON c."id" = l."conversationId" WHERE l."orgId" = ? AND l."createdAt" >= ? AND l."createdAt" <= ? GROUP BY c."agentId"`,
+        ctx.orgId, start, end,
+      ),
+      db.knowledgeSource.groupBy({
+        by: ["agentId", "status"],
+        where: { orgId: ctx.orgId },
+        _count: { _all: true },
+      }),
+    ]);
+    const convCountOf = new Map(convByAgent.map((g) => [g.agentId, g._count._all]));
+    const msgCountOf = new Map(msgByAgent.map((g) => [g.agent, Number(g.n)])); // raw COUNT(*) is BigInt → Number()
+    const escCountOf = new Map(escByAgent.map((g) => [g.agentId, g._count._all]));
+    const leadCountOf = new Map(leadByAgent.map((g) => [g.agent, Number(g.n)]));
+    const readyOf = new Map<string, number>();
+    const totalOf = new Map<string, number>();
+    for (const g of srcByAgentStatus) {
+      if (g.agentId == null) continue;
+      totalOf.set(g.agentId, (totalOf.get(g.agentId) ?? 0) + g._count._all);
+      if (g.status === "READY") readyOf.set(g.agentId, g._count._all);
+    }
+    const agentRows = agents.map((a) => {
+      const convCount = convCountOf.get(a.id) ?? 0;
+      const escCount = escCountOf.get(a.id) ?? 0;
+      const leadCount = leadCountOf.get(a.id) ?? 0;
+      const readySrc = readyOf.get(a.id) ?? 0;
+      const totalSrc = totalOf.get(a.id) ?? 0;
+      return {
+        id: a.id,
+        name: a.name,
+        conversations: convCount,
+        messages: msgCountOf.get(a.id) ?? 0,
+        escalationRate: convCount === 0 ? 0 : escCount / convCount,
+        leadRate: convCount === 0 ? 0 : leadCount / convCount,
+        coverage: totalSrc === 0 ? 0 : readySrc / totalSrc,
+      };
+    });
 
     // Plan cap comes straight from entitlements — the client previously got a
     // hardcoded 0 here and rendered "42 / 0" with a full red usage bar.

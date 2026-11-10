@@ -255,13 +255,13 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 <span
                   aria-current={active ? "step" : undefined}
                   className={cn(
-                    "flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium",
+                    "flex items-center gap-1.5 rounded-full px-2 py-1 text-2xs font-medium",
                     active ? "bg-primary text-primary-foreground" : done ? "bg-primary/10 text-primary" : "text-muted-foreground",
                   )}
                 >
                   <span
                     className={cn(
-                      "flex size-4.5 items-center justify-center rounded-full border text-[10px] leading-none",
+                      "flex size-4.5 items-center justify-center rounded-full border text-3xs leading-none",
                       active ? "border-primary-foreground/40" : done ? "border-primary/40" : "border-border",
                     )}
                   >
@@ -676,7 +676,7 @@ function KnowledgeStep({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium">{s.title}</span>
-                  <span className="text-[10px] text-muted-foreground">{t(`agents.type${s.kind}`)}</span>
+                  <span className="text-3xs text-muted-foreground">{t(`agents.type${s.kind}`)}</span>
                 </span>
                 <Button
                   type="button"

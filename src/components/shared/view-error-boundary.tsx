@@ -83,7 +83,7 @@ export class ViewErrorBoundary extends React.Component<Props, State> {
     return (
       <div
         role="alert"
-        className="flex min-h-[40vh] flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card px-4 py-10 text-center"
+        className="flex min-h-[40vh] flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card px-4 py-10 text-center"
       >
         <span className="mb-1 flex size-12 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
           <AlertTriangle className="size-6" aria-hidden />

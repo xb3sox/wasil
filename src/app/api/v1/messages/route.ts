@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { requireApiKey } from "@/lib/server/integrations";
-import { assertMessageQuota } from "@/lib/server/usage";
+import { getEntitlements } from "@/lib/server/usage";
 import { runChatTurn } from "@/lib/server/chat-engine";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { Citation } from "@/lib/types";
@@ -55,7 +55,18 @@ export async function POST(req: NextRequest) {
 
     // Same entitlement gate the widget enforces — the public API must never be
     // a quota bypass (the engine re-checks internally as defense-in-depth).
-    await assertMessageQuota(orgId);
+    // Inline instead of assertMessageQuota (which resolves void by contract —
+    // quota.test.ts pins that) so the loaded entitlements can be handed to the
+    // engine below (PERF-2: one getEntitlements pass per turn, not two).
+    const ents = await getEntitlements(orgId);
+    if (ents.usedMessages >= ents.messagesPerMonth) {
+      throw new HttpError(
+        API_ERROR_CODES.QUOTA,
+        "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار.",
+        429,
+        { used: ents.usedMessages, limit: ents.messagesPerMonth },
+      );
+    }
 
     let answer = "";
     let citations: Citation[] = [];
@@ -69,9 +80,14 @@ export async function POST(req: NextRequest) {
       conversationId: null, // API turns are stateless one-shots — a fresh thread per call
       visitorId: visitorId ?? null,
       sessionToken: null,
-      channel: "WIDGET",
+      // API-3 (audit): "API" is a NEW channel marker on the free-form channel
+      // string — one-shot turns used to pose as "WIDGET", so retention/ops
+      // could not target them. The retention sweep ages these rows by
+      // lastMessageAt already; the channel just makes them filterable.
+      channel: "API",
       message,
       stream: false,
+      precomputedEntitlements: ents,
     });
     for await (const ev of gen) {
       if (ev.type === "error") {

@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { chunkText, buildEmbedding, hashContent, tokenize, EMBEDDING_MODEL } from "./rag";
+import { chunkText, buildEmbedding, hashContent, tokenize, EMBEDDING_MODEL, invalidateRagCache } from "./rag";
 import { HttpError } from "./http";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -70,6 +70,7 @@ export async function ingestSource(sourceId: string, rawText: string, meta: { si
         lastProcessedAt: new Date(),
       },
     });
+    invalidateRagCache(source.orgId); // PERF-1: chunk rows were swapped
     return { charCount: text.length, chunkCount: pieces.length, language };
   } catch (e) {
     const code = e instanceof Error ? e.message : "UNKNOWN";
@@ -86,24 +87,48 @@ export async function ingestSource(sourceId: string, rawText: string, meta: { si
 }
 
 /**
- * Re-embed one source's chunks IN PLACE from their stored content — no raw
- * text needed (TEXT/FAQ sources never store it). Used by reindexOrgStale when
- * the retrieval engine version changed; chunk boundaries are preserved, only
- * the vector payload is rebuilt.
+ * Re-embed one source's chunks from their stored content — no raw text needed
+ * (TEXT/FAQ sources never store it). Used by reindexOrgStale when the
+ * retrieval engine version changed; chunk boundaries are preserved, only the
+ * vector payload is rebuilt.
+ *
+ * DB-3 (audit): the per-chunk `for…await update` loop was O(N) round-trips AND
+ * non-atomic — a mid-loop failure left the source half-migrated (some chunks
+ * on the new engine version, some on the old) while retrieve() filters by
+ * embeddingModel, silently serving a partial index. Same atomic swap as
+ * ingestSource: build every row up front (preserving idx order, content,
+ * stored hash — only embedding/terms/embeddingModel are recomputed), then
+ * transactional deleteMany + createMany. Chunk ids change, which is safe:
+ * nothing references chunk ids durably (citations carry sourceId+idx).
  */
 export async function reindexSourceEmbeddings(sourceId: string): Promise<number> {
   const chunks = await db.knowledgeChunk.findMany({
     where: { sourceId },
-    select: { id: true, content: true },
+    select: { idx: true, content: true, hash: true, orgId: true, agentId: true },
     orderBy: { idx: "asc" },
   });
-  for (const c of chunks) {
+  if (chunks.length === 0) return 0;
+
+  const rows = chunks.map((c) => {
     const { vector, terms } = buildEmbedding(c.content);
-    await db.knowledgeChunk.update({
-      where: { id: c.id },
-      data: { embedding: JSON.stringify(vector), terms, embeddingModel: EMBEDDING_MODEL },
-    });
-  }
+    return {
+      sourceId,
+      orgId: c.orgId,
+      agentId: c.agentId,
+      idx: c.idx,
+      content: c.content,
+      embedding: JSON.stringify(vector),
+      embeddingModel: EMBEDDING_MODEL,
+      terms,
+      hash: c.hash,
+    };
+  });
+
+  await db.$transaction([
+    db.knowledgeChunk.deleteMany({ where: { sourceId } }),
+    db.knowledgeChunk.createMany({ data: rows }),
+  ]);
+  invalidateRagCache(chunks[0].orgId); // PERF-1: chunk rows were swapped
   return chunks.length;
 }
 

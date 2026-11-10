@@ -351,7 +351,7 @@ export function HelpView() {
               <div className="mb-2 flex items-center gap-2 px-1">
                 <cat.icon className="size-4 text-primary" aria-hidden />
                 <h2 className="text-sm font-semibold">{cat.title}</h2>
-                <span className="text-[11px] tabular-nums text-muted-foreground">{cat.faqs.length}</span>
+                <span className="text-2xs tabular-nums text-muted-foreground">{cat.faqs.length}</span>
               </div>
               <div className="divide-y rounded-xl border bg-card">
                 {cat.faqs.map((f, i) => (

@@ -6,6 +6,7 @@ import {
   acceptRequestId,
   logDebug,
   logError,
+  logInfo,
   logWarn,
   newRequestId,
 } from "./logger";
@@ -75,14 +76,17 @@ export async function assertSameOrigin(): Promise<void> {
 /**
  * Success funnel — every guarded + most public responses flow through here,
  * so echoing `x-request-id` here covers ~all API responses (SSE streams build
- * raw `Response`s and are the documented exception). Async: resolves the id
- * from the request context / inbound header. Emits ONE debug-level access
- * line per response so dev.log stays greppable by requestId (production
- * default level `info` keeps access lines out unless LOG_LEVEL=debug).
+ * raw `Response`s and are the documented exception). Emits ONE access line
+ * per response: debug in dev (keeps dev.log greppable without volume), info
+ * in production (OBS-3 — the default prod level is `info`, so debug-level
+ * lines made prod requests invisible). Route/durationMs context still needs
+ * ISSUE-009 middleware.
  */
 export async function jsonOk<T>(data: T, init?: ResponseInit): Promise<Response> {
   const requestId = await resolveRequestId();
-  logDebug("api ok", { requestId, status: init?.status ?? 200 });
+  const fields = { requestId, status: init?.status ?? 200 };
+  if (process.env.NODE_ENV === "production") logInfo("api ok", fields);
+  else logDebug("api ok", fields);
   return Response.json(data as object, withHeader(init, requestId));
 }
 

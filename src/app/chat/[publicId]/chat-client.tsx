@@ -277,8 +277,17 @@ export default function ChatClient({
   const seenIds = useRef<Set<string>>(new Set());
   const sendingRef = useRef(false);
   const hydratingRef = useRef(false);
+  /** PERF-8: in-flight SSE fetch — aborted on unmount so the read loop stops
+   *  draining battery/memory after the visitor leaves (server still drains). */
+  const sendAbortRef = useRef<AbortController | null>(null);
   /** Hydration failed → the first successful poll re-fetches the full thread. */
   const needBackfill = useRef(false);
+
+  // PERF-8: unmount mid-stream (visitor closes the page) aborts the SSE read
+  // loop; the engine's disconnect handling settles usage server-side.
+  useEffect(() => {
+    return () => sendAbortRef.current?.abort();
+  }, []);
 
   const assistantTint = useMemo(
     () => `color-mix(in srgb, ${config.color} 10%, #ffffff)`,
@@ -470,10 +479,13 @@ export default function ChatClient({
       setSending(true);
       setError(null);
       let streamFailed = false;
+      const controller = new AbortController();
+      sendAbortRef.current = controller;
       try {
         const res = await fetch(`/api/widget/${publicId}/message`, {
           method: "POST",
           headers: { "content-type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             visitorId: session.visitorId,
             sessionToken: session.sessionToken,
@@ -517,6 +529,8 @@ export default function ChatClient({
         });
       } catch {
         streamFailed = true;
+      } finally {
+        if (sendAbortRef.current === controller) sendAbortRef.current = null;
       }
       // Settle the turn: drop an assistant bubble that never got content, and
       // surface a localized error when the stream failed outright.
@@ -640,7 +654,7 @@ export default function ChatClient({
                   <Marker className="justify-center">
                     <MarkerContent
                       dir="auto"
-                      className="w-fit max-w-full rounded-full border border-gray-200 bg-white/70 px-3.5 py-1 text-center text-[11px] leading-relaxed text-gray-500"
+                      className="w-fit max-w-full rounded-full border border-gray-200 bg-white/70 px-3.5 py-1 text-center text-2xs leading-relaxed text-gray-500"
                     >
                       {m.content}
                     </MarkerContent>
@@ -798,7 +812,7 @@ export default function ChatClient({
             // F-18: gray-500 (was gray-400) meets AA contrast on the light page.
             // dir="auto": poweredBy is a localized mixed AR/Latin string — a
             // forced LTR base direction scrambled the Arabic run order.
-            <p className="pb-2 text-center text-[11px] text-gray-500" dir="auto">
+            <p className="pb-2 text-center text-2xs text-gray-500" dir="auto">
               {strings.poweredBy}
             </p>
           )}

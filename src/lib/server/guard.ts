@@ -100,7 +100,3 @@ export async function requireUser() {
   if (!user) throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "Authentication required", 401);
   return user;
 }
-
-export async function optionalAuth() {
-  return getCurrentUser();
-}

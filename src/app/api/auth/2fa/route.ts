@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/server/guard";
 import { generateTotpSecret, verifyTotp, otpauthUri } from "@/lib/server/totp";
 import { encryptField, decryptField } from "@/lib/server/crypto";
 import { invalidateOtherSessions, currentSessionTokenHash } from "@/lib/server/auth";
+import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { rateLimitAsync } from "@/lib/server/ratelimit-async";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -53,6 +54,7 @@ export async function POST(req: NextRequest) {
       }
       await db.user.update({ where: { id: user.id }, data: { totpSecret: encryptField(secret) } });
       await invalidateOtherSessions(user.id, await currentSessionTokenHash());
+      await audit({ actorRef: user.email, action: AUDIT_ACTIONS.AUTH_2FA_TOGGLE, resourceRef: user.id, metadata: { enabled: true } }); // OBS-2
       return jsonOk({ ok: true, twoFactorEnabled: true });
     }
 
@@ -63,6 +65,7 @@ export async function POST(req: NextRequest) {
     }
     await db.user.update({ where: { id: user.id }, data: { totpSecret: null } });
     await invalidateOtherSessions(user.id, await currentSessionTokenHash());
+    await audit({ actorRef: user.email, action: AUDIT_ACTIONS.AUTH_2FA_TOGGLE, resourceRef: user.id, metadata: { enabled: false } }); // OBS-2
     return jsonOk({ ok: true, twoFactorEnabled: false });
   } catch (e) {
     return handleApiError(e);

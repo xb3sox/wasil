@@ -4,7 +4,11 @@ import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
-import { arSA, enUS } from "date-fns/locale";
+// Subpath imports (PERF-6): the barrel pulls every date-fns locale into the
+// analytics chunk; two locale subpaths keep it to the two actually used.
+// date-fns v4 exports each locale as a NAMED export from the dashed subpath.
+import { arSA } from "date-fns/locale/ar-SA";
+import { enUS } from "date-fns/locale/en-US";
 import type { DateRange } from "react-day-picker";
 import {
   AlertTriangle, Bot, CalendarDays, CheckCircle2, Coins, Download, MessageSquare, MessagesSquare,
@@ -73,6 +77,7 @@ export function AnalyticsView() {
     queryKey: ["analytics", rangeKey],
     queryFn: () => api.analytics.overview(range),
     placeholderData: keepPreviousData,
+    staleTime: 30_000,
   });
 
   const applyCustom = () => {

@@ -434,10 +434,10 @@ export function Solutions() {
                     mt-auto pins the exchange to the card bottom so all four
                     align despite differing copy lengths. */}
                 <div className="mt-auto space-y-2 pt-5" aria-hidden>
-                  <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-muted/40 px-3 py-1.5 text-[13px] leading-relaxed">
+                  <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-muted/40 px-3 py-1.5 text-xs leading-relaxed">
                     {t(s.qKey)}
                   </p>
-                  <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3 py-1.5 text-[13px] leading-relaxed text-primary-foreground">
+                  <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3 py-1.5 text-xs leading-relaxed text-primary-foreground">
                     {t(s.aKey)}
                   </p>
                 </div>

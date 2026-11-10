@@ -235,7 +235,7 @@ function MenubarSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto h-4 w-4 rtl:-scale-x-100" />
+      <ChevronRightIcon className="ms-auto h-4 w-4 rtl:-scale-x-100" />
     </MenubarPrimitive.SubTrigger>
   )
 }

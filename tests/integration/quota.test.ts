@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HttpError } from "@/lib/server/http";
-import { assertMessageQuota, chatQuotaViolation } from "@/lib/server/usage";
+import { assertMessageQuota, chatQuotaViolation, currentPeriodStart } from "@/lib/server/usage";
 import { PLANS } from "@/lib/plans";
 import { db } from "@/lib/db";
 import {
@@ -24,14 +24,26 @@ import {
  * engine-level defense-in-depth: org suspension, trial expiry, plan cap,
  * per-agent monthly cap), :41-46 (usedMessages = Σ billableUnits of CHAT
  * UsageRecords within the Asia/Riyadh billing period).
- * NOTE: currentPeriodStart is currently DAY-granular (docstring says month —
- * see tests/unit/usage-period.test.ts + ISSUE-038). These pins hold under
- * both granularities: seeded "now" usage is inside any window definition.
+ * QA-11 flake fix: seeded rows previously used `createdAt: new Date()` — a
+ * run landing on a billing-month boundary could race the month rollover
+ * between seeding and the assertion, silently moving the row outside the
+ * period the aggregate reads. Seeding now derives createdAt from the SAME
+ * period logic the app uses (currentPeriodStart + 3h), so the per-period
+ * aggregate is stable regardless of run date.
  */
 
 async function seedUsage(orgId: string, agentId: string | null, units: number, operation = "CHAT") {
   await db.usageRecord.create({
-    data: { orgId, agentId, operation, billableUnits: units, inputTokens: 0, outputTokens: 0, providerCost: 0 },
+    data: {
+      orgId,
+      agentId,
+      operation,
+      billableUnits: units,
+      inputTokens: 0,
+      outputTokens: 0,
+      providerCost: 0,
+      createdAt: new Date(currentPeriodStart().getTime() + 3 * 3600 * 1000),
+    },
   });
 }
 

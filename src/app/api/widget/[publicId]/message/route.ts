@@ -130,6 +130,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       channel: "WIDGET",
       message,
       stream: true,
+      // PERF-2 (audit): entitlements were already loaded for the pre-checks
+      // above — hand them to the engine instead of re-running the same
+      // aggregates inside the turn.
+      precomputedEntitlements: ents,
     });
     return withCors(
       new Response(sseStream(gen), {

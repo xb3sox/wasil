@@ -143,7 +143,7 @@ export function StatCard({
   return (
     <Card className="card-hover gap-1 rounded-xl px-4 py-4 shadow-none">
       <CardHeader className="flex-row items-center justify-between gap-2 px-0">
-        <CardTitle className="text-[13px] font-medium text-muted-foreground">{label}</CardTitle>
+        <CardTitle className="text-xs font-medium text-muted-foreground">{label}</CardTitle>
         {Icon ? (
           <span className={cn("flex size-8 items-center justify-center rounded-lg", toneCls)}>
             <Icon className="size-4" />
@@ -214,8 +214,9 @@ export function EmptyState({
 }
 
 /** Full-page lazy-load spinner — the single loading affordance for dynamic()
- *  view chunks (was three copy-pasted border-circle spinners). */
-export function PageSpinner({ label }: { label?: string }) {
+ *  view chunks (was three copy-pasted border-circle spinners). `label` is
+ *  REQUIRED: the role="status" region must never be nameless (A11Y-01). */
+export function PageSpinner({ label }: { label: string }) {
   return (
     <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-busy="true">
       <SpinnerPrimitive className="size-8 text-muted-foreground" aria-hidden />

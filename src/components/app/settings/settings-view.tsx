@@ -268,11 +268,6 @@ function WorkspaceTab() {
 
 /* ─────────────────────────── Team ─────────────────────────── */
 
-// Parallel backend contract: the invite DTO gains expiry fields (serialize.ts
-// already emits expiresAt + expired). Optional intersection — compiles before
-// and after the shared InviteDTO type carries them.
-type InviteWithExpiry = InviteDTO & { expiresAt?: string | null; expired?: boolean };
-
 function TeamTab() {
   const { t, lang } = useI18n();
   const { user, activeRole } = useApp();
@@ -287,7 +282,9 @@ function TeamTab() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("SUPPORT_AGENT");
-  const [invited, setInvited] = useState<InviteDTO | null>(null);
+  // One-time raw token from the invite POST (hash-at-rest): the list endpoint
+  // only carries a display prefix, so this state is the sole copy-link source.
+  const [invited, setInvited] = useState<(InviteDTO & { token: string }) | null>(null);
   // The email input is not inside a native-validated form, so gate the send
   // button on a real shape instead of just non-emptiness — and show the
   // problem inline (aria-invalid + destructive hint) while typing, instead of
@@ -373,7 +370,7 @@ function TeamTab() {
           <Dialog open={inviteOpen} onOpenChange={closeInvite}>
             <DialogTrigger asChild>
               <Button size="sm" className="min-h-11 sm:min-h-8">
-                <UserPlus className="size-4" />
+                <UserPlus className="size-4" aria-hidden />
                 {t("st.invite")}
               </Button>
             </DialogTrigger>
@@ -490,7 +487,7 @@ function TeamTab() {
             <AlertTriangle className="size-4" />
             <span>{errorMessage(teamQ.error)}</span>
             <Button variant="outline" size="sm" onClick={() => teamQ.refetch()}>
-              <RefreshCw className="size-3.5" />
+              <RefreshCw className="size-3.5" aria-hidden />
               {t("common.retry")}
             </Button>
           </div>
@@ -624,25 +621,24 @@ function TeamTab() {
           <EmptyState compact icon={UserPlus} title={t("st.noInvites")} />
         ) : (
           <ul className="divide-y">
-            {teamQ.data.invites.map((raw) => {
-              const invX = raw as InviteWithExpiry;
+            {teamQ.data.invites.map((inv) => {
               return (
-              <li key={invX.id} className="flex items-center justify-between gap-3 py-2.5">
+              <li key={inv.id} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="flex min-w-0 items-center gap-3">
-                  <Avatar name={invX.email} size={32} />
+                  <Avatar name={inv.email} size={32} />
                   <div className="min-w-0">
-                    <div dir="ltr" className="truncate text-sm text-start">{invX.email}</div>
+                    <div dir="ltr" className="truncate text-sm text-start">{inv.email}</div>
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      {t(ROLE_LABEL[invX.role])}
-                      {invX.expired ? (
-                        <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-muted-foreground">
+                      {t(ROLE_LABEL[inv.role])}
+                      {inv.expired ? (
+                        <Badge variant="outline" className="px-1.5 py-0 text-3xs text-muted-foreground">
                           {t("st.expired")}
                         </Badge>
                       ) : null}
                     </div>
-                    {invX.expiresAt ? (
+                    {inv.expiresAt ? (
                       <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                        {t("st.inviteExpiresOn", { date: fmtDate(invX.expiresAt, lang) })}
+                        {t("st.inviteExpiresOn", { date: fmtDate(inv.expiresAt, lang) })}
                       </div>
                     ) : null}
                   </div>
@@ -670,7 +666,7 @@ function TeamTab() {
                         <AlertDialogAction
                           className={destructiveDialogAction}
                           disabled={revoke.isPending}
-                          onClick={() => revoke.mutate(invX.id)}
+                          onClick={() => revoke.mutate(inv.id)}
                         >
                           {revoke.isPending ? <Spinner /> : null}
                           {t("common.confirm")}
@@ -781,7 +777,7 @@ function DataTab() {
       <SectionCard title={t("st.exportTitle")} subtitle={t("st.exportDesc")}>
         {isAdmin ? (
           <Button disabled={exportAll.isPending} onClick={() => exportAll.mutate()}>
-            <Download className="size-4" />
+            <Download className="size-4" aria-hidden />
             {exportAll.isPending ? t("common.loading") : t("st.exportBtn")}
           </Button>
         ) : (
@@ -793,7 +789,7 @@ function DataTab() {
             <TooltipTrigger asChild>
               <span tabIndex={-1} className="inline-block rounded-md">
                 <Button disabled>
-                  <Download className="size-4" />
+                  <Download className="size-4" aria-hidden />
                   {t("st.exportBtn")}
                 </Button>
               </span>
@@ -829,7 +825,7 @@ function DataTab() {
           >
             <AlertDialogTrigger asChild>
               <Button variant="destructive" disabled={!isOwner}>
-                <Trash2 className="size-4" />
+                <Trash2 className="size-4" aria-hidden />
                 {t("st.dangerConfirm")}
               </Button>
             </AlertDialogTrigger>
@@ -1127,7 +1123,7 @@ function IntegrationsTab() {
               <AlertTriangle className="size-4" />
               <span>{errorMessage(keysQ.error)}</span>
               <Button variant="outline" size="sm" onClick={() => keysQ.refetch()}>
-                <RefreshCw className="size-3.5" />
+                <RefreshCw className="size-3.5" aria-hidden />
                 {t("common.retry")}
               </Button>
             </div>
@@ -1165,7 +1161,7 @@ function IntegrationsTab() {
                             size="sm"
                             className="self-start text-muted-foreground hover:text-destructive sm:self-auto"
                           >
-                            <X className="size-3.5" />
+                            <X className="size-3.5" aria-hidden />
                             {t("integrations.revoke")}
                           </Button>
                         </AlertDialogTrigger>
@@ -1204,7 +1200,7 @@ function IntegrationsTab() {
           <Dialog open={whOpen} onOpenChange={closeWh}>
             <DialogTrigger asChild>
               <Button size="sm" className="min-h-11 sm:min-h-8">
-                <Webhook className="size-4" />
+                <Webhook className="size-4" aria-hidden />
                 {t("integrations.addWebhook")}
               </Button>
             </DialogTrigger>
@@ -1291,7 +1287,7 @@ function IntegrationsTab() {
               <AlertTriangle className="size-4" />
               <span>{errorMessage(webhooksQ.error)}</span>
               <Button variant="outline" size="sm" onClick={() => webhooksQ.refetch()}>
-                <RefreshCw className="size-3.5" />
+                <RefreshCw className="size-3.5" aria-hidden />
                 {t("common.retry")}
               </Button>
             </div>
@@ -1308,7 +1304,7 @@ function IntegrationsTab() {
                     {w.description ? <div className="mt-0.5 truncate text-xs text-muted-foreground">{w.description}</div> : null}
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {w.events.map((ev) => (
-                        <Badge key={ev} variant="secondary" className="px-1.5 py-0 text-[10px]">
+                        <Badge key={ev} variant="secondary" className="px-1.5 py-0 text-3xs">
                           {t(EVENT_LABEL[ev] ?? ev)}
                         </Badge>
                       ))}
@@ -1521,7 +1517,7 @@ function AuditTab() {
           <AlertTriangle className="size-4" />
           <span>{errorMessage(auditQ.error)}</span>
           <Button variant="outline" size="sm" onClick={() => auditQ.refetch()}>
-            <RefreshCw className="size-3.5" />
+            <RefreshCw className="size-3.5" aria-hidden />
             {t("common.retry")}
           </Button>
         </div>

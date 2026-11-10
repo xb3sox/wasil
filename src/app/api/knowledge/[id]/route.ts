@@ -4,6 +4,7 @@ import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toKnowledgeDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { invalidateRagCache } from "@/lib/server/rag";
 import { API_ERROR_CODES } from "@/lib/types";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -34,6 +35,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     const source = await db.knowledgeSource.findUnique({ where: { id } });
     if (!source || source.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "المصدر غير موجود", 404);
     await db.knowledgeSource.delete({ where: { id } }); // chunks cascade — retrieval excludes deleted sources
+    invalidateRagCache(ctx.orgId); // PERF-1: chunks cascaded away
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.KNOWLEDGE_DELETE, resourceRef: id, metadata: { title: source.title } });
     return jsonOk({ ok: true });
   } catch (e) {

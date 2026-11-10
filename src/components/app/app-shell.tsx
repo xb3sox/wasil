@@ -22,7 +22,6 @@ import {
   Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown,
   AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X, LifeBuoy,
 } from "lucide-react";
-import { OverviewView } from "./overview/overview-view";
 import { HelpView } from "./help/help-view";
 import { AgentsView } from "./agents/agents-view";
 import { AgentDetail } from "./agents/agent-detail";
@@ -34,21 +33,34 @@ import { ChannelsView } from "./channels/channels-view";
 import { SettingsView } from "./settings/settings-view";
 import dynamic from "next/dynamic";
 
+// PageSpinner's label is required (A11Y-01) and the dynamic() fallbacks below
+// render at module scope — this wrapper is the component that reaches useI18n.
+function LocalizedPageSpinner() {
+  const { t } = useI18n();
+  return <PageSpinner label={t("common.loading")} />;
+}
+
 // Chart-heavy / rarely-visited views are split out of the initial bundle —
 // recharts alone is ~100KB gzipped and the first paint is the overview, not
 // analytics. ssr:false: this shell is a client SPA already mounted on the
 // client, and the lazy chunks need window anyway.
+// Overview joins the lazy set too (ARCH-03): its hero carries recharts, so
+// without the split the very first paint still paid for the chart bundle.
+const OverviewView = dynamic(() => import("./overview/overview-view").then((m) => m.OverviewView), {
+  ssr: false,
+  loading: () => <LocalizedPageSpinner />,
+});
 const AnalyticsView = dynamic(() => import("./analytics/analytics-view").then((m) => m.AnalyticsView), {
   ssr: false,
-  loading: () => <PageSpinner />,
+  loading: () => <LocalizedPageSpinner />,
 });
 const PlatformView = dynamic(() => import("./platform/platform-view").then((m) => m.PlatformView), {
   ssr: false,
-  loading: () => <PageSpinner />,
+  loading: () => <LocalizedPageSpinner />,
 });
 const BillingView = dynamic(() => import("./billing/billing-view").then((m) => m.BillingView), {
   ssr: false,
-  loading: () => <PageSpinner />,
+  loading: () => <LocalizedPageSpinner />,
 });
 import { planOf } from "@/lib/plans";
 import { fmtNumber, fmtRelative } from "@/lib/format";
@@ -340,7 +352,7 @@ export function AppShell() {
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-bold">{t("brand")}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground" dir="auto">{activeOrg?.name}</span>
+                    <span className="block truncate text-2xs text-muted-foreground" dir="auto">{activeOrg?.name}</span>
                   </span>
                   {/* Flips on open; direction-neutral chevron reads correctly in RTL too. */}
                   <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" aria-hidden />
@@ -353,7 +365,7 @@ export function AppShell() {
                   <DropdownMenuItem key={m.org.id} disabled={switchingOrg} onSelect={() => void switchOrg(m)}>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium" dir="auto">{m.org.name}</span>
-                      <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-[10px]">
+                      <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-3xs">
                         {t(ROLE_KEY[m.role])}
                       </Badge>
                     </span>
@@ -365,14 +377,14 @@ export function AppShell() {
           ) : (
             <>
               <div className="truncate text-sm font-bold">{t("brand")}</div>
-              <div className="truncate text-[11px] text-muted-foreground" dir="auto">{activeOrg?.name}</div>
+              <div className="truncate text-2xs text-muted-foreground" dir="auto">{activeOrg?.name}</div>
             </>
           )}
           {membershipsQ.isError && (
             <button
               type="button"
               onClick={() => void membershipsQ.refetch()}
-              className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-destructive hover:underline"
+              className="mt-0.5 flex items-center gap-1 text-2xs font-medium text-destructive hover:underline"
             >
               <AlertTriangle className="size-3 shrink-0" aria-hidden />
               {t("common.retry")}
@@ -386,7 +398,7 @@ export function AppShell() {
           if (!gItems.length) return null;
           return (
             <div key={g}>
-              <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{t(GROUP_LABEL[g])}</div>
+              <div className="px-2 pb-1 text-2xs font-medium text-muted-foreground">{t(GROUP_LABEL[g])}</div>
               <ul className="flex flex-col gap-0.5">
                 {gItems.map((item) => {
                   const active = view === item.view || (view === "agent-detail" && item.view === "agents");
@@ -398,14 +410,14 @@ export function AppShell() {
                         className={cn(
                           // h-11 on mobile (44px hit target), h-10 on desktop;
                           // focus ring matches the rest of the app's buttons.
-                          "flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-10",
+                          "flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-10",
                           active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                         )}
                       >
                         <item.icon className="size-4.5 shrink-0" aria-hidden />
                         <span className="truncate">{t(item.labelKey)}</span>
                         {item.view === "inbox" && unreadEscalations > 0 && (
-                          <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/10 px-1.5 text-[10px] font-semibold leading-none text-warning tabular-nums">
+                          <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/10 px-1.5 text-3xs font-semibold leading-none text-warning tabular-nums">
                             {unreadEscalations > 9 ? "9+" : fmtNumber(unreadEscalations, lang)}
                           </span>
                         )}
@@ -450,7 +462,7 @@ export function AppShell() {
             compact
             hideCounts
           />
-          <div className="mt-1 text-[10px] text-muted-foreground">
+          <div className="mt-1 text-3xs text-muted-foreground">
             {plan && plan.priceSAR > 0
               ? `${lang === "en" ? plan.nameEn : plan.nameAr} · ${fmtNumber(plan.messagesPerMonth, lang)} ${t("common.perMonth")}`
               : t("plan.free")}
@@ -459,7 +471,7 @@ export function AppShell() {
             <button
               type="button"
               onClick={() => navigate("billing")}
-              className="mt-1.5 text-[11px] font-medium text-primary hover:underline"
+              className="mt-1.5 text-2xs font-medium text-primary hover:underline"
             >
               {t("usage.upgrade")}
             </button>
@@ -525,7 +537,7 @@ export function AppShell() {
                 <Bell className="size-4.5" aria-hidden />
                 {unreadCount > 0 && (
                   <span
-                    className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground tabular-nums"
+                    className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-3xs font-semibold leading-none text-destructive-foreground tabular-nums"
                     aria-hidden
                   >
                     {unreadCount > 9 ? "9+" : fmtNumber(unreadCount, lang)}
@@ -583,13 +595,13 @@ export function AppShell() {
                               <NotifIcon className="size-4" aria-hidden />
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className={cn("block truncate text-[13px] text-foreground", n.read ? "font-medium" : "font-semibold")} dir="auto">
+                              <span className={cn("block truncate text-xs text-foreground", n.read ? "font-medium" : "font-semibold")} dir="auto">
                                 {n.title}
                               </span>
                               {n.body ? (
                                 <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground" dir="auto">{n.body}</span>
                               ) : null}
-                              <span className="mt-1 block text-[11px] text-muted-foreground">{fmtRelative(n.createdAt, lang)}</span>
+                              <span className="mt-1 block text-2xs text-muted-foreground">{fmtRelative(n.createdAt, lang)}</span>
                             </span>
                             {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />}
                           </button>

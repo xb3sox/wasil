@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireUser } from "@/lib/server/guard";
 import { hashPassword, verifyPassword, invalidateOtherSessions, currentSessionTokenHash } from "@/lib/server/auth";
+import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { rateLimitAsync } from "@/lib/server/ratelimit-async";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -37,6 +38,8 @@ export async function POST(req: NextRequest) {
     // Sensitive-event revocation: every OTHER session dies; the current
     // device (identified by its token hash) stays signed in.
     await invalidateOtherSessions(user.id, await currentSessionTokenHash());
+    // OBS-2: password changes are compliance-logged (account-level → no orgId).
+    await audit({ actorRef: user.email, action: AUDIT_ACTIONS.AUTH_PASSWORD_CHANGE, resourceRef: user.id });
 
     return jsonOk({ ok: true });
   } catch (e) {

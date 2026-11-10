@@ -552,8 +552,8 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                     {demoRole === acct.role ? <Spinner /> : <RoleIcon className="size-4" />}
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-[13px] font-semibold leading-none">{t(acct.labelKey)}</span>
-                    <span className="truncate font-mono text-[11px] leading-none text-muted-foreground" dir="ltr">{acct.email}</span>
+                    <span className="truncate text-xs font-semibold leading-none">{t(acct.labelKey)}</span>
+                    <span className="truncate font-mono text-2xs leading-none text-muted-foreground" dir="ltr">{acct.email}</span>
                   </span>
                 </button>
               );

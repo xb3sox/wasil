@@ -5,7 +5,7 @@ import { HttpError } from "./http";
 import { parseJson } from "./json";
 import { decryptField } from "./crypto";
 import { API_ERROR_CODES, type NotificationType, type WebhookEvent } from "@/lib/types";
-import { logError } from "./logger";
+import { logError, logWarn } from "./logger";
 
 // ───────────────────────── Public API keys ─────────────────────────
 
@@ -88,7 +88,7 @@ export function emitWebhooks(orgId: string, event: string, data: Record<string, 
           return false;
         }
       });
-      await Promise.all(matching.map((endpoint) => deliver(endpoint, event, data)));
+      await Promise.all(matching.map((endpoint) => deliver(orgId, endpoint, event, data)));
     } catch (err) {
       logError("[webhooks] emit failed", { err });
     }
@@ -96,6 +96,7 @@ export function emitWebhooks(orgId: string, event: string, data: Record<string, 
 }
 
 async function deliver(
+  orgId: string,
   endpoint: { id: string; url: string; secret: string; failCount: number },
   event: string,
   data: Record<string, unknown>,
@@ -143,6 +144,18 @@ async function deliver(
         active: failCount < WEBHOOK_MAX_FAILS,
       },
     });
+    // OBS-5 (audit): auto-quarantine was silent — ops only noticed dead
+    // delivery when customers asked why integrations stopped. emitWebhooks
+    // selects ACTIVE endpoints only, so this fires exactly once per endpoint
+    // at the crossing (WEBHOOK_MAX_FAILS) delivery.
+    if (failCount >= WEBHOOK_MAX_FAILS) {
+      logWarn("[webhooks] endpoint auto-deactivated after consecutive failures", {
+        orgId,
+        endpointId: endpoint.id,
+        failCount,
+        lastStatus: status,
+      });
+    }
   } catch {
     /* best-effort bookkeeping */
   }

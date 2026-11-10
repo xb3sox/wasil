@@ -98,6 +98,14 @@ export function OverviewView() {
   const analytics = useQuery({
     queryKey: ["analytics", "7d"],
     queryFn: () => api.analytics.overview({ key: "7d" }),
+    staleTime: 30_000,
+  });
+  // Sandbox-only affordance gate (ARCH-06): the demo seed button renders only
+  // when the deployment reports demoMode. One-shot fetch (staleTime: Infinity).
+  const config = useQuery({
+    queryKey: ["config"],
+    queryFn: () => api.config(),
+    staleTime: Infinity,
   });
   const recent = useQuery({
     queryKey: ["conversations-recent"],
@@ -242,17 +250,18 @@ export function OverviewView() {
               <div className="flex flex-col items-center gap-2 sm:flex-row">
                 {can(activeRole, "AGENT_MANAGER") ? (
                   <Button onClick={() => navigate("agents")}>
-                    <Bot className="size-4" />
+                    <Bot className="size-4" aria-hidden />
                     {t("ov.heroCta")}
                   </Button>
                 ) : null}
-                {can(activeRole, "ADMIN") ? (
+                {can(activeRole, "ADMIN") && config.data?.demoMode ? (
                   // Seeding adds rows to the LIVE workspace — confirm first
                   // (shared destructive-dialog action styling from ui-bits).
+                  // Hidden entirely outside demo mode (production).
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button variant="outline" disabled={seed.isPending}>
-                        <Sparkles className="size-4" />
+                        <Sparkles className="size-4" aria-hidden />
                         {seed.isPending ? t("common.loading") : t("ov.heroSeed")}
                       </Button>
                     </AlertDialogTrigger>
@@ -439,25 +448,25 @@ export function OverviewView() {
                 <div className="grid grid-cols-2 gap-3">
                   {can(activeRole, "AGENT_MANAGER") ? (
                     <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("agents")}>
-                      <Bot className="size-5 text-primary" />
+                      <Bot className="size-5 text-primary" aria-hidden />
                       <span className="text-xs font-medium">{t("ov.qaAgents")}</span>
                     </Button>
                   ) : null}
                   {can(activeRole, "AGENT_MANAGER") ? (
                     <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("knowledge")}>
-                      <BookOpen className="size-5 text-primary" />
+                      <BookOpen className="size-5 text-primary" aria-hidden />
                       <span className="text-xs font-medium">{t("ov.qaKnowledge")}</span>
                     </Button>
                   ) : null}
                   {can(activeRole, "SUPPORT_AGENT") ? (
                     <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("inbox")}>
-                      <Inbox className="size-5 text-primary" />
+                      <Inbox className="size-5 text-primary" aria-hidden />
                       <span className="text-xs font-medium">{t("ov.qaInbox")}</span>
                     </Button>
                   ) : null}
                   {can(activeRole, "ADMIN") ? (
                     <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("settings")}>
-                      <UserPlus className="size-5 text-primary" />
+                      <UserPlus className="size-5 text-primary" aria-hidden />
                       <span className="text-xs font-medium">{t("ov.qaInvite")}</span>
                     </Button>
                   ) : null}

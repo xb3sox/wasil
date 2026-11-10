@@ -119,7 +119,12 @@ model Invite {
   orgId     String
   email     String
   role      String       @default("SUPPORT_AGENT")
-  token     String       @unique
+  // SHA-256 of the raw invite token — hash-at-rest trust model, same policy
+  // as Session/EmailToken/ApiKey. The raw token exists only in the invite
+  // email and the one-time POST /api/team/invite response; the team list
+  // carries a display prefix only.
+  tokenHash String       @unique
+  tokenPrefix String
   status    String       @default("PENDING") // PENDING | ACCEPTED | REVOKED
   invitedBy String?
   createdAt DateTime     @default(now())

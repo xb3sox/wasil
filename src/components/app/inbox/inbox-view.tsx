@@ -447,7 +447,7 @@ export function InboxView() {
             // Honesty note: the server has no channel param — channel filtering
             // is client-side over the pages loaded so far, so unloaded pages
             // may still hold matches. Say so instead of implying completeness.
-            <p className="text-[11px] leading-snug text-muted-foreground">
+            <p className="text-2xs leading-snug text-muted-foreground">
               {t("inboxfix.filteredHint")}
             </p>
           ) : null}
@@ -574,7 +574,7 @@ export function InboxView() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="md:hidden"
+                className="size-11 md:hidden sm:size-9"
                 onClick={() => setPane("list")}
                 aria-label={t("inbox.backToList")}
               >
@@ -668,7 +668,7 @@ export function InboxView() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="lg:hidden"
+                      className="size-11 lg:hidden sm:size-9"
                       onClick={() => setPane("details")}
                       aria-label={t("inbox.detailsBtn")}
                     >
@@ -816,7 +816,7 @@ export function InboxView() {
                   aria-label={t(noteMode ? "inbox.notePh" : "inbox.composerPh")}
                 />
                 <div className="flex items-center justify-between gap-2">
-                  <span className="hidden text-[10px] text-muted-foreground sm:block">
+                  <span className="hidden text-3xs text-muted-foreground sm:block">
                     {t("inbox.composerHint")}
                   </span>
                   <div className="flex items-center gap-1">
@@ -877,7 +877,7 @@ export function InboxView() {
           <Button
             variant="ghost"
             size="icon"
-            className="lg:hidden"
+            className="size-11 lg:hidden sm:size-9"
             onClick={() => setPane("chat")}
             aria-label={t("inbox.backToChat")}
           >

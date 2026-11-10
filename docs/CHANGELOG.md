@@ -5,6 +5,33 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-062] — 2026-11-10 — Production-readiness audit (4 parallel auditors) + fix waves
+
+- **Audit:** architecture / design-system / backend-security-DB / QA-perf-observability
+  auditors ran in parallel over the full inventory (86 API routes, 22 models, 12 views,
+  20 journeys) — 45 findings, 0 P0 · 4 P1 · 17 P2 · 24 P3, all dispositioned with a
+  coverage matrix (`issues/closed/062-…md`).
+- **Security:** invite tokens hashed at rest (sha256 + one-time raw + prefix-only list);
+  verify-email handler hardened; LLM endpoints (summary/suggest-reply) rate-limited.
+- **Performance:** RAG vector cache kills the 4000-row JSON-parse scan per chat turn;
+  analytics overview 26+6N → 31 constant queries (SQL day-bucketing); entitlements
+  computed once per turn; OverviewView lazy (recharts out of first paint); SQLite WAL +
+  busy_timeout + connection_limit=1.
+- **Frontend/DS:** micro-type tokens (`--text-2xs/3xs`, 59 sites swept), chart-3 contrast
+  fix, PageSpinner localized labels, aria-hidden sweep, mobile pane-switch 44px targets,
+  radius grammar alignment, dead knowledge file-upload affordance removed, demo-seed CTA
+  demo-gated.
+- **Observability:** Sentry `onRequestError` (server 500s), compliance audit trail for
+  login/login-failed/password/2FA/org-switch, prod access logs info, webhook-quarantine
+  warn, unhandledRejection/uncaughtException handlers.
+- **Tests:** 141 → **176** (+35 pins): chat-engine reservation/settle/release + real SSE
+  frames + scrubber identity, TOTP RFC vector, logger redaction matrix, health shape,
+  handleApiError/requestId + API_ERROR_CODES full set, retention sweep idempotency, quota
+  month-boundary flake fixed.
+- **DoD:** tsc 0 · lint 0 errors (5 pre-existing warnings) · tests 176 green ×3 · health
+  up · WAL verified live · browser pass AR/RTL + EN + dark + mobile 390×844 + widget page
+  (0 page errors) · SEC-1 verified end-to-end via API.
+
 ## [ISSUE-056] — 2026-11-10 — Design-system audit (QA + design teams) + wave-1 fixes
 
 - **Audit:** QA (22 findings) + design-consistency (22 findings) agents swept all 55 kit

@@ -1,5 +1,6 @@
 "use client";
 // Typed API client — the single source of truth for frontend ↔ backend contracts.
+import { readUiLang } from "./store";
 import type {
   AgentDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
   ApiKeyDTO, ChannelDTO, Citation, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
@@ -287,7 +288,9 @@ export const api = {
   },
   team: {
     list: () => get<{ members: TeamMemberDTO[]; invites: InviteDTO[] }>("/api/team"),
-    invite: (email: string, role: string) => post<{ invite: InviteDTO }>("/api/team/invite", { email, role }),
+    // POST returns the raw token exactly once (hash-at-rest, SEC-1); the team
+    // list DTOs carry only a display prefix.
+    invite: (email: string, role: string) => post<{ invite: InviteDTO & { token: string } }>("/api/team/invite", { email, role }),
     setRole: (membershipId: string, role: string) => patch<{ ok: true }>("/api/team/role", { membershipId, role }),
     transferOwnership: (membershipId: string) => post<{ ok: true }>("/api/team/transfer-ownership", { membershipId }),
     remove: (membershipId: string) => del<{ ok: true }>(`/api/team/${membershipId}`),
@@ -320,21 +323,6 @@ export const api = {
       post<KnowledgeSourceDTO>("/api/knowledge/text", data),
     addFaq: (data: { question: string; answer: string; agentId?: string }) => post<KnowledgeSourceDTO>("/api/knowledge/faq", data),
     addUrl: (data: { url: string; agentId?: string; crawl?: boolean }) => post<KnowledgeSourceDTO>("/api/knowledge/url", data),
-    uploadFile: async (file: File, agentId?: string) => {
-      const fd = new FormData();
-      fd.append("file", file);
-      if (agentId) fd.append("agentId", agentId);
-      const res = await fetch("/api/knowledge/upload", { method: "POST", body: fd, headers: authHeaders() });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        if (res.status === 401) {
-          setSessionToken(null);
-          unauthorizedHandler?.();
-        }
-        throw new ApiError(j.code ?? "INTERNAL", j.message ?? "Upload failed", res.status, j.details);
-      }
-      return (await res.json()) as KnowledgeSourceDTO;
-    },
     get: (id: string) => get<KnowledgeSourceDTO & { chunks?: { id: string; idx: number; content: string }[] }>(`/api/knowledge/${id}`),
     reprocess: (id: string) => post<KnowledgeSourceDTO>(`/api/knowledge/${id}/reprocess`),
     /** Admin maintenance: re-embeds chunks stamped with an outdated embedding model. */
@@ -456,16 +444,8 @@ const ERROR_MESSAGES_EN: Record<string, string> = {
   INTERNAL: "Something went wrong — try again",
 };
 
-function uiLang(): "ar" | "en" {
-  try {
-    return localStorage.getItem("wasil_lang") === "en" ? "en" : "ar";
-  } catch {
-    return "ar";
-  }
-}
-
 export function errorMessage(err: unknown, fallback?: string): string {
-  const lang = uiLang();
+  const lang = readUiLang();
   const defaultFallback = lang === "en" ? ERROR_MESSAGES_EN.INTERNAL : "حدث خطأ — أعد المحاولة";
   const fb = fallback ?? defaultFallback;
   if (err instanceof ApiError) {
@@ -524,7 +504,7 @@ const SSE_ERROR_MESSAGES: Record<string, { ar: string; en: string }> = {
 };
 
 export function sseErrorMessage(code: unknown, fallback?: string): string {
-  const lang = uiLang();
+  const lang = readUiLang();
   const key = typeof code === "string" ? code : "";
   const entry = SSE_ERROR_MESSAGES[key];
   if (entry) return entry[lang];

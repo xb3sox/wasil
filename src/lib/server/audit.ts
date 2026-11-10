@@ -58,4 +58,12 @@ export const AUDIT_ACTIONS = {
   DATA_EXPORT: "data.export",
   DATA_DELETE: "data.delete",
   ORG_UPDATE: "org.update",
+  // Account-level sensitive mutations (OBS-2): compliance trail for auth
+  // boundaries. orgId is null for account events (login/password/2FA) —
+  // they belong to the user, not a workspace; ORG_SWITCH is org-scoped.
+  AUTH_LOGIN: "auth.login",
+  AUTH_LOGIN_FAILED: "auth.login_failed",
+  AUTH_PASSWORD_CHANGE: "auth.password_change",
+  AUTH_2FA_TOGGLE: "auth.2fa_toggle",
+  ORG_SWITCH: "org.switch",
 } as const;

@@ -58,8 +58,13 @@ export async function getEntitlements(orgId: string): Promise<Entitlements> {
   };
 }
 
-/** Server-side entitlement enforcement — called before consuming billable AI turns. */
-export async function assertMessageQuota(orgId: string) {
+/**
+ * Server-side entitlement enforcement — called before consuming billable AI turns.
+ * NOTE: resolves to void BY CONTRACT (quota.test.ts pins `.resolves.toBeUndefined()`).
+ * Callers that also need the entitlements value (PERF-2) use getEntitlements
+ * directly and throw the same QUOTA HttpError — see v1/messages route.
+ */
+export async function assertMessageQuota(orgId: string): Promise<void> {
   const e = await getEntitlements(orgId);
   if (e.usedMessages >= e.messagesPerMonth) {
     throw new HttpError(
@@ -76,13 +81,17 @@ export async function assertMessageQuota(orgId: string) {
  * so every entry point (widget, playground, simulator, WhatsApp webhook) is
  * covered even if a route forgets its own pre-check. Enforces both the org
  * plan cap and the optional per-agent monthly cap.
+ * `precomputed` (PERF-2): entitlements a caller already loaded for its own
+ * pre-check — skips the ~5-query getEntitlements pass; when absent the guard
+ * computes them itself (all engine-side callers).
  * Returns a violation description, or null when the turn may proceed.
  */
 export async function chatQuotaViolation(
   orgId: string,
   agentId: string,
+  precomputed?: Entitlements,
 ): Promise<{ message: string } | null> {
-  const e = await getEntitlements(orgId);
+  const e = precomputed ?? (await getEntitlements(orgId));
   // Platform suspension — engine-level so every AI entry point stops serving
   // the tenant (dashboard access is cut separately in requireAuth).
   const org = await db.organization.findUnique({ where: { id: orgId }, select: { suspendedAt: true } });

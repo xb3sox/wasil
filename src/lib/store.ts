@@ -38,11 +38,12 @@ export function isView(v: string | null | undefined): v is View {
 }
 
 /**
- * UI language for pre-React contexts (the navigate() confirm runs outside the
- * i18n provider). Reads the same wasil_lang cookie the provider writes —
- * localStorage is not consulted because the cookie is the SSR source of truth.
+ * UI language for pre-React contexts — the cookie-first reader shared by the
+ * navigate() confirm (outside the i18n provider) and api.ts error copy
+ * (ARCH-04: ONE reader; the cookie is the SSR source of truth, localStorage
+ * is never consulted here).
  */
-function wasilLang(): "ar" | "en" {
+export function readUiLang(): "ar" | "en" {
   try {
     const m = /(?:^|;\s*)wasil_lang=(ar|en)/.exec(document.cookie);
     if (m) return m[1] as "ar" | "en";
@@ -133,7 +134,7 @@ export const useApp = create<AppState>((set, get) => ({
       // Single-language message — the previous mixed AR+EN string leaked the
       // other language into whichever UI was active.
       !window.confirm(
-        wasilLang() === "ar"
+        readUiLang() === "ar"
           ? "لديك تغييرات غير محفوظة — المغادرة دون حفظ؟"
           : "You have unsaved changes — leave without saving?",
       )

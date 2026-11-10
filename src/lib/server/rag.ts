@@ -106,6 +106,30 @@ export interface RetrievedChunk {
   score: number;
 }
 
+// ─── retrieve() vector cache (PERF-1) ───
+// The chat hot path previously re-fetched up to 4000 chunk rows (full
+// embedding JSON column) and JSON.parsed every one on EVERY turn. Vectors are
+// immutable per chunk (ingest/reindex swap rows atomically), so a short-TTL
+// per-org cache invalidated by the ingest/delete paths is safe. Per-instance
+// posture — ISSUE-014/017 (Postgres, multi-instance) moves this to a shared
+// layer; the TTL bounds staleness for any missed invalidation path.
+interface CachedChunk {
+  id: string;
+  sourceId: string;
+  agentId: string | null;
+  idx: number;
+  content: string;
+  vec: Record<string, number>;
+}
+const VECTOR_CACHE_TTL_MS = 60_000;
+const VECTOR_CACHE_MAX_ORGS = 20;
+const vectorCache = new Map<string, { at: number; chunks: CachedChunk[] }>();
+
+/** Called by ingest/reindex/delete paths after any chunk mutation. */
+export function invalidateRagCache(orgId: string): void {
+  vectorCache.delete(orgId);
+}
+
 /**
  * Version tag stamped on every chunk at ingest time. When the retrieval engine
  * changes (tokenizer, normalization, vector shape) bump this — retrieve()
@@ -176,11 +200,33 @@ export async function retrieve(orgId: string, agentId: string | null, query: str
     embeddingModel: EMBEDDING_MODEL, // stale-model chunks are excluded, not scored
     ...(agentId ? { OR: [{ agentId }, { agentId: null }] } : {}),
   };
-  const chunks = await db.knowledgeChunk.findMany({
-    where,
-    select: { id: true, sourceId: true, idx: true, content: true, embedding: true },
-    take: 4000, // hard safety bound
-  });
+  const cacheKey = orgId;
+  const fresh = vectorCache.get(cacheKey);
+  let chunks: CachedChunk[];
+  if (fresh && Date.now() - fresh.at < VECTOR_CACHE_TTL_MS) {
+    chunks = agentId ? fresh.chunks.filter((c) => c.agentId === agentId || c.agentId === null) : fresh.chunks;
+  } else {
+    const rows = await db.knowledgeChunk.findMany({
+      where,
+      select: { id: true, sourceId: true, agentId: true, idx: true, content: true, embedding: true },
+      take: 4000, // hard safety bound
+    });
+    chunks = [];
+    for (const c of rows) {
+      try {
+        chunks.push({ id: c.id, sourceId: c.sourceId, agentId: c.agentId, idx: c.idx, content: c.content, vec: JSON.parse(c.embedding) });
+      } catch {
+        continue; // unparsable embedding — previously skipped at score time
+      }
+    }
+    // Simple insertion-order eviction — the cache is a hot-path accelerator,
+    // not a source of truth (bounded to VECTOR_CACHE_MAX_ORGS tenants).
+    if (vectorCache.size >= VECTOR_CACHE_MAX_ORGS) {
+      const oldest = vectorCache.keys().next().value;
+      if (oldest) vectorCache.delete(oldest);
+    }
+    vectorCache.set(cacheKey, { at: Date.now(), chunks });
+  }
   if (chunks.length === 0) return [];
   const sourceIds = [...new Set(chunks.map((c) => c.sourceId))];
   const sources = await db.knowledgeSource.findMany({
@@ -192,13 +238,7 @@ export async function retrieve(orgId: string, agentId: string | null, query: str
   for (const c of chunks) {
     const title = titleMap.get(c.sourceId);
     if (!title) continue; // skip chunks whose source is not READY
-    let vec: Record<string, number>;
-    try {
-      vec = JSON.parse(c.embedding);
-    } catch {
-      continue;
-    }
-    const score = cosine(qVec, vec);
+    const score = cosine(qVec, c.vec);
     if (score >= minScore) {
       scored.push({ chunkId: c.id, sourceId: c.sourceId, title, idx: c.idx, content: c.content, score });
     }

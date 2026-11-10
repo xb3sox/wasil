@@ -25,12 +25,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge, EmptyState, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import {
-  BookOpen, CircleAlert, Ellipsis, Eye, FileText, FileType2, FolderUp, Link as LinkIcon,
-  MessageSquareQuote, Paperclip, Plus, RotateCcw, Search, Trash2, X,
+  BookOpen, CircleAlert, Ellipsis, Eye, FileText, FileType2, Link as LinkIcon,
+  MessageSquareQuote, Plus, RotateCcw, Search, Trash2,
 } from "lucide-react";
 
-type AddKind = "file" | "url" | "text" | "faq";
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+// ARCH-01: the FILE tab is gone — /api/knowledge/upload does not exist yet
+// (ISSUE-015); URL / TEXT / FAQ remain fully working.
+type AddKind = "url" | "text" | "faq";
 
 function TypeIcon({ type }: { type: KnowledgeType }) {
   if (type === "URL") return <LinkIcon className="size-4" aria-hidden />;
@@ -162,16 +163,6 @@ export function SourceManager({
     onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
   });
 
-  const uploadMut = useMutation({
-    mutationFn: (v: { file: File }) => api.knowledge.uploadFile(v.file, effectiveAgentId),
-    onSuccess: () => {
-      toast(t("agents.smAddedToast"));
-      invalidate();
-      setAddKind(null);
-    },
-    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
-  });
-
   const reprocessMut = useMutation({
     mutationFn: (id: string) => api.knowledge.reprocess(id),
     onSuccess: () => {
@@ -243,10 +234,6 @@ export function SourceManager({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem onSelect={() => setAddKind("file")}>
-                <Paperclip className="size-4" aria-hidden />
-                {t("agents.typeFILE")}
-              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setAddKind("url")}>
                 <LinkIcon className="size-4" aria-hidden />
                 {t("agents.typeURL")}
@@ -326,7 +313,7 @@ export function SourceManager({
                           {s.title}
                         </div>
                         {s.status === "FAILED" && s.error ? (
-                          <div className="truncate text-[11px] text-destructive" title={s.error}>
+                          <div className="truncate text-2xs text-destructive" title={s.error}>
                             {s.error}
                           </div>
                         ) : null}
@@ -405,8 +392,6 @@ export function SourceManager({
       <AddSourceDialog
         kind={addKind}
         onClose={() => setAddKind(null)}
-        onFile={(file) => uploadMut.mutate({ file })}
-        uploadBusy={uploadMut.isPending}
         onUrl={(url, crawl) => addUrlMut.mutate({ url, crawl })}
         urlBusy={addUrlMut.isPending}
         onText={(title, text) => addTextMut.mutate({ title, text })}
@@ -454,7 +439,7 @@ export function SourceManager({
             ) : (
               (previewQ.data?.chunks ?? []).map((c) => (
                 <div key={c.id} className="rounded-lg border bg-background p-3">
-                  <div className="mb-1 text-[10px] font-semibold text-primary">#{c.idx + 1}</div>
+                  <div className="mb-1 text-3xs font-semibold text-primary">#{c.idx + 1}</div>
                   <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{c.content}</p>
                 </div>
               ))
@@ -490,12 +475,10 @@ export function SourceManager({
   );
 }
 
-/** Add-source dialog — one Dialog, dynamic body per kind. */
+/** Add-source dialog — one Dialog, dynamic body per kind (URL / TEXT / FAQ). */
 function AddSourceDialog({
   kind,
   onClose,
-  onFile,
-  uploadBusy,
   onUrl,
   urlBusy,
   onText,
@@ -505,8 +488,6 @@ function AddSourceDialog({
 }: {
   kind: AddKind | null;
   onClose: () => void;
-  onFile: (file: File) => void;
-  uploadBusy: boolean;
   onUrl: (url: string, crawl: boolean) => void;
   urlBusy: boolean;
   onText: (title: string, text: string) => void;
@@ -515,8 +496,6 @@ function AddSourceDialog({
   faqBusy: boolean;
 }) {
   const { t } = useI18n();
-  const [file, setFile] = React.useState<File | null>(null);
-  const [dragOver, setDragOver] = React.useState(false);
   const [url, setUrl] = React.useState("");
   // Soft URL validation — the inline error and disabled submit only kick in
   // after the first submit attempt, but an invalid URL is never submitted.
@@ -526,7 +505,6 @@ function AddSourceDialog({
   const [text, setText] = React.useState("");
   const [question, setQuestion] = React.useState("");
   const [answer, setAnswer] = React.useState("");
-  const inputRef = React.useRef<HTMLInputElement | null>(null);
 
   const normalizeUrl = (raw: string) => (/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw) ? raw : `https://${raw}`);
   const urlValid = isValidHttpUrl(normalizeUrl(url.trim()));
@@ -534,8 +512,6 @@ function AddSourceDialog({
 
   React.useEffect(() => {
     if (kind) {
-      setFile(null);
-      setDragOver(false);
       setUrl("");
       setUrlTouched(false);
       setCrawl(false);
@@ -546,24 +522,11 @@ function AddSourceDialog({
     }
   }, [kind]);
 
-  const pickFile = (f: File | undefined | null) => {
-    if (!f) return;
-    if (f.size > MAX_FILE_BYTES) {
-      toast.error(t("common.error"), { description: t("agents.fileTooLarge") });
-      return;
-    }
-    setFile(f);
-  };
-
-  const busy = kind === "file" ? uploadBusy : kind === "url" ? urlBusy : kind === "text" ? textBusy : faqBusy;
-  const titleKey = kind === "file" ? "agents.smDialogTitleFile" : kind === "url" ? "agents.smDialogTitleUrl" : kind === "text" ? "agents.smDialogTitleText" : "agents.smDialogTitleFaq";
+  const busy = kind === "url" ? urlBusy : kind === "text" ? textBusy : faqBusy;
+  const titleKey = kind === "url" ? "agents.smDialogTitleUrl" : kind === "text" ? "agents.smDialogTitleText" : "agents.smDialogTitleFaq";
 
   const submit = () => {
     if (!kind) return;
-    if (kind === "file") {
-      if (file) onFile(file);
-      return;
-    }
     if (kind === "url") {
       const u = normalizeUrl(url.trim());
       // Auto-prepend https:// for protocol-less input — parity with the wizard.
@@ -590,50 +553,6 @@ function AddSourceDialog({
           <DialogTitle>{t(titleKey)}</DialogTitle>
           <DialogDescription className="sr-only">{t("agents.smAdd")}</DialogDescription>
         </DialogHeader>
-
-        {kind === "file" ? (
-          <div className="flex flex-col gap-3">
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => inputRef.current?.click()}
-              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") inputRef.current?.click(); }}
-              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                pickFile(e.dataTransfer.files?.[0]);
-              }}
-              className={cnDrop(dragOver)}
-            >
-              <FolderUp className="mx-auto size-6 text-muted-foreground" aria-hidden />
-              <p className="mt-2 text-sm font-medium">{t("agents.smFileDrop")}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t("agents.smFileTypes")}</p>
-              <Button type="button" variant="outline" size="sm" className="mt-3" tabIndex={-1}>
-                {t("agents.smChooseFile")}
-              </Button>
-            </div>
-            <input
-              ref={inputRef}
-              type="file"
-              accept=".pdf,.txt,.md,.docx"
-              className="hidden"
-              onChange={(e) => {
-                pickFile(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-            {file ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2">
-                <span className="truncate text-sm">{file.name}</span>
-                <button type="button" onClick={() => setFile(null)} className="text-muted-foreground hover:text-foreground" aria-label={t("common.remove")}>
-                  <X className="size-4" aria-hidden />
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
 
         {kind === "url" ? (
           <div className="flex flex-col gap-3">
@@ -702,7 +621,7 @@ function AddSourceDialog({
             onClick={submit}
             disabled={
               busy ||
-              (kind === "file" ? !file : kind === "url" ? showUrlError || url.trim().length < 4 : kind === "text" ? !title.trim() || !text.trim() : !question.trim() || !answer.trim())
+              (kind === "url" ? showUrlError || url.trim().length < 4 : kind === "text" ? !title.trim() || !text.trim() : !question.trim() || !answer.trim())
             }
           >
             {busy ? <Spinner /> : null}
@@ -712,10 +631,4 @@ function AddSourceDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-function cnDrop(dragOver: boolean) {
-  return `flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-    dragOver ? "border-primary bg-primary/5" : "border-border hover:border-primary/40"
-  }`;
 }

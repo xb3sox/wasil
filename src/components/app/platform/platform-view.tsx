@@ -84,7 +84,7 @@ export function PlatformView() {
       <PageHeader title={t("pl.title")} subtitle={t("pl.subtitle")} />
 
       {overview.isPending ? (
-        <PageSpinner />
+        <PageSpinner label={t("common.loading")} />
       ) : overview.isError ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
           <AlertTriangle className="size-4" aria-hidden />
@@ -149,12 +149,12 @@ export function PlatformView() {
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="truncate text-sm font-medium" dir="auto">{tn.name}</span>
                                 {tn.isDemo ? (
-                                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">{t("pl.demoTag")}</Badge>
+                                  <Badge variant="secondary" className="px-1.5 py-0 text-3xs">{t("pl.demoTag")}</Badge>
                                 ) : null}
                                 {status === "suspended" ? (
-                                  <Badge variant="destructive" className="px-1.5 py-0 text-[10px]">{t("pl.suspended")}</Badge>
+                                  <Badge variant="destructive" className="px-1.5 py-0 text-3xs">{t("pl.suspended")}</Badge>
                                 ) : status === "trial" ? (
-                                  <Badge variant="warning" className="px-1.5 py-0 text-[10px]">{t("pl.trial")}</Badge>
+                                  <Badge variant="warning" className="px-1.5 py-0 text-3xs">{t("pl.trial")}</Badge>
                                 ) : null}
                               </div>
                               <div dir="ltr" className="truncate text-xs text-muted-foreground text-start">{tn.slug}</div>

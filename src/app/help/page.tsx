@@ -21,7 +21,7 @@ const COPY = {
       },
       {
         q: "كيف أضيف معرفة للوكيل؟",
-        a: "صفحة الوكيل ← تبويب «المعرفة»: نص مباشر، صفحة ويب، أسئلة وأجوبة، أو ملف (PDF / DOCX / TXT حتى 10 ميجابايت). تُفهرس المحتويات تلقائيًا للردود.",
+        a: "صفحة الوكيل ← تبويب «المعرفة»: رابط صفحة ويب، أسئلة وأجوبة، أو نص مباشر. تُفهرس المحتويات تلقائيًا للردود.",
       },
       {
         q: "كيف أضيف المحادثة إلى موقعي؟",
@@ -63,7 +63,7 @@ const COPY = {
       },
       {
         q: "How do I add knowledge to my agent?",
-        a: "Agent page → Knowledge tab: raw text, a web page URL, Q&A pairs, or a file (PDF / DOCX / TXT up to 10 MB). Content is indexed automatically.",
+        a: "Agent page → Knowledge tab: a web page URL, Q&A pairs, or raw text. Content is indexed automatically.",
       },
       {
         q: "How do I embed the chat on my website?",

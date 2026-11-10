@@ -10,6 +10,7 @@ import { newToken, baseUrl } from "@/lib/server/auth";
 import { tplTeamInvite, sendEmailSafe } from "@/lib/server/email";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toInviteDTO } from "@/lib/server/serialize";
+import { sha256Field } from "@/lib/server/crypto";
 import { logError } from "@/lib/server/logger";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -64,22 +65,27 @@ export async function POST(req: NextRequest) {
       where: { orgId: ctx.orgId, email: normalized, status: "PENDING" },
     });
     if (pending) {
+      const rawToken = newToken();
       const invite = await db.invite.update({
         where: { id: pending.id },
-        data: { role, token: newToken(), invitedBy: ctx.userName, expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
+        // Hash-at-rest (SEC-1): only sha256 lands in the DB; the raw token is
+        // emailed and returned in this response exactly once.
+        data: { role, tokenHash: sha256Field(rawToken), tokenPrefix: rawToken.slice(0, 8), invitedBy: ctx.userName, expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
       });
       await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_INVITE, resourceRef: invite.id, metadata: { email: normalized, role, reinvited: true } });
-      await sendInviteEmail(ctx.orgId, invite.email, invite.token);
-      return jsonOk({ invite: toInviteDTO(invite) });
+      await sendInviteEmail(ctx.orgId, invite.email, rawToken);
+      return jsonOk({ invite: { ...toInviteDTO(invite), token: rawToken } });
     }
 
+    let rawToken = newToken();
     const invite = await db.invite
       .create({
         data: {
           orgId: ctx.orgId,
           email: normalized,
           role,
-          token: newToken(),
+          tokenHash: sha256Field(rawToken),
+          tokenPrefix: rawToken.slice(0, 8),
           invitedBy: ctx.userName,
           expiresAt: new Date(Date.now() + INVITE_TTL_MS),
         },
@@ -93,11 +99,13 @@ export async function POST(req: NextRequest) {
             where: { orgId_email: { orgId: ctx.orgId, email: normalized } },
           });
           if (winner) {
+            rawToken = newToken();
             return db.invite.update({
               where: { id: winner.id },
               data: {
                 role,
-                token: newToken(),
+                tokenHash: sha256Field(rawToken),
+                tokenPrefix: rawToken.slice(0, 8),
                 invitedBy: ctx.userName,
                 status: "PENDING",
                 expiresAt: new Date(Date.now() + INVITE_TTL_MS),
@@ -108,8 +116,8 @@ export async function POST(req: NextRequest) {
         throw err;
       });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_INVITE, resourceRef: invite.id, metadata: { email: normalized, role } });
-    await sendInviteEmail(ctx.orgId, invite.email, invite.token);
-    return jsonOk({ invite: toInviteDTO(invite) });
+    await sendInviteEmail(ctx.orgId, invite.email, rawToken);
+    return jsonOk({ invite: { ...toInviteDTO(invite), token: rawToken } });
   } catch (e) {
     return handleApiError(e);
   }

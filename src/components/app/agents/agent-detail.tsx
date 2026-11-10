@@ -362,7 +362,7 @@ export function AgentDetail() {
               <StatusBadge status={agent.status} />
               {/* Public share-page link — open /chat/<publicId> in a new tab, or copy its URL. */}
               <span className="flex items-center gap-1">
-                <code dir="ltr" className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                <code dir="ltr" className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
                   {agent.publicId}
                 </code>
                 <Button asChild variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground">
@@ -610,7 +610,7 @@ function OverviewTab({
 
       <div className="rounded-xl border bg-card p-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-medium text-muted-foreground">{t("agents.coverage")}</span>
+          <span className="text-xs font-medium text-muted-foreground">{t("agents.coverage")}</span>
           <span className="text-sm font-bold tabular-nums text-primary">{percent(cov)}</span>
         </div>
         <Progress value={cov * 100} className="mt-2 h-2" aria-label={t("agents.coverage")} />
@@ -1147,7 +1147,7 @@ function CustomActionCard({
           >
             <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
             <span className="truncate text-sm font-medium">{name || t("wactions.caUnnamed")}</span>
-            <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
+            <Badge variant="outline" className="shrink-0 font-mono text-3xs">
               {draft.method}
             </Badge>
             {hasErrors ? <span className="ms-auto size-2 shrink-0 rounded-full bg-destructive" aria-hidden /> : null}

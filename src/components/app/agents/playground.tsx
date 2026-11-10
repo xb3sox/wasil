@@ -195,7 +195,7 @@ export function Playground({
       <div className="border-t p-3">
         {!streaming ? (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-muted-foreground">{t("agents.pgSuggestions")}:</span>
+            <span className="text-2xs text-muted-foreground">{t("agents.pgSuggestions")}:</span>
             {suggestions.map((s) => (
               <button
                 key={s}
@@ -204,7 +204,7 @@ export function Playground({
                   setInput(s);
                   inputRef.current?.focus();
                 }}
-                className="inline-flex min-h-11 items-center justify-center rounded-full border bg-background px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground sm:min-h-9"
+                className="inline-flex min-h-11 items-center justify-center rounded-full border bg-background px-2.5 py-1 text-2xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground sm:min-h-9"
               >
                 {s}
               </button>

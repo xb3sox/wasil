@@ -8,6 +8,7 @@ import { decryptField } from "@/lib/server/crypto";
 import { API_ERROR_CODES } from "@/lib/types";
 import { rateLimitAsync } from "@/lib/server/ratelimit-async";
 import { clientIp } from "@/lib/server/ratelimit";
+import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 
 const schema = z.object({
   email: z.string().email().max(200),
@@ -43,9 +44,11 @@ export async function POST(req: NextRequest) {
     const user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
     if (!user) {
       await verifyPassword(password, await dummyHash());
+      await audit({ actorRef: email.toLowerCase(), action: AUDIT_ACTIONS.AUTH_LOGIN_FAILED, metadata: { reason: "unknown_email" } }); // OBS-2
       throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "بيانات الدخول غير صحيحة", 401);
     }
     if (!(await verifyPassword(password, user.passwordHash))) {
+      await audit({ actorRef: user.email, action: AUDIT_ACTIONS.AUTH_LOGIN_FAILED, resourceRef: user.id, metadata: { reason: "bad_password" } }); // OBS-2
       throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "بيانات الدخول غير صحيحة", 401);
     }
     // Two-factor challenge: correct password alone is NOT a session when TOTP
@@ -56,10 +59,12 @@ export async function POST(req: NextRequest) {
     if (user.totpSecret) {
       if (!code) throw new HttpError(API_ERROR_CODES.TWO_FA_REQUIRED, "أدخل رمز التحقق الثنائي", 401);
       if (!verifyTotp(decryptField(user.totpSecret), code)) {
+        await audit({ actorRef: user.email, action: AUDIT_ACTIONS.AUTH_LOGIN_FAILED, resourceRef: user.id, metadata: { reason: "bad_2fa" } }); // OBS-2
         throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "رمز التحقق غير صحيح", 401);
       }
     }
     const token = await createSession(user.id);
+    await audit({ actorRef: user.email, action: AUDIT_ACTIONS.AUTH_LOGIN, resourceRef: user.id }); // OBS-2
     return jsonOk({
       user: {
         id: user.id,

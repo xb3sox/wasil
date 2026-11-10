@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { retrieve, citationsOf } from "./rag";
 import { runAgentTurn, parseDirectives, detectLanguage, ESCALATION_REASONS, type StreamEvent } from "./ai";
-import { estimateCost, chatQuotaViolation } from "./usage";
+import { estimateCost, chatQuotaViolation, type Entitlements } from "./usage";
 import { hashToken } from "./auth";
 import { audit, AUDIT_ACTIONS } from "./audit";
 import { createNotifications, emitWebhooks } from "./integrations";
@@ -20,11 +20,22 @@ export interface ChatEngineParams {
   // hash onto NEWLY created conversations so the fallback create path stays
   // bound too (raw token never touches the DB — same policy as Session rows).
   sessionToken?: string | null;
-  channel: "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND";
+  // API-3 (audit): the public REST API (POST /api/v1/messages) runs stateless
+  // one-shot turns — a fresh Conversation row per call. "API" is a NEW channel
+  // marker (DB column is a free-form string) so retention/ops can target these
+  // rows; the retention sweep already ages them by lastMessageAt, the channel
+  // just makes them filterable.
+  channel: "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND" | "API";
   message: string;
   contactId?: string | null;
   waMessageId?: string | null;
   stream?: boolean;
+  // PERF-2 (audit): routes that already loaded org entitlements for their own
+  // quota pre-check (widget message, v1/messages) pass them here so the
+  // engine's defense-in-depth check doesn't re-run the same ~11 aggregate
+  // queries per turn. OPTIONAL on purpose: WhatsApp/webhook/playground callers
+  // omit it and the engine computes internally as before.
+  precomputedEntitlements?: Entitlements;
 }
 
 const LEAD_FIELDS = ["name", "phone", "email"];
@@ -355,7 +366,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
   // Quota enforcement for every entry point (defense-in-depth — routes also
   // pre-check for clean HTTP 429s before the SSE stream starts). Runs before
   // any billable work: no conversation, no visitor message, no usage row.
-  const quota = await chatQuotaViolation(orgId, agentId);
+  const quota = await chatQuotaViolation(orgId, agentId, params.precomputedEntitlements);
   if (quota) {
     yield { type: "error", code: "QUOTA_EXCEEDED", message: quota.message };
     return;
@@ -613,7 +624,10 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
         const contact = conversation.contactId
           ? null
           : await db.contact.create({ data: { orgId, name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, channel, visitorId: params.visitorId ?? null } });
-        await db.lead.create({
+        // ARCH-02 (audit): capture the created row — the webhook payload used
+        // to pass the CONVERSATION id as leadId, so consumers keyed records to
+        // a nonexistent lead.
+        const createdLead = await db.lead.create({
           data: {
             orgId, contactId: conversation.contactId ?? contact?.id ?? null, conversationId: conversation.id,
             name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, interest: message.slice(0, 120), status: "NEW", source: channel,
@@ -628,7 +642,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
         await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "lead_created", entityRef: conversation.id } });
         await audit({ orgId, actorType: "SYSTEM", action: AUDIT_ACTIONS.LEAD_CREATE, resourceRef: conversation.id, metadata: { channel } });
         createNotifications(orgId, [{ type: "LEAD", title: `عميل محتمل جديد: ${lead.name ?? "بدون اسم"}`, body: lead.phone ?? undefined, resourceRef: conversation.id }]);
-        emitWebhooks(orgId, "lead.created", { leadId: conversation.id, name: lead.name ?? null, phone: lead.phone ?? null, conversationId: conversation.id, source: channel });
+        emitWebhooks(orgId, "lead.created", { leadId: createdLead.id, name: createdLead.name, phone: createdLead.phone, conversationId: conversation.id, source: channel });
         yield { type: "action", action: "lead_created" };
       }
     }

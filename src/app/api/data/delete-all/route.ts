@@ -5,6 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireAuth } from "@/lib/server/guard";
 import { verifyPassword } from "@/lib/server/auth";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { invalidateRagCache } from "@/lib/server/rag";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -35,6 +36,7 @@ export async function POST(req: NextRequest) {
       throw new HttpError(API_ERROR_CODES.FORBIDDEN, "كلمة المرور غير صحيحة", 403);
     }
     await db.organization.delete({ where: { id: ctx.orgId } }); // all children cascade
+    invalidateRagCache(ctx.orgId); // PERF-1: all org chunks cascaded away
     await audit({ actorType: "SYSTEM", actorRef: actor.email, action: AUDIT_ACTIONS.DATA_DELETE, metadata: { org: org.name } });
     return jsonOk({ ok: true });
   } catch (e) {

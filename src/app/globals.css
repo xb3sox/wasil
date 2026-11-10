@@ -47,6 +47,9 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
+  /* Micro-type scale for metadata/eyebrow text — replaces ad-hoc text-[10px]/[11px] */
+  --text-3xs: 0.625rem;
+  --text-2xs: 0.6875rem;
 }
 
 :root {
@@ -85,7 +88,8 @@
   --ring: oklch(0.49 0.082 195 / 0.7);
   --chart-1: oklch(0.515 0.079 195);
   --chart-2: oklch(0.62 0.12 165);
-  --chart-3: oklch(0.72 0.13 85);
+  /* 0.66L keeps the amber series ≥3.5:1 on white surfaces (WCAG AA non-text) */
+  --chart-3: oklch(0.66 0.13 85);
   --chart-4: oklch(0.6 0.15 30);
   --chart-5: oklch(0.45 0.06 250);
   --sidebar: oklch(0.975 0.006 100);

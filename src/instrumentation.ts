@@ -51,6 +51,19 @@ export async function register(): Promise<void> {
   const SWEEP_INTERVAL_MS = 6 * 3600 * 1000;
   const BOOT_DELAY_MS = 60 * 1000;
 
+  // OBS-4 (audit): stray rejections/exceptions used to vanish into default
+  // stderr noise (or nothing at all) — log them through the structured logger
+  // so crash forensics land in dev.log with requestId-able JSON lines. Do NOT
+  // exit: Next owns process lifetime, and a self-crashed server turns one bad
+  // async task into a total outage.
+  const logger = await import("@/lib/server/logger");
+  process.on("unhandledRejection", (reason) => {
+    logger.logError("[process] unhandledRejection", { err: reason });
+  });
+  process.on("uncaughtException", (err) => {
+    logger.logError("[process] uncaughtException", { err });
+  });
+
   const tick = async (): Promise<void> => {
     try {
       const { runRetentionSweep } = await import("@/lib/server/retention");
@@ -65,4 +78,22 @@ export async function register(): Promise<void> {
   // Don't hold the event loop open on shutdown — Next owns process lifetime.
   if (typeof timer.unref === "function") timer.unref();
   setTimeout(() => void tick(), BOOT_DELAY_MS).unref?.();
+}
+
+/**
+ * OBS-1 (audit): Next's request-error hook — unhandled route-handler failures
+ * were invisible to Sentry (only register()-scoped init existed). Same
+ * DSN-gating + lazy-import style as register(): inert (no SDK work, no
+ * import) when the DSN is absent. Param shapes mirror Next's
+ * InstrumentationOnRequestError structurally (its `errorRequest` payload is
+ * exactly what captureRequestError expects).
+ */
+export async function onRequestError(
+  err: unknown,
+  request: Readonly<{ path: string; method: string; headers: Record<string, string | string[] | undefined> }>,
+  context: Readonly<{ routerKind: string; routePath: string; routeType: string }>,
+): Promise<void> {
+  if (!process.env.SENTRY_DSN) return;
+  const Sentry = await import("@sentry/nextjs");
+  Sentry.captureRequestError(err, request, context);
 }

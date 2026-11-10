@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { createSession, hashPassword, slugify, createEmailToken, baseUrl } from "@/lib/server/auth";
+import { sha256Field } from "@/lib/server/crypto";
 import { rateLimitAsync } from "@/lib/server/ratelimit-async";
 import { clientIp } from "@/lib/server/ratelimit";
 import { DEMO_MODE } from "@/lib/server/config";
@@ -35,7 +36,9 @@ export async function POST(req: NextRequest) {
     // the acceptance explicitly (the invitee must request a fresh invite).
     // Unknown tokens / email mismatches keep the legacy silent-skip contract.
     if (data.inviteToken) {
-      const stale = await db.invite.findUnique({ where: { token: data.inviteToken } });
+      // Hash-at-rest (SEC-1): look up by sha256(token) — raw invite tokens
+      // are never stored, so a leaked db file yields no usable invite links.
+      const stale = await db.invite.findUnique({ where: { tokenHash: sha256Field(data.inviteToken) } });
       if (
         stale &&
         stale.status === "PENDING" &&
@@ -101,7 +104,7 @@ export async function POST(req: NextRequest) {
       // must not grant membership (documented contract in team settings UI).
       if (data.inviteToken) {
         const invite = await tx.invite.findUnique({
-          where: { token: data.inviteToken },
+          where: { tokenHash: sha256Field(data.inviteToken) },
           include: { org: true },
         });
         // Expired PENDING invites are rejected up-front above; this re-check is

@@ -22,8 +22,6 @@ export const marketing = {
       langBtn: "EN",
       a11yLang: "التبديل إلى الإنجليزية",
       a11yMainNav: "تنقل الصفحة الرئيسية",
-      authDialogTitle: "إنشاء حساب أو تسجيل الدخول",
-      authDialogDesc: "أنشئ حسابك خلال دقيقة، أو جرّب الحساب التجريبي الجاهز.",
 
       // ── Hero ───────────────────────────────────────────────────────
       heroBadge: "منصة سعودية أولًا 🇸🇦",
@@ -210,8 +208,6 @@ export const marketing = {
       langBtn: "عربي",
       a11yLang: "Switch to Arabic",
       a11yMainNav: "Landing page navigation",
-      authDialogTitle: "Create an account or sign in",
-      authDialogDesc: "Create your account in a minute, or try the ready demo account.",
 
       // ── Hero ───────────────────────────────────────────────────────
       heroBadge: "Saudi-first platform 🇸🇦",

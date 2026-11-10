@@ -154,13 +154,14 @@ export function toInviteDTO(i: Invite): {
   email: string;
   role: Role;
   status: string;
-  token: string;
+  /** Display prefix only — the raw token never leaves the server (hash-at-rest). */
+  tokenPrefix: string;
   createdAt: string;
   expiresAt: string | null;
   expired: boolean;
 } {
   return {
-    id: i.id, email: i.email, role: i.role as Role, status: i.status, token: i.token,
+    id: i.id, email: i.email, role: i.role as Role, status: i.status, tokenPrefix: i.tokenPrefix,
     createdAt: i.createdAt.toISOString(),
     // Expiry surfaced to the team UI: a 7-day-old link is dead even while its
     // row is still PENDING (register rejects acceptance with the same rule).

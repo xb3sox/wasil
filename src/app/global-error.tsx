@@ -10,6 +10,18 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
   React.useEffect(() => {
     setLang(document.documentElement.dir === "ltr" ? "en" : "ar");
   }, []);
+  // Optional error tracking — inert unless NEXT_PUBLIC_SENTRY_DSN is set
+  // (lazy-capture pattern of src/app/error.tsx; global-error replaces the
+  // whole document, so the dynamic import also runs Sentry.init itself).
+  React.useEffect(() => {
+    if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
+    import("@sentry/nextjs")
+      .then((Sentry) => {
+        Sentry.init({ dsn: process.env.NEXT_PUBLIC_SENTRY_DSN });
+        Sentry.captureException(error);
+      })
+      .catch(() => {});
+  }, [error]);
   const ar = lang === "ar";
   return (
     <html lang={ar ? "ar" : "en"} dir={ar ? "rtl" : "ltr"} suppressHydrationWarning>

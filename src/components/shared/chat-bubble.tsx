@@ -61,8 +61,8 @@ export function ChatBubble({
           align="start"
           className="max-w-[85%] *:data-[slot=bubble-content]:border-warning/40 *:data-[slot=bubble-content]:bg-warning/10"
         >
-          <BubbleContent className="rounded-lg px-3 py-2">
-            <div className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-warning">
+          <BubbleContent className="rounded-xl px-3 py-2">
+            <div className="mb-0.5 flex items-center gap-1 text-2xs font-semibold text-warning">
               <StickyNote className="size-3" />
               {t("common.internalNote")}
             </div>
@@ -101,7 +101,7 @@ export function ChatBubble({
         {citations && citations.length > 0 && (
           <div className="flex flex-wrap gap-1" dir={dir}>
             {citations.slice(0, 3).map((c, i) => (
-              <span key={i} className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-[10px] text-muted-foreground" title={c.title}>
+              <span key={i} className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-3xs text-muted-foreground" title={c.title}>
                 <span className="text-primary">[{i + 1}]</span>
                 <span className="max-w-28 truncate">{c.title}</span>
               </span>
@@ -109,7 +109,7 @@ export function ChatBubble({
           </div>
         )}
         {simulate && (
-          <span className="block text-[10px] text-muted-foreground" dir={dir}>
+          <span className="block text-3xs text-muted-foreground" dir={dir}>
             {t("inbox.simulatedTag")}
           </span>
         )}
@@ -120,7 +120,7 @@ export function ChatBubble({
             {rating && (
               <span
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
+                  "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-3xs font-medium",
                   rating === "UP" ? "border-success/40 bg-success/10 text-success" : "border-destructive/40 bg-destructive/10 text-destructive",
                 )}
               >
@@ -130,7 +130,7 @@ export function ChatBubble({
             )}
             {ratingNote && (
               <span
-                className="inline-flex max-w-56 items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                className="inline-flex max-w-56 items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-3xs text-muted-foreground"
                 title={t("csat.note")}
               >
                 <StickyNote className="size-3 shrink-0" aria-hidden />

@@ -19,3 +19,11 @@ status: open
 - Every async view's query-failure path renders the same component with retry.
 - `ui/alert.tsx` ships default + destructive + info + warning + success; overrides removed from views.
 - DoD battery: lint 0 / tsc 0 / tests 141 baseline / browser AR+EN / zero console errors.
+
+## Addendum (ISSUE-062 audit, 2026-11-10)
+
+- Destructive-callout census now shows **three** combos to unify: `/40 + /5`
+  (agents-view:132, source-manager:290, agent-detail, wizard:449, settings:811,
+  chat-bubble:124), `/30 + /10` (auth-panel:80, app-shell:693), and
+  `border-/30 + bg-/5` (inbox-view:950 — name this combo explicitly in the migration).
+- platform-view:87-97 is a 7th query-error shape → include in the ErrRetry rule.

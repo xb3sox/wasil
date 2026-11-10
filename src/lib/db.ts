@@ -10,4 +10,12 @@ export const db =
     log: ['warn', 'error'],
   })
 
+// SQLite hardening until ISSUE-014 (Postgres): WAL is persistent in the db
+// file; busy_timeout is per-connection best-effort (it lands on the pooled
+// connection that first executes). `PRAGMA journal_mode` RETURNS a result
+// row, so it must go through $queryRawUnsafe — $executeRawUnsafe rejects
+// statements that return results on SQLite.
+void db.$queryRawUnsafe("PRAGMA journal_mode=WAL;").catch(() => {});
+void db.$queryRawUnsafe("PRAGMA busy_timeout=5000;").catch(() => {});
+
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db

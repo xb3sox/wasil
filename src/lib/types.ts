@@ -403,8 +403,13 @@ export interface InviteDTO {
   email: string;
   role: Role;
   status: string;
-  token: string;
+  /** Display prefix only — raw tokens never leave the server (hash-at-rest). */
+  tokenPrefix: string;
   createdAt: string;
+  /** ISO expiry of the invite link; null = never expires. */
+  expiresAt: string | null;
+  /** Server-computed convenience flag (expiresAt in the past). */
+  expired: boolean;
 }
 
 export interface ChannelDTO {
