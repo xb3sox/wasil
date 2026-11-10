@@ -237,9 +237,9 @@ export function AppointmentsView() {
                   const transitions = actionsFor(a.status);
                   return (
                     <TableRow key={a.id} className="hover:bg-accent/50">
-                      <TableCell className="font-medium">{a.contactName || "—"}</TableCell>
+                      <TableCell className="font-medium" dir="auto">{a.contactName || "—"}</TableCell>
                       <TableCell>
-                        <span className="line-clamp-1 max-w-[240px]">{a.service}</span>
+                        <span className="line-clamp-1 max-w-[240px]" dir="auto">{a.service}</span>
                       </TableCell>
                       <TableCell className="hidden md:table-cell">
                         <span className="block text-sm tabular-nums">

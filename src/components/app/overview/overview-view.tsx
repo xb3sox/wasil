@@ -421,8 +421,8 @@ export function OverviewView() {
                       >
                         <Avatar name={c.title || c.contactName || t("ov.visitor")} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{c.title || c.contactName || t("ov.visitor")}</span>
-                          <span className="block truncate text-xs text-muted-foreground">{c.agentName}</span>
+                          <span className="block truncate text-sm font-medium" dir="auto">{c.title || c.contactName || t("ov.visitor")}</span>
+                          <span className="block truncate text-xs text-muted-foreground" dir="auto">{c.agentName}</span>
                         </span>
                         <span role="img" aria-label={t(`status.${c.status}`)} className={`size-2 shrink-0 rounded-full ${STATUS_DOT[c.status] ?? "bg-muted-foreground/40"}`} />
                         <span className="shrink-0 text-end text-xs tabular-nums text-muted-foreground">{fmtRelative(c.lastMessageAt, lang)}</span>

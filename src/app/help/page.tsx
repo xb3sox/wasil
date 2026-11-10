@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { Sparkles } from "lucide-react";
+import { BrandMark } from "@/components/shared/brand-mark";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
@@ -101,11 +101,10 @@ export default async function HelpPage() {
   const c = COPY[lang];
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-10 sm:py-14">
-      {/* Same brand chip as the app shell — identical mark inside/outside. */}
+      {/* The real platform mark (BrandMark, ISSUE-048/DS-01) — this page's
+          Sparkles chip was the one surface that escaped the brand sweep. */}
       <Link href="/" className="mb-8 inline-flex items-center gap-2.5 self-start text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
-        <span className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-          <Sparkles className="size-4.5" aria-hidden />
-        </span>
+        <BrandMark size={36} rounded="rounded-xl" />
         {/* F-12: brand follows the UI language */}
         {lang === "en" ? "Wasil AI" : "واصل AI"}
       </Link>

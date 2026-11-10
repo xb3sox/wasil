@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import "./globals.css";
-import { Toaster } from "@/components/ui/sonner";
 import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 
 // Keep in sync with the landing hero copy (src/lib/i18n/dicts/marketing.ts —
@@ -92,10 +91,9 @@ export default async function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="antialiased">
-        {children}
-        <Toaster />
-      </body>
+      {/* Toaster lives inside AppProviders (app-root.tsx) so sonner receives
+          the picked theme + UI direction — QA-03. */}
+      <body className="antialiased">{children}</body>
     </html>
   );
 }

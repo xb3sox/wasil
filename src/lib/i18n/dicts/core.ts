@@ -9,6 +9,7 @@ export const core = {
     tagline: "موظفون أذكياء يخدمون عملاءك 24/7",
     common: {
       loading: "جارٍ التحميل…",
+      jumpToEnd: "انتقل إلى أحدث رسالة",
       save: "حفظ",
       cancel: "إلغاء",
       create: "إنشاء",
@@ -31,6 +32,7 @@ export const core = {
       phone: "رقم الجوال",
       all: "الكل",
       error: "حدث خطأ",
+      errorDesc: "تحقق من اتصالك ثم أعد المحاولة",
       success: "تم بنجاح",
       permissions: "لا تملك صلاحية لهذا الإجراء",
       assignToMe: "أسند لي",
@@ -265,6 +267,7 @@ export const core = {
     tagline: "AI employees serving your customers 24/7",
     common: {
       loading: "Loading…",
+      jumpToEnd: "Jump to latest message",
       save: "Save",
       cancel: "Cancel",
       create: "Create",
@@ -287,6 +290,7 @@ export const core = {
       phone: "Mobile number",
       all: "All",
       error: "Something went wrong",
+      errorDesc: "Check your connection and try again",
       success: "Success",
       permissions: "You don't have permission for this action",
       assignToMe: "Assign to me",

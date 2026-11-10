@@ -87,10 +87,10 @@ export function PlatformView() {
         <PageSpinner />
       ) : overview.isError ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-destructive">
-          <AlertTriangle className="size-4" />
+          <AlertTriangle className="size-4" aria-hidden />
           <span>{errorMessage(overview.error)}</span>
           <Button variant="outline" size="sm" onClick={() => void overview.refetch()}>
-            <RefreshCw className="size-3.5" />
+            <RefreshCw className="size-3.5" aria-hidden />
             {t("common.retry")}
           </Button>
         </div>

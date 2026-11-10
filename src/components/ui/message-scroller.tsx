@@ -83,6 +83,10 @@ function MessageScrollerItem({
 
 function MessageScrollerButton({
   direction = "end",
+  /* Localized sr-only labels (QA-05): the defaults are English leftovers
+     that leaked into Arabic inboxes; call sites pass t()-ed strings. */
+  startLabel = "Scroll to start",
+  endLabel = "Scroll to end",
   className,
   children,
   render,
@@ -90,7 +94,10 @@ function MessageScrollerButton({
   size = "icon-sm",
   ...props
 }: React.ComponentProps<typeof MessageScrollerPrimitive.Button> &
-  Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
+  Pick<React.ComponentProps<typeof Button>, "variant" | "size"> & {
+    startLabel?: string;
+    endLabel?: string;
+  }) {
   return (
     <MessageScrollerPrimitive.Button
       data-slot="message-scroller-button"
@@ -109,7 +116,7 @@ function MessageScrollerButton({
         <>
           <ArrowDownIcon />
           <span className="sr-only">
-            {direction === "end" ? "Scroll to end" : "Scroll to start"}
+            {direction === "end" ? endLabel : startLabel}
           </span>
         </>
       )}

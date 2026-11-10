@@ -243,19 +243,19 @@ export function SourceManager({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem onClick={() => setAddKind("file")}>
+              <DropdownMenuItem onSelect={() => setAddKind("file")}>
                 <Paperclip className="size-4" aria-hidden />
                 {t("agents.typeFILE")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setAddKind("url")}>
+              <DropdownMenuItem onSelect={() => setAddKind("url")}>
                 <LinkIcon className="size-4" aria-hidden />
                 {t("agents.typeURL")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setAddKind("text")}>
+              <DropdownMenuItem onSelect={() => setAddKind("text")}>
                 <FileType2 className="size-4" aria-hidden />
                 {t("agents.typeTEXT")}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setAddKind("faq")}>
+              <DropdownMenuItem onSelect={() => setAddKind("faq")}>
                 <MessageSquareQuote className="size-4" aria-hidden />
                 {t("agents.typeFAQ")}
               </DropdownMenuItem>
@@ -264,7 +264,7 @@ export function SourceManager({
         ) : (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span tabIndex={0} className="inline-block rounded-md">
+              <span tabIndex={-1} className="inline-block rounded-md">
                 <Button size="sm" disabled>
                   <Plus className="size-4" aria-hidden />
                   {t("agents.smAdd")}
@@ -366,16 +366,16 @@ export function SourceManager({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-40">
-                          <DropdownMenuItem onClick={() => setPreviewId(s.id)}>
+                          <DropdownMenuItem onSelect={() => setPreviewId(s.id)}>
                             <Eye className="size-4" aria-hidden />
                             {t("agents.smPreview")}
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => reprocessMut.mutate(s.id)}>
+                          <DropdownMenuItem onSelect={() => reprocessMut.mutate(s.id)}>
                             <RotateCcw className="size-4" aria-hidden />
                             {t("agents.smReprocess")}
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
-                          <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(s)}>
+                          <DropdownMenuItem variant="destructive" onSelect={() => setDeleteTarget(s)}>
                             <Trash2 className="size-4" aria-hidden />
                             {t("agents.smDelete")}
                           </DropdownMenuItem>
@@ -384,7 +384,7 @@ export function SourceManager({
                     ) : (
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <span tabIndex={0} className="inline-block rounded-md">
+                          <span tabIndex={-1} className="inline-block rounded-md">
                             <Button variant="ghost" size="icon" className="size-9" disabled aria-label={t("common.actions")}>
                               <Ellipsis className="size-4" aria-hidden />
                             </Button>

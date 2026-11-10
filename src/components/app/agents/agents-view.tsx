@@ -90,7 +90,7 @@ export function AgentsView() {
           ) : (
             <Tooltip>
               <TooltipTrigger asChild>
-                <span tabIndex={0} className="inline-block rounded-md">
+                <span tabIndex={-1} className="inline-block rounded-md">
                   <Button disabled className="min-h-11 sm:min-h-9">
                     <Plus className="size-4" aria-hidden />
                     {t("agents.newAgent")}
@@ -277,28 +277,28 @@ function AgentCard({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuItem onClick={onOpen}>
+                <DropdownMenuItem onSelect={onOpen}>
                   <Pencil className="size-4" aria-hidden />
                   {t("agents.menuOpen")}
                 </DropdownMenuItem>
                 {agent.status === "ACTIVE" ? (
-                  <DropdownMenuItem disabled={toggling} onClick={() => onToggle("pause")}>
+                  <DropdownMenuItem disabled={toggling} onSelect={() => onToggle("pause")}>
                     <Pause className="size-4" aria-hidden />
                     {t("agents.menuPause")}
                   </DropdownMenuItem>
                 ) : null}
                 {agent.status === "PAUSED" ? (
-                  <DropdownMenuItem disabled={toggling} onClick={() => onToggle("resume")}>
+                  <DropdownMenuItem disabled={toggling} onSelect={() => onToggle("resume")}>
                     <Play className="size-4" aria-hidden />
                     {t("agents.menuResume")}
                   </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuItem disabled={toggling} onClick={() => onToggle("duplicate")}>
+                <DropdownMenuItem disabled={toggling} onSelect={() => onToggle("duplicate")}>
                   <Copy className="size-4" aria-hidden />
                   {t("agents.menuDuplicate")}
                 </DropdownMenuItem>
                 {agent.status !== "ARCHIVED" ? (
-                  <DropdownMenuItem disabled={toggling} onClick={() => onToggle("archive")}>
+                  <DropdownMenuItem disabled={toggling} onSelect={() => onToggle("archive")}>
                     <Archive className="size-4" aria-hidden />
                     {t("agents.menuArchive")}
                   </DropdownMenuItem>
@@ -306,7 +306,7 @@ function AgentCard({
                 {canDelete ? (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                    <DropdownMenuItem variant="destructive" onSelect={onDelete}>
                       <Trash2 className="size-4" aria-hidden />
                       {t("agents.menuDelete")}
                     </DropdownMenuItem>
@@ -317,7 +317,7 @@ function AgentCard({
           ) : (
             <Tooltip>
               <TooltipTrigger asChild>
-                <span tabIndex={0} className="inline-block rounded-md">
+                <span tabIndex={-1} className="inline-block rounded-md">
                   <Button variant="ghost" size="icon" className="size-9" disabled aria-label={t("common.actions")}>
                     <Ellipsis className="size-4" aria-hidden />
                   </Button>

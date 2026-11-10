@@ -188,13 +188,13 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
                   disabled={!snippet}
                   onClick={copySnippet}
                 >
-                  <Copy className="size-4" />
+                  <Copy className="size-4" aria-hidden />
                 </Button>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <Button onClick={preview} disabled={!agent}>
-                  <MonitorPlay className="size-4" />
+                  <MonitorPlay className="size-4" aria-hidden />
                   {t("ch.preview")}
                 </Button>
                 {previewed ? (
@@ -341,7 +341,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
               />
             </div>
             <Button type="submit" disabled={connect.isPending || !phone || !phoneValid}>
-              <MessageCircle className="size-4" />
+              <MessageCircle className="size-4" aria-hidden />
               {connect.isPending ? t("common.loading") : t("ch.connect")}
             </Button>
           </form>
@@ -393,7 +393,7 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                     disabled={simulate.isPending || !simText.trim() || !simFromValid}
                     onClick={() => simulate.mutate()}
                   >
-                    <Send className="size-4 flip-rtl" />
+                    <Send className="size-4 flip-rtl" aria-hidden />
                     {simulate.isPending ? t("common.loading") : t("ch.simSend")}
                   </Button>
                   {lastConversationId ? (
@@ -435,10 +435,10 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
 
         {channelsQ.isError ? (
           <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
-            <AlertTriangle className="size-4" />
+            <AlertTriangle className="size-4" aria-hidden />
             <span>{errorMessage(channelsQ.error)}</span>
             <Button variant="outline" size="sm" onClick={() => channelsQ.refetch()}>
-              <RefreshCw className="size-3.5" />
+              <RefreshCw className="size-3.5" aria-hidden />
               {t("common.retry")}
             </Button>
           </div>

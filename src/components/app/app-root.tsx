@@ -11,6 +11,7 @@ import { AppShell } from "@/components/app/app-shell";
 import { CreateOrgPanel } from "@/components/app/auth-panel";
 import { Landing } from "@/components/marketing/landing";
 import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/sonner";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 
@@ -38,6 +39,17 @@ function FullScreenLoader({ label }: { label?: string }) {
 function CloseLabelBridge({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   return <CloseLabelContext.Provider value={t("common.close")}>{children}</CloseLabelContext.Provider>;
+}
+
+/**
+ * Toasts live INSIDE the theme + i18n providers (QA-03): sonner reads only
+ * its explicit theme/dir props — mounted in layout.tsx it ignored the picked
+ * theme and swiped/aligned LTR in the RTL-first UI. Position mirrors to the
+ * inline-end corner per language.
+ */
+function LocalizedToaster() {
+  const { dir } = useI18n();
+  return <Toaster dir={dir} position={dir === "rtl" ? "bottom-left" : "bottom-right"} />;
 }
 
 /**
@@ -213,6 +225,7 @@ export function AppProviders({
         <I18nProvider initialLang={initialLang}>
           <RadixDirectionBridge>
             <CloseLabelBridge>{children}</CloseLabelBridge>
+            <LocalizedToaster />
           </RadixDirectionBridge>
         </I18nProvider>
       </ThemeProvider>

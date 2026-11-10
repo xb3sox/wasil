@@ -116,8 +116,10 @@ export function BillingView() {
       {/* Header */}
       <PageHeader title={t("bl.title")} subtitle={t("bl.subtitle")} />
 
-      {/* Sandbox billing notice — only while billing is actually sandboxed */}
-      {sandboxBilling ? (
+      {/* Sandbox billing notice — only while billing is actually sandboxed;
+          gated on the plans query settling so live-billing orgs never flash
+          it during load (sandboxBilling defaults true while pending). */}
+      {!plans.isPending && sandboxBilling ? (
         <Alert className="border-warning/40 bg-warning/10 text-warning">
           <ShieldAlert className="text-warning" />
           <AlertTitle>{t("bl.sandboxTitle")}</AlertTitle>
@@ -138,7 +140,7 @@ export function BillingView() {
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-bold">{currentPlan ? nameOf(currentPlan) : "—"}</h2>
                   <Badge variant="secondary" className="gap-1">
-                    <BadgeCheck className="size-3" />
+                    <BadgeCheck className="size-3" aria-hidden />
                     {t("bl.currentBadge")}
                   </Badge>
                 </div>
@@ -239,7 +241,7 @@ export function BillingView() {
                 // explanatory tooltip (billing changes are ADMIN/OWNER only).
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <span tabIndex={0} className="mt-4 block w-full rounded-md">
+                    <span tabIndex={-1} className="mt-4 block w-full rounded-md">
                       <Button className="w-full" variant={p.popular ? "default" : "outline"} disabled>
                         {t("bl.activate")}
                       </Button>

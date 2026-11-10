@@ -4,8 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
-import { AuthPanel } from "@/components/app/auth-panel";
+import { ArrowLeft } from "lucide-react";
+import { AuthPanel, type AuthDeepLink } from "@/components/app/auth-panel";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -17,7 +17,7 @@ import { useI18n } from "@/lib/i18n";
  * the whole class of dialog-clipping bugs the inline modal needed patches
  * for. Already-signed-in visitors are redirected into the app.
  */
-export function LoginView() {
+export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
   const { t, dir } = useI18n();
   const router = useRouter();
 
@@ -47,7 +47,11 @@ export function LoginView() {
             href="/"
             className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ArrowRight className="size-4 flip-rtl rtl:rotate-180" aria-hidden />
+            {/* ArrowLeft + flip-rtl: a "back to site" affordance points back
+                (left) in LTR and mirrors (right) in RTL. The previous
+                ArrowRight + rotate-180 composition nulled out to a no-op
+                (QA-08 / DS-16). */}
+            <ArrowLeft className="size-4 flip-rtl" aria-hidden />
             {t("auth.backToSite")}
           </Link>
           <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Wasil AI">
@@ -59,12 +63,14 @@ export function LoginView() {
           {/* The card: native page scroll on every viewport — no max-h
               container, no overscroll chaining, nothing to clip. */}
           <div className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-sm sm:p-7">
-            <AuthPanel />
+            <AuthPanel deepLink={deepLink} />
           </div>
         </main>
 
         <footer className="text-center text-xs text-muted-foreground">
-          <span dir={dir === "rtl" ? "rtl" : "ltr"}>© {new Date().getFullYear()} Wasil AI</span>
+          {/* suppressHydrationWarning: the year can roll over between SSR and
+              hydration on Dec 31 (QA-21). */}
+          <span dir={dir === "rtl" ? "rtl" : "ltr"} suppressHydrationWarning>© {new Date().getFullYear()} Wasil AI</span>
         </footer>
       </div>
 

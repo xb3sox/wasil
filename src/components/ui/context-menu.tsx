@@ -72,7 +72,7 @@ function ContextMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto rtl:rotate-180" />
+      <ChevronRightIcon className="ml-auto rtl:-scale-x-100" />
     </ContextMenuPrimitive.SubTrigger>
   )
 }

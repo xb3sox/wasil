@@ -72,7 +72,7 @@ type CustomActionDraft = {
   description: string;
   method: CustomActionMethod;
   url: string;
-  headerRows: { key: string; value: string }[];
+  headerRows: { _id: string; key: string; value: string }[];
   body: string;
   keywordsRaw: string;
 };
@@ -93,6 +93,17 @@ function newActionId(): string {
   return "ca-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 }
 
+function newRowId(): string {
+  // randomUUID needs a secure context — fall back for plain-http admin hosts.
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return "row-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+}
+
+/** Wrap plain string rows (prompt starters, allowed origins) as {id, value} — rows can be removed mid-list, so index keys would recycle row DOM across entries. */
+function withIds(list: string[]): { id: string; value: string }[] {
+  return list.map((v) => ({ id: newRowId(), value: v }));
+}
+
 function newCustomActionDraft(): CustomActionDraft {
   return { id: newActionId(), name: "", description: "", method: "GET", url: "", headerRows: [], body: "", keywordsRaw: "" };
 }
@@ -104,7 +115,7 @@ function draftFromStored(ca: CustomAction): CustomActionDraft {
     description: typeof ca.description === "string" ? ca.description : "",
     method: ca.method === "POST" ? "POST" : "GET",
     url: typeof ca.url === "string" ? ca.url : "",
-    headerRows: Object.entries(ca.headers ?? {}).map(([key, value]) => ({ key, value: String(value) })),
+    headerRows: Object.entries(ca.headers ?? {}).map(([key, value]) => ({ _id: newRowId(), key, value: String(value) })),
     body: typeof ca.body === "string" ? ca.body : "",
     keywordsRaw: (Array.isArray(ca.triggerKeywords) ? ca.triggerKeywords : []).join(", "),
   };
@@ -347,11 +358,11 @@ export function AgentDetail() {
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{agent.name}</h1>
+              <h1 className="truncate text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl" dir="auto">{agent.name}</h1>
               <StatusBadge status={agent.status} />
               {/* Public share-page link — open /chat/<publicId> in a new tab, or copy its URL. */}
               <span className="flex items-center gap-1">
-                <code dir="ltr" className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                <code dir="ltr" className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                   {agent.publicId}
                 </code>
                 <Button asChild variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground">
@@ -408,19 +419,19 @@ export function AgentDetail() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44">
-                  <DropdownMenuItem disabled={statusMut.isPending} onClick={() => statusMut.mutate("duplicate")}>
+                  <DropdownMenuItem disabled={statusMut.isPending} onSelect={() => statusMut.mutate("duplicate")}>
                     <Copy className="size-4" aria-hidden />
                     {t("agents.menuDuplicate")}
                   </DropdownMenuItem>
                   {agent.status !== "ARCHIVED" ? (
-                    <DropdownMenuItem disabled={statusMut.isPending} onClick={() => statusMut.mutate("archive")}>
+                    <DropdownMenuItem disabled={statusMut.isPending} onSelect={() => statusMut.mutate("archive")}>
                       <Archive className="size-4" aria-hidden />
                       {t("agents.menuArchive")}
                     </DropdownMenuItem>
                   ) : null}
                   <DropdownMenuSeparator />
                   {canDelete ? (
-                    <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
+                    <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
                       <Trash2 className="size-4" aria-hidden />
                       {t("agents.menuDelete")}
                     </DropdownMenuItem>
@@ -558,7 +569,7 @@ function GatedButton({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span tabIndex={0} className="inline-block rounded-md">
+        <span tabIndex={-1} className="inline-block rounded-md">
           {btn}
         </span>
       </TooltipTrigger>
@@ -1122,7 +1133,7 @@ function CustomActionCard({
   const removeHeaderRow = (i: number) => onUpdate({ headerRows: draft.headerRows.filter((_, j) => j !== i) });
   const addHeaderRow = () => {
     if (draft.headerRows.length >= MAX_HEADER_ROWS) return;
-    onUpdate({ headerRows: [...draft.headerRows, { key: "", value: "" }] });
+    onUpdate({ headerRows: [...draft.headerRows, { _id: newRowId(), key: "", value: "" }] });
   };
 
   return (
@@ -1217,7 +1228,7 @@ function CustomActionCard({
               <span className="text-xs text-muted-foreground">{t("wactions.caHeadersHint")}</span>
             </div>
             {draft.headerRows.map((h, i) => (
-              <div key={i} className="flex flex-col gap-1">
+              <div key={h._id} className="flex flex-col gap-1">
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
                   <Input
                     dir="ltr"
@@ -1331,8 +1342,8 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
   const [displayName, setDisplayName] = React.useState(agent.widgetConfig?.displayName ?? "");
   // Prompt starters always render at least one (possibly blank) row — blank rows
   // are dropped on save. Branding is on by default when absent.
-  const [prompts, setPrompts] = React.useState<string[]>(
-    agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""],
+  const [prompts, setPrompts] = React.useState<{ id: string; value: string }[]>(
+    agent.widgetConfig?.suggestedPrompts?.length ? withIds(agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS)) : withIds([""]),
   );
   const [showBranding, setShowBranding] = React.useState(agent.widgetConfig?.showBranding ?? true);
   // Task 4-b — auto-open delay (0 = off), white-label v2 and the bubble letter.
@@ -1347,23 +1358,23 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
 
   // Allowed-origin allowlist (widget hotlinking gate). Server semantics: an
   // empty list = allow every site; otherwise only listed hosts may embed.
-  const [origins, setOrigins] = React.useState<string[]>(agent.allowedOrigins ?? []);
+  const [origins, setOrigins] = React.useState<{ id: string; value: string }[]>(() => withIds(agent.allowedOrigins ?? []));
   const [originsBaseline, setOriginsBaseline] = React.useState<string[]>(agent.allowedOrigins ?? []);
   const [originErrors, setOriginErrors] = React.useState<Record<number, boolean>>({});
   const seededOriginsRef = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (seededOriginsRef.current === agent.id) return;
     seededOriginsRef.current = agent.id;
-    setOrigins(agent.allowedOrigins ?? []);
+    setOrigins(withIds(agent.allowedOrigins ?? []));
     setOriginsBaseline(agent.allowedOrigins ?? []);
   }, [agent.id, agent.allowedOrigins]);
 
-  const originsDirty = JSON.stringify(origins) !== JSON.stringify(originsBaseline);
+  const originsDirty = JSON.stringify(origins.map((o) => o.value)) !== JSON.stringify(originsBaseline);
 
   const originsMut = useMutation({
     mutationFn: (list: string[]) => api.agents.update(agent.id, { allowedOrigins: list }),
     onSuccess: (_d, list) => {
-      setOrigins(list);
+      setOrigins(withIds(list));
       setOriginsBaseline(list);
       setOriginErrors({});
       toast(t("agents.savedToast"));
@@ -1385,7 +1396,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
   const saveOrigins = () => {
     const cleaned: string[] = [];
     const errs: Record<number, boolean> = {};
-    origins.forEach((raw, i) => {
+    origins.forEach(({ value: raw }, i) => {
       const host = normalizeOriginInput(raw);
       if (!raw.trim()) return; // silently drop blank rows, like prompt starters
       if (!ORIGIN_RE.test(host)) {
@@ -1408,7 +1419,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     setPosition(agent.widgetConfig?.position ?? "end");
     setWelcomeMessage(agent.widgetConfig?.welcomeMessage ?? "");
     setDisplayName(agent.widgetConfig?.displayName ?? "");
-    setPrompts(agent.widgetConfig?.suggestedPrompts?.length ? agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS) : [""]);
+    setPrompts(agent.widgetConfig?.suggestedPrompts?.length ? withIds(agent.widgetConfig.suggestedPrompts.slice(0, MAX_PROMPTS)) : withIds([""]));
     setShowBranding(agent.widgetConfig?.showBranding ?? true);
     setDelayRaw(String((agent.widgetConfig as WidgetConfigEx).delay ?? 0));
     setDelayError(false);
@@ -1450,7 +1461,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     position !== baseline.position ||
     welcomeMessage !== baseline.welcomeMessage ||
     displayName !== baseline.displayName ||
-    JSON.stringify(prompts) !== baseline.prompts ||
+    JSON.stringify(prompts.map((p) => p.value)) !== baseline.prompts ||
     showBranding !== baseline.showBranding ||
     delayRaw !== baseline.delayRaw ||
     hideBranding !== baseline.hideBranding ||
@@ -1461,9 +1472,9 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  const updatePrompt = (i: number, v: string) => setPrompts((prev) => prev.map((p, j) => (j === i ? v : p)));
-  const removePrompt = (i: number) => setPrompts((prev) => (prev.length <= 1 ? [""] : prev.filter((_, j) => j !== i)));
-  const addPrompt = () => setPrompts((prev) => (prev.length >= MAX_PROMPTS ? prev : [...prev, ""]));
+  const updatePrompt = (i: number, v: string) => setPrompts((prev) => prev.map((p, j) => (j === i ? { ...p, value: v } : p)));
+  const removePrompt = (i: number) => setPrompts((prev) => (prev.length <= 1 ? withIds([""]) : prev.filter((_, j) => j !== i)));
+  const addPrompt = () => setPrompts((prev) => (prev.length >= MAX_PROMPTS ? prev : [...prev, { id: newRowId(), value: "" }]));
 
   const snippet = `<script src="${origin}/widget.js" data-agent="${agent.publicId}" defer></script>`;
 
@@ -1528,10 +1539,10 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
             <p className="text-xs text-muted-foreground">{t("widgetCfg.promptsSub")}</p>
             <div className="flex flex-col gap-2" role="list" aria-label={t("widgetCfg.promptsTitle")}>
               {prompts.map((p, i) => (
-                <div key={i} role="listitem" className="flex items-center gap-2">
+                <div key={p.id} role="listitem" className="flex items-center gap-2">
                   <Input
                     id={`ch-prompt-${i}`}
-                    value={p}
+                    value={p.value}
                     onChange={(e) => updatePrompt(i, e.target.value)}
                     placeholder={t("widgetCfg.promptsPh")}
                     maxLength={120}
@@ -1607,7 +1618,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
               // Blank/whitespace rows are dropped, trimmed and capped at 4; the
               // rest of widgetConfig (color/position/welcome/displayName) is
               // merged as before so nothing previously saved is lost.
-              const suggestedPrompts = prompts.map((p) => p.trim()).filter(Boolean).slice(0, MAX_PROMPTS);
+              const suggestedPrompts = prompts.map((p) => p.value.trim()).filter(Boolean).slice(0, MAX_PROMPTS);
               const delay = parseDelaySeconds(delayRaw);
               if (delay === null) {
                 setDelayError(true);
@@ -1633,7 +1644,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
               };
               // Snapshot the raw form (pre-normalization) so the dirty flag goes
               // quiet right away; a failed save restores the agent baseline.
-              setBaseline({ color, position, welcomeMessage, displayName, prompts: JSON.stringify(prompts), showBranding, delayRaw, hideBranding, avatarInitial });
+              setBaseline({ color, position, welcomeMessage, displayName, prompts: JSON.stringify(prompts.map((p) => p.value)), showBranding, delayRaw, hideBranding, avatarInitial });
               saveMut.mutate(cfg);
             }}
             disabled={!canManage || saveMut.isPending}
@@ -1666,11 +1677,11 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
           ) : null}
           <div className="flex flex-col gap-2">
             {origins.map((o, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={o.id} className="flex items-center gap-2">
                 <Input
-                  value={o}
+                  value={o.value}
                   onChange={(e) => {
-                    setOrigins((prev) => prev.map((p, j) => (j === i ? e.target.value : p)));
+                    setOrigins((prev) => prev.map((p, j) => (j === i ? { ...p, value: e.target.value } : p)));
                     if (originErrors[i]) setOriginErrors((prev) => ({ ...prev, [i]: false }));
                   }}
                   dir="ltr"
@@ -1702,7 +1713,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
               variant="outline"
               size="sm"
               disabled={origins.length >= 20}
-              onClick={() => setOrigins((prev) => [...prev, ""])}
+              onClick={() => setOrigins((prev) => [...prev, { id: newRowId(), value: "" }])}
             >
               <Plus className="size-4" aria-hidden />
               {t("agents.originsAdd")}

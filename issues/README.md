@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-056`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-062`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -130,6 +130,12 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-053 | closed | 053-avatar-user-menu-best-practices.md | Avatar & menu: registry audit (kit ahead via RTL fixes), keyboard sign-out fix (onClick→onSelect), named aria-label, rotating chevron, ADMIN-gated Settings item, separator, collisionPadding | EP9 | high | ISSUE-052, ISSUE-047 |
 | ISSUE-054 | closed | 054-user-menu-redesign.md | User-menu redesign per user feedback: deduplicate links (Help/Settings live only in sidebar), minimal identity header (drop role/staff/org details), w-56, designer-agent implementation | EP9 | medium | ISSUE-053, ISSUE-052 |
 | ISSUE-055 | closed | 055-avatar-only-trigger.md | Trigger comparison → avatar-only (shadcn dashboard-01 user-nav pattern; drop name + chevron): size-10 ghost halo, data-state=open feedback, title tooltip, name-aware aria-label kept | EP9 | medium | ISSUE-054, ISSUE-052 |
+| ISSUE-056 | closed | 056-design-system-audit.md | Design-system audit (QA + design agents, 44 findings): wave-1 fixes — missing errorDesc dict key, /login hydration via server searchParams, Toaster dir/theme in providers, /help BrandMark, kit RTL batch (alert-dialog/marker/bubble/calendar/toggle-group/input-otp/command/field), Spinner+scroller SR labels, onSelect alignment, tabIndex stops, aria-hidden sweep, stable row keys, copy toasts, billing banner guard | EP9 | high | ISSUE-055, ISSUE-052 |
+| ISSUE-057 | open | 057-error-callout-system.md | Error & callout system: one destructive recipe, Alert info/warning/success variants, 6 query-error shapes → ErrRetry rule | EP9 | high | ISSUE-056 |
+| ISSUE-058 | open | 058-focus-ring-grammar.md | One focus-ring recipe (ring-[3px] ring-ring/50) across kit/app/auth + kit Tabs port | EP9 | high | ISSUE-056 |
+| ISSUE-059 | open | 059-shared-controls.md | Extract FilterChips / IconChip / SearchField to ui-bits; retire 4 chip scales, 5 search geometries | EP9 | high | ISSUE-056 |
+| ISSUE-060 | open | 060-surface-rhythm.md | Card scale (padding/radius), /help route ↔ help-view unification, platform-view skeleton loading | EP9 | medium | ISSUE-056 |
+| ISSUE-061 | open | 061-toast-chrome-kit-policy.md | Toast-tone policy, chat share-page chrome tokens, orphan-kit adopt-or-prune ADR, touch targets, agents-card a11y | EP9 | medium | ISSUE-056 |
 | ISSUE-040 | closed | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
 | ISSUE-041 | closed | 041-retire-ui-bits-hand-rolled.md | Retire hand-rolled ui-bits layer in favor of shadcn primitives | EP9 | high | ISSUE-040 |
 | ISSUE-042 | closed | 042-consolidate-toast-sonner.md | Consolidate toast to sonner (radix-base standard) | EP9 | medium | ISSUE-041 |

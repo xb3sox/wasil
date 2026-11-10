@@ -187,7 +187,7 @@ export function Playground({
               ) : null}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton direction="end" />
+          <MessageScrollerButton direction="end" endLabel={t("common.jumpToEnd")} />
         </MessageScroller>
       </MessageScrollerProvider>
 
@@ -215,7 +215,7 @@ export function Playground({
           <Tooltip>
             <TooltipTrigger asChild>
               <Button type="button" variant="ghost" size="icon" onClick={reset} className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t("agents.pgNew")}>
-                <RotateCcw className="size-4" />
+                <RotateCcw className="size-4" aria-hidden />
               </Button>
             </TooltipTrigger>
             <TooltipContent>{t("agents.pgNew")}</TooltipContent>

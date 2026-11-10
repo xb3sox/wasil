@@ -511,7 +511,7 @@ function TeamTab() {
                       <div className="flex items-center gap-3">
                         <Avatar name={m.name} />
                         <div className="min-w-0">
-                          <div className="truncate text-sm font-medium">{m.name}</div>
+                          <div className="truncate text-sm font-medium" dir="auto">{m.name}</div>
                           <div dir="ltr" className="truncate text-xs text-muted-foreground text-start">{m.email}</div>
                         </div>
                       </div>
@@ -559,7 +559,7 @@ function TeamTab() {
                                 aria-label={t("st.transferAction")}
                                 title={t("st.transferAction")}
                               >
-                                <KeyRound className="size-4" />
+                                <KeyRound className="size-4" aria-hidden />
                               </Button>
                             </AlertDialogTrigger>
                             <AlertDialogContent>
@@ -584,7 +584,7 @@ function TeamTab() {
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-destructive" aria-label={t("st.removeMember")}>
-                              <Trash2 className="size-4" />
+                              <Trash2 className="size-4" aria-hidden />
                             </Button>
                           </AlertDialogTrigger>
                           <AlertDialogContent>
@@ -787,10 +787,11 @@ function DataTab() {
         ) : (
           // The export API is ADMIN-only (/api/data/export) — disable with an
           // explanatory tooltip. Disabled buttons drop pointer events, so the
-          // trigger sits in a focusable span (same pattern as billing-view).
+          // trigger sits in a tabIndex={-1} span — not a keyboard stop (same
+          // pattern as billing-view).
           <Tooltip>
             <TooltipTrigger asChild>
-              <span tabIndex={0} className="inline-block rounded-md">
+              <span tabIndex={-1} className="inline-block rounded-md">
                 <Button disabled>
                   <Download className="size-4" />
                   {t("st.exportBtn")}
@@ -921,14 +922,14 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
             }
           }}
         >
-          <Copy className="size-4" />
+          <Copy className="size-4" aria-hidden />
         </Button>
         <Button variant="ghost" size="icon" aria-label={t("common.close")} onClick={onDismiss}>
-          <X className="size-4" />
+          <X className="size-4" aria-hidden />
         </Button>
       </div>
       <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-primary">
-        <AlertTriangle className="size-3.5 shrink-0" />
+        <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
         {hint}
       </p>
     </div>
@@ -1140,7 +1141,7 @@ function IntegrationsTab() {
                   <li key={k.id} className={cn("flex flex-col gap-2 py-3 first:pt-0 sm:flex-row sm:items-center sm:justify-between", revoked && "opacity-60")}>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium">{k.name}</span>
+                        <span className="truncate text-sm font-medium" dir="auto">{k.name}</span>
                         {revoked ? (
                           <Badge variant="outline" className="text-muted-foreground">
                             {t("integrations.revoked")}
@@ -1370,7 +1371,7 @@ function IntegrationsTab() {
                             className="size-9 text-muted-foreground hover:text-destructive"
                             aria-label={t("integrations.deleteWebhook")}
                           >
-                            <Trash2 className="size-4" />
+                            <Trash2 className="size-4" aria-hidden />
                           </Button>
                         </AlertDialogTrigger>
                         <AlertDialogContent>
@@ -1761,7 +1762,14 @@ function SecurityTab() {
                   <code id="twofa-secret" className="flex-1 select-all rounded-md bg-muted px-3 py-2 font-mono text-xs break-all">
                     {setup.secret}
                   </code>
-                  <Button type="button" variant="outline" size="icon" className="size-9 shrink-0" aria-label={t("common.copy")} onClick={() => void navigator.clipboard?.writeText(setup.secret).catch(() => {})}>
+                  <Button type="button" variant="outline" size="icon" className="size-9 shrink-0" aria-label={t("common.copy")} onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(setup.secret);
+                      toast.success(t("common.success"), { description: t("common.copied") });
+                    } catch {
+                      toast.error(t("common.error"), { description: t("agents.clipboardFail") });
+                    }
+                  }}>
                     <Copy className="size-4" aria-hidden />
                   </Button>
                 </div>

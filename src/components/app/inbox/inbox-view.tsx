@@ -395,7 +395,7 @@ export function InboxView() {
       >
         <div className="flex flex-col gap-2 border-b p-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
               ref={searchRef}
               value={q}
@@ -498,7 +498,7 @@ export function InboxView() {
                     <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
-                        <span className="truncate text-sm font-semibold">
+                        <span className="truncate text-sm font-semibold" dir="auto">
                           {contactTitle(c, t("inbox.guest"))}
                         </span>
                         <span className="ms-auto shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -578,7 +578,7 @@ export function InboxView() {
                 onClick={() => setPane("list")}
                 aria-label={t("inbox.backToList")}
               >
-                <ArrowLeft className="flip-rtl" />
+                <ArrowLeft className="flip-rtl" aria-hidden />
               </Button>
               {conv ? (
                 <>
@@ -881,7 +881,7 @@ export function InboxView() {
             onClick={() => setPane("chat")}
             aria-label={t("inbox.backToChat")}
           >
-            <ArrowLeft className="flip-rtl" />
+            <ArrowLeft className="flip-rtl" aria-hidden />
           </Button>
           <h2 className="text-sm font-semibold">{t("inbox.details")}</h2>
         </header>
@@ -958,7 +958,7 @@ export function InboxView() {
             <SectionCard title={t("inbox.assignment")} contentClassName="p-4">
               {conv.assignedUserName ? (
                 <p className="flex items-center gap-2 text-sm">
-                  <UserCheck className="size-4 text-primary" />
+                  <UserCheck className="size-4 text-primary" aria-hidden />
                   {t("inbox.assignedTo", { name: conv.assignedUserName })}
                 </p>
               ) : canAgent ? (

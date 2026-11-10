@@ -5,6 +5,30 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-056] — 2026-11-10 — Design-system audit (QA + design teams) + wave-1 fixes
+
+- **Audit:** QA (22 findings) + design-consistency (22 findings) agents swept all 55 kit
+  files, shared, 16 view dirs, marketing, chat share page, chrome routes, tokens and
+  i18n dicts — ≈40 unique findings: 0 critical · 7 high · 17 medium · 20 low. Clean
+  sweeps confirmed (RTL physical classes, z-index, dark tokens, target=_blank, alts).
+- **Fixed now (20):** missing `common.errorDesc` dict key (ErrRetry rendered a raw key);
+  /login deep-link hydration (server-side `searchParams` → `deepLink` props — kills the
+  mismatch on every "Start free" click); Toaster moved inside theme+i18n providers with
+  `dir` + mirrored position (verified live: bottom-left in RTL); Spinner decorative-by-
+  default + localized labels; MessageScroller localized sr-only labels; kit RTL batch
+  (alert-dialog `text-start`, marker, bubble, calendar range corners, toggle-group,
+  input-otp, command, field, menubar/context chevrons); login back-arrow grammar fixed;
+  /help page gets the real BrandMark; 16 DropdownMenu items `onClick`→`onSelect`;
+  7 tooltip-wrapper `tabIndex={0}`→`-1`; 26 decorative icons `aria-hidden`; stable row
+  ids for removable lists; 2FA copy toasts; billing sandbox-banner load guard; © year
+  hydration guard; `dir="auto"` on user strings; warning-tint/hover/radius unification.
+- **Planned (15, filed as open waves):** 057 error&callout system · 058 focus-ring
+  grammar · 059 shared controls (FilterChips/IconChip/SearchField) · 060 surface rhythm
+  · 061 toast tones + chat chrome + kit policy ADR.
+- **Verified:** lint 0 errors · tsc 0 · tests 141 (139+2todo) baseline · health ok ·
+  agent-browser: signup deep-link zero console errors, /help BrandMark live, 2FA copy
+  toast `dir=rtl` bottom-left localized.
+
 ## [ISSUE-055] — 2026-11-10 — Avatar-only user-menu trigger (comparison-driven)
 
 - **User question:** drop the chevron and name, avatar only — compare and pick the

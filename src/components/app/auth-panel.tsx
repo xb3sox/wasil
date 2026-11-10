@@ -121,7 +121,14 @@ function cleanUrlParams(keys: string[]) {
   }
 }
 
-export function AuthPanel() {
+export type AuthDeepLink = {
+  invite: string | null;
+  reset: string | null;
+  verified: string | null;
+  mode: string | null;
+};
+
+export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const router = useRouter();
@@ -129,10 +136,11 @@ export function AuthPanel() {
   // Deep links: ?invite=TOKEN (team invite) and ?reset=TOKEN (password reset
   // link from the email) and ?verified=1|0 (email-verification outcome).
   // ?mode=signup preselects sign-up for the landing "Start free" funnel.
-  const [inviteToken] = React.useState(() => urlParam("invite"));
-  const [resetToken] = React.useState(() => urlParam("reset"));
-  const [verified] = React.useState(() => urlParam("verified"));
-  const [modeParam] = React.useState(() => urlParam("mode"));
+  // Passed from the server page (login/page.tsx reads searchParams) — QA-02:
+  // these were useState(() => urlParam(...)) initializers, so SSR rendered
+  // sign-in while the client hydrated reset/signup (hydration mismatch on
+  // every "Start free" click and every email link).
+  const { invite: inviteToken, reset: resetToken, verified, mode: modeParam } = deepLink;
   const [mode, setMode] = React.useState<AuthMode>(
     resetToken ? "reset" : inviteToken ? "signup" : modeParam === "signup" ? "signup" : "signin",
   );

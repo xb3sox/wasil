@@ -30,7 +30,7 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
         {lang === "en" ? "Wasil AI" : "واصل AI"}
       </Link>
       <h1 className="text-2xl font-bold tracking-tight rtl:tracking-normal">{title}</h1>
-      <span className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-warning/15 px-2.5 py-1 text-xs font-bold text-warning">
+      <span className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning">
         <Scale className="size-3.5" aria-hidden />
         {l.legalDraftBadge}
       </span>
@@ -42,8 +42,9 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
         {otherLabel}
       </Link>
       <p className="mt-auto pt-10 text-xs text-muted-foreground">
-        {/* F-12: exactly one brand string per language */}
-        © {new Date().getFullYear()} {lang === "en" ? "Wasil AI" : "واصل AI"}
+        {/* F-12: exactly one brand string per language · suppressHydrationWarning:
+            year can roll over between SSR and hydration (QA-21). */}
+        <span suppressHydrationWarning>© {new Date().getFullYear()} {lang === "en" ? "Wasil AI" : "واصل AI"}</span>
       </p>
     </main>
   );

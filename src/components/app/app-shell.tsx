@@ -122,7 +122,7 @@ const NOTIF_ICON: Record<NotificationType, React.ComponentType<{ className?: str
 };
 
 const NOTIF_ICON_CLS: Record<NotificationType, string> = {
-  ESCALATION: "bg-warning/15 text-warning",
+  ESCALATION: "bg-warning/10 text-warning",
   LEAD: "bg-primary/10 text-primary",
   APPOINTMENT: "bg-secondary text-secondary-foreground",
   SYSTEM: "bg-muted text-muted-foreground",
@@ -402,10 +402,10 @@ export function AppShell() {
                           active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                         )}
                       >
-                        <item.icon className="size-4.5 shrink-0" />
+                        <item.icon className="size-4.5 shrink-0" aria-hidden />
                         <span className="truncate">{t(item.labelKey)}</span>
                         {item.view === "inbox" && unreadEscalations > 0 && (
-                          <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/15 px-1.5 text-[10px] font-semibold leading-none text-warning tabular-nums">
+                          <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/10 px-1.5 text-[10px] font-semibold leading-none text-warning tabular-nums">
                             {unreadEscalations > 9 ? "9+" : fmtNumber(unreadEscalations, lang)}
                           </span>
                         )}
@@ -507,14 +507,14 @@ export function AppShell() {
 
           {/* Topbar controls — one icon-button size (size-10) across the row. */}
           <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
-            <Languages className="size-4.5" />
+            <Languages className="size-4.5" aria-hidden />
           </Button>
           <Button variant="ghost" size="icon" className="size-10" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
             {/* CSS-swapped icons render both states server-side — no mounted
                 guard needed, no hydration mismatch, no icon flash. Click uses
                 resolvedTheme so "system" flips correctly too. */}
-            <Sun className="size-4.5 dark:hidden" />
-            <Moon className="hidden size-4.5 dark:block" />
+            <Sun className="size-4.5 dark:hidden" aria-hidden />
+            <Moon className="hidden size-4.5 dark:block" aria-hidden />
           </Button>
 
           {/* Notification bell — unread badge sits visually in the icon's end
@@ -522,7 +522,7 @@ export function AppShell() {
           <Popover open={notifOpen} onOpenChange={setNotifOpen}>
             <PopoverTrigger asChild>
               <Button variant="ghost" size="icon" className="relative size-10" aria-label={t("notif.a11yBell")} title={t("notif.a11yBell")}>
-                <Bell className="size-4.5" />
+                <Bell className="size-4.5" aria-hidden />
                 {unreadCount > 0 && (
                   <span
                     className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground tabular-nums"
@@ -652,9 +652,10 @@ export function AppShell() {
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
-                /* onSelect (not onClick): Radix fires select for pointer AND
-                   keyboard Enter/Space — a bare onClick on role="menuitem"
-                   leaves keyboard-only users unable to sign out. */
+                /* onSelect: Radix's menu-selection API — fires for pointer AND
+                   keyboard, and coordinates menu-close timing. (Radix also
+                   click()s items on Enter/Space, but onSelect is the intended
+                   contract.) */
                 onSelect={() => {
                   void api.auth
                     .logout()
@@ -673,7 +674,7 @@ export function AppShell() {
                     });
                 }}
               >
-                <LogOut className="size-4" />
+                <LogOut className="size-4" aria-hidden />
                 {t("auth.signOut")}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -715,7 +716,7 @@ export function AppShell() {
               type="button"
               onClick={() => setDismissedBanner(banner.kind)}
               aria-label={t("common.close")}
-              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-foreground/10"
+              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent"
             >
               <X className="size-4" aria-hidden />
             </button>
