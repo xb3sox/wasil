@@ -5,6 +5,24 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-051] — 2026-11-10 — BrandMark hydration fix (static gradient id) + poisoned path deleted
+
+- **Fixed:** React hydration mismatch on every BrandMark (`linearGradient id="wasil-g-…"`
+  differed between server HTML and client props). `useId()` allocates by render-order
+  position, so HTML/JS version skew (the same delivery-layer caching that poisoned
+  `/logo.svg` in ISSUE-049) broke hydration for the whole page. The gradient id is now a
+  module constant `wasil-brand-gradient` — byte-identical defs in every instance share it
+  safely; immune to any skew. BrandMark is hook-free and can render in Server Components.
+- **Changed:** route-level `src/app/loading.tsx` now shows the real Wasil mark instead of a
+  hand-rolled `Sparkles` chip — the last brand-drift surface, all 13 logo surfaces now share
+  `BrandMark`. Dropped contradictory `role="img"` (kept `aria-hidden`).
+- **Removed:** `public/logo.svg` (the scaffold's original Z bytes) — unreferenced; the path
+  404s now, killing the stale-cache failure class for good.
+- **Verified:** lint 0 errors · tsc 0 · tests 141 (139+2todo) · health ok · `/logo.svg` 404 ·
+  agent-browser (clean + logged-in sessions, AR-RTL + EN + mobile): zero console/hydration
+  errors on `/`, `/login` and dashboard; quick-login golden path; static gradient id
+  confirmed in DOM (`linearGradient#wasil-brand-gradient` ×2).
+
 ## [ISSUE-050] — 2026-11-08 — Dedicated /login page (expert decision) + auth panel fixes
 
 - **Decision (PM/design/eng/security/a11y review):** the auth surface moves from the

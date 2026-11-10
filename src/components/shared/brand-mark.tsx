@@ -1,19 +1,33 @@
-import { useId } from "react";
 import { cn } from "@/lib/utils";
 
 /**
  * Wasil platform logo — inlined as JSX, the single shared brand component.
  *
- * Root-cause lesson (ISSUE-051, re-applied after a sandbox rollback): the
- * preview delivery layer caches `/logo.svg` by PATH and ignores cache-busting
- * query params, so `<img src="/logo.svg">` can render stale bytes (the old Z
- * mark) to end users even when the file on disk is correct. Inlining the SVG
- * as JSX ships the mark inside the JS bundle — zero HTTP fetch, impossible to
- * cache-poison. NEVER convert this component back to <img src="/logo.svg">.
+ * Two hard-won lessons are baked into this file (do not undo either):
+ *
+ * 1. CACHE-PROOF (ISSUE-049): the preview delivery layer caches `/logo.svg`
+ *    by PATH and ignores cache-busting query params, so `<img src="/logo.svg">`
+ *    can render stale bytes (the old Z mark) to end users even when the file
+ *    on disk is correct. Inlining the SVG as JSX ships the mark inside the JS
+ *    bundle — zero HTTP fetch, impossible to cache-poison. NEVER convert this
+ *    component back to <img src="/logo.svg">.
+ *
+ * 2. HYDRATION-STABLE (ISSUE-051): the gradient id must be a static constant.
+ *    React's `useId()` allocates ids by render-order position, so when the
+ *    delivery layer serves HTML from one build and the browser hydrates with
+ *    a newer bundle (version skew), the server/client ids diverge and React
+ *    throws a hydration mismatch on every BrandMark on the page. A constant
+ *    id is immune to any skew. Every instance renders byte-identical
+ *    <defs>, so sharing one id is safe — SVG resolves url(#…) to the first
+ *    definition in document order, and they all paint identically. Because
+ *    there are no hooks, BrandMark also renders inside Server Components
+ *    (route-level loading.tsx / not-found.tsx).
  *
  * Decorative by default: every surface pairs it with visible brand text, so
- * it stays out of the accessibility tree.
+ * it stays out of the accessibility tree (aria-hidden, no role="img").
  */
+const GRADIENT_ID = "wasil-brand-gradient";
+
 export function BrandMark({
   size = 36,
   rounded = "rounded-xl",
@@ -25,9 +39,6 @@ export function BrandMark({
   rounded?: string;
   className?: string;
 }) {
-  // useId keeps the gradient id unique when several marks render on one page.
-  const uid = useId();
-  const gid = `wasil-g-${uid.replace(/[^a-zA-Z0-9-]/g, "")}`;
   return (
     <svg
       viewBox="0 0 64 64"
@@ -35,18 +46,17 @@ export function BrandMark({
       height={size}
       style={{ width: size, height: size }}
       className={cn("shrink-0 select-none", rounded, className)}
-      role="img"
       aria-hidden
       focusable="false"
     >
       <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={GRADIENT_ID} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#0A7F7F" />
           <stop offset="1" stopColor="#055B5B" />
         </linearGradient>
       </defs>
       {/* Rounded teal tile (W: the chat bubble + smile = a welcoming assistant). */}
-      <rect width="64" height="64" rx="15" fill={`url(#${gid})`} />
+      <rect width="64" height="64" rx="15" fill={`url(#${GRADIENT_ID})`} />
       <rect
         x="0.5"
         y="0.5"
