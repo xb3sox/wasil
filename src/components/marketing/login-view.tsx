@@ -62,7 +62,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
         <main className="flex flex-1 items-center justify-center py-8">
           {/* The card: native page scroll on every viewport — no max-h
               container, no overscroll chaining, nothing to clip. */}
-          <div className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-sm sm:p-7">
+          <div className="w-full max-w-md rounded-2xl border bg-card p-6 shadow-sm sm:p-7">
             <AuthPanel deepLink={deepLink} />
           </div>
         </main>

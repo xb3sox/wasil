@@ -13,8 +13,9 @@ import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import {
-  EmptyState, PageHeader, PageSpinner, SectionCard, Spinner, StatCard, destructiveDialogAction, ErrRetry, SearchField,
+  EmptyState, PageHeader, SectionCard, Spinner, StatCard, destructiveDialogAction, ErrRetry, SearchField,
 } from "@/components/shared/ui-bits";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -82,36 +83,52 @@ export function PlatformView() {
     <div className="flex flex-col gap-6" data-view="platform">
       <PageHeader title={t("pl.title")} subtitle={t("pl.subtitle")} />
 
-      {overview.isPending ? (
-        <PageSpinner label={t("common.loading")} />
-      ) : overview.isError ? (
+      {overview.isError ? (
         // DS-03 rule: query-level failure renders the shared ErrRetry
         // (7th ad-hoc shape retired).
         <ErrRetry onRetry={() => void overview.refetch()} errorMessage={errorMessage(overview.error)} />
       ) : (
         <>
-          {/* KPI row — 7 cards, wraps naturally on smaller breakpoints */}
+          {/* KPI row — 7 cards, wraps naturally on smaller breakpoints.
+              DS-11: shaped skeletons while pending (StatCard loading prop);
+              PageSpinner stays reserved for dynamic() chunk boundaries. */}
           <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
-            <StatCard label={t("pl.kpiOrgs")} value={fmtNumber(k?.orgs ?? 0, lang)} icon={Building2} />
-            <StatCard label={t("pl.kpiUsers")} value={fmtNumber(k?.users ?? 0, lang)} icon={Users} />
-            <StatCard label={t("pl.kpiAgents")} value={fmtNumber(k?.agents ?? 0, lang)} icon={Bot} />
-            <StatCard label={t("pl.kpiConversations")} value={fmtNumber(k?.conversations30d ?? 0, lang)} icon={MessagesSquare} />
-            <StatCard label={t("pl.kpiMessages")} value={fmtNumber(k?.messages30d ?? 0, lang)} icon={MessageSquare} />
-            <StatCard label={t("pl.kpiSuspended")} value={fmtNumber(k?.suspended ?? 0, lang)} icon={Ban} />
-            <StatCard label={t("pl.kpiTrialing")} value={fmtNumber(k?.trialing ?? 0, lang)} icon={FlaskConical} />
+            <StatCard label={t("pl.kpiOrgs")} value={fmtNumber(k?.orgs ?? 0, lang)} icon={Building2} loading={overview.isPending} />
+            <StatCard label={t("pl.kpiUsers")} value={fmtNumber(k?.users ?? 0, lang)} icon={Users} loading={overview.isPending} />
+            <StatCard label={t("pl.kpiAgents")} value={fmtNumber(k?.agents ?? 0, lang)} icon={Bot} loading={overview.isPending} />
+            <StatCard label={t("pl.kpiConversations")} value={fmtNumber(k?.conversations30d ?? 0, lang)} icon={MessagesSquare} loading={overview.isPending} />
+            <StatCard label={t("pl.kpiMessages")} value={fmtNumber(k?.messages30d ?? 0, lang)} icon={MessageSquare} loading={overview.isPending} />
+            <StatCard label={t("pl.kpiSuspended")} value={fmtNumber(k?.suspended ?? 0, lang)} icon={Ban} loading={overview.isPending} />
+            <StatCard label={t("pl.kpiTrialing")} value={fmtNumber(k?.trialing ?? 0, lang)} icon={FlaskConical} loading={overview.isPending} />
           </div>
 
           <SectionCard
             title={t("pl.tenants")}
             actions={
-              <SearchField
-                value={search}
-                onChange={setSearch}
-                placeholder={t("pl.searchPh")}
-                className="w-full sm:w-64"
-              />
+              overview.isPending ? (
+                <Skeleton className="h-9 w-full sm:w-64" />
+              ) : (
+                <SearchField
+                  value={search}
+                  onChange={setSearch}
+                  placeholder={t("pl.searchPh")}
+                  className="w-full sm:w-64"
+                />
+              )
             }
           >
+            {overview.isPending ? (
+              // Table-shaped skeleton — mirrors the loaded table's row rhythm.
+              <div className="flex flex-col gap-3 py-1">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <Skeleton className="h-9 w-40" />
+                    <Skeleton className="h-6 w-24" />
+                    <Skeleton className="ms-auto h-6 w-16" />
+                  </div>
+                ))}
+              </div>
+            ) : (
             <div className="scroll-slim overflow-x-auto">
               <Table>
                 <TableHeader>
@@ -232,10 +249,17 @@ export function PlatformView() {
                 </TableBody>
               </Table>
             </div>
+            )}
           </SectionCard>
 
           <SectionCard title={t("pl.audit")}>
-            {!overview.data.recentAudit.length ? (
+            {overview.isPending ? (
+              <div className="flex flex-col gap-3 py-1">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <Skeleton key={i} className="h-8 w-full" />
+                ))}
+              </div>
+            ) : !overview.data.recentAudit.length ? (
               <EmptyState title={t("pl.auditEmpty")} />
             ) : (
               <ul className="scroll-slim max-h-96 divide-y overflow-y-auto">

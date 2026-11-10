@@ -418,6 +418,8 @@ export function SectionCard({
   className?: string;
   contentClassName?: string;
 }) {
+  // Card scale owner — see DECISIONS.md D20 (ISSUE-060): app cards are
+  // rounded-xl + p-4 content; pricing/marketing keep the rounded-2xl exception.
   return (
     <Card className={cn("gap-0 rounded-xl py-0 shadow-none", className)}>
       {(title || actions) && (

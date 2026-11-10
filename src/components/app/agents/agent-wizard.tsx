@@ -441,7 +441,9 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.crSub")}</p>
               </div>
               {creating ? (
-                <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+                // Action-pending state (not a route load): spinner + label in a
+                // status region so SR users hear the transition (DS-11).
+                <div role="status" className="flex flex-col items-center justify-center gap-3 py-14 text-center">
                   <Spinner className="size-8 text-primary" />
                   <p className="text-sm text-muted-foreground">{t("agents.creating")}</p>
                 </div>

@@ -134,7 +134,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-057 | closed | 057-error-callout-system.md | Error & callout system: one destructive recipe, Alert info/warning/success variants, 6 query-error shapes → ErrRetry rule | EP9 | high | ISSUE-056 |
 | ISSUE-058 | closed | 058-focus-ring-grammar.md | One focus-ring recipe (ring-[3px] ring-ring/50) across kit/app/auth + kit Tabs port | EP9 | high | ISSUE-056 |
 | ISSUE-059 | closed | 059-shared-controls.md | Extract FilterChips / IconChip / SearchField to ui-bits; retire 4 chip scales, 5 search geometries | EP9 | high | ISSUE-056 |
-| ISSUE-060 | open | 060-surface-rhythm.md | Card scale (padding/radius), /help route ↔ help-view unification, platform-view skeleton loading | EP9 | medium | ISSUE-056 |
+| ISSUE-060 | closed | 060-surface-rhythm.md | Card scale (padding/radius), /help route ↔ help-view unification, platform-view skeleton loading | EP9 | medium | ISSUE-056 |
 | ISSUE-061 | open | 061-toast-chrome-kit-policy.md | Toast-tone policy, chat share-page chrome tokens, orphan-kit adopt-or-prune ADR, touch targets, agents-card a11y | EP9 | medium | ISSUE-056 |
 | ISSUE-062 | closed | 062-production-readiness-audit.md | Production-readiness audit (4 parallel auditors): 45 findings all dispositioned — SEC-1 invite hash-at-rest, PERF-1 RAG vector cache, analytics 26+6N→31 queries, SQLite WAL, LLM-endpoint rate limits, compliance audit trail, Sentry onRequestError, micro-type tokens, PageSpinner labels, OverviewView lazy + 35 new contract-pin tests | EP9 | high | ISSUE-056, ISSUE-055 |
 | ISSUE-040 | closed | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
