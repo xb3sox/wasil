@@ -149,36 +149,6 @@ export async function reindexOrgStale(orgId: string): Promise<{ sources: number;
   return { sources: stale.length, chunks };
 }
 
-/** Extract text from uploaded file buffers. */
-export async function extractFromFile(fileName: string, buf: Buffer, type: string): Promise<string> {
-  const lower = fileName.toLowerCase();
-  if (lower.endsWith(".pdf") || type === "PDF") {
-    try {
-      const { PDFParse } = await import("pdf-parse");
-      const parser = new PDFParse({ data: new Uint8Array(buf) });
-      try {
-        const res = await parser.getText();
-        return res.text ?? "";
-      } finally {
-        await parser.destroy();
-      }
-    } catch {
-      throw new Error("PDF_PARSE_FAILED");
-    }
-  }
-  if (lower.endsWith(".docx") || type === "DOCX") {
-    try {
-      const mammoth = await import("mammoth");
-      const res = await mammoth.extractRawText({ buffer: buf });
-      return res.value ?? "";
-    } catch {
-      throw new Error("DOCX_PARSE_FAILED");
-    }
-  }
-  // txt / md / csv / json / any plain text
-  return buf.toString("utf8");
-}
-
 /** HTML → readable text with tag stripping. */
 export function htmlToText(html: string): string {
   return html

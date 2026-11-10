@@ -46,14 +46,14 @@ fix on 3-c's pragma bug (DB-1: `PRAGMA journal_mode` returns a row — must use
 
 | ID | Sev | Fix | Owner |
 |---|---|---|---|
-| ARCH-01 | P1 | Dead knowledge file-upload affordance removed end-to-end (source-manager tab, `api.knowledge.uploadFile`, /help claim). Route lands with ISSUE-015 | 3-a |
+| ARCH-01 | P1 | Dead knowledge file-upload affordance removed end-to-end (source-manager tab, `api.knowledge.uploadFile`, /help claim, landing `howStep2Desc` copy). Route lands with ISSUE-015 | 3-a+lead |
 | ARCH-02 | P2 | `lead.created` webhook now carries the real `lead.id` (was conversation id) | 3-c |
 | ARCH-03 / PERF-4 | P2 | `OverviewView` → `dynamic()` — recharts out of first-load chunk | 3-a |
 | ARCH-04 | P2 | Single cookie-first lang reader (`readUiLang()` in store.ts) used by api.ts error mapping | 3-a |
 | ARCH-05 | P2 | `InviteDTO` += `expiresAt`/`expired` (server already emitted them); local intersection type deleted | 3-a |
 | ARCH-06 | P2 | Demo-seed CTA gated on `config.demoMode` (dead 404 in prod eliminated) | 3-a |
 | ARCH-07 | P3 | knowledge list `agentId` zod-validated (zod-everywhere contract); offset/load-more = backlog | lead |
-| ARCH-08 | P3 | 6 orphan dict keys deleted (authDialog×2, demo×3 + `smChooseFile` found during execution) | 3-a+lead |
+| ARCH-08 | P3 | 11 orphan dict keys deleted (5 dead auth-demo + 6 file-tab incl. `smChooseFile` found during execution) | 3-a+lead |
 | ARCH-11 | P3 | `global-error.tsx` captures to Sentry (last-resort boundary was silent) | 3-a |
 | A11Y-01 | P2 | `PageSpinner` label required + localized at all 4 call sites (nameless `role="status"` fixed) | 3-a |
 | DS-01 | P2 | Micro-type tokens `--text-2xs/--text-3xs` in `@theme`; 43+16 arbitrary sites swept; `text-[13px]`→`text-xs` | 3-a+lead |
@@ -96,8 +96,8 @@ fix on 3-c's pragma bug (DB-1: `PRAGMA journal_mode` returns a row — must use
 | ARCH-09 (P3) | Orphan-kit adopt-or-prune ADR = **ISSUE-061** (17-file list appended there) |
 | ARCH-10 (P3) | Upload-claim copy FIXED; shared-FAQ-module unification = **ISSUE-060** |
 | UX-02 (P3) | Search-clear target sizes = **ISSUE-059** SearchField spec |
-| QA-8 (P2) | Upload tests + multipart route = **ISSUE-015** (object storage) |
-| INT-1 (P3) | Same — extractFromFile stays deferred to **ISSUE-015** |
+| QA-8 (P2) | Multipart route + allowlist tests = **ISSUE-015** (object storage); the deferred `knowledge-upload.test.ts` stub and the dead `extractFromFile` were removed in this issue (deps `pdf-parse`/`mammoth` dropped) — 015 re-lands route + tests together |
+| INT-1 (P3) | Resolved beyond deferral: `extractFromFile` dead code deleted + deps dropped this issue; 015 owns the future implementation with magic-byte/extension validation |
 | OBS-6 (P3) | SSE x-request-id echo = backlog (with ISSUE-009 middleware work) |
 | QA-9 (P3) | Pre-commit hooks (husky/lint-staged) = backlog |
 | QA-10 (P3) | Stricter tsconfig flags = backlog (churn risk mid-release) |
@@ -142,9 +142,8 @@ above or carries an explicit tracked disposition.
 - `bunx tsc --noEmit` → **exit 0** (clean, 0 errors)
 - `bun run lint` → **0 errors, 5 warnings** (pre-existing baseline: 3× seed.ts
   no-console, layout custom-font, view-error-boundary no-console — untouched files)
-- `bun run test` → **174 passed + 2 todo (176)**, 18 files passed + 1 skipped
-  (knowledge-upload, 2 it.todo → ISSUE-015), ~3.5s, three consecutive green runs
-  (baseline was 141 = 139+2 → **+35 tests**)
+- `bun run test` → **174 passed** (0 todo — the deferred upload stub was removed to ISSUE-015 scope), 18 files, ~3.9s, green across repeated runs
+  (baseline was 141 = 139+2 → **+33 real pins, +2 flake fixes**)
 - `curl localhost:3000/api/health` → `{"ok":true,"service":"wasil-ai","checks":{"db":"up"},"latencyMs":1}`
 - Pragma verification: `PRAGMA journal_mode` → `wal`; fresh boot → **0 prisma errors**
 - Browser (agent-browser): login AR/RTL → dashboard (lazy overview chunk renders 2

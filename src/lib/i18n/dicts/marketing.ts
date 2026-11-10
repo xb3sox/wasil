@@ -112,7 +112,7 @@ export const marketing = {
       howStep1Title: "أنشئ وكيلك",
       howStep1Desc: "اكتب اسم نشاطك وهدفه في جملة واحدة — هذا كل المطلوب.",
       howStep2Title: "علّمه أعمالك",
-      howStep2Desc: "ملفات PDF وWord أو موقعك أو أسئلة وأجوبة — يتعلم منها ويرد بمعلومات حقيقية.",
+      howStep2Desc: "روابط صفحاتك أو أسئلة وأجوبة أو نص مباشر — يتعلم منها ويرد بمعلومات حقيقية.",
       howStep3Title: "جرّبه قبل النشر",
       howStep3Desc: "ساحة تجربة فورية بالعربية والإنجليزية، تتأكد من إجاباته قبل أن يراها عملاؤك.",
       howStep4Title: "انشره على قنواتك",
@@ -299,7 +299,7 @@ export const marketing = {
       howStep1Title: "Create your agent",
       howStep1Desc: "Write your business name and goal in one sentence — that's all.",
       howStep2Title: "Teach it your business",
-      howStep2Desc: "PDF and Word files, your website, or Q&A pairs — it learns and answers from real sources.",
+      howStep2Desc: "Your website pages, Q&A pairs, or raw text — it learns and answers from real sources.",
       howStep3Title: "Test before publishing",
       howStep3Desc:
         "An instant playground in Arabic and English — verify its answers before your customers see them.",

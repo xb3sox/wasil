@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { hashPassword } from "./auth";
-import { buildEmbedding, hashContent } from "./rag";
+import { buildEmbedding, hashContent, invalidateRagCache } from "./rag";
 import { AUDIT_ACTIONS } from "./audit";
 import { getEntitlements } from "./usage";
 import { HttpError } from "./http";
@@ -506,6 +506,7 @@ async function ensurePublicDemoAgent(orgId: string) {
     await seedChunks(db, ks.id, orgId, agent.id, text);
   }
   await db.knowledgeSource.updateMany({ where: { agentId: agent.id }, data: { status: "READY", lastProcessedAt: new Date(), language: "ar" } });
+  invalidateRagCache(orgId); // PERF-1: demo seed wrote chunks into an org the cache may hold
 }
 
 /** Seeds demo data into an EXISTING organization (button "تحميل بيانات تجريبية"). */
@@ -565,4 +566,5 @@ export async function seedDemoIntoOrg(orgId: string) {
     await tx.knowledgeSource.updateMany({ where: { agentId: agent.id }, data: { status: "READY", lastProcessedAt: new Date(), language: "ar" } });
     await tx.auditEvent.create({ data: { orgId, action: "demo.seed", actorType: "SYSTEM" } });
   });
+  invalidateRagCache(orgId); // PERF-1: seed committed — cache (if warm) must not serve the pre-seed org
 }

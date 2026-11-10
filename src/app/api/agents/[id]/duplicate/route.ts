@@ -7,6 +7,7 @@ import { requireAuth } from "@/lib/server/guard";
 import { getOrgAgent } from "@/lib/server/agent-utils";
 import { toAgentDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { invalidateRagCache } from "@/lib/server/rag";
 import { planOf } from "@/lib/plans";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -93,6 +94,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       throw err;
     });
 
+    invalidateRagCache(ctx.orgId); // PERF-1: duplication copied READY chunks into new sources
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.AGENT_DUPLICATE, resourceRef: copy.id });
     return jsonOk(toAgentDTO(copy), { status: 201 });
   } catch (e) {
