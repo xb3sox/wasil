@@ -37,10 +37,10 @@ import {
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
-import { Avatar, destructiveDialogAction, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT, ErrRetry } from "@/components/shared/ui-bits";
+import { Avatar, destructiveDialogAction, EmptyState, SectionCard, Spinner, StatusBadge, STATUS_DOT, ErrRetry, SearchField } from "@/components/shared/ui-bits";
 import {
   AlertTriangle, ArrowLeft, Bot, CheckCircle2, FlaskConical, Info, MessageCircle, MessagesSquare,
-  Monitor, RotateCcw, Search, Send, Sparkles, UserCheck, UserPlus, WandSparkles, X,
+  Monitor, RotateCcw, Send, Sparkles, UserCheck, UserPlus, WandSparkles,
 } from "lucide-react";
 
 // ── local helpers ─────────────────────────────────────────────────────────────
@@ -104,7 +104,6 @@ export function InboxView() {
 
   // List filters
   const [q, setQ] = React.useState("");
-  const searchRef = React.useRef<HTMLInputElement | null>(null);
   const dq = useDebounced(q, 300);
   const [statusF, setStatusF] = React.useState<StatusFilter>("ALL");
   const [channelF, setChannelF] = React.useState<ChannelFilter>("ALL");
@@ -394,30 +393,8 @@ export function InboxView() {
         aria-label={t("nav.inbox")}
       >
         <div className="flex flex-col gap-2 border-b p-3">
-          <div className="relative">
-            <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input
-              ref={searchRef}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder={t("inbox.searchPh")}
-              className={cn("ps-9", q && "pe-9")}
-              aria-label={t("inbox.searchPh")}
-            />
-            {q ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setQ("");
-                  searchRef.current?.focus();
-                }}
-                aria-label={t("inboxfix.clearSearch")}
-                className="absolute end-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              >
-                <X className="size-3.5" aria-hidden />
-              </button>
-            ) : null}
-          </div>
+          {/* Shared SearchField (ISSUE-059) — one geometry, clear refocuses. */}
+          <SearchField value={q} onChange={setQ} placeholder={t("inbox.searchPh")} />
           <div className="grid grid-cols-2 gap-2">
             <Select value={statusF} onValueChange={(v) => setStatusF(v as StatusFilter)}>
               <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterStatus")}>

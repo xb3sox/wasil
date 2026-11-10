@@ -1,14 +1,13 @@
 "use client";
 import * as React from "react";
 import {
-  Bot, Code2, CreditCard, LifeBuoy, Plug, Rocket, Search, SearchX, ShieldCheck, Users, X,
+  Bot, Code2, CreditCard, LifeBuoy, Plug, Rocket, SearchX, ShieldCheck, Users,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { EmptyState } from "@/components/shared/ui-bits";
+import { EmptyState, SearchField, IconChip } from "@/components/shared/ui-bits";
 import { cn } from "@/lib/utils";
 
 /**
@@ -265,28 +264,16 @@ export function HelpView() {
       <h1 className="text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{c.title}</h1>
       <p className="mt-1 text-sm text-muted-foreground">{c.sub}</p>
 
-      {/* 1 — Search first: filters every answer as you type. */}
-      <div className="relative mt-5">
-        <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={c.searchPh}
-          aria-label={c.searchLabel}
-          className="h-11 rounded-xl ps-10 pe-10 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
-        />
-        {searching && (
-          <button
-            type="button"
-            onClick={() => setQuery("")}
-            aria-label={c.clear}
-            className="absolute end-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        )}
-      </div>
+      {/* 1 — Search first: filters every answer as you type (shared SearchField, ISSUE-059). */}
+      <SearchField
+        value={query}
+        onChange={setQuery}
+        placeholder={c.searchPh}
+        label={c.searchLabel}
+        clearLabel={c.clear}
+        className="mt-5"
+        inputClassName="h-11 rounded-xl"
+      />
 
       {/* 3 — Contextual quick actions: help that acts, not just explains. */}
       {!searching && (
@@ -299,9 +286,7 @@ export function HelpView() {
                 onClick={() => navigate(a.view)}
                 className="group flex items-start gap-3 rounded-xl border bg-card p-4 text-start transition-colors hover:border-ring/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <a.icon className="size-4.5" aria-hidden />
-                </span>
+                <IconChip icon={a.icon} size="sm" />
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold">{a.label}</span>
                   <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{a.sub}</span>
@@ -374,9 +359,7 @@ export function HelpView() {
 
       {/* 4 — Human escalation, always reachable at the end of the page. */}
       <section className={cn("mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border bg-primary/5 p-4 sm:p-5")}>
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-          <LifeBuoy className="size-5" aria-hidden />
-        </span>
+        <IconChip icon={LifeBuoy} size="lg" className="rounded-xl" />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold">{c.contact}</div>
           <div className="mt-0.5 text-xs text-muted-foreground" dir="auto">{c.contactSub}</div>

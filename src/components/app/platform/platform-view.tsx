@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import {
-  EmptyState, PageHeader, PageSpinner, SectionCard, Spinner, StatCard, destructiveDialogAction, ErrRetry,
+  EmptyState, PageHeader, PageSpinner, SectionCard, Spinner, StatCard, destructiveDialogAction, ErrRetry, SearchField,
 } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,6 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
@@ -105,12 +104,11 @@ export function PlatformView() {
           <SectionCard
             title={t("pl.tenants")}
             actions={
-              <Input
+              <SearchField
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={setSearch}
                 placeholder={t("pl.searchPh")}
-                className="h-9 w-full sm:w-64"
-                aria-label={t("pl.searchPh")}
+                className="w-full sm:w-64"
               />
             }
           >

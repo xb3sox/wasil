@@ -24,7 +24,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { StatCard, StatusBadge, SectionCard, LoadingBlock, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
+import { StatCard, StatusBadge, SectionCard, LoadingBlock, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry, IconChip } from "@/components/shared/ui-bits";
 import { WIDGET_PALETTE as WIDGET_COLORS } from "@/lib/widget-brand";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
@@ -343,9 +343,7 @@ export function AgentDetail() {
           <Button variant="ghost" size="icon" className="-ms-2 shrink-0" onClick={() => navigate("agents")} aria-label={t("common.back")}>
             <ArrowLeft className="flip-rtl size-4" aria-hidden />
           </Button>
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
-            <Icon className="size-5" />
-          </span>
+          <IconChip icon={Icon} size="lg" className="rounded-xl" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl" dir="auto">{agent.name}</h1>

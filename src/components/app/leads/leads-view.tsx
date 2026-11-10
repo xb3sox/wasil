@@ -13,7 +13,6 @@ import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 import type { LeadDTO, LeadStatus } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -46,8 +45,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
-import { Avatar, destructiveDialogAction, EmptyState, PageHeader, Spinner, StatusBadge, ErrRetry } from "@/components/shared/ui-bits";
-import { CalendarClock, Download, MessageSquareText, Plus, Search, Trash2, UserPlus } from "lucide-react";
+import { Avatar, destructiveDialogAction, EmptyState, PageHeader, Spinner, StatusBadge, ErrRetry, FilterChips, SearchField } from "@/components/shared/ui-bits";
+import { CalendarClock, Download, MessageSquareText, Plus, Trash2, UserPlus } from "lucide-react";
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
 
@@ -208,36 +207,23 @@ export function LeadsView() {
         }
       />
 
-      {/* Filters */}
+      {/* Filters — shared SearchField + FilterChips (ISSUE-059). */}
       <div className="flex flex-col gap-3">
-        <div className="relative max-w-sm">
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={t("biz.leads.searchPh")}
-            className="ps-9"
-            aria-label={t("biz.leads.searchPh")}
-          />
-        </div>
-        <div className="scroll-slim flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t("common.status")}>
-          {(["ALL", ...LEAD_STATUSES] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatusF(s)}
-              aria-pressed={statusF === s}
-              className={cn(
-                "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                statusF === s
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-              )}
-            >
-              {s === "ALL" ? t("common.all") : t(`status.${s}`)}
-            </button>
-          ))}
-        </div>
+        <SearchField
+          value={q}
+          onChange={setQ}
+          placeholder={t("biz.leads.searchPh")}
+          className="max-w-sm"
+        />
+        <FilterChips
+          value={statusF}
+          onValueChange={setStatusF}
+          options={(["ALL", ...LEAD_STATUSES] as const).map((s) => ({
+            value: s,
+            label: s === "ALL" ? t("common.all") : t(`status.${s}`),
+          }))}
+          label={t("common.status")}
+        />
       </div>
 
       {/* Table */}

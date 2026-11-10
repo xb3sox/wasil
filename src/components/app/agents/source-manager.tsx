@@ -23,7 +23,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { StatusBadge, EmptyState, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
+import { StatusBadge, EmptyState, destructiveDialogAction, Spinner, ErrRetry, SearchField, IconChip } from "@/components/shared/ui-bits";
 import {
   BookOpen, CircleAlert, Ellipsis, Eye, FileText, FileType2, Link as LinkIcon,
   MessageSquareQuote, Plus, RotateCcw, Search, Trash2,
@@ -33,11 +33,11 @@ import {
 // (ISSUE-015); URL / TEXT / FAQ remain fully working.
 type AddKind = "url" | "text" | "faq";
 
-function TypeIcon({ type }: { type: KnowledgeType }) {
-  if (type === "URL") return <LinkIcon className="size-4" aria-hidden />;
-  if (type === "FAQ") return <MessageSquareQuote className="size-4" aria-hidden />;
-  if (type === "TEXT") return <FileType2 className="size-4" aria-hidden />;
-  return <FileText className="size-4" aria-hidden />;
+function sourceTypeIcon(type: KnowledgeType): React.ComponentType<{ className?: string }> {
+  if (type === "URL") return LinkIcon;
+  if (type === "FAQ") return MessageSquareQuote;
+  if (type === "TEXT") return FileType2;
+  return FileText;
 }
 
 export function SourceManager({
@@ -206,10 +206,12 @@ export function SourceManager({
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("agents.smSearchPh")} className="ps-8" aria-label={t("agents.smSearchPh")} />
-        </div>
+        <SearchField
+          value={search}
+          onChange={setSearch}
+          placeholder={t("agents.smSearchPh")}
+          className="min-w-0 flex-1 sm:max-w-xs"
+        />
         {showAgentFilter ? (
           <Select value={agentFilter} onValueChange={setAgentFilter}>
             <SelectTrigger className="min-w-44 max-w-56" aria-label={t("agents.smAgent")}>
@@ -299,9 +301,7 @@ export function SourceManager({
                 <TableRow key={s.id}>
                   <TableCell className="max-w-52">
                     <div className="flex items-start gap-2">
-                      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                        <TypeIcon type={s.type} />
-                      </span>
+                      <IconChip icon={sourceTypeIcon(s.type)} size="sm" className="mt-0.5" />
                       <div className="min-w-0">
                         <div className="truncate text-sm font-medium" title={s.title}>
                           {s.title}

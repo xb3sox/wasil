@@ -29,9 +29,11 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner as SpinnerPrimitive } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
 import type { AgentPurpose } from "@/lib/types";
-import { AlertTriangle, CalendarDays, Headphones, Inbox, RotateCcw, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarDays, Headphones, Inbox, RotateCcw, Search, Sparkles, TrendingUp, X, type LucideIcon } from "lucide-react";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
@@ -57,6 +59,141 @@ export const PURPOSE_ICON: Record<AgentPurpose, React.ComponentType<{ className?
  *  (primitive owns role="status" + aria-label). */
 export function Spinner({ className }: { className?: string }) {
   return <SpinnerPrimitive className={className} />;
+}
+
+/** ── Shared control families (ISSUE-059) ─────────────────────────────────
+ *  One component per previously-diverged family: FilterChips (was 3 chip
+ *  grammars + 1 documented Select variant), IconChip (was 4 sizes),
+ *  SearchField (was 5 geometries). */
+
+export type FilterChipOption<V extends string> = { value: V; label: string };
+
+/** Status/filter chip row — ToggleGroup(single) with rounded-full chip items.
+ *  Wraps by default (pass scroll classes via className for long rows). Touch
+ *  targets follow QA-10: min-h-11 mobile, min-h-9 desktop. */
+export function FilterChips<V extends string>({
+  value,
+  onValueChange,
+  options,
+  label,
+  className,
+}: {
+  value: V;
+  onValueChange: (v: V) => void;
+  options: readonly FilterChipOption<V>[];
+  label: string;
+  className?: string;
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      size="sm"
+      value={value}
+      // Guard prevents deselect-to-empty (type="single" allows unsetting).
+      onValueChange={(v) => {
+        if (v) onValueChange(v as V);
+      }}
+      className={cn("flex-wrap gap-1.5 rounded-none bg-transparent shadow-none", className)}
+      aria-label={label}
+    >
+      {options.map((o) => (
+        <ToggleGroupItem
+          key={o.value}
+          value={o.value}
+          className="flex-none min-h-11 rounded-full px-3.5 text-xs font-medium first:rounded-full last:rounded-full data-[variant=outline]:border data-[variant=outline]:border-s data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary sm:min-h-9"
+        >
+          {o.label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** Tinted icon chip — the two-scale rule (DS-07): sm = size-8/size-4 icon,
+ *  lg = size-10/size-5 icon. rounded-lg base; pass rounded-xl via className
+ *  for section-level chips. */
+export function IconChip({
+  icon: Icon,
+  size = "sm",
+  tone = "primary",
+  className,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  size?: "sm" | "lg";
+  tone?: "primary" | "muted" | "warning" | "success";
+  className?: string;
+}) {
+  const toneCls =
+    tone === "muted"
+      ? "bg-muted text-muted-foreground"
+      : tone === "warning"
+        ? "bg-warning/10 text-warning"
+        : tone === "success"
+          ? "bg-success/10 text-success"
+          : "bg-primary/10 text-primary";
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-lg",
+        size === "sm" ? "size-8" : "size-10",
+        toneCls,
+        className,
+      )}
+    >
+      <Icon className={size === "sm" ? "size-4" : "size-5"} />
+    </span>
+  );
+}
+
+/** Search input — ONE geometry (DS-09): start icon + ps-9, clear chip
+ *  (size-6 rounded-full end-1.5) that returns focus to the input. */
+export function SearchField({
+  value,
+  onChange,
+  placeholder,
+  label,
+  clearLabel,
+  className,
+  inputClassName,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  label?: string;
+  clearLabel?: string;
+  className?: string;
+  inputClassName?: string;
+}) {
+  const { t } = useI18n();
+  const ref = React.useRef<HTMLInputElement>(null);
+  return (
+    <div className={cn("relative", className)}>
+      <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <Input
+        ref={ref}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={label ?? placeholder}
+        className={cn("ps-9", value ? "pe-9" : undefined, inputClassName)}
+      />
+      {value ? (
+        <button
+          type="button"
+          onClick={() => {
+            onChange("");
+            ref.current?.focus();
+          }}
+          aria-label={clearLabel ?? t("inboxfix.clearSearch")}
+          className="absolute end-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 /** Conversation status → dot color, shared by overview + inbox (was duplicated with drift).
@@ -132,22 +269,16 @@ export function StatCard({
   loading?: boolean;
   tone?: "default" | "primary" | "warning" | "success";
 }) {
-  const toneCls =
-    tone === "primary"
-      ? "bg-primary/10 text-primary"
-      : tone === "warning"
-        ? "bg-warning/10 text-warning"
-        : tone === "success"
-          ? "bg-success/10 text-success"
-          : "bg-muted text-muted-foreground";
   return (
     <Card className="card-hover gap-1 rounded-xl px-4 py-4 shadow-none">
       <CardHeader className="flex-row items-center justify-between gap-2 px-0">
         <CardTitle className="text-xs font-medium text-muted-foreground">{label}</CardTitle>
         {Icon ? (
-          <span className={cn("flex size-8 items-center justify-center rounded-lg", toneCls)}>
-            <Icon className="size-4" />
-          </span>
+          <IconChip
+            icon={Icon}
+            size="sm"
+            tone={tone === "default" ? "muted" : tone}
+          />
         ) : null}
       </CardHeader>
       <CardContent className="px-0">

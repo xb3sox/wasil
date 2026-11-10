@@ -14,7 +14,7 @@ import {
   MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
   MessageScrollerProvider, MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { Spinner } from "@/components/shared/ui-bits";
+import { Spinner, IconChip } from "@/components/shared/ui-bits";
 import { RotateCcw, SendHorizontal, Sparkles } from "lucide-react";
 
 interface PgMessage {
@@ -164,9 +164,7 @@ export function Playground({
 
               {showEmptyHint ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-10 text-center">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
-                    <Sparkles className="size-5" />
-                  </span>
+                  <IconChip icon={Sparkles} size="lg" className="rounded-xl" />
                   <p className="text-sm font-semibold">{t("agents.pgEmptyTitle")}</p>
                   <p className="max-w-xs text-xs text-muted-foreground">{t("agents.pgEmptyDesc")}</p>
                 </div>

@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -23,7 +22,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { EmptyState, PageHeader, Spinner, StatusBadge, destructiveDialogAction, ErrRetry } from "@/components/shared/ui-bits";
+import { EmptyState, PageHeader, Spinner, StatusBadge, destructiveDialogAction, ErrRetry, FilterChips } from "@/components/shared/ui-bits";
 import {
   CalendarDays, Check, CheckCheck, Ellipsis, Info, MessageSquare, X, XCircle,
 } from "lucide-react";
@@ -129,30 +128,17 @@ export function AppointmentsView() {
         <AlertDescription>{t("biz.appointments.info")}</AlertDescription>
       </Alert>
 
-      {/* Status chips — shadcn ToggleGroup (single) replaces the hand-rolled
-          button array; value guard prevents deselect-to-empty (type="single"
-          allows unsetting). */}
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        size="sm"
+      {/* Status chips — shared FilterChips (ISSUE-059); value guard inside
+          prevents deselect-to-empty (type="single" allows unsetting). */}
+      <FilterChips
         value={filter}
-        onValueChange={(v) => {
-          if (v) setFilter(v as "ALL" | AppointmentStatus);
-        }}
-        className="scroll-slim w-full gap-1.5 overflow-x-auto rounded-none bg-transparent pb-1 shadow-none"
-        aria-label={t("common.status")}
-      >
-        {(["ALL", ...APPT_STATUSES] as const).map((s) => (
-          <ToggleGroupItem
-            key={s}
-            value={s}
-            className="flex-none min-h-11 rounded-full px-3.5 text-xs font-medium first:rounded-full last:rounded-full data-[variant=outline]:border data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary sm:min-h-9"
-          >
-            {s === "ALL" ? t("biz.appointments.all") : t(`status.${s}`)}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+        onValueChange={setFilter}
+        options={(["ALL", ...APPT_STATUSES] as const).map((s) => ({
+          value: s,
+          label: s === "ALL" ? t("biz.appointments.all") : t(`status.${s}`),
+        }))}
+        label={t("common.status")}
+      />
 
       {apptsQ.isLoading ? (
         <div className="overflow-hidden rounded-xl border bg-card">

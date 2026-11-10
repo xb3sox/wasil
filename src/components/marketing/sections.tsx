@@ -5,6 +5,7 @@
 import * as React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { BrandMark } from "@/components/shared/brand-mark";
+import { IconChip } from "@/components/shared/ui-bits";
 import {
   ArrowRight,
   BarChart3,
@@ -90,16 +91,8 @@ function SectionHead({ eyebrow, title, sub }: { eyebrow: string; title: string; 
 }
 
 function IconTile({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary",
-        className,
-      )}
-    >
-      <Icon className="size-5" aria-hidden />
-    </span>
-  );
+  // Delegates to the shared IconChip (ISSUE-059) — one chip grammar everywhere.
+  return <IconChip icon={Icon} size="lg" className={cn("rounded-xl", className)} />;
 }
 
 /* ── Facts band (honest product capabilities) ────────────────────── */

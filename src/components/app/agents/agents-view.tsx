@@ -8,13 +8,13 @@ import { useI18n } from "@/lib/i18n";
 import { fmtRelative } from "@/lib/format";
 import type { AgentDTO, AgentStatus } from "@/lib/types";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
+
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
+import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry, FilterChips, IconChip } from "@/components/shared/ui-bits";
 import { AgentWizard } from "@/components/app/agents/agent-wizard";
 import {
   Archive, Bot, Copy, Ellipsis, Pause,
@@ -103,23 +103,13 @@ export function AgentsView() {
         }
       />
 
-      {/* Status filter chips */}
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("common.status")}>
-        {FILTERS.map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setFilter(f)}
-            aria-pressed={filter === f}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-              filter === f ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t(f === "ALL" ? "agents.filterAll" : `agents.filter${f}`)}
-          </button>
-        ))}
-      </div>
+      {/* Status filter chips — shared FilterChips (ISSUE-059). */}
+      <FilterChips
+        value={filter}
+        onValueChange={setFilter}
+        options={FILTERS.map((f) => ({ value: f, label: t(f === "ALL" ? "agents.filterAll" : `agents.filter${f}`) }))}
+        label={t("common.status")}
+      />
 
       {/* Content */}
       {agentsQ.isLoading ? (
@@ -249,9 +239,7 @@ function AgentCard({
       aria-label={agent.name}
     >
       <div className="flex items-start gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary" aria-hidden>
-          <Icon className="size-5" />
-        </span>
+        <IconChip icon={Icon} size="lg" />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold" dir="auto">{agent.name}</h3>
           <div className="mt-1.5">

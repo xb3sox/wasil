@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Spinner } from "@/components/shared/ui-bits";
+import { Spinner, IconChip } from "@/components/shared/ui-bits";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { Sparkles, Eye, EyeOff, MailCheck, Mail, Lock, KeyRound, Check, Copy, Crown, ShieldCheck, UserCog, Headset, ServerCog, CircleAlert, CircleCheck, Users } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
@@ -546,12 +546,11 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                   }}
                   className="group flex min-h-[52px] items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 text-start transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 active:scale-[0.99]"
                 >
-                  <span
-                    className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/15"
-                    aria-hidden
-                  >
-                    {demoRole === acct.role ? <Spinner /> : <RoleIcon className="size-4" />}
-                  </span>
+                  <IconChip
+                    icon={demoRole === acct.role ? Spinner : RoleIcon}
+                    size="sm"
+                    className="transition-colors group-hover:bg-primary/15"
+                  />
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="truncate text-xs font-semibold leading-none">{t(acct.labelKey)}</span>
                     <span className="truncate font-mono text-2xs leading-none text-muted-foreground" dir="ltr">{acct.email}</span>
