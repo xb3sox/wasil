@@ -347,27 +347,63 @@ const AVATAR_COLORS = [
   "oklch(0.38 0.05 80)",
 ];
 
-/** Deterministic initials avatar over the shadcn Avatar primitives —
- *  gradient depth + inset ring, optional `src` renders AvatarImage with the
- *  AvatarFallback still guaranteeing content when no image source loads. */
-export function Avatar({ name, src, className }: { name: string; src?: string; className?: string }) {
-  const initials = name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase();
+/**
+ * 1–2 fallback initials, best-practice derivation (ISSUE-052):
+ * - Grapheme-safe: `Array.from` code points, never UTF-16 code units (`w[0]`
+ *   splits surrogate pairs and would render half a glyph).
+ * - Arabic definite article stripped before taking the letter, so
+ *   "عبدالله الراشد" yields "عر" (meaningful) instead of "عا" (the bare
+ *   alef-lam of "الراشد"). Only Arabic alef-lam is stripped — Latin "Al…"
+ *   names are untouched — and only when the word has 3+ letters.
+ * - Emails derive from the local part split on . _ - ("sara.w@…" → "SW")
+ *   instead of swallowing "@…" junk into the second initial.
+ */
+function avatarInitials(name: string): string {
+  const raw = name.trim();
+  if (!raw) return "?";
+  const source = raw.includes("@") ? raw.split("@")[0] : raw;
+  let out = "";
+  for (const word of source.split(/[\s._-]+/).filter(Boolean).slice(0, 2)) {
+    const graphemes = Array.from(word);
+    const hasArticle =
+      graphemes.length > 2 && graphemes[0] === "ا" && graphemes[1] === "ل";
+    out += (hasArticle ? graphemes[2] : graphemes[0]) ?? "";
+  }
+  return (out || "?").toUpperCase();
+}
+
+/** Deterministic initials avatar over the shadcn Avatar primitives.
+ *  Sizing is a numeric prop (px) so the fallback font scales with the mark
+ *  (0.35×, min 10px) instead of a fixed text-xs that reads wrong at 32–44px.
+ *  Decorative by contract: every call site shows the person/org name as
+ *  visible text next to it, so the whole mark is `aria-hidden`. */
+export function Avatar({
+  name,
+  src,
+  size = 36,
+  className,
+}: {
+  name: string;
+  src?: string;
+  /** Edge length in px; the fallback font-size derives from it. */
+  size?: number;
+  className?: string;
+}) {
+  const initials = avatarInitials(name);
   const idx = [...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
   const base = AVATAR_COLORS[idx];
   return (
-    <AvatarPrimitive className={cn("size-9 ring-1 ring-inset ring-white/20", className)}>
-      {src ? <AvatarImage src={src} alt="" /> : null}
+    <AvatarPrimitive
+      aria-hidden
+      className={cn("shrink-0 ring-1 ring-inset ring-white/20", className)}
+      style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.35)) }}
+    >
+      {src ? <AvatarImage src={src} alt="" referrerPolicy="no-referrer" /> : null}
       <AvatarFallback
-        className="select-none text-xs font-bold text-white"
+        className="select-none font-bold text-white"
         style={{
           background: `linear-gradient(145deg, color-mix(in oklch, ${base}, white 14%), color-mix(in oklch, ${base}, black 14%))`,
         }}
-        aria-hidden
       >
         {initials}
       </AvatarFallback>

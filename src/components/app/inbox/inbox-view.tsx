@@ -495,7 +495,7 @@ export function InboxView() {
                       selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
                     )}
                   >
-                    <Avatar name={contactTitle(c, t("inbox.guest"))} className="size-9" />
+                    <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-2">
                         <span className="truncate text-sm font-semibold">
@@ -582,7 +582,7 @@ export function InboxView() {
               </Button>
               {conv ? (
                 <>
-                  <Avatar name={contactTitle(conv, t("inbox.guest"))} className="size-9" />
+                  <Avatar name={contactTitle(conv, t("inbox.guest"))} size={36} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</div>
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -996,7 +996,7 @@ export function InboxView() {
               ) : lead ? (
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center gap-2">
-                    <Avatar name={lead.name} className="size-8" />
+                    <Avatar name={lead.name} size={32} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">{lead.name}</p>
                       {lead.phone && (

@@ -581,7 +581,7 @@ function LeadSheetBody({
     <div className="flex h-full flex-col">
       <SheetHeader>
         <div className="flex items-center gap-3">
-          <Avatar name={lead.name} className="size-11" />
+          <Avatar name={lead.name} size={44} />
           <div className="min-w-0">
             <SheetTitle className="truncate">{lead.name}</SheetTitle>
             <SheetDescription>

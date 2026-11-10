@@ -5,6 +5,24 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-052] — 2026-11-10 — User avatar best-practice review & polish
+
+- **Fixed (AR initials):** the definite article polluted fallback initials —
+  "عبدالله الراشد" rendered "عا"; Arabic "ال" is now stripped from 3+ letter words →
+  "عر" (verified live across members/leads: نش، سد، رع، خش، لش، مو، رر، فم، عا).
+- **Fixed (derivation):** grapheme-safe code points (emoji names no longer split into half
+  glyphs → "U🦄"); emails derive initials from the local part split on `. _ -`
+  ("sara.w@…" → "SW") instead of swallowing "@…".
+- **Changed (sizing):** numeric `size` prop with proportional font (0.35×, min 10px)
+  replaces the fixed `text-xs` that read wrong at 32–44 px; explicit px sizing; 9 call
+  surfaces migrated (header trigger 36, identity row 40, lead sheet 44, list rows 32/36).
+- **A11y:** `aria-hidden` moved to the avatar root (decorative by contract — name always
+  visible beside it); `referrerPolicy="no-referrer"` on images; trigger chevron hidden
+  from AT. Kept: curated ≥4.5:1 palette, deterministic color hash, fallback-first Radix
+  primitives, 44px chip target, focus ring.
+- **Verified:** lint 0 errors · tsc 0 · tests 141 (139+2todo) · health ok · agent-browser
+  AR+EN, desktop+mobile, user menu / team / leads — zero console errors.
+
 ## [ISSUE-051] — 2026-11-10 — BrandMark hydration fix (static gradient id) + poisoned path deleted
 
 - **Fixed:** React hydration mismatch on every BrandMark (`linearGradient id="wasil-g-…"`

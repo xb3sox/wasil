@@ -609,7 +609,7 @@ export function AppShell() {
               <button className="flex items-center gap-2 rounded-full border bg-card/80 p-1 ps-2 shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50" aria-label={t("a11y.userMenu")}>
                 <span className="hidden text-sm sm:block">{user?.name}</span>
                 <Avatar name={user?.name ?? "?"} />
-                <ChevronDown className="me-1 size-3.5 text-muted-foreground" />
+                <ChevronDown className="me-1 size-3.5 text-muted-foreground" aria-hidden />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
@@ -617,7 +617,7 @@ export function AppShell() {
                 {/* Identity row: larger avatar mirrors the trigger and anchors
                     the menu; name/email stack to its end. */}
                 <div className="flex items-center gap-2.5">
-                  <Avatar name={user?.name ?? "?"} className="size-10" />
+                  <Avatar name={user?.name ?? "?"} size={40} />
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold">{user?.name}</div>
                     {/* Inline span (not a dir="ltr" block): an LTR block inside
