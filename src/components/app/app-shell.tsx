@@ -19,7 +19,7 @@ import { BrandMark } from "@/components/shared/brand-mark";
 import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/lib/types";
 import {
   Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
-  Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown, Building2,
+  Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown,
   AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X, LifeBuoy,
 } from "lucide-react";
 import { OverviewView } from "./overview/overview-view";
@@ -622,10 +622,14 @@ export function AppShell() {
                 />
               </button>
             </DropdownMenuTrigger>
-            {/* collisionPadding keeps the 15rem menu off viewport edges on
+            {/* collisionPadding keeps the 14rem menu off viewport edges on
                 small screens (default 0 can touch the border). */}
-            <DropdownMenuContent align="end" className="w-60" collisionPadding={8}>
-              <DropdownMenuLabel>
+            <DropdownMenuContent align="end" className="w-56" collisionPadding={8}>
+              {/* Redesign (ISSUE-054, user decision): identity + account actions
+                  only. Role/staff badges and the active-org row duplicated info
+                  already surfaced in the sidebar org-switcher chip and
+                  Settings → Members, so the menu stays minimal. */}
+              <DropdownMenuLabel className="py-2">
                 {/* Identity row: larger avatar mirrors the trigger and anchors
                     the menu; name/email stack to its end. */}
                 <div className="flex items-center gap-2.5">
@@ -642,44 +646,9 @@ export function AppShell() {
                     </div>
                   </div>
                 </div>
-                {/* F-11 (audit): the account menu previously showed no role or
-                    staff status — a platform staff member looked identical to
-                    any workspace user. Badge = active workspace role; staff
-                    badge = Wasil platform administration (separate concept). */}
-                {(activeRole || user?.isPlatformAdmin) && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                    {activeRole ? (
-                      <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
-                        {t(ROLE_KEY[activeRole])}
-                      </Badge>
-                    ) : null}
-                    {user?.isPlatformAdmin ? (
-                      <Badge className="border-primary/25 bg-primary/10 px-1.5 py-0 text-[10px] font-normal text-primary">
-                        {t("pl.nav")}
-                      </Badge>
-                    ) : null}
-                  </div>
-                )}
-                {activeOrg && (
-                  <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
-                    <Building2 className="size-3" />
-                    {activeOrg.name}
-                  </div>
-                )}
               </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => navigate("help")}>
-                  <Info className="size-4" />
-                  {t("helpCenter")}
-              </DropdownMenuItem>
-              {/* Mirrors the sidebar's ADMIN gate — non-admins have no settings
-                  view, so the item must not exist for them at all. */}
-              {can(activeRole, "ADMIN") && (
-                <DropdownMenuItem onSelect={() => navigate("settings")}>
-                  <Settings className="size-4" />
-                  {t("nav.settings")}
-                </DropdownMenuItem>
-              )}
+              {/* Account actions only: app navigation (Help, Settings) lives in
+                  the sidebar — duplicating links here desyncs the two surfaces. */}
               {/* Destructive actions always sit below a separator. */}
               <DropdownMenuSeparator />
               <DropdownMenuItem

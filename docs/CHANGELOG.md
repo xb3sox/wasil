@@ -5,6 +5,27 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-054] — 2026-11-10 — User-menu redesign: minimal account menu, no duplicated links
+
+- **User feedback:** menu had too many details and duplicated links; redesign with
+  shadcn best practices requested (implemented by the designer agent).
+- **De-duplicated:** removed "Help Center" and the ADMIN-gated "Settings" items from the
+  account menu — both are sidebar nav items. Principle now encoded in a comment: the
+  account menu holds identity + account-scoped actions only; app navigation lives in the
+  sidebar and is never duplicated across surfaces.
+- **Minimal identity header:** role badge, platform-admin badge, and active-org row
+  removed (org is in the sidebar org-switcher chip; role is in Settings → Members).
+  Header is now the canonical shadcn user-nav identity: avatar + name + email, `py-2`
+  rhythm; `w-60` → `w-56`.
+- **Preserved:** keyboard-safe sign-out (`onSelect` + full cache/state clear), named
+  trigger `aria-label`, rotating chevron, inline `dir="ltr"` email pattern, `align="end"`
+  + `collisionPadding={8}`; `Building2` import dropped; i18n `helpCenter` key left
+  intentionally.
+- **Verified:** lint 0 errors · tsc 0 · tests 141 (139+2todo) baseline · health ok ·
+  agent-browser: AR menu = identity + separator + تسجيل الخروج only, Escape closes, EN
+  mirrored, mobile 390×844 edge-safe, golden-path sign-out → logged-out landing —
+  zero console errors.
+
 ## [ISSUE-053] — 2026-11-10 — Avatar & user-menu best practices (registry audit + a11y fixes)
 
 - **Registry audit:** `ui/avatar.tsx` and `ui/dropdown-menu.tsx` diffed against the live
