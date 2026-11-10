@@ -234,11 +234,11 @@ export function AgentDetail() {
     },
     onSuccess: (_d, action) => {
       invalidateAgent();
-      if (action === "publish") toast(t("agents.published"), { description: t("agents.publishedDesc") });
-      else if (action === "pause") toast(t("agents.pausedToast"));
-      else if (action === "resume") toast(t("agents.resumedToast"));
-      else if (action === "archive") toast(t("agents.archivedToast"));
-      else toast(t("agents.duplicatedToast"));
+      if (action === "publish") toast.success(t("agents.published"), { description: t("agents.publishedDesc") });
+      else if (action === "pause") toast.success(t("agents.pausedToast"));
+      else if (action === "resume") toast.success(t("agents.resumedToast"));
+      else if (action === "archive") toast.success(t("agents.archivedToast"));
+      else toast.success(t("agents.duplicatedToast"));
     },
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
@@ -247,7 +247,7 @@ export function AgentDetail() {
     mutationFn: (id: string) => api.agents.remove(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents"] });
-      toast(t("agents.deletedToast"));
+      toast.success(t("agents.deletedToast"));
       navigate("agents");
     },
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -327,7 +327,7 @@ export function AgentDetail() {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/chat/${agent.publicId}`);
       setLinkCopied(true);
-      toast(t("agents.linkCopied"));
+      toast.success(t("agents.linkCopied"));
       if (linkCopiedTimer.current !== null) window.clearTimeout(linkCopiedTimer.current);
       linkCopiedTimer.current = window.setTimeout(() => setLinkCopied(false), 1500);
     } catch {
@@ -353,7 +353,7 @@ export function AgentDetail() {
                 <code dir="ltr" className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
                   {agent.publicId}
                 </code>
-                <Button asChild variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-foreground">
+                <Button asChild variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-foreground sm:size-9">
                   <a
                     href={`/chat/${agent.publicId}`}
                     target="_blank"
@@ -367,7 +367,7 @@ export function AgentDetail() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-7 text-muted-foreground hover:text-foreground"
+                  className="size-11 text-muted-foreground hover:text-foreground sm:size-9"
                   onClick={() => void copyShareLink()}
                   aria-label={t("agents.copyLink")}
                   title={t("agents.copyLink")}
@@ -701,7 +701,7 @@ function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agen
         defaultLanguage: language,
       }),
     onSuccess: () => {
-      toast(t("agents.savedToast"));
+      toast.success(t("agents.savedToast"));
       invalidate();
     },
     onError: (err) => {
@@ -863,7 +863,7 @@ function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: Ag
   const saveMut = useMutation({
     mutationFn: (actions: AgentActionsEx) => api.agents.update(agent.id, { actions }),
     onSuccess: () => {
-      toast(t("agents.savedToast"));
+      toast.success(t("agents.savedToast"));
       invalidate();
       setCaErrors({});
     },
@@ -1365,7 +1365,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
       setOrigins(withIds(list));
       setOriginsBaseline(list);
       setOriginErrors({});
-      toast(t("agents.savedToast"));
+      toast.success(t("agents.savedToast"));
       invalidate();
     },
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -1431,7 +1431,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
   const saveMut = useMutation({
     mutationFn: (cfg: WidgetConfigEx) => api.agents.update(agent.id, { widgetConfig: cfg }),
     onSuccess: () => {
-      toast(t("agents.savedToast"));
+      toast.success(t("agents.savedToast"));
       invalidate();
     },
     onError: (err) => {
@@ -1470,7 +1470,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
     try {
       await navigator.clipboard.writeText(snippet);
       setCopied(true);
-      toast(t("common.copied"));
+      toast.success(t("common.copied"));
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -1771,7 +1771,7 @@ function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyChange }:
         usageLimitMessages: limitRaw.trim() === "" ? null : Math.floor(Number(limitRaw)),
       }),
     onSuccess: () => {
-      toast(t("agents.savedToast"));
+      toast.success(t("agents.savedToast"));
       invalidate();
       qc.invalidateQueries({ queryKey: ["agents"] });
     },
@@ -1814,7 +1814,7 @@ function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyChange }:
     mutationFn: () => api.agents.remove(agent.id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents"] });
-      toast(t("agents.deletedToast"));
+      toast.success(t("agents.deletedToast"));
       navigate("agents");
     },
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),

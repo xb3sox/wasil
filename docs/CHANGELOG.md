@@ -5,6 +5,32 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-057…061] — 2026-11-10 — Design-system waves 2–5 executed (056 fix plan complete)
+
+All five wave issues from the ISSUE-056 design-system audit executed and closed —
+the 15 remaining verified findings are now fixed, browser-verified per wave:
+
+- **058 focus rings:** one recipe (`outline-none focus-visible:ring-[3px] ring-ring/50`)
+  across kit/app/auth/marketing; `ring-offset` grammar retired everywhere.
+- **057 callouts:** kit Alert gains info/warning/success; destructive carries the
+  canonical `/30+/10` tint; ErrRetry grows an `errorMessage` slot; **14 query-error
+  shapes** → ErrRetry; auth Feedback delegates to Alert (role preserved); danger
+  zones, form-error pills and chat-bubble tints normalized.
+- **059 shared controls:** FilterChips / IconChip / SearchField extracted to ui-bits —
+  3 chip grammars, 4 icon-chip scales, 5 search geometries unified (ps-8 drift fixed;
+  platform bare search adopted; analytics segmented + inbox Select variants documented).
+- **060 surface rhythm:** card scale declared (DECISIONS.md D20); **/help route + in-app
+  Help unified on one shared FAQ module** (`help-faq.ts`) — stale file-upload copy fixed
+  on both; platform console loads shaped skeletons; wizard pending state is a status region.
+- **061 policy & polish:** toast-tone policy (46 success + 5 error re-tones), share-page
+  chrome centralized in a `CHROME` palette, skeleton tint → neutral `bg-muted`, orphan-kit
+  ADR (D21, retain with adopters named), touch targets `size-11 sm:size-9` sweep
+  (incl. share-page CSAT + scroller buttons), agents card interactive-in-interactive fixed
+  (title-button activation, BR-01 parity).
+
+Each wave: lint 0 errors · tsc 0 · 174 tests green · live AR/RTL (+EN/dark spot checks)
+browser evidence · single-commit ff-only merge.
+
 ## [ISSUE-062] — 2026-11-10 — Production-readiness audit (4 parallel auditors) + fix waves
 
 - **Audit:** architecture / design-system / backend-security-DB / QA-perf-observability

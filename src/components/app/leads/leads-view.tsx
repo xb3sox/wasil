@@ -140,7 +140,7 @@ export function LeadsView() {
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast(t("biz.leads.statusUpdated"));
+      toast.success(t("biz.leads.statusUpdated"));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -154,7 +154,7 @@ export function LeadsView() {
       qc.invalidateQueries({ queryKey: ["leads"] });
       // Drop the details sheet if it was showing the deleted lead.
       setSheetLead((cur) => (cur?.id === lead.id ? null : cur));
-      toast(t("datafix.leadDeleted"));
+      toast.success(t("datafix.leadDeleted"));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -389,7 +389,7 @@ export function LeadsView() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="size-9 text-muted-foreground hover:text-destructive"
+                          className="size-11 text-muted-foreground hover:text-destructive sm:size-9"
                           aria-label={`${t("datafix.leadDeleteTitle")} — ${lead.name}`}
                           disabled={deleteMut.isPending}
                           onClick={() => setDeleteTarget(lead)}
@@ -514,7 +514,7 @@ function LeadSheetBody({
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast(t("common.success"));
+      toast.success(t("common.success"));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -535,7 +535,7 @@ function LeadSheetBody({
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast(t("biz.leads.statusUpdated"));
+      toast.success(t("biz.leads.statusUpdated"));
     },
     onError: (err) => {
       // The Select updated optimistically — roll it back so the sheet doesn't
@@ -550,7 +550,7 @@ function LeadSheetBody({
     mutationFn: () => api.leads.update(lead.id, { notes }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast(t("biz.leads.notesSaved"));
+      toast.success(t("biz.leads.notesSaved"));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -750,7 +750,7 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast(t("biz.leads.toastCreated"));
+      toast.success(t("biz.leads.toastCreated"));
       setName("");
       setPhone("");
       setEmail("");

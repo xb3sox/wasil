@@ -99,7 +99,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           <Button
             variant="ghost"
             size="icon"
-            className="size-9"
+            className="size-11 sm:size-9"
             disabled={!mounted}
             onClick={toggleTheme}
             aria-label={t("a11y.toggleTheme")}

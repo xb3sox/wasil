@@ -294,7 +294,7 @@ export function AppShell() {
       useApp.getState().navigate("overview");
       // Refetch everything — every view is scoped to the active org.
       await qc.invalidateQueries();
-      toast(t("org.switched", { name: m.org.name }));
+      toast.success(t("org.switched", { name: m.org.name }));
     } catch (err) {
       // On failure nothing is reverted — the current org stays active.
       toast.error(t("org.switchFailed"), { description: errorMessage(err) });

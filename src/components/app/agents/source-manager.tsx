@@ -125,21 +125,21 @@ export function SourceManager({
   const addTextMut = useMutation({
     mutationFn: (v: { title: string; text: string }) => api.knowledge.addText({ ...v, agentId: effectiveAgentId }),
     onSuccess: () => {
-      toast(t("agents.smAddedToast"));
+      toast.success(t("agents.smAddedToast"));
       invalidate();
       setAddKind(null);
     },
-    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const addFaqMut = useMutation({
     mutationFn: (v: { question: string; answer: string }) => api.knowledge.addFaq({ ...v, agentId: effectiveAgentId }),
     onSuccess: () => {
-      toast(t("agents.smAddedToast"));
+      toast.success(t("agents.smAddedToast"));
       invalidate();
       setAddKind(null);
     },
-    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const addUrlMut = useMutation({
@@ -153,33 +153,33 @@ export function SourceManager({
         // Interpolated numbers stay plain Latin digits in both locales.
         const parts = [t("crawler.crawled", { pages: info.pagesFound ?? 1 })];
         if (info.pagesFailed) parts.push(t("crawler.crawlFailed", { failed: info.pagesFailed }));
-        toast(parts.join(" · "));
+        toast.success(parts.join(" · "));
       } else {
-        toast(t("agents.smAddedToast"));
+        toast.success(t("agents.smAddedToast"));
       }
       invalidate();
       setAddKind(null);
     },
-    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const reprocessMut = useMutation({
     mutationFn: (id: string) => api.knowledge.reprocess(id),
     onSuccess: () => {
-      toast(t("agents.smReprocessedToast"));
+      toast.success(t("agents.smReprocessedToast"));
       invalidate();
     },
-    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   const removeMut = useMutation({
     mutationFn: (id: string) => api.knowledge.remove(id),
     onSuccess: () => {
-      toast(t("agents.smDeletedToast"));
+      toast.success(t("agents.smDeletedToast"));
       invalidate();
       setDeleteTarget(null);
     },
-    onError: (err) => toast(t("common.error"), { description: errorMessage(err) }),
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
   return (
@@ -342,7 +342,7 @@ export function SourceManager({
                     {canManage ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="size-9" aria-label={t("common.actions")}>
+                          <Button variant="ghost" size="icon" className="size-11 sm:size-9" aria-label={t("common.actions")}>
                             <Ellipsis className="size-4" aria-hidden />
                           </Button>
                         </DropdownMenuTrigger>
@@ -366,7 +366,7 @@ export function SourceManager({
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <span tabIndex={-1} className="inline-block rounded-md">
-                            <Button variant="ghost" size="icon" className="size-9" disabled aria-label={t("common.actions")}>
+                            <Button variant="ghost" size="icon" className="size-11 sm:size-9" disabled aria-label={t("common.actions")}>
                               <Ellipsis className="size-4" aria-hidden />
                             </Button>
                           </span>

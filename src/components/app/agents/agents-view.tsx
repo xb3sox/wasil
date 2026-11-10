@@ -61,7 +61,7 @@ export function AgentsView() {
             : v.action === "archive"
               ? t("agents.archivedToast")
               : t("agents.duplicatedToast");
-      toast(title);
+      toast.success(title);
     },
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
@@ -70,7 +70,7 @@ export function AgentsView() {
     mutationFn: (id: string) => api.agents.remove(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents"] });
-      toast(t("agents.deletedToast"));
+      toast.success(t("agents.deletedToast"));
       setDeleteTarget(null);
     },
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -225,23 +225,30 @@ function AgentCard({
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
   return (
+    // QA-22: the card is a PLAIN div — the row click is a pointer enhancement
+    // (same disposition as the leads table, BR-01) — and the TITLE button is
+    // the real activation target. No role="button" + nested trigger: the
+    // DropdownMenu trigger is no longer interactive-inside-interactive.
     <div
-      role="button"
-      tabIndex={0}
       onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
-      className="card-hover group relative flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 outline-none transition focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      aria-label={agent.name}
+      className="card-hover group relative flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 transition"
     >
       <div className="flex items-start gap-3">
         <IconChip icon={Icon} size="lg" />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold" dir="auto">{agent.name}</h3>
+          <h3 className="truncate text-sm font-semibold" dir="auto">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpen();
+              }}
+              className="rounded-sm text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 hover:underline underline-offset-2 decoration-muted-foreground/40"
+              aria-label={agent.name}
+            >
+              {agent.name}
+            </button>
+          </h3>
           <div className="mt-1.5">
             <StatusBadge status={agent.status} />
           </div>
@@ -253,7 +260,7 @@ function AgentCard({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-9"
+                  className="size-11 sm:size-9"
                   aria-label={t("common.actions")}
                   onClick={(e) => e.stopPropagation()}
                 >

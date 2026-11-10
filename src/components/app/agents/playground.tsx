@@ -104,7 +104,7 @@ export function Playground({
         // Localize by code — the engine's message strings are Arabic-only and
         // leaked into the EN UI (paused agent / quota / human-handling paths).
         const msg = sseErrorMessage(evt.code, typeof evt.message === "string" ? evt.message : undefined);
-        toast(t("common.error"), { description: msg });
+        toast.error(t("common.error"), { description: msg });
         setMessages((m) => [...m, { id: nextId(), senderType: "SYSTEM", content: msg }]);
         setStreamText("");
         setStreaming(false);
@@ -185,7 +185,7 @@ export function Playground({
               ) : null}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton direction="end" endLabel={t("common.jumpToEnd")} />
+          <MessageScrollerButton direction="end" endLabel={t("common.jumpToEnd")} className="size-11 sm:size-9" />
         </MessageScroller>
       </MessageScrollerProvider>
 

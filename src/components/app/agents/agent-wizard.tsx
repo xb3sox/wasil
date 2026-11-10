@@ -125,7 +125,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
         else if (s.kind === "FAQ") await api.knowledge.addFaq({ question: s.question ?? "", answer: s.answer ?? "", agentId: agent.id });
         okCount += 1; // only successful adds count toward the knowledge summary
       } catch (err) {
-        toast(t("common.error"), { description: errorMessage(err) });
+        toast.error(t("common.error"), { description: errorMessage(err) });
       }
     }
     toast.dismiss(progId);
@@ -222,13 +222,13 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
     setPublishing(true);
     try {
       await api.agents.publish(created.id);
-      toast(t("agents.published"), { description: t("agents.publishedDesc") });
+      toast.success(t("agents.published"), { description: t("agents.publishedDesc") });
       qc.invalidateQueries({ queryKey: ["agents"] });
       qc.invalidateQueries({ queryKey: ["agent", created.id] });
       onClose();
       navigate("agent-detail", { agentId: created.id });
     } catch (err) {
-      toast(t("agents.publishInvalid"), { description: errorMessage(err) });
+      toast.error(t("agents.publishInvalid"), { description: errorMessage(err) });
     } finally {
       setPublishing(false);
     }
@@ -684,7 +684,7 @@ function KnowledgeStep({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-7 text-muted-foreground hover:text-destructive"
+                  className="size-11 text-muted-foreground hover:text-destructive sm:size-9"
                   onClick={() => onRemove(s.key)}
                   aria-label={t("common.remove")}
                 >

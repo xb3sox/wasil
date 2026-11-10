@@ -83,6 +83,33 @@ interface ThreadResponse {
 }
 
 const SS_KEY = "wasil_share_session";
+
+/** Fixed-light chrome palette (DS-13) — the share page is a DELIBERATE
+ *  fixed-light surface (it renders on arbitrary merchant sites with no
+ *  dashboard theme context), so app tokens are intentionally not used here.
+ *  The values live in this one object instead of scattered gray and emerald
+ *  literals, keeping the documented exception auditable. The merchant brand
+ *  color stays inline (config.color — server-validated hex). */
+const CHROME = {
+  pageBg: "bg-[#f6f7f8]",
+  surface: "bg-white",
+  surfaceTranslucent: "bg-white/70",
+  heading: "text-gray-900",
+  body: "text-gray-700",
+  secondary: "text-gray-600",
+  muted: "text-gray-500",
+  placeholder: "text-gray-400",
+  border: "border-gray-200",
+  fieldBg: "bg-gray-50",
+  fieldFocus: "focus:border-gray-300",
+  online: "bg-emerald-500",
+  hover: "hover:bg-black/5",
+  hoverSecondary: "hover:text-gray-600",
+  error: "text-red-600",
+  onBrand: "text-white",
+  focusSurface: "focus:bg-white",
+  focusHeading: "focus:text-gray-900",
+} as const;
 const LANG_KEY = "wasil_share_lang";
 const POLL_MS = 6000;
 /** Escalation SYSTEM row markers persisted by the chat engine (ar + en). */
@@ -580,12 +607,12 @@ export default function ChatClient({
   const canDownload = messages.length > 0;
 
   return (
-    <div dir={rtl ? "rtl" : "ltr"} className="flex h-dvh flex-col bg-[#f6f7f8]">
+    <div dir={rtl ? "rtl" : "ltr"} className={`flex h-dvh flex-col ${CHROME.pageBg}`}>
       {/* Skip link — keyboard users land on the composer in one Tab (the page
           is otherwise a long scroller). Hidden until focused. */}
       <a
         href="#wasil-composer"
-        className="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-gray-900 focus:shadow"
+        className={`sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg ${CHROME.focusSurface} focus:px-3 focus:py-2 focus:text-sm focus:font-medium ${CHROME.focusHeading} focus:shadow`}
       >
         {strings.skipToChat}
       </a>
@@ -600,9 +627,9 @@ export default function ChatClient({
             {config.avatarInitial}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-gray-900">{config.displayName}</p>
-            <p className="flex items-center gap-1.5 text-xs text-gray-400">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+            <p className={`truncate text-sm font-semibold ${CHROME.heading}`}>{config.displayName}</p>
+            <p className={`flex items-center gap-1.5 text-xs ${CHROME.placeholder}`}>
+              <span className={`inline-block h-1.5 w-1.5 rounded-full ${CHROME.online}`} aria-hidden />
               {strings.onlineNow}
             </p>
           </div>
@@ -613,7 +640,7 @@ export default function ChatClient({
             disabled={!canDownload}
             aria-label={strings.saveTranscript}
             title={strings.saveTranscript}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-700 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${CHROME.muted} transition-colors ${CHROME.hover} hover:text-gray-700 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent`}
           >
             <DownloadIcon className="h-[18px] w-[18px]" />
             <span className="sr-only">{strings.saveTranscript}</span>
@@ -623,7 +650,7 @@ export default function ChatClient({
             onClick={() => applyLang(rtl ? "en" : "ar")}
             aria-label={strings.langToggle}
             title={strings.langToggle}
-            className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold text-gray-600 transition-colors hover:bg-black/5 hover:text-gray-800"
+            className={`flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold ${CHROME.secondary} transition-colors ${CHROME.hover} hover:text-gray-800`}
           >
             {rtl ? "English" : "العربية"}
           </button>
@@ -654,7 +681,7 @@ export default function ChatClient({
                   <Marker className="justify-center">
                     <MarkerContent
                       dir="auto"
-                      className="w-fit max-w-full rounded-full border border-gray-200 bg-white/70 px-3.5 py-1 text-center text-2xs leading-relaxed text-gray-500"
+                      className={`w-fit max-w-full rounded-full ${CHROME.border} ${CHROME.surfaceTranslucent} px-3.5 py-1 text-center text-2xs leading-relaxed ${CHROME.muted}`}
                     >
                       {m.content}
                     </MarkerContent>
@@ -663,7 +690,7 @@ export default function ChatClient({
                   <div className="flex flex-col items-start">
                     <Bubble align="start" variant="outline" className="max-w-[85%] border-none shadow-none">
                       <BubbleContent
-                        className="rounded-2xl border px-4 py-2.5 text-sm leading-relaxed text-gray-900"
+                        className={`rounded-2xl border px-4 py-2.5 text-sm leading-relaxed ${CHROME.heading}`}
                         style={{ backgroundColor: assistantTint, borderColor: assistantBorder }}
                       >
                         {m.pending && !m.content ? (
@@ -687,8 +714,8 @@ export default function ChatClient({
                           disabled={!!m.rating}
                           aria-pressed={m.rating === "UP"}
                           onClick={() => rate(m.key, m.serverId!, "UP")}
-                          className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
-                            m.rating === "UP" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
+                          className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:cursor-default sm:h-9 sm:w-9 ${
+                            m.rating === "UP" ? CHROME.onBrand : `${CHROME.placeholder} ${CHROME.hover} ${CHROME.hoverSecondary}`
                           }`}
                           style={m.rating === "UP" ? { backgroundColor: config.color } : undefined}
                         >
@@ -701,8 +728,8 @@ export default function ChatClient({
                           disabled={!!m.rating}
                           aria-pressed={m.rating === "DOWN"}
                           onClick={() => rate(m.key, m.serverId!, "DOWN")}
-                          className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors disabled:cursor-default ${
-                            m.rating === "DOWN" ? "text-white" : "text-gray-400 hover:bg-black/5 hover:text-gray-600"
+                          className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:cursor-default sm:h-9 sm:w-9 ${
+                            m.rating === "DOWN" ? CHROME.onBrand : `${CHROME.placeholder} ${CHROME.hover} ${CHROME.hoverSecondary}`
                           }`}
                           style={m.rating === "DOWN" ? { backgroundColor: config.color } : undefined}
                         >
@@ -723,7 +750,7 @@ export default function ChatClient({
                       key={p}
                       type="button"
                       onClick={() => send(p)}
-                      className="rounded-full border bg-white px-3.5 py-2 text-start text-xs leading-relaxed text-gray-700 transition-colors hover:bg-black/5"
+                      className={`rounded-full ${CHROME.surface} px-3.5 py-2 text-start text-xs leading-relaxed ${CHROME.body} transition-colors ${CHROME.hover}`}
                       style={{ borderColor: assistantBorder }}
                       dir="auto"
                     >
@@ -734,7 +761,7 @@ export default function ChatClient({
               )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton direction="end" />
+          <MessageScrollerButton direction="end" className="size-11 sm:size-9" />
         </MessageScroller>
       </MessageScrollerProvider>
 
@@ -743,7 +770,7 @@ export default function ChatClient({
         <div className="mx-auto w-full max-w-2xl px-4">
           {bootFailed ? (
             <div className="flex flex-col items-center gap-2 py-4 text-center">
-              <p className="text-sm text-gray-500">{strings.sessionError}</p>
+              <p className={`text-sm ${CHROME.muted}`}>{strings.sessionError}</p>
               <button
                 type="button"
                 onClick={() => setBootNonce((n) => n + 1)}
@@ -759,7 +786,7 @@ export default function ChatClient({
               {humanJoined && (
                 <div role="status" className="px-1 pt-2">
                   <div
-                    className="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed text-gray-700"
+                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed ${CHROME.body}`}
                     style={{ borderColor: assistantBorder, backgroundColor: assistantTint }}
                   >
                     <UsersIcon className="h-4 w-4 shrink-0" style={{ color: config.color }} />
@@ -767,7 +794,7 @@ export default function ChatClient({
                   </div>
                 </div>
               )}
-              {error && <p className="px-1 pt-2 text-xs text-red-600" role="alert">{error}</p>}
+              {error && <p className={`px-1 pt-2 text-xs ${CHROME.error}`} role="alert">{error}</p>}
               <form
                 className="flex items-end gap-2 py-3"
                 onSubmit={(e) => {
@@ -792,7 +819,7 @@ export default function ChatClient({
                   disabled={!session || sending}
                   // Focus ring picks up the agent's brand color through the
                   // ring-color custom property — always visible, never placeholder-only.
-                  className="max-h-28 min-h-11 flex-1 resize-none rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-base leading-relaxed text-gray-900 outline-none transition-colors placeholder:text-gray-400 focus:border-gray-300 focus:ring-2 disabled:opacity-60"
+                  className={`max-h-28 min-h-11 flex-1 resize-none rounded-2xl ${CHROME.border} ${CHROME.fieldBg} px-4 py-2.5 text-base leading-relaxed ${CHROME.heading} outline-none transition-colors placeholder:text-gray-400 ${CHROME.fieldFocus} focus:ring-2 disabled:opacity-60`}
                   style={{ "--tw-ring-color": config.color } as React.CSSProperties}
                   dir="auto"
                 />
@@ -812,7 +839,7 @@ export default function ChatClient({
             // F-18: gray-500 (was gray-400) meets AA contrast on the light page.
             // dir="auto": poweredBy is a localized mixed AR/Latin string — a
             // forced LTR base direction scrambled the Arabic run order.
-            <p className="pb-2 text-center text-2xs text-gray-500" dir="auto">
+            <p className={`pb-2 text-center text-2xs ${CHROME.muted}`} dir="auto">
               {strings.poweredBy}
             </p>
           )}

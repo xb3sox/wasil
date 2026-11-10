@@ -60,7 +60,7 @@ export function PlatformView() {
         // PATCH reverts the Select via the refetch above.
         const tn = tenants.find((x) => x.id === v.orgId);
         if (tn && v.plan) {
-          toast(t("pl.planSet", { name: tn.name, plan: planName(v.plan) }));
+          toast.success(t("pl.planSet", { name: tn.name, plan: planName(v.plan) }));
         }
       }
     },

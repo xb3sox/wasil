@@ -1048,7 +1048,7 @@ function IntegrationsTab() {
     mutationFn: (id: string) => api.webhooks.test(id),
     onSuccess: (res) => {
       if (res.ok) {
-        toast(t("st.webhookTestOk"), { description: `HTTP ${fmtNumber(res.status, lang)}` });
+        toast.success(t("st.webhookTestOk"), { description: `HTTP ${fmtNumber(res.status, lang)}` });
       } else {
         toast.error(t("st.webhookTestFail"), { description: `HTTP ${fmtNumber(res.status, lang)}` });
       }

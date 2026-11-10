@@ -97,7 +97,7 @@ function ReindexButton() {
   const reindexMut = useMutation({
     mutationFn: () => api.knowledge.reindex(),
     onSuccess: (res) => {
-      toast(t("agents.knReindexDone", {
+      toast.success(t("agents.knReindexDone", {
         sources: fmtNumber(res.sources, lang),
         chunks: fmtNumber(res.chunks, lang),
       }));

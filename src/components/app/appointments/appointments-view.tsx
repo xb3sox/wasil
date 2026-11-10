@@ -89,7 +89,7 @@ export function AppointmentsView() {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: ["appointments"] });
       const key = APPT_TOAST[v.status];
-      if (key) toast(t(key));
+      if (key) toast.success(t(key));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),

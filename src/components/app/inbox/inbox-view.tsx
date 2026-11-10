@@ -202,7 +202,7 @@ export function InboxView() {
     onSuccess: (_d, v) => {
       if (v.action === "resumeAi") qc.invalidateQueries({ queryKey: ["messages", v.id] });
       invalidateConv(v.id);
-      toast(v.ok);
+      toast.success(v.ok);
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -227,7 +227,7 @@ export function InboxView() {
       }
       qc.invalidateQueries({ queryKey: ["messages", v.id] });
       invalidateConv(v.id);
-      toast(t(v.asNote ? "inbox.toastNoteAdded" : "inbox.toastReplySent"));
+      toast.success(t(v.asNote ? "inbox.toastNoteAdded" : "inbox.toastReplySent"));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -244,7 +244,7 @@ export function InboxView() {
     mutationFn: (id: string) => api.conversations.summary(id),
     onSuccess: (_d, id) => {
       invalidateConv(id);
-      toast(t("inbox.aiSummaryRefreshed"));
+      toast.success(t("inbox.aiSummaryRefreshed"));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -304,7 +304,7 @@ export function InboxView() {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast(t("inbox.toastLeadCreated"));
+      toast.success(t("inbox.toastLeadCreated"));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -314,7 +314,7 @@ export function InboxView() {
     mutationFn: (v: { id: string; status: LeadStatus }) => api.leads.update(v.id, { status: v.status }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["leads"] });
-      toast(t("biz.leads.statusUpdated"));
+      toast.success(t("biz.leads.statusUpdated"));
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -715,7 +715,7 @@ export function InboxView() {
                     )}
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
-                <MessageScrollerButton direction="end" />
+                <MessageScrollerButton direction="end" className="size-11 sm:size-9" />
               </MessageScroller>
             </MessageScrollerProvider>
 
@@ -869,7 +869,7 @@ export function InboxView() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="size-7 text-muted-foreground hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        className="size-11 text-muted-foreground hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-9"
                         disabled={summaryMut.isPending && summaryMut.variables === conv.id}
                         onClick={() => summaryMut.mutate(conv.id)}
                         aria-label={t("inbox.aiSummaryRefresh")}
