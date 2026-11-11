@@ -30,7 +30,7 @@ prerequisite · **accepted** = conscious product tradeoff, documented.
 | FN-4 | MED | Knowledge source stranded PROCESSING forever after crash mid-ingest | **fixed** — boot sweep PROCESSING→FAILED in db.ts (idempotent) | db.ts |
 | FN-5 | MED | Agent versioning write-once: no re-publish for ACTIVE agents | **fixed** — publish snapshots a new version when config drifted; "Publish update" button on ACTIVE agents | publish/route.ts, agent-detail |
 | FN-6 | LOW | Partial streamed AI reply not persisted on mid-stream provider failure | **fixed** — partial `visible` persisted as FAILED AI row before SYSTEM row | chat-engine.ts |
-| FN-7 | LOW | Takeover: no RESOLVED guard, last-writer-wins between agents | **fixed** — conditional `updateMany(status != RESOLVED)` → 409 for loser | takeover/route.ts |
+| FN-7 | LOW | Takeover: no RESOLVED guard, last-writer-wins between agents | **fixed** — conditional `updateMany(status != RESOLVED)` → 409 for resurrect-attempts (409 path rolls back cleanly). Per GATE-3: staff-to-staff reassignment on live threads stays allowed BY DESIGN — claim corrected | takeover/route.ts |
 | FN-8 | LOW | Appointment confirm TOCTOU (clash check outside tx) | **fixed** — fresh re-read + clash check + update in one `$transaction` | appointments/[id]/route.ts |
 | FN-9 | LOW | Simulator always targets first ACTIVE agent (no selection) | **fixed** — optional `agentId` (validated ACTIVE in-org) | simulate/route.ts |
 | FE-1 | MED | 21 icon-only buttons below 44px touch target on mobile | **fixed** — `size-11 sm:size-<current>` sweep (desktop preserved); topbar 4 controls = deliberate 055 design freeze (NA) | 6 view files |
@@ -42,7 +42,7 @@ prerequisite · **accepted** = conscious product tradeoff, documented.
 | FE-7 | LOW | Kit DialogFooter hardcoded "Close" | **fixed** — localized `useCloseLabel()` | dialog.tsx |
 | FE-8 | LOW | marketing sections space-y-* instead of gap | **fixed** — flex flex-col gap-* (5 sites) | sections.tsx |
 | FE-9 | LOW | Google Fonts `<link>` instead of next/font | **blocked** — owned by ISSUE-035 (frontend asset hygiene) | layout.tsx |
-| PF-01 | MED | Landing (framer-motion) statically bundled into signed-in `/` route | **fixed** — dynamic import with localized loader | app-root.tsx |
+| PF-01 | MED | Landing (framer-motion) statically bundled into signed-in `/` route | **fixed** — dynamic import with localized loader. Per GATE-4: the landing was NEVER server-rendered (loader-first SPA is pre-existing — the me query is always loading during SSR); title/meta remain the SSR'd SEO surface; `ssr:false` is a non-regression, documented in app-root | app-root.tsx |
 | PF-02 | MED | Only 4/13 views lazy; 10 static in shell chunk | **fixed** — settings/channels/help/leads/appointments now dynamic (inbox + agents cluster stay eager by design) | app-shell.tsx |
 | PF-03 | MED | 18 whole-store `useApp()` subscriptions re-render subtrees on any set() | **fixed** — per-field selector sweep, 12 files | 12 files |
 | PF-04 | LOW | Conversations offset pagination drift + substring scan | **accepted** — masked by client dedupe; keyset/FTS5 deferred to ISSUE-014 (Postgres) | conversations/route.ts |
@@ -70,11 +70,22 @@ prerequisite · **accepted** = conscious product tradeoff, documented.
 - **Themes/devices**: browser-verified AR/RTL + EN/LTR, mobile 390×844, light theme; dark theme verified by token-only styling audit (no raw colors found in app views).
 - **Frozen contracts**: health keys, SSE frames, API_ERROR_CODES, CSRF/orgId/webhook-HMAC/quota invariants, directive tokens — untouched, suite re-verified (238/238).
 
+## Gate round (R2-GATE — independent verifier, GATE PASS)
+
+| ID | Sev | Finding | Disposition |
+|---|---|---|---|
+| GATE-1 | LOW-MED | FN-5 snapshot equality was dead code (DTO embeds version/updatedAt) AND snapshots stored pre-publish status → re-publish never idempotent | **fixed** — config-only fingerprint (`configFingerprint` strips version/updatedAt) + snapshots record the PUBLISHED state (status ACTIVE, claimed version); 2 pin tests added (agent-publish.test.ts) |
+| GATE-2 | LOW | 2FA enable verified password before TOTP → 15/10min password oracle for a session that can never present a valid code | **fixed** — TOTP proof now precedes password verification |
+| GATE-3 | LOW | FN-7 comment/matrix overstated (agent-vs-agent reassignment not arbitrated) | **fixed** — claim corrected; behavior intentional (leads may steal/absorb threads; RESOLVED is the only blocked transition) |
+| GATE-4 | LOW | Landing hero absent from SSR HTML after PF-01 | **closed as non-regression** — verified pre-existing (loader-first SPA; SSR never reached the landing pre-round); documented in app-root comment + PF-01 row |
+| — | note | Sequential double-use reset test pins the observable contract, not the concurrent race; functional fixes lack dedicated runtime pins (SSRF delivery-time, DB-3/5/6/7, FN-4…9) | **accepted** — queued with ISSUE-022 CI wave; P0 matrix rows only claimed what landed |
+| — | note | DNS-rebinding TOCTOU in guardedPublicFetch (fetch re-resolves independently after validation) | **accepted** — same tier as the pre-existing crawler path; IP-pinned sockets belong to ISSUE-014 |
+
 ## DoD battery (final)
 
 | Check | Result |
 |---|---|
-| `bun run test` | **238 passed / 238** (was 174) — 18→22 files |
+| `bun run test` | **240 passed / 240** (was 174) — 18→23 files |
 | `bunx tsc --noEmit` | exit 0 |
 | `bun run lint` | 0 errors (5 pre-existing warnings in untouched files) |
 | Health | `{"ok":true,"service":"wasil-ai","checks":{"db":"up"}}` |

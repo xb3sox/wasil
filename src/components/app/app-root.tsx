@@ -44,7 +44,11 @@ function CloseLabelBridge({ children }: { children: React.ReactNode }) {
 // Landing is split out of the initial bundle (same policy as the shell views):
 // the gate renders the full-screen loader until the me query resolves, so the
 // marketing chunk only downloads after hydration for signed-out visitors.
-// ssr:false: this is a client SPA and the loader fallback covers first paint.
+// ssr:false is safe here: the gate NEVER server-renders the landing (the me
+// query is always loading during SSR — before AND after this round), so the
+// hero was never in the SSR HTML. Server-rendered SEO surface = the page's
+// title/description metadata; the loader-first SPA characteristic is
+// pre-existing architecture (GATE-4 verified non-regression).
 const Landing = dynamic(() => import("@/components/marketing/landing").then((m) => m.Landing), {
   ssr: false,
   loading: () => <FullScreenLoader />,

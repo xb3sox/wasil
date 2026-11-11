@@ -53,12 +53,15 @@ export async function POST(req: NextRequest) {
     if (action === "enable") {
       if (user.totpSecret) throw new HttpError(API_ERROR_CODES.CONFLICT, "التحقق الثنائي مُفعّل مسبقًا", 409);
       if (!secret || !code) throw new HttpError(API_ERROR_CODES.VALIDATION, "أكمل بيانات الإعداد أولًا", 400);
+      // GATE-2 (audit r2): the TOTP proof comes FIRST — password verification
+      // must not become a 15/10min-bucket password oracle for a hijacked
+      // session that can never present a valid code. Same 401 contract.
+      if (!verifyTotp(secret, code)) {
+        throw new HttpError(API_ERROR_CODES.VALIDATION, "الرمز غير صحيح — تأكد من تطابق الوقت وجرّب الرمز التالي", 400);
+      }
       // Audit r2 (FN-3): password re-auth (same 401 contract as /api/auth/password).
       if (!currentPassword || !(await verifyPassword(currentPassword, user.passwordHash))) {
         throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "كلمة المرور الحالية غير صحيحة", 401);
-      }
-      if (!verifyTotp(secret, code)) {
-        throw new HttpError(API_ERROR_CODES.VALIDATION, "الرمز غير صحيح — تأكد من تطابق الوقت وجرّب الرمز التالي", 400);
       }
       await db.user.update({ where: { id: user.id }, data: { totpSecret: encryptField(secret) } });
       await invalidateOtherSessions(user.id, await currentSessionTokenHash());

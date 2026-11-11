@@ -20,11 +20,12 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     // partial commit (HUMAN mode without the join notice, or a notice without
     // the inbox bump) would leave the thread half-taken-over.
     //
-    // Audit r2 (FN-7): the flip is conditional on status != RESOLVED so a
-    // resolved thread cannot be re-activated via the API (the UI hides the
-    // button; the server now enforces it) and two concurrent takeovers are
-    // arbitrated — the loser gets 409 instead of silently overwriting the
-    // winner's assignment.
+    // Audit r2 (FN-7, corrected per GATE-3): the flip is conditional on
+    // status != RESOLVED so a resolved thread cannot be re-activated via the
+    // API (the UI hides the button; the server now enforces it) and the 409
+    // path rolls back cleanly. Reassignment between staff on an active human
+    // thread is ALLOWED by design (lead steals/absorbs a thread); RESOLVED is
+    // the only terminal state the API refuses to resurrect.
     await db.$transaction(async (tx) => {
       const claim = await tx.conversation.updateMany({
         where: { id, orgId: ctx.orgId, status: { not: "RESOLVED" } },

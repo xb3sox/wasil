@@ -13,6 +13,18 @@ import { API_ERROR_CODES } from "@/lib/types";
 // the loser retries the read-increment-insert against the winner's new version.
 const PUBLISH_MAX_ATTEMPTS = 3;
 
+/**
+ * GATE-1 (audit r2): config-only fingerprint for the FN-5 drift check.
+ * `toAgentDTO` embeds `version` and `updatedAt`, which change on EVERY
+ * publish — comparing whole DTOs made identical configs look drifted,
+ * minting a new AgentVersion per click. Both sides pass through the same
+ * serializer + this projection, so key order is stable and comparable.
+ */
+function configFingerprint(dto: object): string {
+  const { version: _version, updatedAt: _updatedAt, ...config } = dto as Record<string, unknown>;
+  return JSON.stringify(config);
+}
+
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireAuth("AGENT_MANAGER");
@@ -36,7 +48,12 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
           orderBy: { version: "desc" },
           select: { snapshot: true },
         });
-        if (lastSnapshot?.snapshot === JSON.stringify(toAgentDTO(agent))) {
+        const unchanged =
+          lastSnapshot &&
+          configFingerprint(JSON.parse(lastSnapshot.snapshot)) === configFingerprint(toAgentDTO(agent));
+        if (unchanged) {
+          // Identical config (covers the concurrent-publisher race: the
+          // winner's snapshot already holds this exact config).
           return jsonOk(toAgentDTO(agent));
         }
       }
@@ -64,7 +81,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
             data: {
               agentId: id,
               version: agent.version + 1,
-              snapshot: JSON.stringify(dto),
+              // Snapshot records the state being PUBLISHED: status flips to
+              // ACTIVE and version to the number being claimed — otherwise
+              // every ACTIVE re-publish would see phantom drift (GATE-1).
+              snapshot: JSON.stringify({ ...dto, status: "ACTIVE", version: agent.version + 1 }),
             },
           }),
         ]);
