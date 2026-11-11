@@ -1,4 +1,5 @@
 import { NextRequest, after } from "next/server";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { jsonError } from "@/lib/server/http";
 import { sha256Field, decryptField } from "@/lib/server/crypto";
@@ -167,9 +168,21 @@ export async function POST(req: NextRequest) {
             const profileName = value?.contacts?.find((c) => c.wa_id === msg.from)?.profile?.name ?? null;
             let contact = await db.contact.findFirst({ where: { orgId: conn.orgId, phone } });
             if (!contact) {
-              contact = await db.contact.create({
-                data: { orgId: conn.orgId, phone, name: profileName, channel: "WHATSAPP" },
-              });
+              // Audit r2 (DB-7): the [orgId, phone] unique arbitrates two
+              // concurrent Meta deliveries from the same number — the loser
+              // re-fetches the winner's row instead of splitting the history.
+              try {
+                contact = await db.contact.create({
+                  data: { orgId: conn.orgId, phone, name: profileName, channel: "WHATSAPP" },
+                });
+              } catch (err) {
+                if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+                  contact = await db.contact.findFirst({ where: { orgId: conn.orgId, phone } });
+                } else {
+                  throw err;
+                }
+              }
+              if (!contact) continue;
             }
 
             // Conversation continuity: one open thread per contact+channel

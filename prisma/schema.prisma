@@ -252,7 +252,11 @@ model Contact {
   appointments  AppointmentRequest[]
 
   @@index([orgId])
-  @@index([orgId, phone])
+  // Audit r2 (DB-7): one contact per (org, phone) is the product contract the
+  // WhatsApp find-or-create assumes — a unique arbitrates concurrent Meta
+  // deliveries (P2002 → re-fetch) instead of splitting a sender's history.
+  // SQLite unique treats NULLs as distinct, so widget contacts stay allowed.
+  @@unique([orgId, phone])
 }
 
 model Conversation {
@@ -295,6 +299,12 @@ model Conversation {
   @@index([agentId])
   @@index([visitorId])
   @@index([orgId, createdAt]) // analytics series bucketing scans org+time
+  // Audit r2 (DB-1/DB-2): retention's contact purge re-points contactId via
+  // ON-DELETE-SET-NULL — without a child-side index SQLite full-scans this
+  // table PER deleted contact row. [orgId, contactId, lastMessageAt] also
+  // serves the WhatsApp thread-continuity lookup (org+contact, newest first).
+  @@index([contactId])
+  @@index([orgId, contactId, lastMessageAt])
 }
 
 model Message {
@@ -343,6 +353,7 @@ model Lead {
   @@index([orgId, status])
   @@index([orgId, createdAt]) // analytics series bucketing scans org+time
   @@index([conversationId]) // per-chat-turn lead lookup
+  @@index([contactId]) // retention contact purge — see Conversation (DB-1)
 }
 
 model AppointmentRequest {
@@ -366,6 +377,7 @@ model AppointmentRequest {
   @@index([orgId, status])
   @@index([conversationId]) // per-chat-turn appointment lookup
   @@index([orgId, createdAt]) // analytics series bucketing scans org+time
+  @@index([contactId]) // retention contact purge — see Conversation (DB-1)
 }
 
 // ───────────────────────── Metering, Analytics, Audit ─────────────────────────
@@ -502,7 +514,9 @@ model ChannelConnection {
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
-  @@index([orgId, channelType])
+  // Audit r2 (DB-6): exactly one connection per org+type — find-or-create
+  // double-submits raced into duplicate PENDING rows before the constraint.
+  @@unique([orgId, channelType])
   @@index([channelType, status]) // cross-tenant webhook lookups filter type+status
   @@index([verifyTokenHash]) // webhook handshake: sha256(hub.verify_token) → tenant
 }

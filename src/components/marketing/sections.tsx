@@ -298,7 +298,7 @@ export function Features() {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature1Desc")}</p>
               {/* Self-contained demo exchange: customer bubble at inline-start,
                   agent reply pushed to inline-end via ms-auto. */}
-              <div className="mt-5 space-y-2.5">
+              <div className="mt-5 flex flex-col gap-2.5">
                 <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
                   {t("landing.bentoArQ")}
                 </p>
@@ -426,7 +426,7 @@ export function Solutions() {
                     answers (inline-end). Logical classes keep it RTL-safe;
                     mt-auto pins the exchange to the card bottom so all four
                     align despite differing copy lengths. */}
-                <div className="mt-auto space-y-2 pt-5" aria-hidden>
+                <div className="mt-auto flex flex-col gap-2 pt-5" aria-hidden>
                   <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-muted/40 px-3 py-1.5 text-xs leading-relaxed">
                     {t(s.qKey)}
                   </p>
@@ -493,7 +493,7 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                         </>
                       )}
                     </p>
-                    <ul className="mt-5 space-y-2.5 border-t border-border/70 pt-4">
+                    <ul className="mt-5 flex flex-col gap-2.5 border-t border-border/70 pt-4">
                       {features.map((f) => (
                         <li key={f} className="flex items-start gap-2 text-sm">
                           <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
@@ -652,7 +652,7 @@ export function SiteFooter() {
           </div>
           <nav aria-label={t("landing.footerProduct")}>
             <h3 className="text-sm font-bold">{t("landing.footerProduct")}</h3>
-            <ul className="mt-4 space-y-2.5">
+            <ul className="mt-4 flex flex-col gap-2.5">
               {FOOTER_ANCHORS.map((a) => (
                 <li key={a.id}>
                   <a
@@ -671,7 +671,7 @@ export function SiteFooter() {
           </nav>
           <nav aria-label={t("landing.footerResources")}>
             <h3 className="text-sm font-bold">{t("landing.footerResources")}</h3>
-            <ul className="mt-4 space-y-2.5">
+            <ul className="mt-4 flex flex-col gap-2.5">
               <li>
                 <a
                   href="/legal/privacy"

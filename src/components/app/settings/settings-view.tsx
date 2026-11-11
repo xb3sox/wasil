@@ -79,7 +79,8 @@ const RETENTION_OPTIONS = [90, 180, 365];
 
 export function SettingsView() {
   const { t } = useI18n();
-  const { activeOrg, activeRole } = useApp();
+  const activeOrg = useApp((s) => s.activeOrg);
+  const activeRole = useApp((s) => s.activeRole);
   // API keys & webhooks are ADMIN+ only on the backend (requireAuth) — the
   // whole tab is hidden below that so VIEWER/SUPPORT_AGENT never see a 403 UI.
   const isAdmin = can(activeRole, "ADMIN");
@@ -126,7 +127,10 @@ export function SettingsView() {
 
 function WorkspaceTab() {
   const { t, lang, setLang } = useI18n();
-  const { activeOrg, activeRole, setActiveOrg, setSettingsDirty } = useApp();
+  const activeOrg = useApp((s) => s.activeOrg);
+  const activeRole = useApp((s) => s.activeRole);
+  const setActiveOrg = useApp((s) => s.setActiveOrg);
+  const setSettingsDirty = useApp((s) => s.setSettingsDirty);
   const qc = useQueryClient();
   const isAdmin = can(activeRole, "ADMIN");
 
@@ -270,7 +274,8 @@ function WorkspaceTab() {
 
 function TeamTab() {
   const { t, lang } = useI18n();
-  const { user, activeRole } = useApp();
+  const user = useApp((s) => s.user);
+  const activeRole = useApp((s) => s.activeRole);
   const qc = useQueryClient();
   const isAdmin = can(activeRole, "ADMIN");
   // F-17: modifying ADMIN rows (role change) is OWNER-only — mirrored from the
@@ -388,6 +393,7 @@ function TeamTab() {
                     <Button
                       variant="outline"
                       size="icon"
+                      className="size-11 sm:size-9"
                       aria-label={t("common.copy")}
                       onClick={async () => {
                         try {
@@ -546,7 +552,7 @@ function TeamTab() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="size-9 text-muted-foreground hover:text-primary"
+                                className="size-11 text-muted-foreground hover:text-primary sm:size-9"
                                 aria-label={t("st.transferAction")}
                                 title={t("st.transferAction")}
                               >
@@ -574,7 +580,7 @@ function TeamTab() {
                         {isAdmin && m.role !== "OWNER" && m.userId !== user?.id ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-destructive" aria-label={t("st.removeMember")}>
+                            <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive sm:size-9" aria-label={t("st.removeMember")}>
                               <Trash2 className="size-4" aria-hidden />
                             </Button>
                           </AlertDialogTrigger>
@@ -683,7 +689,9 @@ function TeamTab() {
 
 function DataTab() {
   const { t } = useI18n();
-  const { activeOrg, activeRole, setActiveOrg } = useApp();
+  const activeOrg = useApp((s) => s.activeOrg);
+  const activeRole = useApp((s) => s.activeRole);
+  const setActiveOrg = useApp((s) => s.setActiveOrg);
   const qc = useQueryClient();
   const isAdmin = can(activeRole, "ADMIN");
   // Server enforces OWNER for org deletion — gating the UI on ADMIN would let
@@ -902,6 +910,7 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
         <Button
           variant="outline"
           size="icon"
+          className="size-11 sm:size-9"
           aria-label={t("common.copy")}
           onClick={async () => {
             try {
@@ -914,7 +923,7 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
         >
           <Copy className="size-4" aria-hidden />
         </Button>
-        <Button variant="ghost" size="icon" aria-label={t("common.close")} onClick={onDismiss}>
+        <Button variant="ghost" size="icon" className="size-11 sm:size-9" aria-label={t("common.close")} onClick={onDismiss}>
           <X className="size-4" aria-hidden />
         </Button>
       </div>
@@ -1321,7 +1330,7 @@ function IntegrationsTab() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="size-9 text-muted-foreground hover:text-foreground"
+                        className="size-11 text-muted-foreground hover:text-foreground sm:size-9"
                         onClick={() => openEditWebhook(w)}
                         aria-label={t("integrations.editWebhook")}
                       >
@@ -1346,7 +1355,7 @@ function IntegrationsTab() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="size-9 text-muted-foreground hover:text-destructive"
+                            className="size-11 text-muted-foreground hover:text-destructive sm:size-9"
                             aria-label={t("integrations.deleteWebhook")}
                           >
                             <Trash2 className="size-4" aria-hidden />
@@ -1469,7 +1478,7 @@ function truncate(s: string, n = 28): string {
 
 function AuditTab() {
   const { t, lang } = useI18n();
-  const { activeRole } = useApp();
+  const activeRole = useApp((s) => s.activeRole);
   const isAdmin = can(activeRole, "ADMIN");
   // The audit API is ADMIN-only — below ADMIN render a locked panel and keep
   // the query disabled instead of firing a request that always 403s.
@@ -1538,7 +1547,7 @@ function AuditTab() {
 
 function SecurityTab() {
   const { t } = useI18n();
-  const { user } = useApp();
+  const user = useApp((s) => s.user);
   const qc = useQueryClient();
 
   // Password change form
@@ -1555,6 +1564,7 @@ function SecurityTab() {
   const [code, setCode] = useState("");
   const [twoFaBusy, setTwoFaBusy] = useState(false);
   const [twoFaError, setTwoFaError] = useState<string | null>(null);
+  const [twoFaPw, setTwoFaPw] = useState(""); // FN-3: password re-auth for enable
   const [resendBusy, setResendBusy] = useState(false);
 
   const twoFaEnabled = !!user?.twoFactorEnabled;
@@ -1603,12 +1613,19 @@ function SecurityTab() {
   const confirmEnable = async () => {
     if (!setup) return;
     setTwoFaError(null);
+    if (!twoFaPw) {
+      setTwoFaError(t("authfix.pwRequired"));
+      return;
+    }
     setTwoFaBusy(true);
     try {
-      await api.auth.twoFa({ action: "enable", secret: setup.secret, code: code.trim() });
+      // Audit r2 (FN-3): enable re-auths with the password — a hijacked
+      // session cannot bolt an attacker TOTP secret onto the account.
+      await api.auth.twoFa({ action: "enable", secret: setup.secret, code: code.trim(), currentPassword: twoFaPw });
       setSetupOpen(false);
       setSetup(null);
       setCode("");
+      setTwoFaPw("");
       toast.success(t("common.success"), { description: t("authfix.twoFaEnabled") });
       await qc.invalidateQueries({ queryKey: ["me"] });
     } catch (err) {
@@ -1720,7 +1737,7 @@ function SecurityTab() {
       </SectionCard>
 
       {/* 2FA enable dialog */}
-      <Dialog open={setupOpen} onOpenChange={(o) => { if (!o) { setSetupOpen(false); setSetup(null); setCode(""); setTwoFaError(null); } }}>
+      <Dialog open={setupOpen} onOpenChange={(o) => { if (!o) { setSetupOpen(false); setSetup(null); setCode(""); setTwoFaPw(""); setTwoFaError(null); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{t("authfix.twoFaSetupTitle")}</DialogTitle>
@@ -1734,7 +1751,7 @@ function SecurityTab() {
                   <code id="twofa-secret" className="flex-1 select-all rounded-md bg-muted px-3 py-2 font-mono text-xs break-all">
                     {setup.secret}
                   </code>
-                  <Button type="button" variant="outline" size="icon" className="size-9 shrink-0" aria-label={t("common.copy")} onClick={async () => {
+                  <Button type="button" variant="outline" size="icon" className="size-11 shrink-0 sm:size-9" aria-label={t("common.copy")} onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(setup.secret);
                       toast.success(t("common.success"), { description: t("common.copied") });
@@ -1760,6 +1777,20 @@ function SecurityTab() {
                   placeholder="123456"
                 />
               </div>
+              {/* FN-3: password re-auth — same proof as password change. */}
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="twofa-pw">{t("authfix.pwCurrent")}</Label>
+                <Input
+                  id="twofa-pw"
+                  type="password"
+                  dir="ltr"
+                  autoComplete="current-password"
+                  required
+                  value={twoFaPw}
+                  onChange={(e) => setTwoFaPw(e.target.value)}
+                  className="text-start"
+                />
+              </div>
               {twoFaError && (
                 <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {twoFaError}
@@ -1771,7 +1802,7 @@ function SecurityTab() {
             <Button variant="outline" onClick={() => { setSetupOpen(false); setSetup(null); setCode(""); }}>
               {t("common.cancel")}
             </Button>
-            <Button onClick={confirmEnable} disabled={twoFaBusy || code.trim().length !== 6}>
+            <Button onClick={confirmEnable} disabled={twoFaBusy || code.trim().length !== 6 || !twoFaPw}>
               {twoFaBusy && <Spinner />}
               {t("authfix.twoFaConfirm")}
             </Button>

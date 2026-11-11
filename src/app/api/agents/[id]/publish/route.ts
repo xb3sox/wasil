@@ -25,8 +25,21 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       // insert will claim.
       const agent = await getOrgAgent(ctx.orgId, id);
       if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "الوكيل غير موجود", 404);
-      // A racing publisher already won — return its result instead of failing.
-      if (agent.status === "ACTIVE") return jsonOk(toAgentDTO(agent));
+      // Audit r2 (FN-5): an ACTIVE agent can re-publish — edits apply live via
+      // PATCH, so "publish update" snapshots a new version when the config
+      // drifted from the last snapshot. Identical content is idempotent,
+      // which also preserves the concurrent-publisher arbitration (the
+      // racing winner already snapshotted this exact config).
+      if (agent.status === "ACTIVE") {
+        const lastSnapshot = await db.agentVersion.findFirst({
+          where: { agentId: id },
+          orderBy: { version: "desc" },
+          select: { snapshot: true },
+        });
+        if (lastSnapshot?.snapshot === JSON.stringify(toAgentDTO(agent))) {
+          return jsonOk(toAgentDTO(agent));
+        }
+      }
 
       const dto = toAgentDTO(agent);
       const errors = validateForPublish({

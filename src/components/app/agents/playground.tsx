@@ -212,7 +212,7 @@ export function Playground({
         <div className="flex items-end gap-2">
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button type="button" variant="ghost" size="icon" onClick={reset} className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t("agents.pgNew")}>
+              <Button type="button" variant="ghost" size="icon" onClick={reset} className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-9" aria-label={t("agents.pgNew")}>
                 <RotateCcw className="size-4" aria-hidden />
               </Button>
             </TooltipTrigger>
@@ -228,7 +228,7 @@ export function Playground({
             rows={1}
             className="scroll-slim min-h-9 flex-1 resize-none"
           />
-          <Button type="button" size="icon" onClick={() => send()} disabled={streaming || !input.trim()} aria-label={t("agents.pgSend")} className="shrink-0">
+          <Button type="button" size="icon" onClick={() => send()} disabled={streaming || !input.trim()} aria-label={t("agents.pgSend")} className="size-11 sm:size-9 shrink-0">
             {streaming ? <Spinner /> : <SendHorizontal className="flip-rtl size-4" aria-hidden />}
             <span className="sr-only">{t("agents.pgSend")}</span>
           </Button>

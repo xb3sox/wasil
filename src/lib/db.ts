@@ -18,4 +18,15 @@ export const db =
 void db.$queryRawUnsafe("PRAGMA journal_mode=WAL;").catch(() => {});
 void db.$queryRawUnsafe("PRAGMA busy_timeout=5000;").catch(() => {});
 
+// Audit r2 (FN-4): ingest is synchronous in-request — a crash/restart mid-
+// embedding used to strand KnowledgeSource rows in PROCESSING forever (never
+// retrieved by RAG, polled by the UI every 3s, reprocessable only by hand).
+// Boot marks any such row FAILED with the standard retry copy; idempotent.
+void db.knowledgeSource
+  .updateMany({
+    where: { status: "PROCESSING" },
+    data: { status: "FAILED", error: "انقطعت المعالجة بسبب إعادة تشغيل الخدمة — أعد المعالجة", lastProcessedAt: new Date() },
+  })
+  .catch(() => {});
+
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db

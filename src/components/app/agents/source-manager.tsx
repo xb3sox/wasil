@@ -57,7 +57,7 @@ export function SourceManager({
   errorState?: React.ReactNode;
 }) {
   const { t, lang } = useI18n();
-  const { activeRole } = useApp();
+  const activeRole = useApp((s) => s.activeRole);
   const qc = useQueryClient();
   const canManage = can(activeRole, "AGENT_MANAGER");
 

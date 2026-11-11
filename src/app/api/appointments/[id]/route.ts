@@ -30,33 +30,45 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (data.status && !TRANSITIONS[appt.status]?.includes(data.status)) {
       throw new HttpError("VALIDATION", `لا يمكن تغيير حالة الطلب من "${appt.status}" إلى "${data.status}"`, 400);
     }
-    // Double-booking guard: confirming a slot that another REQUESTED/CONFIRMED
-    // request already holds for the same service+date+time would book two
-    // customers into one slot. Reject with 409 before the transition.
-    if (data.status === "CONFIRMED" && appt.status === "REQUESTED") {
-      const clash = await db.appointmentRequest.findFirst({
-        where: {
-          orgId: ctx.orgId,
-          service: appt.service,
-          preferredDate: appt.preferredDate,
-          preferredTime: appt.preferredTime,
-          id: { not: appt.id },
-          status: { in: ["REQUESTED", "CONFIRMED"] },
-        },
-        select: { id: true },
-      });
-      if (clash) {
-        throw new HttpError(
-          API_ERROR_CODES.CONFLICT,
-          "يوجد موعد آخر لنفس الخدمة في نفس التاريخ والوقت — اختر وقتًا مختلفًا",
-          409,
-        );
+    // Audit r2 (FN-8): double-booking guard + the status transition run inside
+    // ONE transaction against a FRESH read — two concurrent confirms of the
+    // same slot used to both pass the check-then-act window and both book.
+    const updated = await db.$transaction(async (tx) => {
+      const fresh = await tx.appointmentRequest.findUnique({ where: { id } });
+      if (!fresh || fresh.orgId !== ctx.orgId) {
+        throw new HttpError(API_ERROR_CODES.NOT_FOUND, "طلب الموعد غير موجود", 404);
       }
-    }
-    const updated = await db.appointmentRequest.update({
-      where: { id },
-      data,
-      include: { contact: { select: { name: true } } },
+      if (data.status && !TRANSITIONS[fresh.status]?.includes(data.status)) {
+        throw new HttpError("VALIDATION", `لا يمكن تغيير حالة الطلب من "${fresh.status}" إلى "${data.status}"`, 400);
+      }
+      // Double-booking guard: confirming a slot that another REQUESTED/CONFIRMED
+      // request already holds for the same service+date+time would book two
+      // customers into one slot. Reject with 409 before the transition.
+      if (data.status === "CONFIRMED" && fresh.status === "REQUESTED") {
+        const clash = await tx.appointmentRequest.findFirst({
+          where: {
+            orgId: ctx.orgId,
+            service: fresh.service,
+            preferredDate: fresh.preferredDate,
+            preferredTime: fresh.preferredTime,
+            id: { not: fresh.id },
+            status: { in: ["REQUESTED", "CONFIRMED"] },
+          },
+          select: { id: true },
+        });
+        if (clash) {
+          throw new HttpError(
+            API_ERROR_CODES.CONFLICT,
+            "يوجد موعد آخر لنفس الخدمة في نفس التاريخ والوقت — اختر وقتًا مختلفًا",
+            409,
+          );
+        }
+      }
+      return tx.appointmentRequest.update({
+        where: { id },
+        data,
+        include: { contact: { select: { name: true } } },
+      });
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.APPOINTMENT_UPDATE, resourceRef: id, metadata: data as Record<string, unknown> });
     return jsonOk(toAppointmentDTO(updated));

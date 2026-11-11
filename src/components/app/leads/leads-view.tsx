@@ -75,7 +75,8 @@ const PHONE_RE = /^\+?[0-9\s-]{8,20}$/;
 
 export function LeadsView() {
   const { t, lang, dir } = useI18n();
-  const { activeRole, navigate } = useApp();
+  const activeRole = useApp((s) => s.activeRole);
+  const navigate = useApp((s) => s.navigate);
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
 
@@ -478,7 +479,7 @@ function LeadSheetBody({
   onOpenConversation: (conversationId: string) => void;
 }) {
   const { t, lang } = useI18n();
-  const { activeRole } = useApp();
+  const activeRole = useApp((s) => s.activeRole);
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
 

@@ -78,7 +78,9 @@ const CHANNEL_LABEL: Record<string, string> = {
 
 export function OverviewView() {
   const { t, lang } = useI18n();
-  const { user, navigate, activeRole } = useApp();
+  const user = useApp((s) => s.user);
+  const navigate = useApp((s) => s.navigate);
+  const activeRole = useApp((s) => s.activeRole);
   const qc = useQueryClient();
 
   const firstName = user?.name?.split(/\s+/)[0] ?? "";
@@ -187,7 +189,7 @@ export function OverviewView() {
               <span className="text-xs font-semibold tabular-nums text-foreground" aria-label={t("ov.progressLabel", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}>
                 {t("ov.progressFraction", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}
               </span>
-              <Button variant="ghost" size="icon" className="size-9 text-muted-foreground" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
+              <Button variant="ghost" size="icon" className="size-11 text-muted-foreground sm:size-9" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
                 <EyeOff className="size-4" />
               </Button>
             </div>

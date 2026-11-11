@@ -52,7 +52,8 @@ function MeterError({ label, onRetry, retryText }: { label: string; onRetry: () 
 
 export function BillingView() {
   const { t, lang } = useI18n();
-  const { activeOrg, activeRole } = useApp();
+  const activeOrg = useApp((s) => s.activeOrg);
+  const activeRole = useApp((s) => s.activeRole);
   const qc = useQueryClient();
   const [pendingPlan, setPendingPlan] = useState<PlanDef | null>(null);
 

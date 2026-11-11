@@ -22,15 +22,10 @@ import {
   Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown,
   AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X, LifeBuoy,
 } from "lucide-react";
-import { HelpView } from "./help/help-view";
 import { AgentsView } from "./agents/agents-view";
 import { AgentDetail } from "./agents/agent-detail";
 import { KnowledgeView } from "./knowledge/knowledge-view";
 import { InboxView } from "./inbox/inbox-view";
-import { LeadsView } from "./leads/leads-view";
-import { AppointmentsView } from "./appointments/appointments-view";
-import { ChannelsView } from "./channels/channels-view";
-import { SettingsView } from "./settings/settings-view";
 import dynamic from "next/dynamic";
 
 // PageSpinner's label is required (A11Y-01) and the dynamic() fallbacks below
@@ -46,6 +41,11 @@ function LocalizedPageSpinner() {
 // client, and the lazy chunks need window anyway.
 // Overview joins the lazy set too (ARCH-03): its hero carries recharts, so
 // without the split the very first paint still paid for the chart bundle.
+// The admin/business surfaces (leads, appointments, channels, settings) and
+// the help center follow the same policy — none of them is the first paint
+// and each pulls its own dep weight. Inbox and the agents cluster (view +
+// detail) stay eager: inbox is the highest-frequency work surface and agent
+// detail opens straight from agent cards on the eager agents view.
 const OverviewView = dynamic(() => import("./overview/overview-view").then((m) => m.OverviewView), {
   ssr: false,
   loading: () => <LocalizedPageSpinner />,
@@ -59,6 +59,26 @@ const PlatformView = dynamic(() => import("./platform/platform-view").then((m) =
   loading: () => <LocalizedPageSpinner />,
 });
 const BillingView = dynamic(() => import("./billing/billing-view").then((m) => m.BillingView), {
+  ssr: false,
+  loading: () => <LocalizedPageSpinner />,
+});
+const LeadsView = dynamic(() => import("./leads/leads-view").then((m) => m.LeadsView), {
+  ssr: false,
+  loading: () => <LocalizedPageSpinner />,
+});
+const AppointmentsView = dynamic(() => import("./appointments/appointments-view").then((m) => m.AppointmentsView), {
+  ssr: false,
+  loading: () => <LocalizedPageSpinner />,
+});
+const ChannelsView = dynamic(() => import("./channels/channels-view").then((m) => m.ChannelsView), {
+  ssr: false,
+  loading: () => <LocalizedPageSpinner />,
+});
+const SettingsView = dynamic(() => import("./settings/settings-view").then((m) => m.SettingsView), {
+  ssr: false,
+  loading: () => <LocalizedPageSpinner />,
+});
+const HelpView = dynamic(() => import("./help/help-view").then((m) => m.HelpView), {
   ssr: false,
   loading: () => <LocalizedPageSpinner />,
 });

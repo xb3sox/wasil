@@ -5,6 +5,30 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-063] — 2026-11-11 — Production-readiness audit R2 (5 parallel auditors, 44 findings dispositioned)
+
+Second full audit round (after 062): security & API, database, frontend/RTL/i18n,
+functionality/journeys, performance/test-gaps — every finding dispositioned in
+`docs/archive/2026-11-11-audit-r2-matrix.md`. Fixed this round:
+
+- **Security:** delivery-time SSRF closed (`guardedPublicFetch` per-hop checks +
+  manual redirects on webhook deliver/test + custom actions), email HTML
+  escaping, forgot-password per-email mail-bomb bucket, 2FA enable password
+  re-auth (server + dialog), 2FA lost-device recovery (reset clears TOTP).
+- **Data:** 5 new schema indexes/uniques (contact-purge full scans eliminated,
+  WhatsApp thread lookup, channel/contact race uniques + P2002 fallbacks, 3 dup
+  contacts deduped), retention now purges Notification/AnalyticsEvent (PII
+  cutoff), conditional single-use email tokens, crashed-ingest boot sweep.
+- **Functionality:** ACTIVE agents re-publish (version snapshots + Publish
+  update), partial AI replies persist on mid-stream failure, takeover RESOLVED
+  guard + 409 arbitration, appointment double-booking TOCTOU closed, simulator
+  agent selection.
+- **Frontend/perf:** 21-site touch-target sweep, /login h1, share-page semantic
+  tokens, help-view PageHeader, localized DialogFooter, marketing gap grammar;
+  Landing + 5 views lazy-loaded, 18 whole-store subscriptions → selectors.
+- **Tests:** 174 → **238 green** — auth-flows, api-key-auth, team-lifecycle
+  (P0) + i18n AR/EN parity pins.
+
 ## [ISSUE-057…061] — 2026-11-10 — Design-system waves 2–5 executed (056 fix plan complete)
 
 All five wave issues from the ISSUE-056 design-system audit executed and closed —

@@ -77,7 +77,7 @@ function bootPreviewWidget(publicId: string) {
 
 function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }) {
   const { t } = useI18n();
-  const { navigate } = useApp();
+  const navigate = useApp((s) => s.navigate);
   const qc = useQueryClient();
   const [selectedId, setSelectedId] = useState("");
   const [origin] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
@@ -217,7 +217,7 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
 
 function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], Error> }) {
   const { t } = useI18n();
-  const { navigate } = useApp();
+  const navigate = useApp((s) => s.navigate);
   const qc = useQueryClient();
 
   const [phone, setPhone] = useState("");

@@ -59,7 +59,8 @@ function ActionIcon({ status, className }: { status: AppointmentStatus; classNam
 
 export function AppointmentsView() {
   const { t, lang } = useI18n();
-  const { activeRole, navigate } = useApp();
+  const activeRole = useApp((s) => s.activeRole);
+  const navigate = useApp((s) => s.navigate);
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
 
@@ -242,7 +243,7 @@ export function AppointmentsView() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="size-9 text-muted-foreground hover:text-primary"
+                              className="size-11 text-muted-foreground hover:text-primary sm:size-9"
                               aria-label={t("biz.leads.openConversation")}
                               title={t("biz.leads.openConversation")}
                               onClick={() => navigate("inbox", { conversationId: a.conversationId as string })}
@@ -256,6 +257,7 @@ export function AppointmentsView() {
                                 <Button
                                   variant="ghost"
                                   size="icon"
+                                  className="size-11 sm:size-9"
                                   aria-label={`${t("biz.appointments.viewAria")} — ${a.service}`}
                                 >
                                   <Ellipsis className="size-4" aria-hidden />

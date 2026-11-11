@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { retrieve, citationsOf } from "./rag";
 import { runAgentTurn, parseDirectives, detectLanguage, ESCALATION_REASONS, type StreamEvent } from "./ai";
@@ -7,7 +8,7 @@ import { hashToken } from "./auth";
 import { audit, AUDIT_ACTIONS } from "./audit";
 import { createNotifications, emitWebhooks } from "./integrations";
 import { toAgentDTO } from "./serialize";
-import { assertSafeWebhookUrl } from "./ingest";
+import { assertSafeWebhookUrl, guardedPublicFetch } from "./ingest";
 import { logError } from "./logger";
 import type { MessageMeta, AgentActions } from "@/lib/types";
 
@@ -302,7 +303,15 @@ async function executeCustomAction(action: CustomAction, userMessage: string): P
       }
       init.body = action.body ?? "";
     }
-    const res = await fetch(url, init);
+    // Audit r2 (SEC-1): visitor-triggered fetches get the same per-hop SSRF
+    // defense as webhook delivery — DNS flip / redirect pivot → caught below
+    // and surfaced as a non-fatal "failed" note for the prompt.
+    const res = await guardedPublicFetch(url, {
+      method: action.method,
+      headers,
+      body: typeof init.body === "string" ? init.body : undefined,
+      signal: init.signal ?? undefined,
+    });
     if (!res.ok) return `failed: HTTP ${res.status}`;
     // JSON responses are deliberately left as raw text (prompt contract).
     const text = (await res.text()).slice(0, ACTION_LIMITS.resultMaxChars);
@@ -538,6 +547,15 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       } else if (ev.type === "error") {
         failed = true;
         yield ev;
+        // Audit r2 (FN-6): a mid-stream provider failure must not erase what
+        // the visitor already saw live — persist the partial reply (delivery
+        // FAILED) before the SYSTEM row, so the next poll/reload matches the
+        // widget instead of silently dropping the visible turn.
+        if (visible.trim()) {
+          await db.message.create({
+            data: { conversationId: conversation.id, orgId, senderType: "AI", content: visible, deliveryStatus: "FAILED" },
+          });
+        }
         await db.message.create({
           data: { conversationId: conversation.id, orgId, senderType: "SYSTEM", content: ev.message ?? "تعذر توليد الرد", deliveryStatus: "FAILED" },
         });
@@ -621,9 +639,20 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       // One lead per conversation — the model may re-emit [[LEAD]] on later turns.
       const existingLead = await db.lead.findFirst({ where: { conversationId: conversation.id } });
       if (!existingLead) {
-        const contact = conversation.contactId
-          ? null
-          : await db.contact.create({ data: { orgId, name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, channel, visitorId: params.visitorId ?? null } });
+        // Audit r2 (DB-7): (orgId, phone) unique arbitrates concurrent captures
+        // for the same number — the loser adopts the winner's contact row.
+        let contact: { id: string } | null = null;
+        if (!conversation.contactId) {
+          try {
+            contact = await db.contact.create({ data: { orgId, name: lead.name ?? "عميل محتمل", phone: lead.phone ?? null, channel, visitorId: params.visitorId ?? null } });
+          } catch (err) {
+            if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002" && lead.phone) {
+              contact = await db.contact.findFirst({ where: { orgId, phone: lead.phone }, select: { id: true } });
+            } else {
+              throw err;
+            }
+          }
+        }
         // ARCH-02 (audit): capture the created row — the webhook payload used
         // to pass the CONVERSATION id as leadId, so consumers keyed records to
         // a nonexistent lead.

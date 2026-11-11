@@ -55,9 +55,9 @@ export default async function AgentSharePage({ params }: PageParams) {
     return (
       <main
         dir={lang === "ar" ? "rtl" : "ltr"}
-        className="flex min-h-dvh items-center justify-center bg-gradient-to-b from-teal-50/70 to-white p-6"
+        className="flex min-h-dvh items-center justify-center bg-background p-6"
       >
-        <div className="w-full max-w-sm rounded-3xl border border-black/5 bg-white p-8 text-center shadow-sm">
+        <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
           <div
             className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-bold text-white"
             style={{ backgroundColor: WIDGET_DEFAULT_COLOR }}
@@ -65,11 +65,11 @@ export default async function AgentSharePage({ params }: PageParams) {
           >
             و
           </div>
-          <h1 className="text-lg font-semibold text-gray-900">{dict.notAvailable}</h1>
-          <p className="mt-2 text-sm leading-relaxed text-gray-500">{dict.notAvailableDesc}</p>
+          <h1 className="text-lg font-semibold text-foreground">{dict.notAvailable}</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{dict.notAvailableDesc}</p>
           {/* dir="auto": poweredBy is a localized mixed AR/Latin string — a
               forced LTR base direction scrambled the Arabic run order. */}
-          <p className="mt-6 text-xs text-gray-400" dir="auto">
+          <p className="mt-6 text-xs text-muted-foreground/70" dir="auto">
             {dict.poweredBy}
           </p>
         </div>

@@ -30,11 +30,17 @@ export async function GET(req: NextRequest) {
     if (token.length >= 10) {
       const record = await db.emailToken.findUnique({ where: { tokenHash: hashToken(token) } });
       if (record && record.type === "VERIFY" && !record.usedAt && record.expiresAt.getTime() > Date.now()) {
-        await db.$transaction([
-          db.user.update({ where: { id: record.userId }, data: { emailVerified: new Date() } }),
-          db.emailToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-        ]);
-        ok = true;
+        // Audit r2 (DB-5): conditional consumption — concurrent double-clicks
+        // of the same link race the read; only one wins the updateMany.
+        await db.$transaction(async (tx) => {
+          const consumed = await tx.emailToken.updateMany({
+            where: { id: record.id, usedAt: null },
+            data: { usedAt: new Date() },
+          });
+          if (consumed.count === 0) return;
+          await tx.user.update({ where: { id: record.userId }, data: { emailVerified: new Date() } });
+          ok = true;
+        });
       }
     }
     const base = await baseUrl();

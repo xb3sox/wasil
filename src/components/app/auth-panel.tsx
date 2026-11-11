@@ -133,7 +133,8 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const router = useRouter();
-  const { setUser, setActiveOrg } = useApp();
+  const setUser = useApp((s) => s.setUser);
+  const setActiveOrg = useApp((s) => s.setActiveOrg);
   // Deep links: ?invite=TOKEN (team invite) and ?reset=TOKEN (password reset
   // link from the email) and ?verified=1|0 (email-verification outcome).
   // ?mode=signup preselects sign-up for the landing "Start free" funnel.
@@ -334,7 +335,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
       {/* Brand anchor + centered heading — standard modal-auth hierarchy. */}
       <div className="text-center">
         <BrandMark size={44} className="mx-auto mb-3 ring-1 ring-border" />
-        <h2 className="text-balance text-xl font-bold tracking-tight rtl:tracking-normal">{heading}</h2>
+        <h1 className="text-balance text-xl font-bold tracking-tight rtl:tracking-normal">{heading}</h1>
         <p className="mt-1 text-pretty text-sm text-muted-foreground">{subheading}</p>
       </div>
 
@@ -591,7 +592,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
 export function CreateOrgPanel() {
   const { t } = useI18n();
   const qc = useQueryClient();
-  const { setActiveOrg } = useApp();
+  const setActiveOrg = useApp((s) => s.setActiveOrg);
   const [name, setName] = React.useState("");
   const [industry, setIndustry] = React.useState("");
   const [busy, setBusy] = React.useState(false);

@@ -7,7 +7,7 @@ import { useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { EmptyState, SearchField, IconChip } from "@/components/shared/ui-bits";
+import { EmptyState, IconChip, PageHeader, SearchField } from "@/components/shared/ui-bits";
 import { HELP_CATEGORIES } from "@/components/app/help/help-faq";
 import { cn } from "@/lib/utils";
 
@@ -105,9 +105,7 @@ export function HelpView() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      {/* PageHeader-consistent scale (text-xl → sm:text-2xl), like every view. */}
-      <h1 className="text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{c.title}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{c.sub}</p>
+      <PageHeader title={c.title} subtitle={c.sub} />
 
       {/* 1 — Search first: filters every answer as you type (shared SearchField, ISSUE-059). */}
       <SearchField

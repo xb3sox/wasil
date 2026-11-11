@@ -79,11 +79,12 @@ function contactTitle(c: ConversationDTO, guest: string): string {
 
 export function InboxView() {
   const { t, lang } = useI18n();
-  const { activeRole, navigate } = useApp();
+  const activeRole = useApp((s) => s.activeRole);
+  const navigate = useApp((s) => s.navigate);
   const canAgent = can(activeRole, "SUPPORT_AGENT");
   const qc = useQueryClient();
 
-  // Deep-link: consume useApp().conversationId once, then clear it via navigate("inbox").
+  // Deep-link: consume useApp((s) => s.conversationId) once, then clear it via navigate("inbox").
   const deepId = useApp((s) => s.conversationId);
   const [selectedId, setSelectedId] = React.useState<string | null>(deepId);
   const [pane, setPane] = React.useState<"list" | "chat" | "details">(deepId ? "chat" : "list");

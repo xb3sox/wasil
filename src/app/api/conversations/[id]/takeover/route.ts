@@ -19,11 +19,20 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     // F-07 (audit): the takeover is three writes that must land together — a
     // partial commit (HUMAN mode without the join notice, or a notice without
     // the inbox bump) would leave the thread half-taken-over.
+    //
+    // Audit r2 (FN-7): the flip is conditional on status != RESOLVED so a
+    // resolved thread cannot be re-activated via the API (the UI hides the
+    // button; the server now enforces it) and two concurrent takeovers are
+    // arbitrated — the loser gets 409 instead of silently overwriting the
+    // winner's assignment.
     await db.$transaction(async (tx) => {
-      await tx.conversation.update({
-        where: { id },
+      const claim = await tx.conversation.updateMany({
+        where: { id, orgId: ctx.orgId, status: { not: "RESOLVED" } },
         data: { handlingMode: "HUMAN", status: "HUMAN_HANDLING", assignedUserId: ctx.userId },
       });
+      if (claim.count === 0) {
+        throw new HttpError(API_ERROR_CODES.CONFLICT, "المحادثة مغلقة أو استُلمت للتو — حدّث الصفحة", 409);
+      }
       await tx.message.create({
         data: {
           conversationId: id, orgId: ctx.orgId, senderType: "SYSTEM",

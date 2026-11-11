@@ -25,6 +25,14 @@ export async function POST(req: NextRequest) {
     }
     const { email } = await parseBody(req, schema);
 
+    // Audit r2 (SEC-4): per-email bucket — header rotation (XFF spoofing,
+    // proxies) defeats the IP key, so a botnet could otherwise mail-bomb a
+    // known victim address. Mirrors the login route's per-email bucket.
+    const rlEmail = await rateLimitAsync(`forgot:email:${email.toLowerCase()}`, 3, 60 * 60_000);
+    if (!rlEmail.ok) {
+      throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة", 429);
+    }
+
     const user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
     if (user) {
       const token = await createEmailToken(user.id, "RESET", RESET_TTL_MS);

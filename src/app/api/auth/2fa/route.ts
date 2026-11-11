@@ -5,7 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { requireUser } from "@/lib/server/guard";
 import { generateTotpSecret, verifyTotp, otpauthUri } from "@/lib/server/totp";
 import { encryptField, decryptField } from "@/lib/server/crypto";
-import { invalidateOtherSessions, currentSessionTokenHash } from "@/lib/server/auth";
+import { invalidateOtherSessions, currentSessionTokenHash, verifyPassword } from "@/lib/server/auth";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { rateLimitAsync } from "@/lib/server/ratelimit-async";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -14,6 +14,10 @@ const schema = z.object({
   action: z.enum(["setup", "enable", "disable"]),
   secret: z.string().min(16).max(64).optional(),
   code: z.string().max(10).optional(),
+  // Audit r2 (FN-3): enable re-auths with the current password — a hijacked
+  // session must not be able to bolt an attacker-owned TOTP secret onto the
+  // account (which would lock the real owner out at next login).
+  currentPassword: z.string().min(1).max(200).optional(),
 });
 
 /**
@@ -35,7 +39,7 @@ export async function POST(req: NextRequest) {
     if (!rl.ok) {
       throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة", 429);
     }
-    const { action, secret, code } = await parseBody(req, schema);
+    const { action, secret, code, currentPassword } = await parseBody(req, schema);
 
     const user = await db.user.findUnique({ where: { id: authUser.id } });
     if (!user) throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "Authentication required", 401);
@@ -49,6 +53,10 @@ export async function POST(req: NextRequest) {
     if (action === "enable") {
       if (user.totpSecret) throw new HttpError(API_ERROR_CODES.CONFLICT, "التحقق الثنائي مُفعّل مسبقًا", 409);
       if (!secret || !code) throw new HttpError(API_ERROR_CODES.VALIDATION, "أكمل بيانات الإعداد أولًا", 400);
+      // Audit r2 (FN-3): password re-auth (same 401 contract as /api/auth/password).
+      if (!currentPassword || !(await verifyPassword(currentPassword, user.passwordHash))) {
+        throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "كلمة المرور الحالية غير صحيحة", 401);
+      }
       if (!verifyTotp(secret, code)) {
         throw new HttpError(API_ERROR_CODES.VALIDATION, "الرمز غير صحيح — تأكد من تطابق الوقت وجرّب الرمز التالي", 400);
       }

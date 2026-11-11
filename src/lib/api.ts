@@ -272,7 +272,7 @@ export const api = {
     changePassword: (currentPassword: string, newPassword: string) =>
       post<{ ok: true }>("/api/auth/password", { currentPassword, newPassword }),
     resendVerification: () => post<{ ok: true }>("/api/auth/resend-verification", {}),
-    twoFa: (data: { action: "setup" | "enable" | "disable"; secret?: string; code?: string }) =>
+    twoFa: (data: { action: "setup" | "enable" | "disable"; secret?: string; code?: string; currentPassword?: string }) =>
       post<{ secret?: string; uri?: string; twoFactorEnabled?: boolean }>("/api/auth/2fa", data),
   },
   org: {

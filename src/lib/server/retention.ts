@@ -14,6 +14,12 @@ import { logInfo } from "./logger";
  * - AuditLog — compliance record, kept for the life of the tenant.
  * - Knowledge chunks/sources — business content, not customer PII.
  *
+ * Audit r2 (DB-3): AnalyticsEvent and Notification ARE deleted per-org past
+ * the cutoff — Notification rows embed contact PII (lead name/phone in the
+ * escalation/lead titles), so they must not outlive the contacts they
+ * describe; AnalyticsEvent is one+ row per chat turn and would grow
+ * unbounded. Their aggregates in the analytics view are derived data.
+ *
  * Global hygiene (independent of org settings): expired email tokens, expired
  * sessions, and PENDING invites past their 7-day expiry (deleted — their
  * accept path already rejects by expiresAt, and removal frees the
@@ -29,6 +35,8 @@ export interface SweepResult {
   appointments: number;
   contacts: number;
   usageRecords: number;
+  notifications: number;
+  analyticsEvents: number;
   emailTokens: number;
   sessions: number;
   invitesExpired: number;
@@ -54,6 +62,8 @@ async function sweep(): Promise<SweepResult> {
     appointments: 0,
     contacts: 0,
     usageRecords: 0,
+    notifications: 0,
+    analyticsEvents: 0,
     emailTokens: 0,
     sessions: 0,
     invitesExpired: 0,
@@ -87,11 +97,21 @@ async function sweep(): Promise<SweepResult> {
     const usage = await db.usageRecord.deleteMany({
       where: { orgId: org.id, createdAt: { lt: cutoff } },
     });
+    // Audit r2 (DB-3): PII-bearing notifications (lead name/phone in titles)
+    // and the per-turn analytics stream follow the same cutoff.
+    const notifs = await db.notification.deleteMany({
+      where: { orgId: org.id, createdAt: { lt: cutoff } },
+    });
+    const analytics = await db.analyticsEvent.deleteMany({
+      where: { orgId: org.id, occurredAt: { lt: cutoff } },
+    });
     result.conversations += convs.count;
     result.leads += leads.count;
     result.appointments += appts.count;
     result.contacts += contacts.count;
     result.usageRecords += usage.count;
+    result.notifications += notifs.count;
+    result.analyticsEvents += analytics.count;
   }
 
   // Global hygiene — grace windows avoid racing legitimate in-flight flows.
@@ -115,6 +135,8 @@ async function sweep(): Promise<SweepResult> {
     result.appointments ||
     result.contacts ||
     result.usageRecords ||
+    result.notifications ||
+    result.analyticsEvents ||
     result.emailTokens ||
     result.sessions ||
     result.invitesExpired

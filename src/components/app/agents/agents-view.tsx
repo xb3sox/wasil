@@ -28,7 +28,8 @@ const FILTERS: StatusFilter[] = ["ALL", "DRAFT", "ACTIVE", "PAUSED", "ARCHIVED"]
 
 export function AgentsView() {
   const { t } = useI18n();
-  const { navigate, activeRole } = useApp();
+  const navigate = useApp((s) => s.navigate);
+  const activeRole = useApp((s) => s.activeRole);
   const qc = useQueryClient();
   const canManage = can(activeRole, "AGENT_MANAGER");
   // DELETE /api/agents/[id] is ADMIN-gated server-side — the menu item is
@@ -309,7 +310,7 @@ function AgentCard({
             <Tooltip>
               <TooltipTrigger asChild>
                 <span tabIndex={-1} className="inline-block rounded-md">
-                  <Button variant="ghost" size="icon" className="size-9" disabled aria-label={t("common.actions")}>
+                  <Button variant="ghost" size="icon" className="size-11 sm:size-9" disabled aria-label={t("common.actions")}>
                     <Ellipsis className="size-4" aria-hidden />
                   </Button>
                 </span>

@@ -6,6 +6,7 @@ import { parseJson } from "./json";
 import { decryptField } from "./crypto";
 import { API_ERROR_CODES, type NotificationType, type WebhookEvent } from "@/lib/types";
 import { logError, logWarn } from "./logger";
+import { guardedPublicFetch } from "./ingest";
 
 // ───────────────────────── Public API keys ─────────────────────────
 
@@ -114,7 +115,11 @@ async function deliver(
   const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
   let status = 0;
   try {
-    const res = await fetch(endpoint.url, {
+    // Audit r2 (SEC-1): delivery-time SSRF defense — per-hop host re-validation
+    // + manual redirect following (see ingest.guardedPublicFetch). DNS flips
+    // and 302 pivots to internal hosts fail here as transport errors →
+    // status 0 → failCount bookkeeping / auto-quarantine as before.
+    const res = await guardedPublicFetch(endpoint.url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -126,7 +131,7 @@ async function deliver(
     });
     status = res.status;
   } catch {
-    status = 0; // network error / timeout
+    status = 0; // network error / timeout / blocked internal hop
   } finally {
     clearTimeout(timer);
   }
@@ -189,7 +194,9 @@ export async function testWebhook(orgId: string, endpointId: string): Promise<nu
   const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
   let status = 0;
   try {
-    const res = await fetch(endpoint.url, {
+    // Audit r2 (SEC-1): same per-hop guarded fetch as deliver() — the test
+    // endpoint used to be a same-host/port oracle for internal services.
+    const res = await guardedPublicFetch(endpoint.url, {
       method: "POST",
       headers: {
         "content-type": "application/json",

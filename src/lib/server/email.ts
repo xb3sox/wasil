@@ -13,19 +13,33 @@ import { logError, logInfo } from "./logger";
 
 export type MailTemplate = { subject: string; html: string; text: string };
 
+/**
+ * Audit r2 (SEC-3): attacker-controlled strings (org name, future template
+ * variables) are interpolated into email HTML — escape them so a crafted org
+ * name cannot inject markup/links into trusted-looking transactional mail.
+ */
+function escapeHtml(s: string): string {
+  return s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 function shell(title: string, bodyHtml: string, lang: "ar" | "en"): string {
   const dir = lang === "ar" ? "rtl" : "ltr";
   return `<!doctype html><html lang="${lang}" dir="${dir}"><body style="margin:0;padding:24px;background:#f7f7f8;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;">
 <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:32px;border:1px solid #ececf0;">
-<h1 style="margin:0 0 16px;font-size:18px;color:#111;">${title}</h1>
+<h1 style="margin:0 0 16px;font-size:18px;color:#111;">${escapeHtml(title)}</h1>
 <div style="font-size:14px;line-height:1.7;color:#333;">${bodyHtml}</div>
 <p style="margin-top:28px;font-size:12px;color:#888;">Wasil AI — واصل AI</p>
 </div></body></html>`;
 }
 
 function button(link: string, label: string): string {
-  return `<p style="margin:20px 0;"><a href="${link}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:11px 22px;border-radius:8px;font-size:14px;font-weight:600;">${label}</a></p>
-<p style="font-size:12px;color:#888;word-break:break-all;">${link}</p>`;
+  return `<p style="margin:20px 0;"><a href="${escapeHtml(link)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:11px 22px;border-radius:8px;font-size:14px;font-weight:600;">${escapeHtml(label)}</a></p>
+<p style="font-size:12px;color:#888;word-break:break-all;">${escapeHtml(link)}</p>`;
 }
 
 const COPY = {
@@ -55,9 +69,11 @@ export function tplResetPassword(link: string, lang: "ar" | "en"): MailTemplate 
 
 export function tplTeamInvite(link: string, orgName: string, lang: "ar" | "en"): MailTemplate {
   const c = COPY.invite[lang];
+  // Audit r2 (SEC-3): orgName is admin-set free text — escaped in the HTML
+  // body/heading (subject/text stay plain-text headers).
   return {
     subject: `${c.subject} ${orgName}`,
-    html: shell(c.title, `<p>${c.body} <strong>${orgName}</strong>.</p>${button(link, c.cta)}`, lang),
+    html: shell(escapeHtml(c.title), `<p>${c.body} <strong>${escapeHtml(orgName)}</strong>.</p>${button(link, c.cta)}`, lang),
     text: `${c.body} ${orgName}\n${link}`,
   };
 }

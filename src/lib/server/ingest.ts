@@ -276,6 +276,55 @@ async function assertPublicHop(u: URL): Promise<void> {
   if (addrs.length === 0 || addrs.some((a) => isPrivateIp(a.address))) throw new Error("BLOCKED_HOST");
 }
 
+/**
+ * Audit r2 (SEC-1): shared SSRF-guarded outbound fetch for ALL server-side
+ * dereferences of stored/configurable URLs — webhook deliver/test and agent
+ * custom actions, in addition to the knowledge crawler below. Registration
+ * (`assertSafeWebhookUrl`) is a hostname-RANGE gate only; DNS is mutable, so
+ * the durable defense is here: every hop is resolved and checked, and
+ * redirects are followed manually so a public host cannot 302 into
+ * 169.254.169.254 / 127.0.0.1 / internal names mid-delivery.
+ *
+ * Returns the final non-redirect Response (or the redirect response when no
+ * location header is present). Throws on blocked/DNS-invalid hops — callers
+ * treat any throw as a transport failure (status 0), which drives the
+ * existing failCount/auto-quarantine bookkeeping unchanged.
+ */
+export async function guardedPublicFetch(
+  rawUrl: string,
+  init: { method: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; maxHops?: number },
+): Promise<Response> {
+  let first: URL;
+  try {
+    first = new URL(rawUrl);
+  } catch {
+    throw new Error("INVALID_URL");
+  }
+  if (!/^https?:$/.test(first.protocol)) throw new Error("INVALID_URL");
+  const maxHops = init.maxHops ?? 4;
+  let current = first.toString();
+  for (let hop = 0; ; hop++) {
+    const u = new URL(current);
+    if (!/^https?:$/.test(u.protocol)) throw new Error("INVALID_URL");
+    await assertPublicHop(u);
+    if (hop >= maxHops) throw new Error("TOO_MANY_REDIRECTS");
+    const res = await fetch(current, {
+      method: init.method,
+      headers: init.headers,
+      body: init.body,
+      signal: init.signal,
+      redirect: "manual",
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      if (!loc) return res;
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    return res;
+  }
+}
+
 interface PublicPageHtml {
   /** URL after following redirects — the correct base for resolving relative links. */
   finalUrl: string;

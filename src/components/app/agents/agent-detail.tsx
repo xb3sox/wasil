@@ -386,6 +386,15 @@ export function AgentDetail() {
                 {t("agents.publish")}
               </GatedButton>
             ) : null}
+            {/* FN-5 (audit r2): ACTIVE agents publish updates — a new version
+                snapshot is taken only when the live config drifted from the
+                last published snapshot. */}
+            {agent.status === "ACTIVE" ? (
+              <GatedButton allowed={canManage} busy={statusMut.isPending} variant="outline" label={t("agents.noPermission")} onClick={() => statusMut.mutate("publish")}>
+                {statusMut.isPending ? <Spinner /> : <Rocket className="size-4" aria-hidden />}
+                {t("agents.publishUpdate")}
+              </GatedButton>
+            ) : null}
             {agent.status === "ACTIVE" ? (
               <GatedButton allowed={canManage} busy={statusMut.isPending} variant="outline" label={t("agents.noPermission")} onClick={() => statusMut.mutate("pause")}>
                 <Pause className="size-4" aria-hidden />
@@ -402,7 +411,7 @@ export function AgentDetail() {
             {canManage ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label={t("common.actions")}>
+                  <Button variant="outline" size="icon" className="size-11 sm:size-9" aria-label={t("common.actions")}>
                     <Ellipsis className="size-4" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
@@ -1145,7 +1154,7 @@ function CustomActionCard({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-9 shrink-0 text-muted-foreground hover:text-destructive"
+          className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
           onClick={onRemove}
           disabled={!canManage}
           aria-label={t("wactions.caDelete")}
@@ -1240,7 +1249,7 @@ function CustomActionCard({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
                     onClick={() => removeHeaderRow(i)}
                     aria-label={t("wactions.caRemoveHeader")}
                   >
@@ -1539,7 +1548,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
                     disabled={prompts.length <= 1}
                     onClick={() => removePrompt(i)}
                     aria-label={t("common.remove")}
@@ -1681,7 +1690,7 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                  className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
                   onClick={() => setOrigins((prev) => prev.filter((_, j) => j !== i))}
                   aria-label={t("common.remove")}
                 >

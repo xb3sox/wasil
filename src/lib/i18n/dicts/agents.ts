@@ -131,6 +131,7 @@ export const agents = {
       channelWidget: "ويدجت الموقع",
       channelWidgetDesc: "محادثة مباشرة داخل موقعك بهوية علامتك التجارية",
       publish: "نشر الوكيل",
+      publishUpdate: "نشر التحديث",
       publishNote: "بعد النشر يرد الوكيل على العملاء فورًا",
       publishInvalid: "تعذر النشر — راجع بيانات الوكيل",
 
@@ -414,6 +415,7 @@ export const agents = {
       channelWidget: "Website widget",
       channelWidgetDesc: "Live chat inside your website with your brand identity",
       publish: "Publish agent",
+      publishUpdate: "Publish update",
       publishNote: "After publishing, the agent answers customers immediately",
       publishInvalid: "Publishing failed — review the agent details",
 

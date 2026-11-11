@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk } from "@/lib/server/http";
@@ -59,19 +60,42 @@ export async function POST(req: NextRequest) {
         },
       });
     } else {
-      channel = await db.channelConnection.create({
-        data: {
-          orgId: ctx.orgId,
-          channelType: "WHATSAPP",
-          status: "PENDING",
-          sandbox: true,
-          displayName: data.displayName ?? null,
-          config,
-          verifyToken: encryptField(verifyToken),
-          verifyTokenHash: sha256Field(verifyToken),
-          phoneNumberId: null,
-        },
-      });
+      try {
+        channel = await db.channelConnection.create({
+          data: {
+            orgId: ctx.orgId,
+            channelType: "WHATSAPP",
+            status: "PENDING",
+            sandbox: true,
+            displayName: data.displayName ?? null,
+            config,
+            verifyToken: encryptField(verifyToken),
+            verifyTokenHash: sha256Field(verifyToken),
+            phoneNumberId: null,
+          },
+        });
+      } catch (err) {
+        // Audit r2 (DB-6): @@unique([orgId, channelType]) arbitrates a
+        // double-submit — the loser rotates the winner's row instead of 500ing.
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          const winner = await db.channelConnection.findFirst({ where: { orgId: ctx.orgId, channelType: "WHATSAPP" } });
+          if (!winner) throw err;
+          channel = await db.channelConnection.update({
+            where: { id: winner.id },
+            data: {
+              config,
+              verifyToken: encryptField(verifyToken),
+              verifyTokenHash: sha256Field(verifyToken),
+              phoneNumberId: null,
+              status: "PENDING",
+              displayName: data.displayName ?? null,
+              sandbox: true,
+            },
+          });
+        } else {
+          throw err;
+        }
+      }
     }
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CHANNEL_CONNECT, resourceRef: channel.id, metadata: { channel: "WHATSAPP", sandbox: true } });
     return jsonOk({ ...toChannelDTO(channel), verifyToken }, { status: 201 });

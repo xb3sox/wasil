@@ -11,6 +11,9 @@ import { API_ERROR_CODES } from "@/lib/types";
 const schema = z.object({
   from: z.string().regex(/^\+?\d{8,20}$/, "رقم غير صالح"),
   text: z.string().min(1).max(2000),
+  // Audit r2 (FN-9): optional agent selection — multi-agent orgs can simulate
+  // against a chosen ACTIVE agent instead of always the first-created one.
+  agentId: z.string().max(64).optional(),
 });
 
 /**
@@ -24,7 +27,7 @@ export async function POST(req: NextRequest) {
     // seconds, so rate-limit per user like the other AI entry points.
     const rl = rateLimit(`sim:${ctx.userId}`, 10, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر دقيقة ثم أعد", 429);
-    const { from, text } = await parseBody(req, schema);
+    const { from, text, agentId } = await parseBody(req, schema);
     await assertMessageQuota(ctx.orgId);
 
     const channel = await db.channelConnection.findFirst({ where: { orgId: ctx.orgId, channelType: "WHATSAPP" } });
@@ -35,8 +38,18 @@ export async function POST(req: NextRequest) {
       throw new HttpError(API_ERROR_CODES.CONFLICT, "قناة واتساب غير متصلة — أعد الاتصال أولًا", 409);
     }
 
-    const agent = await db.agent.findFirst({ where: { orgId: ctx.orgId, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
-    if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "لا يوجد وكيل نشط لاستقبال الرسالة", 404);
+    // Audit r2 (FN-9): explicit agentId wins; fallback stays first-created
+    // ACTIVE agent for single-agent orgs.
+    const agent = agentId
+      ? await db.agent.findFirst({ where: { orgId: ctx.orgId, id: agentId, status: "ACTIVE" } })
+      : await db.agent.findFirst({ where: { orgId: ctx.orgId, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
+    if (!agent) {
+      throw new HttpError(
+        API_ERROR_CODES.NOT_FOUND,
+        agentId ? "الوكيل المحدد غير موجود أو غير نشط" : "لا يوجد وكيل نشط لاستقبال الرسالة",
+        404,
+      );
+    }
 
     // Contact + conversation continuity — mirror the real webhook path: without
     // a resolved conversationId every simulated message spawned a NEW

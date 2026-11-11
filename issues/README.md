@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-063`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-064`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -137,6 +137,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-060 | closed | 060-surface-rhythm.md | Card scale (padding/radius), /help route ↔ help-view unification, platform-view skeleton loading | EP9 | medium | ISSUE-056 |
 | ISSUE-061 | closed | 061-toast-chrome-kit-policy.md | Toast-tone policy, chat share-page chrome tokens, orphan-kit adopt-or-prune ADR, touch targets, agents-card a11y | EP9 | medium | ISSUE-056 |
 | ISSUE-062 | closed | 062-production-readiness-audit.md | Production-readiness audit (4 parallel auditors): 45 findings all dispositioned — SEC-1 invite hash-at-rest, PERF-1 RAG vector cache, analytics 26+6N→31 queries, SQLite WAL, LLM-endpoint rate limits, compliance audit trail, Sentry onRequestError, micro-type tokens, PageSpinner labels, OverviewView lazy + 35 new contract-pin tests | EP9 | high | ISSUE-056, ISSUE-055 |
+| ISSUE-063 | closed | 063-production-readiness-audit-r2.md | Production-readiness audit R2 (5 parallel auditors, 44 findings): delivery-time SSRF guardedPublicFetch, 5 schema indexes/uniques + contact dedupe, retention Notification/Analytics purge, 2FA recovery + enable re-auth, re-publish/TOCTOU/takeover fixes, touch-target + lazy-load + selector sweeps, 174→238 tests | EP9 | high | ISSUE-056, ISSUE-062 |
 | ISSUE-040 | closed | 040-refresh-shadcn-kit-primitives.md | Refresh shadcn kit to current registry; add Field/InputGroup/Spinner/Empty/Item/Kbd | EP6 | high | — |
 | ISSUE-041 | closed | 041-retire-ui-bits-hand-rolled.md | Retire hand-rolled ui-bits layer in favor of shadcn primitives | EP9 | high | ISSUE-040 |
 | ISSUE-042 | closed | 042-consolidate-toast-sonner.md | Consolidate toast to sonner (radix-base standard) | EP9 | medium | ISSUE-041 |
