@@ -205,8 +205,15 @@ export function InboxView() {
       invalidateConv(v.id);
       toast.success(v.ok);
     },
-    onError: (err) =>
-      toast.error(t("common.error"), { description: errorMessage(err) }),
+    onError: (err, v) => {
+      // R3 (FN-2): a lost 409 race (thread taken over / resolved elsewhere)
+      // must converge immediately — refetch the thread + list instead of
+      // leaving a stale "Take over" button for up to one poll interval.
+      qc.invalidateQueries({ queryKey: ["conversation", v.id] });
+      qc.invalidateQueries({ queryKey: ["messages", v.id] });
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+      toast.error(t("common.error"), { description: errorMessage(err) });
+    },
   });
 
   const [text, setText] = React.useState("");

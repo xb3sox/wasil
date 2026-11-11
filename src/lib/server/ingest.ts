@@ -303,14 +303,27 @@ export async function guardedPublicFetch(
   if (!/^https?:$/.test(first.protocol)) throw new Error("INVALID_URL");
   const maxHops = init.maxHops ?? 4;
   let current = first.toString();
+  let hopOrigin = first.origin;
   for (let hop = 0; ; hop++) {
     const u = new URL(current);
     if (!/^https?:$/.test(u.protocol)) throw new Error("INVALID_URL");
     await assertPublicHop(u);
     if (hop >= maxHops) throw new Error("TOO_MANY_REDIRECTS");
+    // R3 (SEC-1): a CROSS-ORIGIN redirect hop must not re-send the caller's
+    // sensitive headers (webhook HMAC signature, custom-action Authorization)
+    // to the new origin — unlike a browser, this manual loop re-attaches
+    // init.headers verbatim on every hop. Re-send only what the body needs
+    // the destination to parse. Same-origin hops keep the caller's headers.
+    const headers =
+      u.origin === hopOrigin
+        ? init.headers
+        : init.body != null && init.headers
+          ? Object.fromEntries(Object.entries(init.headers).filter(([k]) => k.toLowerCase() === "content-type"))
+          : undefined;
+    hopOrigin = u.origin;
     const res = await fetch(current, {
       method: init.method,
-      headers: init.headers,
+      headers,
       body: init.body,
       signal: init.signal,
       redirect: "manual",

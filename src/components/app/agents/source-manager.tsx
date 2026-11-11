@@ -124,8 +124,15 @@ export function SourceManager({
 
   const addTextMut = useMutation({
     mutationFn: (v: { title: string; text: string }) => api.knowledge.addText({ ...v, agentId: effectiveAgentId }),
-    onSuccess: () => {
-      toast.success(t("agents.smAddedToast"));
+    onSuccess: (src) => {
+      // R3 (FN-4): extraction failures return 201 with status:"FAILED" — a
+      // success toast contradicted the outcome; the list + reprocess button
+      // remain the recovery path.
+      if (src?.status === "FAILED") {
+        toast.error(t("common.error"), { description: src.error || undefined });
+      } else {
+        toast.success(t("agents.smAddedToast"));
+      }
       invalidate();
       setAddKind(null);
     },
@@ -134,8 +141,13 @@ export function SourceManager({
 
   const addFaqMut = useMutation({
     mutationFn: (v: { question: string; answer: string }) => api.knowledge.addFaq({ ...v, agentId: effectiveAgentId }),
-    onSuccess: () => {
-      toast.success(t("agents.smAddedToast"));
+    onSuccess: (src) => {
+      // R3 (FN-4): same FAILED outcome as text sources above.
+      if (src?.status === "FAILED") {
+        toast.error(t("common.error"), { description: src.error || undefined });
+      } else {
+        toast.success(t("agents.smAddedToast"));
+      }
       invalidate();
       setAddKind(null);
     },
@@ -149,7 +161,10 @@ export function SourceManager({
     mutationFn: (v: { url: string; crawl?: boolean }) => api.knowledge.addUrl({ ...v, agentId: effectiveAgentId }),
     onSuccess: (src, vars) => {
       const info = src as KnowledgeSourceDTO & { pagesFound?: number; pagesFailed?: number };
-      if (vars.crawl) {
+      if (info.status === "FAILED") {
+        // R3 (FN-4): crawl failures land as FAILED rows too — no success toast.
+        toast.error(t("common.error"), { description: info.error || undefined });
+      } else if (vars.crawl) {
         // Interpolated numbers stay plain Latin digits in both locales.
         const parts = [t("crawler.crawled", { pages: info.pagesFound ?? 1 })];
         if (info.pagesFailed) parts.push(t("crawler.crawlFailed", { failed: info.pagesFailed }));

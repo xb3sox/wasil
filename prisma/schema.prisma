@@ -296,6 +296,7 @@ model Conversation {
   appointments AppointmentRequest[]
 
   @@index([orgId, status, lastMessageAt])
+  @@index([orgId, lastMessageAt]) // R3 (PF-2): inbox page ORDER BY lastMessageAt with only orgId constrained — [orgId, status, ...] can't serve it (temp B-tree per page)
   @@index([agentId])
   @@index([visitorId])
   @@index([orgId, createdAt]) // analytics series bucketing scans org+time

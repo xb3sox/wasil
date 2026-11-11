@@ -54,23 +54,45 @@ const LEAD_FIELDS = ["name", "phone", "email"];
  * conversation gets a fresh thread (and the engine reopens AI-handled ones
  * when a conversationId IS passed, which this helper never does for them).
  */
+// R3 (DB-3): keyed locks for WhatsApp thread RESOLUTION — the turn mutex
+// below only serializes turns on an existing thread id, not the find-or-create.
+const threadLocks = new Map<string, Promise<void>>();
+
 export async function resolveWhatsAppConversation(params: {
   orgId: string;
   agentId: string;
   contactId: string;
   channel: "WHATSAPP" | "WHATSAPP_SIM";
 }): Promise<string> {
+  // R3 (DB-3): two concurrent deliveries from the same contact with no open
+  // thread both missed findFirst and both created — the contact's history
+  // split across two threads. The turn mutex (below) only serializes turns on
+  // an EXISTING thread id, so thread RESOLUTION gets its own keyed lock —
+  // same single-process posture (D18).
   const { orgId, agentId, contactId, channel } = params;
-  const open = await db.conversation.findFirst({
-    where: { orgId, contactId, channel, status: { not: "RESOLVED" } },
-    orderBy: { lastMessageAt: "desc" },
-    select: { id: true },
+  const lockKey = `wa-thread:${orgId}:${channel}:${contactId}`;
+  const prev = threadLocks.get(lockKey) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((res) => {
+    release = res;
   });
-  if (open) return open.id;
-  const created = await db.conversation.create({
-    data: { orgId, agentId, contactId, channel, status: "AI_HANDLING", handlingMode: "AI" },
-  });
-  return created.id;
+  threadLocks.set(lockKey, gate);
+  try {
+    await prev.catch(() => {});
+    const open = await db.conversation.findFirst({
+      where: { orgId, contactId, channel, status: { not: "RESOLVED" } },
+      orderBy: { lastMessageAt: "desc" },
+      select: { id: true },
+    });
+    if (open) return open.id;
+    const created = await db.conversation.create({
+      data: { orgId, agentId, contactId, channel, status: "AI_HANDLING", handlingMode: "AI" },
+    });
+    return created.id;
+  } finally {
+    release();
+    if (threadLocks.get(lockKey) === gate) threadLocks.delete(lockKey);
+  }
 }
 
 /** Localized labels for the escalation reason enum (inbox displays these). */
@@ -516,13 +538,14 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       logError("[chat-engine] custom action execution error", { err: e });
     }
 
-    // Turn-scoped injection: the SDK message union is user|assistant only (the
-    // system prompt rides as the first assistant message in runAgentTurn), so
-    // the "[ACTION RESULTS]" note is appended as the LAST history entry —
-    // immediately before the new user message the model sees next. It is built
-    // fresh per turn, never persisted, and silently absent when nothing ran.
+    // Turn-scoped injection: the "[ACTION RESULTS]" note is appended as the
+    // LAST history entry — immediately before the new user message the model
+    // sees next. R3 (SEC-3): it rides as a USER-role message — the payload is
+    // EXTERNAL endpoint output (data), and an assistant-role entry made the
+    // model treat it as its own prior statement (injection-weight trust).
+    // Built fresh per turn, never persisted, silently absent when nothing ran.
     const llmHistory = actionSystemMessage
-      ? [...hist, { role: "assistant" as const, content: actionSystemMessage }]
+      ? [...hist, { role: "user" as const, content: actionSystemMessage }]
       : hist;
 
     for await (const ev of runAgentTurn({

@@ -125,9 +125,12 @@ const VECTOR_CACHE_TTL_MS = 60_000;
 const VECTOR_CACHE_MAX_ORGS = 20;
 const vectorCache = new Map<string, { at: number; chunks: CachedChunk[] }>();
 
-/** Called by ingest/reindex/delete paths after any chunk mutation. */
+/** Called by ingest/reindex/delete paths after any chunk mutation. R3 (PF-1):
+ * entries are keyed per org×agent (`orgId:agentId`) — sweep the org's keys. */
 export function invalidateRagCache(orgId: string): void {
-  vectorCache.delete(orgId);
+  for (const k of [...vectorCache.keys()]) {
+    if (k === orgId || k.startsWith(`${orgId}:`)) vectorCache.delete(k);
+  }
 }
 
 /**
@@ -200,7 +203,12 @@ export async function retrieve(orgId: string, agentId: string | null, query: str
     embeddingModel: EMBEDDING_MODEL, // stale-model chunks are excluded, not scored
     ...(agentId ? { OR: [{ agentId }, { agentId: null }] } : {}),
   };
-  const cacheKey = orgId;
+  // R3 (PF-1): key the cache PER AGENT — the org-only key made a warm entry
+  // populated for agent A hide agent B's own chunks for one TTL window (the
+  // DB fetch above filters to A's sources + org-wide ones, so B's turn served
+  // from that entry answered without B's own knowledge). Cross-org safety is
+  // unchanged: every key still carries the orgId prefix.
+  const cacheKey = `${orgId}:${agentId ?? "*"}`;
   const fresh = vectorCache.get(cacheKey);
   let chunks: CachedChunk[];
   if (fresh && Date.now() - fresh.at < VECTOR_CACHE_TTL_MS) {
@@ -220,7 +228,8 @@ export async function retrieve(orgId: string, agentId: string | null, query: str
       }
     }
     // Simple insertion-order eviction — the cache is a hot-path accelerator,
-    // not a source of truth (bounded to VECTOR_CACHE_MAX_ORGS tenants).
+    // not a source of truth (bounded to VECTOR_CACHE_MAX_ORGS org×agent
+    // entries).
     if (vectorCache.size >= VECTOR_CACHE_MAX_ORGS) {
       const oldest = vectorCache.keys().next().value;
       if (oldest) vectorCache.delete(oldest);

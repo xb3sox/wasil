@@ -56,7 +56,7 @@ export default async function HelpPage() {
             {cat.faqs.map((f, i) => (
               <details key={i} className="group px-4 py-3 open:bg-muted/30">
                 <summary className="cursor-pointer list-none text-sm font-semibold marker:hidden focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 rounded-sm">
-                  <span aria-hidden className="me-2 inline-block text-muted-foreground transition-transform group-open:rotate-90">
+                  <span aria-hidden className="me-2 inline-block text-muted-foreground transition-transform flip-rtl group-open:rotate-90">
                     ›
                   </span>
                   {f.q}

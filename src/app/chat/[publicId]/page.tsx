@@ -57,7 +57,9 @@ export default async function AgentSharePage({ params }: PageParams) {
         dir={lang === "ar" ? "rtl" : "ltr"}
         className="flex min-h-dvh items-center justify-center bg-background p-6"
       >
-        <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
+        {/* R3 (FE-4): D20 grants the share page rounded-2xl p-6 (rounded-3xl
+            p-8 is reserved for the marketing CTA band). */}
+        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
           <div
             className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-bold text-white"
             style={{ backgroundColor: WIDGET_DEFAULT_COLOR }}

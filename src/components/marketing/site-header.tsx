@@ -129,7 +129,9 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
               <Button
                 variant="ghost"
                 size="icon"
-                className="md:hidden"
+                // R3 (FE-2): the hamburger missed the touch-target sweep —
+                // 44px on mobile, desktop scale preserved, hidden ≥md.
+                className="size-11 sm:size-9 md:hidden"
                 aria-label={t("landing.a11yMainNav")}
               >
                 <Menu className="size-5" aria-hidden />

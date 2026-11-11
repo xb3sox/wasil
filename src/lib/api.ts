@@ -436,7 +436,7 @@ const ERROR_MESSAGES_EN: Record<string, string> = {
   UNAUTHORIZED: "Invalid email or password",
   FORBIDDEN: "You don't have permission for this action",
   NOT_FOUND: "The requested item was not found",
-  CONFLICT: "This record conflicts with an existing one",
+  CONFLICT: "This record conflicts with an existing one — refresh and try again",
   VALIDATION: "Check the entered values and try again",
   RATE_LIMIT: "Too many attempts — wait a moment and try again",
   QUOTA_EXCEEDED: "Monthly message limit reached — upgrade to continue",

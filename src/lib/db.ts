@@ -17,6 +17,12 @@ export const db =
 // statements that return results on SQLite.
 void db.$queryRawUnsafe("PRAGMA journal_mode=WAL;").catch(() => {});
 void db.$queryRawUnsafe("PRAGMA busy_timeout=5000;").catch(() => {});
+// R3 (PF-4): synchronous=NORMAL is the safe durability level under WAL (no
+// corruption on power loss; at worst the last transactions roll back) and
+// cuts per-commit fsync. Pair it with connection_limit=1 in DATABASE_URL so
+// busy_timeout lands on the ONE pooled connection deterministically instead
+// of being first-executor best-effort.
+void db.$queryRawUnsafe("PRAGMA synchronous=NORMAL;").catch(() => {});
 
 // Audit r2 (FN-4): ingest is synchronous in-request — a crash/restart mid-
 // embedding used to strand KnowledgeSource rows in PROCESSING forever (never

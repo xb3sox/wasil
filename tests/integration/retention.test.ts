@@ -77,9 +77,25 @@ describe("runRetentionSweep (retention.ts) — per-org PDPL retention", () => {
     // that expires them for org A must NOT touch org B (retention is per-tenant).
     const bAged = await agedRows(orgB.id, agentB.id);
 
+    // TQ-5 (r3): the cutoff is `lt` — a conversation 2s OLDER than org A's
+    // 30d cutoff purges, one 60s INSIDE the window survives (margins keep
+    // this deterministic against seed→sweep latency).
+    const boundaryOld = await db.conversation.create({
+      data: {
+        orgId: orgA.id, agentId: agentA.id, channel: "WIDGET", status: "AI_HANDLING", handlingMode: "AI",
+        createdAt: new Date(Date.now() - 30 * DAY - 2_000), lastMessageAt: new Date(Date.now() - 30 * DAY - 2_000),
+      },
+    });
+    const boundaryNew = await db.conversation.create({
+      data: {
+        orgId: orgA.id, agentId: agentA.id, channel: "WIDGET", status: "AI_HANDLING", handlingMode: "AI",
+        createdAt: new Date(Date.now() - 30 * DAY + 60_000), lastMessageAt: new Date(Date.now() - 30 * DAY + 60_000),
+      },
+    });
+
     const result1 = await runRetentionSweep();
     expect(result1).toMatchObject({
-      conversations: 1,
+      conversations: 2, // aged + boundaryOld (boundaryNew survives)
       leads: 1,
       appointments: 1,
       contacts: 1,
@@ -102,6 +118,10 @@ describe("runRetentionSweep (retention.ts) — per-org PDPL retention", () => {
     expect(await db.lead.findUnique({ where: { id: aFresh.leadId } })).not.toBeNull();
     expect(await db.appointmentRequest.findUnique({ where: { id: aFresh.apptId } })).not.toBeNull();
     expect(await db.contact.findUnique({ where: { id: aFresh.contactId } })).not.toBeNull();
+
+    // TQ-5: strict-lt boundary semantics.
+    expect(await db.conversation.findUnique({ where: { id: boundaryOld.id } })).toBeNull();
+    expect(await db.conversation.findUnique({ where: { id: boundaryNew.id } })).not.toBeNull();
 
     // Org B untouched — including its aged rows.
     expect(await db.conversation.findUnique({ where: { id: bAged.convId } })).not.toBeNull();

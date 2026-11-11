@@ -9,6 +9,10 @@ import { TEST_DB_FILE, TEST_DB_URL } from "./db-url";
 export async function setup(): Promise<void> {
   rmSync(TEST_DB_FILE, { force: true });
   rmSync(`${TEST_DB_FILE}-journal`, { force: true });
+  // R3 (PF-3): WAL/-shm sidecars outlive the main file and violate this
+  // file's own "ls db/test-*.db must be empty post-run" contract.
+  rmSync(`${TEST_DB_FILE}-wal`, { force: true });
+  rmSync(`${TEST_DB_FILE}-shm`, { force: true });
 
   const res = spawnSync(
     "bunx",
@@ -29,4 +33,6 @@ export async function setup(): Promise<void> {
 export async function teardown(): Promise<void> {
   rmSync(TEST_DB_FILE, { force: true });
   rmSync(`${TEST_DB_FILE}-journal`, { force: true });
+  rmSync(`${TEST_DB_FILE}-wal`, { force: true });
+  rmSync(`${TEST_DB_FILE}-shm`, { force: true });
 }

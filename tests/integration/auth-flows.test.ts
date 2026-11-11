@@ -71,7 +71,9 @@ describe("POST /api/auth/login — credential contract", () => {
     expect(wrong.status).toBe(401);
     const a = await jsonOf(unknown);
     const b = await jsonOf(wrong);
-    expect(a.message).toBe(b.message);
+    // TQ-2 (r3): the FULL envelope must match — a diverging `code`/details
+    // field leaks account existence just as well as the message body does.
+    expect(a).toEqual(b);
   });
 
   it("2FA account: missing code → TWO_FA_REQUIRED; wrong code → generic 401", async () => {
@@ -89,17 +91,23 @@ describe("POST /api/auth/login — credential contract", () => {
     const password = `pw-${uniq("s")}`;
     const user = await seedUserWithPassword(password);
     const ip = uniqueIp();
-    let last = 200;
-    for (let i = 0; i < 11; i++) {
+    const attempt = (ipHeader: string) => {
       const req = buildRequest("/api/auth/login", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-real-ip": ip },
+        headers: { "content-type": "application/json", "x-real-ip": ipHeader },
         body: JSON.stringify({ email: user.email, password: "wrong-guess" }),
       });
-      last = (await callRoute(loginPOST, req)).status;
-      if (last === 429) break;
+      return callRoute(loginPOST, req);
+    };
+    // TQ-1 (r3): the first 10 attempts must NOT trip the limiter (a keying
+    // bug that fires early would have passed the old break-on-429 loop),
+    // the 11th must, and the bucket must key the EMAIL — a different source
+    // IP stays locked out too.
+    for (let i = 0; i < 10; i++) {
+      expect((await attempt(ip)).status).not.toBe(429);
     }
-    expect(last).toBe(429);
+    expect((await attempt(ip)).status).toBe(429);
+    expect((await attempt(uniqueIp())).status).toBe(429);
   });
 });
 

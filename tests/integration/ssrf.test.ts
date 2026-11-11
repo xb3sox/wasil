@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { assertSafeWebhookUrl } from "@/lib/server/ingest";
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { assertSafeWebhookUrl, guardedPublicFetch } from "@/lib/server/ingest";
 import { HttpError } from "@/lib/server/http";
 
 /**
@@ -23,6 +23,65 @@ const expectBlocked = (url: string) => {
   }
   throw new Error(`[tests] expected ${url} to be rejected by the SSRF blocklist`);
 };
+
+describe("guardedPublicFetch (ingest.ts) — redirect hop header policy (R3 SEC-1)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("strips caller auth headers on a cross-origin redirect hop, keeps content-type", async () => {
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      seen.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+      if (url.startsWith("https://1.1.1.1/")) {
+        return new Response(null, { status: 302, headers: { location: "https://8.8.8.8/hook" } });
+      }
+      return new Response("ok", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    // IP-literal hosts skip DNS in assertPublicHop — fully deterministic.
+    const res = await guardedPublicFetch("https://1.1.1.1/hook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-wasil-signature": "sha256=secret",
+        authorization: "Bearer wasil_x",
+      },
+      body: "{}",
+    });
+    expect(res.status).toBe(200);
+    expect(seen).toHaveLength(2);
+    expect(seen[0].headers["x-wasil-signature"]).toBe("sha256=secret"); // first hop verbatim
+    expect(seen[1].url).toBe("https://8.8.8.8/hook");
+    // Cross-origin hop: the HMAC signature and authorization MUST NOT survive…
+    expect(seen[1].headers["x-wasil-signature"]).toBeUndefined();
+    expect(seen[1].headers["authorization"]).toBeUndefined();
+    // …but the body's content-type does (the destination must parse it).
+    expect(seen[1].headers["content-type"]).toBe("application/json");
+  });
+
+  it("keeps caller headers on a same-origin redirect hop", async () => {
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      seen.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+      if (seen.length === 1) {
+        return new Response(null, { status: 307, headers: { location: "/final" } });
+      }
+      return new Response("ok", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await guardedPublicFetch("https://1.1.1.1/hook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-wasil-signature": "sha256=secret" },
+      body: "{}",
+    });
+    expect(res.status).toBe(200);
+    expect(seen[1].url).toBe("https://1.1.1.1/final");
+    expect(seen[1].headers["x-wasil-signature"]).toBe("sha256=secret");
+  });
+});
 
 describe("assertSafeWebhookUrl (ingest.ts:227) — rejects internal targets", () => {
   it("rejects loopback and localhost hostnames", () => {

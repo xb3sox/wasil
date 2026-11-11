@@ -19,7 +19,9 @@ const schema = z.object({ membershipId: z.string().min(1).max(64) });
  * - Target must be another member of the SAME org (fetch-then-verify, 404 on
  *   miss/mismatch — no existence leak), not already the OWNER row, not self.
  * - Atomic swap in one transaction: target → OWNER, caller → ADMIN, so a
- *   crash can never leave an org with zero or two owners.
+ *   crash can never leave an org with zero or two owners. R3 (DB-2): the
+ *   swap re-proves ownership INSIDE the tx (conditional demotion), so two
+ *   concurrent transfers cannot both flip the same OWNER row.
  * - Audited (team.ownership_transfer) with both parties recorded.
  */
 export async function POST(req: NextRequest) {
@@ -51,8 +53,18 @@ export async function POST(req: NextRequest) {
     }
 
     await db.$transaction(async (tx) => {
+      // R3 (DB-2): two concurrent POSTs from the same owner both passed the
+      // pre-tx OWNER check, then both committed — an org with two OWNERs.
+      // SQLite serializes writes, so the loser's conditional demotion here
+      // matches 0 rows and aborts BEFORE the target row is touched.
+      const demoted = await tx.membership.updateMany({
+        where: { id: me.id, role: "OWNER" },
+        data: { role: "ADMIN" },
+      });
+      if (demoted.count !== 1) {
+        throw new HttpError(API_ERROR_CODES.CONFLICT, "تم نقل الملكية للتو — حدّث الصفحة وحاول مجددًا", 409);
+      }
       await tx.membership.update({ where: { id: target.id }, data: { role: "OWNER" } });
-      await tx.membership.update({ where: { id: me.id }, data: { role: "ADMIN" } });
     });
 
     await audit({

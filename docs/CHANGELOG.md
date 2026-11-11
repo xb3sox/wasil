@@ -5,6 +5,38 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-064] — 2026-11-11 — Production-readiness audit R3 (5 parallel auditors, cross-team challenge)
+
+Third audit round targeting the newest fixes (highest regression risk) + AI
+surfaces. 22 findings + 5 test-quality items, all dispositioned in
+`docs/archive/2026-11-11-audit-r3-matrix.md`. Fixed this round:
+
+- **Data/integrity:** per-agent RAG vector-cache key (agent B no longer loses
+  its own knowledge to agent A's warm cache) + org-prefix invalidation sweep
+  + integration pin; Stripe webhook stale-event replay guards (checkout
+  event.created vs planActivatedAt + superseded-subscription-id checks on
+  updated/deleted); transfer-ownership conditional demotion inside the tx
+  (two-OWNER race closed); WhatsApp thread-resolution keyed lock (no split
+  histories); simulator contact P2002 fallback; inbox index
+  `@@index([orgId, lastMessageAt])`.
+- **Security:** cross-origin redirect hops no longer re-send caller headers
+  (webhook HMAC / action auth); cron/retention prod gate no longer exempts
+  DEMO_MODE; custom-action results demoted ASSISTANT→USER (injection-weight);
+  requireApiKey gained the org-suspension gate.
+- **Frontend/RTL:** Switch thumb no longer escapes the track in RTL
+  (browser-verified geometry); marketing hamburger touch target 44px; help
+  disclosure marker mirrors in RTL; share card → D20 rounded-2xl p-6;
+  dialog/sheet close → focus-visible recipe; share-page SSE error frames get
+  code-keyed localized copy (widget parity); inbox lost-race 409 refetches
+  immediately; appointment P2034 → localized 409; FAILED knowledge ingest no
+  longer toasts success.
+- **Ops:** `PRAGMA synchronous=NORMAL` + `connection_limit=1`; vitest WAL/-shm
+  sidecar cleanup.
+- **Tests:** 240 → **244 green** — new per-agent RAG cache pin; brute-force,
+  enumeration-equalizer, revoked-key and retention-boundary pins strengthened;
+  GATE-R3 (independent verifier, PASS) added redirect-hop header + API-key
+  suspension pins and corrected the finding count to 22.
+
 ## [ISSUE-063] — 2026-11-11 — Production-readiness audit R2 (5 parallel auditors, 44 findings dispositioned)
 
 Second full audit round (after 062): security & API, database, frontend/RTL/i18n,

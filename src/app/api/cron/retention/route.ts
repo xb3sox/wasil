@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { handleApiError, jsonOk } from "@/lib/server/http";
 import { runRetentionSweep } from "@/lib/server/retention";
-import { CRON_SECRET, IS_PROD, DEMO_MODE } from "@/lib/server/config";
+import { CRON_SECRET, IS_PROD } from "@/lib/server/config";
 
 /**
  * POST /api/cron/retention — manual/external trigger for the data-retention
@@ -11,12 +11,14 @@ import { CRON_SECRET, IS_PROD, DEMO_MODE } from "@/lib/server/config";
  *
  * Auth: `Authorization: Bearer <CRON_SECRET>`. In dev/sandbox (no secret set)
  * unauthenticated calls are allowed so the flow is testable end-to-end; in
- * production without CRON_SECRET the endpoint is disabled (404).
+ * production without CRON_SECRET the endpoint is disabled (404). R3 (SEC-2):
+ * DEMO_MODE no longer exempts production — demo-login/seed hard-block on
+ * IS_PROD, and this sweeper (bulk deletes) must never be reachable there.
  */
 export async function POST(req: NextRequest) {
   try {
     if (!CRON_SECRET) {
-      if (IS_PROD && !DEMO_MODE) return new Response(null, { status: 404 });
+      if (IS_PROD) return new Response(null, { status: 404 });
     } else {
       const auth = req.headers.get("authorization") ?? "";
       const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";

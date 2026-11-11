@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
@@ -57,7 +58,20 @@ export async function POST(req: NextRequest) {
     const phone = from.startsWith("+") ? from : `+${from}`;
     let contact = await db.contact.findFirst({ where: { orgId: ctx.orgId, phone } });
     if (!contact) {
-      contact = await db.contact.create({ data: { orgId: ctx.orgId, phone, channel: "WHATSAPP_SIM" } });
+      // R3 (DB-4): mirror the real webhook's P2002 fallback — a double-submit
+      // raced the [orgId, phone] unique and surfaced as a generic 500.
+      try {
+        contact = await db.contact.create({ data: { orgId: ctx.orgId, phone, channel: "WHATSAPP_SIM" } });
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          contact = await db.contact.findFirst({ where: { orgId: ctx.orgId, phone } });
+        } else {
+          throw err;
+        }
+      }
+      if (!contact) {
+        throw new HttpError(API_ERROR_CODES.CONFLICT, "تعذر إنشاء جهة الاتصال — أعد المحاولة", 409);
+      }
     }
     const threadId = await resolveWhatsAppConversation({
       orgId: ctx.orgId,

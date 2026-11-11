@@ -42,11 +42,11 @@ function idOf(ref: string | { id: string } | null | undefined): string | null {
 
 async function resolveOrg(orgId: string | null, customerId: string | null) {
   if (orgId) {
-    const org = await db.organization.findUnique({ where: { id: orgId }, select: { id: true } });
+    const org = await db.organization.findUnique({ where: { id: orgId }, select: { id: true, stripeSubscriptionId: true } });
     if (org) return org;
   }
   if (customerId) {
-    const org = await db.organization.findFirst({ where: { stripeCustomerId: customerId }, select: { id: true } });
+    const org = await db.organization.findFirst({ where: { stripeCustomerId: customerId }, select: { id: true, stripeSubscriptionId: true } });
     if (org) return org;
   }
   return null;
@@ -85,11 +85,20 @@ export async function POST(req: NextRequest) {
         if (!session.metadata?.orgId || !plan || !subscriptionId) break; // not ours / malformed — ack
         const org = await db.organization.findUnique({
           where: { id: session.metadata.orgId },
-          select: { id: true, plan: true, stripeSubscriptionId: true },
+          select: { id: true, plan: true, stripeSubscriptionId: true, planActivatedAt: true },
         });
         if (!org) break;
         // Idempotency: Stripe redelivers on timeout — skip already-applied state.
         if (org.plan === plan && org.stripeSubscriptionId === subscriptionId) break;
+        // R3 (DB-1): stale-replay guard — Stripe retries failed deliveries for
+        // up to 3 days, so an OLD checkout event (first delivery 500'd, then
+        // the org subscribed to a NEWER plan) would otherwise re-apply the
+        // superseded plan + a dead subscription id. Any replay predates the
+        // current activation; a genuine upgrade always carries a newer
+        // event.created. Residual (GATE-R3, accepted): a server clock ahead
+        // of Stripe by more than the activation→upgrade gap could false-block
+        // an upgrade landing inside that skew — bounded, NTP-dependent.
+        if (org.planActivatedAt && event.created * 1000 < org.planActivatedAt.getTime()) break;
         await db.organization.update({
           where: { id: org.id },
           data: {
@@ -111,6 +120,11 @@ export async function POST(req: NextRequest) {
         const sub = event.data.object;
         const org = await resolveOrg(idOf(sub.metadata?.orgId), idOf(sub.customer));
         if (!org) break;
+        // R3 (DB-1): an event for a SUPERSEDED subscription must not apply —
+        // S1's late-retried `deleted` used to drop an org that had already
+        // moved to S2 back to TRIAL. Stale events are acked with no effects.
+        const updatedSubId = idOf(sub.id);
+        if (org.stripeSubscriptionId && updatedSubId && org.stripeSubscriptionId !== updatedSubId) break;
         if (sub.status === "canceled") {
           // Terminal cancel (immediately or at period end) — drop to TRIAL.
           await db.organization.update({
@@ -131,6 +145,9 @@ export async function POST(req: NextRequest) {
         const sub = event.data.object;
         const org = await resolveOrg(idOf(sub.metadata?.orgId), idOf(sub.customer));
         if (!org) break;
+        // R3 (DB-1): same superseded-subscription guard as `updated` above.
+        const deletedSubId = idOf(sub.id);
+        if (org.stripeSubscriptionId && deletedSubId && org.stripeSubscriptionId !== deletedSubId) break;
         await db.organization.update({
           where: { id: org.id },
           data: { plan: "TRIAL", stripeSubscriptionId: null },

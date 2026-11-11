@@ -41,9 +41,19 @@ export async function requireApiKey(
   if (!raw || raw.includes(" ")) {
     throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "مفتاح API مفقود أو غير صالح", 401);
   }
-  const key = await db.apiKey.findUnique({ where: { keyHash: hashApiKey(raw) } });
+  const key = await db.apiKey.findUnique({
+    where: { keyHash: hashApiKey(raw) },
+    include: { org: { select: { suspendedAt: true } } },
+  });
   if (!key || key.revokedAt) {
     throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "مفتاح API غير موجود أو ملغى", 401);
+  }
+  // R3 (SEC-4): mirror requireAuth's platform-suspension gate — API keys die
+  // with the org's dashboard access. (The engine's own suspension re-check
+  // stays as defense-in-depth; requireApiKey is the shared gate for any
+  // FUTURE key-scoped route, which must not bypass suspension.)
+  if (key.org.suspendedAt) {
+    throw new HttpError(API_ERROR_CODES.FORBIDDEN, "هذه المساحة معلّقة من إدارة المنصة — تواصل مع الدعم", 403);
   }
   if (requiredScope) {
     const scopes = parseJson<string[]>(key.scopes, []);

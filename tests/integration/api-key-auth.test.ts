@@ -66,6 +66,17 @@ describe("POST /api/v1/messages — API key auth matrix", () => {
     const key = await seedKey(org.id, { revoked: true });
     const res = await callRoute(v1MessagesPOST, keyReq(key, { publicId: "x", message: "hi" }));
     expect(res.status).toBe(401);
+    // TQ-3 (r3): a rejected key must not bump usage telemetry.
+    const row = await db.apiKey.findFirst({ where: { orgId: org.id } });
+    expect(row?.lastUsedAt).toBeNull();
+  });
+
+  it("403s a key when the org is platform-suspended (R3 SEC-4 — parity with requireAuth)", async () => {
+    const org = await seedOrg({ suspendedAt: new Date() });
+    const key = await seedKey(org.id);
+    const res = await callRoute(v1MessagesPOST, keyReq(key, { publicId: "x", message: "hi" }));
+    expect(res.status).toBe(403);
+    expect((await jsonOf(res)).code).toBe("FORBIDDEN");
   });
 
   it("403s a key whose declared scopes lack messages:send (fail-closed)", async () => {

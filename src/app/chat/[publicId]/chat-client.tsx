@@ -30,6 +30,58 @@ import {
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 
+// R3 (FN-1): code-keyed localized copy for SSE error frames — mirrors the
+// embedded widget's ERR_COPY (public/widget.js) so both visitor surfaces say
+// the same thing. The frame's code was previously dropped and every failure
+// (paused agent, exhausted quota, rate limit…) showed the generic line.
+const SSE_ERROR_COPY: Record<string, Record<"ar" | "en", string>> = {
+  RATE_LIMIT: {
+    ar: "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة",
+    en: "Too many attempts — wait a moment and try again",
+  },
+  QUOTA_EXCEEDED: {
+    ar: "وصل هذا الوكيل إلى حد رسائله الشهري — حاول لاحقًا",
+    en: "This agent reached its monthly message limit — try later",
+  },
+  AGENT_PAUSED: {
+    ar: "هذا الوكيل متوقف مؤقتًا — جرّب لاحقًا",
+    en: "This agent is paused — try again later",
+  },
+  AGENT_ARCHIVED: {
+    ar: "هذا الوكيل لم يعد متاحًا",
+    en: "This agent is no longer available",
+  },
+  HUMAN_HANDLING: {
+    ar: "أحد أعضاء فريقنا سيرد عليك هنا قريبًا",
+    en: "One of our team members will reply here shortly",
+  },
+  NOT_FOUND: {
+    ar: "المحادثة غير متاحة الآن",
+    en: "This conversation is no longer available",
+  },
+  VALIDATION: {
+    ar: "الرسالة غير صالحة",
+    en: "That message is not valid",
+  },
+  AI_PROVIDER: {
+    ar: "تعذر توليد الرد الآن — حاول مرة أخرى",
+    en: "Could not generate a reply — please try again",
+  },
+  AI_EMPTY: {
+    ar: "لم يتم توليد رد — أعد المحاولة",
+    en: "No reply was generated — please try again",
+  },
+  INTERNAL: {
+    ar: "حدث خطأ غير متوقع — أعد المحاولة",
+    en: "Something went wrong — please try again",
+  },
+};
+
+function sseErrorCopy(code: unknown, lang: "ar" | "en"): string | null {
+  const key = typeof code === "string" ? code : "";
+  return SSE_ERROR_COPY[key]?.[lang] ?? null;
+}
+
 export interface SharePageConfig {
   displayName: string;
   avatarInitial: string;
@@ -506,6 +558,7 @@ export default function ChatClient({
       setSending(true);
       setError(null);
       let streamFailed = false;
+      let streamCode: unknown = null;
       const controller = new AbortController();
       sendAbortRef.current = controller;
       try {
@@ -552,6 +605,9 @@ export default function ChatClient({
             setHumanJoined(true); // live escalation notice — no polling wait
           } else if (ev.type === "error") {
             streamFailed = true;
+            // R3 (FN-1): keep the frame's code — a paused agent, an exhausted
+            // quota and a rate limit used to collapse into one generic line.
+            streamCode = ev.code;
           }
         });
       } catch {
@@ -562,11 +618,11 @@ export default function ChatClient({
       // Settle the turn: drop an assistant bubble that never got content, and
       // surface a localized error when the stream failed outright.
       setMessages((m) => m.filter((x) => x.key !== aiKey || x.content.trim().length > 0));
-      if (streamFailed) setError(strings.errorGeneric);
+      if (streamFailed) setError(sseErrorCopy(streamCode, lang) ?? strings.errorGeneric);
       sendingRef.current = false;
       setSending(false);
     },
-    [publicId, session, strings.errorGeneric],
+    [publicId, session, lang, strings.errorGeneric],
   );
 
   // ── Transcript download (.txt, UTF-8 BOM, latin-digit ISO date) ────────────
