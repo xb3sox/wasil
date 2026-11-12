@@ -6,7 +6,7 @@
     "@radix-ui/react-direction": "1.2.0"
   },
   "scripts": {
-    "dev": "NODE_OPTIONS=--max-old-space-size=768 next dev -p 3000 2>&1 | tee dev.log",
+    "dev": "(test -f dev-watchdog.pid && kill -0 $(cat dev-watchdog.pid) 2>/dev/null) || (setsid -f bash scripts/dev-watchdog.sh < /dev/null > /dev/null 2>&1); NODE_OPTIONS=--max-old-space-size=768 next dev -p 3000 2>&1 | tee dev.log",
     "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
     "start": "NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
     "lint": "eslint .",

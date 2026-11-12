@@ -25,6 +25,15 @@
 #      fast instead of hitting a 8-16s cold compile.
 
 LOG=/home/z/my-project/dev-watchdog.log
+# Single-instance lock (ISSUE-067): the platform boot, the package.json "dev"
+# self-arm and manual runs can all reach this script — flock admits only the
+# first holder, so exactly one supervisor of port 3000 ever exists. Lock lives
+# in /tmp: self-cleaning on sandbox recycle.
+exec 9> /tmp/wasil-dev-watchdog.lock
+flock -n 9 || exit 0
+# Liveness marker for the self-arm fast path in package.json "dev" (ISSUE-067):
+# stale pid is safe (kill -0 fails → respawn attempt, then flock arbitrates).
+echo $$ > /home/z/my-project/dev-watchdog.pid
 PROJECT=/home/z/my-project
 URL=http://localhost:3000/
 RSS_LIMIT_KB=${RSS_LIMIT_KB:-1803366}   # anon: steady ~1.4GB, kernel kill seen at anon 1.848GB (D18)

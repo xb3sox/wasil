@@ -69,3 +69,6 @@ next-env.d.ts
 
 # ISSUE-016 backup bundles contain .env/.auth-secret secrets — never commit
 backups/
+
+# watchdog runtime pid (ISSUE-067 self-arm)
+dev-watchdog.pid

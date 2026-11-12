@@ -5,6 +5,29 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-067] — 2026-11-13 — Preview outage: self-arming dev watchdog + publish verification
+
+User-reported preview outage; two independent root causes diagnosed and one
+fixed in code, one cleared for the next publish:
+
+- **Preview:** a sandbox recycle lost the manually-started watchdog and the
+  unguarded dev server ballooned to **2.0 GB anon RSS** (> the 1.72 GB
+  guard line) — alive but thrashing, hence intermittent failures. Fix: the
+  watchdog now **self-arms** — `package.json dev` (the platform's own boot
+  entrypoint) spawns it via a pidfile fast path, and a **flock** lock in
+  `scripts/dev-watchdog.sh` guarantees exactly one supervisor regardless of
+  how many boots race. Second invocations exit 0 silently; server boot never
+  depends on arming success. Verified: fresh `bun run dev` boot auto-armed
+  watchdog 3441 (pidfile written), direct second invocation self-exited,
+  browser golden path green.
+- **Published (wasil.space-z.ai 500):** the deployed standalone artifact
+  predates the D19 boot fix — not a bug in current code. Proof: `bun run
+  build` (52 s, standalone output) booted exactly like the platform's
+  start.sh (packaged DB, NODE_ENV=production) → health `{"checks":{"db":
+  "up"}}`, login/plans/landing all 200, and the log shows the D19
+  per-deployment-secret fallback firing — the code path the stale artifact
+  lacks. The 500 clears on the next platform publish of this workspace.
+
 ## [ISSUE-016] — 2026-11-13 — Backup/restore runbook + drill (unblocks PDPL)
 
 Data-protection baseline, executed end-to-end:
