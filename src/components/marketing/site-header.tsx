@@ -22,6 +22,7 @@ const NAV_ITEMS = [
   { id: "features", key: "landing.navFeatures" },
   { id: "how", key: "landing.navHow" },
   { id: "solutions", key: "landing.navSolutions" },
+  { id: "comparison", key: "landing.navCompare" },
   { id: "pricing", key: "landing.navPricing" },
   { id: "faq", key: "landing.navFaq" },
 ] as const;

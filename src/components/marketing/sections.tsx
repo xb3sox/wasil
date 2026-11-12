@@ -17,10 +17,15 @@ import {
   Clock3,
   FlaskConical,
   FolderUp,
+  Globe,
+  KeyRound,
   Languages,
+  MessageCircle,
+  Minus,
   PenLine,
   Quote,
   Rocket,
+  ScrollText,
   ShieldCheck,
   ShoppingCart,
   Briefcase,
@@ -31,6 +36,7 @@ import {
   UserCheck,
   Users,
   Wand2,
+  Webhook,
   type LucideIcon,
 } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -444,6 +450,143 @@ export function Solutions() {
   );
 }
 
+/* ── Comparison vs global platforms (category-level, honest) ─────── */
+
+// Every "Wasil" cell is a verified platform fact (see docs/security-endpoint-audit.md
+// and src/lib/plans.ts); the "others" column describes category-level patterns
+// published on global platforms' own sites — no named-competitor claims.
+const COMPARISON_ROWS: {
+  icon: LucideIcon;
+  labelKey: string;
+  wasilKey: string;
+  othersKey: string;
+}[] = [
+  { icon: Languages, labelKey: "landing.cmpRow1Label", wasilKey: "landing.cmpRow1Wasil", othersKey: "landing.cmpRow1Others" },
+  { icon: Timer, labelKey: "landing.cmpRow2Label", wasilKey: "landing.cmpRow2Wasil", othersKey: "landing.cmpRow2Others" },
+  { icon: MessageCircle, labelKey: "landing.cmpRow3Label", wasilKey: "landing.cmpRow3Wasil", othersKey: "landing.cmpRow3Others" },
+  { icon: Users, labelKey: "landing.cmpRow4Label", wasilKey: "landing.cmpRow4Wasil", othersKey: "landing.cmpRow4Others" },
+  { icon: Rocket, labelKey: "landing.cmpRow5Label", wasilKey: "landing.cmpRow5Wasil", othersKey: "landing.cmpRow5Others" },
+  { icon: Wand2, labelKey: "landing.cmpRow6Label", wasilKey: "landing.cmpRow6Wasil", othersKey: "landing.cmpRow6Others" },
+];
+
+export function Comparison() {
+  const { t } = useI18n();
+  return (
+    <section id="comparison" className="scroll-mt-24 py-16 md:py-24">
+      <div className="mx-auto max-w-5xl px-4">
+        <SectionHead eyebrow={t("landing.cmpEyebrow")} title={t("landing.cmpTitle")} sub={t("landing.cmpSub")} />
+        <Reveal className="mt-12">
+          <div className="overflow-hidden rounded-2xl border bg-card">
+            {/* Column headers (sm+ only — stacked cards below are self-explanatory
+                via the check/minus markers). Grid auto-placement follows the
+                inline direction, so columns flip correctly under RTL. */}
+            <div className="hidden grid-cols-[0.85fr_1.35fr_1.3fr] sm:grid">
+              <div className="px-5 py-3.5">
+                <span className="sr-only">{t("landing.cmpRow1Label")}</span>
+              </div>
+              <div className="flex items-center gap-2 border-s border-border/70 bg-primary/5 px-4 py-3.5 text-sm font-bold text-primary">
+                <Check className="size-4" aria-hidden />
+                {t("landing.cmpColWasil")}
+              </div>
+              <div className="flex items-center gap-2 border-s border-border/70 px-4 py-3.5 text-sm font-bold text-muted-foreground">
+                <Minus className="size-4" aria-hidden />
+                {t("landing.cmpColOthers")}
+              </div>
+            </div>
+            <ul className="divide-y divide-border/70">
+              {COMPARISON_ROWS.map((row) => (
+                <li
+                  key={row.labelKey}
+                  className="grid gap-3 px-4 py-4 sm:grid-cols-[0.85fr_1.35fr_1.3fr] sm:gap-0 sm:px-0 sm:py-0"
+                >
+                  <div className="flex items-center gap-2.5 sm:px-5 sm:py-4">
+                    <row.icon className="size-4.5 shrink-0 text-muted-foreground/70" aria-hidden />
+                    <span className="text-sm font-bold">{t(row.labelKey)}</span>
+                  </div>
+                  {/* Wasil cell — the check + tinted background carry the column
+                      meaning on mobile where the header row is hidden. */}
+                  <div className="flex items-start gap-2 rounded-xl bg-primary/5 px-3.5 py-3 sm:rounded-none sm:border-s sm:border-border/70 sm:px-4 sm:py-4">
+                    <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                    <span className="text-sm font-medium leading-relaxed">{t(row.wasilKey)}</span>
+                  </div>
+                  <div className="flex items-start gap-2 rounded-xl bg-muted/40 px-3.5 py-3 sm:rounded-none sm:border-s sm:border-border/70 sm:px-4 sm:py-4">
+                    <Minus className="mt-0.5 size-4 shrink-0 text-muted-foreground/60" aria-hidden />
+                    <span className="text-sm leading-relaxed text-muted-foreground">{t(row.othersKey)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
+/* ── Capabilities band (verified platform facts, no future promises) ─ */
+
+const CAP_CHANNELS: { icon: LucideIcon; labelKey: string }[] = [
+  { icon: Globe, labelKey: "landing.capWidget" },
+  { icon: MessageCircle, labelKey: "landing.capWhatsapp" },
+  { icon: Webhook, labelKey: "landing.capApi" },
+  { icon: CalendarCheck, labelKey: "landing.capAppts" },
+  { icon: Wand2, labelKey: "landing.capActions" },
+  { icon: UserCheck, labelKey: "landing.capHandoff" },
+];
+
+const CAP_SECURITY: { icon: LucideIcon; labelKey: string }[] = [
+  { icon: ShieldCheck, labelKey: "landing.capIsolation" },
+  { icon: Users, labelKey: "landing.capRoles" },
+  { icon: ScrollText, labelKey: "landing.capAudit" },
+  { icon: KeyRound, labelKey: "landing.cap2fa" },
+];
+
+export function Capabilities() {
+  const { t } = useI18n();
+  return (
+    <section className="bg-muted/40 py-16 md:py-24">
+      <div className="mx-auto max-w-7xl px-4">
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Reveal className="h-full">
+            <div className="card-hover h-full rounded-2xl border bg-card p-6">
+              <h3 className="text-lg font-bold">{t("landing.capChannelsTitle")}</h3>
+              <p className="mt-1 text-sm text-muted-foreground">{t("landing.capChannelsSub")}</p>
+              <ul className="mt-5 flex flex-wrap gap-2.5">
+                {CAP_CHANNELS.map((c) => (
+                  <li
+                    key={c.labelKey}
+                    className="flex min-h-11 items-center gap-2 rounded-full border bg-background/60 px-3.5 py-2 text-sm font-medium sm:min-h-0"
+                  >
+                    <c.icon className="size-4 shrink-0 text-primary" aria-hidden />
+                    {t(c.labelKey)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Reveal>
+          <Reveal delay={0.07} className="h-full">
+            <div className="card-hover h-full rounded-2xl border bg-card p-6">
+              <h3 className="text-lg font-bold">{t("landing.capSecurityTitle")}</h3>
+              <p className="mt-1 text-sm text-muted-foreground">{t("landing.capSecuritySub")}</p>
+              <ul className="mt-5 flex flex-wrap gap-2.5">
+                {CAP_SECURITY.map((c) => (
+                  <li
+                    key={c.labelKey}
+                    className="flex min-h-11 items-center gap-2 rounded-full border bg-background/60 px-3.5 py-2 text-sm font-medium sm:min-h-0"
+                  >
+                    <c.icon className="size-4 shrink-0 text-primary" aria-hidden />
+                    {t(c.labelKey)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Reveal>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /* ── Pricing ─────────────────────────────────────────────────────── */
 
 const PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;
@@ -625,6 +768,7 @@ const FOOTER_ANCHORS = [
   { id: "features", key: "landing.navFeatures" },
   { id: "how", key: "landing.navHow" },
   { id: "solutions", key: "landing.navSolutions" },
+  { id: "comparison", key: "landing.navCompare" },
   { id: "pricing", key: "landing.navPricing" },
   { id: "faq", key: "landing.navFaq" },
 ] as const;

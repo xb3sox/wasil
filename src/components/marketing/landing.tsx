@@ -9,6 +9,8 @@ import { useRouter } from "next/navigation";
 import { Hero } from "./hero";
 import { SiteHeader } from "./site-header";
 import {
+  Capabilities,
+  Comparison,
   Faq,
   FactsBand,
   Features,
@@ -66,6 +68,8 @@ export function Landing() {
         <Features />
         <HowItWorks />
         <Solutions />
+        <Comparison />
+        <Capabilities />
         <Pricing onAuth={openAuth} />
         <Faq />
         <FinalCta onAuth={openAuth} />

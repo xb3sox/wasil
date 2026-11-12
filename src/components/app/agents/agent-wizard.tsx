@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { PURPOSE_ICON, Spinner } from "@/components/shared/ui-bits";
 import { Playground } from "@/components/app/agents/playground";
+import { AGENT_TEMPLATES } from "@/lib/agent-templates";
 import {
   Check, CircleAlert, Link as LinkIcon, MessageSquareQuote,
   Rocket, Sparkles, X,
@@ -53,6 +54,8 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
   const [businessName, setBusinessName] = React.useState("");
   const [website, setWebsite] = React.useState("");
   const [description, setDescription] = React.useState("");
+  // Selected Saudi business template (optional prefill; null = blank start)
+  const [tplId, setTplId] = React.useState<string | null>(null);
 
   // Step 2 — purpose
   const [purpose, setPurpose] = React.useState<AgentPurpose>("SUPPORT");
@@ -82,6 +85,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
       setBusinessName(activeOrg?.name ?? "");
       setWebsite("");
       setDescription("");
+      setTplId(null);
       setPurpose("SUPPORT");
       setPending([]);
       setKnCount(0);
@@ -236,6 +240,22 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
 
   const addPending = (s: Omit<PendingSource, "key">) => setPending((p) => [...p, { ...s, key: pnext() }]);
 
+  // Saudi business templates: one tap fills the business description (which
+  // becomes the agent's instructions), the greeting, and a purpose that fits
+  // the trade — with the Saudi tone. All fields stay editable afterward.
+  const applyTemplate = React.useCallback(
+    (id: string) => {
+      const tpl = AGENT_TEMPLATES.find((x) => x.id === id);
+      if (!tpl) return;
+      setTplId(id);
+      setDescription(tpl.description[lang]);
+      setGreeting(tpl.greeting[lang]);
+      setPurpose(tpl.purpose);
+      setTone("SAUDI");
+    },
+    [lang],
+  );
+
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-2xl">
@@ -282,6 +302,37 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
               <div>
                 <h3 className="text-sm font-semibold">{t("agents.bizTitle")}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">{t("agents.bizSub")}</p>
+              </div>
+              {/* Saudi business templates — quick realistic prefills. */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium">{t("agents.templatesLabel")}</span>
+                <div className="flex flex-wrap gap-2" role="group" aria-label={t("agents.templatesLabel")}>
+                  {AGENT_TEMPLATES.map((tpl) => {
+                    const selected = tplId === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => applyTemplate(tpl.id)}
+                        aria-pressed={selected}
+                        className={cn(
+                          "flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                          selected
+                            ? "border-primary/40 bg-primary/10 text-primary"
+                            : "bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                        )}
+                      >
+                        {selected ? (
+                          <Check className="size-3.5" aria-hidden />
+                        ) : (
+                          <tpl.icon className="size-3.5" aria-hidden />
+                        )}
+                        {tpl.tagline[lang]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-muted-foreground">{t("agents.templatesHint")}</p>
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="wz-biz-name">{t("agents.bizName")}</Label>

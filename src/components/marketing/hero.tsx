@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { HeroChat } from "./hero-chat";
 
-const TRUST_KEYS = ["landing.trustReady", "landing.trustBilingual", "landing.trustHandoff", "landing.trustNoCode"] as const;
+const TRUST_KEYS = ["landing.trustReady", "landing.trustBilingual", "landing.trustHandoff", "landing.trustNoCode", "landing.trustPricing"] as const;
 
 export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();

@@ -5,6 +5,35 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-069] — 2026-11-13 — Landing competitive upgrade + Saudi agent templates
+
+Gap analysis vs Chatbase (site, pricing, review signals) and a code-verified
+honesty pass, then two shipped improvements:
+
+- **Landing — Comparison section (`#comparison`):** category-level
+  "واصل مقابل المنصات العالمية" table — Arabic-first/Saudi dialect, flat SAR
+  subscription (no credit meters), WhatsApp + widget day one, AI+human shared
+  inbox, real agent to try on the page before signup, 5-minute no-code setup.
+  Every Wasil cell was verified in code before publishing
+  (plans.ts, `/api/audit`, totp.ts, WhatsApp routes, widget.js); the
+  "typical global platforms" column states only patterns those platforms
+  publish about themselves — no named-competitor claims, no fabricated metrics.
+- **Landing — Capabilities band:** channels/capabilities that ship today
+  (widget, WhatsApp Cloud API, public API + webhooks, appointments, custom
+  API actions, human handoff) and enterprise security fundamentals (per-org
+  isolation, roles, audit log, 2FA).
+- **Nav/footer anchor** "لماذا واصل / Why Wasil" and hero trust chip
+  "أسعار بالريال بلا مفاجآت / Transparent SAR pricing".
+- **Product — Saudi agent templates:** `src/lib/agent-templates.ts` ships 5
+  bilingual templates (e-commerce, real estate, clinic, restaurant,
+  professional services) as chips in wizard step 1; one tap prefills the
+  business description (which becomes the agent's instructions), greeting,
+  purpose, and Saudi tone — everything stays editable.
+- Verified: lint 0 errors / tsc 0 / 269 tests (incl. i18n parity) /
+  browser E2E in AR-RTL and EN (both sections render, RTL grid flips,
+  public demo widget boots, wizard template prefill confirmed through
+  purpose + tone steps).
+
 ## [ISSUE-068] — 2026-11-13 — Publish pipeline OOM: build-aware watchdog stand-down
 
 The publish failure ("Sorry, there was a problem deploying the code")
