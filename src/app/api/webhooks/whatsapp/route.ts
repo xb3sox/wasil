@@ -8,12 +8,16 @@ import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engi
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
 import { logError, logWarn } from "@/lib/server/logger";
+import { isStaleWaTimestamp, markReplaySeen } from "@/lib/server/webhook-replay";
 
 /**
  * WhatsApp Cloud API webhook (spec §11).
  *
  * GET  = Meta verification handshake (hub.mode/hub.verify_token/hub.challenge).
- * POST = signed event ingestion with idempotency (providerMessageId unique check).
+ * POST = signed event ingestion with idempotency (providerMessageId unique check)
+ * plus replay tolerance (ISSUE-012): stale timestamp envelopes are acked but
+ * not acted on, and a seen-id cache absorbs redelivery bursts inside the
+ * tolerance window — webhook-replay.ts.
  *
  * LIVE STATUS: signature validation uses WHATSAPP_APP_SECRET; POSTs without it
  * are refused with 503 (WEBHOOK_NOT_CONFIGURED) — unsigned ingestion is never
@@ -73,7 +77,7 @@ interface WaPayload {
   entry?: {
     changes?: {
       value?: {
-        messages?: { from: string; id: string; text?: { body?: string }; type?: string }[];
+        messages?: { from: string; id: string; timestamp?: string; text?: { body?: string }; type?: string }[];
         contacts?: { profile?: { name?: string }; wa_id: string }[];
         metadata?: { phone_number_id?: string };
       };
@@ -138,6 +142,10 @@ export async function POST(req: NextRequest) {
           // aborted every later entry/change/messages item in the payload.
           try {
             if (!msg.from || !msg.id) continue; // malformed — skip explicitly
+            // ISSUE-012: stale envelope — Meta held it past the redelivery
+            // window. Ack (200) but don't act; absent/garbage timestamps fall
+            // through to the cache + providerMessageId backstops.
+            if (isStaleWaTimestamp(msg.timestamp)) continue;
             if (msg.type !== "text" || !msg.text?.body) continue;
             // Idempotency: skip already-processed provider message ids
             const dupe = await db.message.findFirst({ where: { providerMessageId: msg.id } });
@@ -205,6 +213,12 @@ export async function POST(req: NextRequest) {
             // Last-moment dedupe — shrink the replay race window before any work.
             const lastDupe = await db.message.findFirst({ where: { providerMessageId: msg.id } });
             if (lastDupe) continue;
+            // ISSUE-012: record on the success path only — redeliveries inside
+            // the window become cheap no-ops before any lookup; transient skips
+            // (rate limit, unroutable tenant) stay unmarked so their Meta
+            // redelivery still processes. providerMessageId stays the durable
+            // backstop for everything past the window.
+            if (markReplaySeen(msg.id)) continue;
 
             // runChatTurn is an async GENERATOR — it must be drained to execute.
             // (A bare `await runChatTurn(...)` resolves immediately and the whole

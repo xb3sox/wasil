@@ -92,7 +92,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-009 | open | 009-csp-nonce-middleware.md | CSP nonce via middleware (drop unsafe-inline) | EP3 | high | — |
 | ISSUE-010 | open | 010-shared-rate-limiting.md | Unify rate limiting; Redis adapter via config | EP3 | high | — |
 | ISSUE-011 | closed | 011-security-md-dependabot.md | SECURITY.md + Dependabot | EP3 | high | — |
-| ISSUE-012 | open | 012-webhook-signature-replay-audit.md | Webhook audit + replay tolerance + tests | EP3 | critical | — |
+| ISSUE-012 | closed | 012-webhook-signature-replay-audit.md | Webhook audit + replay tolerance: docs/security-endpoint-audit.md (86 routes triaged, zero unverified mutation, raw-body rule), WhatsApp stale-envelope 300s skip + success-path seen-id cache (providerMessageId backstop unchanged), tests/integration/whatsapp-replay.test.ts (4 pins), live 503 fail-closed matrix; unblocks 027/030 (credential-gated); 265→269 tests | EP3 | critical | — |
 | ISSUE-013 | open | 013-session-auth-hardening.md | Session/auth hardening review | EP3 | high | — |
 | ISSUE-014 | open | 014-postgres-migrations.md | Prisma migrations baseline + Postgres path | EP4 | high | — |
 | ISSUE-015 | open | 015-object-storage-knowledge.md | Object storage for knowledge files | EP4 | medium | ISSUE-014 |

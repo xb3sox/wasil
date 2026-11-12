@@ -5,6 +5,27 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-012] — 2026-11-13 — Webhook audit + replay tolerance (critical security debt)
+
+Closed the critical webhook-security debt that blocked ISSUE-027/030:
+
+- **Endpoint audit:** `docs/security-endpoint-audit.md` — 86 `route.ts` files
+  triaged; the 8 external-payload endpoints named with caller, credential
+  mechanism and file:line; conclusion: zero endpoints mutate state on
+  unverified payloads. Raw-body-first rule documented for all future webhooks.
+- **WhatsApp replay tolerance:** new `src/lib/server/webhook-replay.ts` —
+  stale timestamp envelopes (> 300 s) are acked (200) but not acted on, and a
+  bounded seen-id cache (TTL anchored at first sight) absorbs Meta redelivery
+  bursts — including the in-flight `after()` drain race that the
+  `providerMessageId` dedupe alone cannot close (the row isn't persisted until
+  the drain runs). The cache marks on the SUCCESS path only, so transient
+  skips (rate limit, unroutable tenant) stay unmarked and their redelivery is
+  still processed. HMAC verification and all status codes unchanged.
+- **Tests:** `tests/integration/whatsapp-replay.test.ts` (4 pins: fresh
+  control, stale → no state change, replayed → enqueued exactly once,
+  absent/garbage timestamp → backstops). Live fail-closed curl matrix:
+  unconfigured secret → 503 on both webhooks. 265 → **269 tests**.
+
 ## [ISSUE-066] — 2026-11-12 — Production-readiness audit R5 (3 auditors + independent verifier)
 
 Fifth evidence-driven round, run in ponytail mode (smallest effective team).
