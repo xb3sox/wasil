@@ -66,3 +66,6 @@ next-env.d.ts
 # root-level scratch (anchored — never ignore subdir files by accident)
 /test
 /prompt
+
+# ISSUE-016 backup bundles contain .env/.auth-secret secrets — never commit
+backups/

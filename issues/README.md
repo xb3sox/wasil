@@ -96,7 +96,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 | ISSUE-013 | open | 013-session-auth-hardening.md | Session/auth hardening review | EP3 | high | — |
 | ISSUE-014 | open | 014-postgres-migrations.md | Prisma migrations baseline + Postgres path | EP4 | high | — |
 | ISSUE-015 | open | 015-object-storage-knowledge.md | Object storage for knowledge files | EP4 | medium | ISSUE-014 |
-| ISSUE-016 | open | 016-backup-restore-runbook.md | Backup/restore runbook + drill | EP4 | high | — |
+| ISSUE-016 | closed | 016-backup-restore-runbook.md | Backup/restore runbook + drill: scripts/backup.sh (VACUUM INTO snapshot + secret bundle + sha256 manifest, 43 ms) + restore.sh (refuse-live-DB guard, 9 ms), docs/backup-restore-runbook.md, DECISIONS D22, RPO 6h / RTO ≈ 1 min, drill executed on db/drill.db (8-table parity, health db:up 200 in 3s, secrets byte-identity); unblocks 029 | EP4 | high | — |
 | ISSUE-017 | open | 017-multi-instance-state-audit.md | Multi-instance shared-state audit | EP4 | medium | ISSUE-010 |
 | ISSUE-018 | closed | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
 | ISSUE-019 | open | 019-sentry-wiring-alert-policy.md | Sentry wiring + alert policy | EP5 | medium | ISSUE-018 |

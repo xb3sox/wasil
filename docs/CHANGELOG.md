@@ -5,6 +5,30 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-016] — 2026-11-13 — Backup/restore runbook + drill (unblocks PDPL)
+
+Data-protection baseline, executed end-to-end:
+
+- **Backup:** `scripts/backup.sh` — consistent SQLite snapshot via
+  `VACUUM INTO` (bun:sqlite; no sqlite3 CLI/daemons/root in the sandbox),
+  secret bundle (`.env` + `.auth-secret` when present, 0600), sha256
+  manifest, keep-7 retention under gitignored mode-0700 `backups/`.
+  Measured: 43 ms, 452 KB.
+- **Restore:** `scripts/restore.sh` — verifies the manifest before copying,
+  hard-refuses the live DB path, lands DB + secrets on scratch targets.
+  Measured: 9 ms. Promotion = stop, swap, start.
+- **Drill (executed):** restored bundle → boot on `db/drill.db` with an
+  overridden `DATABASE_URL` (proven via process env + WAL files) →
+  `/api/health` 200 `{"checks":{"db":"up"}}` in 3 s → login 200 → 8-table
+  row-count parity → teardown verified (live DB back on `db/custom.db`,
+  watchdog healthy, browser pass).
+- **Docs:** `docs/backup-restore-runbook.md` (cron lines verbatim, secrets
+  handling, sweeper data-loss honesty, litestream upgrade path,
+  ISSUE-014/015 pointers) + DECISIONS **D22**. RPO 6 h / RTO ≈ 1 min.
+  Honest scope: dev encryption is disabled (zero `enc1:` rows) — the
+  silent-decryption-break control is secret byte-identity via the manifest;
+  the production decrypt step is documented in the runbook.
+
 ## [ISSUE-012] — 2026-11-13 — Webhook audit + replay tolerance (critical security debt)
 
 Closed the critical webhook-security debt that blocked ISSUE-027/030:
