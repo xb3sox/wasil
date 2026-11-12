@@ -266,7 +266,7 @@ export function Features() {
                   never mirrored); the caption stays logical via text-end. */}
               <div className="mt-5 rounded-xl border bg-muted/30 p-4">
                 <span className="sr-only">
-                  {`${t("landing.metricConvos")}: ${fmtNumber(128, lang)} · ${t("landing.metricLeads")}: ${fmtNumber(34, lang)} · ${t("landing.metricAppts")}: ${fmtNumber(12, lang)} · ${t("landing.chartLast7")}`}
+                  {`${t("landing.metricConvos")}: ${fmtNumber(128, lang)} · ${t("landing.metricLeads")}: ${fmtNumber(34, lang)} · ${t("landing.metricAppts")}: ${fmtNumber(12, lang)} · ${t("landing.chartLast7")} · ${t("landing.chartSampleNote")}`}
                 </span>
                 <svg viewBox="0 0 280 72" className="h-20 w-full" aria-hidden="true" focusable="false">
                   {CHART_BARS.map((h, i) => (
@@ -289,7 +289,9 @@ export function Features() {
                     fill="none"
                   />
                 </svg>
-                <p className="mt-2 text-end text-xs text-muted-foreground">{t("landing.chartLast7")}</p>
+                <p className="mt-2 text-end text-xs text-muted-foreground">
+                  {t("landing.chartLast7")} · {t("landing.chartSampleNote")}
+                </p>
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-3">
                 <MetricChip value={128} delta="+18%" label={t("landing.metricConvos")} lang={lang} />

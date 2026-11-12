@@ -5,6 +5,40 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-070] — 2026-11-13 — Landing SSR + structured data (SEO)
+
+WASIL 2.0 gap analysis (Chatbase teardown) identified the landing's
+`ssr:false` SPA shell as the biggest remaining technical gap: crawlers
+indexed zero marketing content. Fixed server-side, no UX regression:
+
+- **SSR landing for signed-out visitors:** `page.tsx` branches on the
+  `wasil_session` cookie — no cookie → new `LandingRoot`/`LandingGate`
+  server-renders the full landing (first paint = marketing content, not a
+  loader) and still revalidates the session client-side, promoting to the
+  unchanged `AppGate` loader-free if a valid session appears; cookie present
+  → unchanged SPA gate. `Landing` becomes a static import (dynamic
+  `ssr:false` was the blocker; dynamic `ssr:true` would hydration-mismatch
+  its loading fallback). Proof: `curl /` now returns the hero H1, FAQ copy,
+  SAR prices and JSON-LD (162KB vs the old loader shell); EN cookie path
+  server-renders English.
+- **JSON-LD @graph** (`src/lib/server/seo.ts`): Organization, WebSite,
+  SoftwareApplication (SAR plan offers from `plans.ts`; ENTERPRISE excluded
+  — by-quotation is not a 0-price Offer), FAQPage (answers from the same
+  marketing dict the accordion renders). Injected via `page.tsx`; 6 pin
+  tests in `tests/unit/seo-jsonld.test.ts` keep schema and page in lockstep.
+- **Honest sample-data label:** bento chart metrics (128/34/+18%…) now carry
+  "بيانات تجريبية للتوضيح / Sample data for illustration" (visible caption +
+  sr-only), matching the trust-strip honesty precedent.
+- **Environment heal:** dev DB was missing the `public-demo` agent (landing
+  widget 404 embed_invalid) — restored via the idempotent demo seed
+  (`POST /api/auth/demo-login`); no direct DB writes. Static
+  `public/robots.txt`/`sitemap.xml` kept (more complete than app metadata
+  routes, which 500 on conflict — attempted and reverted).
+- Verified: SSR curl proofs above · browser AR-RTL (`ar/rtl`, no hydration
+  warnings) · EN toggle (`en/ltr`) · demo widget E2E chat with grounded
+  reply + citations · landing → login → dashboard gold path · lint 0
+  errors / tsc 0 / 275 tests (28→29 files).
+
 ## [ISSUE-069] — 2026-11-13 — Landing competitive upgrade + Saudi agent templates
 
 Gap analysis vs Chatbase (site, pricing, review signals) and a code-verified

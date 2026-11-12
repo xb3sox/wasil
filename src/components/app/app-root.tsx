@@ -12,8 +12,8 @@ import { CreateOrgPanel } from "@/components/app/auth-panel";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { BrandMark } from "@/components/shared/brand-mark";
+import { Landing } from "@/components/marketing/landing";
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
-import dynamic from "next/dynamic";
 
 function FullScreenLoader({ label }: { label?: string }) {
   const { t } = useI18n(); // F-18: loading must be announced to assistive tech
@@ -41,18 +41,15 @@ function CloseLabelBridge({ children }: { children: React.ReactNode }) {
   return <CloseLabelContext.Provider value={t("common.close")}>{children}</CloseLabelContext.Provider>;
 }
 
-// Landing is split out of the initial bundle (same policy as the shell views):
-// the gate renders the full-screen loader until the me query resolves, so the
-// marketing chunk only downloads after hydration for signed-out visitors.
-// ssr:false is safe here: the gate NEVER server-renders the landing (the me
-// query is always loading during SSR — before AND after this round), so the
-// hero was never in the SSR HTML. Server-rendered SEO surface = the page's
-// title/description metadata; the loader-first SPA characteristic is
-// pre-existing architecture (GATE-4 verified non-regression).
-const Landing = dynamic(() => import("@/components/marketing/landing").then((m) => m.Landing), {
-  ssr: false,
-  loading: () => <FullScreenLoader />,
-});
+// Landing is statically imported (NOT next/dynamic ssr:false): the signed-out
+// path now routes through LandingGate, which must SERVER-RENDER the landing
+// so crawlers index the full marketing content — the previous loader-first
+// SPA served an empty shell to bots (ISSUE-070). A dynamic ssr:false import
+// would drop the landing from SSR again; ssr:true would paint its loading
+// fallback on the client before the chunk arrives, conflicting with the
+// SSR'd markup (hydration mismatch). Cost: the marketing chunk joins the
+// "/" bundle for everyone — signed-out visitors downloaded it right after
+// hydration anyway; signed-in users pay one extra chunk on first load.
 
 /**
  * Toasts live INSIDE the theme + i18n providers (QA-03): sonner reads only
@@ -204,6 +201,44 @@ function LandingWithDemo() {
       <Landing />
       <PublicDemoWidget />
     </>
+  );
+}
+
+/**
+ * Signed-out root (page.tsx routes here when no session cookie exists at SSR
+ * time). The landing renders immediately — the first paint is server-rendered
+ * marketing content. A ["me"] query still revalidates client-side; if a valid
+ * session appears despite the cookie being absent at SSR time (e.g. login
+ * completed in another tab), promotion to the full AppGate takes over. That
+ * path is loader-free: AppGate reuses this query's cache entry, so it renders
+ * its resolved state on first render instead of the full-screen loader.
+ */
+function LandingGate() {
+  const { data } = useQuery({
+    queryKey: ["me"],
+    queryFn: () => api.auth.me(),
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const [promoted, setPromoted] = React.useState(false);
+  React.useEffect(() => {
+    if (data?.user) setPromoted(true);
+  }, [data]);
+  if (promoted) return <AppGate />;
+  return <LandingWithDemo />;
+}
+
+/**
+ * Provider stack + signed-out landing root — the SSR-visible entry for "/"
+ * when no session cookie exists. Signed-in visitors route to AppRoot instead
+ * (unchanged SPA gate). Same providers as the app: identical theme, i18n and
+ * direction bridges, so the landing feels exactly like the product.
+ */
+export function LandingRoot({ initialLang }: { initialLang: "ar" | "en" }) {
+  return (
+    <AppProviders initialLang={initialLang}>
+      <LandingGate />
+    </AppProviders>
   );
 }
 

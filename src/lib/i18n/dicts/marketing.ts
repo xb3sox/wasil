@@ -104,6 +104,9 @@ export const marketing = {
       // ── Features bento showcase ────────────────────────────
       // ASCII hyphen in "2-3": a bare en-dash between digits breaks the RTL number run.
       chartLast7: "آخر 7 أيام",
+      // Honesty label — the bento chart shows sample dashboard values, not
+      // measured results; presenting them unlabeled is a compliance risk.
+      chartSampleNote: "بيانات تجريبية للتوضيح",
       metricConvos: "محادثة تم حلها",
       metricLeads: "عميل محتمل",
       metricAppts: "طلب موعد",
@@ -335,6 +338,8 @@ export const marketing = {
 
       // ── Features bento showcase ────────────────────────────
       chartLast7: "Last 7 days",
+      // Honesty label — see the AR twin above.
+      chartSampleNote: "Sample data for illustration",
       metricConvos: "Conversations resolved",
       metricLeads: "Leads captured",
       metricAppts: "Appointment requests",
