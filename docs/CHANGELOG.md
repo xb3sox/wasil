@@ -5,6 +5,34 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-068] — 2026-11-13 — Publish pipeline OOM: build-aware watchdog stand-down
+
+The publish failure ("Sorry, there was a problem deploying the code")
+diagnosed to root cause and fixed:
+
+- **Root cause:** the platform's publish runs `.zscripts/build.sh` beside the
+  live dev server; dev (1.4–1.8 GB anon) + `next build` (>1.6 GB peak) exceeds
+  the 4 GB sandbox → kernel OOM killed the build **twice** (12:50 + 13:06:
+  empty build dirs, `dmesg` kill of pid 6041) → no tarball → deploy failed.
+  The D18b law ("never build beside dev") was being violated by the platform
+  flow itself, deterministically.
+- **Fix (watchdog v4.2):** build-aware stand-down — when `next build` /
+  `bun run build` processes appear, the watchdog stops dev within one 15 s
+  poll, skips supervision while the build runs, and resumes normally after
+  (dev returns via the regular health check; preview is dark ~1–2 min during
+  publish).
+- **Two latent bugs found and fixed while verifying:** (1) the restart child
+  inherited the flock fd — the dev chain held the single-instance lock
+  forever, silently blocking every future watchdog spawn; the spawn now
+  closes fd 9. (2) ISSUE-067's pidfile fast path skipped arming when a dead
+  watchdog's PID was recycled (`kill -0` false positive) — the self-arm now
+  spawns unconditionally and flock alone arbitrates.
+- **E2E proof:** with dev + watchdog live, the platform's own build.sh
+  completed — stand-down logged 13:14:47, **43 MB deployable tarball**
+  produced 13:15:36 (packaged DB + standalone included), no OOM, dev back at
+  13:17:37, health 200. The next publish will build cleanly and land the
+  D19-fixed artifact on the live URL.
+
 ## [ISSUE-067] — 2026-11-13 — Preview outage: self-arming dev watchdog + publish verification
 
 User-reported preview outage; two independent root causes diagnosed and one

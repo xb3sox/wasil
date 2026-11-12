@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wasil AI dev-server watchdog (v4.1).
+# Wasil AI dev-server watchdog (v4.2).
 #
 # Why: this sandbox has 4GB RAM. The Next.js dev server (Turbopack) keeps
 # growing under sustained activity until a GLOBAL kernel OOM-kill terminates
@@ -23,6 +23,13 @@
 #      (crash evidence; tee truncates dev.log on boot).
 #   4. Pre-warms hot routes after every restart so the first user request is
 #      fast instead of hitting a 8-16s cold compile.
+#   5. BUILD-AWARE (ISSUE-068): the platform's publish flow runs build.sh
+#      BESIDE this server (it does not stop dev first). dev (1.4-1.8GB anon)
+#      + next build (>1.6GB peak) OOM-killed the build twice (2026-11-12
+#      12:50 + 13:06 — empty /tmp/build_fullstack_* dirs, dmesg kill of pid
+#      6041). When a build is detected the watchdog STOPS dev to vacate
+#      memory, stands down for the build's duration, then resumes normal
+#      supervision (dev returns via the regular health check).
 
 LOG=/home/z/my-project/dev-watchdog.log
 # Single-instance lock (ISSUE-067): the platform boot, the package.json "dev"
@@ -31,8 +38,10 @@ LOG=/home/z/my-project/dev-watchdog.log
 # in /tmp: self-cleaning on sandbox recycle.
 exec 9> /tmp/wasil-dev-watchdog.lock
 flock -n 9 || exit 0
-# Liveness marker for the self-arm fast path in package.json "dev" (ISSUE-067):
-# stale pid is safe (kill -0 fails → respawn attempt, then flock arbitrates).
+# Liveness marker for observability only (ISSUE-067/068): the self-arm in
+# package.json "dev" spawns unconditionally and THIS flock arbitrates — a
+# pidfile-based fast path was removed after a recycled pid (kill -0 passing
+# on a dead watchdog's pid) silently skipped arming.
 echo $$ > /home/z/my-project/dev-watchdog.pid
 PROJECT=/home/z/my-project
 URL=http://localhost:3000/
@@ -44,6 +53,11 @@ last_restart=0
 
 alive() {
   curl -s -o /dev/null --max-time 10 "$URL"
+}
+
+# Production build in progress? (platform publish runs build.sh beside dev)
+build_running() {
+  pgrep -f "next build" > /dev/null 2>&1 || pgrep -f "bun run build" > /dev/null 2>&1
 }
 
 server_rss_kb() {
@@ -81,7 +95,10 @@ restart_server() {
   pkill -f "next-server" 2>/dev/null
   pkill -f "bun run dev" 2>/dev/null
   sleep 2
-  setsid -f bash -c "cd $PROJECT && exec bun run dev > /dev/null 2>&1 < /dev/null"
+  # 9>&-: the setsid child must NOT inherit the flock fd — an inherited lock
+  # made the dev chain hold the single-instance lock forever, silently
+  # blocking every future watchdog spawn (found 2026-11-12, ISSUE-068).
+  setsid -f bash -c "cd $PROJECT && exec 9>&- && exec bun run dev > /dev/null 2>&1 < /dev/null"
   local up=0
   for _ in $(seq 1 24); do
     sleep 5
@@ -96,9 +113,24 @@ restart_server() {
   fi
 }
 
-echo "[$(date '+%F %T')] watchdog v4.1 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s, restart-grace 45s)" >> "$LOG"
+echo "[$(date '+%F %T')] watchdog v4.2 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s, restart-grace 45s)" >> "$LOG"
 
 while true; do
+  # --- Build-aware stand-down (ISSUE-068, checked FIRST) ---
+  # A co-resident build is the D18b OOM recipe: vacate dev's memory and let
+  # the build have the sandbox. The preview is dark for the build window
+  # (~1-2 min) — publish success beats preview uptime in that window.
+  if build_running; then
+    if pgrep -f "next dev" > /dev/null 2>&1 || pgrep -f "next-server" > /dev/null 2>&1 || pgrep -f "bun run dev" > /dev/null 2>&1; then
+      echo "[$(date '+%F %T')] production build detected — stopping dev to free memory" >> "$LOG"
+      pkill -f "next dev" 2>/dev/null
+      pkill -f "next-server" 2>/dev/null
+      pkill -f "bun run dev" 2>/dev/null
+    fi
+    sleep 15
+    continue
+  fi
+
   # --- Memory guard (checked before health so we act before OOM) ---
   # Post-restart grace: the pre-warm burst itself compiles 5 routes back to
   # back and can transiently graze the guard (observed twice on 2026-11-06:
