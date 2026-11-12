@@ -6,8 +6,8 @@
     "@radix-ui/react-direction": "1.2.0"
   },
   "scripts": {
-    "dev": "(setsid -f bash scripts/dev-watchdog.sh < /dev/null > /dev/null 2>&1); NODE_OPTIONS=--max-old-space-size=768 next dev -p 3000 2>&1 | tee dev.log",
-    "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
+    "dev": "(setsid -f bash scripts/dev-watchdog.sh < /dev/null > /dev/null 2>&1); bash scripts/serve-production.sh 2>&1 | tee dev.log",
+    "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/ && sed -i \"s/process\\.env\\.HOSTNAME/'0.0.0.0'/g\" .next/standalone/server.js",
     "start": "NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
     "lint": "eslint .",
     "test": "vitest run",

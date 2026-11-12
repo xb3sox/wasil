@@ -5,6 +5,41 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-071] — 2026-11-13 — Publish always works: production serving + watchdog v5.0
+
+User report: the public link (https://wasil.space-z.ai/) is "always not working".
+Root-caused to THREE stacked failures, all fixed (ADR **D23**):
+
+- **Serving architecture swap:** port 3000 now serves the **production standalone
+  build** (the same artifact class the platform deploy runs) instead of the
+  Turbopack dev server — anon memory 1.8GB → **174MB** (−90%), no cold-compile
+  stalls, no guard-restart flapping. `scripts/serve-production.sh` is the single
+  boot entrypoint (package.json `dev` → platform `dev.sh` → production serving
+  after every sandbox recycle; legacy `next dev` kept as fallback when no artifact
+  exists yet).
+- **Bind-address fix (FC deploy killer):** Next standalone uses `process.env.HOSTNAME`
+  as the bind address; container runtimes always set HOSTNAME → server bound the
+  container IP and the gateway's `localhost:3000` upstream refused (observed live).
+  On FC this times out the deploy health check even when the build succeeds. Fixed
+  in both the boot entrypoint (forced `0.0.0.0`) and the produced artifact
+  (`build` script pins `hostname = '0.0.0.0'` in every tarball).
+- **Watchdog v5.0 (race-hardened publish coordination):** detects builds EARLY
+  (processes OR a fresh `/tmp/build_fullstack_*` dir without its tarball — the
+  exact race that killed the 20:42 build), stops dev memory donors immediately,
+  checkpoints the SQLite WAL repeatedly during the build (packaging `cp -a` can
+  tear a 1.85MB hot WAL), keeps :3000 up through the whole publish, and swaps to
+  the fresh artifact after a successful build (deferred restart mid-build; old
+  artifact keeps serving on failure). Prod RSS guard 1GB; append-mode logs.
+- **E2E proof (decisive):** platform `.zscripts/build.sh` beside the live server →
+  exit 0, 56MB tarball, **40/40 health polls 200 (preview never dark during
+  publish)**, zero new kernel OOM kills; packaged DB extracted and verified
+  (self-contained, no WAL sidecars, demo agent present); packaged `server.js`
+  verified FC-safe. Production serving browser E2E: SSR landing (AR RTL) + login →
+  full dashboard + widget routes. lint 0 errors · tsc 0 · 275/275 tests.
+- **Follow-up for the operator:** the public link activates on the next
+  user-initiated platform publish (the FC deploy step is platform-side and cannot
+  be triggered from the sandbox).
+
 ## [ISSUE-070] — 2026-11-13 — Landing SSR + structured data (SEO)
 
 WASIL 2.0 gap analysis (Chatbase teardown) identified the landing's

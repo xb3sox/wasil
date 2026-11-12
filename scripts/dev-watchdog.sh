@@ -1,154 +1,259 @@
 #!/usr/bin/env bash
-# Wasil AI dev-server watchdog (v4.2).
+# Wasil AI server watchdog (v5.0) — production serving + publish coordination.
 #
-# Why: this sandbox has 4GB RAM. The Next.js dev server (Turbopack) keeps
-# growing under sustained activity until a GLOBAL kernel OOM-kill terminates
-# next-server and the app goes down (gateway shows "Internal Server Error").
+# v5 (ISSUE-071) architecture change: port 3000 now serves the PRODUCTION
+# standalone build (the same artifact class the platform's publish flow
+# deploys for the public URL), not the Turbopack dev server.
 #
-# Measured (D18, 2026-11-05):
-#   - kernel killed next-server in a global OOM at anon-rss 1,848,140KB
-#     (dmesg: constraint=CONSTRAINT_NONE) — the kill line moves with the rest
-#     of the sandbox's usage, so the guard must sit well below it;
-#   - with turbopackMemoryLimit=768MB (next.config.ts) + Node old-space 1GB,
-#     steady-state anon is ~1.4GB.
+# Evidence (2026-11-12):
+#   - dev baseline anon reached ~1.8GB AT BOOT — above the 1.803GB guard —
+#     so v4.2 restarted dev every few minutes (5+ restarts in one evening);
+#     every restart blanks the gateway → the preview flaps dark.
+#   - The platform publish flow (.zscripts/build.sh, runs beside this
+#     server) OOM-died AGAIN at 20:42-20:43 (dmesg pid 2162 anon 1.77GB;
+#     empty /tmp/build_fullstack_1794516131): the RSS guard restarted dev
+#     while the build was spinning up and dev's prewarm burst + build
+#     exceeded the 4GB sandbox. The v4.2 stand-down lost that race because
+#     "next build" process detection lags the build's mkdir by seconds.
+#   - The production standalone server idles at ~200-300MB: publish builds
+#     always get memory headroom, the preview stops flapping, and local
+#     serving matches the deployed serving.
 #
-# What it does:
-#   1. Health check every 15s — restarts `bun run dev` if port 3000 is dead.
-#   2. Memory guard every 15s — if next-server ANON memory exceeds
-#      RSS_LIMIT_KB (default 1.72GB — between the warm plateau and the
-#      kernel's LOWEST observed kill line), restarts proactively so the
-#      OOM-killer never strikes at a random moment. A controlled ~16s
-#      pre-warmed restart beats a random death.
-#   3. Preserves the previous dev.log as dev.log.prev on every restart
-#      (crash evidence; tee truncates dev.log on boot).
-#   4. Pre-warms hot routes after every restart so the first user request is
-#      fast instead of hitting a 8-16s cold compile.
-#   5. BUILD-AWARE (ISSUE-068): the platform's publish flow runs build.sh
-#      BESIDE this server (it does not stop dev first). dev (1.4-1.8GB anon)
-#      + next build (>1.6GB peak) OOM-killed the build twice (2026-11-12
-#      12:50 + 13:06 — empty /tmp/build_fullstack_* dirs, dmesg kill of pid
-#      6041). When a build is detected the watchdog STOPS dev to vacate
-#      memory, stands down for the build's duration, then resumes normal
-#      supervision (dev returns via the regular health check).
+# What v5 does:
+#   1. Health check every 15s on :3000. serve-production.sh decides prod vs
+#      legacy dev by artifact presence; v5 supervises whichever is running.
+#   2. Memory guard: prod limit 1GB (steady ~300MB, catches leaks); legacy
+#      dev keeps the D18 guard (1.803GB).
+#   3. Publish coordination (race-hardened):
+#      - detect builds EARLY: build processes OR a fresh build_fullstack dir
+#        without its tarball (build.sh mkdirs the dir seconds before
+#        spawning next build — the exact race that killed 20:42);
+#      - stop `next dev` memory donors immediately on detection; production
+#        :3000 STAYS UP (preview no longer goes dark during publish);
+#      - checkpoint the SQLite WAL repeatedly during the build so the
+#        platform's packaging cp always sees a near-empty WAL;
+#      - after the build: if a fresh artifact exists, swap :3000 to it
+#        (preview serves the just-published version); if the build failed,
+#        keep serving the old artifact. A server death DURING a running
+#        build defers its restart to build end (never exec from files that
+#        next build is rewriting).
+#   4. Kept from v4.2: flock single-instance, restart backoff, prewarm of
+#      hot routes, 45s post-restart grace for the memory guard.
 
 LOG=/home/z/my-project/dev-watchdog.log
-# Single-instance lock (ISSUE-067): the platform boot, the package.json "dev"
-# self-arm and manual runs can all reach this script — flock admits only the
-# first holder, so exactly one supervisor of port 3000 ever exists. Lock lives
-# in /tmp: self-cleaning on sandbox recycle.
-exec 9> /tmp/wasil-dev-watchdog.lock
-flock -n 9 || exit 0
-# Liveness marker for observability only (ISSUE-067/068): the self-arm in
-# package.json "dev" spawns unconditionally and THIS flock arbitrates — a
-# pidfile-based fast path was removed after a recycled pid (kill -0 passing
-# on a dead watchdog's pid) silently skipped arming.
-echo $$ > /home/z/my-project/dev-watchdog.pid
 PROJECT=/home/z/my-project
 URL=http://localhost:3000/
-RSS_LIMIT_KB=${RSS_LIMIT_KB:-1803366}   # anon: steady ~1.4GB, kernel kill seen at anon 1.848GB (D18)
-# Anti-thrash: if two restarts happen within this window, pause before the next
-# one so a pathological load can't turn the guard into a restart loop.
+STANDALONE=$PROJECT/.next/standalone/server.js
+# Prod idles ~300MB; 1GB catches leaks with a wide margin. Legacy dev keeps
+# the D18 calibration (kernel kill observed at anon 1.848GB).
+PROD_RSS_LIMIT_KB=${PROD_RSS_LIMIT_KB:-1048576}
+DEV_RSS_LIMIT_KB=${DEV_RSS_LIMIT_KB:-1803366}
 BACKOFF_SEC=${BACKOFF_SEC:-120}
+# An abandoned build dir (build died before tarring) stops counting as
+# "pending" after this window so it can never wedge coordination.
+BUILD_DIR_MAX_AGE_SEC=${BUILD_DIR_MAX_AGE_SEC:-1800}
+LOG_MAX_BYTES=$((20 * 1024 * 1024))
 last_restart=0
+build_mode=0
+build_started=0
+prod_died_in_build=0
+
+exec 9> /tmp/wasil-dev-watchdog.lock
+flock -n 9 || exit 0
+echo $$ > /home/z/my-project/dev-watchdog.pid
+
+log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
+
+rotate_logs() {
+  local size
+  size=$(stat -c%s "$PROJECT/dev.log" 2>/dev/null || echo 0)
+  if [ "$size" -gt "$LOG_MAX_BYTES" ]; then
+    mv "$PROJECT/dev.log" "$PROJECT/dev.log.1" 2>/dev/null || true
+  fi
+}
 
 alive() {
   curl -s -o /dev/null --max-time 10 "$URL"
 }
 
-# Production build in progress? (platform publish runs build.sh beside dev)
-build_running() {
-  pgrep -f "next build" > /dev/null 2>&1 || pgrep -f "bun run build" > /dev/null 2>&1
+prod_running() {
+  pgrep -f "bun server\.js" > /dev/null 2>&1
 }
 
-server_rss_kb() {
-  local pid
-  pid=$(pgrep -f "next-server" | head -1)
+rss_kb() {
+  local pid anon
+  pid=$(pgrep -f "bun server\.js" | head -1)
+  if [ -z "$pid" ]; then pid=$(pgrep -f "next-server" | head -1); fi
   [ -n "$pid" ] || return
-  # Guard on ANONYMOUS memory (what the kernel OOM-killer actually acts on),
-  # not total RSS — post-fix, Turbopack sheds caches to disk and those
-  # file-backed pages inflate RSS while being harmlessly evictable.
-  local anon
+  # Guard on ANONYMOUS memory (what the kernel OOM-killer acts on), not RSS —
+  # Turbopack sheds caches to disk and file-backed pages inflate RSS harmlessly.
   anon=$(rg -o "^Anonymous:\s+\d+" /proc/"$pid"/smaps_rollup 2>/dev/null | rg -o "\d+")
   if [ -n "$anon" ]; then echo "$anon"; return; fi
   ps -o rss= -p "$pid" 2>/dev/null | tr -d ' '
 }
 
+rss_limit_kb() {
+  if prod_running; then echo "$PROD_RSS_LIMIT_KB"; else echo "$DEV_RSS_LIMIT_KB"; fi
+}
+
 prewarm() {
-  # Compile the hot paths once so user requests are served warm.
-  for p in / /chat/public-demo /api/widget/public-demo/config /api/auth/me /api/notifications; do
+  for p in / /chat/public-demo /api/widget/public-demo/config /api/auth/me /api/notifications /api/health; do
     curl -s -o /dev/null --max-time 40 "$URL$p"
   done
 }
 
+stop_dev_donors() {
+  # Kill dev-mode processes ONLY (`next dev`/`next-server`); a production
+  # `bun server.js` on :3000 is deliberately left alone — it is ~300MB and
+  # keeps the preview alive through the whole publish.
+  if pgrep -f "next dev" > /dev/null 2>&1 || pgrep -f "next-server" > /dev/null 2>&1; then
+    pkill -f "next dev" 2>/dev/null
+    pkill -f "next-server" 2>/dev/null
+    log "stopped dev memory donor(s) for the build"
+  fi
+}
+
+checkpoint_db() {
+  # No-op on a quiet DB; keeps the WAL near-empty for the packaging cp.
+  bun "$PROJECT/scripts/db-checkpoint.ts" >> "$LOG" 2>&1 || true
+}
+
+build_processes_running() {
+  pgrep -f "next build" > /dev/null 2>&1 \
+    || pgrep -f "bun run build" > /dev/null 2>&1 \
+    || pgrep -f ".zscripts/build.sh" > /dev/null 2>&1
+}
+
+fresh_build_dir_pending() {
+  # A build_fullstack dir WITHOUT its tarball, created recently = the build
+  # has been requested and its processes are about to spawn (or died).
+  local dir now mtime age tarball
+  now=$(date +%s)
+  for dir in /tmp/build_fullstack_*/; do
+    [ -d "$dir" ] || continue
+    tarball="${dir%/}.tar.gz"
+    if [ ! -f "$tarball" ]; then
+      mtime=$(stat -c%Y "$dir" 2>/dev/null || echo "$now")
+      age=$((now - mtime))
+      if [ "$age" -lt "$BUILD_DIR_MAX_AGE_SEC" ]; then return 0; fi
+    fi
+  done
+  return 1
+}
+
+build_in_progress() {
+  build_processes_running || fresh_build_dir_pending
+}
+
+artifact_updated_since() {
+  [ -f "$STANDALONE" ] || return 1
+  local m
+  m=$(stat -c%Y "$STANDALONE" 2>/dev/null || echo 0)
+  [ "$m" -gt "$1" ]
+}
+
 restart_server() {
-  # Backoff: if the previous restart was less than 120s ago, wait first.
   local now; now=$(date +%s)
   if [ $((now - last_restart)) -lt "$BACKOFF_SEC" ]; then
-    echo "[$(date '+%F %T')] backoff: restarting again too soon — waiting ${BACKOFF_SEC}s" >> "$LOG"
+    log "backoff: restarting again too soon — waiting ${BACKOFF_SEC}s"
     sleep "$BACKOFF_SEC"
   fi
   last_restart=$(date +%s)
-  echo "[$(date '+%F %T')] restarting dev server — reason: $1" >> "$LOG"
-  # Preserve crash evidence before the new boot truncates dev.log.
-  [ -f "$PROJECT/dev.log" ] && cp "$PROJECT/dev.log" "$PROJECT/dev.log.prev" 2>/dev/null
+  log "restarting :3000 — reason: $1"
   pkill -f "next dev" 2>/dev/null
   pkill -f "next-server" 2>/dev/null
-  pkill -f "bun run dev" 2>/dev/null
+  pkill -f "bun server\.js" 2>/dev/null
   sleep 2
-  # 9>&-: the setsid child must NOT inherit the flock fd — an inherited lock
-  # made the dev chain hold the single-instance lock forever, silently
-  # blocking every future watchdog spawn (found 2026-11-12, ISSUE-068).
-  setsid -f bash -c "cd $PROJECT && exec 9>&- && exec bun run dev > /dev/null 2>&1 < /dev/null"
+  # 9>&-: the setsid child must NOT inherit the flock fd (ISSUE-068).
+  # Append mode (>>) — never truncate crash evidence.
+  setsid -f bash -c "cd $PROJECT && exec 9>&- && exec bash scripts/serve-production.sh >> dev.log 2>&1 < /dev/null"
   local up=0
   for _ in $(seq 1 24); do
     sleep 5
     if alive; then up=1; break; fi
   done
   if [ "$up" = "1" ]; then
-    echo "[$(date '+%F %T')] server up — pre-warming routes" >> "$LOG"
+    log "server up — pre-warming routes"
     prewarm
-    echo "[$(date '+%F %T')] pre-warm done, server ready" >> "$LOG"
+    log "pre-warm done, server ready"
   else
-    echo "[$(date '+%F %T')] ERROR: restart attempt did not come up" >> "$LOG"
+    log "ERROR: restart attempt did not come up"
   fi
 }
 
-echo "[$(date '+%F %T')] watchdog v4.2 started (pid $$, RSS limit ${RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s, restart-grace 45s)" >> "$LOG"
+finish_build() {
+  local now; now=$(date +%s)
+  if artifact_updated_since "$build_started" || [ "$prod_died_in_build" = "1" ]; then
+    if [ -f "$STANDALONE" ]; then
+      log "build finished — swapping :3000 to the fresh artifact"
+      restart_server "post-build artifact swap"
+    else
+      log "build finished but the standalone artifact is MISSING — not swapping"
+      if [ "$prod_died_in_build" = "1" ]; then
+        log ":3000 died during build and no artifact exists — attempting restart (legacy dev fallback)"
+        restart_server "post-build recovery without artifact"
+      fi
+    fi
+  else
+    log "build ended without a fresh artifact (failed or aborted) — keeping the current server"
+    if ! alive && ! prod_running; then
+      restart_server "server down after failed build"
+    fi
+  fi
+  prod_died_in_build=0
+}
+
+log "watchdog v5.0 started (pid $$, prod RSS limit ${PROD_RSS_LIMIT_KB}KB, dev limit ${DEV_RSS_LIMIT_KB}KB, backoff ${BACKOFF_SEC}s)"
+if [ -f "$STANDALONE" ]; then
+  log "mode: production standalone serving on :3000"
+else
+  log "mode: legacy dev fallback (no standalone artifact yet)"
+fi
 
 while true; do
-  # --- Build-aware stand-down (ISSUE-068, checked FIRST) ---
-  # A co-resident build is the D18b OOM recipe: vacate dev's memory and let
-  # the build have the sandbox. The preview is dark for the build window
-  # (~1-2 min) — publish success beats preview uptime in that window.
-  if build_running; then
-    if pgrep -f "next dev" > /dev/null 2>&1 || pgrep -f "next-server" > /dev/null 2>&1 || pgrep -f "bun run dev" > /dev/null 2>&1; then
-      echo "[$(date '+%F %T')] production build detected — stopping dev to free memory" >> "$LOG"
-      pkill -f "next dev" 2>/dev/null
-      pkill -f "next-server" 2>/dev/null
-      pkill -f "bun run dev" 2>/dev/null
+  rotate_logs
+
+  # --- Publish coordination (checked FIRST; also starves the RSS guard) ---
+  if build_in_progress; then
+    if [ "$build_mode" = "0" ]; then
+      build_mode=1
+      build_started=$(date +%s)
+      log "publish build detected — coordinating (dev donors stopped, WAL checkpoints on, :3000 kept up)"
+      stop_dev_donors
+      checkpoint_db
+    fi
+    if build_processes_running; then
+      checkpoint_db
+      if ! alive; then
+        sleep 10
+        if ! alive && ! prod_running; then
+          prod_died_in_build=1
+          log ":3000 died during the build — restart deferred to build end"
+        fi
+      fi
     fi
     sleep 15
     continue
+  elif [ "$build_mode" = "1" ]; then
+    build_mode=0
+    finish_build
   fi
 
-  # --- Memory guard (checked before health so we act before OOM) ---
-  # Post-restart grace: the pre-warm burst itself compiles 5 routes back to
-  # back and can transiently graze the guard (observed twice on 2026-11-06:
-  # guard re-tripped 15s after "pre-warm done", causing a 120s-backoff restart
-  # loop under load). Skip the guard for 45s after our own restart — anon
-  # settles at ~1.35GB well inside that window; real growth trips later checks.
+  # --- Memory guard ---
+  # 45s post-restart grace: boot/prewarm bursts can transiently graze the
+  # guard (observed 2026-11-06); real growth trips later checks.
   now=$(date +%s)
-  rss=$(server_rss_kb)
-  if [ -n "$rss" ] && [ "$rss" -gt "$RSS_LIMIT_KB" ] 2>/dev/null \
+  rss=$(rss_kb)
+  limit=$(rss_limit_kb)
+  if [ -n "$rss" ] && [ "$rss" -gt "$limit" ] 2>/dev/null \
      && [ $((now - last_restart)) -ge 45 ]; then
-    restart_server "next-server RSS ${rss}KB exceeds limit ${RSS_LIMIT_KB}KB"
+    restart_server "server RSS ${rss}KB exceeds limit ${limit}KB"
     sleep 15
     continue
   fi
 
   # --- Health check ---
   if ! alive; then
-    # Grace period: server might be mid-restart.
     sleep 5
     if ! alive; then
       restart_server "port 3000 not responding"

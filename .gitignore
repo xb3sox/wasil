@@ -69,6 +69,10 @@ next-env.d.ts
 
 # ISSUE-016 backup bundles contain .env/.auth-secret secrets — never commit
 backups/
+# D19 per-deployment AUTH_SECRET persisted beside the DB (ISSUE-071: it is a
+# secret — never track it; 0600 on disk)
+db/.auth-secret
+.auth-secret
 
 # watchdog runtime pid (ISSUE-067 self-arm)
 dev-watchdog.pid
