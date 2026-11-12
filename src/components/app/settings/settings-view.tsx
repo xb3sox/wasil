@@ -23,6 +23,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1556,6 +1558,9 @@ function SecurityTab() {
   const [cf, setCf] = useState("");
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
+  // Which field the error belongs to — short → new, mismatch → confirm,
+  // server errors (wrong current password) stay form-wide (ISSUE-073 pattern).
+  const [pwField, setPwField] = useState<"cur" | "nw" | "cf" | null>(null);
 
   // 2FA state
   const [setupOpen, setSetupOpen] = useState(false);
@@ -1572,12 +1577,15 @@ function SecurityTab() {
   const submitPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwError(null);
+    setPwField(null);
     if (nw.length < 8) {
       setPwError(t("authfix.pwShort"));
+      setPwField("nw");
       return;
     }
     if (nw !== cf) {
       setPwError(t("authfix.pwMismatch"));
+      setPwField("cf");
       return;
     }
     setPwBusy(true);
@@ -1682,22 +1690,55 @@ function SecurityTab() {
 
       <SectionCard title={t("authfix.pwTitle")}>
         <form onSubmit={submitPassword} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="sec-pw-cur">{t("authfix.pwCurrent")}</Label>
-            <Input id="sec-pw-cur" type="password" dir="ltr" autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} className="text-start" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="sec-pw-new">{t("authfix.pwNew")}</Label>
-            <Input id="sec-pw-new" type="password" dir="ltr" autoComplete="new-password" required minLength={8} value={nw} onChange={(e) => setNw(e.target.value)} className="text-start" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="sec-pw-cf">{t("authfix.pwConfirm")}</Label>
-            <Input id="sec-pw-cf" type="password" dir="ltr" autoComplete="new-password" required minLength={8} value={cf} onChange={(e) => setCf(e.target.value)} className="text-start" />
-          </div>
-          {pwError && (
-            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {pwError}
-            </p>
+          {/* Field grammar (ISSUE-073/D24): data-invalid on the Field pairs with
+              aria-invalid on the control; FieldError owns role="alert" and the
+              describedby id. Short → new field, mismatch → confirm field,
+              server errors stay form-wide (Alert below). */}
+          <FieldGroup className="gap-4">
+            <Field data-invalid={pwField === "cur"}>
+              <FieldLabel htmlFor="sec-pw-cur">{t("authfix.pwCurrent")}</FieldLabel>
+              <Input id="sec-pw-cur" type="password" dir="ltr" autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} className="text-start" />
+            </Field>
+            <Field data-invalid={pwField === "nw"}>
+              <FieldLabel htmlFor="sec-pw-new">{t("authfix.pwNew")}</FieldLabel>
+              <Input
+                id="sec-pw-new"
+                type="password"
+                dir="ltr"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                value={nw}
+                onChange={(e) => setNw(e.target.value)}
+                className="text-start"
+                aria-invalid={pwField === "nw" || undefined}
+                aria-describedby={pwError && pwField === "nw" ? "sec-pw-new-error" : undefined}
+              />
+              {pwError && pwField === "nw" ? <FieldError id="sec-pw-new-error">{pwError}</FieldError> : null}
+            </Field>
+            <Field data-invalid={pwField === "cf"}>
+              <FieldLabel htmlFor="sec-pw-cf">{t("authfix.pwConfirm")}</FieldLabel>
+              <Input
+                id="sec-pw-cf"
+                type="password"
+                dir="ltr"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                value={cf}
+                onChange={(e) => setCf(e.target.value)}
+                className="text-start"
+                aria-invalid={pwField === "cf" || undefined}
+                aria-describedby={pwError && pwField === "cf" ? "sec-pw-cf-error" : undefined}
+              />
+              {pwError && pwField === "cf" ? <FieldError id="sec-pw-cf-error">{pwError}</FieldError> : null}
+            </Field>
+          </FieldGroup>
+          {pwError && pwField === null && (
+            <Alert variant="destructive">
+              <AlertTriangle aria-hidden />
+              <AlertDescription>{pwError}</AlertDescription>
+            </Alert>
           )}
           <Button type="submit" disabled={pwBusy} className="w-full sm:w-auto">
             {pwBusy && <Spinner />}
@@ -1744,7 +1785,7 @@ function SecurityTab() {
             <DialogDescription>{t("authfix.twoFaSetupDesc")}</DialogDescription>
           </DialogHeader>
           {setup && (
-            <div className="flex flex-col gap-3">
+            <FieldGroup className="gap-3">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="twofa-secret">{t("authfix.twoFaSecret")}</Label>
                 <div className="flex items-center gap-2" dir="ltr">
@@ -1763,8 +1804,8 @@ function SecurityTab() {
                   </Button>
                 </div>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="twofa-code">{t("authfix.twoFaCode")}</Label>
+              <Field>
+                <FieldLabel htmlFor="twofa-code">{t("authfix.twoFaCode")}</FieldLabel>
                 <Input
                   id="twofa-code"
                   dir="ltr"
@@ -1776,10 +1817,10 @@ function SecurityTab() {
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                   placeholder="123456"
                 />
-              </div>
+              </Field>
               {/* FN-3: password re-auth — same proof as password change. */}
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="twofa-pw">{t("authfix.pwCurrent")}</Label>
+              <Field>
+                <FieldLabel htmlFor="twofa-pw">{t("authfix.pwCurrent")}</FieldLabel>
                 <Input
                   id="twofa-pw"
                   type="password"
@@ -1790,13 +1831,14 @@ function SecurityTab() {
                   onChange={(e) => setTwoFaPw(e.target.value)}
                   className="text-start"
                 />
-              </div>
+              </Field>
               {twoFaError && (
-                <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {twoFaError}
-                </p>
+                <Alert variant="destructive">
+                  <AlertTriangle aria-hidden />
+                  <AlertDescription>{twoFaError}</AlertDescription>
+                </Alert>
               )}
-            </div>
+            </FieldGroup>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => { setSetupOpen(false); setSetup(null); setCode(""); setTwoFaPw(""); setTwoFaError(null); }}>
@@ -1817,9 +1859,9 @@ function SecurityTab() {
             <DialogTitle>{t("authfix.twoFaDisableTitle")}</DialogTitle>
             <DialogDescription>{t("authfix.twoFaDisableDesc")}</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="twofa-disable-code">{t("authfix.twoFaCode")}</Label>
+          <FieldGroup className="gap-3">
+            <Field>
+              <FieldLabel htmlFor="twofa-disable-code">{t("authfix.twoFaCode")}</FieldLabel>
               <Input
                 id="twofa-disable-code"
                 dir="ltr"
@@ -1831,13 +1873,14 @@ function SecurityTab() {
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                 placeholder="123456"
               />
-            </div>
+            </Field>
             {twoFaError && (
-              <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {twoFaError}
-              </p>
+              <Alert variant="destructive">
+                <AlertTriangle aria-hidden />
+                <AlertDescription>{twoFaError}</AlertDescription>
+              </Alert>
             )}
-          </div>
+          </FieldGroup>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setDisableOpen(false); setCode(""); }}>
               {t("common.cancel")}

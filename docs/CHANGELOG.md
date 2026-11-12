@@ -5,6 +5,22 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-074] — 2026-11-13 — Settings security cluster → Field grammar (D24 pass #2)
+
+Second opportunistic Field pass (ISSUE-073 pattern), continuing toward the
+D24 "existing forms migrate opportunistically" end-state:
+
+- **Password change**: 3 label stacks → Field grammar; error routing added —
+  short → new-password FieldError, mismatch → confirm FieldError, server
+  errors stay form-wide (`sec-pw-*-error` describedby ids).
+- **2FA enable/disable dialogs**: code + re-auth password fields → Field
+  grammar; secret readout row stays a plain block (not a form control).
+- **Hand-rolled destructive callouts retired**: 3× `p[role=alert]` divs →
+  kit `Alert variant="destructive"` (kit owns dark-mode handling).
+- **Verification:** tsc 0 · lint 0 errors · 275/275 tests · coordinated
+  rebuild + swap → browser E2E: mismatch path (invalid Field, FieldError
+  text, describedby, no double alert), keyboard tab activation, 900px.
+
 ## [ISSUE-073] — 2026-11-13 — Auth forms migrate to Field grammar (D24 opportunistic pass)
 
 The landing-funnel auth surface (login/signup/forgot/reset + create-org) was the
