@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { Landing } from "@/components/marketing/landing";
-import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 
 function FullScreenLoader({ label }: { label?: string }) {
   const { t } = useI18n(); // F-18: loading must be announced to assistive tech
@@ -28,7 +29,7 @@ function FullScreenLoader({ label }: { label?: string }) {
       ) : (
         <div role="status" className="flex items-center justify-center">
           <span className="sr-only">{t("common.loading")}</span>
-          <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
+          <Spinner className="text-muted-foreground" />
         </div>
       )}
     </div>

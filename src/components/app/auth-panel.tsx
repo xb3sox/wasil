@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FieldSeparator } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -521,10 +522,9 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
 
       {demoMode && mode !== "forgot" && mode !== "reset" && (
         <>
-          <div className="relative my-5">
-            <div className="absolute inset-0 flex items-center"><span className="w-full border-t" /></div>
-            <span className="relative mx-auto block w-fit bg-background px-3 text-xs font-medium text-muted-foreground">{t("auth.quickLogin")}</span>
-          </div>
+          {/* Labeled divider via the shadcn Field kit (ISSUE-072) — replaces
+              the hand-rolled absolute border-t + overlay label. */}
+          <FieldSeparator className="my-5">{t("auth.quickLogin")}</FieldSeparator>
           {/* One click = one persona. Leading role glyph (unique per persona)
               + role name + email keep the grid scannable while manual
               credential entry stays possible (single demo password). */}

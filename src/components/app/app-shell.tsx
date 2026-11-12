@@ -8,10 +8,11 @@ import { pluralAr, useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Avatar, PageSpinner, UsageMeter } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, PageSpinner, UsageMeter } from "@/components/shared/ui-bits";
 import { ViewErrorBoundary } from "@/components/shared/view-error-boundary";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
@@ -596,7 +597,7 @@ export function AppShell() {
                     </Button>
                   </div>
                 ) : !notifications.length ? (
-                  <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("notif.empty")}</p>
+                  <EmptyState compact icon={Bell} title={t("notif.empty")} className="py-6" />
                 ) : (
                   <ul>
                     {notifications.map((n) => {
@@ -731,9 +732,12 @@ export function AppShell() {
               {banner.body}
             </span>
             {banner.kind === "quota" && (
-              <span className="hidden h-1.5 w-28 shrink-0 overflow-hidden rounded-full bg-warning/25 sm:block" aria-hidden>
-                <span className="block h-full rounded-full bg-warning" style={{ width: `${banner.progress ?? 0}%` }} />
-              </span>
+              <Progress
+                aria-hidden
+                value={banner.progress ?? 0}
+                indicatorClassName="bg-warning"
+                className="hidden h-1.5 w-28 shrink-0 bg-warning/25 sm:block"
+              />
             )}
             {banner.cta && can(activeRole, "ADMIN") && (
               <Button

@@ -845,7 +845,7 @@ export default function ChatClient({
                     className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed ${CHROME.body}`}
                     style={{ borderColor: assistantBorder, backgroundColor: assistantTint }}
                   >
-                    <UsersIcon className="h-4 w-4 shrink-0" style={{ color: config.color }} />
+                    <UsersIcon className="size-4 shrink-0" style={{ color: config.color }} />
                     <span>{strings.humanJoined}</span>
                   </div>
                 </div>
@@ -886,7 +886,7 @@ export default function ChatClient({
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
                   style={{ backgroundColor: config.color }}
                 >
-                  <SendIcon className="h-5 w-5 flip-rtl" />
+                  <SendIcon className="size-5 flip-rtl" />
                 </button>
               </form>
             </>

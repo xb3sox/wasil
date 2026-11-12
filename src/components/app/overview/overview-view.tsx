@@ -9,6 +9,7 @@ import {
   AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, CheckCircle2, Circle, Coins, EyeOff,
   Inbox, MessageSquare, Sparkles, Target, UserPlus, Users,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { api, errorMessage } from "@/lib/api";
 import { useApp, can, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
@@ -435,7 +436,7 @@ export function OverviewView() {
                           <span className="block truncate text-sm font-medium" dir="auto">{c.title || c.contactName || t("ov.visitor")}</span>
                           <span className="block truncate text-xs text-muted-foreground" dir="auto">{c.agentName}</span>
                         </span>
-                        <span role="img" aria-label={t(`status.${c.status}`)} className={`size-2 shrink-0 rounded-full ${STATUS_DOT[c.status] ?? "bg-muted-foreground/40"}`} />
+                        <span role="img" aria-label={t(`status.${c.status}`)} className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")} />
                         <span className="shrink-0 text-end text-xs tabular-nums text-muted-foreground">{fmtRelative(c.lastMessageAt, lang)}</span>
                       </button>
                     </li>

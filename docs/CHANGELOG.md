@@ -5,6 +5,31 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-072] — 2026-11-13 — shadcn UI engineering system (Field grammar + last hand-rolled bits retired)
+
+Mission-driven shadcn audit (official skill + CLI evidence): the UI layer already met
+the bar (0 physical direction classes, semantic tokens everywhere, 33/33 dialogs
+titled, uniform state trio); adopted the installed-but-unused Field kit and retired
+the remaining hand-rolled micro-affordances (ADR **D24**):
+
+- **Field grammar pilot** (D21's "next form-polish pass"): leads add-lead dialog →
+  `FieldGroup`/`Field`/`FieldLabel`/`FieldError` — `data-invalid` on the Field pairs
+  with `aria-invalid` on the control, `role="alert"` + `aria-describedby` ids kept.
+- **Kit sweeps:** auth-panel demo divider → `FieldSeparator`; notification-popover
+  empty → shared `EmptyState` (compact); quota-banner meter → `Progress` primitive;
+  direct `Loader2` in route/app loaders → localized `ui/spinner`; `cn()` on the
+  overview status dot; `size-*` square pairs on the share page (7 files).
+- **Deliberate non-adoptions, evidenced (D24):** Badge inside `<button>` (HTML
+  phrasing-content validity), `data-icon` (kit implements `[&_svg]` sizing, not
+  data-icon CSS), RHF+zod client layer (manual contract works, uniform), sidebar
+  migration (B5 stays D21-ordered), internal registry project (`ui-bits` families
+  already fill the role).
+- **AGENTS.md** gains the permanent "UI engineering (shadcn)" section — skill-first
+  workflow, search order, Field grammar, styling laws, browser-on-:3000 gates.
+- **Verification:** lint 0 errors · tsc 0 · 275/275 tests; coordinated production
+  build exit 0 → watchdog artifact swap → browser E2E on the fresh artifact
+  (AR-RTL dashboard, Field dialog invalid path, EmptyState, EN/LTR, dark, 390px).
+
 ## [ISSUE-071] — 2026-11-13 — Publish always works: production serving + watchdog v5.0
 
 User report: the public link (https://wasil.space-z.ai/) is "always not working".

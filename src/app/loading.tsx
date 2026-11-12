@@ -1,5 +1,5 @@
-import { Loader2 } from "lucide-react";
 import { cookies } from "next/headers";
+import { Spinner } from "@/components/ui/spinner";
 import { BrandMark } from "@/components/shared/brand-mark";
 
 // Route-level fallback while the (dynamic, cookie-reading) page streams in —
@@ -18,7 +18,7 @@ export default async function Loading() {
       </span>
       <div role="status" className="flex items-center justify-center">
         <span className="sr-only">{srLabel}</span>
-        <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />
+        <Spinner className="text-muted-foreground" />
       </div>
     </div>
   );

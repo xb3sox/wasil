@@ -24,13 +24,17 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 | Fresh DB | `bun run db:push && bun run db:seed` |
 | Load/memory check | `scripts/load-validate.sh` (dev server must be up) |
 
-## ⛔ Sandbox memory law (DECISIONS D18 → D18a → D18b — non-negotiable)
+## ⛔ Sandbox memory law (DECISIONS D18 → D23 — non-negotiable)
 
-- **Never run `next build` while the dev server is up.** A co-resident build caused a
-  kernel OOM twice (D18b). If a build is required: stop dev → build → restart dev.
-- `scripts/dev-watchdog.sh` v4.1 enforces: 512MB Turbopack cap, 768MB Node heap,
-  kill at ~1.72GB anon RSS (15s poll, 45s grace).
-- Keep diffs small; commit often; if memory climbs, read the `dev.log` tail first.
+- :3000 serves the **production standalone build** (`scripts/serve-production.sh`, D23)
+  — code changes are visible on :3000 only after a coordinated rebuild.
+- **Builds only via the watchdog-coordinated flow** (`bun run build` alone or
+  `bash .zscripts/build.sh` — watchdog v5 detects the build, checkpoints the WAL,
+  swaps :3000 to the fresh artifact post-build). Never hand-run build steps against a
+  live :3000 outside this flow; an uncoordinated co-resident build OOM-killed the
+  kernel twice (D18b).
+- Keep diffs small; commit often; if memory climbs, read the `dev-watchdog.log` /
+  `dev.log` tails first.
 
 ## Conventions
 
@@ -48,6 +52,28 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
   `src/lib/server/chat-engine.ts:107` (`DIRECTIVE_TOKEN_RE`) — never rename the tokens
   or scrub them from persisted rows; they drive the human-handoff contract.
 
+## UI engineering (shadcn — read the skill first)
+
+- Before any UI task, consult the installed **shadcn skill**; for kit components, run
+  `bunx --bun shadcn@latest docs <component>` before first use in a task.
+- Search order (D24): `src/components/shared/ui-bits.tsx` families → installed kit
+  (`src/components/ui/`) → registry (`bunx --bun shadcn@latest search`) → justified
+  custom. Never hand-roll Alert/Badge/Empty/Skeleton/Spinner/Separator/Progress.
+- **Forms use the Field grammar** (D24): `FieldGroup`/`Field`/`FieldLabel`/
+  `FieldError` — `data-invalid` on the Field pairs with `aria-invalid` on the
+  control; `FieldError` owns `role="alert"` + the `aria-describedby` id. New forms
+  must use it; existing forms migrate opportunistically.
+- Styling laws (ISSUE-045): flex `gap-*` (never `space-y-*`), `size-*` for squares,
+  semantic tokens only (no raw palette colors / no `dark:` color overrides;
+  documented exceptions: share page D21-3), **logical properties only** (ps/pe/ms/me
+  — physical pl/pr/ml/mr breaks RTL), `cn()` for conditional classes.
+- Count chips inside `<button>` stay `<span>` — kit Badge renders a `<div>` (invalid
+  phrasing content). `data-icon` is deferred (D24) until the kit refresh implements
+  its CSS.
+- UI change gates: typecheck + lint + tests **+ browser E2E (AR-RTL and EN, light +
+  dark, mobile width) against :3000 after the coordinated rebuild** (D23) — a green
+  build alone is not evidence the UI works.
+
 ## Reporting (every task, no exceptions)
 
 - End every task with a **super short, clear report**: table of what changed + status,
@@ -56,7 +82,7 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 ## Work items (local issue tracker)
 
 - One file per issue in `issues/open|in-progress|closed/` — schema, workflow and sync
-  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-047**.
+  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-073**.
 - Pick from `issues/open/`, respect `depends_on` and the issue's *Do Not Modify* scope.
 - Definition of Done for any change: `bun run test` + `bun run lint` +
   `bun run typecheck` green → issue checkboxes updated → CHANGELOG entry → conventional
@@ -70,7 +96,7 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 | Need | File |
 |---|---|
 | Human setup & quick start | `README.md` · `CONTRIBUTING.md` |
-| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D19, indexed) |
+| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D24, indexed) |
 | Product scope / milestones | `docs/TASKS.md` |
 | Changelog / status | `docs/CHANGELOG.md` |
 | Roadmap, waves, agent contract | `issues/README.md` |

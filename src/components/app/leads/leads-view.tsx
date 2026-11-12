@@ -16,6 +16,7 @@ import type { LeadDTO, LeadStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -805,57 +806,59 @@ function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             createMut.mutate();
           }}
         >
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="add-lead-name">{t("common.name")}</Label>
-            <Input id="add-lead-name" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="add-lead-phone">{t("common.phone")}</Label>
-              <Input
-                id="add-lead-phone"
-                value={phone}
-                onChange={(e) => {
-                  setPhone(e.target.value);
-                  if (errors.phone) setErrors((p) => ({ ...p, phone: undefined }));
-                }}
-                dir="ltr"
-                inputMode="tel"
-                aria-invalid={!!errors.phone}
-                aria-describedby={errors.phone ? "add-lead-phone-error" : undefined}
-              />
-              {errors.phone ? (
-                <p id="add-lead-phone-error" className="text-xs text-destructive" role="alert">
-                  {errors.phone}
-                </p>
-              ) : null}
+          {/* shadcn Field grammar (ISSUE-072): FieldGroup/Field own the
+              label-control-error stack; data-invalid on the Field pairs with
+              aria-invalid on the control; FieldError keeps role="alert" and
+              the aria-describedby id contract exactly as before. */}
+          <FieldGroup className="gap-3">
+            <Field>
+              <FieldLabel htmlFor="add-lead-name">{t("common.name")}</FieldLabel>
+              <Input id="add-lead-name" value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field data-invalid={!!errors.phone}>
+                <FieldLabel htmlFor="add-lead-phone">{t("common.phone")}</FieldLabel>
+                <Input
+                  id="add-lead-phone"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    if (errors.phone) setErrors((p) => ({ ...p, phone: undefined }));
+                  }}
+                  dir="ltr"
+                  inputMode="tel"
+                  aria-invalid={!!errors.phone}
+                  aria-describedby={errors.phone ? "add-lead-phone-error" : undefined}
+                />
+                {errors.phone ? (
+                  <FieldError id="add-lead-phone-error">{errors.phone}</FieldError>
+                ) : null}
+              </Field>
+              <Field data-invalid={!!errors.email}>
+                <FieldLabel htmlFor="add-lead-email">{t("common.email")}</FieldLabel>
+                <Input
+                  id="add-lead-email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errors.email) setErrors((p) => ({ ...p, email: undefined }));
+                  }}
+                  dir="ltr"
+                  inputMode="email"
+                  type="email"
+                  aria-invalid={!!errors.email}
+                  aria-describedby={errors.email ? "add-lead-email-error" : undefined}
+                />
+                {errors.email ? (
+                  <FieldError id="add-lead-email-error">{errors.email}</FieldError>
+                ) : null}
+              </Field>
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="add-lead-email">{t("common.email")}</Label>
-              <Input
-                id="add-lead-email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (errors.email) setErrors((p) => ({ ...p, email: undefined }));
-                }}
-                dir="ltr"
-                inputMode="email"
-                type="email"
-                aria-invalid={!!errors.email}
-                aria-describedby={errors.email ? "add-lead-email-error" : undefined}
-              />
-              {errors.email ? (
-                <p id="add-lead-email-error" className="text-xs text-destructive" role="alert">
-                  {errors.email}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="add-lead-interest">{t("biz.leads.interest")}</Label>
-            <Input id="add-lead-interest" value={interest} onChange={(e) => setInterest(e.target.value)} />
-          </div>
+            <Field>
+              <FieldLabel htmlFor="add-lead-interest">{t("biz.leads.interest")}</FieldLabel>
+              <Input id="add-lead-interest" value={interest} onChange={(e) => setInterest(e.target.value)} />
+            </Field>
+          </FieldGroup>
           <DialogFooter>
             {/* Same reset path as overlay/Esc cancel — a raw onOpenChange(false)
                 here would resurrect the typed draft on reopen. */}
