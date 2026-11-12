@@ -580,6 +580,16 @@ function AddSourceDialog({
           <DialogDescription className="sr-only">{t("agents.smAdd")}</DialogDescription>
         </DialogHeader>
 
+        {/* Form so Enter submits from any field — the plain submit button
+            ignored it (audit r5, parity with the wizard + inbox composer). */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          className="flex flex-col gap-4"
+        >
+
         {kind === "url" ? (
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-2">
@@ -643,8 +653,7 @@ function AddSourceDialog({
             {t("common.cancel")}
           </Button>
           <Button
-            type="button"
-            onClick={submit}
+            type="submit"
             disabled={
               busy ||
               (kind === "url" ? showUrlError || url.trim().length < 4 : kind === "text" ? !title.trim() || !text.trim() : !question.trim() || !answer.trim())
@@ -654,6 +663,7 @@ function AddSourceDialog({
             {t("common.add")}
           </Button>
         </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

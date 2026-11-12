@@ -251,3 +251,103 @@ describe("chat turn lifecycle — SSE wire contract over the REAL sseStream", ()
     expect(usage?.outputTokens).toBe(70);
   });
 });
+
+// Audit r5 (R5B-1): the suspension guard used the conversation row read BEFORE
+// the turn lock. A turn queued behind an escalating turn (or a staff takeover)
+// then re-evaluated the STALE pre-lock row, ran a full billed LLM reply on a
+// thread the visitor was already told a human owns, and — because the widget
+// always streams — the post-generation re-read still persisted the reply.
+// The fix re-reads {status, handlingMode} INSIDE the lock; this pin holds the
+// lock with a parked turn and proves the queued turn refuses to reply.
+describe("queued turns re-read suspension state INSIDE the turn lock (audit r5)", () => {
+  it("a turn queued behind an escalating turn yields HUMAN_HANDLING and never runs a billed AI reply", async () => {
+    const org = await seedOrg({ plan: "TRIAL" });
+    const agent = await seedAgent(org.id);
+
+    // Turn A parks inside its LLM generator while holding the turn lock; on
+    // release it finishes with an [[ESCALATE]] directive.
+    let releaseA!: () => void;
+    const gateA = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    ai.runAgentTurn.mockImplementationOnce(() =>
+      (async function* () {
+        yield { type: "delta", text: "سأحوّلك لأحد زملائنا الآن" };
+        await gateA;
+        yield {
+          type: "done",
+          text: "سأحوّلك لأحد زملائنا الآن [[ESCALATE]]",
+          usage: { inputTokens: 10, outputTokens: 10 },
+        };
+      })(),
+    );
+
+    const postOn = (sessionToken: string, conversationId: string | undefined, message: string) =>
+      callRoute(
+        widgetMessagePOST,
+        buildRequest(`/api/widget/${agent.publicId}/message`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-real-ip": uniqueIp(),
+            origin: "https://customer.example",
+          },
+          body: JSON.stringify({ visitorId: uniq("visitor"), sessionToken, conversationId, message }),
+        }),
+        { params: { publicId: agent.publicId } },
+      );
+
+    const tokenA = newToken();
+    const pA = postOn(tokenA, undefined, "مرحبا");
+
+    // Wait for turn A's thread, its pre-lock reservation, and its visitor row
+    // (the visitor insert happens inside the lock, before the generator runs —
+    // so a visible visitor row proves A holds the lock and is parked on gateA).
+    let convId = "";
+    for (let i = 0; i < 200; i++) {
+      const conv = await db.conversation.findFirst({ where: { orgId: org.id } });
+      if (conv) {
+        convId = conv.id;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(convId).toBeTruthy();
+    for (let i = 0; i < 200; i++) {
+      const msgs = await db.message.count({ where: { conversationId: convId, senderType: "VISITOR" } });
+      if (msgs >= 1) break;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(await db.message.count({ where: { conversationId: convId, senderType: "VISITOR" } })).toBe(1);
+
+    // Turn B queues on the lock while A is parked: it reads AI_HANDLING
+    // pre-lock (the stale row), then blocks on acquireTurnLock. Its own
+    // reservation (created pre-lock) is the queue signal.
+    const pB = postOn(tokenA, convId, "رسالة ثانية");
+    for (let i = 0; i < 200; i++) {
+      if ((await db.usageRecord.count({ where: { orgId: org.id } })) >= 2) break;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(await db.usageRecord.count({ where: { orgId: org.id } })).toBe(2);
+
+    // A escalates and releases the lock; B runs the guard against the FRESH
+    // in-lock read and must refuse.
+    releaseA();
+    const a = parseSse(await (await pA).text());
+    expect(a.frames.some((f) => f.type === "action" && f.action === "escalated")).toBe(true);
+
+    const b = parseSse(await (await pB).text());
+    const errB = b.frames.find((f) => f.type === "error");
+    expect(errB?.code).toBe("HUMAN_HANDLING");
+
+    // Persist-first holds for the queued turn too (B's visitor text survives),
+    // A's reply is the only AI row, the thread stays escalated, and B's
+    // reservation was released (failed turns never bill).
+    const msgs = await db.message.findMany({ where: { conversationId: convId }, orderBy: { createdAt: "asc" } });
+    expect(msgs.filter((m) => m.senderType === "VISITOR")).toHaveLength(2);
+    expect(msgs.filter((m) => m.senderType === "AI")).toHaveLength(1);
+    const conv = await db.conversation.findUnique({ where: { id: convId } });
+    expect(conv?.status).toBe("ESCALATED");
+    expect(await db.usageRecord.count({ where: { orgId: org.id } })).toBe(1);
+  });
+});

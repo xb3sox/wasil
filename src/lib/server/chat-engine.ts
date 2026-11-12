@@ -466,16 +466,6 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
   }
   yield { type: "meta", conversationId: conversation.id };
 
-  // A resolved AI-handled thread reopens when the visitor writes again — the
-  // conversation continues instead of the AI answering "under" a RESOLVED row.
-  // Human-handled / escalated threads stay suspended (checked below).
-  if (conversation.status === "RESOLVED" && conversation.handlingMode === "AI") {
-    conversation = await db.conversation.update({
-      where: { id: conversation.id },
-      data: { status: "AI_HANDLING" },
-    });
-  }
-
   const releaseTurn = await acquireTurnLock(conversation.id);
   try {
     // Persist the visitor's message FIRST: suspending the AI must never mean
@@ -493,11 +483,33 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     // never replies (human-handling / provider-failure paths used to leave it stale).
     await db.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
 
+    // In-lock suspension re-read (audit r5): the pre-lock row may be stale —
+    // while this turn queued on the turn lock, a parallel turn can escalate
+    // the thread or staff can take it over. The §12 suspension check must see
+    // the state as of lock acquisition, not as of queue entry, or a queued
+    // turn runs a full billed LLM reply on a thread the visitor was already
+    // told a human now owns (streamed replies persist — see the re-read below).
+    const live =
+      (await db.conversation.findUnique({
+        where: { id: conversation.id },
+        select: { status: true, handlingMode: true },
+      })) ?? conversation;
+
+    // A resolved AI-handled thread reopens when the visitor writes again — the
+    // conversation continues instead of the AI answering "under" a RESOLVED row.
+    // Human-handled / escalated threads stay suspended (checked below).
+    if (live.status === "RESOLVED" && live.handlingMode === "AI") {
+      conversation = await db.conversation.update({
+        where: { id: conversation.id },
+        data: { status: "AI_HANDLING" },
+      });
+    }
+
     // Human owns this conversation → AI stays suspended (spec §12). An
     // ESCALATED conversation is also waiting for a human — the visitor was
     // already told a teammate will join, so the AI must not keep answering
     // underneath it (resume-ai resets both fields when staff hands it back).
-    if (conversation.handlingMode === "HUMAN" || conversation.status === "ESCALATED") {
+    if (live.handlingMode === "HUMAN" || live.status === "ESCALATED") {
       yield { type: "error", code: "HUMAN_HANDLING", message: "المحادثة يديرها أحد موظفينا الآن." };
       return;
     }

@@ -30,6 +30,7 @@ export const sharepage = {
       // ── A11y ──────────────────────────────────────────────
       messageInputLabel: "نص رسالتك",
       skipToChat: "تخطَّ إلى مربّع الكتابة",
+      jumpToEnd: "انتقل إلى أحدث رسالة",
       // ── Transcript labels ───────────────────────────────────────
       transcriptMe: "أنا",
       transcriptAgent: "الوكيل",
@@ -62,6 +63,7 @@ export const sharepage = {
       // ── A11y ──────────────────────────────────────────────
       messageInputLabel: "Your message text",
       skipToChat: "Skip to the message box",
+      jumpToEnd: "Jump to latest message",
       // ── Transcript labels ───────────────────────────────────────
       transcriptMe: "Me",
       transcriptAgent: "Agent",

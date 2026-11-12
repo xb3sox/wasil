@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { POST as invitePOST } from "@/app/api/team/invite/route";
 import { POST as revokePOST } from "@/app/api/team/revoke/route";
 import { POST as transferPOST } from "@/app/api/team/transfer-ownership/route";
+import { DELETE as teamDELETE } from "@/app/api/team/[id]/route";
 import { POST as registerPOST } from "@/app/api/auth/register/route";
 import { db } from "@/lib/db";
 import {
@@ -154,5 +155,38 @@ describe("invite acceptance through /api/auth/register", () => {
     // The invite is consumed.
     const inviteRow = await db.invite.findFirst({ where: { orgId: org.id, email } });
     expect(inviteRow?.status).toBe("ACCEPTED");
+  });
+});
+
+// Audit r5 (R5A-1): F-17 peer-admin protection now covers EVERY mutation path.
+// The role route already refuses demoting a fellow admin ("one admin cannot
+// erase another's oversight"); membership DELETE is the strictly stronger
+// touch and was reachable by a plain ADMIN.
+describe("DELETE /api/team/[id] — F-17 peer-admin protection (audit r5)", () => {
+  it("403s an ADMIN deleting a fellow ADMIN's membership (parity with the role route)", async () => {
+    const { org, token } = await actor("ADMIN");
+    const adminB = await seedUser();
+    const adminBMembership = await seedMembership(adminB.id, org.id, "ADMIN");
+    const req = buildRequest(`/api/team/${adminBMembership.id}`, { method: "DELETE" });
+    const res = await callRoute(teamDELETE, req, {
+      scopeHeaders: authHeaders(token, org.id, uniqueIp()),
+      params: { id: adminBMembership.id },
+    });
+    expect(res.status).toBe(403);
+    // The row survives — no partial destructive effect.
+    expect(await db.membership.findUnique({ where: { id: adminBMembership.id } })).not.toBeNull();
+  });
+
+  it("OWNER still removes an ADMIN (the documented OWNER-only action)", async () => {
+    const { org, token } = await actor("OWNER");
+    const adminB = await seedUser();
+    const adminBMembership = await seedMembership(adminB.id, org.id, "ADMIN");
+    const req = buildRequest(`/api/team/${adminBMembership.id}`, { method: "DELETE" });
+    const res = await callRoute(teamDELETE, req, {
+      scopeHeaders: authHeaders(token, org.id, uniqueIp()),
+      params: { id: adminBMembership.id },
+    });
+    expect(res.status).toBe(200);
+    expect(await db.membership.findUnique({ where: { id: adminBMembership.id } })).toBeNull();
   });
 });

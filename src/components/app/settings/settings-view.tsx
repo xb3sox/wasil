@@ -1799,7 +1799,7 @@ function SecurityTab() {
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setSetupOpen(false); setSetup(null); setCode(""); }}>
+            <Button variant="outline" onClick={() => { setSetupOpen(false); setSetup(null); setCode(""); setTwoFaPw(""); setTwoFaError(null); }}>
               {t("common.cancel")}
             </Button>
             <Button onClick={confirmEnable} disabled={twoFaBusy || code.trim().length !== 6 || !twoFaPw}>

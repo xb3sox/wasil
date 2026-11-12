@@ -756,7 +756,7 @@ export function AppShell() {
         )}
 
         {/* Content */}
-        <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll">
+        <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll" tabIndex={-1}>
           <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
             {/* Per-view render-crash boundary (ISSUE-037): a crash inside any
                 single view shows the in-shell fallback — sidebar/nav stay

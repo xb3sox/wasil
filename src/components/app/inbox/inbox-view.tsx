@@ -214,7 +214,17 @@ export function InboxView() {
       qc.invalidateQueries({ queryKey: ["conversations"] });
       toast.error(t("common.error"), { description: errorMessage(err) });
     },
+    // Audit r5 (R5C-1): the resume-AI / resolve confirm dialogs close only
+    // when the mutation settles — closing on click was optimistic, so a lost
+    // 409 race (resolved elsewhere) looked like a success until the refetch
+    // landed. Same contract as the appointments terminal-transition confirms.
+    // Harmless for the 4 non-dialog call sites (closing an already-closed
+    // dialog is a no-op).
+    onSettled: () => setConfirmDialog(null),
   });
+
+  // Which terminal-action confirm is open — controlled so onSettled can close it.
+  const [confirmDialog, setConfirmDialog] = React.useState<"resumeAi" | "resolve" | null>(null);
 
   const [text, setText] = React.useState("");
   const [noteMode, setNoteMode] = React.useState(false);
@@ -341,7 +351,11 @@ export function InboxView() {
     // (sendMut posts to the currently selected id). The note toggle too.
     setText("");
     setNoteMode(false);
-  }, []);
+    // Audit r5: the terminal-action confirm is bound to the conversation it
+    // was opened for — confirming after a switch would act on the new id.
+    setConfirmDialog(null);
+    // eslint deps: compiler infers setConfirmDialog here (React Compiler lint)
+  }, [setConfirmDialog]);
 
   // Cross-view deep-open: another view (appointments) may hand off a
   // conversation via sessionStorage["wasil_open_conversation"] as
@@ -596,7 +610,10 @@ export function InboxView() {
                     )}
                     {showHumanActions && (
                       <>
-                        <AlertDialog>
+                        <AlertDialog
+                          open={confirmDialog === "resumeAi"}
+                          onOpenChange={(o) => setConfirmDialog(o ? "resumeAi" : null)}
+                        >
                           <AlertDialogTrigger asChild>
                             <Button size="sm" variant="outline" disabled={actionMut.isPending}>
                               <Bot aria-hidden />
@@ -611,9 +628,13 @@ export function InboxView() {
                             <AlertDialogFooter>
                               <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                               <AlertDialogAction
-                                onClick={() =>
-                                  actionMut.mutate({ id: conv.id, action: "resumeAi", ok: t("inbox.toastResumed") })
-                                }
+                                onClick={(e) => {
+                                  // Keep the dialog open while the mutation is in flight
+                                  // (onSettled closes it) — no optimistic close, no double-fire.
+                                  e.preventDefault();
+                                  actionMut.mutate({ id: conv.id, action: "resumeAi", ok: t("inbox.toastResumed") });
+                                }}
+                                disabled={actionMut.isPending}
                               >
                                 {t("inbox.resumeAi")}
                               </AlertDialogAction>
@@ -621,7 +642,10 @@ export function InboxView() {
                           </AlertDialogContent>
                         </AlertDialog>
                         {/* Resolve stops AI replies permanently — confirm like resume-AI. */}
-                        <AlertDialog>
+                        <AlertDialog
+                          open={confirmDialog === "resolve"}
+                          onOpenChange={(o) => setConfirmDialog(o ? "resolve" : null)}
+                        >
                           <AlertDialogTrigger asChild>
                             <Button size="sm" variant="outline" className="text-success" disabled={actionMut.isPending}>
                               <CheckCircle2 aria-hidden />
@@ -637,9 +661,11 @@ export function InboxView() {
                               <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                               <AlertDialogAction
                                 className={destructiveDialogAction}
-                                onClick={() =>
-                                  actionMut.mutate({ id: conv.id, action: "resolve", ok: t("inbox.toastResolved") })
-                                }
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  actionMut.mutate({ id: conv.id, action: "resolve", ok: t("inbox.toastResolved") });
+                                }}
+                                disabled={actionMut.isPending}
                               >
                                 {t("inbox.resolve")}
                               </AlertDialogAction>
@@ -723,7 +749,7 @@ export function InboxView() {
                     )}
                   </MessageScrollerContent>
                 </MessageScrollerViewport>
-                <MessageScrollerButton direction="end" className="size-11 sm:size-9" />
+                <MessageScrollerButton direction="end" className="size-11 sm:size-9" endLabel={t("common.jumpToEnd")} />
               </MessageScroller>
             </MessageScrollerProvider>
 

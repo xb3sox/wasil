@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
-import { getEntitlements } from "./usage";
+import { planOf } from "@/lib/plans";
 import { getOrgAgent } from "./agent-utils";
 import { ingestSource } from "./ingest";
 import { audit, AUDIT_ACTIONS } from "./audit";
@@ -20,11 +20,6 @@ export async function createKnowledgeSource(params: {
   location?: string | null;
   sizeBytes?: number;
 }): Promise<KnowledgeSourceDTO> {
-  const e = await getEntitlements(params.orgId);
-  if (e.usedSources >= e.knowledgeSources) {
-    throw new HttpError(API_ERROR_CODES.QUOTA, `خطتك تسمح بـ ${e.knowledgeSources} مصدر معرفة — قم بالترقية أو احذف مصدرًا`, 429);
-  }
-
   let agentId: string | null = null;
   if (params.agentId) {
     const agent = await getOrgAgent(params.orgId, params.agentId);
@@ -32,16 +27,29 @@ export async function createKnowledgeSource(params: {
     agentId = agent.id;
   }
 
-  const source = await db.knowledgeSource.create({
-    data: {
-      orgId: params.orgId,
-      agentId,
-      type: params.type,
-      title: params.title.slice(0, 200),
-      location: params.location ?? null,
-      status: "PENDING",
-      sizeBytes: params.sizeBytes ?? null,
-    },
+  // Quota TOCTOU (audit r5): count-check + create run inside one transaction
+  // (SQLite serializes writes) so N concurrent adds can't all read the same
+  // count and overshoot the plan cap — same pattern as agents/route.ts POST,
+  // duplicate, api-keys and webhooks. (Ordering note: an invalid agentId now
+  // 404s before a full-cap 429 — both are 4xx, the agent error is actionable.)
+  const source = await db.$transaction(async (tx) => {
+    const org = await tx.organization.findUnique({ where: { id: params.orgId }, select: { plan: true } });
+    const cap = planOf(org?.plan ?? "TRIAL").knowledgeSources;
+    const usedSources = await tx.knowledgeSource.count({ where: { orgId: params.orgId, status: { not: "FAILED" } } });
+    if (usedSources >= cap) {
+      throw new HttpError(API_ERROR_CODES.QUOTA, `خطتك تسمح بـ ${cap} مصدر معرفة — قم بالترقية أو احذف مصدرًا`, 429);
+    }
+    return tx.knowledgeSource.create({
+      data: {
+        orgId: params.orgId,
+        agentId,
+        type: params.type,
+        title: params.title.slice(0, 200),
+        location: params.location ?? null,
+        status: "PENDING",
+        sizeBytes: params.sizeBytes ?? null,
+      },
+    });
   });
 
   await audit({ orgId: params.orgId, actorRef: params.userName, action: AUDIT_ACTIONS.KNOWLEDGE_ADD, resourceRef: source.id, metadata: { type: params.type, title: source.title } });

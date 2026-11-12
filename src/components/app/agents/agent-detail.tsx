@@ -1493,13 +1493,12 @@ function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: A
         <fieldset disabled={!canManage} className="flex flex-col gap-4 disabled:opacity-70">
           <div className="flex flex-col gap-1.5">
             <Label>{t("agents.chColor")}</Label>
-            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={t("agents.chColor")}>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("agents.chColor")}>
               {WIDGET_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
-                  role="radio"
-                  aria-checked={color === c}
+                  aria-pressed={color === c}
                   aria-label={`${t("agents.chColor")} ${c}`}
                   onClick={() => setColor(c)}
                   className={cn("size-9 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary" : "hover:scale-105")}

@@ -73,8 +73,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           content, deliveryStatus: outboundWired ? "SENT" : "PENDING",
         },
       });
-      await tx.conversation.update({
-        where: { id },
+      // Audit r5 (R5A-2): the flip used to be unconditional, so posting a
+      // staff reply to a RESOLVED thread silently resurrected it — the exact
+      // outcome takeover refuses ("RESOLVED is the only terminal state the API
+      // refuses to resurrect", FN-7). Parity: the flip is conditional on
+      // status != RESOLVED; reopening runs through resume-ai like every other
+      // path (the composer banner already routes staff there).
+      const flip = await tx.conversation.updateMany({
+        where: { id, orgId: ctx.orgId, status: { not: "RESOLVED" } },
         data: {
           handlingMode: "HUMAN",
           status: "HUMAN_HANDLING",
@@ -82,6 +88,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           lastMessageAt: new Date(),
         },
       });
+      if (flip.count === 0) {
+        throw new HttpError(API_ERROR_CODES.CONFLICT, "المحادثة مغلقة — استئناف الردود متاح من زر استئناف الذكاء الاصطناعي", 409);
+      }
       return created;
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id, metadata: { via: "reply" } });

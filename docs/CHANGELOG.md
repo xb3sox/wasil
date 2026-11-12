@@ -5,6 +5,22 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-066] — 2026-11-12 — Production-readiness audit R5 (3 auditors + independent verifier)
+
+Fifth evidence-driven round, run in ponytail mode (smallest effective team).
+Fixed: team DELETE F-17 peer-admin guard; chat-engine suspension state
+re-read INSIDE the turn lock (queued turns no longer run billed replies on
+human-owned threads); knowledge cap made transactional; Stripe superseded
+subscription cancelled at period end on plan change; staff reply to RESOLVED
+threads now 409s (terminal-state parity with takeover); WhatsApp legacy
+verify-token compare timing-safe; widget daily ceilings no longer burn on
+idempotent resumes; inbox confirm dialogs close on settle; skip-link targets
+focusable; localized jump-to-end labels; add-source dialog Enter-submit;
+color swatches aria-pressed; 2FA cancel clears password; footer links via
+Link. Deferred with recommendations: WhatsApp no-agent drop persistence,
+staff LLM metering, agent-delete cascade semantics, next/font migration.
+259 → 265 tests. Matrix: `docs/archive/2026-11-12-audit-r5-matrix.md`.
+
 ## [ISSUE-065] — 2026-11-12 — Production-readiness audit R4 (RTL & Arabic completeness)
 
 Fourth audit round, driven by the "fully RTL, not LTR" directive. Three

@@ -1,4 +1,5 @@
 import { NextRequest, after } from "next/server";
+import { timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { jsonError } from "@/lib/server/http";
@@ -49,7 +50,14 @@ export async function GET(req: NextRequest) {
         select: { id: true, verifyToken: true },
       });
       for (const row of legacy) {
-        if (row.verifyToken && decryptField(row.verifyToken) === token) {
+        // Audit r5 (R5A-4): constant-time compare — digest both sides and run
+        // timingSafeEqual, matching the codebase's hardening pattern (login,
+        // cron secret, HMAC); plain === leaked comparison timing on this
+        // pre-migration path.
+        if (
+          row.verifyToken &&
+          timingSafeEqual(Buffer.from(sha256Field(decryptField(row.verifyToken))), Buffer.from(sha256Field(token)))
+        ) {
           return new Response(challenge ?? "", { status: 200 });
         }
       }

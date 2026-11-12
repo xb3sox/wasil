@@ -53,30 +53,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const rl = rateLimit(`wsession:${ip}`, 10, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا", 429);
 
-    // F-06 (audit): per-IP daily ceiling — same Riyadh-day bucket pattern as
-    // the message route; a session opens a billed thread, so slow-drip farming
-    // must not slip through under the 10/min burst radar.
-    const dayKey = riyadhDayKey(new Date());
-    const ipDaily = rateLimit(`wsession:daily:${ip}:${dayKey}`, PER_IP_DAILY_LIMIT, DAILY_WINDOW_MS);
-    if (!ipDaily.ok) {
-      throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "تم تجاوز الحد اليومي لبدء المحادثات من هذا الجهاز — حاول مجددًا غدًا.", 429);
-    }
-
     const { visitorId, conversationId, sessionToken } = await parseBody(req, schema);
     const agent = await db.agent.findUnique({ where: { publicId } });
     if (!agent || agent.status !== "ACTIVE") throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
     assertAllowedOrigin(agent.allowedOrigins, req);
     const cors = widgetCorsHeaders(agent.allowedOrigins, req);
-
-    // F-06 (audit): per-org daily cap — same floor formula as the message
-    // route, but a separate `worg:daily` bucket so session creations never
-    // consume the org's message budget: max(100, monthlyQuota/30).
-    const ents = await getEntitlements(agent.orgId);
-    const orgDailyCap = Math.max(PER_ORG_DAILY_FLOOR, Math.ceil(ents.messagesPerMonth / 30));
-    const orgDaily = rateLimit(`worg:daily:${agent.orgId}:${dayKey}`, orgDailyCap, DAILY_WINDOW_MS);
-    if (!orgDaily.ok) {
-      throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "تم تجاوز الحد اليومي لبدء المحادثات في هذه المساحة — حاول مجددًا غدًا.", 429);
-    }
 
     // Echo-verify resume: the presented capability must hash-match THIS thread
     // (widget channel only — WhatsApp threads carry no capability) and the
@@ -110,6 +91,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     }
 
     // No provable resume → fresh thread with a fresh capability.
+    //
+    // F-06 daily ceilings live HERE (audit r5: they used to tick before the
+    // resume branch), so an idempotent resume that creates no conversation
+    // burns no creation slot — the caps are scoped to "a session opens a
+    // billed thread", and a validated resume opens nothing. The 10/min burst
+    // limiter above still applies to every handshake.
+    const dayKey = riyadhDayKey(new Date());
+    const ipDaily = rateLimit(`wsession:daily:${ip}:${dayKey}`, PER_IP_DAILY_LIMIT, DAILY_WINDOW_MS);
+    if (!ipDaily.ok) {
+      throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "تم تجاوز الحد اليومي لبدء المحادثات من هذا الجهاز — حاول مجددًا غدًا.", 429);
+    }
+    // Per-org daily cap — same floor formula as the message route, but a
+    // separate `worg:daily` bucket so session creations never consume the
+    // org's message budget: max(100, monthlyQuota/30).
+    const ents = await getEntitlements(agent.orgId);
+    const orgDailyCap = Math.max(PER_ORG_DAILY_FLOOR, Math.ceil(ents.messagesPerMonth / 30));
+    const orgDaily = rateLimit(`worg:daily:${agent.orgId}:${dayKey}`, orgDailyCap, DAILY_WINDOW_MS);
+    if (!orgDaily.ok) {
+      throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "تم تجاوز الحد اليومي لبدء المحادثات في هذه المساحة — حاول مجددًا غدًا.", 429);
+    }
+
     const token = newToken();
     const conversation = await db.conversation.create({
       data: {

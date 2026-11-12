@@ -3,6 +3,7 @@
 // FAQ, final CTA, and footer. All copy via the "landing.*" dictionary.
 
 import * as React from "react";
+import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { IconChip } from "@/components/shared/ui-bits";
@@ -673,28 +674,28 @@ export function SiteFooter() {
             <h3 className="text-sm font-bold">{t("landing.footerResources")}</h3>
             <ul className="mt-4 flex flex-col gap-2.5">
               <li>
-                <a
+                <Link
                   href="/legal/privacy"
                   className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerPrivacy")}
-                </a>
+                </Link>
               </li>
               <li>
-                <a
+                <Link
                   href="/legal/terms"
                   className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerTerms")}
-                </a>
+                </Link>
               </li>
               <li>
-                <a
+                <Link
                   href="/help"
                   className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerHelp")}
-                </a>
+                </Link>
               </li>
             </ul>
           </nav>

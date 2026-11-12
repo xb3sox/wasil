@@ -817,7 +817,7 @@ export default function ChatClient({
               )}
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <MessageScrollerButton direction="end" className="size-11 sm:size-9" />
+          <MessageScrollerButton direction="end" className="size-11 sm:size-9" endLabel={strings.jumpToEnd} />
         </MessageScroller>
       </MessageScrollerProvider>
 

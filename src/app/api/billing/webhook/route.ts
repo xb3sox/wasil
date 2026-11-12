@@ -99,6 +99,22 @@ export async function POST(req: NextRequest) {
         // of Stripe by more than the activation→upgrade gap could false-block
         // an upgrade landing inside that skew — bounded, NTP-dependent.
         if (org.planActivatedAt && event.created * 1000 < org.planActivatedAt.getTime()) break;
+        // Audit r5 (R5B-3): a plan change opens a NEW subscription while the
+        // previous one was never touched — Stripe kept invoicing S1 forever
+        // while the app only referenced S2 (and DB-1's superseded guard
+        // intentionally ignores S1's lifecycle events). Schedule the
+        // superseded subscription to cancel at period end: the customer
+        // already paid for the old period, and after it lapses exactly one
+        // subscription stays active. Best-effort — the plan application must
+        // never fail because of it (support can always cancel from the
+        // Stripe dashboard).
+        if (org.stripeSubscriptionId && org.stripeSubscriptionId !== subscriptionId) {
+          try {
+            await stripe.subscriptions.update(org.stripeSubscriptionId, { cancel_at_period_end: true });
+          } catch (err) {
+            logError("[stripe-webhook] superseded subscription cancel failed", { err });
+          }
+        }
         await db.organization.update({
           where: { id: org.id },
           data: {

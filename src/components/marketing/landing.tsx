@@ -59,7 +59,7 @@ export function Landing() {
       </a>
       <SiteHeader onAuth={openAuth} />
 
-      <main id="main" className="flex-1">
+      <main id="main" tabIndex={-1} className="flex-1">
         <Hero onAuth={openAuth} />
         <FactsBand />
         <TrustStrip />
