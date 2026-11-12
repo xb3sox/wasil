@@ -4,8 +4,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { FieldSeparator } from "@/components/ui/field";
-import { Label } from "@/components/ui/label";
+import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner, IconChip } from "@/components/shared/ui-bits";
@@ -358,22 +357,29 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
       )}
 
       <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
+        {/* shadcn Field grammar (ISSUE-072/D24): FieldGroup/Field own the
+            label-control-error stack; data-invalid on the Field pairs with
+            aria-invalid on the control; FieldError keeps role="alert" and the
+            aria-describedby id contract exactly as before. Field-scoped errors
+            render under their field (leads-dialog pattern); form-wide errors
+            (rate limit, network, wrong 2FA code) stay in the Feedback alert. */}
+        <FieldGroup className="gap-4">
         {mode === "signup" && (
           <>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="auth-name">{t("auth.name")}</Label>
+            <Field>
+              <FieldLabel htmlFor="auth-name">{t("auth.name")}</FieldLabel>
               <Input id="auth-name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("auth.namePh")} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="auth-org">{t("auth.orgName")}</Label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="auth-org">{t("auth.orgName")}</FieldLabel>
               <Input id="auth-org" autoComplete="organization" value={form.orgName} onChange={(e) => setForm({ ...form, orgName: e.target.value })} placeholder={t("auth.orgNamePh")} />
-            </div>
+            </Field>
           </>
         )}
 
         {mode !== "reset" && (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="auth-email">{t("auth.email")}</Label>
+          <Field data-invalid={errorField === "email"}>
+            <FieldLabel htmlFor="auth-email">{t("auth.email")}</FieldLabel>
             {/* dir="ltr" wrapper: the email content is LTR, so the leading
                 Mail icon and its inline-start padding resolve in LTR terms. */}
             <div className="relative" dir="ltr">
@@ -389,18 +395,21 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 placeholder="name@company.sa"
                 aria-invalid={errorField === "email" ? true : undefined}
-                aria-describedby={error && errorField === "email" ? "auth-error" : undefined}
+                aria-describedby={error && errorField === "email" ? "auth-email-error" : undefined}
               />
             </div>
-          </div>
+            {error && errorField === "email" ? (
+              <FieldError id="auth-email-error">{error}</FieldError>
+            ) : null}
+          </Field>
         )}
 
         {(mode === "signin" || mode === "signup" || mode === "reset") && (
-          <div className="flex flex-col gap-1.5">
+          <Field data-invalid={errorField === "password"}>
             {/* Forgot-password sits inline beside its field's label — users
                 reach it where the problem occurs, not after the CTA. */}
             <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="auth-password">{mode === "reset" ? t("authfix.resetNew") : t("auth.password")}</Label>
+              <FieldLabel htmlFor="auth-password">{mode === "reset" ? t("authfix.resetNew") : t("auth.password")}</FieldLabel>
               {mode === "signin" && !twoFaNeeded && (
                 <button
                   type="button"
@@ -435,7 +444,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
                 placeholder="••••••••"
                 aria-invalid={errorField === "password" ? true : undefined}
-                aria-describedby={error && errorField === "password" ? "auth-error" : undefined}
+                aria-describedby={error && errorField === "password" ? "auth-password-error" : undefined}
               />
               <button
                 type="button"
@@ -447,12 +456,15 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                 {showPw ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
               </button>
             </div>
-          </div>
+            {error && errorField === "password" ? (
+              <FieldError id="auth-password-error">{error}</FieldError>
+            ) : null}
+          </Field>
         )}
 
         {twoFaNeeded && mode === "signin" && (
-          <div className="flex flex-col gap-1.5 rounded-xl border border-primary/30 bg-primary/10 p-3">
-            <Label htmlFor="auth-2fa">{t("authfix.twoFaLoginTitle")}</Label>
+          <Field className="rounded-xl border border-primary/30 bg-primary/10 p-3">
+            <FieldLabel htmlFor="auth-2fa">{t("authfix.twoFaLoginTitle")}</FieldLabel>
             <div className="relative" dir="ltr">
               <KeyRound className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
@@ -469,10 +481,12 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                 autoFocus
               />
             </div>
-          </div>
+          </Field>
         )}
 
-        {error && (
+        {/* Form-wide errors only — field-scoped ones render in their Field via
+            FieldError above (single source of truth, no double display). */}
+        {error && errorField === null && (
           <Feedback tone="error" icon={CircleAlert} id="auth-error">
             {error}
           </Feedback>
@@ -482,6 +496,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
             {info.text}
           </Feedback>
         )}
+        </FieldGroup>
 
         <Button type="submit" className="min-h-11 w-full" size="lg" disabled={busy}>
           {busy && <Spinner />}
@@ -634,14 +649,15 @@ export function CreateOrgPanel() {
         <BrandMark size={44} className="mx-auto mb-3 ring-1 ring-border" />
         <h2 className="text-balance text-xl font-bold tracking-tight rtl:tracking-normal">{t("auth.creatingOrg")}</h2>
       </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="org-name">{t("auth.orgName")}</Label>
-        <Input id="org-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder={t("auth.orgNamePh")} />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="org-industry">{t("auth.industry")}</Label>
-        <Select value={industry} onValueChange={setIndustry}>
-          <SelectTrigger id="org-industry" className="w-full" aria-label={t("auth.industry")}>
+      <FieldGroup className="gap-4">
+        <Field>
+          <FieldLabel htmlFor="org-name">{t("auth.orgName")}</FieldLabel>
+          <Input id="org-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder={t("auth.orgNamePh")} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="org-industry">{t("auth.industry")}</FieldLabel>
+          <Select value={industry} onValueChange={setIndustry}>
+          <SelectTrigger id="org-industry" className="w-full">
             <SelectValue placeholder={t("auth.industryPh")} />
           </SelectTrigger>
           <SelectContent>
@@ -652,7 +668,8 @@ export function CreateOrgPanel() {
             <SelectItem value="OTHER">{t("auth.industryOther")}</SelectItem>
           </SelectContent>
         </Select>
-      </div>
+        </Field>
+      </FieldGroup>
       {error && (
         <Feedback tone="error" icon={CircleAlert}>
           {error}

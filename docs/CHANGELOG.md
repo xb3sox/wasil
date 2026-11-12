@@ -5,6 +5,26 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-073] — 2026-11-13 — Auth forms migrate to Field grammar (D24 opportunistic pass)
+
+The landing-funnel auth surface (login/signup/forgot/reset + create-org) was the
+highest-traffic form still on the pre-D24 `div`+`Label` pattern. Migrated
+render-layer only (ADR D24 contract, leads-dialog pilot pattern):
+
+- **AuthPanel** (all 4 modes): 8 hand-rolled label stacks → `FieldGroup`/`Field`/
+  `FieldLabel`; `Label` import dropped; 2FA challenge block → tinted `Field`.
+- **Field-scoped errors** (`email`/`password`) now render via `FieldError`
+  (`role="alert"`, `auth-*-error` describedby ids) under their field with
+  `data-invalid` ↔ `aria-invalid` pairing; form-wide errors (rate limit,
+  network, wrong 2FA code) stay in the Feedback alert — no double display.
+- **CreateOrgPanel**: 2 fields → Field grammar; industry `SelectTrigger` drops
+  the redundant `aria-label` (FieldLabel `htmlFor` owns the name).
+- **Verification:** tsc 0 · lint 0 errors (5 pre-existing warnings) · 275/275
+  tests · coordinated D23 rebuild + watchdog swap → browser E2E on the fresh
+  artifact: wrong-password FieldError contract (data-invalid, aria-invalid,
+  describedby, no form-wide alert), golden-path sign-in → dashboard, signup
+  AR/RTL desktop + 390px mobile.
+
 ## [ISSUE-072] — 2026-11-13 — shadcn UI engineering system (Field grammar + last hand-rolled bits retired)
 
 Mission-driven shadcn audit (official skill + CLI evidence): the UI layer already met
