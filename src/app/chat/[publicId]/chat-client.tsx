@@ -886,7 +886,7 @@ export default function ChatClient({
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
                   style={{ backgroundColor: config.color }}
                 >
-                  <SendIcon className="h-5 w-5" style={{ transform: rtl ? "scaleX(-1)" : undefined }} />
+                  <SendIcon className="h-5 w-5 flip-rtl" />
                 </button>
               </form>
             </>

@@ -54,7 +54,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
             <ArrowLeft className="size-4 flip-rtl" aria-hidden />
             {t("auth.backToSite")}
           </Link>
-          <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label="Wasil AI">
+          <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label={t("brand")}>
             <BrandMark size={32} rounded="rounded-lg" />
           </Link>
         </header>

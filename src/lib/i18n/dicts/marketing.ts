@@ -101,7 +101,7 @@ export const marketing = {
 
       // ── Features bento showcase ────────────────────────────
       // ASCII hyphen in "2-3": a bare en-dash between digits breaks the RTL number run.
-      chartLast7: "آخر ٧ أيام",
+      chartLast7: "آخر 7 أيام",
       metricConvos: "محادثة تم حلها",
       metricLeads: "عميل محتمل",
       metricAppts: "طلب موعد",

@@ -149,6 +149,12 @@ export function I18nProvider({ children, initialLang = "ar" }: { children: React
   const t = useCallback(
     (key: string, vars?: Record<string, string | number>) => {
       let s = lookup(DICTS[lang], key) ?? lookup(DICTS.ar, key) ?? key;
+      // R4 (ISSUE-065): a raw-key leak means a dict drifted past the parity
+      // test — surface it loudly in dev instead of rendering the key path.
+      if (s === key && process.env.NODE_ENV !== "production") {
+        // eslint-disable-next-line no-console -- intentional dev-only drift diagnostics (ISSUE-065)
+        console.warn(`[i18n] missing key "${key}" (lang=${lang})`);
+      }
       if (vars) {
         for (const [k, v] of Object.entries(vars)) {
           const value = String(v);

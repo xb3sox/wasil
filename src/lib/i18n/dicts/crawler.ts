@@ -9,7 +9,9 @@ export const crawler = {
       crawlOption: "جلب الصفحات المرتبطة",
       crawlHint: "اجلب الصفحات المرتبطة من نفس النطاق (حتى 8 صفحات)",
       crawled: "تمت فهرسة {pages} صفحة",
+      crawledFew: "تمت فهرسة {pages} صفحات",
       crawlFailed: "تعذر جلب {failed} صفحة",
+      crawlFailedFew: "تعذر جلب {failed} صفحات",
     },
   },
   en: {
@@ -17,7 +19,9 @@ export const crawler = {
       crawlOption: "Crawl linked pages",
       crawlHint: "Also fetch linked pages from the same domain (up to 8)",
       crawled: "Indexed {pages} pages",
+      crawledFew: "Indexed {pages} pages",
       crawlFailed: "{failed} page(s) could not be fetched",
+      crawlFailedFew: "{failed} page(s) could not be fetched",
     },
   },
 } as const;

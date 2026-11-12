@@ -361,7 +361,7 @@ export function AgentDetail() {
                     title={t("agents.sharePage")}
                     aria-label={t("agents.sharePage")}
                   >
-                    <ExternalLink className="size-3.5" aria-hidden />
+                    <ExternalLink className="size-3.5 flip-rtl" aria-hidden />
                   </a>
                 </Button>
                 <Button

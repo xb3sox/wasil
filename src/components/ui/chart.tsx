@@ -4,6 +4,7 @@ import * as React from "react"
 import * as RechartsPrimitive from "recharts"
 
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/lib/i18n"
 
 // Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: "", dark: ".dark" } as const
@@ -127,6 +128,9 @@ function ChartTooltipContent({
     labelKey?: string
   }) {
   const { config } = useChart()
+  // R4 (ISSUE-065): tooltip numerals follow the app locale — the hardcoded
+  // ar-SA-u-nu-latn leaked Arabic grouping/decimal separators into the EN UI.
+  const { lang } = useI18n()
 
   const tooltipLabel = React.useMemo(() => {
     if (hideLabel || !payload?.length) {
@@ -234,7 +238,7 @@ function ChartTooltipContent({
                     </div>
                     {item.value && (
                       <span className="text-foreground font-mono font-medium tabular-nums">
-                        {item.value.toLocaleString("ar-SA-u-nu-latn")}
+                        {item.value.toLocaleString(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US")}
                       </span>
                     )}
                   </div>

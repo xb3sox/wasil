@@ -166,8 +166,25 @@ export function SourceManager({
         toast.error(t("common.error"), { description: info.error || undefined });
       } else if (vars.crawl) {
         // Interpolated numbers stay plain Latin digits in both locales.
-        const parts = [t("crawler.crawled", { pages: info.pagesFound ?? 1 })];
-        if (info.pagesFailed) parts.push(t("crawler.crawlFailed", { failed: info.pagesFailed }));
+        // R4 (ISSUE-065): pluralAr noun agreement — 3–10 must take the Arabic
+        // plural noun ("صفحات"), not the singular ("8 صفحة" was ungrammatical).
+        const found = info.pagesFound ?? 1;
+        const failed = info.pagesFailed ?? 0;
+        const parts = [
+          pluralAr(found, {
+            one: t("crawler.crawled", { pages: found }),
+            few: t("crawler.crawledFew", { pages: found }),
+            many: t("crawler.crawled", { pages: found }),
+          }),
+        ];
+        if (failed)
+          parts.push(
+            pluralAr(failed, {
+              one: t("crawler.crawlFailed", { failed }),
+              few: t("crawler.crawlFailedFew", { failed }),
+              many: t("crawler.crawlFailed", { failed }),
+            }),
+          );
         toast.success(parts.join(" · "));
       } else {
         toast.success(t("agents.smAddedToast"));

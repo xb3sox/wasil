@@ -80,11 +80,11 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
       faqs: [
         {
           q: "كيف أرسل رسالة للوكيل عبر REST API؟",
-          a: 'أنشئ مفتاح API من «الإعدادات ← التكاملات» ثم: POST /api/v1/messages مع الترويسة Authorization: Bearer wasil_… والمحتوى JSON {"publicId" (معرّف الوكيل العام), "message"}. الرد JSON يجمع الرد الكامل مع الاقتباسات. الحد 30 طلبًا/دقيقة لكل IP، وتُحتسب الرسائل من الحصة الشهرية.',
+          a: `أنشئ مفتاح API من «الإعدادات ← التكاملات» ثم: \u2066POST /api/v1/messages\u2069 مع الترويسة \u2066Authorization: Bearer wasil_…\u2069 والمحتوى JSON \u2066{"publicId", "message"}\u2069 حيث publicId هو معرّف الوكيل العام. الرد JSON يجمع الرد الكامل مع الاقتباسات. الحد 30 طلبًا/دقيقة لكل IP، وتُحتسب الرسائل من الحصة الشهرية.`,
         },
         {
           q: "ما أحداث الويب هوك المتاحة؟",
-          a: "lead.created و conversation.escalated و appointment.created — يُرسل كل حدث كـ POST موقّع HMAC-SHA256 في الترويسة x-wasil-signature بصيغة sha256=…، ويمكنك اختبار الاستقبال بزر «اختبار» في صفحة التكاملات.",
+          a: "lead.created و conversation.escalated و appointment.created — يُرسل كل حدث كـ POST موقّع HMAC-SHA256 في الترويسة \u2066x-wasil-signature\u2069 بصيغة \u2066sha256=…\u2069، ويمكنك اختبار الاستقبال بزر «اختبار» في صفحة التكاملات.",
         },
       ],
     },

@@ -459,7 +459,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
                 dir="ltr"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                className="ps-10 text-start tracking-widest"
+                className="ps-10 text-start tracking-widest placeholder:tracking-normal"
                 maxLength={6}
                 required
                 value={form.code}

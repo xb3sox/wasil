@@ -46,8 +46,8 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
       <h1 className="text-lg font-bold">{c.title}</h1>
       <p className="max-w-sm text-sm text-muted-foreground">{c.desc}</p>
       {error.digest ? (
-        <p className="text-xs tabular-nums text-muted-foreground" dir="ltr">
-          {c.digestLabel}: {error.digest}
+        <p className="text-xs tabular-nums text-muted-foreground">
+          {c.digestLabel}: <span dir="ltr">{error.digest}</span>
         </p>
       ) : null}
       <Button className="mt-3" onClick={reset}>

@@ -40,7 +40,9 @@ function ScrollBar({
       className={cn(
         "flex touch-none p-px transition-colors select-none",
         orientation === "vertical" &&
-          "h-full w-2.5 border-l border-l-transparent",
+          // R4 (ISSUE-065): border-s — Radix mirrors the vertical scrollbar to
+          // left:0 in RTL, so the content-edge gutter must follow inline-start.
+          "h-full w-2.5 border-s border-s-transparent",
         orientation === "horizontal" &&
           "h-2.5 flex-col border-t border-t-transparent",
         className

@@ -5,6 +5,42 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-065] — 2026-11-12 — Production-readiness audit R4 (RTL & Arabic completeness)
+
+Fourth audit round, driven by the "fully RTL, not LTR" directive. Three
+parallel auditors (views / i18n / kit+CSS) + independent verifier over the
+whole diff. ~20 deduped findings, all dispositioned in
+`docs/archive/2026-11-12-audit-r4-matrix.md`. Fixed this round:
+
+- **RTL typography:** 2FA login placeholder no longer letter-spaced
+  (`placeholder:tracking-normal` — Arabic joining restored on the login
+  touchpoint); EmptyTitle (every empty state) gained `rtl:tracking-normal`.
+- **Numerals:** the 5 AR dict values with hardcoded Arabic-Indic digits
+  (`آخر ٧ أيام`, OTP/password copy) converted to the product-standard
+  Western digits; new `tests/unit/i18n-numerals.test.ts` (15 pins) prevents
+  regression; analytics chart tooltip locale now follows the app language
+  (no more Arabic separators in EN).
+- **Arabic grammar:** crawler crawl/failed toast routed through `pluralAr`
+  with new `crawledFew`/`crawlFailedFew` keys (3–10 counts take the plural
+  noun: "8 صفحات").
+- **Kit logical classes:** calendar range-start/end + first/last-day rounding
+  physical→logical (`rounded-s/e-md`, RTL range caps mirror correctly —
+  browser-verified with a live range selection); scroll-area vertical gutter
+  `border-s`; pagination prev/next + breadcrumb separator chevrons mirror
+  (`rtl:-scale-x-100`); orphan sidebar kit `end-1`/`border-s`/mirrored 1px
+  nudges.
+- **App views:** error-page digest label flows in page direction (digest
+  isolated in `<span dir="ltr">`); chat-widget send icon uses the `flip-rtl`
+  utility instead of inline transform; agent-detail share ExternalLink
+  mirrored; login-view logo link localized aria-label.
+- **Bidi & diagnostics:** help dev-FAQ code tokens wrapped in U+2066/U+2069
+  isolates (coherent LTR runs inside Arabic prose — browser-verified);
+  missing i18n keys now warn in dev instead of leaking raw dict paths.
+
+Gates: lint 0 errors (5 pre-existing warnings) · tsc exit 0 ·
+**259/259 tests** (244→259) · AR-RTL/EN × desktop/mobile browser pass ·
+independent verifier VERDICT: APPROVE.
+
 ## [ISSUE-064] — 2026-11-11 — Production-readiness audit R3 (5 parallel auditors, cross-team challenge)
 
 Third audit round targeting the newest fixes (highest regression risk) + AI
