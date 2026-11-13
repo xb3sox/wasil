@@ -5,6 +5,18 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-084] — 2026-11-13 — Mission section 7: final A–E report
+
+- `docs/shadcn-mission-report.md` — the mission's closing deliverable
+  (ISSUE-072 → 083): A system & rules now governing UI work · B sourcing
+  decisions table with per-candidate evidence (zero deps added) · C delivered
+  work timeline · D quality-gate evidence (all real executions) · E open
+  risks (Safari unverified, public link pending authorized publish, registry
+  catalog size, paywalled re-audit triggers, RTL-by-convention-not-CI).
+- The A–E letter-mapping is declared inside the report (the mission text's
+  exact mapping is out of session context; the five sections cover every
+  contracted item).
+
 ## [ISSUE-083] — 2026-11-13 — Mission section 6: AGENTS.md consolidation + internal registry eval (D25)
 
 - **AGENTS.md**: sandbox law rewritten to today's contract (dev server on :3000,

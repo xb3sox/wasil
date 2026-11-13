@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-084`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-085`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -81,6 +81,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
+| ISSUE-084 | closed | 084-mission-final-report.md | Mission section 7 — final A–E report at docs/shadcn-mission-report.md: A rules now governing UI work (D24/D25, styling laws, registry protocol, motion law) · B sourcing decisions table (adopted/rejected/paywalled with evidence, 0 deps added) · C delivered work 072→083 · D quality-gate evidence (tsc/lint/275 tests/browser sweeps/detector per turn) · E honest open risks (Safari unverified, public link pending authorized publish, catalog size, RTL-by-convention-not-CI); letter-mapping declared in-report | EP5 | medium | ISSUE-083 |
 | ISSUE-083 | closed | 083-agents-rules-internal-registry-eval.md | Mission section 6: AGENTS.md consolidation (sandbox law → today's contract: dev :3000, build banned in-sandbox, publish platform-only; registry-block adoption protocol + motion law from 078–082; UI gates + impeccable detector; stale ID counter fixed) + internal registry eval with CLI experiments (path-only items = consumer-cwd-relative + silent no-op trap; inline-content = portable offline, verified 2/2 in throwaway project) → D25 adopted refining D24: minimal generator registry/build.ts → registry/dist from live sources (drift impossible by construction), catalog = vendored marquee + animated-grid-pattern, bun run registry:build, stock-CLI consume; tsc 0/lint 0e-7w (2 new no-console, seed.ts class)/275 tests/generator idempotent | EP5 | medium | ISSUE-082 |
 | ISSUE-082 | closed | 082-remove-border-beam-artifact.md | User-reported (screenshot): @magicui border-beam renders as raw ~60px gradient square traveling the card border (hero chat + pricing popular) — vendored mask `[mask:…]+[mask-composite:intersect]+[mask-clip:…]` degrades to no-clip when composite loses generated-CSS order vs `mask` shorthand reset → removed everywhere per user, not repaired: deleted ui/border-beam.tsx (−1 component, 0 deps), popular plan keeps ring+badge+shadow, hero keeps spotlight as single authored moment; tsc 0/lint 0/275 tests/browser AR dark worst-case clean+EN light+390px+FAQ interaction+impeccable detect [] | EP5 | high | ISSUE-078 |
 | ISSUE-081 | closed | 081-landing-factsband-kpi-cards.md | Landing turn 2 — FactsBand → KPI-card band: 4 facts on TILE_SURFACE grammar (registry stats pattern re-derived, registries paywalled), band bg-muted/40, dividers removed, truncate → wrap (Arabic labels clipped), mobile caught in verification (عربي/إنجليزي overflowed 390px by 13px → vertical cards on phones, sm:flex-row up, NO-OVERFLOW re-verified); values stay textual, zero copy/deps; tsc 0/lint 0/275 tests/EN+AR light+AR dark+390px browser | EP5 | medium | ISSUE-080 |
