@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-073`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-076`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 

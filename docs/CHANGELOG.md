@@ -5,6 +5,33 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-075] — 2026-11-13 — Landing shadcn primitives + publish chain live + demo seed fix
+
+Three-part round (audit-first per the shadcn mission, then minimal diffs):
+
+- **Landing primitives**: raw `<hr>` and a `border-t` footer divider → kit
+  `Separator` (pixel-identical); SectionHead's hand-rolled eyebrow chip →
+  `Badge` with a new canonical **`soft` variant** (`bg-primary/10
+  text-primary`); redundant `size-4` dropped from ArrowRight inside `Button`
+  (the kit auto-sizes svg icons). Deliberate non-changes documented: the 7
+  marketing cards keep article/figure semantics + D20 scale; Comparison stays
+  a responsive grid; HeroChat stays a decorative `role="img"` motion mock.
+- **Publish chain verified END-TO-END (pub-3)**: no standalone artifact existed
+  → :3000 fell back to 2GB dev → flapping. Ran the v5.0 coordination live —
+  first successful production build, watchdog swapped :3000 to the artifact:
+  prod RSS **213MB** (was ~2000MB), zero restarts since, gateway :81 200.
+- **Demo seed self-collision fixed (pub-4)**: the leads seed blind-created
+  contacts the conversation seed already made (same orgId+phone) → P2002
+  aborted mid-run and the concurrent-seed recovery reported success on a
+  truncated dataset (0 leads / 0 appointments); the public-demo agent was
+  MISSING so the landing "Try the agent" widget 404'd. Fixed the loop to
+  reuse contacts, healed the DB (leads 0→5, appointments 0→4), verified the
+  widget end-to-end: config 200 + session/message SSE stream with RAG
+  sources from the seeded shipping FAQ.
+- **Verification:** tsc 0 · lint 0 errors · 275/275 tests ×2 · agent-browser
+  landing E2E (AR-RTL, EN, dark, FAQ, pricing CTA → /login, 390px, zero
+  console errors).
+
 ## [ISSUE-074] — 2026-11-13 — Settings security cluster → Field grammar (D24 pass #2)
 
 Second opportunistic Field pass (ISSUE-073 pattern), continuing toward the

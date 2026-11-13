@@ -69,7 +69,10 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
   — physical pl/pr/ml/mr breaks RTL), `cn()` for conditional classes.
 - Count chips inside `<button>` stay `<span>` — kit Badge renders a `<div>` (invalid
   phrasing content). `data-icon` is deferred (D24) until the kit refresh implements
-  its CSS.
+  its CSS; `Button` auto-sizes svg icons via `[&_svg:not([class*='size-'])]:size-4`
+  — never put `size-*` on an icon inside `Button` (ISSUE-075).
+- Tinted label chips use `Badge variant="soft"` (`bg-primary/10 text-primary`,
+  ISSUE-075) — do not hand-roll `bg-primary/10` chip spans in new code.
 - UI change gates: typecheck + lint + tests **+ browser E2E (AR-RTL and EN, light +
   dark, mobile width) against :3000 after the coordinated rebuild** (D23) — a green
   build alone is not evidence the UI works.
@@ -82,7 +85,7 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 ## Work items (local issue tracker)
 
 - One file per issue in `issues/open|in-progress|closed/` — schema, workflow and sync
-  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-073**.
+  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-076**.
 - Pick from `issues/open/`, respect `depends_on` and the issue's *Do Not Modify* scope.
 - Definition of Done for any change: `bun run test` + `bun run lint` +
   `bun run typecheck` green → issue checkboxes updated → CHANGELOG entry → conventional
