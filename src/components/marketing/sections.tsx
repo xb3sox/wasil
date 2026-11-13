@@ -51,13 +51,26 @@ import { PLANS } from "@/lib/plans";
 /* ── Shared helpers ──────────────────────────────────────────────── */
 
 export function scrollToSection(id: string): void {
+  const el = document.getElementById(id);
+  if (!el) return;
   const reduce =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  document
-    .getElementById(id)
-    ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  // Native hash navigation moves focus to the target; our preventDefault'd
+  // smooth-scroll didn't — do it explicitly so keyboard/SR users land on the
+  // section, not on the trigger they came from. tabIndex={-1} on the section
+  // makes it focusable without joining the Tab order (same pattern as #main).
+  el.focus({ preventScroll: true });
 }
+
+// One source of truth for the landing tile surface (ISSUE-077: was duplicated
+// verbatim across 8 call sites). Callers add their own flex-col / padding /
+// gradient on top. Deliberately a class string, not the shadcn Card primitive:
+// Card's foreign defaults (rounded-xl py-6 shadow-sm gap-6) would need more
+// override classes per use than the raw article element — and `article`/
+// `figure` carry better semantics for self-contained marketing tiles.
+const TILE_SURFACE = "card-hover h-full rounded-2xl border bg-card";
 
 function Reveal({
   children,
@@ -190,7 +203,7 @@ export function TrustStrip() {
         <div className="mt-10 grid gap-5 md:grid-cols-3">
           {TRUST_QUOTES.map((q, i) => (
             <Reveal key={q.role.en} delay={i * 0.08} className="h-full">
-              <figure className="card-hover flex h-full flex-col rounded-2xl border bg-card p-6">
+              <figure className={cn(TILE_SURFACE, "flex flex-col p-6")}>
                 <Quote className="size-5 text-primary/50" aria-hidden />
                 <blockquote className="mt-3 flex-1 text-sm leading-relaxed text-muted-foreground">
                   {q.quote[lang]}
@@ -249,7 +262,7 @@ function MetricChip({ value, delta, label, lang }: { value: number; delta: strin
 export function Features() {
   const { t, lang } = useI18n();
   return (
-    <section id="features" className="scroll-mt-24 py-16 md:py-24">
+    <section id="features" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
       <div className="mx-auto max-w-7xl px-4">
         <SectionHead
           eyebrow={t("landing.featuresEyebrow")}
@@ -261,7 +274,7 @@ export function Features() {
             and avoids a sparse-grid hole at md. */}
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           <Reveal className="md:col-span-2">
-            <article className="card-hover h-full rounded-2xl border bg-card bg-gradient-to-b from-primary/5 to-transparent p-6">
+            <article className={cn(TILE_SURFACE, "bg-gradient-to-b from-primary/5 to-transparent p-6")}>
               <IconTile icon={BarChart3} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature6Title")}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature6Desc")}</p>
@@ -304,7 +317,7 @@ export function Features() {
             </article>
           </Reveal>
           <Reveal className="md:col-span-2 lg:col-span-1" delay={0.07}>
-            <article className="card-hover h-full rounded-2xl border bg-card bg-gradient-to-b from-primary/5 to-transparent p-6">
+            <article className={cn(TILE_SURFACE, "bg-gradient-to-b from-primary/5 to-transparent p-6")}>
               <IconTile icon={Languages} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature1Title")}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature1Desc")}</p>
@@ -326,7 +339,7 @@ export function Features() {
               delay={(i % 3) * 0.07}
               className={cn(i === 0 || i === 3 ? "lg:col-span-2" : undefined)}
             >
-              <article className="card-hover h-full rounded-2xl border bg-card p-5">
+              <article className={cn(TILE_SURFACE, "p-5")}>
                 <IconTile icon={f.icon} />
                 <h3 className="mt-4 text-lg font-bold">{t(f.titleKey)}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(f.descKey)}</p>
@@ -352,7 +365,7 @@ export function HowItWorks() {
   const { t, lang } = useI18n();
   const reduce = useReducedMotion();
   return (
-    <section id="how" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
+    <section id="how" tabIndex={-1} className="scroll-mt-24 bg-muted/40 py-16 md:py-24 focus-visible:outline-none">
       <div className="mx-auto max-w-7xl px-4">
         <SectionHead eyebrow={t("landing.howEyebrow")} title={t("landing.howTitle")} sub={t("landing.howSub")} />
         <div className="relative isolate mt-12">
@@ -380,7 +393,7 @@ export function HowItWorks() {
             {STEPS.map((step, i) => (
               <li key={step.titleKey}>
                 <Reveal delay={i * 0.08} className="h-full">
-                  <article className="card-hover h-full rounded-2xl border bg-card p-6">
+                  <article className={cn(TILE_SURFACE, "p-6")}>
                     <div className="flex items-start justify-between">
                       <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
                         {fmtNumber(i + 1, lang)}
@@ -420,7 +433,7 @@ const SOLUTIONS: {
 export function Solutions() {
   const { t } = useI18n();
   return (
-    <section id="solutions" className="scroll-mt-24 py-16 md:py-24">
+    <section id="solutions" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
       <div className="mx-auto max-w-7xl px-4">
         <SectionHead
           eyebrow={t("landing.solutionsEyebrow")}
@@ -430,7 +443,7 @@ export function Solutions() {
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           {SOLUTIONS.map((s, i) => (
             <Reveal key={s.titleKey} delay={i * 0.06} className="h-full">
-              <article className="card-hover flex h-full flex-col rounded-2xl border bg-card p-6">
+              <article className={cn(TILE_SURFACE, "flex flex-col p-6")}>
                 <IconTile icon={s.icon} />
                 <h3 className="mt-4 text-lg font-bold">{t(s.titleKey)}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(s.descKey)}</p>
@@ -477,7 +490,7 @@ const COMPARISON_ROWS: {
 export function Comparison() {
   const { t } = useI18n();
   return (
-    <section id="comparison" className="scroll-mt-24 py-16 md:py-24">
+    <section id="comparison" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
       <div className="mx-auto max-w-5xl px-4">
         <SectionHead eyebrow={t("landing.cmpEyebrow")} title={t("landing.cmpTitle")} sub={t("landing.cmpSub")} />
         <Reveal className="mt-12">
@@ -553,7 +566,7 @@ export function Capabilities() {
       <div className="mx-auto max-w-7xl px-4">
         <div className="grid gap-5 lg:grid-cols-2">
           <Reveal className="h-full">
-            <div className="card-hover h-full rounded-2xl border bg-card p-6">
+            <div className={cn(TILE_SURFACE, "p-6")}>
               <h3 className="text-lg font-bold">{t("landing.capChannelsTitle")}</h3>
               <p className="mt-1 text-sm text-muted-foreground">{t("landing.capChannelsSub")}</p>
               <ul className="mt-5 flex flex-wrap gap-2.5">
@@ -570,7 +583,7 @@ export function Capabilities() {
             </div>
           </Reveal>
           <Reveal delay={0.07} className="h-full">
-            <div className="card-hover h-full rounded-2xl border bg-card p-6">
+            <div className={cn(TILE_SURFACE, "p-6")}>
               <h3 className="text-lg font-bold">{t("landing.capSecurityTitle")}</h3>
               <p className="mt-1 text-sm text-muted-foreground">{t("landing.capSecuritySub")}</p>
               <ul className="mt-5 flex flex-wrap gap-2.5">
@@ -599,7 +612,7 @@ const PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;
 export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   return (
-    <section id="pricing" className="scroll-mt-24 bg-muted/40 py-16 md:py-24">
+    <section id="pricing" tabIndex={-1} className="scroll-mt-24 bg-muted/40 py-16 md:py-24 focus-visible:outline-none">
       <div className="mx-auto max-w-7xl px-4">
         <SectionHead
           eyebrow={t("landing.pricingEyebrow")}
@@ -616,14 +629,17 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 <div className="relative h-full">
                   {popular ? (
                     <div aria-hidden className="absolute inset-x-0 -top-3.5 z-10 flex justify-center">
-                      <span className="rounded-full bg-primary px-3.5 py-1 text-xs font-bold text-primary-foreground shadow-md">
+                      {/* shadcn Badge (default variant) + rounded-full — was a
+                          hand-rolled span with the same tokens (ISSUE-077). */}
+                      <Badge className="rounded-full px-3.5 py-1 text-xs font-bold shadow-md">
                         {t("landing.popularBadge")}
-                      </span>
+                      </Badge>
                     </div>
                   ) : null}
                   <article
                     className={cn(
-                      "card-hover flex h-full flex-col rounded-2xl border bg-card p-6",
+                      TILE_SURFACE,
+                      "flex flex-col p-6",
                       popular && "border-primary/40 shadow-xl ring-2 ring-primary",
                     )}
                   >
@@ -698,7 +714,7 @@ export function Faq() {
   // tall single column wasted half the viewport on lg.
   const columns = [FAQ_KEYS.slice(0, 3), FAQ_KEYS.slice(3)];
   return (
-    <section id="faq" className="scroll-mt-24 py-16 md:py-24">
+    <section id="faq" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
       <div className="mx-auto max-w-7xl px-4">
         <SectionHead eyebrow={t("landing.faqEyebrow")} title={t("landing.faqTitle")} />
         <Reveal className="mx-auto mt-10 max-w-5xl">
