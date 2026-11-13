@@ -419,7 +419,16 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
     ["ريم الزهراني", null, "هدية زفاف", "LOST", 18, null],
   ];
   for (const [name, phone, interest, status, daysAgo, convIdx] of leadSpecs) {
-    const contact = await db.contact.create({ data: { orgId: org.id, name, phone, channel: "WIDGET" } });
+    // The conversation seeds above already create contacts for the personas
+    // that chat before becoming leads (same org+phone) — reuse that contact
+    // instead of blind-create. A bare create P2002-aborted the whole seed
+    // mid-run, and ensureDemoData's concurrent-seed recovery then reported
+    // success on a truncated dataset (0 leads / 0 appointments).
+    const contact =
+      phone
+        ? (await db.contact.findFirst({ where: { orgId: org.id, phone } })) ??
+          (await db.contact.create({ data: { orgId: org.id, name, phone, channel: "WIDGET" } }))
+        : await db.contact.create({ data: { orgId: org.id, name, phone, channel: "WIDGET" } });
     await db.lead.create({
       data: {
         orgId: org.id, contactId: contact.id, conversationId: convIdx !== null ? convIds[convIdx] ?? null : null,
