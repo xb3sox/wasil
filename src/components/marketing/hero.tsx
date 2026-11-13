@@ -1,7 +1,7 @@
 "use client";
 // Landing hero — headline, CTAs, trust chips, and the animated chat mock.
 
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, MessageCircle, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AnimatedGridPattern } from "@/components/ui/animated-grid-pattern";
@@ -41,8 +41,9 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
         <div className="text-center lg:text-start">
           <Badge
             variant="secondary"
-            className="animate-in-up rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm"
+            className="animate-in-up gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm ring-1 ring-border/60"
           >
+            <Sparkles className="size-3.5 text-primary" aria-hidden />
             {t("landing.heroBadge")}
           </Badge>
 
@@ -56,7 +57,11 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 caps at 5xl (≈3 lines at the lg column width). */}
             <span className={isAr ? "xl:text-6xl" : undefined}>
               {t("landing.heroTitle1")}{" "}
-              <span className="text-primary">{t("landing.heroTitle2")}</span>
+              {/* Accent phrase: gradient sheen instead of flat text-primary —
+                  paint-only (glyph shaping intact), theme-adaptive via
+                  color-mix, pan direction identical in RTL/LTR (see
+                  .gradient-pan CSS). */}
+              <span className="gradient-pan">{t("landing.heroTitle2")}</span>
             </span>
           </h1>
 
@@ -74,7 +79,11 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             className="animate-in-up mt-6 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
             style={{ animationDelay: "0.24s" }}
           >
-            <Button size="lg" className="h-12 px-7 text-base" onClick={() => onAuth("signup")}>
+            <Button
+              size="lg"
+              className="h-12 px-7 text-base shadow-lg shadow-primary/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30"
+              onClick={() => onAuth("signup")}
+            >
               {t("landing.ctaStart")}
               {/* No size class — Button auto-sizes svg icons. */}
               <ArrowRight className="flip-rtl" aria-hidden />
@@ -87,13 +96,14 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             <Button
               size="lg"
               variant="outline"
-              className="h-12 px-7 text-base"
+              className="h-12 bg-card/60 px-7 text-base backdrop-blur-sm hover:bg-card"
               onClick={() => {
                 const w = window as unknown as { WasilWidget?: { open?: () => void } };
                 if (w.WasilWidget?.open) w.WasilWidget.open();
                 else onAuth();
               }}
             >
+              <MessageCircle aria-hidden />
               {t("landing.ctaDemo")}
             </Button>
           </div>

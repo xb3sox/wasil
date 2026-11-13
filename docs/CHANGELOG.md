@@ -76,6 +76,25 @@ snippet) are unchanged below.
   no-overflow, AR-RTL dir, EN switch, dark class, dl children legal, pre
   focusable+labeled, 2/2 pie sectors named — 7/7 PASS.
 
+## [ISSUE-079] — 2026-11-13 — Hero recreation: gradient accent + CTA hierarchy + chat-mock depth
+
+First turn of the section-by-section landing recreation (user: "take ur time
+to recreat it in the best way start with hero"). Copy/behavior untouched —
+visual hierarchy and depth only:
+
+- **Headline accent**: flat `text-primary` → `.gradient-pan` — theme-adaptive
+  teal gradient (color-mix sheen), slow background-position pan; paint-only so
+  Arabic glyph shaping is untouched; direction-free in RTL; in the named
+  reduced-motion kill-switch list.
+- **Badge**: + Sparkles icon + ring. **CTAs**: primary gains brand shadow +
+  hover lift; outline secondary becomes glass chip (`bg-card/60
+  backdrop-blur-sm`) with MessageCircle icon (mirrors the widget it opens).
+- **Chat mock**: ambient glow + two offset card echoes (rotate-±1 mirrored
+  via `rtl:`, painted in DOM order — no z-index); status dot pulse; beam 70→60.
+- **Verified**: typecheck 0 · lint 0 errors (5 pre-existing) · 275/275 tests ·
+  browser AR-RTL / EN light / EN dark / 390px mobile-dark screenshots.
+  Reduced-motion emulation still unavailable in-sandbox (code-verified only).
+
 ## [ISSUE-078] — 2026-11-13 — shadcn registry landing upgrade: vetted @magicui blocks
 
 Landing registry batch of the shadcn UI mission (user: "search for the best

@@ -260,11 +260,38 @@
       transform: translateX(calc(-100% - var(--gap, 1rem)));
     }
   }
+  /* Headline accent sheen (hero) — theme-adaptive teal gradient panning
+     slowly across the clipped text. background-clip:text preserves Arabic
+     glyph shaping (paint-only); the symmetric alternate pan makes the
+     direction identical in RTL and LTR. Sheen mixes with white so both
+     themes read (light primary 0.49L → ≈0.72L peak, dark 0.72L → 0.85L). */
+  .gradient-pan {
+    background-image: linear-gradient(
+      to right,
+      var(--primary),
+      color-mix(in oklch, var(--primary) 55%, white),
+      var(--primary)
+    );
+    background-size: 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: gradient-pan 7s ease-in-out infinite alternate;
+  }
+  @keyframes gradient-pan {
+    from {
+      background-position: 0% 50%;
+    }
+    to {
+      background-position: 100% 50%;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .animate-in-up,
     .typing-dot,
     .animate-pulse,
-    .animate-marquee {
+    .animate-marquee,
+    .gradient-pan {
       animation: none !important;
     }
   }

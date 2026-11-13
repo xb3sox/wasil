@@ -174,6 +174,22 @@ export function HeroChat() {
 
   return (
     <div className="relative mx-auto w-full max-w-md px-3 py-4">
+      {/* Ambient glow + offset card echoes (decorative depth stack). Absolute
+          siblings painted BEFORE the card in DOM order, so the mock sits on
+          top without z-index games; rotations mirror via the rtl: variant. */}
+      <div
+        aria-hidden
+        className="absolute -inset-x-2 top-10 bottom-0 rounded-[2.5rem] bg-primary/10 blur-2xl"
+      />
+      <div
+        aria-hidden
+        className="absolute inset-x-3 top-4 bottom-4 -rotate-1 translate-y-3.5 rounded-2xl border bg-card/60 rtl:rotate-1"
+      />
+      <div
+        aria-hidden
+        className="absolute inset-x-3 top-4 bottom-4 rotate-1 translate-y-2 rounded-2xl border bg-card/85 rtl:-rotate-1"
+      />
+
       {/* Floating channel badges — insets keep them inside this padded wrapper
           (the abs-pos containing block is the padding box), so they overlap
           the card edge without ever leaving the wrapper at 390px widths. */}
@@ -206,7 +222,7 @@ export function HeroChat() {
       >
         {/* Animated light tracing the card border (@magicui block, ISSUE-078).
             Decorative: reduced-motion users get nothing (component renders null). */}
-        <BorderBeam size={70} duration={7} />
+        <BorderBeam size={60} duration={7} />
         {/* Chat header */}
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
@@ -215,7 +231,7 @@ export function HeroChat() {
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">{t("landing.chatAgentName")}</p>
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="size-2 rounded-full bg-success" aria-hidden />
+              <span className="size-2 animate-pulse rounded-full bg-success" aria-hidden />
               {t("landing.chatAgentStatus")}
             </p>
           </div>
