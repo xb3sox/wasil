@@ -5,6 +5,27 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-082] — 2026-11-13 — Remove BorderBeam artifact everywhere (user-reported)
+
+User screenshot showed the @magicui border-beam rendering as a raw ~60px
+gradient square traveling around the card border (hero chat mock + pricing
+popular card) instead of the intended 1px ring — the vendored mask
+(`[mask:…] + [mask-composite:intersect] + [mask-clip:…]` arbitrary
+properties) degrades to "no clip" when composite/clip loses the generated-
+CSS order race against the `mask` shorthand reset. Removed everywhere per
+the user's call, not repaired:
+
+- Deleted `src/components/ui/border-beam.tsx`; dropped both usages +
+  imports (hero-chat, pricing popular).
+- Emphasis unchanged where it matters: popular plan keeps ring-2/shadow/
+  badge; hero keeps its spotlight as the page's single authored moment
+  (craft floor: one moment, not scattered effects).
+- Net −1 component, −2 imports, 0 deps, 0 copy changes.
+- Verified: tsc 0 · lint 0 errors (5 pre-existing) · 275/275 tests ·
+  rg-clean imports · browser AR dark (worst case) hero + pricing clean,
+  EN light desktop, 390px mobile no-overflow, FAQ interaction, impeccable
+  detector `[]` on touched files.
+
 ## [ISSUE-081] — 2026-11-13 — Landing turn 2: FactsBand → KPI-card band
 
 Section-by-section recreation continues (hero done in 079/080). The FactsBand

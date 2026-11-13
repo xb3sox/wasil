@@ -42,7 +42,6 @@ import {
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { BorderBeam } from "@/components/ui/border-beam";
 import { Marquee } from "@/components/ui/marquee";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
@@ -685,9 +684,6 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                       popular && "border-primary/40 shadow-xl ring-2 ring-primary",
                     )}
                   >
-                    {/* Beam highlights the popular plan only (@magicui block,
-                        ISSUE-078); decorative — null under reduced motion. */}
-                    {popular ? <BorderBeam size={60} duration={8} delay={1.5} /> : null}
                     <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
                     <p className="mt-4 flex items-baseline gap-1.5">
                       {plan.priceSAR === 0 ? (

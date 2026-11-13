@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { BorderBeam } from "@/components/ui/border-beam";
 
 type Side = "customer" | "ai";
 
@@ -220,9 +219,6 @@ export function HeroChat() {
         role="img"
         className="relative overflow-hidden rounded-2xl border bg-card shadow-2xl"
       >
-        {/* Animated light tracing the card border (@magicui block, ISSUE-078).
-            Decorative: reduced-motion users get nothing (component renders null). */}
-        <BorderBeam size={60} duration={7} />
         {/* Chat header */}
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
