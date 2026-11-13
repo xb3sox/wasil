@@ -17,7 +17,8 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "bun --conditions react-server scripts/seed.ts",
     "db:reset": "prisma migrate reset",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "registry:build": "bun registry/build.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.11.1",

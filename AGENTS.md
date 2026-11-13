@@ -24,15 +24,12 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 | Fresh DB | `bun run db:push && bun run db:seed` |
 | Load/memory check | `scripts/load-validate.sh` (dev server must be up) |
 
-## ⛔ Sandbox memory law (DECISIONS D18 → D23 — non-negotiable)
+## ⛔ Sandbox law (DECISIONS D18 → D23 — non-negotiable)
 
-- :3000 serves the **production standalone build** (`scripts/serve-production.sh`, D23)
-  — code changes are visible on :3000 only after a coordinated rebuild.
-- **Builds only via the watchdog-coordinated flow** (`bun run build` alone or
-  `bash .zscripts/build.sh` — watchdog v5 detects the build, checkpoints the WAL,
-  swaps :3000 to the fresh artifact post-build). Never hand-run build steps against a
-  live :3000 outside this flow; an uncoordinated co-resident build OOM-killed the
-  kernel twice (D18b).
+- :3000 is the user-visible surface: the **watchdog-supervised dev server**
+  (`bun run dev`; tail `dev.log`). **Never run `bun run build` in this sandbox** —
+  an uncoordinated co-resident build OOM-killed the kernel twice (D18b); the
+  coordinated publish flow (D23) is platform-triggered only, never agent-run.
 - Keep diffs small; commit often; if memory climbs, read the `dev-watchdog.log` /
   `dev.log` tails first.
 
@@ -59,6 +56,25 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 - Search order (D24): `src/components/shared/ui-bits.tsx` families → installed kit
   (`src/components/ui/`) → registry (`bunx --bun shadcn@latest search`) → justified
   custom. Never hand-roll Alert/Badge/Empty/Skeleton/Spinner/Separator/Progress.
+- **Registry blocks — inspect before installing** (ISSUE-078/080/082): always
+  `search` + `view` the source before adopting. Reject (and report, don't bypass):
+  paywalled items, hardcoded-EN copy (breaks RTL/i18n), dark-locked or brand-off
+  palettes, and one-effect-fits-nothing new dependencies. Vendored blocks must:
+  import from existing deps (framer-motion, not motion/react), take color from
+  tokens (`color-mix(in oklab, var(--primary) …)`, no hardcoded rgba/hex), carry a
+  provenance header comment, be `aria-hidden` decorations, and degrade to nothing
+  under `prefers-reduced-motion` (CSS blanket in globals.css **plus** a React
+  `useReducedMotion` gate — belt and suspenders).
+- **Motion law (ISSUE-082):** ONE authored motion moment per surface (the hero owns
+  the spotlight); every decorative animation must survive its mask/composite CSS —
+  when a decorative effect renders browser-fragile, remove it rather than repair it
+  (the pricing plan's ring + badge already carry the emphasis).
+- **Internal registry (D25):** `registry/dist/*.json` are GENERATED from live source
+  by `bun run registry:build` — never edit dist by hand; edit the component, rerun
+  the build. Catalog policy: only self-contained, provenance-carrying blocks
+  reusable outside this repo (today: vendored marquee + animated-grid-pattern).
+  Consume anywhere with the stock CLI:
+  `bunx --bun shadcn@latest add registry/dist/wasil-<name>.json` (no server needed).
 - **Forms use the Field grammar** (D24): `FieldGroup`/`Field`/`FieldLabel`/
   `FieldError` — `data-invalid` on the Field pairs with `aria-invalid` on the
   control; `FieldError` owns `role="alert"` + the `aria-describedby` id. New forms
@@ -74,8 +90,9 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 - Tinted label chips use `Badge variant="soft"` (`bg-primary/10 text-primary`,
   ISSUE-075) — do not hand-roll `bg-primary/10` chip spans in new code.
 - UI change gates: typecheck + lint + tests **+ browser E2E (AR-RTL and EN, light +
-  dark, mobile width) against :3000 after the coordinated rebuild** (D23) — a green
-  build alone is not evidence the UI works.
+  dark, mobile width) against :3000** — a green build alone is not evidence the UI
+  works. For UI edits, also run the impeccable detector
+  (`skills/impeccable/scripts/impeccable detect --json <changed files>`) once per task.
 
 ## Reporting (every task, no exceptions)
 
@@ -85,7 +102,7 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 ## Work items (local issue tracker)
 
 - One file per issue in `issues/open|in-progress|closed/` — schema, workflow and sync
-  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-077**.
+  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-084**.
 - Pick from `issues/open/`, respect `depends_on` and the issue's *Do Not Modify* scope.
 - Definition of Done for any change: `bun run test` + `bun run lint` +
   `bun run typecheck` green → issue checkboxes updated → CHANGELOG entry → conventional
@@ -99,7 +116,7 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 | Need | File |
 |---|---|
 | Human setup & quick start | `README.md` · `CONTRIBUTING.md` |
-| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D24, indexed) |
+| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D25, indexed) |
 | Product scope / milestones | `docs/TASKS.md` |
 | Changelog / status | `docs/CHANGELOG.md` |
 | Roadmap, waves, agent contract | `issues/README.md` |

@@ -5,6 +5,24 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-083] — 2026-11-13 — Mission section 6: AGENTS.md consolidation + internal registry eval (D25)
+
+- **AGENTS.md**: sandbox law rewritten to today's contract (dev server on :3000,
+  build banned in-sandbox, publish = platform-only); registry-block adoption
+  protocol + motion law from turns 078–082 consolidated; UI gates updated
+  (browser E2E + impeccable detector); stale issue counter fixed (077 → next).
+- **Internal registry evaluated with real CLI experiments**: path-only items
+  resolve against consumer cwd and *silently* no-op (trap documented); inline-
+  content items are portable offline (verified end-to-end: files land, cn util
+  + framer-motion auto-install). **D25 adopted** (refines D24 — no registry
+  *project*): minimal generator `registry/build.ts` → `registry/dist/*.json`
+  from live sources (drift impossible by construction); catalog = the two
+  vendored blocks (`wasil-marquee`, `wasil-animated-grid-pattern`);
+  `bun run registry:build`; consume anywhere with the stock CLI.
+- Verified: generator idempotent · throwaway-project consume test 2/2 ·
+  tsc 0 · lint 0 errors, 7 warnings (2 new = same no-console class
+  scripts/seed.ts carries; repo convention) · 275/275 tests.
+
 ## [ISSUE-082] — 2026-11-13 — Remove BorderBeam artifact everywhere (user-reported)
 
 User screenshot showed the @magicui border-beam rendering as a raw ~60px
