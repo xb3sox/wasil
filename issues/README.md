@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-076`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-079`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -81,6 +81,8 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
+| ISSUE-078 | open | 078-shadcn-registry-landing-blocks.md | shadcn registry landing upgrade — vetted @magicui blocks via CLI search/view (animated-grid-pattern hero bg, border-beam chat mock + pricing popular, marquee testimonial ticker with RTL reverse + edge fade); number-ticker REJECTED (textual facts — no fabricated numerics; registry source has syntax error), blur-fade skipped (existing Reveal covers), aceternity pages rejected (EN-only, breaks RTL/brand); vendored adapted to framer-motion imports — ZERO new dependencies; repeat copies aria-hidden; reduced-motion double-guarded (CSS kill-switch + React gates); lint 0/tsc 0/browser AR-RTL+EN+mobile verified | EP5 | medium | ISSUE-077 |
+| ISSUE-077 | closed | 077-landing-tile-grammar-focus.md | Landing engineering pass: TILE_SURFACE const dedupes 9 verbatim tile-surface stacks (issue file reconstructed from CHANGELOG record — work landed, file was missing); pricing popular span → kit Badge (pixel-identical); anchor nav focus management (scrollToSection moves focus + tabIndex targets) | EP5 | high | ISSUE-072 |
 | ISSUE-001 | closed | 001-stop-tracking-runtime-db.md | Stop tracking the runtime SQLite DB; add idempotent seed | EP1 | high | — |
 | ISSUE-002 | closed | 002-conventional-commits-pr-template.md | Conventional commits + PR template | EP1 | medium | — |
 | ISSUE-003 | closed | 003-issue-templates-codeowners.md | Issue templates, labels, CODEOWNERS | EP1 | medium | — |

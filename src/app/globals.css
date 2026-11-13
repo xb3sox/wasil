@@ -247,10 +247,24 @@
       opacity: 1;
     }
   }
+  /* Marquee (vendored @magicui/marquee) — physical translateX loop; RTL
+     consumers pass reverse so the ticker reads in the inline direction. */
+  .animate-marquee {
+    animation: marquee var(--duration, 40s) infinite linear;
+  }
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(calc(-100% - var(--gap, 1rem)));
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .animate-in-up,
     .typing-dot,
-    .animate-pulse {
+    .animate-pulse,
+    .animate-marquee {
       animation: none !important;
     }
   }

@@ -76,6 +76,46 @@ snippet) are unchanged below.
   no-overflow, AR-RTL dir, EN switch, dark class, dl children legal, pre
   focusable+labeled, 2/2 pie sectors named — 7/7 PASS.
 
+## [ISSUE-078] — 2026-11-13 — shadcn registry landing upgrade: vetted @magicui blocks
+
+Landing registry batch of the shadcn UI mission (user: "search for the best
+registries to use with best blocks"). Search done with the real CLI
+(`bunx shadcn search/view` — no MCP configured in-sandbox), sources inspected
+BEFORE vendoring, decision per the mission's hierarchy (existing → official →
+trusted registry → custom):
+
+- **Adopted (@magicui, vendored into `src/components/ui/` — ZERO new
+  dependencies; imports from the already-installed `framer-motion` instead of
+  the registry's `motion/react`)**:
+  - `animated-grid-pattern` → hero background replaces the static
+    `.grid-pattern` (same 44px cell + radial mask; brand-teal squares at 0.35
+    opacity; reduced-motion renders grid lines only).
+  - `border-beam` → light traces the hero chat mock card border and the
+    pricing "popular" card (brand `--primary` → `--accent` gradient;
+    decorative → renders null under reduced-motion).
+  - `marquee` → TrustStrip quotes became an infinite ticker: pauseOnHover,
+    edge-fade mask, `reverse` in RTL (scrolls in the reading direction),
+    repeat copies `aria-hidden`; reduced-motion falls back to the static
+    grid (CSS kill-switch + React gate, independent layers).
+- **Rejected on evidence**: `number-ticker` (FactsBand values are textual —
+  count-up would require fabricated numerics; registry source also contains a
+  syntax error `otionValue` a blind `add` would ship); `blur-fade` (existing
+  `Reveal` covers section reveals — no value); @aceternity landing/hero pages
+  (hardcoded EN copy + own design language — breaks RTL/bilingual/brand, and
+  the mission is optimization, not rebuild). Registry `view` output for
+  border-beam/number-ticker was corrupted — files transcribed from inspected
+  upstream sources with fixes ("inspect before installing" paid off twice).
+- **Bookkeeping**: prior round's landing pass had a CHANGELOG entry (077) but
+  no issue file — `issues/closed/077-landing-tile-grammar-focus.md`
+  reconstructed; index + next-free-ID pointer fixed (076 → 079).
+- **Verification (all executed)**: typecheck exit 0 · lint 0 errors (5
+  pre-existing) · browser E2E AR-RTL hero (animated grid + beam), trust
+  ticker mid-scroll RTL with fade (4 repeat wrappers / 12 quote copies in
+  DOM), pricing beam (softened after review), EN hero, 390px mobile hero.
+  Unverified in-browser: `prefers-reduced-motion` emulation unavailable in the
+  sandbox browser — reduced-motion paths are code-verified (React gate + CSS
+  media query), not screenshot-verified.
+
 ## [ISSUE-077] — 2026-11-13 — Landing engineering pass: tile-grammar dedupe + kit badge + focus management
 
 Landing-first batch of the shadcn UI mission (user: "start from landing page"),

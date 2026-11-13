@@ -42,6 +42,8 @@ import {
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { BorderBeam } from "@/components/ui/border-beam";
+import { Marquee } from "@/components/ui/marquee";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
@@ -64,7 +66,7 @@ export function scrollToSection(id: string): void {
   el.focus({ preventScroll: true });
 }
 
-// One source of truth for the landing tile surface (ISSUE-077: was duplicated
+// One source of truth for the landing tile surface (ISSUE-078: was duplicated
 // verbatim across 8 call sites). Callers add their own flex-col / padding /
 // gradient on top. Deliberately a class string, not the shadcn Card primitive:
 // Card's foreign defaults (rounded-xl py-6 shadow-sm gap-6) would need more
@@ -185,7 +187,30 @@ const TRUST_QUOTES: {
 ];
 
 export function TrustStrip() {
-  const { t, lang } = useI18n();
+  const { t, lang, dir } = useI18n();
+  // Reduced motion: the CSS marquee is disabled globally, so fall back to the
+  // static grid instead of an unreachable (cut-off) ticker.
+  const reduce = useReducedMotion();
+
+  const quoteCard = (q: (typeof TRUST_QUOTES)[number]) => (
+    <figure className={cn(TILE_SURFACE, "flex w-[320px] flex-col p-6 sm:w-[400px]")}>
+      <Quote className="size-5 text-primary/50" aria-hidden />
+      <blockquote className="mt-3 flex-1 text-sm leading-relaxed text-muted-foreground">
+        {q.quote[lang]}
+      </blockquote>
+      <figcaption className="mt-4 text-sm">
+        <span className="font-bold">{q.name[lang]}</span>
+        <span className="text-muted-foreground"> · {q.role[lang]}</span>
+      </figcaption>
+      <div className="mt-3 flex gap-0.5" aria-hidden>
+        {Array.from({ length: 5 }).map((_, s) => (
+          <Star key={s} className="size-4 fill-warning text-warning" />
+        ))}
+      </div>
+      <span className="sr-only">5/5</span>
+    </figure>
+  );
+
   return (
     <section
       className="py-16 md:py-24"
@@ -200,28 +225,33 @@ export function TrustStrip() {
               customer testimonials; presenting them unlabeled is a compliance risk. */}
           <p className="mt-2 text-xs text-muted-foreground">{t("landing.trustNote")}</p>
         </Reveal>
-        <div className="mt-10 grid gap-5 md:grid-cols-3">
-          {TRUST_QUOTES.map((q, i) => (
-            <Reveal key={q.role.en} delay={i * 0.08} className="h-full">
-              <figure className={cn(TILE_SURFACE, "flex flex-col p-6")}>
-                <Quote className="size-5 text-primary/50" aria-hidden />
-                <blockquote className="mt-3 flex-1 text-sm leading-relaxed text-muted-foreground">
-                  {q.quote[lang]}
-                </blockquote>
-                <figcaption className="mt-4 text-sm">
-                  <span className="font-bold">{q.name[lang]}</span>
-                  <span className="text-muted-foreground"> · {q.role[lang]}</span>
-                </figcaption>
-                <div className="mt-3 flex gap-0.5" aria-hidden>
-                  {Array.from({ length: 5 }).map((_, s) => (
-                    <Star key={s} className="size-4 fill-warning text-warning" />
-                  ))}
+        {reduce ? (
+          <div className="mt-10 grid gap-5 md:grid-cols-3">
+            {TRUST_QUOTES.map((q) => (
+              <Reveal key={q.role.en} className="h-full">
+                {quoteCard(q)}
+              </Reveal>
+            ))}
+          </div>
+        ) : (
+          /* Infinite testimonial ticker (@magicui/marquee — ISSUE-078).
+             Repeated copies are aria-hidden inside Marquee; RTL reverses the
+             scroll so quotes move in the reading direction; edge fade keeps
+             cards from hard-clipping at the container sides. */
+          <Reveal className="relative mt-10">
+            <Marquee
+              pauseOnHover
+              reverse={dir === "rtl"}
+              className="[--duration:60s] [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+            >
+              {TRUST_QUOTES.map((q) => (
+                <div key={q.role.en} className="pe-0">
+                  {quoteCard(q)}
                 </div>
-                <span className="sr-only">5/5</span>
-              </figure>
-            </Reveal>
-          ))}
-        </div>
+              ))}
+            </Marquee>
+          </Reveal>
+        )}
       </div>
     </section>
   );
@@ -630,7 +660,7 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                   {popular ? (
                     <div aria-hidden className="absolute inset-x-0 -top-3.5 z-10 flex justify-center">
                       {/* shadcn Badge (default variant) + rounded-full — was a
-                          hand-rolled span with the same tokens (ISSUE-077). */}
+                          hand-rolled span with the same tokens (ISSUE-078). */}
                       <Badge className="rounded-full px-3.5 py-1 text-xs font-bold shadow-md">
                         {t("landing.popularBadge")}
                       </Badge>
@@ -639,10 +669,13 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                   <article
                     className={cn(
                       TILE_SURFACE,
-                      "flex flex-col p-6",
+                      "relative flex flex-col p-6",
                       popular && "border-primary/40 shadow-xl ring-2 ring-primary",
                     )}
                   >
+                    {/* Beam highlights the popular plan only (@magicui block,
+                        ISSUE-078); decorative — null under reduced motion. */}
+                    {popular ? <BorderBeam size={60} duration={8} delay={1.5} /> : null}
                     <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
                     <p className="mt-4 flex items-baseline gap-1.5">
                       {plan.priceSAR === 0 ? (

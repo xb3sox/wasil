@@ -4,6 +4,7 @@
 import { ArrowRight, Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AnimatedGridPattern } from "@/components/ui/animated-grid-pattern";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { HeroChat } from "./hero-chat";
@@ -16,8 +17,17 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
 
   return (
     <section id="top" className="relative scroll-mt-24 overflow-hidden">
-      {/* Decorative background */}
-      <div aria-hidden className="grid-pattern pointer-events-none absolute inset-0" />
+      {/* Decorative background — animated grid squares (@magicui block, see
+          ISSUE-078). Static grid lines render under prefers-reduced-motion;
+          the radial mask keeps the same fade-out as the old .grid-pattern. */}
+      <AnimatedGridPattern
+        aria-hidden
+        className="text-primary [mask-image:radial-gradient(ellipse_80%_60%_at_50%_0%,black_30%,transparent_75%)]"
+        width={44}
+        height={44}
+        numSquares={28}
+        maxOpacity={0.35}
+      />
       <div
         aria-hidden
         className="pointer-events-none absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl"
