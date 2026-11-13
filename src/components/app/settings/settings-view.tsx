@@ -34,7 +34,6 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 
@@ -250,15 +249,17 @@ function WorkspaceTab() {
             <dt className="text-xs text-muted-foreground">{t("st.identity")}</dt>
             <dd dir="ltr" className="mt-0.5 text-start font-medium tabular-nums">{activeOrg.slug}</dd>
           </div>
-          <Separator />
-          <div>
+          {/* Row dividers are CSS borders on the div groups (not <Separator/>):
+              a decorative Separator renders role="none", which is not a legal
+              <dl> child (axe definition-list). HTML validity > primitive
+              dogma — same precedent as count chips inside <button>. */}
+          <div className="border-t border-border/70 pt-4">
             <dt className="text-xs text-muted-foreground">{t("st.planLabel")}</dt>
             <dd className="mt-1">
               <Badge variant="secondary">{lang === "ar" ? plan.nameAr : plan.nameEn}</Badge>
             </dd>
           </div>
-          <Separator />
-          <div>
+          <div className="border-t border-border/70 pt-4">
             <dt className="text-xs text-muted-foreground">{t("st.timezoneLabel")}</dt>
             <dd className="mt-0.5 font-medium">{t("st.timezoneValue")}</dd>
             <dd className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">

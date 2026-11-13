@@ -5,6 +5,46 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-023] — 2026-11-13 — Accessibility audit: all surfaces axe-clean + 4 fixes
+
+First systematic a11y pass (axe-core 4.11.1, WCAG 2.0/2.1 A+AA) across every
+public and dashboard surface. Evidence + method:
+`docs/a11y-audit.md` (new). Issue moved to `in-progress/` — remaining:
+full keyboard walkthroughs, dark-mode scans, ISSUE-007 DoD bullet.
+
+- **Method**: sandbox `@axe-core/cli` needs a Chrome binary it can't find; the
+  same engine runs via Playwright + the project's `node_modules/axe-core`
+  injected inline (CSP allows `'unsafe-inline'`); authenticated scans log in as
+  the seeded workspace admin through the real form.
+- **Fix 1 — `/login` contrast (serious)**: brand-aside badge
+  `text-primary-foreground/80` measured 4.26:1 (oklab alpha mixing) → `/90`
+  (~4.9:1). Only `/80` failed; verified empirically, not by hand-math.
+- **Fix 2 — overview `svg-img-alt` (serious ×2)**: Recharts Pie sectors are
+  `role="img"` with no name. An `aria-hidden` wrapper was tried and REVERTED —
+  Recharts 2.15 `accessibilityLayer` keeps the chart keyboard-operable, which
+  then tripped `aria-hidden-focus`. Final: `Cell aria-label={label}` (named,
+  keyboard-navigable chart; legend still carries values).
+- **Fix 3 — settings `definition-list` (serious)**: `Separator` renders
+  `role="none"` — illegal `<dl>` child → CSS `border-t` on the row divs
+  (documented exception to the Separator styling law; HTML validity wins).
+- **Fix 4 — channels `scrollable-region-focusable` (serious)**: embed-snippet
+  `<pre>` gained `tabIndex={0}` + focus ring + dict label `ch.snippetAria`
+  (ar + en).
+- **Verified clean**: landing, /help, /login, /legal/privacy,
+  /chat/public-demo, overview, inbox, agents, knowledge, leads, appointments,
+  analytics, billing, channels — 0 critical/serious each.
+- **Keyboard (agent-browser)**: skip link first in tab order and functional
+  (Enter → `MAIN #main`); anchor nav moves focus to the target section; login
+  form fully reachable (autoFocus email → password → show/hide → submit →
+  toggle). Icon-button sweep: 41/41 named (3 false positives explained in the
+  audit doc).
+- **Verification (all executed)**: lint 0 errors (5 pre-existing) · typecheck
+  0 · vitest 275/275 (29 files) · coordinated build exit 0 ×2 (first attempt
+  included the wrong aria-hidden fix, caught by the post-build re-scan —
+  evidence the build-then-scan gate works) → artifact swap → final E2E: 390px
+  no-overflow, AR-RTL dir, EN switch, dark class, dl children legal, pre
+  focusable+labeled, 2/2 pie sectors named — 7/7 PASS.
+
 ## [ISSUE-077] — 2026-11-13 — Landing engineering pass: tile-grammar dedupe + kit badge + focus management
 
 Landing-first batch of the shadcn UI mission (user: "start from landing page"),

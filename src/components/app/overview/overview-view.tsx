@@ -359,12 +359,17 @@ export function OverviewView() {
                 <Skeleton className="h-[260px] w-full rounded-lg" />
               ) : (
                 <>
+                  {/* Sector names: Recharts marks each sector role="img" and
+                      its accessibilityLayer keeps the chart keyboard-operable
+                      (svg must stay focusable) — so sectors are NAMED via
+                      Cell aria-label rather than hidden; the legend below
+                      carries the values for everyone. */}
                   <div dir="ltr">
                     <ResponsiveContainer width="100%" height={190}>
                       <PieChart>
                         <Pie data={channelData} dataKey="value" nameKey="label" innerRadius={55} outerRadius={82} paddingAngle={3} strokeWidth={0}>
                           {channelData.map((d) => (
-                            <Cell key={d.key} fill={d.fill} />
+                            <Cell key={d.key} fill={d.fill} aria-label={d.label} />
                           ))}
                         </Pie>
                         <Tooltip contentStyle={tooltipStyle(lang)} />

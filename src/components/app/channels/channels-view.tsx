@@ -175,7 +175,14 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
                   end is the LEFT edge — the same edge the LTR code starts
                   on, so the icon overlapped the first characters. */}
               <div className="relative" dir="ltr">
-                <pre className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 pe-14 text-start text-xs leading-relaxed">
+                {/* tabIndex={0}: the snippet scrolls horizontally — a keyboard
+                    user must be able to focus the region to scroll it
+                    (axe scrollable-region-focusable). */}
+                <pre
+                  tabIndex={0}
+                  aria-label={t("ch.snippetAria")}
+                  className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 pe-14 text-start text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
                   <code>{snippet || "…"}</code>
                 </pre>
                 <Button

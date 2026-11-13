@@ -89,7 +89,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
           </span>
           <div className="leading-tight">
             <p className="text-base font-bold">Wasil AI</p>
-            <p className="text-sm text-primary-foreground/80">{t("landing.heroBadge")}</p>
+            <p className="text-sm text-primary-foreground/90">{t("landing.heroBadge")}</p>
           </div>
         </div>
 
