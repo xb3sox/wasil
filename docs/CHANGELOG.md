@@ -5,6 +5,43 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-080] — 2026-11-13 — Premium registry pick + hero v2 (spotlight, live badge, glass pills)
+
+User: "search and pick best registry ... for premium upgrade" + "the hero
+section not as expected — include it in this turn". Registry sweep with the
+CLI (v5 syntax `search <ns> -q` — the CLI updated since 078), sources
+inspected before adopting:
+
+- **Paywalled (cannot adopt, reported not bypassed)**: @reui (hero-1..16,
+  cta/faq/review/stats — license key → 401) and @shadcnblocks (3821 blocks —
+  API key required). If a license is ever bought, these are first candidates.
+- **@bundui**: hero-01 free but below our current hero; the rich heroes are
+  PRO and use Unsplash people (violates the no-fabrication rule anyway).
+- **@smoothui header-5**: right idea (spotlight beam) but dark-locked
+  `bg-zinc-950`, violet rgba, new `motion` dep → **concept adopted, code
+  rejected**.
+- **@cult-ui**: shader heroes need `@paper-design/shaders-react` (heavy WebGL
+  dep) → rejected. **@aceternity**: re-rejected (hardcoded EN, own language).
+- **Decision**: premium blocks are paywalled; free ones break WASIL
+  constraints (theme/brand/deps/RTL) → keep the vendored @magicui base and
+  re-derive the premium patterns as custom code — zero new dependencies,
+  semantic tokens only.
+
+Hero v2 (copy/behavior untouched):
+- **Spotlight beam**: top-center conic gradient (color-mix on `--primary`),
+  masked fade, framer-motion entrance; reduced-motion → static 55% opacity;
+  centered = direction-free in RTL.
+- **Badge → live-status pill**: pulsing success dot (`animate-ping`, covered
+  by the global reduced-motion blanket) replaces the static Sparkles.
+- **Trust list → glass pills** (`rounded-full border bg-card/60 backdrop-blur`).
+- **CTAs → pill-shaped** (`rounded-full`), primary keeps lift + brand shadow.
+- EN headline `tracking-tight` (Arabic untouched); hairline gradient divider
+  hands off to the TrustStrip.
+- Verified: typecheck 0 · lint 0 errors (5 pre-existing) · 275/275 tests ·
+  browser AR-RTL dark + AR-RTL light + EN dark + EN light + 390px mobile
+  (no horizontal overflow, console clean). Sandbox emoji-font gap for 🇸🇦 in
+  the badge is a known non-regression (real browsers render the flag).
+
 ## [ISSUE-079] — 2026-11-13 — Hero recreation: gradient accent + CTA hierarchy + chat-mock depth
 
 First turn of the section-by-section landing recreation (user: "take ur time

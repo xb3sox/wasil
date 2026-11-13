@@ -1,7 +1,8 @@
 "use client";
 // Landing hero — headline, CTAs, trust chips, and the animated chat mock.
 
-import { ArrowRight, Check, MessageCircle, Sparkles } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowRight, Check, MessageCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AnimatedGridPattern } from "@/components/ui/animated-grid-pattern";
@@ -14,6 +15,7 @@ const TRUST_KEYS = ["landing.trustReady", "landing.trustBilingual", "landing.tru
 export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
+  const reduce = useReducedMotion();
 
   return (
     <section id="top" className="relative scroll-mt-24 overflow-hidden">
@@ -28,6 +30,24 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
         numSquares={28}
         maxOpacity={0.35}
       />
+      {/* Spotlight beam — premium light-source moment (pattern re-derived
+          from smoothui header-5, re-skinned: brand token via color-mix
+          instead of violet rgba, theme-adaptive, works in light AND dark).
+          Centered + symmetric = direction-free in RTL. Entrance only; under
+          reduced-motion it stays static at the resting opacity. */}
+      <motion.div
+        aria-hidden
+        initial={reduce ? { opacity: 0.55 } : { opacity: 0, scaleX: 0.55 }}
+        animate={reduce ? { opacity: 0.55 } : { opacity: 0.85, scaleX: 1 }}
+        transition={{ duration: 1.2, ease: [0.23, 1, 0.32, 1] }}
+        className="pointer-events-none absolute -top-24 left-1/2 h-[430px] w-[min(720px,110vw)] -translate-x-1/2 blur-xl"
+        style={{
+          background:
+            "conic-gradient(from 180deg at 50% 0%, transparent 38%, color-mix(in oklab, var(--primary) 22%, transparent) 50%, transparent 62%)",
+          maskImage: "linear-gradient(to bottom, black, transparent 92%)",
+          WebkitMaskImage: "linear-gradient(to bottom, black, transparent 92%)",
+        }}
+      />
       <div
         aria-hidden
         className="pointer-events-none absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl"
@@ -39,16 +59,27 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
 
       <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-14 pt-10 md:pb-20 md:pt-16 lg:grid-cols-2">
         <div className="text-center lg:text-start">
+          {/* Live-status pill (pattern from the registry conversion heroes):
+              pulsing dot reads as "the agent is live now". animate-ping is
+              covered by the global reduced-motion blanket in globals.css. */}
           <Badge
             variant="secondary"
-            className="animate-in-up gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm ring-1 ring-border/60"
+            className="animate-in-up gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm ring-1 ring-border/60"
           >
-            <Sparkles className="size-3.5 text-primary" aria-hidden />
+            <span aria-hidden className="relative flex size-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
+              <span className="relative inline-flex size-2 rounded-full bg-success" />
+            </span>
             {t("landing.heroBadge")}
           </Badge>
 
           <h1
-            className="animate-in-up mt-4 text-4xl font-bold text-balance md:text-5xl"
+            className={cn(
+              "animate-in-up mt-4 text-4xl font-bold text-balance md:text-5xl",
+              // Latin display headlines earn tight tracking; Arabic glyph
+              // density must not be tightened (would collide diacritics).
+              !isAr && "tracking-tight",
+            )}
             style={{ animationDelay: "0.08s", lineHeight: isAr ? 1.35 : 1.15 }}
           >
             {/* Arabic glyphs are denser → it earns the xl step-up and still
@@ -81,7 +112,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           >
             <Button
               size="lg"
-              className="h-12 px-7 text-base shadow-lg shadow-primary/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30"
+              className="h-12 rounded-full px-8 text-base shadow-lg shadow-primary/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30"
               onClick={() => onAuth("signup")}
             >
               {t("landing.ctaStart")}
@@ -96,7 +127,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             <Button
               size="lg"
               variant="outline"
-              className="h-12 bg-card/60 px-7 text-base backdrop-blur-sm hover:bg-card"
+              className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm hover:bg-card"
               onClick={() => {
                 const w = window as unknown as { WasilWidget?: { open?: () => void } };
                 if (w.WasilWidget?.open) w.WasilWidget.open();
@@ -108,13 +139,18 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             </Button>
           </div>
 
+          {/* Glass trust pills — checklist row promoted to proof chips
+              (registry hero pattern); same copy, hairline glass surface. */}
           <ul
-            className="animate-in-up mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 lg:justify-start"
+            className="animate-in-up mt-7 flex flex-wrap items-center justify-center gap-2 lg:justify-start"
             style={{ animationDelay: "0.32s" }}
           >
             {TRUST_KEYS.map((key) => (
-              <li key={key} className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-                <Check className="size-4 text-primary" aria-hidden />
+              <li
+                key={key}
+                className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground backdrop-blur-sm"
+              >
+                <Check className="size-3.5 text-primary" aria-hidden />
                 {t(key)}
               </li>
             ))}
@@ -125,6 +161,13 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           <HeroChat />
         </div>
       </div>
+
+      {/* Hairline fade that hands off to the TrustStrip (symmetric, so the
+          same line reads identically in RTL and LTR). */}
+      <div
+        aria-hidden
+        className="relative mx-auto h-px max-w-6xl bg-gradient-to-r from-transparent via-border/80 to-transparent"
+      />
     </section>
   );
 }
