@@ -40,7 +40,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber, fmtSAR } from "@/lib/format";
@@ -84,9 +86,10 @@ function SectionHead({ eyebrow, title, sub }: { eyebrow: string; title: string; 
   const { lang } = useI18n();
   return (
     <Reveal className="mx-auto max-w-2xl text-center">
-      <span className="inline-block rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+      {/* shadcn Badge with the `soft` variant — was a hand-rolled chip span. */}
+      <Badge variant="soft" className="rounded-full px-3 py-1 font-bold">
         {eyebrow}
-      </span>
+      </Badge>
       <h2 className="mt-3 text-3xl font-bold text-balance md:text-4xl">{title}</h2>
       {sub ? (
         <p className={cn("mt-4 text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
@@ -754,7 +757,8 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
               </p>
               <Button size="lg" className="mt-8 h-12 px-8 text-base" onClick={() => onAuth("signup")}>
                 {t("landing.finalCta")}
-                <ArrowRight className="size-4 flip-rtl" aria-hidden />
+                {/* No size class — Button auto-sizes svg icons ([&_svg:not([class*='size-'])]:size-4). */}
+                <ArrowRight className="flip-rtl" aria-hidden />
               </Button>
             </div>
           </div>
@@ -846,7 +850,9 @@ export function SiteFooter() {
             </ul>
           </nav>
         </div>
-        <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t pt-6 text-sm text-muted-foreground sm:flex-row">
+        {/* shadcn Separator — was a border-t on the row container. */}
+        <Separator className="mt-10" />
+        <div className="flex flex-col items-center justify-between gap-3 pt-6 text-sm text-muted-foreground sm:flex-row">
           <p>{t("landing.footerRights")}</p>
           <button
             type="button"

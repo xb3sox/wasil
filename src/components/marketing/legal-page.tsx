@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { Scale } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { marketing } from "@/lib/i18n/dicts/marketing";
 
@@ -37,7 +38,8 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
       <article className="mt-5 whitespace-pre-line text-sm leading-loose text-muted-foreground">
         {body}
       </article>
-      <hr className="my-8 border-border" />
+      {/* shadcn Separator — was a raw <hr>. */}
+      <Separator className="my-8" />
       <Link href={otherHref} className={buttonVariants({ variant: "outline", className: "w-fit min-h-11" })}>
         {otherLabel}
       </Link>

@@ -19,6 +19,7 @@ const badgeVariants = cva(
         warning:
           "border-transparent bg-warning text-warning-foreground shadow hover:bg-warning/80",
         outline: "text-foreground",
+        soft: "border-transparent bg-primary/10 text-primary",
       },
     },
     defaultVariants: {

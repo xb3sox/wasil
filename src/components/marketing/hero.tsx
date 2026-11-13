@@ -66,7 +66,8 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           >
             <Button size="lg" className="h-12 px-7 text-base" onClick={() => onAuth("signup")}>
               {t("landing.ctaStart")}
-              <ArrowRight className="size-4 flip-rtl" aria-hidden />
+              {/* No size class — Button auto-sizes svg icons. */}
+              <ArrowRight className="flip-rtl" aria-hidden />
             </Button>
             {/* "Try the agent" opens the embedded public demo widget that
                 floats on this page — it used to open the auth dialog instead,
