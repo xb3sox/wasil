@@ -102,7 +102,7 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 ## Work items (local issue tracker)
 
 - One file per issue in `issues/open|in-progress|closed/` — schema, workflow and sync
-  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-084**.
+  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-086**.
 - Pick from `issues/open/`, respect `depends_on` and the issue's *Do Not Modify* scope.
 - Definition of Done for any change: `bun run test` + `bun run lint` +
   `bun run typecheck` green → issue checkboxes updated → CHANGELOG entry → conventional

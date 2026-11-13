@@ -48,6 +48,15 @@ const CATALOG: CatalogEntry[] = [
     registryDependencies: ["utils"],
     docs: "Color via `text-primary` (fill/stroke inherit). Reduced motion renders only static grid lines.",
   },
+  {
+    name: "shimmer-button",
+    file: "src/components/ui/shimmer-button.tsx",
+    description:
+      "WASIL shimmer-button — vendored @magicui (MIT), token colors (primary/primary-foreground + color-mix glows), hover-gated sweep (motion-law safe), keyframes shipped via --animate-* theme tokens (documented in source header).",
+    dependencies: [],
+    registryDependencies: ["utils"],
+    docs: "Copy the shimmer-slide/spin-around @keyframes + the --animate-shimmer-slide/--animate-spin-around @theme tokens from globals.css (block marked 'Shimmer button') — the --animate-* theme namespace is required so the component's group-hover:animate-* variants compile. Sweep runs on hover only by design; pass shimmerColor/background to override tokens.",
+  },
 ];
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

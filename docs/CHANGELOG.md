@@ -5,6 +5,30 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-085] — 2026-11-13 — First external premium-registry adoption (user directive)
+
+- **Adopted Magic UI `ShimmerButton` (MIT) → FinalCta** after the full
+  inspect-before-installing protocol (registry JSON audited: hardcoded
+  colors, non-stock keyframes, corrupted class, no reduced-motion upstream).
+  Vendored + adapted: token colors (`primary`/`primary-foreground`
+  color-mix glints, both themes), hover-gated sweep (motion law —
+  `aurora-drift` stays the surface's single authored moment), kit grammar
+  (focus ring, disabled, aria-hidden decor), upstream corruption repaired.
+- **Tailwind 4 finding recorded**: variant forms (`group-hover:animate-*`)
+  compile only from `--animate-*` @theme tokens — plain `@utility`/`@layer`
+  classes don't take variants; keyframes registered accordingly + two
+  reduced-motion belts (attribute guard + global blanket).
+- Rejected with reasons (reported, not bypassed): NumberTicker/AnimatedNumber
+  (ISSUE-078/081 honesty policy), AvatarStack (no fabricated people +
+  motion budget), logo cloud (WASIL 2.0), BorderBeam family (ISSUE-082),
+  Tremor (new dep for one effect), Aceternity Spotlight (low ROI),
+  Origin UI/Kibo/diceUI (no landing fit).
+- Internal registry (D25): `wasil-shimmer-button.json` added — 3 catalog
+  items now ship through `registry/dist/`.
+- Gates: tsc 0 · lint 0 errors · 275/275 tests · browser sweep AR/EN ×
+  light/dark + 390px mobile (overflowX 0) + focus ring + click→auth +
+  zoom-verified sweep machinery + detector clean on new code.
+
 ## [ISSUE-084] — 2026-11-13 — Mission section 7: final A–E report
 
 - `docs/shadcn-mission-report.md` — the mission's closing deliverable

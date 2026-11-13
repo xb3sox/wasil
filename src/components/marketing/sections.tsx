@@ -44,6 +44,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Marquee } from "@/components/ui/marquee";
 import { Separator } from "@/components/ui/separator";
+import { ShimmerButton } from "@/components/ui/shimmer-button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber, fmtSAR } from "@/lib/format";
@@ -812,11 +813,18 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
               >
                 {t("landing.finalSub")}
               </p>
-              <Button size="lg" className="mt-8 h-12 px-8 text-base" onClick={() => onAuth("signup")}>
+              {/* ShimmerButton (vendored @magicui, ISSUE-085): pill geometry now
+                  matches the hero CTA, and the hover-only sweep reads as feedback
+                  — aurora-drift stays this surface's single authored moment. */}
+              <ShimmerButton
+                shimmerSize="0.25em"
+                className="mt-8 h-12 px-8 text-base"
+                onClick={() => onAuth("signup")}
+              >
                 {t("landing.finalCta")}
-                {/* No size class — Button auto-sizes svg icons ([&_svg:not([class*='size-'])]:size-4). */}
+                {/* No size class — ShimmerButton auto-sizes svg icons like the kit Button. */}
                 <ArrowRight className="flip-rtl" aria-hidden />
-              </Button>
+              </ShimmerButton>
             </div>
           </div>
         </Reveal>
