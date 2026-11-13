@@ -10,6 +10,7 @@ import type { AgentDTO, AgentPurpose, ResponseLength, Tone } from "@/lib/types";
 import { toast } from "sonner";
 import { cn, isValidHttpUrl } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -334,8 +335,12 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 </div>
                 <p className="text-xs text-muted-foreground">{t("agents.templatesHint")}</p>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="wz-biz-name">{t("agents.bizName")}</Label>
+              {/* shadcn Field grammar (ISSUE-076/D24): Field/FieldLabel own the
+                  label-control-hint stack. Step-level errors stay in the shared
+                  banner below the body (no per-field error model in the wizard
+                  step-validate flow), so aria-describedby wiring is verbatim. */}
+              <Field>
+                <FieldLabel htmlFor="wz-biz-name">{t("agents.bizName")}</FieldLabel>
                 <Input
                   id="wz-biz-name"
                   value={businessName}
@@ -343,16 +348,16 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   placeholder={t("agents.bizNamePh")}
                   aria-describedby={stepError ? "wz-step-error" : undefined}
                 />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="wz-biz-site">{t("agents.bizWebsite")}</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="wz-biz-site">{t("agents.bizWebsite")}</FieldLabel>
                 <Input id="wz-biz-site" dir="ltr" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder={t("agents.bizWebsitePh")} />
-                <p className="text-xs text-muted-foreground">{t("agents.bizWebsiteHint")}</p>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="wz-biz-desc">
+                <FieldDescription className="text-xs">{t("agents.bizWebsiteHint")}</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="wz-biz-desc">
                   {t("agents.bizDesc")} <span className="text-destructive">*</span>
-                </Label>
+                </FieldLabel>
                 <Textarea
                   id="wz-biz-desc"
                   rows={4}
@@ -362,7 +367,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   className="scroll-slim"
                   aria-describedby={stepError ? "wz-step-error" : undefined}
                 />
-              </div>
+              </Field>
             </div>
           ) : null}
 
@@ -413,8 +418,8 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
           {step === 3 ? (
             <div className="flex flex-col gap-4">
               <h3 className="text-sm font-semibold">{t("agents.perTitle")}</h3>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="wz-agent-name">{t("agents.perName")}</Label>
+              <Field>
+                <FieldLabel htmlFor="wz-agent-name">{t("agents.perName")}</FieldLabel>
                 <Input
                   id="wz-agent-name"
                   value={agentName}
@@ -423,11 +428,13 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                     setAgentName(e.target.value);
                   }}
                 />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label>{t("agents.perTone")}</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="wz-tone">{t("agents.perTone")}</FieldLabel>
                 <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
-                  <SelectTrigger aria-label={t("agents.perTone")}>
+                  {/* id pairs with the FieldLabel htmlFor — the previous
+                      trigger was associated only via aria-label. */}
+                  <SelectTrigger id="wz-tone" aria-label={t("agents.perTone")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -437,15 +444,17 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                     <SelectItem value="SAUDI">{t("agents.toneSAUDI")}</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="wz-greeting">{t("agents.perGreeting")}</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="wz-greeting">{t("agents.perGreeting")}</FieldLabel>
                 <Textarea id="wz-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
-                <p className="text-xs text-muted-foreground">{t("agents.perGreetingHint")}</p>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label>{t("agents.perLanguage")}</Label>
-                <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} className="grid grid-cols-2 gap-2">
+                <FieldDescription className="text-xs">{t("agents.perGreetingHint")}</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>{t("agents.perLanguage")}</FieldLabel>
+                {/* Group label is programmatically exposed on the RadioGroup —
+                    the FieldLabel above is visual-only (group, not a control). */}
+                <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} aria-label={t("agents.perLanguage")} className="grid grid-cols-2 gap-2">
                   {(["ar", "en"] as const).map((l) => (
                     <Label
                       key={l}
@@ -460,10 +469,10 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                     </Label>
                   ))}
                 </RadioGroup>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label>{t("agents.perLength")}</Label>
-                <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              </Field>
+              <Field>
+                <FieldLabel>{t("agents.perLength")}</FieldLabel>
+                <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} aria-label={t("agents.perLength")} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
                     <Label
                       key={rl}
@@ -481,7 +490,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                     </Label>
                   ))}
                 </RadioGroup>
-              </div>
+              </Field>
             </div>
           ) : null}
 
@@ -665,16 +674,19 @@ function KnowledgeStep({
         </TabsList>
 
         <TabsContent value="text" className="pt-3">
-          {/* Form so Enter adds the source — the plain button ignored it. */}
+          {/* Form so Enter adds the source — the plain button ignored it.
+              Field grammar (ISSUE-076/D24); the tab-level `err` stays a
+              form-level role=alert paragraph below the Tabs — the knowledge
+              step has no per-field error state. */}
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="wz-kn-title">{t("agents.knTextTitle")}</Label>
+            <Field>
+              <FieldLabel htmlFor="wz-kn-title">{t("agents.knTextTitle")}</FieldLabel>
               <Input id="wz-kn-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} aria-describedby={err ? "wz-kn-error" : undefined} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="wz-kn-text">{t("agents.knTextContent")}</Label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="wz-kn-text">{t("agents.knTextContent")}</FieldLabel>
               <Textarea id="wz-kn-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" aria-describedby={err ? "wz-kn-error" : undefined} />
-            </div>
+            </Field>
             <Button type="submit" size="sm" variant="secondary">
               {t("common.add")}
             </Button>
@@ -683,10 +695,10 @@ function KnowledgeStep({
 
         <TabsContent value="url" className="pt-3">
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="wz-kn-url">{t("agents.knUrlLabel")}</Label>
+            <Field>
+              <FieldLabel htmlFor="wz-kn-url">{t("agents.knUrlLabel")}</FieldLabel>
               <Input id="wz-kn-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} aria-describedby={err ? "wz-kn-error" : undefined} />
-            </div>
+            </Field>
             <Button type="submit" size="sm" variant="secondary">
               {t("common.add")}
             </Button>
@@ -695,14 +707,14 @@ function KnowledgeStep({
 
         <TabsContent value="faq" className="pt-3">
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="wz-kn-q">{t("agents.knFaqQ")}</Label>
+            <Field>
+              <FieldLabel htmlFor="wz-kn-q">{t("agents.knFaqQ")}</FieldLabel>
               <Input id="wz-kn-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t("agents.knFaqQPh")} aria-describedby={err ? "wz-kn-error" : undefined} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="wz-kn-a">{t("agents.knFaqA")}</Label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="wz-kn-a">{t("agents.knFaqA")}</FieldLabel>
               <Textarea id="wz-kn-a" rows={3} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("agents.knFaqAPh")} className="scroll-slim" aria-describedby={err ? "wz-kn-error" : undefined} />
-            </div>
+            </Field>
             <Button type="submit" size="sm" variant="secondary">
               {t("common.add")}
             </Button>

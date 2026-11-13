@@ -5,6 +5,27 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-076] — 2026-11-13 — Agent wizard adopts the Field grammar (D24 batch 2)
+
+Continuation of the shadcn UI mission's form phase, after the leads pilot
+(ISSUE-072), auth (ISSUE-073) and settings-security (ISSUE-074) migrations:
+
+- **`agent-wizard.tsx`**: all 13 label-control stacks → `Field`/`FieldLabel`
+  (step 0 business fields, step 3 persona fields, knowledge-step text/url/faq
+  tabs); hints → `FieldDescription` with `text-xs` (pixel parity — kit default
+  is text-sm); tone `SelectTrigger` gains `id="wz-tone"` paired with the
+  FieldLabel `htmlFor` (was aria-label-only); language and response-length
+  RadioGroups gain `aria-label` (previously visual-only group labels — real
+  a11y gain). Radio-card `Label` wrappers, the step-level error banner and the
+  knowledge form-level alert stay by design (the wizard has no per-field error
+  model — `aria-describedby` wiring preserved verbatim).
+- **Verification (all executed)**: typecheck 0 · lint 0 errors (5 pre-existing)
+  · vitest 275/275 · coordinated `bun run build` → watchdog artifact swap (~7s,
+  health 200) → browser E2E on the fresh artifact: AR-RTL wizard walk
+  business→purpose→knowledge→persona→preview→Finish→agent-detail, step
+  validation alert, EN/LTR, dark mode, 390px mobile (no h-overflow), zero
+  console/page errors.
+
 ## [ISSUE-075] — 2026-11-13 — Landing shadcn primitives + publish chain live + demo seed fix
 
 Three-part round (audit-first per the shadcn mission, then minimal diffs):
