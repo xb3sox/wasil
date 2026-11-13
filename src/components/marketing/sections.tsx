@@ -132,19 +132,31 @@ const FACTS: { icon: LucideIcon; valueKey: string; labelKey: string }[] = [
 export function FactsBand() {
   const { t } = useI18n();
   return (
-    <section className="border-y bg-card/50">
-      <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-6 px-4 py-10 lg:grid-cols-4">
+    <section className="border-y bg-muted/40">
+      <div className="mx-auto grid max-w-7xl grid-cols-2 gap-4 px-4 py-8 lg:grid-cols-4 lg:gap-5 lg:py-10">
         {FACTS.map((fact, i) => (
-          <Reveal key={fact.valueKey} delay={i * 0.06} className={cn(i > 0 && "lg:border-s lg:border-border/70 lg:ps-6")}>
-            <div className="flex items-center gap-3">
-              <IconTile icon={fact.icon} className="size-10 shrink-0 rounded-lg" />
+          <Reveal key={fact.valueKey} delay={i * 0.06} className="h-full">
+            {/* KPI-card band (registry stats pattern, re-derived on our tile
+                grammar — ISSUE-081). Values stay textual: no count-up, no
+                fabricated numerics (ISSUE-078 rejection stands). Labels wrap
+                instead of truncating — Arabic labels used to clip. */}
+            <article
+              className={cn(
+                TILE_SURFACE,
+                // Vertical on phones — "عربي/إنجليزي" cannot fit a horizontal
+                // icon+text row in a ~170px card (caused 13px overflow at
+                // 390px); horizontal from sm up keeps the band compact.
+                "flex flex-col items-start gap-2.5 p-4 sm:flex-row sm:items-center sm:gap-3.5 sm:p-5",
+              )}
+            >
+              <IconTile icon={fact.icon} className="size-10 shrink-0 rounded-lg sm:size-11" />
               <div className="min-w-0">
-                <p className="truncate text-xl font-bold text-primary md:text-2xl">
-                  {t(fact.valueKey)}
+                <p className="text-xl font-bold text-primary sm:text-2xl">{t(fact.valueKey)}</p>
+                <p className="mt-0.5 text-xs leading-snug text-muted-foreground sm:text-sm">
+                  {t(fact.labelKey)}
                 </p>
-                <p className="truncate text-sm text-muted-foreground">{t(fact.labelKey)}</p>
               </div>
-            </div>
+            </article>
           </Reveal>
         ))}
       </div>

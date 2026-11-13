@@ -5,6 +5,27 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-081] — 2026-11-13 — Landing turn 2: FactsBand → KPI-card band
+
+Section-by-section recreation continues (hero done in 079/080). The FactsBand
+— first section after the hero, plainest surface on the page — is now a proper
+proof band:
+
+- Flat icon+text pairs with hairline dividers → four KPI cards on the
+  established tile grammar (`TILE_SURFACE` + `card-hover` + IconChip), the
+  registry stats-band pattern re-derived custom (premium registries remain
+  paywalled, ISSUE-080).
+- Band `bg-card/50` → `bg-muted/40` so the cards float; cell dividers removed.
+- `truncate` removed from values/labels — Arabic labels could clip (content
+  loss); they wrap now.
+- **Mobile fix caught by verification**: first version overflowed 390px by
+  13px ("عربي/إنجليزي" can't fit a horizontal row in a ~170px card) → cards
+  stack vertically on phones, horizontal from `sm:` — re-verified
+  NO-OVERFLOW + desktop unchanged.
+- Zero copy/deps changes; values stay textual (no fabricated numerics).
+- Verified: typecheck 0 · lint 0 errors (5 pre-existing) · 275/275 tests ·
+  browser EN light desktop + AR light + AR dark + 390px mobile.
+
 ## [ISSUE-080] — 2026-11-13 — Premium registry pick + hero v2 (spotlight, live badge, glass pills)
 
 User: "search and pick best registry ... for premium upgrade" + "the hero

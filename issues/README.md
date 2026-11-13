@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-081`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-082`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -81,6 +81,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
+| ISSUE-081 | closed | 081-landing-factsband-kpi-cards.md | Landing turn 2 — FactsBand → KPI-card band: 4 facts on TILE_SURFACE grammar (registry stats pattern re-derived, registries paywalled), band bg-muted/40, dividers removed, truncate → wrap (Arabic labels clipped), mobile caught in verification (عربي/إنجليزي overflowed 390px by 13px → vertical cards on phones, sm:flex-row up, NO-OVERFLOW re-verified); values stay textual, zero copy/deps; tsc 0/lint 0/275 tests/EN+AR light+AR dark+390px browser | EP5 | medium | ISSUE-080 |
 | ISSUE-080 | closed | 080-premium-landing-registry-pick-hero-v2.md | Premium registry pick + hero v2: CLI v5 sweep (@reui/@shadcnblocks paywalled-401 reported, @bundui rich=PRO, @smoothui header-5 concept-only — dark-locked violet + motion dep, @cult-ui shaders-react dep rejected, @aceternity re-rejected) → re-derive premium patterns custom, zero new deps; hero v2 = spotlight beam (conic color-mix --primary, React-gated), live-status badge (animate-ping), trust pills (glass), rounded-full CTAs, EN tracking-tight, hairline divider; copy/behavior untouched; tsc 0/lint 0/275 tests/browser AR+EN light/dark+390px no-overflow | EP5 | medium | ISSUE-078 |
 | ISSUE-079 | closed | 079-hero-section-recreation.md | Hero recreation (section-by-section, turn 1): headline accent text-primary → .gradient-pan theme-adaptive teal sheen (paint-only, Arabic shaping intact, direction-free RTL, reduced-motion listed); badge +Sparkles+ring; primary CTA brand shadow + hover lift, outline secondary glass chip + MessageCircle; chat mock ambient glow + two offset card echoes (rtl:-mirrored rotations, DOM-order paint), status dot pulse, beam 70→60; no copy/behavior change; lint 0/tsc 0/275 tests/browser AR-RTL+EN+dark+mobile | EP5 | medium | ISSUE-078 |
 | ISSUE-078 | closed | 078-shadcn-registry-landing-blocks.md | shadcn registry landing upgrade — vetted @magicui blocks via CLI search/view (animated-grid-pattern hero bg, border-beam chat mock + pricing popular, marquee testimonial ticker with RTL reverse + edge fade); number-ticker REJECTED (textual facts — no fabricated numerics; registry source has syntax error), blur-fade skipped (existing Reveal covers), aceternity pages rejected (EN-only, breaks RTL/brand); vendored adapted to framer-motion imports — ZERO new dependencies; repeat copies aria-hidden; reduced-motion double-guarded (CSS kill-switch + React gates); lint 0/tsc 0/browser AR-RTL+EN+mobile verified | EP5 | medium | ISSUE-077 |
