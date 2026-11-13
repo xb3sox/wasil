@@ -81,6 +81,61 @@ None. Every serious/critical violation was fixed; nothing was waived.
   password → show/hide → submit → mode toggle → back link; all reachable, no
   traps observed.
 
+### Full keyboard walkthroughs (2026-11-13, Playwright keyboard-only, AR-RTL)
+
+Every stop recorded the focused element + focus visibility (computed
+`box-shadow` ring / `outline`). Runner: `/home/z/.scripts-tmp/keyboard-walk.js`
++ `/home/z/.scripts-tmp/walk-b.js`; raw evidence:
+`/home/z/.scripts-tmp/keyboard-walk-results.json`, `walkb-results.json`.
+
+1. **Auth sign-in (keyboard only)** — email field is the load `autoFocus`
+   target (`#auth-email`); Tab order email → password → show/hide → submit;
+   Enter on the password field submits; dashboard reached (`/`). Tab order
+   recorded from live stops, not assumed (v1's assumed order was wrong — the
+   forgot-password link sits between email and password).
+2. **Auth 2FA challenge (keyboard only)** — 2FA armed via the real API
+   (setup → RFC-6238 TOTP code → enable 200), then a fresh keyboard-only
+   sign-in: the challenge input `#auth-2fa` receives `autoFocus` on mount,
+   typed the computed code, Enter → dashboard reached. 2FA then disabled via
+   the real API (disable 200 — state restored to pre-audit).
+3. **Inbox triage (keyboard only)** — conversation rows are real `<button>`s
+   (reachable by Tab; status-dot `span[role=img]` inside). Enter opens the
+   conversation; composer receives focus; Enter-in-composer sends (the
+   composer's own `onKeyDown` contract, hint chip documented). For an
+   AI-handled conversation the operator path is Takeover ("تسليم لي") first —
+   walked it: takeover → reply sent (draft cleared + message in thread) →
+   Resolve ("تم الحل") → AlertDialog confirm focused and Enter'd → resolved
+   banner ("تم حل هذه المحادثة") verified. No traps; every stop focus-visible
+   (`ring` via box-shadow).
+4. **Chat send (keyboard only, public demo `/chat/public-demo`)** — composer
+   `#wasil-composer` focused by keyboard, Arabic message typed, Enter →
+   visitor turn rendered AND the AI reply streamed back end-to-end.
+
+## Dark-mode axe scans (2026-11-13, `axe-dark.js` / `axe-dark-auth.js`)
+
+`localStorage.theme=dark` pre-hydration (next-themes boots `.dark` on
+`<html>`), then the same WCAG 2.x A/AA pass. Theme-aware surfaces only —
+`/help` + `/legal/*` are standalone server pages without the ThemeProvider
+(always light; already scanned clean) and `/chat/*` is fixed-light by design
+(D21-3):
+
+| Surface (dark) | critical/serious | passes |
+|---|---|---|
+| `/` landing | **0** | 24 |
+| `/login` | **0** | 24 |
+| `/?view=overview` | **0** | 26 |
+| `/?view=inbox` | **0** | 27 |
+| `/?view=agents` | **0** | 23 |
+| `/?view=settings` | **0** | 30 |
+| `/?view=channels` | **0** | 27 |
+| `/?view=knowledge` | **0** | 28 |
+| `/?view=leads` | **0** | 27 |
+| `/?view=appointments` | **0** | 25 |
+| `/?view=analytics` | **0** | 26 |
+| `/?view=billing` | **0** | 26 |
+
+**TOTAL: 0 critical/serious across all 12 theme-aware surfaces in dark mode.**
+
 ## Icon-only buttons
 
 `node icon-sweep.js`: 41 `<Button size="icon">` callsites checked — 38 carry
@@ -105,10 +160,14 @@ that already ring. The issue's intent — focus is never invisible — is met by
 the existing baseline; a literal `:focus-visible` block is deferred until the
 kit refresh (ISSUE-040) revisits focus CSS.
 
-## Remaining work (ISSUE-023 stays open)
+## Status (2026-11-13): ISSUE-023 CLOSED
 
-- Full keyboard walkthroughs for inbox triage (list → conversation → reply →
-  resolve), auth 2FA flow, and chat send — smoke-tested only so far.
-- Dark-mode axe scans (this round scanned light + dashboard dark visually;
-  axe ran light mode on most surfaces).
-- Add the a11y bullet to ISSUE-007's Definition of Done.
+All remaining work completed:
+
+- ✅ Full keyboard walkthroughs — sign-in, 2FA challenge (armed + walked +
+  disarmed via the real API), inbox triage (list → takeover → reply →
+  resolve), chat send — recorded above with per-stop focus evidence.
+- ✅ Dark-mode axe scans — 0 critical/serious on all 12 theme-aware surfaces.
+- ✅ ISSUE-007 DoD a11y bullet — added to the issue's Technical Requirements
+  (the `docs/definition-of-done.md` deliverable does not exist yet; 007 is
+  still open, so its owner bakes the bullet in when creating the file).

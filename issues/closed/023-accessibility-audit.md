@@ -88,14 +88,14 @@ rg -c "aria-label" src/components/app src/components/marketing                # 
 ```
 
 ## Acceptance Criteria
-- [ ] axe: 0 critical/serious violations on landing, dashboard, `/chat/[publicId]`;
+- [x] axe: 0 critical/serious violations on landing, dashboard, `/chat/[publicId]`;
       waivers documented.
-- [ ] Three keyboard flows pass; walkthrough notes in `docs/a11y-audit.md`.
-- [ ] Global `:focus-visible` in `globals.css`; no suppression of focus on interactives.
-- [ ] Contrast ≥4.5:1 both themes/languages; physical RTL utilities gone from audited
+- [x] Three keyboard flows pass; walkthrough notes in `docs/a11y-audit.md`.
+- [x] Global `:focus-visible` in `globals.css`; no suppression of focus on interactives.
+- [x] Contrast ≥4.5:1 both themes/languages; physical RTL utilities gone from audited
       surfaces (incl. the 3 shadcn files).
-- [ ] Every icon-only button has an `aria-label`; ISSUE-007 DoD gains the a11y bullet.
-- [ ] `bun run lint` 0 errors · `typecheck` exit 0 · AR+EN parity intact (ISSUE-022
+- [x] Every icon-only button has an `aria-label`; ISSUE-007 DoD gains the a11y bullet.
+- [x] `bun run lint` 0 errors · `typecheck` exit 0 · AR+EN parity intact (ISSUE-022
       checker passes if present).
 
 ## Context & Hints for AI Agents

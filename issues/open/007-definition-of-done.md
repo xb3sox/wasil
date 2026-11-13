@@ -38,6 +38,8 @@ must be pasted.
 1. Checkable DoD list, one line each:
    - `bun run lint` — 0 errors; `bun run typecheck` — exit 0.
    - Targeted browser check of touched surfaces (name the routes; AR + EN; RTL intact).
+   - axe-core a11y pass on touched public surfaces (ISSUE-023): 0 critical/serious
+     violations — waivers must be listed in `docs/a11y-audit.md` with rationale.
    - `bun test` green — mandatory once ISSUE-031's suite lands; until then the honest
      status is "no test framework in repo".
    - `scripts/load-validate.sh` when the change touches server memory or hot paths —

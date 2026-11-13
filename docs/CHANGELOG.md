@@ -5,12 +5,41 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
-## [ISSUE-023] — 2026-11-13 — Accessibility audit: all surfaces axe-clean + 4 fixes
+## [ISSUE-023] — 2026-11-13 — Accessibility audit: all surfaces axe-clean + 4 fixes — CLOSED
 
 First systematic a11y pass (axe-core 4.11.1, WCAG 2.0/2.1 A+AA) across every
-public and dashboard surface. Evidence + method:
-`docs/a11y-audit.md` (new). Issue moved to `in-progress/` — remaining:
-full keyboard walkthroughs, dark-mode scans, ISSUE-007 DoD bullet.
+public and dashboard surface, in both themes, plus full keyboard walkthroughs.
+Evidence + method: `docs/a11y-audit.md`. Issue moved to `closed/` — the three
+remaining items landed in this round:
+
+- **Dark-mode axe scans (NEW)**: `localStorage.theme=dark` pre-hydration, then
+  the same WCAG 2.x A/AA pass on every theme-aware surface — `/`, `/login` and
+  all 10 dashboard views: **0 critical/serious across 12 dark surfaces**
+  (24–30 passes each). `/help` + `/legal/*` are standalone server pages
+  without the ThemeProvider (always light — already clean); `/chat/*` is
+  fixed-light by design (D21-3).
+- **Full keyboard walkthroughs (NEW, Playwright keyboard-only, AR-RTL)** —
+  every stop recorded the focused element + focus visibility:
+  1. sign-in: `#auth-email` autoFocus → Tab order email → password →
+     show/hide → submit (recorded from live stops, not assumed); Enter
+     submits; dashboard reached.
+  2. 2FA challenge: armed via the real API (setup → computed RFC-6238 TOTP →
+     enable 200), fresh keyboard-only login → `#auth-2fa` autoFocus → code
+     typed → Enter → dashboard; then disabled via the API (state restored).
+  3. inbox triage: conversation rows are real `<button>`s (Tab-reachable;
+     status-dot `span[role=img]` discriminates them from sidebar nav);
+     Enter opens; Takeover ("تسليم لي") → reply via Enter-in-composer (draft
+     cleared + message in thread) → Resolve ("تم الحل") → AlertDialog confirm
+     focused + Enter → resolved banner. No traps; every stop ring-visible.
+  4. chat send on `/chat/public-demo`: composer `#wasil-composer` typed +
+     Enter → visitor turn rendered, AI reply streamed end-to-end.
+- **ISSUE-007 DoD a11y bullet (NEW)**: axe bullet added to 007's Technical
+  Requirements — its owner bakes it into `docs/definition-of-done.md` when
+  created (007 still open; coordinated edit per 023's AC).
+
+Light-mode scan results and the 4 fixes from the previous round (login
+contrast, overview pie names, settings dl structure, channels focusable
+snippet) are unchanged below.
 
 - **Method**: sandbox `@axe-core/cli` needs a Chrome binary it can't find; the
   same engine runs via Playwright + the project's `node_modules/axe-core`
@@ -38,6 +67,8 @@ full keyboard walkthroughs, dark-mode scans, ISSUE-007 DoD bullet.
   form fully reachable (autoFocus email → password → show/hide → submit →
   toggle). Icon-button sweep: 41/41 named (3 false positives explained in the
   audit doc).
+- **Gates**: lint 0 errors (5 pre-existing warnings) · typecheck exit 0 ·
+  vitest 275/275 (29 files).
 - **Verification (all executed)**: lint 0 errors (5 pre-existing) · typecheck
   0 · vitest 275/275 (29 files) · coordinated build exit 0 ×2 (first attempt
   included the wrong aria-hidden fix, caught by the post-build re-scan —
