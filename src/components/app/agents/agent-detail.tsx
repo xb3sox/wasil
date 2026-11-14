@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { StatusBadge, LoadingBlock, ErrRetry, PURPOSE_ICON, Spinner, IconChip, destructiveDialogAction } from "@/components/shared/ui-bits";
@@ -185,6 +186,33 @@ export function AgentDetail() {
     <div className="flex flex-col gap-6">
       {/* Header card */}
       <section className="rounded-xl border bg-card p-4 sm:p-6" aria-label={agent.name}>
+        {/* Breadcrumb — Agents / {name} (ISSUE-092). The parent link calls the
+            store navigate("agents") — the same call as the back arrow below —
+            so the unsaved-changes guard and URL sync behave identically. The
+            kit separator chevron already mirrors for RTL (rtl:-scale-x-100). */}
+        <Breadcrumb aria-label={t("agents.breadcrumbLabel")} className="mb-1">
+          <BreadcrumbList className="text-xs sm:text-sm">
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>
+                {/* Touch target: min-h-11 (44px) on mobile; compact on desktop
+                    with a small negative-y so the header stays tight. */}
+                <button
+                  type="button"
+                  onClick={() => navigate("agents")}
+                  className="inline-flex min-h-11 items-center rounded-xs px-1 -ms-1 -my-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8 sm:-my-1"
+                >
+                  {t("nav.agents")}
+                </button>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage dir="auto" className="max-w-40 truncate sm:max-w-72">
+                {agent.name}
+              </BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
         <div className="flex flex-wrap items-start gap-3">
           <Button variant="ghost" size="icon" className="-ms-2 shrink-0" onClick={() => navigate("agents")} aria-label={t("common.back")}>
             <ArrowLeft className="flip-rtl size-4" aria-hidden />

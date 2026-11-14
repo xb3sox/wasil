@@ -6,11 +6,19 @@ import { useApp, can, isView, viewToQuery } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/shared/brand-mark";
 import type { MembershipDTO, NotificationDTO } from "@/lib/types";
-import { Languages, Menu, Moon, Sun } from "lucide-react";
+import { Languages, Moon, Sun } from "lucide-react";
 import { planOf } from "@/lib/plans";
 import { fmtNumber } from "@/lib/format";
 import { NAV, MIN_ROLE_BY_VIEW, isPlatformGated } from "./shell/nav-config";
@@ -34,11 +42,15 @@ export function AppShell() {
   const activeOrg = useApp((s) => s.activeOrg);
   const activeRole = useApp((s) => s.activeRole);
   const isPlatformAdmin = !!useApp((s) => s.user)?.isPlatformAdmin;
+  // Desktop rail expansion (⌘B / SidebarTrigger) — separate from the mobile
+  // drawer flag so navigation can close the drawer without collapsing the rail.
   const sidebarOpen = useApp((s) => s.sidebarOpen);
+  const sidebarMobileOpen = useApp((s) => s.sidebarMobileOpen);
   const deepConversationId = useApp((s) => s.conversationId);
   const deepAgentId = useApp((s) => s.agentId);
   const navigate = useApp((s) => s.navigate);
   const setSidebarOpen = useApp((s) => s.setSidebarOpen);
+  const setSidebarMobileOpen = useApp((s) => s.setSidebarMobileOpen);
   const setActiveOrg = useApp((s) => s.setActiveOrg);
   const qc = useQueryClient();
 
@@ -67,7 +79,7 @@ export function AppShell() {
   // Trial/quota banner dismissal — per-page-load (NOT persisted), keyed to the
   // banner kind so a NEW, more severe condition still surfaces after a dismiss.
   const [dismissedBanner, setDismissedBanner] = React.useState<string | null>(null);
-  // Mobile topbar page context (lg:hidden title): the label of the current
+  // Mobile topbar page context (md:hidden title): the label of the current
   // view — agent-detail maps to the agents nav item, matching the sidebar's
   // active-state rule in sidebar-nav.
   const currentLabelKey =
@@ -225,52 +237,21 @@ export function AppShell() {
   }
   const bannerVisible = banner && banner.kind !== dismissedBanner;
 
-  const sidebar = (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-4 py-4">
-        {/* Real platform logo — was a hand-rolled Sparkles chip (ISSUE-048). */}
-        <BrandMark size={36} className="shadow-sm" />
-        <OrgSwitcher
-          memberships={memberships}
-          isError={membershipsQ.isError}
-          onRetry={() => void membershipsQ.refetch()}
-          activeOrg={activeOrg}
-          switchingOrg={switchingOrg}
-          onSwitch={(m) => void switchOrg(m)}
-        />
-      </div>
-      <SidebarNav
-        items={items}
-        view={view}
-        onNavigate={navigate}
-        unreadEscalations={unreadEscalations}
-      />
-      <UsageCard
-        usage={usage}
-        plan={plan}
-        activeRole={activeRole}
-        onUpgrade={() => navigate("billing")}
-      />
-      {/* Legal links — pinned to the sidebar foot via mt-auto (ISSUE-046.4):
-          privacy/terms were marketing-only before; the mt-auto keeps the row
-          at the bottom whether or not the usage card is rendered, and it
-          never overlays content (sidebar is its own flex column). */}
-      <div className="mx-3 mb-3 mt-auto flex items-center gap-2 ps-0.5 text-2xs text-muted-foreground">
-        <a href="/legal/privacy" className="transition-colors hover:text-foreground">
-          {t("landing.footerPrivacy")}
-        </a>
-        <span aria-hidden="true" className="text-border">
-          ·
-        </span>
-        <a href="/legal/terms" className="transition-colors hover:text-foreground">
-          {t("landing.footerTerms")}
-        </a>
-      </div>
-    </div>
-  );
-
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
+    // Official shadcn/ui Sidebar kit (sidebar-07 pattern). Two store flags —
+    // desktop expansion (open/onOpenChange) and the mobile drawer
+    // (openMobile/onOpenChangeMobile): navigate() resets only the drawer, so
+    // the expanded rail survives navigation, and the rail boots expanded while
+    // the drawer boots closed. The kit registers the ⌘B / ctrl+B toggle.
+    <SidebarProvider
+      open={sidebarOpen}
+      onOpenChange={setSidebarOpen}
+      openMobile={sidebarMobileOpen}
+      onOpenChangeMobile={setSidebarMobileOpen}
+      // 15rem matches the previous w-60 aside.
+      style={{ "--sidebar-width": "15rem" } as React.CSSProperties}
+      className="h-dvh overflow-hidden bg-background"
+    >
       {/* Skip link — first focusable element, visible only on focus. */}
       <a
         href="#main-scroll"
@@ -278,95 +259,150 @@ export function AppShell() {
       >
         {t("a11y.skipToContent")}
       </a>
-      {/* Desktop sidebar */}
-      <aside className="hidden w-60 shrink-0 border-e bg-sidebar lg:block">{sidebar}</aside>
 
-      {/* Mobile sidebar */}
-      <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
-        <SheetContent side={lang === "ar" ? "right" : "left"} className="w-72 bg-sidebar p-0">
-          <SheetTitle className="sr-only">{t("a11y.mainNav")}</SheetTitle>
-          {sidebar}
-        </SheetContent>
-      </Sheet>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Topbar */}
-        <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-10 lg:hidden"
-            onClick={() => setSidebarOpen(true)}
-            aria-label={t("a11y.toggleSidebar")}
-          >
-            <Menu className="size-5" aria-hidden />
-          </Button>
-          <div className="lg:hidden">
-            <BrandMark size={32} rounded="rounded-lg" />
+      {/* Sidebar — side mirrors the UI language (old Sheet logic): the AR
+          shell docks it on the right edge. mobileTitle/Description keep the
+          drawer's dialog a11y localized (kit defaults are English). */}
+      <Sidebar
+        side={lang === "ar" ? "right" : "left"}
+        collapsible="icon"
+        mobileTitle={t("a11y.mainNav")}
+        mobileDescription={t("shellfix.sidebarSheetDesc")}
+      >
+        <SidebarHeader>
+          {/* Expanded: brand + org switcher; icon rail: compact brand only.
+              CSS-swapped pair — the group/collapsible anchor lives on the kit
+              sidebar root, so no JS state is needed (and the mobile drawer,
+              which has no collapsible anchor, always shows the full row). */}
+          <div className="flex items-center gap-2.5 px-1 group-data-[collapsible=icon]:hidden">
+            {/* Real platform logo — was a hand-rolled Sparkles chip (ISSUE-048). */}
+            <BrandMark size={36} className="shadow-sm" />
+            <OrgSwitcher
+              memberships={memberships}
+              isError={membershipsQ.isError}
+              onRetry={() => void membershipsQ.refetch()}
+              activeOrg={activeOrg}
+              switchingOrg={switchingOrg}
+              onSwitch={(m) => void switchOrg(m)}
+            />
           </div>
-
-          {/* Mobile page context — when the sidebar is drawer-only (< lg) the
-              current view name disappears entirely; this restores orientation
-              between the brand mark and the trailing controls. */}
-          <span
-            className="min-w-0 truncate text-sm font-semibold text-muted-foreground lg:hidden"
-            aria-hidden={false}
-          >
-            {t(currentLabelKey)}
-          </span>
-
-          <div className="flex-1" />
-
-          {/* Topbar controls — one icon-button size (size-10) across the row. */}
-          <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
-          <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
-            <Languages className="size-4.5" aria-hidden />
-          </Button>
-          <Button variant="ghost" size="icon" className="size-10" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
-            {/* CSS-swapped icons render both states server-side — no mounted
-                guard needed, no hydration mismatch, no icon flash. Click uses
-                resolvedTheme so "system" flips correctly too. */}
-            <Sun className="size-4.5 dark:hidden" aria-hidden />
-            <Moon className="hidden size-4.5 dark:block" aria-hidden />
-          </Button>
-
-          <NotificationsBell
-            open={notifOpen}
-            onOpenChange={setNotifOpen}
-            notifications={notifications}
-            unreadCount={unreadCount}
-            isLoading={notifQ.isLoading}
-            isError={notifQ.isError}
-            onRetry={() => void notifQ.refetch()}
-            onOpenNotification={openNotification}
-            onMarkAllRead={markAllNotificationsRead}
-            lang={lang}
-          />
-          <UserMenu />
-        </header>
-
-        {/* Trial/quota banner — one row, highest-severity condition only.
-            Dismissal is per-page-load state keyed to the banner kind, so a
-            different/new condition still re-surfaces within this page load. */}
-        {bannerVisible && banner && (
-          <TrialBanner
-            banner={banner}
-            onDismiss={() => setDismissedBanner(banner.kind)}
-            canUpgrade={can(activeRole, "ADMIN")}
-          />
-        )}
-
-        {/* Content */}
-        <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll" tabIndex={-1}>
-          <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
-            <ViewHost view={view} agentId={deepAgentId} conversationId={deepConversationId} />
+          <div className="hidden justify-center group-data-[collapsible=icon]:flex">
+            <BrandMark size={26} rounded="rounded-lg" />
           </div>
-        </main>
-      </div>
+        </SidebarHeader>
+
+        <SidebarContent>
+          <SidebarNav
+            items={items}
+            view={view}
+            onNavigate={navigate}
+            unreadEscalations={unreadEscalations}
+          />
+        </SidebarContent>
+
+        <SidebarFooter>
+          <UsageCard
+            usage={usage}
+            plan={plan}
+            activeRole={activeRole}
+            onUpgrade={() => navigate("billing")}
+          />
+          {/* Legal links (ISSUE-046.4): the footer pins them to the sidebar
+              foot; hidden on the icon rail where text links cannot fit. */}
+          <div className="flex items-center gap-2 px-1 text-2xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+            <a href="/legal/privacy" className="transition-colors hover:text-foreground">
+              {t("landing.footerPrivacy")}
+            </a>
+            <span aria-hidden="true" className="text-border">
+              ·
+            </span>
+            <a href="/legal/terms" className="transition-colors hover:text-foreground">
+              {t("landing.footerTerms")}
+            </a>
+          </div>
+        </SidebarFooter>
+      </Sidebar>
+
+      <SidebarInset asChild>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Topbar */}
+          <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
+            {/* Kit trigger on ALL breakpoints — toggles desktop collapse and
+                the mobile drawer (same store flag); aria-label reuses the
+                existing a11y key over the kit's hardcoded English sr-only. */}
+            <SidebarTrigger
+              className="size-10"
+              aria-label={t("a11y.toggleSidebar")}
+              title={t("a11y.toggleSidebar")}
+            />
+            <div className="md:hidden">
+              <BrandMark size={32} rounded="rounded-lg" />
+            </div>
+
+            {/* Mobile page context — while the sidebar is drawer-only (< md,
+                the kit's mobile breakpoint) the current view name disappears
+                entirely; this restores orientation between the brand mark and
+                the trailing controls. */}
+            <span
+              className="min-w-0 truncate text-sm font-semibold text-muted-foreground md:hidden"
+              aria-hidden={false}
+            >
+              {t(currentLabelKey)}
+            </span>
+
+            <div className="flex-1" />
+
+            {/* Topbar controls — one icon-button size (size-10) across the row. */}
+            <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
+            <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
+              <Languages className="size-4.5" aria-hidden />
+            </Button>
+            <Button variant="ghost" size="icon" className="size-10" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
+              {/* CSS-swapped icons render both states server-side — no mounted
+                  guard needed, no hydration mismatch, no icon flash. Click uses
+                  resolvedTheme so "system" flips correctly too. */}
+              <Sun className="size-4.5 dark:hidden" aria-hidden />
+              <Moon className="hidden size-4.5 dark:block" aria-hidden />
+            </Button>
+
+            <NotificationsBell
+              open={notifOpen}
+              onOpenChange={setNotifOpen}
+              notifications={notifications}
+              unreadCount={unreadCount}
+              isLoading={notifQ.isLoading}
+              isError={notifQ.isError}
+              onRetry={() => void notifQ.refetch()}
+              onOpenNotification={openNotification}
+              onMarkAllRead={markAllNotificationsRead}
+              lang={lang}
+            />
+            <UserMenu />
+          </header>
+
+          {/* Trial/quota banner — one row, highest-severity condition only.
+              Dismissal is per-page-load state keyed to the banner kind, so a
+              different/new condition still re-surfaces within this page load. */}
+          {bannerVisible && banner && (
+            <TrialBanner
+              banner={banner}
+              onDismiss={() => setDismissedBanner(banner.kind)}
+              canUpgrade={can(activeRole, "ADMIN")}
+            />
+          )}
+
+          {/* Content */}
+          <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll" tabIndex={-1}>
+            <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
+              <ViewHost view={view} agentId={deepAgentId} conversationId={deepConversationId} />
+            </div>
+          </main>
+        </div>
+      </SidebarInset>
 
       {/* Global ⌘K launcher — portal-rendered by the kit Dialog, so it can sit
           outside the flex row. Mounted once, session-wide. */}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-    </div>
+    </SidebarProvider>
   );
 }

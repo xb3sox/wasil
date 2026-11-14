@@ -5,6 +5,53 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-092] — 2026-11-14 — Registry review & selection wave: Sidebar kit migration, ButtonGroup, Breadcrumb, ContextMenu (+ verified skips)
+
+- **Registry review (CLI-verified, bunx runner)**: @shadcn searched
+  (sidebar blocks, dashboard-01, login-01…05, 78 chart items, button-group);
+  @tailark (59 hero/13 stats), @originui (unresolvable namespace), Trace
+  (404 in new-york-v4) — full adopt/skip matrix with rationale filed in
+  `issues/closed/092-…md`. `dashboard-01`/`login-*`/tailark/chart-* blocks
+  rejected (deps + EN-only demos would break bilingual RTL / duplicate
+  existing surfaces / no new data by the honesty rule).
+- **Sidebar kit migration (flagship adoption)**: app shell moved from the
+  hand-rolled `w-60` aside + mobile Sheet to the official
+  `SidebarProvider/Sidebar(collapsible="icon")/SidebarInset` kit — desktop
+  icon rail (48px) with localized tooltips, ⌘B toggle, built-in mobile Sheet
+  parity, `SidebarMenuBadge` unread escalation pill + collapsed pip; kit file
+  extended backward-compatibly (controlled `openMobile` pair, localized
+  mobile dialog a11y, `asChild` inset, oklch token fix, mirrored trigger
+  icon). Orchestrator store fix: desktop expansion (`sidebarOpen`, boots
+  expanded) split from the mobile drawer (`sidebarMobileOpen`, boots closed)
+  so navigation closes the drawer without collapsing the rail; expansion
+  persists across navigations.
+- **ButtonGroup adopted** (CLI install w/ customized-file protection): bare
+  `from "cn"` CLI bug fixed + 4 physical utilities mirrored to logical s/e;
+  DataTable pagination footer rewired to `ButtonGroup` (indicator chip +
+  separator + 44px-mobile prev/next with kit-mirrored chevrons); **real copy
+  bug fixed** — all 8 `dt.*` keys were missing app-wide (raw keys rendered in
+  tables); added AR+EN. Spurious `cn@0.5.2` CLI side-effect dep removed.
+- **Breadcrumb adopted**: agent-detail header `Agents / {agent}` — parent
+  shares the exact store navigate call (dirty-guard/URL sync intact),
+  localized aria-label override, kit chevron mirroring verified (`scale: -1 1`
+  in AR).
+- **ContextMenu adopted**: inbox rows right-click parity — mirrors the row's
+  real actions (open only; takeover/assign/resolve live pane-side behind role
+  gates — parity rule held, no invented actions); kit already logical-clean;
+  verified EN+AR at cursor.
+- **Evidence-based skips**: Resizable (playground is a single chat column; a
+  split would fight the tabs dirty-guard for zero gain), HoverCard (chunk
+  text renders fully — nothing truncated to enrich), Drawer/Toggle/
+  NavigationMenu/Menubar/AspectRatio (no product fit), Trace (unavailable).
+- **Registry hygiene**: dead `animated-grid-pattern.tsx` + stale dist entry
+  deleted (0 importers since the ISSUE-089 motion law).
+- Gates: tsc 0 · eslint 0 errors (11 pre-existing warnings) · vitest 300
+  passed · i18n 1373=1373 · residue clean · browser AR×EN × light×dark ×
+  desktop+390px: rail collapse/⌘B/persistence, RTL dock + mirrors, breadcrumb,
+  context menu, mobile drawer per direction — zero overflow, zero console
+  errors. Honest gap: ButtonGroup prev/next not click-exercised (no seeded
+  surface crosses a page boundary).
+
 ## [ISSUE-091] — 2026-11-14 — Full-stack UI/UX modernization: 5-audit orchestration, every surface modernized, widget boot race fixed
 
 - **Team-of-experts orchestration**: 5 parallel read-only audits (shell+data

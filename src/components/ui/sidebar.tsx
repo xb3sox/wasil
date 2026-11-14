@@ -57,6 +57,8 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  openMobile: openMobileProp,
+  onOpenChangeMobile: setOpenMobileProp,
   className,
   style,
   children,
@@ -65,9 +67,28 @@ function SidebarProvider({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  openMobile?: boolean
+  onOpenChangeMobile?: (open: boolean) => void
 }) {
   const isMobile = useIsMobile()
-  const [openMobile, setOpenMobile] = React.useState(false)
+  const [_openMobile, _setOpenMobile] = React.useState(false)
+
+  // Controlled-mobile parity (Wasil): mirrors the open/openProp pattern so a
+  // host app with ONE sidebar store flag can drive BOTH the desktop collapse
+  // state and the mobile drawer. Without it the internal mobile sheet is
+  // invisible to the app store and store-driven navigation cannot close it.
+  const openMobile = openMobileProp ?? _openMobile
+  const setOpenMobile = React.useCallback(
+    (value: boolean | ((value: boolean) => boolean)) => {
+      const openState = typeof value === "function" ? value(openMobile) : value
+      if (setOpenMobileProp) {
+        setOpenMobileProp(openState)
+      } else {
+        _setOpenMobile(openState)
+      }
+    },
+    [setOpenMobileProp, openMobile]
+  )
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
@@ -155,6 +176,8 @@ function Sidebar({
   side = "left",
   variant = "sidebar",
   collapsible = "offcanvas",
+  mobileTitle,
+  mobileDescription,
   className,
   children,
   ...props
@@ -162,6 +185,9 @@ function Sidebar({
   side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
+  /** Localized sr-only dialog title/description for the mobile sheet (a11y). */
+  mobileTitle?: string
+  mobileDescription?: string
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
 
@@ -196,8 +222,10 @@ function Sidebar({
           side={side}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>{mobileTitle ?? "Sidebar"}</SheetTitle>
+            <SheetDescription>
+              {mobileDescription ?? "Displays the mobile sidebar."}
+            </SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>
@@ -273,7 +301,9 @@ function SidebarTrigger({
       }}
       {...props}
     >
-      <PanelLeftIcon />
+      {/* Panel-left glyph mirrors for RTL sidebars (kit has no dir-awareness
+          here; the icon implies the rail's physical side). */}
+      <PanelLeftIcon className="rtl:-scale-x-100" />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   )
@@ -304,9 +334,14 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   )
 }
 
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+function SidebarInset({
+  asChild = false,
+  className,
+  ...props
+}: React.ComponentProps<"main"> & { asChild?: boolean }) {
+  const Comp = asChild ? Slot : "main"
   return (
-    <main
+    <Comp
       data-slot="sidebar-inset"
       className={cn(
         "bg-background relative flex w-full flex-1 flex-col",
@@ -479,8 +514,10 @@ const sidebarMenuButtonVariants = cva(
     variants: {
       variant: {
         default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        // Shadow ring uses the raw token (oklch) — hsl(var(--sidebar-*)) is
+        // invalid CSS with this repo's oklch palette and silently dropped.
         outline:
-          "bg-background shadow-[0_0_0_1px_hsl(var(--sidebar-border))] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_hsl(var(--sidebar-accent))]",
+          "bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
       },
       size: {
         default: "h-8 text-sm",

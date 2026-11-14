@@ -3,6 +3,11 @@
 // The usage query and navigation live in AppShell. (ISSUE-089: extracted
 // verbatim from app-shell.tsx — the return expression is a bare conditional,
 // no JSX wrapper.)
+//
+// Task 5-a (kit sidebar): the card now lives in the kit's SidebarFooter —
+// its own mx/mb margins became footer-relative w-full, and every branch
+// hides on the icon rail (kit group-data utility) where the meter cannot
+// fit; the topbar trial/quota banner still signals quota pressure there.
 
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Role, UsageSummary } from "@/lib/types";
@@ -32,9 +37,10 @@ export function UsageCard({
   // quota pressure before the meter turns warning/destructive (parity with
   // the trial banner threshold in app-shell).
   const nearLimit = usageRatio >= 0.85;
+  const HIDE_ON_RAIL = "w-full group-data-[collapsible=icon]:hidden";
   return (
     usage.isError ? (
-        <div className="mx-3 mb-4 flex items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs">
+        <div className={`${HIDE_ON_RAIL} flex items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs`}>
           <span className="flex min-w-0 items-center gap-1.5 text-destructive">
             <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
             {t("common.error")}
@@ -50,7 +56,7 @@ export function UsageCard({
       ) : usage.isPending ? (
         // Shaped pending branch (was: rendered nothing → sidebar jumped on
         // resolve). Mirrors the loaded card's geometry: label bar + meter + hint.
-        <div className="mx-3 mb-4 rounded-xl border bg-card p-3" aria-hidden>
+        <div className={`${HIDE_ON_RAIL} rounded-xl border bg-card p-3`} aria-hidden>
           <div className="mb-2 flex items-center justify-between">
             <Skeleton className="h-3.5 w-16" />
             <Skeleton className="h-3.5 w-14" />
@@ -59,7 +65,7 @@ export function UsageCard({
           <Skeleton className="mt-2 h-3 w-24" />
         </div>
       ) : usage.data && (
-        <div className={nearLimit ? "mx-3 mb-4 rounded-xl border border-warning/40 bg-warning/5 p-3" : "mx-3 mb-4 rounded-xl border bg-card p-3"}>
+        <div className={nearLimit ? `${HIDE_ON_RAIL} rounded-xl border border-warning/40 bg-warning/5 p-3` : `${HIDE_ON_RAIL} rounded-xl border bg-card p-3`}>
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-semibold">{t("usage.messages")}</span>
             {/* Shared UsageMeter format — "used / limit" (Latin digits via fmtNumber). */}

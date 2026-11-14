@@ -303,6 +303,7 @@ export const agents = {
       dangerTitle: "منطقة الخطر",
       dangerDesc: "حذف الوكيل نهائيًا مع كل محادثاته ومصادر معرفته — لا يمكن التراجع.",
       dangerDelete: "حذف نهائي",
+      breadcrumbLabel: "مسار التنقل",
     },
   },
   en: {
@@ -605,6 +606,7 @@ export const agents = {
       dangerTitle: "Danger zone",
       dangerDesc: "Permanently delete the agent with all its conversations and knowledge sources — this cannot be undone.",
       dangerDelete: "Delete permanently",
+      breadcrumbLabel: "Breadcrumb",
     },
   },
 } as const;

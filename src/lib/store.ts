@@ -75,7 +75,14 @@ interface AppState {
   view: View;
   agentId: string | null;
   conversationId: string | null;
+  // Sidebar kit state — desktop expansion and the mobile drawer are separate
+  // states by design: navigating must always close the drawer (mobile) but
+  // must never collapse an expanded desktop rail, and the desktop rail boots
+  // expanded while the drawer boots closed. The Sidebar kit's controlled
+  // open/onOpenChange (desktop) and openMobile/onOpenChangeMobile (drawer)
+  // pairs map 1:1 onto these two flags.
   sidebarOpen: boolean;
+  sidebarMobileOpen: boolean;
   orgSelectorOpen: boolean;
   // Workspace settings form reports unsaved edits; navigate() asks before
   // discarding them (view switches unmount views, silently dropping input).
@@ -95,6 +102,7 @@ interface AppState {
   setSettingsDirty: (dirty: boolean) => void;
   setAgentDirty: (dirty: boolean) => void;
   setSidebarOpen: (open: boolean) => void;
+  setSidebarMobileOpen: (open: boolean) => void;
   setOrgSelectorOpen: (open: boolean) => void;
   setAgentWizardOpen: (open: boolean) => void;
 }
@@ -106,7 +114,8 @@ export const useApp = create<AppState>((set, get) => ({
   view: "overview",
   agentId: null,
   conversationId: null,
-  sidebarOpen: false,
+  sidebarOpen: true,
+  sidebarMobileOpen: false,
   orgSelectorOpen: false,
   settingsDirty: false,
   agentDirty: false,
@@ -118,7 +127,7 @@ export const useApp = create<AppState>((set, get) => ({
       view,
       agentId: opts?.agentId ?? (view === "agent-detail" ? get().agentId : null),
       conversationId: opts?.conversationId ?? null,
-      sidebarOpen: false,
+      sidebarMobileOpen: false,
     }),
   navigate: (view, opts) => {
     const s = get();
@@ -126,7 +135,7 @@ export const useApp = create<AppState>((set, get) => ({
     // keep view state — selected conversation, open tabs — and just close the
     // mobile sidebar. (Also prevents the keyed InboxView from remounting.)
     if (view === s.view && opts?.agentId === undefined && opts?.conversationId === undefined) {
-      set({ sidebarOpen: false });
+      set({ sidebarMobileOpen: false });
       return;
     }
     // Unsaved-changes guard — only for signed-in in-app navigations that leave
@@ -151,7 +160,7 @@ export const useApp = create<AppState>((set, get) => ({
     }
     const agentId = opts?.agentId ?? (view === "agent-detail" ? s.agentId : null);
     const conversationId = opts?.conversationId ?? null;
-    set({ view, agentId, conversationId, sidebarOpen: false });
+    set({ view, agentId, conversationId, sidebarMobileOpen: false });
     // History mirror — only for real in-app navigations. pushState (not
     // replace) so browser Back walks back through dashboard views; the URL
     // comparison keeps popstate-driven navigations from double-pushing.
@@ -169,6 +178,7 @@ export const useApp = create<AppState>((set, get) => ({
   setSettingsDirty: (settingsDirty) => set({ settingsDirty }),
   setAgentDirty: (agentDirty) => set({ agentDirty }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+  setSidebarMobileOpen: (sidebarMobileOpen) => set({ sidebarMobileOpen }),
   setOrgSelectorOpen: (orgSelectorOpen) => set({ orgSelectorOpen }),
   setAgentWizardOpen: (agentWizardOpen) => set({ agentWizardOpen }),
 }));

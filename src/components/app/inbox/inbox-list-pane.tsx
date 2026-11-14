@@ -9,8 +9,9 @@ import { useI18n } from "@/lib/i18n";
 import { fmtRelative } from "@/lib/format";
 import type { ConversationDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -144,55 +145,78 @@ export function InboxListPane({
           <ul className="flex flex-col gap-0.5 p-2">
             {list.map((c) => (
               <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(c.id)}
-                  aria-current={selectedId === c.id ? "true" : undefined}
-                  className={cn(
-                    "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                    selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
-                  )}
-                >
-                  <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2">
-                      <span className="truncate text-sm font-semibold" dir="auto">
-                        {contactTitle(c, t("inbox.guest"))}
-                      </span>
-                      <span className="ms-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {fmtRelative(c.lastMessageAt, lang)}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                      {/* WAVE-D a11y: the color dot stays visual-only; a hidden
-                          status text span carries the state to SR users (and
-                          color-blind users get the AlertTriangle icon). */}
-                      <span
-                        className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")}
-                        aria-hidden
-                      />
-                      <span className="sr-only">{t(`status.${c.status}`)}</span>
-                      <ChannelIcon channel={c.channel} />
-                      {c.agentName ? (
-                        <span className="truncate">{c.agentName}</span>
-                      ) : (
-                        <span className="truncate">{t(channelLabelKey(c.channel))}</span>
+                {/* Task 5-c: right-click parity with the row's actions. The
+                    row exposes exactly ONE handler — onSelect (open) — so the
+                    menu ships only that. Assign/resolve/takeover are NOT row
+                    actions (they live in the chat/details panes for the
+                    selected conversation via InboxView's actionMut, some with
+                    confirm dialogs) — honestly skipped, not mirrored.
+                    Additive-only: the trigger reacts to the contextmenu event
+                    (right-click / Shift+F10 on the focused row / touch
+                    long-press); the primary click, aria-current and focus
+                    behavior of the row button are untouched. */}
+                <ContextMenu>
+                  <ContextMenuTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => onSelect(c.id)}
+                      aria-current={selectedId === c.id ? "true" : undefined}
+                      className={cn(
+                        "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                        selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
                       )}
-                      {c.status === "ESCALATED" && (
-                        <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
-                      )}
-                    </div>
-                    {/* Third line: latest-message preview (DTO field verified in
-                        ConversationDTO.lastMessagePreview) — skipped when empty.
-                        Markdown markers are stripped: the preview is plain text,
-                        so **bold** fences would read as literal asterisks. */}
-                    {c.lastMessagePreview ? (
-                      <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground" dir="auto">
-                        {stripPreview(c.lastMessagePreview)}
+                    >
+                      <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline gap-2">
+                          <span className="truncate text-sm font-semibold" dir="auto">
+                            {contactTitle(c, t("inbox.guest"))}
+                          </span>
+                          <span className="ms-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+                            {fmtRelative(c.lastMessageAt, lang)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                          {/* WAVE-D a11y: the color dot stays visual-only; a hidden
+                              status text span carries the state to SR users (and
+                              color-blind users get the AlertTriangle icon). */}
+                          <span
+                            className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")}
+                            aria-hidden
+                          />
+                          <span className="sr-only">{t(`status.${c.status}`)}</span>
+                          <ChannelIcon channel={c.channel} />
+                          {c.agentName ? (
+                            <span className="truncate">{c.agentName}</span>
+                          ) : (
+                            <span className="truncate">{t(channelLabelKey(c.channel))}</span>
+                          )}
+                          {c.status === "ESCALATED" && (
+                            <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
+                          )}
+                        </div>
+                        {/* Third line: latest-message preview (DTO field verified in
+                            ConversationDTO.lastMessagePreview) — skipped when empty.
+                            Markdown markers are stripped: the preview is plain text,
+                            so **bold** fences would read as literal asterisks. */}
+                        {c.lastMessagePreview ? (
+                          <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground" dir="auto">
+                            {stripPreview(c.lastMessagePreview)}
+                          </div>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </div>
-                </button>
+                    </button>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    {/* Same handler as the row click; icon + key mirror the
+                        existing open-conversation affordances (appointments/
+                        lead sheet): MessageSquare flip-rtl + biz.leads.openConversation. */}
+                    <ContextMenuItem onSelect={() => onSelect(c.id)}>
+                      <MessageSquare className="flip-rtl" aria-hidden />
+                      {t("biz.leads.openConversation")}
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
               </li>
             ))}
           </ul>

@@ -27,6 +27,11 @@ import { cn } from "@/lib/utils";
 import { fmtNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
+import {
+  ButtonGroup,
+  ButtonGroupSeparator,
+  ButtonGroupText,
+} from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -363,31 +368,35 @@ export function DataTable<TData>({
               {t("dt.total", { n: fmtNumber(filteredCount, lang) })}
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground tabular-nums">
+          {/* Page indicator + connected prev/next ride in one ButtonGroup
+              (kit component) — the separator and mirrored chevrons keep the
+              seams on the correct edge in RTL via logical s/e utilities. */}
+          <ButtonGroup aria-label={t("dt.pagination")}>
+            <ButtonGroupText className="tabular-nums">
               {t("dt.pageOf", { x: fmtNumber(pageIndex + 1, lang), y: fmtNumber(pageCount, lang) })}
-            </span>
+            </ButtonGroupText>
+            <ButtonGroupSeparator />
             <Button
               variant="outline"
               size="icon"
-              className="size-8"
+              className="size-11 sm:size-8"
               onClick={() => table.previousPage()}
               disabled={!table.getCanPreviousPage()}
               aria-label={t("dt.prev")}
             >
-              <ChevronLeft className="size-4 rtl:-scale-x-100" aria-hidden />
+              <ChevronLeft className="rtl:-scale-x-100" aria-hidden />
             </Button>
             <Button
               variant="outline"
               size="icon"
-              className="size-8"
+              className="size-11 sm:size-8"
               onClick={() => table.nextPage()}
               disabled={!table.getCanNextPage()}
               aria-label={t("dt.next")}
             >
-              <ChevronRight className="size-4 rtl:-scale-x-100" aria-hidden />
+              <ChevronRight className="rtl:-scale-x-100" aria-hidden />
             </Button>
-          </div>
+          </ButtonGroup>
         </div>
       )}
 

@@ -10,6 +10,7 @@ export const shellfix = {
       forgot: "نسيت كلمة المرور؟ تواصل مع مالك مساحة العمل لإعادة تعيينها.",
       seedTitle: "تحميل بيانات تجريبية؟",
       seedDesc: "سيضيف محادثات وعملاء تجريبيين إلى مساحة العمل الحالية",
+      sidebarSheetDesc: "يعرض قائمة التنقل الجانبية",
     },
   },
   en: {
@@ -18,6 +19,7 @@ export const shellfix = {
       forgot: "Forgot your password? Ask your workspace owner to reset it.",
       seedTitle: "Load demo data?",
       seedDesc: "Adds sample conversations and leads to this workspace",
+      sidebarSheetDesc: "Displays the navigation sidebar",
     },
   },
 } as const;

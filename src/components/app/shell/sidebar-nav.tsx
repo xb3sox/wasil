@@ -1,9 +1,31 @@
 "use client";
-// Sidebar navigation — grouped nav buttons + the inbox unread-escalation
-// badge. Item filtering (role/platform gates) happens in AppShell before the
-// items prop arrives.
+// Sidebar navigation — grouped nav built on the official shadcn/ui Sidebar
+// kit (SidebarGroup/Menu/MenuButton). Item filtering (role/platform gates)
+// happens in AppShell before the items prop arrives; the NAV single-source
+// contract (items/view/onNavigate/unreadEscalations props) is unchanged.
+//
+// Migration notes (Task 5-a):
+// - The start-edge accent bar was dropped in favor of the kit's isActive
+//   treatment (bg-sidebar-accent + font-medium) for kit consistency.
+// - Item height keeps the app's touch-target decision (h-11 mobile / h-10
+//   desktop) via layout-only className; the kit's icon-collapse `size-8!`
+//   still wins when the rail collapses.
+// - Tooltips (icon mode) localize AND mirror: side flips with the sidebar's
+//   physical side (AR sidebar sits on the right → tooltip pops left), using
+//   the kit tooltip prop's TooltipContent pass-through.
+// - The inbox unread badge is the kit's SidebarMenuBadge (absolute, end-edge,
+//   auto-hidden when the rail collapses); a collapsed-only warning dot keeps
+//   the unread signal alive on the icon rail.
 
-import { cn } from "@/lib/utils";
+import {
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@/components/ui/sidebar";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber } from "@/lib/format";
 import type { NavItem } from "./nav-config";
@@ -24,54 +46,56 @@ export function SidebarNav({
   const { t, lang } = useI18n();
   const groups: NavItem["group"][] = ["work", "intelligence", "business", "admin"];
   return (
-      <nav className="scroll-slim flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4" aria-label={t("a11y.mainNav")}>
-        {groups.map((g) => {
-          const gItems = items.filter((i) => i.group === g);
-          if (!gItems.length) return null;
-          return (
-            <div key={g}>
-              <div className="px-2 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground/80">{t(GROUP_LABEL[g])}</div>
-              <ul className="flex flex-col gap-0.5">
+    <nav aria-label={t("a11y.mainNav")} className="flex flex-col">
+      {groups.map((g) => {
+        const gItems = items.filter((i) => i.group === g);
+        if (!gItems.length) return null;
+        return (
+          <SidebarGroup key={g}>
+            <SidebarGroupLabel>{t(GROUP_LABEL[g])}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
                 {gItems.map((item) => {
                   const active = view === item.view || (view === "agent-detail" && item.view === "agents");
                   return (
-                    <li key={item.view}>
-                      <button
+                    <SidebarMenuItem key={item.view}>
+                      <SidebarMenuButton
                         onClick={() => onNavigate(item.view)}
+                        isActive={active}
                         aria-current={active ? "page" : undefined}
-                        title={t(item.labelKey)}
-                        className={cn(
-                          // h-11 on mobile (44px hit target), h-10 on desktop;
-                          // focus ring matches the rest of the app's buttons.
-                          "relative flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-10",
-                          active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                        )}
+                        tooltip={{
+                          children: t(item.labelKey),
+                          // Mirror the pop-out with the sidebar's physical side:
+                          // an AR (right-edge) rail must point tooltips left.
+                          side: lang === "ar" ? "left" : "right",
+                        }}
+                        className="h-11 sm:h-10"
                       >
-                        {/* Start-edge accent bar — the canonical selected
-                            affordance, animated with the tint (reduced-motion
-                            blanket zeroes the transition for RM users). */}
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "absolute inset-y-1.5 start-0 w-0.5 rounded-full bg-primary transition-all duration-200",
-                            active ? "opacity-100" : "scale-y-0 opacity-0",
-                          )}
-                        />
-                        <item.icon className="size-4.5 shrink-0" aria-hidden />
-                        <span className="truncate">{t(item.labelKey)}</span>
-                        {item.view === "inbox" && unreadEscalations > 0 && (
-                          <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/10 px-1.5 text-3xs font-semibold leading-none text-warning tabular-nums">
+                        <item.icon aria-hidden />
+                        <span>{t(item.labelKey)}</span>
+                      </SidebarMenuButton>
+                      {item.view === "inbox" && unreadEscalations > 0 && (
+                        <>
+                          <SidebarMenuBadge className="rounded-full bg-warning/10 tabular-nums text-warning">
                             {unreadEscalations > 9 ? "9+" : fmtNumber(unreadEscalations, lang)}
-                          </span>
-                        )}
-                      </button>
-                    </li>
+                          </SidebarMenuBadge>
+                          {/* Rail indicator — the kit badge hides on icon
+                              collapse; a decorative pip on the item corner
+                              keeps the unread signal visible there. */}
+                          <span
+                            aria-hidden
+                            className="absolute end-0.5 top-1 hidden size-1.5 rounded-full bg-warning group-data-[collapsible=icon]:block"
+                          />
+                        </>
+                      )}
+                    </SidebarMenuItem>
                   );
                 })}
-              </ul>
-            </div>
-          );
-        })}
-      </nav>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        );
+      })}
+    </nav>
   );
 }

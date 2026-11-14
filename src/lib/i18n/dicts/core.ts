@@ -271,6 +271,16 @@ export const core = {
       switchOrg: "تبديل مساحة العمل",
       skipToContent: "تجاوز إلى المحتوى",
     },
+    dt: {
+      pagination: "التنقل بين الصفحات",
+      columns: "الأعمدة",
+      rowsPerPage: "الصفوف في كل صفحة",
+      total: "إجمالي {n}",
+      pageOf: "صفحة {x} من {y}",
+      prev: "الصفحة السابقة",
+      next: "الصفحة التالية",
+      noResults: "لا توجد نتائج مطابقة",
+    },
   },
   en: {
     dir: "ltr",
@@ -538,6 +548,16 @@ export const core = {
       userMenu: "User menu",
       switchOrg: "Switch workspace",
       skipToContent: "Skip to content",
+    },
+    dt: {
+      pagination: "Pagination",
+      columns: "Columns",
+      rowsPerPage: "Rows per page",
+      total: "Total {n}",
+      pageOf: "Page {x} of {y}",
+      prev: "Previous page",
+      next: "Next page",
+      noResults: "No matching results",
     },
   },
 } as const;
