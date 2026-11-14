@@ -5,6 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { newToken, hashToken } from "@/lib/server/auth";
 import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
+import { findAgentForWidget } from "@/lib/server/demo";
 import { getEntitlements } from "@/lib/server/usage";
 import { riyadhDayKey } from "@/lib/tz";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -54,7 +55,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا", 429);
 
     const { visitorId, conversationId, sessionToken } = await parseBody(req, schema);
-    const agent = await db.agent.findUnique({ where: { publicId } });
+    // Demo self-heal: heals ONLY a missing public-demo row on an unseeded DB
+    // (ISSUE-086) — see findAgentForWidget in lib/server/demo.ts.
+    const agent = await findAgentForWidget(publicId);
     if (!agent || agent.status !== "ACTIVE") throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
     assertAllowedOrigin(agent.allowedOrigins, req);
     const cors = widgetCorsHeaders(agent.allowedOrigins, req);

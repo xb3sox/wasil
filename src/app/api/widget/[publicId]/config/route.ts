@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
+import { findAgentForWidget } from "@/lib/server/demo";
 import { parseJson } from "@/lib/server/json";
 import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -44,7 +45,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
     if (!rl.ok) {
       return withCors(await jsonOk({ code: API_ERROR_CODES.RATE_LIMIT, message: "عدد كبير من الطلبات" }, { status: 429 }), widgetCorsHeaders("[]", req));
     }
-    const agent = await db.agent.findUnique({ where: { publicId } });
+    // Demo self-heal: heals ONLY a missing public-demo row on an unseeded DB
+    // (ISSUE-086) — see findAgentForWidget in lib/server/demo.ts.
+    const agent = await findAgentForWidget(publicId);
     if (!agent) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "embed_invalid", 404);
 
     // Origin allowlist enforcement when configured

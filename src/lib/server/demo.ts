@@ -16,7 +16,7 @@ import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 
 export const DEMO_EMAIL = "demo@wasil.ai";
 const DEMO_SLUG = "riyadh-perfumes-demo";
-const PUBLIC_DEMO_AGENT_ID = "public-demo";
+export const PUBLIC_DEMO_AGENT_ID = "public-demo";
 
 const SHIPPING_FAQ = `سياسة الشحن والتوصيل — متجر الرياض للعطور
 الشحن داخل الرياض: 20 ريالًا، والتوصيل خلال 24 ساعة داخل المدينة.
@@ -88,6 +88,24 @@ export async function ensureDemoData(): Promise<{ orgId: string; userId: string 
     }
     throw err;
   }
+}
+
+/**
+ * Agent lookup for the public widget routes with demo self-heal (ISSUE-086):
+ * on a database that was never seeded (fresh sandbox env, first production
+ * boot — neither serve-production.sh nor the publish flow seeds), the landing
+ * demo widget would otherwise answer a CORRECT embed code with the misleading
+ * "invalid embed" boot error. Mirrors the demo-login self-heal
+ * (auth/demo-login calls ensureDemoData): heal ONLY the known demo id, ONLY
+ * when its agent row is missing entirely — an existing paused/draft demo
+ * agent is an operator state, not a missing seed. Non-demo publicIds never
+ * trigger seeding (no write side effect for arbitrary embed ids).
+ */
+export async function findAgentForWidget(publicId: string) {
+  const found = await db.agent.findUnique({ where: { publicId } });
+  if (found || publicId !== PUBLIC_DEMO_AGENT_ID) return found;
+  await ensureDemoData();
+  return db.agent.findUnique({ where: { publicId } });
 }
 
 async function seedStaffRoles(orgId: string): Promise<void> {
