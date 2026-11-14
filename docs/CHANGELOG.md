@@ -5,6 +5,57 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-095] — 2026-11-14 — Inbox three-pane overflow: header under details pane + 94px chat collapse in the lg band
+
+- **Found by measured audit** of the production artifact during the
+  ISSUE-094 session: at 1280 the chat header's min-content (376–404px:
+  status pill + Resume AI + Resolve + avatar) overflowed its 350px pane —
+  Resolve painted 26–54px BENEATH the details pane and the contact title
+  collapsed to 0px width (both languages). At 1024–1279 the forced third
+  column left the chat pane **94px** wide (per-character wrapped thread and
+  composer — unusable tablet-landscape). `docOverflow` stayed false because
+  ancestors clip; rect measurement exposed both.
+- **Root cause**: pane visibility and header content keyed to viewport
+  breakpoints (lg) while the real constraint is the card's available width
+  (sidebar 240 + list 320 + details 320 + paddings).
+- **Fix** (commit 936e92c): details pane needs xl now (below xl the md
+  sub-view pattern reaches it via the ⋯ menu, now shown at every width);
+  status badge rides the title meta line; Resume AI + Resolve collapsed into
+  the overflow menu at all widths (same two-click contract — both open
+  confirms); takeover stays the one primary inline CTA. Header worst-case
+  min-content ≈226px vs 432px available at 1024; title ≥131px at 1280.
+- **Verification**: live-DOM simulation measured sw 376→350, title 0→172px
+  + screenshot reviewed (AR RTL); tsc 0 / eslint 0 errors / vitest 300.
+  Honest limitation: pixel check of the final artifact lands with the next
+  platform publish (sandbox cannot build — AGENTS.md/D18b; manual build.sh
+  killed by platform supervisor, dev sidecar OOM-killed beside the browser).
+
+## [ISSUE-094] — 2026-11-14 — Publish link 500: full-chain RCA — every repo hop verified deploy-ready; failing hop is platform-side
+
+- **Symptom**: `https://wasil.space-z.ai/` → instant, stable HTTP 500 (ALB
+  "Failed" page) on every path; no warmup behavior. Local chain fully healthy.
+- **Method**: walked every hop the repo owns, then booted the **exact
+  extracted tarball** (the bytes the platform ships) under FC-identical env
+  (`DATABASE_URL` → packaged db, PORT/HOSTNAME/NODE_ENV as start.sh sets):
+  `✓ Ready in 109ms`, `/` `/login` `/robots.txt` all 200.
+- **Verified healthy (evidence in issue file)**: local :3000 (production
+  standalone) 200 · Caddy :81→:3000 200 · publish build exit 0 (56 MB tarball,
+  3261 entries, tar intact) · packaged `server.js` pins `0.0.0.0` (D23 FC
+  bind-killer fix present) · packaged DB integrity `ok` · start.sh fatality
+  paths all satisfied · production config gate passes (D19).
+- **Decisive experiment**: packaged `next-service-dist/.env` carries a
+  sandbox-only `DATABASE_URL`; booted the artifact with a conflicting export —
+  the export won (server created the exported path's DB + `.auth-secret`
+  beside it). Phantom-DB risk ruled out empirically.
+- **Verdict**: the failing hop is the platform-side upload → FC deploy/warmup →
+  domain binding — outside the sandbox (no logs, no trigger). Operator handoff:
+  retry Publish; if still 500, read platform deploy logs ("instant 500" =
+  no healthy backend registered, not an app error).
+- **Deferred with rationale**: standalone trace slimming (typescript 20 MB +
+  skills 1.7 MB traced in, zero runtime references) — needs a build-verified
+  change and in-sandbox builds are banned (D18b); compressed impact ~4 MB, so
+  hygiene, not the blocker.
+
 ## [ISSUE-093] — 2026-11-14 — Inspiration-driven polish wave: real trend charts, compact KPI anatomy, bidi topic chips, hero first paint, inbox identity
 
 - **Inspiration pass (user directive)**: studied real product references
