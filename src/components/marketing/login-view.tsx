@@ -18,7 +18,7 @@ import { useI18n } from "@/lib/i18n";
  * for. Already-signed-in visitors are redirected into the app.
  */
 export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
-  const { t, dir } = useI18n();
+  const { t, dir, lang, setLang } = useI18n();
   const router = useRouter();
 
   // A signed-in visitor has no business on /login — send them to the app.
@@ -42,21 +42,33 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
     <div className="grid min-h-dvh lg:grid-cols-2">
       {/* Form column */}
       <div className="relative flex flex-col px-4 py-6 sm:px-8">
-        <header className="flex items-center justify-between">
-          <Link
-            href="/"
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            {/* ArrowLeft + flip-rtl: a "back to site" affordance points back
-                (left) in LTR and mirrors (right) in RTL. The previous
-                ArrowRight + rotate-180 composition nulled out to a no-op
-                (QA-08 / DS-16). */}
-            <ArrowLeft className="size-4 flip-rtl" aria-hidden />
-            {t("auth.backToSite")}
-          </Link>
-          <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label={t("brand")}>
-            <BrandMark size={32} rounded="rounded-lg" />
-          </Link>
+        <header className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1">
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {/* ArrowLeft + flip-rtl: a "back to site" affordance points back
+                  (left) in LTR and mirrors (right) in RTL. The previous
+                  ArrowRight + rotate-180 composition nulled out to a no-op
+                  (QA-08 / DS-16). */}
+              <ArrowLeft className="size-4 flip-rtl" aria-hidden />
+              {t("auth.backToSite")}
+            </Link>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setLang(lang === "ar" ? "en" : "ar")}
+              aria-label={t("a11y.switchLang")}
+              className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {t("landing.langBtn")}
+            </button>
+            <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label={t("brand")}>
+              <BrandMark size={32} rounded="rounded-lg" />
+            </Link>
+          </div>
         </header>
 
         <main className="flex flex-1 items-center justify-center py-8">

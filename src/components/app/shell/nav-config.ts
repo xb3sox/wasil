@@ -3,7 +3,7 @@
 
 import type * as React from "react";
 import {
-  Bot, BookOpen, CalendarDays, BarChart3, CreditCard, Inbox as InboxIcon,
+  Bot, BookOpen, BookUser, CalendarDays, BarChart3, CreditCard, Inbox as InboxIcon,
   LayoutDashboard, LifeBuoy, Plug, Settings, ShieldCheck, Users,
 } from "lucide-react";
 import type { View } from "@/lib/store";
@@ -27,6 +27,9 @@ export const NAV: NavItem[] = [
   { view: "agents", icon: Bot, labelKey: "nav.agents", minRole: "AGENT_MANAGER", group: "intelligence" },
   { view: "knowledge", icon: BookOpen, labelKey: "nav.knowledge", minRole: "AGENT_MANAGER", group: "intelligence" },
   { view: "leads", icon: Users, labelKey: "nav.leads", minRole: "SUPPORT_AGENT", group: "business" },
+  // Contacts directory — the same audience the inbox serves, one row per
+  // person (Chatbase parity); sits beside Leads in the business group.
+  { view: "contacts", icon: BookUser, labelKey: "nav.contacts", minRole: "SUPPORT_AGENT", group: "business" },
   { view: "appointments", icon: CalendarDays, labelKey: "nav.appointments", minRole: "SUPPORT_AGENT", group: "business" },
   { view: "analytics", icon: BarChart3, labelKey: "nav.analytics", minRole: "VIEWER", group: "business" },
   { view: "channels", icon: Plug, labelKey: "nav.channels", minRole: "ADMIN", group: "admin" },

@@ -202,7 +202,7 @@ export function Playground({
                   setInput(s);
                   inputRef.current?.focus();
                 }}
-                className="inline-flex min-h-11 items-center justify-center rounded-full border bg-background px-2.5 py-1 text-2xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground sm:min-h-9"
+                className="inline-flex min-h-11 items-center justify-center rounded-full border bg-background px-2.5 py-1 text-2xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
               >
                 {s}
               </button>

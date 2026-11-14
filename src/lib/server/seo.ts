@@ -18,7 +18,7 @@ function siteUrl(): string {
   return process.env.NEXT_PUBLIC_SITE_URL ?? "https://wasil.ai";
 }
 
-// Mirror of the FAQ accordion on the landing page (sections.tsx FAQ_KEYS) —
+// Mirror of the FAQ accordion on the landing page (sections/faq.tsx) —
 // both render from the marketing dict, so FAQPage schema always matches the
 // visible content.
 const FAQ_KEYS = [
@@ -29,7 +29,7 @@ const FAQ_KEYS = [
   { q: "faqQ5", a: "faqA5" },
 ] as const;
 
-// The plans the landing renders (sections.tsx PLAN_KEYS). ENTERPRISE is
+// The plans the landing renders (sections/pricing.tsx). ENTERPRISE is
 // deliberately excluded — "by quotation" is not a schema.org Offer with a
 // price, and a 0-price offer would be a lie.
 const OFFER_PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;

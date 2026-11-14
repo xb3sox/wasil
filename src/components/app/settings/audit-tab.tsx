@@ -71,7 +71,7 @@ export function AuditTab() {
                     {/* actorRef is an email — pin LTR so Arabic local parts don't scramble */}
                     {a.actorRef ? <span dir="ltr">{a.actorRef}</span> : t("st.actorSystem")}
                   </TableCell>
-                  <TableCell dir="ltr" className="max-w-44 truncate text-end text-xs tabular-nums text-muted-foreground">
+                  <TableCell dir="ltr" className="max-w-44 truncate text-xs tabular-nums text-muted-foreground">
                     {a.resourceRef ? truncate(a.resourceRef) : "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground">

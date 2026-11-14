@@ -39,7 +39,9 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="flex flex-col gap-3 pb-1 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <h1 className="truncate text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{title}</h1>
+        {/* Wrap, not truncate — long Arabic subtitles/titles clipped mid-word
+            in the old truncating h1; two lines beats lost content. */}
+        <h1 className="text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl">{title}</h1>
         {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}

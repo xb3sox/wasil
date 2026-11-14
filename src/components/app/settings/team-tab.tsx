@@ -229,7 +229,8 @@ export function TeamTab() {
                     <DialogFooter>
                       <Button type="button" variant="outline" onClick={() => closeInvite(false)}>{t("common.cancel")}</Button>
                       <Button type="submit" disabled={invite.isPending || !inviteEmailOk}>
-                        {invite.isPending ? t("common.loading") : t("st.inviteSend")}
+                        {invite.isPending ? <Spinner aria-hidden /> : <UserPlus aria-hidden />}
+                        {t("st.inviteSend")}
                       </Button>
                     </DialogFooter>
                   </form>

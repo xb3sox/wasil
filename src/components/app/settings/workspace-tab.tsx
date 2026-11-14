@@ -9,11 +9,11 @@ import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { planOf } from "@/lib/plans";
-import { SectionCard } from "@/components/shared/ui-bits";
+import { SectionCard, Spinner } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -102,13 +102,15 @@ export function WorkspaceTab() {
             update.mutate({ name: name.trim(), industry, website, description });
           }}
         >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ws-name">{t("st.wsName")}</Label>
+          {/* Field grammar — one form-control family app-wide (security-tab
+              contract); Label+div stacks were the last holdout. */}
+          <FieldGroup className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="ws-name">{t("st.wsName")}</FieldLabel>
               <Input id="ws-name" value={name} onChange={(e) => setName(e.target.value)} disabled={!isAdmin} required />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ws-industry">{t("st.wsIndustry")}</Label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ws-industry">{t("st.wsIndustry")}</FieldLabel>
               <Select value={industry} onValueChange={setIndustry} disabled={!isAdmin}>
                 <SelectTrigger id="ws-industry" className="w-full">
                   <SelectValue placeholder={t("st.wsIndustry")} />
@@ -122,13 +124,13 @@ export function WorkspaceTab() {
                   {industry && !knownIndustry ? <SelectItem value={industry}>{industry}</SelectItem> : null}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ws-website">{t("st.wsWebsite")}</Label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ws-website">{t("st.wsWebsite")}</FieldLabel>
               <Input id="ws-website" dir="ltr" value={website} onChange={(e) => setWebsite(e.target.value)} disabled={!isAdmin} placeholder="https://" className="text-start" />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ws-locale">{t("st.wsLocale")}</Label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ws-locale">{t("st.wsLocale")}</FieldLabel>
               <Select
                 value={activeOrg.locale}
                 onValueChange={(v) => {
@@ -149,15 +151,16 @@ export function WorkspaceTab() {
                   <SelectItem value="en">{t("st.localeEn")}</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="ws-desc">{t("st.wsDescription")}</Label>
+            </Field>
+          </FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="ws-desc">{t("st.wsDescription")}</FieldLabel>
             <Textarea id="ws-desc" value={description} onChange={(e) => setDescription(e.target.value)} disabled={!isAdmin} rows={3} placeholder={t("st.wsDescriptionPh")} />
-          </div>
+          </Field>
           {isAdmin ? (
             <Button type="submit" disabled={update.isPending || !name.trim()}>
-              {update.isPending ? t("common.loading") : t("st.save")}
+              {update.isPending ? <Spinner aria-hidden /> : null}
+              {t("st.save")}
             </Button>
           ) : (
             <p className="text-xs text-muted-foreground">{t("st.viewerNote")}</p>

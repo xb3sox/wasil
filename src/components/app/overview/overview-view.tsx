@@ -52,6 +52,7 @@ const VIEW_MIN_ROLE: Record<View, "VIEWER" | "SUPPORT_AGENT" | "AGENT_MANAGER" |
   "agent-detail": "AGENT_MANAGER",
   knowledge: "AGENT_MANAGER",
   leads: "SUPPORT_AGENT",
+  contacts: "SUPPORT_AGENT",
   appointments: "SUPPORT_AGENT",
   analytics: "VIEWER",
   channels: "ADMIN",
@@ -292,8 +293,10 @@ export function OverviewView() {
         />
       ) : (
         <>
-          {/* KPI row — 6 cards: 2 rows of 3 on sm/lg, one row of 6 on xl */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          {/* KPI row — 6 cards for admins (2×3 on sm/lg, one row of 6 on xl);
+              non-admin roles see 5, so xl drops to 5 columns and never leaves
+              a ragged empty cell. */}
+          <div className={can(activeRole, "ADMIN") ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" : "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"}>
             <StatCard label={t("ov.kpiConversations")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading} />
             <StatCard label={t("ov.kpiLeads")} value={fmtNumber(totals?.leads ?? 0, lang)} icon={Users} loading={analytics.isLoading} />
             <StatCard label={t("ov.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading} />

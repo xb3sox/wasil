@@ -339,6 +339,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     // Directive-only replies have no visitor-facing text — persist nothing
     // rather than raw machine tokens (the action flows add their own rows).
     let aiMsgId: string | undefined;
+    let aiMsgAt: string | undefined;
     if (visible) {
       const aiMsg = await db.message.create({
         data: {
@@ -351,6 +352,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
         },
       });
       aiMsgId = aiMsg.id;
+      aiMsgAt = aiMsg.createdAt.toISOString();
       await db.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
     }
 
@@ -450,7 +452,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       }
     }
 
-    yield { type: "done", messageId: aiMsgId, conversationId: conversation.id, usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens } };
+    yield { type: "done", messageId: aiMsgId, createdAt: aiMsgAt, conversationId: conversation.id, usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens } };
   } finally {
     releaseTurn();
     // Catch-all: every early return (human-handling, provider failure, empty

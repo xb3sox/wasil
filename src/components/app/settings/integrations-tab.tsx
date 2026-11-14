@@ -362,12 +362,26 @@ export function IntegrationsTab() {
                     onChange={(e) => setWhUrl(e.target.value)}
                     placeholder="https://hooks.zapier.com/…"
                     className="text-start"
+                    aria-invalid={whUrl.length > 0 && !whUrlOk ? true : undefined}
+                    aria-describedby={whUrl.length > 0 && !whUrlOk ? "wh-url-hint" : undefined}
                   />
+                  {/* Live validation hints — the disabled submit used to be the
+                      only signal, with no reason shown (team-tab pattern). */}
+                  {whUrl.length > 0 && !whUrlOk ? (
+                    <p id="wh-url-hint" className="text-xs text-destructive">
+                      {t("integrations.urlInvalid")}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label id="wh-events-label">
                     {t("integrations.events")}
                   </Label>
+                  {whEvents.length === 0 ? (
+                    <p id="wh-events-hint" className="text-xs text-destructive" aria-live="polite">
+                      {t("integrations.noEvents")}
+                    </p>
+                  ) : null}
                   <div role="group" aria-labelledby="wh-events-label" className="grid gap-2">
                     {WEBHOOK_EVENTS.map((ev) => (
                       <div key={ev} className="flex items-center gap-2">
@@ -397,7 +411,8 @@ export function IntegrationsTab() {
                     type="submit"
                     disabled={createWebhook.isPending || !whUrlOk || whEvents.length === 0}
                   >
-                    {createWebhook.isPending ? t("common.loading") : t("common.create")}
+                    {createWebhook.isPending ? <Spinner aria-hidden /> : null}
+                    {t("common.create")}
                   </Button>
                 </DialogFooter>
               </form>
@@ -559,10 +574,22 @@ export function IntegrationsTab() {
                 onChange={(e) => setWhEditUrl(e.target.value)}
                 placeholder="https://hooks.zapier.com/…"
                 className="text-start"
+                aria-invalid={whEditUrl.length > 0 && !whEditUrlOk ? true : undefined}
+                aria-describedby={whEditUrl.length > 0 && !whEditUrlOk ? "wh-edit-url-hint" : undefined}
               />
+              {whEditUrl.length > 0 && !whEditUrlOk ? (
+                <p id="wh-edit-url-hint" className="text-xs text-destructive">
+                  {t("integrations.urlInvalid")}
+                </p>
+              ) : null}
             </div>
             <div className="flex flex-col gap-1.5">
               <Label id="wh-edit-events-label">{t("integrations.events")}</Label>
+              {whEditEvents.length === 0 ? (
+                <p id="wh-edit-events-hint" className="text-xs text-destructive" aria-live="polite">
+                  {t("integrations.noEvents")}
+                </p>
+              ) : null}
               <div role="group" aria-labelledby="wh-edit-events-label" className="grid gap-2">
                 {WEBHOOK_EVENTS.map((ev) => (
                   <div key={ev} className="flex items-center gap-2">
@@ -592,7 +619,8 @@ export function IntegrationsTab() {
                 type="submit"
                 disabled={editWebhook.isPending || !whEditUrlOk || whEditEvents.length === 0}
               >
-                {editWebhook.isPending ? t("common.loading") : t("common.save")}
+                {editWebhook.isPending ? <Spinner aria-hidden /> : null}
+                {t("common.save")}
               </Button>
             </DialogFooter>
           </form>

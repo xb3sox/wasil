@@ -19,6 +19,8 @@ export const CHROME = {
   online: "bg-emerald-500",
   hover: "hover:bg-black/5",
   hoverSecondary: "hover:text-gray-600",
+  /** Chrome text-buttons deepen to gray-700 on hover (was a stray literal). */
+  hoverMuted: "hover:text-gray-700",
   error: "text-red-600",
   onBrand: "text-white",
   focusSurface: "focus:bg-white",

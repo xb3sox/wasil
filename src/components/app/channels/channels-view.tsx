@@ -8,6 +8,7 @@ import type { AgentDTO, ChannelDTO } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -287,14 +288,13 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
   return (
     <SectionCard title={t("ch.whatsapp")} subtitle={t("ch.whatsappDesc")}>
       <div className="flex flex-col gap-4">
-        {/* Sandbox banner */}
-        <div
-          role="note"
-          className="flex items-start gap-2 rounded-lg bg-secondary px-3 py-2.5 text-xs leading-relaxed text-secondary-foreground"
-        >
-          <FlaskConical className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span>{t("ch.sandboxBanner")}</span>
-        </div>
+        {/* Sandbox note — kit Alert (one callout family across the app). */}
+        <Alert className="border-dashed">
+          <FlaskConical aria-hidden />
+          <AlertDescription className="text-xs leading-relaxed">
+            {t("ch.sandboxBanner")}
+          </AlertDescription>
+        </Alert>
 
         {channelsQ.isLoading ? (
           <Skeleton className="h-24 w-full rounded-lg" />
@@ -332,7 +332,9 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 aria-invalid={phoneError || undefined}
                 aria-describedby={phoneError ? "wa-phone-error" : undefined}
               />
-              {phoneError ? (
+              {/* Live hint while typing an invalid number (team-tab pattern) —
+                  the submit handler stays the second gate for the empty case. */}
+              {phoneError || (phone.length > 0 && !phoneValid) ? (
                 <p id="wa-phone-error" className="text-xs text-destructive">
                   {t("settingsfix.phoneInvalid")}
                 </p>
@@ -347,8 +349,9 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 onChange={(e) => setDisplayName(e.target.value)}
               />
             </div>
-            <Button type="submit" disabled={connect.isPending || !phone || !phoneValid}>
-              <MessageCircle className="size-4" aria-hidden />
+            <Button type="submit" disabled={connect.isPending || !phone.trim()}>
+              {connect.isPending ? <Spinner aria-hidden /> : null}
+              <MessageCircle aria-hidden />
               {connect.isPending ? t("common.loading") : t("ch.connect")}
             </Button>
           </form>
@@ -400,8 +403,8 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                     disabled={simulate.isPending || !simText.trim() || !simFromValid}
                     onClick={() => simulate.mutate()}
                   >
-                    <Send className="size-4 flip-rtl" aria-hidden />
-                    {simulate.isPending ? t("common.loading") : t("ch.simSend")}
+                    {simulate.isPending ? <Spinner aria-hidden /> : <Send className="flip-rtl" aria-hidden />}
+                    {t("ch.simSend")}
                   </Button>
                   {lastConversationId ? (
                     <Button size="sm" variant="outline" onClick={() => navigate("inbox", { conversationId: lastConversationId })}>

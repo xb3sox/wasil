@@ -71,7 +71,7 @@ export function OrgSwitcher({
             <button
               type="button"
               onClick={onRetry}
-              className="mt-0.5 flex items-center gap-1 text-2xs font-medium text-destructive hover:underline"
+              className="mt-0.5 flex items-center gap-1 rounded-sm text-2xs font-medium text-destructive underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <AlertTriangle className="size-3 shrink-0" aria-hidden />
               {t("common.retry")}

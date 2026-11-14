@@ -1,0 +1,418 @@
+# Embeddable Widget API — OpenAPI 3.0 contract (Wasil AI)
+#
+# Scope: the browser-widget surface (`/api/widget/[publicId]/*`) that customer
+# sites embed cross-site. The integrator surface (Bearer `wasil_` key) is
+# specified separately in `docs/api/public-v1.yaml` (split rationale: different
+# audience + auth model; one file would exceed the ~400-line readability
+# budget).
+#
+# SOURCE OF TRUTH: the zod schemas + handlers in
+# `src/app/api/widget/[publicId]/*/route.ts` — this YAML is documentation,
+# never runtime validation. See `docs/api/README.md` for the mapping + sync
+# process and the SSE frame sequence appendix.
+openapi: 3.0.3
+info:
+  title: Wasil AI — Embeddable Widget API
+  version: "1.0.0"
+  description: |
+    Cross-site widget contract. Auth is a **server-issued capability token**
+    (`sessionToken`) obtained from the session handshake; the server stores
+    only its hash, so a leaked conversationId alone is useless. Capability
+    mismatches are 404 (no existence leak), never 403.
+
+    All endpoints are CORS-gated by the agent's origin allowlist: every
+    response — including 429/4xx — carries `Access-Control-Allow-Origin` for
+    allowed origins; disallowed origins are rejected by
+    `assertAllowedOrigin`. Every endpoint also exposes `OPTIONS` preflight
+    returning a bodyless **204** (degrades to 204 on DB hiccups so preflights
+    never turn opaque).
+
+    Rate limits (per client IP unless noted): session 10/min burst +
+    100/day/Riyadh-day + org max(100, monthlyQuota/30)/day; message 30/5min +
+    same daily ceilings; poll 60/min; rate 20/min; config 30/min.
+servers:
+  - url: https://app.wasil.ai
+  - url: http://localhost:3000
+tags:
+  - name: widget
+
+paths:
+  /api/widget/{publicId}/session:
+    post:
+      operationId: widgetSession
+      tags: [widget]
+      summary: Initialize (or resume) a visitor session
+      description: |
+        Privacy-conscious: no PII required. With a valid
+        `conversationId + sessionToken` echo-verify pair (hash-at-rest match
+        on THIS widget thread, visitorId agreeing) the SAME token is returned
+        and the thread keeps its capability — idempotent handshake, multi-tab
+        safe. Anything else gets a fresh thread + fresh token.
+      parameters:
+        - $ref: "#/components/parameters/publicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionInput" }
+      responses:
+        "200":
+          description: Session capabilities (fresh or resumed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionResult" }
+        "400":
+          description: Body failed the zod schema (VALIDATION)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown publicId or agent not ACTIVE (`embed_invalid`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Burst (10/min), daily-IP (100/day) or org-daily ceiling
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          description: Unexpected failure (INTERNAL)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/widget/{publicId}/message:
+    post:
+      operationId: widgetMessage
+      tags: [widget]
+      summary: Send a visitor message (SSE streaming reply)
+      description: |
+        Fully-public chat path — rate limits run BEFORE body parsing. The
+        reply streams as Server-Sent Events (`text/event-stream;
+        charset=utf-8`, `cache-control: no-cache, no-transform`); see the SSE
+        appendix in `docs/api/README.md` for frames, localized error frames,
+        and disconnect behavior. A rejected request (e.g. 429) returns a
+        normal JSON error body (not SSE) with the CORS headers attached.
+      parameters:
+        - $ref: "#/components/parameters/publicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WidgetMessageInput" }
+      responses:
+        "200":
+          description: SSE stream (see docs/api/README.md appendix)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  `data: {…event}\n\n` frames — meta | delta | done | error —
+                  terminated by `data: [DONE]\n\n`.
+        "400":
+          description: Body failed the zod schema (VALIDATION)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown publicId or agent not ACTIVE (`embed_invalid`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Burst (30/5min), daily-IP (100/day) or org-daily ceiling
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          description: Unexpected failure (INTERNAL)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/widget/{publicId}/messages:
+    post:
+      operationId: widgetPollMessages
+      tags: [widget]
+      summary: Poll conversation history (staff replies included)
+      description: |
+        Completes the human-handoff loop: staff replies become visible to the
+        escalated visitor. Credentials travel in the POST body (never logged
+        URLs). Newest 50 rows returned chronologically; internal staff NOTEs
+        are never returned (staff-only by contract). Capability mismatch →
+        404 (no existence leak).
+      parameters:
+        - $ref: "#/components/parameters/publicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PollInput" }
+      responses:
+        "200":
+          description: Conversation status + message rows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PollResult" }
+        "400":
+          description: Body failed the zod schema (VALIDATION)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown publicId, agent not ACTIVE, or capability mismatch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Poll burst (60/min)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          description: Unexpected failure (INTERNAL)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/widget/{publicId}/rate:
+    post:
+      operationId: widgetRateMessage
+      tags: [widget]
+      summary: Rate an AI reply (CSAT)
+      description: |
+        UP/DOWN thumb + optional note on a specific persisted AI reply.
+        Re-voting flips the vote; an omitted note keeps the previous one.
+      parameters:
+        - $ref: "#/components/parameters/publicId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RatingInput" }
+      responses:
+        "200":
+          description: Upsert acknowledged
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean, enum: [true] }
+        "400":
+          description: VALIDATION — e.g. messageId is not an AI reply of this thread
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown publicId or capability mismatch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Burst (20/min)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          description: Unexpected failure (INTERNAL)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/widget/{publicId}/config:
+    get:
+      operationId: widgetConfig
+      tags: [widget]
+      summary: Public widget configuration blob
+      description: |
+        Boot-time branding/behavior for the embedded widget. Bounded per IP
+        (30/min) — it is an unauthenticated DB lookup on every customer page
+        load. Origin allowlist enforced when configured.
+      parameters:
+        - $ref: "#/components/parameters/publicId"
+      responses:
+        "200":
+          description: |
+            `active:true` → full branding blob; `active:false` → agent exists
+            but is not ACTIVE (`reason` carries the status).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WidgetConfigResult" }
+        "404":
+          description: Unknown publicId (`embed_invalid`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Config burst (30/min)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500":
+          description: Unexpected failure (INTERNAL)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+components:
+  parameters:
+    publicId:
+      name: publicId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 64 }
+      description: Public agent identifier embedded in the customer site.
+  schemas:
+    SessionInput:
+      type: object
+      required: [visitorId]
+      additionalProperties: false
+      properties:
+        visitorId:
+          type: string
+          minLength: 8
+          maxLength: 64
+        conversationId:
+          type: string
+          maxLength: 64
+          description: Resume half 1 — stored from the previous handshake.
+        sessionToken:
+          type: string
+          minLength: 32
+          maxLength: 64
+          description: Resume half 2 — server-issued capability token.
+    SessionResult:
+      type: object
+      required: [conversationId, sessionToken, displayName, greeting, color, position, status]
+      properties:
+        conversationId: { type: string }
+        sessionToken:
+          type: string
+          description: |
+            Capability token — store client-side, present on resume/message/
+            poll/rate. Server keeps only the hash.
+        displayName: { type: string }
+        greeting: { type: string }
+        color: { type: string }
+        position: { type: string, enum: [start, end] }
+        status: { type: string }
+    WidgetMessageInput:
+      type: object
+      required: [visitorId, sessionToken, message]
+      additionalProperties: false
+      properties:
+        visitorId:
+          type: string
+          minLength: 8
+          maxLength: 64
+        sessionToken:
+          type: string
+          minLength: 32
+          maxLength: 64
+          description: Capability token from the session handshake.
+        conversationId:
+          type: string
+          maxLength: 64
+          nullable: true
+          description: |
+            Existing thread to continue; usable only with ITS token (a
+            same-org conversation of another agent, or a WhatsApp thread, is
+            never accepted). Omitted → fallback-create path stamps the token.
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    PollInput:
+      type: object
+      required: [conversationId, sessionToken]
+      additionalProperties: false
+      properties:
+        conversationId: { type: string, minLength: 1, maxLength: 64 }
+        sessionToken: { type: string, minLength: 32, maxLength: 64 }
+    PollResult:
+      type: object
+      required: [status, handlingMode, messages]
+      properties:
+        status: { type: string }
+        handlingMode: { type: string }
+        messages:
+          type: array
+          description: Newest 50, chronological; NOTE senderType never returned.
+          items:
+            type: object
+            required: [id, senderType, content, createdAt]
+            properties:
+              id: { type: string }
+              senderType: { type: string, description: USER | AI | STAFF (never NOTE) }
+              content: { type: string }
+              createdAt: { type: string, format: date-time }
+              rating: { type: string, nullable: true, enum: [UP, DOWN, null] }
+              ratingNote: { type: string, nullable: true }
+    RatingInput:
+      type: object
+      required: [conversationId, sessionToken, messageId, rating]
+      additionalProperties: false
+      properties:
+        conversationId: { type: string, minLength: 1, maxLength: 64 }
+        sessionToken: { type: string, minLength: 32, maxLength: 64 }
+        messageId: { type: string, minLength: 1, maxLength: 64 }
+        rating: { type: string, enum: [UP, DOWN] }
+        note:
+          type: string
+          maxLength: 500
+          description: Omitted → previous note is kept (upsert semantics).
+    WidgetConfigResult:
+      type: object
+      required: [active]
+      properties:
+        active: { type: boolean }
+        reason:
+          type: string
+          description: Agent status when active=false.
+        publicId: { type: string }
+        displayName: { type: string }
+        greeting: { type: string }
+        color: { type: string }
+        position: { type: string, enum: [start, end] }
+        defaultLanguage: { type: string, enum: [ar, en] }
+        suggestedPrompts:
+          type: array
+          maxItems: 4
+          items: { type: string }
+        showBranding:
+          type: boolean
+          description: "`Powered by واصل` badge — on unless explicitly off."
+        delay:
+          type: integer
+          minimum: 0
+          maximum: 60
+          description: Auto-open seconds; 0 = off.
+        hideBranding:
+          type: boolean
+          description: White-label v2 flag (default false).
+        avatarInitial:
+          type: string
+          description: 1-2 grapheme bubble head; empty = derived from displayName.
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            `API_ERROR_CODES` enum (see `src/lib/types.ts`): UNAUTHORIZED,
+            FORBIDDEN, NOT_FOUND, VALIDATION, RATE_LIMIT, TWO_FA_REQUIRED,
+            QUOTA_EXCEEDED, CONFLICT, INTERNAL, EXTERNAL_DEPENDENCY. Note:
+            some widget endpoints deliberately return localized raw strings
+            (e.g. `embed_invalid`) in `message` with NOT_FOUND semantics —
+            `code` stays the enum value.
+        message:
+          type: string
+          description: Localized (Arabic-first) human-readable message.
+        details:
+          type: object
+          description: Optional free-form context; never required.

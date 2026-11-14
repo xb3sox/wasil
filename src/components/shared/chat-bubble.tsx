@@ -11,6 +11,7 @@ import type { Citation, SenderType } from "@/lib/types";
 import { Message, MessageAvatar, MessageContent } from "@/components/ui/message";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Marker, MarkerIcon, MarkerContent } from "@/components/ui/marker";
+import { Markdown } from "@/components/shared/markdown";
 
 function MessageAvatarIcon({ kind }: { kind: "bot" | "user" }) {
   return kind === "bot" ? <Bot className="size-4" /> : <User className="size-4" />;
@@ -95,7 +96,14 @@ export function ChatBubble({
           style={isVisitor ? undefined : { textAlign: "start" }}
         >
           <BubbleContent className="rounded-2xl px-3.5 py-2 leading-relaxed">
-            <p className="whitespace-pre-wrap break-words">{content}</p>
+            {/* AI copy is markdown-authored — rendered (GFM), never shown raw.
+                Visitor + note text stays literal (whitespace-pre-wrap). The filled
+                assistant bubble renders the onDark code/link tints. */}
+            {isVisitor ? (
+              <p className="whitespace-pre-wrap break-words">{content}</p>
+            ) : (
+              <Markdown content={content} onDark />
+            )}
           </BubbleContent>
         </Bubble>
         {citations && citations.length > 0 && (

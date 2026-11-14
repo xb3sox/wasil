@@ -33,6 +33,11 @@ export function markReplaySeen(id: string): boolean {
   return false;
 }
 
+/** Test-only cache reset — keeps the replay suites hermetic between cases. */
+export function resetReplayCacheForTests(): void {
+  seen.clear();
+}
+
 /**
  * Cloud API message envelopes carry a unix-seconds `timestamp` string. Older
  * than the tolerance → stale (ack, don't act). Absent or unparseable → NOT

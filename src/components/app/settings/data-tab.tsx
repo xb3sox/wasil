@@ -7,7 +7,8 @@ import { DatabaseBackup, Download, ShieldCheck, Trash2 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
-import { SectionCard, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { SectionCard, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -113,8 +114,8 @@ export function DataTab() {
       <SectionCard title={t("st.exportTitle")} subtitle={t("st.exportDesc")}>
         {isAdmin ? (
           <Button disabled={exportAll.isPending} onClick={() => exportAll.mutate()}>
-            <Download className="size-4" aria-hidden />
-            {exportAll.isPending ? t("common.loading") : t("st.exportBtn")}
+            {exportAll.isPending ? <Spinner aria-hidden /> : <Download aria-hidden />}
+            {t("st.exportBtn")}
           </Button>
         ) : (
           // The export API is ADMIN-only (/api/data/export) — disable with an
@@ -139,14 +140,15 @@ export function DataTab() {
         </p>
       </SectionCard>
 
-      {/* Danger zone */}
-      <section className="rounded-xl border border-destructive/30 bg-destructive/10 lg:col-span-2">
-        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-destructive">{t("st.dangerTitle")}</h2>
-            <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("st.dangerDesc")}</p>
-          </div>
-          <AlertDialog
+      {/* Danger zone — kit Alert (destructive variant) instead of a hand-rolled
+          tinted section; same surface, one callout family across the app. */}
+      <Alert variant="destructive" className="lg:col-span-2">
+        <Trash2 aria-hidden />
+        <AlertTitle className="text-sm font-semibold">{t("st.dangerTitle")}</AlertTitle>
+        <AlertDescription className="text-sm leading-relaxed">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="max-w-xl">{t("st.dangerDesc")}</p>
+            <AlertDialog
             open={dangerOpen}
             onOpenChange={(o) => {
               setDangerOpen(o);
@@ -211,13 +213,15 @@ export function DataTab() {
                     deleteAll.mutate({ name: confirmName, password: confirmPassword });
                   }}
                 >
-                  {deleteAll.isPending ? t("common.loading") : t("st.dangerConfirm")}
+                  {deleteAll.isPending ? <Spinner aria-hidden /> : null}
+                  {t("st.dangerConfirm")}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-        </div>
-      </section>
+          </div>
+        </AlertDescription>
+      </Alert>
     </div>
   );
 }

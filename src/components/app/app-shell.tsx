@@ -21,6 +21,7 @@ import { OrgSwitcher } from "./shell/org-switcher";
 import { SidebarNav } from "./shell/sidebar-nav";
 import { UsageCard } from "./shell/usage-card";
 import { TrialBanner, type Banner } from "./shell/trial-banner";
+import { CommandPalette, CommandPaletteTrigger, useCommandPaletteKey } from "./command-palette";
 
 export function AppShell() {
   const { t, lang, setLang } = useI18n();
@@ -59,6 +60,10 @@ export function AppShell() {
   // Polls every 20s while signed in. Failures stay silent (empty bell) — a
   // broken feed must never block the dashboard; polling reconciles later.
   const [notifOpen, setNotifOpen] = React.useState(false);
+  // ⌘K palette — one global Dialog instance at the shell root; the keybinding
+  // hook and the topbar trigger both toggle this state.
+  const [paletteOpen, setPaletteOpen] = React.useState(false);
+  useCommandPaletteKey(React.useCallback(() => setPaletteOpen((o) => !o), []));
   // Trial/quota banner dismissal — per-page-load (NOT persisted), keyed to the
   // banner kind so a NEW, more severe condition still surfaces after a dismiss.
   const [dismissedBanner, setDismissedBanner] = React.useState<string | null>(null);
@@ -296,6 +301,7 @@ export function AppShell() {
           <div className="flex-1" />
 
           {/* Topbar controls — one icon-button size (size-10) across the row. */}
+          <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
           <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
             <Languages className="size-4.5" aria-hidden />
           </Button>
@@ -340,6 +346,10 @@ export function AppShell() {
           </div>
         </main>
       </div>
+
+      {/* Global ⌘K launcher — portal-rendered by the kit Dialog, so it can sit
+          outside the flex row. Mounted once, session-wide. */}
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
 }

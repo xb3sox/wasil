@@ -72,6 +72,7 @@
     "react-resizable-panels": "^3.0.3",
     "recharts": "^2.15.4",
     "redis": "^6.3.1",
+    "remark-gfm": "^4.0.1",
     "server-only": "^0.0.1",
     "sharp": "^0.34.3",
     "sonner": "^2.0.6",

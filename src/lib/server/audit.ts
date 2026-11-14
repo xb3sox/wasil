@@ -42,6 +42,7 @@ export const AUDIT_ACTIONS = {
   CONVERSATION_RESUME_AI: "conversation.resume_ai",
   CONVERSATION_RESOLVE: "conversation.resolve",
   CONVERSATION_ASSIGN: "conversation.assign",
+  CONVERSATION_RATE: "conversation.rate",
   LEAD_CREATE: "lead.create",
   LEAD_UPDATE: "lead.update",
   LEAD_DELETE: "lead.delete",

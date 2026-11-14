@@ -149,6 +149,8 @@ export interface StreamEvent {
   sources?: MessageMeta["citations"];
   text?: string;
   messageId?: string;
+  /** Persisted-row timestamp (done frames) — lets public surfaces render a message clock without a poll round-trip. */
+  createdAt?: string;
   usage?: { inputTokens: number; outputTokens: number };
   code?: SseErrorCode;
   message?: string;

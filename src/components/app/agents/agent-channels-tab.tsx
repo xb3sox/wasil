@@ -232,7 +232,10 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
                   aria-pressed={color === c}
                   aria-label={`${t("agents.chColor")} ${c}`}
                   onClick={() => setColor(c)}
-                  className={cn("size-9 rounded-full border border-foreground/10 transition", color === c ? "ring-2 ring-primary" : "hover:scale-105")}
+                  className={cn(
+                    "size-9 rounded-full border border-foreground/10 transition focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    color === c ? "ring-2 ring-primary" : "hover:scale-105",
+                  )}
                   style={{ backgroundColor: c }}
                 />
               ))}

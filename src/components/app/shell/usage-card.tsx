@@ -36,7 +36,7 @@ export function UsageCard({
           <button
             type="button"
             onClick={() => void usage.refetch()}
-            className="shrink-0 font-medium text-primary hover:underline"
+            className="shrink-0 rounded-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {t("common.retry")}
           </button>
@@ -68,7 +68,7 @@ export function UsageCard({
             <button
               type="button"
               onClick={onUpgrade}
-              className="mt-1.5 text-2xs font-medium text-primary hover:underline"
+              className="mt-1.5 rounded-sm text-2xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               {t("usage.upgrade")}
             </button>

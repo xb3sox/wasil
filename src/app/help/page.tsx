@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { buttonVariants } from "@/components/ui/button";
@@ -26,6 +27,12 @@ const COPY = {
     contact: "Didn't find what you need? Email us:",
   },
 } as const;
+
+// Without this export /help inherited the landing hero title in SERPs.
+export const metadata: Metadata = {
+  title: "مركز المساعدة — واصل AI | Help Center — Wasil AI",
+  description: "أجوبة سريعة عن أكثر الأسئلة شيوعًا حول واصل AI. Quick answers to the most common questions about Wasil AI.",
+};
 
 export default async function HelpPage() {
   const saved = (await cookies()).get("wasil_lang")?.value;

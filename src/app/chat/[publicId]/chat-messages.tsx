@@ -1,7 +1,7 @@
 "use client";
 // Share page message list — MessageScroller block with user/assistant/system
-// bubbles, per-message CSAT thumbs and the prompt starters. Follow/jump and
-// sending live in the parent.
+// bubbles, per-message timestamps, CSAT thumbs and the prompt starters.
+// Follow/jump and sending live in the parent.
 
 import {
   MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
@@ -9,8 +9,10 @@ import {
 } from "@/components/ui/message-scroller";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Marker, MarkerContent } from "@/components/ui/marker";
+import { Markdown } from "@/components/shared/markdown";
 import { CHROME } from "./chat-chrome";
 import { ThumbIcon, TypingDots } from "./chat-icons";
+import { formatMsgTime } from "./chat-session";
 import type { ChatMsg, SharePageConfig } from "./chat-session";
 import type { ChatStrings } from "./chat-session";
 
@@ -20,6 +22,7 @@ export function ChatMessages({
   messages,
   config,
   strings,
+  rtl,
   assistantTint,
   assistantBorder,
   onRate,
@@ -29,12 +32,24 @@ export function ChatMessages({
   messages: ChatMsg[];
   config: SharePageConfig;
   strings: Strings;
+  /** Page direction — picks the timestamp locale (ar/en). */
+  rtl: boolean;
   assistantTint: string;
   assistantBorder: string;
   onRate: (msgKey: string, serverId: string, rating: "UP" | "DOWN") => void;
   onSend: (text: string) => void;
   showSuggestions: boolean;
 }) {
+  // Muted per-message clock — null for pending/local rows without a server ts.
+  const timeOf = (m: ChatMsg) => {
+    const time = formatMsgTime(m.createdAt, rtl);
+    return time ? (
+      <span className={`px-1 text-2xs leading-none ${CHROME.placeholder}`} dir="auto">
+        {time}
+      </span>
+    ) : null;
+  };
+
   return (
     <>
       {/* ── Messages — MessageScroller owns follow + jump-to-latest ── */}
@@ -48,14 +63,17 @@ export function ChatMessages({
               {messages.map((m) => (
                 <MessageScrollerItem key={m.key} messageId={m.key}>
                 {m.role === "user" ? (
-                  <Bubble align="end" variant="outline" className="max-w-[85%] border-none shadow-none">
-                    <BubbleContent
-                      className="rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-white"
-                      style={{ backgroundColor: config.color }}
-                    >
-                      <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
-                    </BubbleContent>
-                  </Bubble>
+                  <div className="flex flex-col items-end gap-0.5">
+                    <Bubble align="end" variant="outline" className="max-w-[85%] border-none shadow-none">
+                      <BubbleContent
+                        className="rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-white"
+                        style={{ backgroundColor: config.color }}
+                      >
+                        <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
+                      </BubbleContent>
+                    </Bubble>
+                    {timeOf(m)}
+                  </div>
                 ) : m.role === "system" ? (
                   <Marker className="justify-center">
                     <MarkerContent
@@ -78,10 +96,16 @@ export function ChatMessages({
                             <span className="sr-only">{strings.thinking}</span>
                           </>
                         ) : (
-                          <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
+                          // Agent copy is markdown-authored (GFM) — rendered,
+                          // not shown raw. Streaming tail re-renders per delta;
+                          // react-markdown's parse is cheap at chat scale.
+                          <div dir="auto" className="break-words">
+                            <Markdown content={m.content} onDark={false} />
+                          </div>
                         )}
                       </BubbleContent>
                     </Bubble>
+                    {timeOf(m)}
                     {/* CSAT — per-message thumbs on persisted AI replies only
                         (never staff replies, mirroring the widget) */}
                     {m.serverId && !m.pending && !m.staff && (
@@ -129,7 +153,7 @@ export function ChatMessages({
                       key={p}
                       type="button"
                       onClick={() => onSend(p)}
-                      className={`rounded-full ${CHROME.surface} px-3.5 py-2 text-start text-xs leading-relaxed ${CHROME.body} transition-colors ${CHROME.hover}`}
+                      className={`rounded-full border ${CHROME.surface} px-3.5 py-2 text-start text-xs leading-relaxed ${CHROME.body} transition-colors ${CHROME.hover}`}
                       style={{ borderColor: assistantBorder }}
                       dir="auto"
                     >

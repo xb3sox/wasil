@@ -58,7 +58,7 @@ export function TrialBanner({
               type="button"
               onClick={onDismiss}
               aria-label={t("common.close")}
-              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent"
+              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <X className="size-4" aria-hidden />
             </button>

@@ -59,7 +59,15 @@ export function NotificationsBell({
               corner; -end-* keeps it on the trailing side in RTL and LTR. */}
           <Popover open={open} onOpenChange={onOpenChange}>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" className="relative size-10" aria-label={t("notif.a11yBell")} title={t("notif.a11yBell")}>
+              {/* The count is folded into the accessible name — the badge is
+                  aria-hidden, so SR users hear "3 unread", not just "bell". */}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative size-10"
+                aria-label={unreadCount > 0 ? t("notif.a11yBellUnread", { count: fmtNumber(unreadCount, lang) }) : t("notif.a11yBell")}
+                title={unreadCount > 0 ? t("notif.a11yBellUnread", { count: fmtNumber(unreadCount, lang) }) : t("notif.a11yBell")}
+              >
                 <Bell className="size-4.5" aria-hidden />
                 {unreadCount > 0 && (
                   <span
@@ -78,7 +86,7 @@ export function NotificationsBell({
                   <button
                     type="button"
                     onClick={() => void onMarkAllRead()}
-                    className="flex min-h-9 items-center text-xs font-medium text-primary hover:underline"
+                    className="flex min-h-9 items-center rounded-sm px-1 text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   >
                     {t("notif.markAllRead")}
                   </button>

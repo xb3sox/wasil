@@ -74,11 +74,12 @@ function Bubble({
 }
 
 function TypingBubble({ side }: { side: Side }) {
-  const { t } = useI18n();
+  // No role here — the parent mock is one role="img" landmark; a nested
+  // role="status" conflicted (role=img already hides children from the SR).
+  // The typing state is decorative in the demo; nothing to announce.
   return (
     <div
-      role="status"
-      aria-label={t("landing.chatTyping")}
+      aria-hidden
       className={cn(
         "flex items-center gap-1.5 rounded-2xl border bg-card px-3.5 py-3 shadow-sm",
         side === "customer" ? "self-start rounded-es-md" : "self-end rounded-ee-md",

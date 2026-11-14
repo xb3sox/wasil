@@ -313,6 +313,9 @@ export default function ChatClient({
                       ...x,
                       pending: false,
                       serverId: typeof ev.messageId === "string" ? ev.messageId : x.serverId,
+                      // The done frame carries the persisted row's timestamp —
+                      // streaming replies get the same clock as hydrated rows.
+                      createdAt: typeof ev.createdAt === "string" ? ev.createdAt : x.createdAt,
                     }
                   : x,
               ),
@@ -400,6 +403,7 @@ export default function ChatClient({
         messages={messages}
         config={config}
         strings={strings}
+        rtl={rtl}
         assistantTint={assistantTint}
         assistantBorder={assistantBorder}
         onRate={rate}

@@ -298,6 +298,42 @@ export interface LeadDTO {
   updatedAt: string;
 }
 
+/** Contacts directory row (GET /api/contacts) — rolled-up activity counts. */
+export interface ContactDTO {
+  id: string;
+  orgId: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  visitorId: string | null;
+  channel: string | null;
+  conversationCount: number;
+  leadCount: number;
+  appointmentCount: number;
+  lastConversationAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Enriched detail (GET /api/contacts?id=…) — the linked conversations + leads. */
+export interface ContactDetailDTO extends ContactDTO {
+  conversations: {
+    id: string;
+    title: string | null;
+    status: string;
+    channel: string | null;
+    agentName: string;
+    lastMessageAt: string;
+  }[];
+  leads: {
+    id: string;
+    name: string;
+    status: string;
+    interest: string | null;
+    createdAt: string;
+  }[];
+}
+
 export interface AppointmentDTO {
   id: string;
   orgId: string;

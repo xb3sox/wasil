@@ -146,7 +146,16 @@ export function PlatformView() {
                 <TableBody>
                   {filtered.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">—</TableCell>
+                      <TableCell colSpan={8} className="py-2">
+                        {/* Named zero state — a bare "—" cell gave no reason and
+                            no way out when the search filters matched nothing. */}
+                        <div className="flex flex-col items-center gap-2 py-6 text-center">
+                          <p className="text-sm text-muted-foreground">{t("pl.noMatch")}</p>
+                          <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setSearch("")}>
+                            {t("pl.clearSearch")}
+                          </Button>
+                        </div>
+                      </TableCell>
                     </TableRow>
                   ) : (
                     filtered.map((tn) => {
@@ -161,11 +170,8 @@ export function PlatformView() {
                                 {tn.isDemo ? (
                                   <Badge variant="secondary" className="px-1.5 py-0 text-3xs">{t("pl.demoTag")}</Badge>
                                 ) : null}
-                                {status === "suspended" ? (
-                                  <Badge variant="destructive" className="px-1.5 py-0 text-3xs">{t("pl.suspended")}</Badge>
-                                ) : status === "trial" ? (
-                                  <Badge variant="warning" className="px-1.5 py-0 text-3xs">{t("pl.trial")}</Badge>
-                                ) : null}
+                                {/* Status lives once, in its own column — the name-cell
+                                    badge duplicate read as clutter on every row. */}
                               </div>
                               <div dir="ltr" className="truncate text-xs text-muted-foreground text-start">{tn.slug}</div>
                             </div>
@@ -214,8 +220,16 @@ export function PlatformView() {
                               ) : (
                                 <AlertDialog>
                                   <AlertDialogTrigger asChild>
-                                    {/* span carries the tooltip — a disabled button swallows pointer events */}
-                                    <span title={tn.isDemo ? t("pl.demoProtected") : undefined} className="inline-flex">
+                                    {/* span carries the affordance — a disabled button
+                                        swallows pointer events; tabIndex + aria-label
+                                        keep the demo-protection reason keyboard/SR
+                                        reachable (title alone is not). */}
+                                    <span
+                                      title={tn.isDemo ? t("pl.demoProtected") : undefined}
+                                      className="inline-flex"
+                                      tabIndex={tn.isDemo ? 0 : undefined}
+                                      aria-label={tn.isDemo ? t("pl.demoProtected") : undefined}
+                                    >
                                       <Button variant="destructive" size="sm" disabled={tn.isDemo || rowPending}>
                                         {t("pl.suspend")}
                                       </Button>

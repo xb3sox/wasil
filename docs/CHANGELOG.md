@@ -5,6 +5,71 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-090] — 2026-11-14 — E2E UX/UI polish: orphaned journeys wired, dead surfaces deleted, shadcn consistency sweep
+
+- **Repo truth-finding first**: 3 parallel read-only audits (dashboard
+  views / settings+shell+auth / marketing+shared+public surfaces) on top of
+  a full `rg`-verified dead-code map. `tsc` was failing with ~35 errors —
+  every one in an orphaned surface.
+- **Deleted 17 dead files**: the 935-line `marketing/sections.tsx` monolith
+  (zero importers since the ISSUE-087 split), campaigns view + its 4 API
+  routes (the "send" route never transmits but records `delivered` counts —
+  shipping it would fabricate engagement; re-scope before rebuild),
+  `api/insights`, dead `login-client`/`help-sheet` (stale file-upload claim),
+  `ui/carousel` + `ui/form` (deps never installed), `ui/toast` + `ui/toaster`
+  + `hooks/use-toast` (Radix toast trio — sonner is the one toast system),
+  `list-controls`/`brand-loader`/`logo-img`/`gated-button`/`chart-config`,
+  `border-beam` residue, and the drifted `lib/nav-config` duplicate.
+  Webhook-replay tests repaired to the renamed API (`markReplaySeen`,
+  `resetReplayCacheForTests`, `REPLAY_WINDOW_SEC`).
+- **Contacts journey shipped** (was fully built but unreachable): DTOs +
+  `api.contacts` client + `chatfix` dict finally registered in
+  `DICT_SOURCES` + View/nav (business group, BookUser)/view-host/overview
+  role map; view polish: shared `SearchField`, `ErrRetry` ×2, flex+gap,
+  kit focus rings.
+- **⌘K command palette live** (fully built, never mounted): import fixed to
+  `shell/nav-config`, `cmd.*` dict added (ar/en), `agentWizardOpen` store
+  flag + consume-on-see in agents-view, palette mounted at app-shell root
+  with the ⌘K hook and topbar trigger.
+- **Public share page upgrades**: suggestion-chip border was a no-op
+  (missing `border` class) — fixed; AI replies now render **GFM markdown**
+  via the previously-dead `shared/markdown.tsx` (react-markdown +
+  remark-gfm adopted; in-app `ChatBubble` uses the same renderer with onDark
+  tints); **per-message timestamps** flow from thread rows AND the SSE
+  `done` frame (new `createdAt` on StreamEvent) — muted clock under both
+  bubbles, locale-aware; composer auto-grow; BrandMark replaces the inline
+  "و" chip on the unavailable card; stray gray literals folded into
+  `CHROME.hoverMuted`.
+- **Consistency sweep**: `Spinner + disabled` submit loading on 7 text-only
+  sites; WhatsApp connect validation reachable (live hint while typing);
+  danger zone + sandbox banner → kit `Alert`; workspace form →
+  `Field/FieldGroup`; webhook create/edit live hints; platform search-empty
+  zero state + clear action + badge de-dup + keyboard-reachable
+  demo-protection; overview KPI grid 6/5 columns (no ragged xl cell);
+  8 focus-visible-ring sites; bell unread count in the aria-label;
+  `/login` in-place language switcher; PageHeader wraps instead of
+  truncating; `globals.css` dead utilities removed; legal body promoted to
+  the primary reading surface + "Last updated" line; `/help` metadata;
+  audit-tab cell/header alignment; service-tag removal → X icon button;
+  hero chat mock nested `role` conflict resolved.
+- **Environment drift repaired (non-destructive)**: `db:push` was blocked —
+  `Invite.tokenHash`/`tokenPrefix` backfilled (2 REVOKED rows; tokens
+  unusable either way), 4 duplicate `(orgId, phone)` Contact rows merged
+  into their oldest row (conversations/leads/appointments re-pointed).
+  Every login 500 (`Session.userAgent` missing) is gone.
+- **Rejected with rationale**: `next/font` migration (parity needs its own
+  verified round), cookie-sync in error boundaries (hydration mismatch on
+  SSR-thrown errors), `EmptyState` inside data-table cells (component owns
+  a card wrapper; in-table pattern is coherent).
+- Gates: `tsc` **0 errors** (was ~35) / `eslint` **0 errors** (11
+  pre-existing tooling warnings) / vitest **300 passed** (incl. the repaired
+  webhook-replay suite) / `rg` residue sweep clean / browser
+  (agent-browser) AR+EN × light+dark × desktop+390px: landing, login,
+  overview, Contacts, agents, ⌘K palette (navigate + wizard action), share
+  page live AI reply (markdown list + link + timestamps + CSAT) — zero
+  horizontal overflow, zero console errors. Not click-exercised: contacts
+  sheet detail/pagination, rate/2FA flows.
+
 ## [ISSUE-089] — 2026-11-14 — Repo cleanup: oversized-file splits + homepage motion-law & premium pass
 
 - **Repo cleanup (ISSUE-087 protocol, 2 workstreams)**: the remaining 8

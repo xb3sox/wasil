@@ -9,6 +9,7 @@ export type View =
   | "knowledge"
   | "inbox"
   | "leads"
+  | "contacts"
   | "appointments"
   | "analytics"
   | "channels"
@@ -24,6 +25,7 @@ const VIEWS: View[] = [
   "knowledge",
   "inbox",
   "leads",
+  "contacts",
   "appointments",
   "analytics",
   "channels",
@@ -81,6 +83,10 @@ interface AppState {
   // Same contract for agent-detail's four dirty tab forms — without it a
   // sidebar navigation silently discards the draft the tab guard protects.
   agentDirty: boolean;
+  // ⌘K palette requests the create-agent wizard: the flag crosses the view
+  // boundary (palette lives in app-shell, the wizard's local state in
+  // agents-view), so agents-view consumes + clears it on mount/update.
+  agentWizardOpen: boolean;
   setUser: (u: AuthUser | null) => void;
   setActiveOrg: (org: OrgDTO | null, role: Role | null) => void;
   navigate: (view: View, opts?: { agentId?: string; conversationId?: string }) => void;
@@ -90,6 +96,7 @@ interface AppState {
   setAgentDirty: (dirty: boolean) => void;
   setSidebarOpen: (open: boolean) => void;
   setOrgSelectorOpen: (open: boolean) => void;
+  setAgentWizardOpen: (open: boolean) => void;
 }
 
 export const useApp = create<AppState>((set, get) => ({
@@ -103,6 +110,7 @@ export const useApp = create<AppState>((set, get) => ({
   orgSelectorOpen: false,
   settingsDirty: false,
   agentDirty: false,
+  agentWizardOpen: false,
   setUser: (user) => set({ user }),
   setActiveOrg: (activeOrg, activeRole) => set({ activeOrg, activeRole }),
   applyNavigation: (view, opts) =>
@@ -162,6 +170,7 @@ export const useApp = create<AppState>((set, get) => ({
   setAgentDirty: (agentDirty) => set({ agentDirty }),
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   setOrgSelectorOpen: (orgSelectorOpen) => set({ orgSelectorOpen }),
+  setAgentWizardOpen: (agentWizardOpen) => set({ agentWizardOpen }),
 }));
 
 /** Permission helpers shared by all modules. */

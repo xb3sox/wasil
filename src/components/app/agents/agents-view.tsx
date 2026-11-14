@@ -30,6 +30,11 @@ export function AgentsView() {
   const { t } = useI18n();
   const navigate = useApp((s) => s.navigate);
   const activeRole = useApp((s) => s.activeRole);
+  // ⌘K palette "Create agent" action — the flag crosses the view boundary.
+  // Consume-on-see: flip the local wizard open, then clear the store flag so
+  // a later palette invocation re-fires even while already on this view.
+  const paletteWizardOpen = useApp((s) => s.agentWizardOpen);
+  const setPaletteWizardOpen = useApp((s) => s.setAgentWizardOpen);
   const qc = useQueryClient();
   const canManage = can(activeRole, "AGENT_MANAGER");
   // DELETE /api/agents/[id] is ADMIN-gated server-side — the menu item is
@@ -40,6 +45,13 @@ export function AgentsView() {
   const [wizardOpen, setWizardOpen] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<AgentDTO | null>(null);
   const [togglingId, setTogglingId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (paletteWizardOpen) {
+      setWizardOpen(true);
+      setPaletteWizardOpen(false);
+    }
+  }, [paletteWizardOpen, setPaletteWizardOpen]);
 
   const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
   const agents = agentsQ.data ?? [];

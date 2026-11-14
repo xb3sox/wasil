@@ -3,7 +3,7 @@
 import { readUiLang } from "./store";
 import type {
   AgentDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
-  ApiKeyDTO, ChannelDTO, Citation, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
+  ApiKeyDTO, ChannelDTO, Citation, ContactDTO, ContactDetailDTO, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
   MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlatformOverview, PlanId, TeamMemberDTO,
   UsageRecordDTO, UsageSummary, WebhookEndpointDTO, WebhookEvent,
 } from "./types";
@@ -224,6 +224,14 @@ const listLeadsPage = (params?: { status?: string; q?: string; offset?: number; 
   return get<{ leads: LeadDTO[]; hasMore: boolean }>(`/api/leads${qs ? `?${qs}` : ""}`);
 };
 
+const listContactsPage = (params?: { q?: string; offset?: number }) => {
+  const sp = new URLSearchParams();
+  if (params?.q) sp.set("q", params.q);
+  if (params?.offset) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return get<{ contacts: ContactDTO[]; hasMore: boolean }>(`/api/contacts${qs ? `?${qs}` : ""}`);
+};
+
 const listAppointmentsPage = (params?: { status?: string; offset?: number; conversationId?: string }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
@@ -363,6 +371,11 @@ export const api = {
     update: (id: string, data: Partial<{ status: string; notes: string | null; interest: string | null; assignedUserId: string | null; name: string; phone: string | null; email: string | null }>) =>
       patch<LeadDTO>(`/api/leads/${id}`, data),
     remove: (id: string) => del<{ ok: true }>(`/api/leads/${id}`),
+  },
+  contacts: {
+    list: listContactsPage,
+    /** Enriched detail — null when the id is foreign or unknown (no 404 noise). */
+    get: (id: string) => get<{ contact: ContactDetailDTO | null }>(`/api/contacts?id=${encodeURIComponent(id)}`),
   },
   appointments: {
     /** @deprecated array view — use {@link listPage} when wiring load-more. */

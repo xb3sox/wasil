@@ -3,7 +3,7 @@
 // the message form and the optional branding line. Streaming and state live
 // in the parent.
 
-import type * as React from "react";
+import * as React from "react";
 import { CHROME } from "./chat-chrome";
 import { SendIcon, UsersIcon } from "./chat-icons";
 import type { SessionInfo, SharePageConfig } from "./chat-session";
@@ -40,6 +40,17 @@ export function ChatComposer({
   assistantTint: string;
   assistantBorder: string;
 }) {
+  // Auto-grow: the field tracks its content up to the reserved max-h-28
+  // (112px), then scrolls internally — a long draft is never clipped to one
+  // silent row.
+  const taRef = React.useRef<HTMLTextAreaElement>(null);
+  React.useEffect(() => {
+    const el = taRef.current;
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [input]);
+
   return (
     <>
       {/* ── Composer ── */}
@@ -81,6 +92,7 @@ export function ChatComposer({
               >
                 <textarea
                   id="wasil-composer"
+                  ref={taRef}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {

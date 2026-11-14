@@ -31,11 +31,21 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
         {lang === "en" ? "Wasil AI" : "واصل AI"}
       </Link>
       <h1 className="text-2xl font-bold tracking-tight rtl:tracking-normal">{title}</h1>
-      <span className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning">
-        <Scale className="size-3.5" aria-hidden />
-        {l.legalDraftBadge}
-      </span>
-      <article className="mt-5 whitespace-pre-line text-sm leading-loose text-muted-foreground">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning">
+          <Scale className="size-3.5" aria-hidden />
+          {l.legalDraftBadge}
+        </span>
+        {/* Reading-surface metadata — legal documents need a fixed reference
+            point; without it the page reads as undated and mutable. */}
+        <span className="text-xs text-muted-foreground">
+          {lang === "ar" ? "آخر تحديث: نوفمبر 2026" : "Last updated: November 2026"}
+        </span>
+      </div>
+      {/* Body is the PRIMARY reading surface — foreground/80, not the muted
+          secondary tone (long-form text at muted contrast was the audit's
+          top reading-experience finding). Muted stays for metadata. */}
+      <article className="mt-5 whitespace-pre-line text-[15px] leading-loose text-foreground/80">
         {body}
       </article>
       {/* shadcn Separator — was a raw <hr>. */}

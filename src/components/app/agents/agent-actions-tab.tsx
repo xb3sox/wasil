@@ -203,13 +203,16 @@ export function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { ag
                   {services.map((s) => (
                     <Badge key={s} variant="secondary" className="gap-1 py-1 ps-2.5">
                       {s}
+                      {/* Kit removal affordance — X icon in a ghost chip button
+                          (was a bare × text glyph, off-grammar with the
+                          channels-tab removal buttons). */}
                       <button
                         type="button"
                         onClick={() => setServices((prev) => prev.filter((x) => x !== s))}
-                        className="text-muted-foreground transition-colors hover:text-destructive"
+                        className="flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-destructive focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                         aria-label={`${t("common.remove")}: ${s}`}
                       >
-                        ×
+                        <X className="size-3" aria-hidden />
                       </button>
                     </Badge>
                   ))}

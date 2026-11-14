@@ -154,7 +154,7 @@ export function InboxListPane({
                     </div>
                     <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                       <span
-                        className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status])}
+                        className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")}
                         role="img"
                         aria-label={t(`status.${c.status}`)}
                       />

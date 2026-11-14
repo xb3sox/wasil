@@ -1,0 +1,175 @@
+"use client";
+// CommandPalette (ISSUE-059-B2) — global ⌘K/Ctrl+K launcher over the shadcn
+// Dialog+Command kit. Sources share ONE config with the sidebar
+// (shell/nav-config) so role gating and group labels can never drift between
+// the two surfaces.
+import * as React from "react";
+import { useTheme } from "next-themes";
+import {
+  Bot,
+  Languages,
+  Moon,
+  Search,
+  Sun,
+} from "lucide-react";
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+} from "@/components/ui/command";
+import { Kbd } from "@/components/ui/kbd";
+import { can, useApp } from "@/lib/store";
+import { GROUP_LABEL, NAV, type NavItem } from "./shell/nav-config";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+const PALETTE_GROUPS: NavItem["group"][] = ["work", "intelligence", "business", "admin"];
+
+export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t, lang, setLang } = useI18n();
+  const activeRole = useApp((s) => s.activeRole);
+  const user = useApp((s) => s.user);
+  const navigate = useApp((s) => s.navigate);
+  const setAgentWizardOpen = useApp((s) => s.setAgentWizardOpen);
+  const { resolvedTheme, setTheme } = useTheme();
+
+  // Global shortcut lives in app-shell; this palette only renders the dialog.
+  const run = React.useCallback(
+    (fn: () => void) => {
+      onOpenChange(false);
+      fn();
+    },
+    [onOpenChange],
+  );
+
+  const isPlatformAdmin = !!user?.isPlatformAdmin;
+  const navItems = NAV.filter((n) => can(activeRole, n.minRole) && (!n.requiresPlatformAdmin || isPlatformAdmin));
+  const canManageAgents = can(activeRole, "AGENT_MANAGER");
+
+  return (
+    <CommandDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("cmd.open")}
+      description={t("cmd.placeholder")}
+      className="sm:max-w-lg"
+    >
+      {/* dir lives on <html> — cmdk renders fine in RTL; the input mirrors automatically. */}
+      <CommandInput placeholder={t("cmd.placeholder")} />
+      <CommandList className="scroll-slim">
+        <CommandEmpty>{t("cmd.empty")}</CommandEmpty>
+
+        {canManageAgents ? (
+          <>
+            <CommandGroup heading={t("cmd.actions")}>
+              <CommandItem
+                value={`action ${t("cmd.createAgent")} agent wizard`}
+                onSelect={() => run(() => { navigate("agents"); setAgentWizardOpen(true); })}
+              >
+                <Bot aria-hidden />
+                <span className="flex-1">
+                  <span className="block text-sm font-medium">{t("cmd.createAgent")}</span>
+                  <span className="block text-xs text-muted-foreground">{t("cmd.createAgentDesc")}</span>
+                </span>
+              </CommandItem>
+              <CommandItem
+                value={`action ${t("a11y.switchLang")} language ${lang}`}
+                onSelect={() => run(() => setLang(lang === "ar" ? "en" : "ar"))}
+              >
+                <Languages aria-hidden />
+                <span className="flex-1">{t("a11y.switchLang")}</span>
+              </CommandItem>
+              <CommandItem
+                value={`action ${t("a11y.toggleTheme")} theme dark light`}
+                onSelect={() => run(() => setTheme(resolvedTheme === "dark" ? "light" : "dark"))}
+              >
+                {resolvedTheme === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}
+                <span className="flex-1">{t("a11y.toggleTheme")}</span>
+              </CommandItem>
+            </CommandGroup>
+            <CommandSeparator />
+          </>
+        ) : null}
+
+        {PALETTE_GROUPS.map((g) => {
+          const gItems = navItems.filter((n) => n.group === g);
+          if (!gItems.length) return null;
+          return (
+            <CommandGroup key={g} heading={t(GROUP_LABEL[g])}>
+              {gItems.map((item) => (
+                <CommandItem
+                  key={item.view}
+                  value={`nav ${t(item.labelKey)} ${item.view}`}
+                  onSelect={() => run(() => navigate(item.view))}
+                >
+                  <item.icon aria-hidden />
+                  <span className="flex-1">{t(item.labelKey)}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          );
+        })}
+      </CommandList>
+
+      {/* Footer hints — kit Kbd; pure decoration but mirrors OS convention. */}
+      <div className={cn("flex items-center justify-between gap-2 border-t px-3 py-2 text-[11px] text-muted-foreground")}>
+        <span className="flex items-center gap-1.5">
+          <Search className="size-3" aria-hidden />
+          {t("cmd.placeholder")}
+        </span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-hidden>
+          <span className="flex items-center gap-1">
+            <Kbd>↑</Kbd>
+            <Kbd>↓</Kbd>
+            {t("cmd.hintNav")}
+          </span>
+          <span className="flex items-center gap-1">
+            <Kbd>↵</Kbd>
+            {t("cmd.hintSelect")}
+          </span>
+          <span className="flex items-center gap-1">
+            <Kbd>esc</Kbd>
+            {t("cmd.hintClose")}
+          </span>
+        </div>
+      </div>
+    </CommandDialog>
+  );
+}
+
+/** Topbar trigger — outline button with the ⌘K hint (icon-only on mobile). */
+export function CommandPaletteTrigger({ onOpen }: { onOpen: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={t("cmd.open")}
+      aria-keyshortcuts="Meta+K Control+K"
+      className="flex min-h-9 items-center gap-2 rounded-lg border bg-muted/40 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-8"
+    >
+      <Search className="size-4 shrink-0" aria-hidden />
+      <span className="hidden md:inline">{t("cmd.placeholder")}</span>
+      {/* dir=ltr pins ⌘K — bidi scrambles the ⌘/K order inside RTL layout. */}
+      <Kbd className="hidden md:inline-flex" dir="ltr">⌘K</Kbd>
+    </button>
+  );
+}
+
+/** Global ⌘K / Ctrl+K binding — mounted once by app-shell. */
+export function useCommandPaletteKey(onToggle: () => void) {
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        onToggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onToggle]);
+}

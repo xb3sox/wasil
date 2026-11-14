@@ -51,7 +51,7 @@ export function ChatHeader({
             disabled={!canDownload}
             aria-label={strings.saveTranscript}
             title={strings.saveTranscript}
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${CHROME.muted} transition-colors ${CHROME.hover} hover:text-gray-700 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent`}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${CHROME.muted} transition-colors ${CHROME.hover} ${CHROME.hoverMuted} disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent`}
           >
             <DownloadIcon className="h-[18px] w-[18px]" />
             <span className="sr-only">{strings.saveTranscript}</span>
@@ -61,7 +61,7 @@ export function ChatHeader({
             onClick={() => onToggleLang(rtl ? "en" : "ar")}
             aria-label={strings.langToggle}
             title={strings.langToggle}
-            className={`flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold ${CHROME.secondary} transition-colors ${CHROME.hover} hover:text-gray-800`}
+            className={`flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold ${CHROME.secondary} transition-colors ${CHROME.hover} ${CHROME.hoverMuted}`}
           >
             {rtl ? "English" : "العربية"}
           </button>

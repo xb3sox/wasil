@@ -203,7 +203,7 @@ export function AnalyticsView() {
       {/* Full-query failure — never show the "all zeros / nothing here" state,
           which would actively mislead the user into thinking the account is empty. */}
       {analytics.isError && !data ? (
-        <ErrRetry onRetry={() => void analytics.refetch()} />
+        <ErrRetry onRetry={() => void analytics.refetch()} errorMessage={errorMessage(analytics.error)} />
       ) : (
       <>
       {/* KPI grid — 9 cards land as a clean 3×3 on sm+ */}
@@ -368,7 +368,8 @@ export function AnalyticsView() {
             ))}
           </div>
         ) : !data?.agents.length ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">{t("an.noAgents")}</p>
+          // Named zero state — one empty-state grammar across chart cards.
+          <EmptyState title={t("an.noAgents")} compact />
         ) : (
           <div className="scroll-slim overflow-x-auto">
             <Table>

@@ -51,6 +51,10 @@ const LeadsView = dynamic(() => import("../leads/leads-view").then((m) => m.Lead
   ssr: false,
   loading: () => <LocalizedPageSpinner />,
 });
+const ContactsView = dynamic(() => import("../contacts/contacts-view").then((m) => m.ContactsView), {
+  ssr: false,
+  loading: () => <LocalizedPageSpinner />,
+});
 const AppointmentsView = dynamic(() => import("../appointments/appointments-view").then((m) => m.AppointmentsView), {
   ssr: false,
   loading: () => <LocalizedPageSpinner />,
@@ -92,6 +96,7 @@ export function ViewHost({
           cross-view navigation. */}
       {view === "inbox" && <InboxView key={conversationId ?? "inbox"} />}
       {view === "leads" && <LeadsView />}
+      {view === "contacts" && <ContactsView />}
       {view === "appointments" && <AppointmentsView />}
       {view === "analytics" && <AnalyticsView />}
       {view === "channels" && <ChannelsView />}

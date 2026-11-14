@@ -1,0 +1,58 @@
+# Wasil AI — واصل AI — PROGRESS.md
+
+Concise changelog. Full round-by-round history: `docs/archive/PROGRESS-rounds-1-10.md`.
+Decisions: `DECISIONS.md` · Product scope: `TASKS.md` · Roadmap: `docs/issues/`.
+
+## Current status (2026-11-06)
+
+- Core platform complete & verified: auth/tenancy, agent builder, knowledge+RAG, widget,
+  inbox+handoff, WhatsApp sandbox pipeline, leads/appointments, analytics, billing sandbox.
+- Automated regression suite landed (ISSUE-031): **138 tests green** via `bun run test`
+  (tenant-isolation & security pins; commits `73c0846` + hardening `4846ad2`).
+- **Known open bug:** knowledge file upload — client posts to `/api/knowledge/upload`
+  (`src/lib/api.ts:323`) but the route is absent from the tree → 404. Fix scoped in ISSUE-015.
+- Production-readiness roadmap: 39 agent-ready issues in `docs/issues/` (gate = ISSUE-036).
+  Externally blocked: live WhatsApp (Meta), Saudi PSP, ZATCA, native shells.
+
+## Changelog (one entry per review round; newest first)
+
+- **Round 10** — Production 500 root-caused (env-only): `AUTH_SECRET` auto-generated + persisted
+  beside the DB, `APP_URL` gated on email config (D19). OOM defense tuned by measurement
+  (512MB Turbopack / 768MB heap / 1.72GB anon guard @15s, D18a). Full load validation green
+  (0 failures, 0 kernel kills, 8min sampling).
+- **Round 9** — Widget rating hydration + double-rating fix; Select checkmark overlap (RTL+LTR);
+  last RTL physical-class leak; dev-server OOM root-cause + watchdog v3 (D18); docs aligned to stack.
+- **Round 8** — Restored missing `/api/knowledge/upload` route (later dropped from the tree —
+  see Current status); CSRF same-origin proof for bodyless cookie POSTs (D15); widget session
+  token hash-at-rest + echo-verify handshake (D14); quota reserve→settle→release (D16); URL sync
+  for views; settings dirty-guard; 17 more UI/a11y fixes.
+- **Round 7** — Session tokens hashed at rest; widget capability token redesign (256-bit server
+  token, POST polling); WhatsApp tenant routing by indexed `phoneNumberId` (no newest-org fallback);
+  hot-path indexes; widget SSE error localization.
+- **Round 6** — Visitor messages persisted before human-handling guard; per-conversation turn
+  serialization; in-flight turns respect takeover/pause; single directive scrubber for stream+persist;
+  bounded URL ingestion; complete PDPL export; 26 more fixes.
+- **Round 5** — Org-wide knowledge sources (`agentId:null`) reachable; public widget route
+  rate-limits before body parse (bounded reader); AI provider timeouts (total+idle); visitor
+  reply poll endpoint (staff replies reach widget <5s); role-aware overview.
+- **Round 4** — WhatsApp GET verify across all orgs; file-upload route first ship; demo seed
+  quota-enforced; typed agent `actions`/`widgetConfig` schemas; invite `@@unique([orgId,email])`;
+  inbox draft-leak fixes.
+- **Round 3** — Invite deep-links fixed (email-bound); PDPL export payload; widget CORS + absolute
+  API base; body-size caps everywhere; timing-safe HMAC; playground quota + agent binding; WCAG AA
+  token contrast pass.
+- **Round 2** — WhatsApp webhook actually executes turns (P0: async generator never drained);
+  engine-level quota guard (org + per-agent caps); SSRF redirect re-validation + DNS checks;
+  cross-tenant webhook routing fix; providerMessageId idempotency.
+- **Round 1** — Dual-mode sessions (bearer + SameSite=None cookie) for embedded contexts;
+  first-org creation unblocked (requireUser); clientIp spoofing closed; widget zombie-launcher fix.
+
+## Verification (standing)
+
+| Check | Command | Status |
+|---|---|---|
+| Tests | `bun run test` | 138 passed, 2 todo |
+| Types | `bun run typecheck` | 0 errors |
+| Lint | `bun run lint` | 0 errors, 1 benign warning |
+| Load/memory | `scripts/load-validate.sh` | 0 failed requests, 0 OOM kills, anon 1.44–1.57GB |
+| Browser E2E | manual rounds 1–10 + golden path | green (see archive) |

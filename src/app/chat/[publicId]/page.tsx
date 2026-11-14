@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { parseJson } from "@/lib/server/json";
 import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
 import { sharepage } from "@/lib/i18n/dicts/sharepage";
+import { BrandMark } from "@/components/shared/brand-mark";
 import ChatClient, { type SharePageConfig } from "./chat-client";
 import type { WidgetConfig } from "@/lib/types";
 
@@ -60,12 +61,9 @@ export default async function AgentSharePage({ params }: PageParams) {
         {/* R3 (FE-4): D20 grants the share page rounded-2xl p-6 (rounded-3xl
             p-8 is reserved for the marketing CTA band). */}
         <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
-          <div
-            className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-bold text-white"
-            style={{ backgroundColor: WIDGET_DEFAULT_COLOR }}
-            aria-hidden
-          >
-            و
+          {/* Real platform mark — was an inline-hex "و" glyph chip (brand drift). */}
+          <div className="mx-auto mb-4 flex justify-center">
+            <BrandMark size={56} rounded="rounded-2xl" className="shadow-sm" />
           </div>
           <h1 className="text-lg font-semibold text-foreground">{dict.notAvailable}</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{dict.notAvailableDesc}</p>

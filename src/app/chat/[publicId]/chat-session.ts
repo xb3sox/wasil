@@ -78,6 +78,8 @@ export interface ChatMsg {
   pending?: boolean;
   /** Persisted server message id (SSE "done" / poll row) — unlocks CSAT. */
   serverId?: string;
+  /** Persisted row timestamp — rendered as a muted per-message time. */
+  createdAt?: string;
   /** AGENT (human staff) reply — never gets CSAT thumbs, like the widget. */
   staff?: boolean;
   rating?: "UP" | "DOWN";
@@ -193,7 +195,7 @@ export function rowToMsg(row: ThreadMessage): ChatMsg | null {
   const key = `srv-${row.id}`;
   switch (row.senderType) {
     case "VISITOR":
-      return { key, role: "user", content: row.content };
+      return { key, role: "user", content: row.content, createdAt: row.createdAt };
     case "AI":
       // Hydrate the persisted CSAT mark so thumbs show as already-rated
       // after a reload instead of silently re-arming (double-rating bug).
@@ -202,16 +204,29 @@ export function rowToMsg(row: ThreadMessage): ChatMsg | null {
         role: "assistant",
         content: row.content,
         serverId: row.id,
+        createdAt: row.createdAt,
         rating: row.rating ?? undefined,
         note: row.ratingNote ?? undefined,
         noteSent: row.ratingNote ? true : undefined,
       };
     case "AGENT":
-      return { key, role: "assistant", content: row.content, serverId: row.id, staff: true };
+      return { key, role: "assistant", content: row.content, serverId: row.id, staff: true, createdAt: row.createdAt };
     case "SYSTEM":
       return { key, role: "system", content: row.content };
     default:
       return null;
+  }
+}
+
+/** Compact per-message clock ("14:32") — locale follows the page direction. */
+export function formatMsgTime(iso: string | undefined, rtl: boolean): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat(rtl ? "ar" : "en", { hour: "numeric", minute: "2-digit" }).format(d);
+  } catch {
+    return null;
   }
 }
 
