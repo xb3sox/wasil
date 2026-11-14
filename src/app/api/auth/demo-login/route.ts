@@ -51,7 +51,7 @@ export async function POST(req: Request) {
     if (!user) throw new HttpError(API_ERROR_CODES.INTERNAL, "تعذر تجهيز بيئة العرض التجريبي — أعد المحاولة", 500);
 
     const membership = await db.membership.findFirst({ where: { userId: user.id } });
-    const token = await createSession(user.id);
+    const token = await createSession(user.id, req.headers.get("user-agent"));
     if (membership) await setActiveOrg(membership.orgId);
     return jsonOk({
       user: {

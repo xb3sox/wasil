@@ -115,13 +115,17 @@ async function cookieFlags(): Promise<{ sameSite: "none" | "lax"; secure: boolea
   return { sameSite: "lax", secure: false };
 }
 
-export async function createSession(userId: string): Promise<string> {
+export async function createSession(userId: string, userAgent?: string | null): Promise<string> {
   const token = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 3600 * 1000);
   // Opportunistic sweep: expired sessions are only deleted lazily on access,
   // so abandoned sessions would otherwise grow the table unbounded.
   await db.session.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => {});
-  await db.session.create({ data: { tokenHash: hashToken(token), userId, expiresAt } });
+  // User-Agent hint for the "signed-in devices" list (ISSUE-046) — truncated
+  // hard at 200 chars so a hostile UA can never bloat the row.
+  await db.session.create({
+    data: { tokenHash: hashToken(token), userId, expiresAt, userAgent: userAgent?.slice(0, 200) ?? null },
+  });
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,

@@ -499,6 +499,21 @@ export function AppShell() {
           )}
         </div>
       )}
+      {/* Legal links — pinned to the sidebar foot via mt-auto (ISSUE-046.4):
+          privacy/terms were marketing-only before; the mt-auto keeps the row
+          at the bottom whether or not the usage card is rendered, and it
+          never overlays content (sidebar is its own flex column). */}
+      <div className="mx-3 mb-3 mt-auto flex items-center gap-2 ps-0.5 text-2xs text-muted-foreground">
+        <a href="/legal/privacy" className="transition-colors hover:text-foreground">
+          {t("landing.footerPrivacy")}
+        </a>
+        <span aria-hidden="true" className="text-border">
+          ·
+        </span>
+        <a href="/legal/terms" className="transition-colors hover:text-foreground">
+          {t("landing.footerTerms")}
+        </a>
+      </div>
     </div>
   );
 

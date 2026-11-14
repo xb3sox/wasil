@@ -56,6 +56,9 @@ model Session {
   userId    String
   expiresAt DateTime
   createdAt DateTime @default(now())
+  // Truncated request User-Agent at session creation (max 200 chars) — feeds
+  // the "signed-in devices" hint (ISSUE-046). Never a secret; may be null.
+  userAgent String?
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])

@@ -65,10 +65,55 @@ curl -s localhost:3000/api/health | head -c 120
 
 ## Acceptance Criteria
 - [ ] help-view copy lives in the dict pipeline (parity checker passes)
-- [ ] Settings → Security lists sessions with revoke
-- [ ] Legal pages carry reviewed text (or stay behind the DRAFT badge by design)
-- [ ] Dashboard has in-app legal links
-- [ ] Inbox details pane no longer fetches full lists
+      — still blocked on ISSUE-022 dict-array support
+- [x] Settings → Security lists sessions with revoke — DONE 2026-11-14
+      (see Progress note below)
+- [ ] Legal pages carry reviewed text (or stay behind the DRAFT badge by
+      design) — legally blocked by design; badge stays
+- [x] Dashboard has in-app legal links — DONE 2026-11-14
+- [x] Inbox details pane no longer fetches full lists — DONE 2026-11-14
+
+## Progress — 2026-11-14 batch (items 2, 4, 5 delivered + browser-verified)
+
+1. **Session management UI (item 2)** — `GET /api/auth/sessions` (30/min
+   per-user limit, per-user expired-row sweep, DTO `{id, createdAt,
+   expiresAt, current, device}` — tokenHash never leaves the server) +
+   `DELETE /api/auth/sessions/[id]` (owner-scoped 404, current-session
+   revoke routes through `destroySession()` for proper cookie clearing,
+   `AUTH_SESSION_REVOKE` audit action). New additive `Session.userAgent`
+   column captured at the 3 createSession call sites → device hint
+   ("Chrome · Windows"-style, zero-dep parser). Settings → Security gained
+   the full-width "الأجهزة المسجّل دخولها" card (TanStack Query, confirm
+   AlertDialog, toast, skeleton/error states, >6 rows scroll). i18n keys in
+   `authfix.ts` both locales (parity green). Tests:
+   `tests/integration/session-management.test.ts` (6 tests incl. cross-user
+   isolation + no-tokenHash-in-response).
+   DEVIATION from the original constraint text: "last-seen" is NOT
+   displayed — no reliable per-request last-used data exists and writing it
+   on the auth hot path was rejected; the card shows createdAt/expiresAt +
+   current badge instead. Device hint is captured at creation only (a
+   session's true device identity can drift post-creation — acceptable,
+   documented here).
+2. **In-app footer (item 4)** — compact legal links row pinned to the
+   sidebar foot via `mt-auto` in `app-shell.tsx`, reusing the existing
+   `landing.footerPrivacy/footerTerms` keys (zero new dict keys); renders
+   in the desktop aside AND the mobile Sheet, never overlays content.
+3. **Inbox fan-out (item 5)** — `conversationId` param (trim+slice64) on
+   `GET /api/leads` + `GET /api/appointments`; inbox-view hooks now fetch
+   server-scoped pages (`["leads", { conversationId }]` /
+   `["appointments", "inbox", selectedId]`); deprecated `list()` wrapper
+   types widened to match. Tests: `tests/integration/
+   inbox-scoped-lookup.test.ts` (5 tests incl. tenant scoping + unscoped
+   envelope regression).
+
+Verification of the batch (all executed): typecheck 0 · lint 0 errors ·
+**289/289 vitest** · curl matrix (list → revoke victim 401 / survivor 200 /
+gone id 404 / unknown 404; scoped leads/appointments positive + empty +
+unscoped regression) · browser :3000 (AR light + dark, EN, 390px): devices
+card render + revoke dialog + toast + row removal, sidebar legal row in
+aside + mobile Sheet, scoped `?conversationId=` fetches in the network log
++ refetch on conversation switch, scrollWidth 390 = viewport, impeccable
+detect `[]` on all three touched UI files.
 
 ## Context & Hints for AI Agents
 Everything else from the audit is DONE and browser-verified; do not re-open

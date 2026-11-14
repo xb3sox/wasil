@@ -288,9 +288,12 @@ export function InboxView() {
   });
 
   // Details-pane data: linked lead + appointment requests of the conversation.
+  // ISSUE-046.5 — server-scoped lookup: each query requests ONLY the selected
+  // conversation's rows (?conversationId=) instead of fetching the full org
+  // list and filtering client-side (two full-list fetches per selection).
   const leadsQ = useQuery({
-    queryKey: ["leads", {}],
-    queryFn: () => api.leads.list(),
+    queryKey: ["leads", { conversationId: selectedId }],
+    queryFn: () => api.leads.listPage({ conversationId: selectedId ?? undefined }).then((p) => p.leads),
     enabled: !!selectedId,
   });
   const lead = React.useMemo(
@@ -298,13 +301,14 @@ export function InboxView() {
     [leadsQ.data, selectedId],
   );
 
-  // Key is namespaced ("inbox") on purpose: the appointments view caches the
-  // page envelope {appointments, hasMore} under ["appointments", "ALL"] —
-  // sharing that key made TanStack hand the envelope to this query, and
-  // .filter on a non-array crashed the whole view (runtime TypeError).
+  // Key stays namespaced ("inbox") away from the appointments view's
+  // ["appointments", "ALL"] envelope cache ({appointments, hasMore}) —
+  // sharing that key once handed the envelope to this query and .filter on a
+  // non-array crashed the view. The id-suffixed key also gives each
+  // conversation its own cache entry (server returns a scoped page now).
   const apptsQ = useQuery({
-    queryKey: ["appointments", "inbox", "ALL"],
-    queryFn: () => api.appointments.list(),
+    queryKey: ["appointments", "inbox", selectedId],
+    queryFn: () => api.appointments.listPage({ conversationId: selectedId ?? undefined }).then((p) => p.appointments),
     enabled: !!selectedId,
   });
   const convAppts = React.useMemo(

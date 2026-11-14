@@ -21,6 +21,9 @@ export async function GET(req: NextRequest) {
     const statusRaw = sp.get("status") ?? undefined;
     const status = statusRaw && ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"].includes(statusRaw) ? statusRaw : undefined;
     const q = (sp.get("q") ?? "").trim().slice(0, 100);
+    // Server-scoped lookup (ISSUE-046.5): the inbox details pane requests only
+    // the selected conversation's rows — same hygiene as `q` (trim + cap).
+    const conversationId = (sp.get("conversationId") ?? "").trim().slice(0, 64);
     // Row-count cursor for the leads "load more" button (see listPage()).
     const offsetRaw = Number(sp.get("offset") ?? "0");
     const offset = Number.isInteger(offsetRaw) && offsetRaw > 0 && offsetRaw <= 100000 ? offsetRaw : 0;
@@ -28,6 +31,7 @@ export async function GET(req: NextRequest) {
       where: {
         orgId: ctx.orgId,
         ...(status ? { status } : {}),
+        ...(conversationId ? { conversationId } : {}),
         // Text search across the lead's visible fields — the UI search box
         // sends `q` and expects server-side filtering.
         ...(q

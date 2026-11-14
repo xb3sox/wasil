@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
         throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "رمز التحقق غير صحيح", 401);
       }
     }
-    const token = await createSession(user.id);
+    const token = await createSession(user.id, req.headers.get("user-agent"));
     await audit({ actorRef: user.email, action: AUDIT_ACTIONS.AUTH_LOGIN, resourceRef: user.id }); // OBS-2
     return jsonOk({
       user: {

@@ -214,19 +214,21 @@ const listConversationsPage = (params?: { status?: string; channel?: string; age
   return get<{ conversations: ConversationDTO[]; hasMore: boolean }>(`/api/conversations${qs ? `?${qs}` : ""}`);
 };
 
-const listLeadsPage = (params?: { status?: string; q?: string; offset?: number }) => {
+const listLeadsPage = (params?: { status?: string; q?: string; offset?: number; conversationId?: string }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
   if (params?.q) sp.set("q", params.q);
   if (params?.offset) sp.set("offset", String(params.offset));
+  if (params?.conversationId) sp.set("conversationId", params.conversationId);
   const qs = sp.toString();
   return get<{ leads: LeadDTO[]; hasMore: boolean }>(`/api/leads${qs ? `?${qs}` : ""}`);
 };
 
-const listAppointmentsPage = (params?: { status?: string; offset?: number }) => {
+const listAppointmentsPage = (params?: { status?: string; offset?: number; conversationId?: string }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
   if (params?.offset) sp.set("offset", String(params.offset));
+  if (params?.conversationId) sp.set("conversationId", params.conversationId);
   const qs = sp.toString();
   return get<{ appointments: AppointmentDTO[]; hasMore: boolean }>(`/api/appointments${qs ? `?${qs}` : ""}`);
 };
@@ -274,6 +276,11 @@ export const api = {
     resendVerification: () => post<{ ok: true }>("/api/auth/resend-verification", {}),
     twoFa: (data: { action: "setup" | "enable" | "disable"; secret?: string; code?: string; currentPassword?: string }) =>
       post<{ secret?: string; uri?: string; twoFactorEnabled?: boolean }>("/api/auth/2fa", data),
+    sessionsList: () =>
+      get<{ sessions: Array<{ id: string; createdAt: string; expiresAt: string; current: boolean; device: string }> }>(
+        "/api/auth/sessions",
+      ),
+    sessionRevoke: (id: string) => del<{ ok: true }>(`/api/auth/sessions/${id}`),
   },
   org: {
     create: (data: { name: string; industry?: string; website?: string }) => post<{ org: MembershipDTO["org"] }>("/api/org", data),
@@ -349,7 +356,7 @@ export const api = {
   },
   leads: {
     /** @deprecated array view — use {@link listPage} when wiring load-more. */
-    list: (params?: { status?: string; q?: string }) => listLeadsPage(params).then((p) => p.leads),
+    list: (params?: { status?: string; q?: string; conversationId?: string }) => listLeadsPage(params).then((p) => p.leads),
     listPage: listLeadsPage,
     create: (data: { name: string; phone?: string; email?: string; interest?: string; conversationId?: string }) =>
       post<LeadDTO>("/api/leads", data),
@@ -359,7 +366,7 @@ export const api = {
   },
   appointments: {
     /** @deprecated array view — use {@link listPage} when wiring load-more. */
-    list: (params?: { status?: string }) => listAppointmentsPage(params).then((p) => p.appointments),
+    list: (params?: { status?: string; conversationId?: string }) => listAppointmentsPage(params).then((p) => p.appointments),
     listPage: listAppointmentsPage,
     update: (id: string, data: { status?: string; notes?: string }) => patch<AppointmentDTO>(`/api/appointments/${id}`, data),
   },

@@ -148,7 +148,7 @@ export async function POST(req: NextRequest) {
       await audit({ orgId: result.orgId, actorRef: result.user.email, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: { created: true } });
     }
 
-    const token = await createSession(result.user.id);
+    const token = await createSession(result.user.id, req.headers.get("user-agent"));
     // Verification email — fire-and-forget, never blocks or fails signup.
     if (!DEMO_MODE) {
       try {

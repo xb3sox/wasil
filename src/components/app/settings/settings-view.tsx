@@ -4,7 +4,7 @@ import * as React from "react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, MailCheck, Pencil, ShieldCheck,
+  AlertTriangle, Building2, Copy, DatabaseBackup, Download, KeyRound, Lock, MailCheck, MonitorSmartphone, Pencil, ShieldCheck,
   Trash2, UserPlus, Webhook, X, Zap,
 } from "lucide-react";
 import type { ApiKeyDTO, InviteDTO, Role, TeamMemberDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
@@ -1549,7 +1549,7 @@ function AuditTab() {
 /* ─────────────────────────── Security (T1) ─────────────────────────── */
 
 function SecurityTab() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const user = useApp((s) => s.user);
   const qc = useQueryClient();
 
@@ -1574,6 +1574,18 @@ function SecurityTab() {
   const [resendBusy, setResendBusy] = useState(false);
 
   const twoFaEnabled = !!user?.twoFactorEnabled;
+
+  // Signed-in devices (ISSUE-046): list + revoke user sessions.
+  const sessionsQ = useQuery({ queryKey: ["sessions"], queryFn: () => api.auth.sessionsList() });
+  const revokeM = useMutation({
+    mutationFn: (id: string) => api.auth.sessionRevoke(id),
+    onSuccess: async () => {
+      toast.success(t("common.success"), { description: t("authfix.sessRevoked") });
+      await qc.invalidateQueries({ queryKey: ["sessions"] });
+    },
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
+  });
+  const sessions = sessionsQ.data?.sessions ?? [];
 
   const submitPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1776,6 +1788,75 @@ function SecurityTab() {
           </div>
           <p className="text-sm text-muted-foreground">{t("authfix.twoFaDesc")}</p>
         </div>
+      </SectionCard>
+
+      {/* Signed-in devices (ISSUE-046): list + revoke sessions. The current
+          device's row carries no revoke affordance — revoking it here would
+          sign the user out mid-session; logout lives in the shell menu. */}
+      <SectionCard title={t("authfix.sessTitle")} subtitle={t("authfix.sessDesc")} className="lg:col-span-2">
+        {sessionsQ.isLoading ? (
+          <div className="flex flex-col gap-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
+        ) : sessionsQ.isError ? (
+          // DS-03 rule: query-level failure renders the shared ErrRetry.
+          <ErrRetry onRetry={() => sessionsQ.refetch()} errorMessage={errorMessage(sessionsQ.error)} />
+        ) : sessions.length ? (
+          <div className={cn("flex flex-col gap-3", sessions.length > 6 && "scroll-slim max-h-96 overflow-y-auto pe-1")}>
+            {sessions.map((s) => (
+              <div key={s.id} className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <MonitorSmartphone className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium">{s.device || t("authfix.sessUnknownDevice")}</span>
+                      {s.current ? <Badge variant="soft">{t("authfix.sessCurrent")}</Badge> : null}
+                    </div>
+                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                      {t("authfix.sessAdded", { date: fmtDateTime(s.createdAt, lang) })}
+                      {" · "}
+                      {t("authfix.sessExpires", { date: fmtDateTime(s.expiresAt, lang) })}
+                    </p>
+                  </div>
+                </div>
+                {s.current ? null : (
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
+                        aria-label={t("authfix.sessRevoke")}
+                        disabled={revokeM.isPending && revokeM.variables === s.id}
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>{t("authfix.sessRevokeConfirmTitle")}</AlertDialogTitle>
+                        <AlertDialogDescription>{t("authfix.sessRevokeConfirmBody")}</AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                        <AlertDialogAction
+                          className={destructiveDialogAction}
+                          disabled={revokeM.isPending}
+                          onClick={() => revokeM.mutate(s.id)}
+                        >
+                          {revokeM.isPending ? <Spinner /> : null}
+                          {t("authfix.sessRevoke")}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : null}
       </SectionCard>
 
       {/* 2FA enable dialog */}

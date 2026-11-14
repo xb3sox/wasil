@@ -20,11 +20,19 @@ export async function GET(req: NextRequest) {
     // never reach the Prisma where-clause.
     const status = STATUS_QUERY.safeParse(req.nextUrl.searchParams.get("status") || undefined);
     if (!status.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "قيمة الحالة غير صالحة", 400);
+    // Server-scoped lookup (ISSUE-046.5): the inbox details pane requests only
+    // the selected conversation's rows — same hygiene as the conversations GET
+    // bounds its params (trim + cap, never a raw query value in the where).
+    const conversationId = (req.nextUrl.searchParams.get("conversationId") ?? "").trim().slice(0, 64);
     // Row-count cursor for the "load more" button (same contract as leads GET).
     const offsetRaw = Number(req.nextUrl.searchParams.get("offset") ?? "0");
     const offset = Number.isInteger(offsetRaw) && offsetRaw > 0 && offsetRaw <= 100000 ? offsetRaw : 0;
     const rows = await db.appointmentRequest.findMany({
-      where: { orgId: ctx.orgId, ...(status.data ? { status: status.data } : {}) },
+      where: {
+        orgId: ctx.orgId,
+        ...(status.data ? { status: status.data } : {}),
+        ...(conversationId ? { conversationId } : {}),
+      },
       include: { contact: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
       take: PAGE_SIZE + 1,

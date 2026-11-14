@@ -5,6 +5,48 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-086] — 2026-11-14 — Landing demo widget self-heals on an unseeded DB
+
+- **Found live**: `POST /api/widget/public-demo/session` 404 — on a DB that
+  was never seeded (fresh sandbox env / first production boot; neither
+  serve-production.sh nor the publish flow seeds), the landing demo widget
+  answered a CORRECT embed code with the misleading "رقم الوكيل غير صحيح"
+  boot error. The logged-in demo flow already self-healed via
+  `ensureDemoData()`; the visitor-facing flow did not.
+- **Fix**: `findAgentForWidget(publicId)` in `demo.ts` — heals ONLY the
+  known demo id and ONLY when its agent row is missing entirely (an
+  existing paused/draft demo agent stays an operator state); non-demo
+  publicIds never trigger seeding. Wired into the session + config widget
+  routes; route error semantics/CORS/rate limits unchanged.
+- Gates: tsc 0 · lint 0 errors · **289/289 tests** (new
+  `widget-demo-self-heal.test.ts`: fast path, no-seed for foreign ids,
+  delete→heal→ACTIVE restore) · browser :3000: session/config 200, panel
+  boots with greeting, visitor question → grounded streamed answer with
+  citations.
+
+## [ISSUE-046 items 2/4/5] — 2026-11-14 — Session management, in-app legal footer, inbox fan-out fix
+
+- **Signed-in devices (item 2)**: `GET /api/auth/sessions` + `DELETE
+  /api/auth/sessions/[id]` (requireUser, per-user limits, owner-scoped 404,
+  current-session revoke via `destroySession()`, `AUTH_SESSION_REVOKE`
+  audit). Additive `Session.userAgent` captured at session creation →
+  device hint. Settings → Security: full-width devices card (confirm
+  dialog, toast, skeleton/error states, AR/EN parity). tokenHash never
+  leaves the server; deviation documented (no "last-seen" — hot-path write
+  rejected).
+- **In-app legal links (item 4)**: compact privacy/terms row pinned to the
+  sidebar foot (`mt-auto`, desktop aside + mobile Sheet), reusing existing
+  landing dict keys — zero new strings.
+- **Inbox fan-out (item 5)**: `conversationId` scoping param on
+  leads/appointments GET routes; inbox details-pane hooks fetch
+  server-scoped pages instead of two full org lists per selection.
+- Gates: tsc 0 · lint 0 errors · **289/289 tests** (new
+  `session-management.test.ts` ×6 + `inbox-scoped-lookup.test.ts` ×5) ·
+  curl matrix (revoke victim/survivor/gone/unknown; scoped+unscoped) ·
+  browser AR/EN × light/dark × 390px: card render + revoke flow, footer in
+  aside + Sheet, scoped fetches + refetch-on-switch, no horizontal
+  overflow · impeccable detect `[]`.
+
 ## [ISSUE-085] — 2026-11-13 — First external premium-registry adoption (user directive)
 
 - **Adopted Magic UI `ShimmerButton` (MIT) → FinalCta** after the full
