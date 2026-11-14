@@ -56,23 +56,31 @@ function Bubble({
   animate: boolean;
 }) {
   const isCustomer = side === "customer";
-  const Comp = animate ? motion.div : "div";
+  // Two branches, not a dynamic Comp: rendering a plain "div" still received
+  // the motion-only props (initial/transition), which React forwarded to the
+  // DOM as unknown attributes — "Received `false` for a non-boolean attribute
+  // `initial`" console error on every static bubble (reduced-motion path, and
+  // now the SSR opener since ISSUE-093 makes line 1 always static).
+  const bubbleClass = cn(
+    "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
+    // Match the real surfaces: visitor (customer) sits at inline-start in a
+    // neutral bubble; the agent/bot sits at inline-end in the brand color.
+    isCustomer
+      ? "self-start rounded-es-md border bg-card text-card-foreground"
+      : "self-end rounded-ee-md bg-primary text-primary-foreground",
+  );
+  if (!animate) {
+    return <div className={bubbleClass}>{children}</div>;
+  }
   return (
-    <Comp
-      initial={animate ? { opacity: 0, y: 10, scale: 0.97 } : false}
-      animate={animate ? { opacity: 1, y: 0, scale: 1 } : undefined}
+    <motion.div
+      initial={{ opacity: 0, y: 10, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={bubbleMotion}
-      className={cn(
-        "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
-        // Match the real surfaces: visitor (customer) sits at inline-start in a
-        // neutral bubble; the agent/bot sits at inline-end in the brand color.
-        isCustomer
-          ? "self-start rounded-es-md border bg-card text-card-foreground"
-          : "self-end rounded-ee-md bg-primary text-primary-foreground",
-      )}
+      className={bubbleClass}
     >
       {children}
-    </Comp>
+    </motion.div>
   );
 }
 
@@ -132,11 +140,15 @@ export function HeroChat() {
   const reduce = useReducedMotion();
   const animate = !reduce;
 
-  const [visible, setVisible] = React.useState(0);
+  // visible=1: the opener (SCRIPT[0]) is on screen at FIRST PAINT. Starting
+  // at 0 left a blank bubble area for THINK_MS + TYPING_MS before the opener
+  // appeared — the card read as broken/empty on load. The progressive
+  // cadence (typing → next line) therefore starts from line 2.
+  const [visible, setVisible] = React.useState(1);
   const [typing, setTyping] = React.useState<Side | null>(null);
   // Loop-restart state machine: hold → fade the last exchange (~300ms) →
-  // clear. Reduced-motion users take the static script path and never
-  // enter this state (WAVE-F).
+  // restart on line 1 (never empty). Reduced-motion users take the static
+  // script path and never enter this state (WAVE-F).
   const [exiting, setExiting] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -156,8 +168,10 @@ export function HeroChat() {
         return () => clearTimeout(timer);
       }
       // Fading — clear once the opacity transition has run its course.
+      // Restart on line 1, never 0: a 0 reset would repaint the blank-card
+      // state mid-loop (same bug as the first paint, see useState above).
       const timer = setTimeout(() => {
-        setVisible(0);
+        setVisible(1);
         setExiting(false);
       }, LOOP_FADE_MS);
       return () => clearTimeout(timer);
@@ -266,7 +280,12 @@ export function HeroChat() {
           <div aria-hidden className="mt-auto" />
           {shown.map((line, i) => (
             <React.Fragment key={`${line.textKey}-${i}`}>
-              <Bubble side={line.from} animate={animate}>
+              {/* The opener (i === 0) never takes the entrance animation: SSR
+                  paints it at full opacity, so the card is alive from the very
+                  first byte even before hydration — with `animate` on, the
+                  framer-motion initial (opacity:0) inlined into the SSR HTML
+                  left a blank card window (ISSUE-093 follow-up). */}
+              <Bubble side={line.from} animate={animate && i > 0}>
                 <span>{t(line.textKey)}</span>
                 {line.citeKey ? (
                   <span className="mt-2 flex w-fit items-center gap-1 rounded-md bg-accent px-2 py-1 text-2xs font-semibold text-accent-foreground">

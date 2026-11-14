@@ -5,6 +5,40 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-093] — 2026-11-14 — Inspiration-driven polish wave: real trend charts, compact KPI anatomy, bidi topic chips, hero first paint, inbox identity
+
+- **Inspiration pass (user directive)**: studied real product references
+  (premium AI-SaaS dashboards, Front/Airy helpdesk inboxes) via image search
+  + generated Wasil-teal concept boards (`audit/inspiration/`), distilled
+  concrete patterns, then browser-audited the live app before changing code.
+- **Trend charts fixed (was: single dot)**: `/api/analytics/overview` zero-fills
+  every Riyadh day in range — a 1-point series (fresh org, all activity today)
+  collapsed `Area` charts to lone dots; now line + gradient render on honest
+  zero-filled data (7 points default range).
+- **StatCard anatomy fixed app-wide**: header `flex-row` was dead CSS under the
+  kit's grid `CardHeader` → label + icon stacked, cards tall with dead space.
+  Icon moved to the kit `CardAction` slot — one compact row on overview,
+  analytics, knowledge; 390px mobile verified.
+- **Analytics**: topic chips un-glued + bidi-safe (`سمر ×1` / `sell ×1` correct
+  in RTL and LTR); honest KPI hints added (created-in-range; visitor + AI
+  messages — verified against route.ts counts).
+- **Inbox identity**: `Avatar` gained a deterministic `seed` prop; inbox rows /
+  chat header / details lead card seed by conversation id — varied stable hues
+  from the same curated AA palette (was: one green wall of identical "زائر"
+  marks). One conversation = one color across all panes.
+- **Landing hero demo alive at first paint**: script starts on line 1 (SSR
+  renders the opener, crawler-visible; loop restarts to 1, never blank), the
+  opener skips its entrance animation so pre-hydration paint shows it, and the
+  static-bubble DOM-attribute leak ("non-boolean attribute `initial`" console
+  error) was root-caused and fixed (two branches instead of dynamic Comp).
+- **Honesty log**: "$US 0.00" is correct bidi of "0.00 US$" (non-issue);
+  billing feature wrap already correct; dev server OOM'd twice during
+  verification (environment pattern, restarted — unrelated to changes).
+- Gates: tsc 0 · eslint 0 errors (11 pre-existing warnings) · vitest 300 passed ·
+  i18n parity (ops.ts +2 keys, ar=en) · browser AR×EN × light×dark × desktop+390px
+  on all touched surfaces: zero overflow, console clean, charts/KPIs/chips/
+  avatars/hero verified visually.
+
 ## [ISSUE-092] — 2026-11-14 — Registry review & selection wave: Sidebar kit migration, ButtonGroup, Breadcrumb, ContextMenu (+ verified skips)
 
 - **Registry review (CLI-verified, bunx runner)**: @shadcn searched

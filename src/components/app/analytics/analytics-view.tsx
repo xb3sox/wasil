@@ -208,8 +208,11 @@ export function AnalyticsView() {
       <>
       {/* KPI grid — 9 cards land as a clean 3×3 on sm+ */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <StatCard label={t("an.kpiConversations")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading && !data} />
-        <StatCard label={t("an.kpiMessages")} value={fmtNumber(totals?.messages ?? 0, lang)} icon={MessagesSquare} loading={analytics.isLoading && !data} />
+        {/* Hints state only what route.ts actually counts: conversations are
+            created-in-range; the message count covers VISITOR+AI senders
+            (staff replies excluded) — no invented claims (WASIL honesty). */}
+        <StatCard label={t("an.kpiConversations")} hint={t("an.kpiConversationsHint")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading && !data} />
+        <StatCard label={t("an.kpiMessages")} hint={t("an.kpiMessagesHint")} value={fmtNumber(totals?.messages ?? 0, lang)} icon={MessagesSquare} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiAiHandled")} value={fmtNumber(totals?.aiHandled ?? 0, lang)} icon={Bot} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiEscalations")} value={fmtNumber(totals?.escalations ?? 0, lang)} icon={Users} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiResolved")} value={fmtNumber(totals?.resolved ?? 0, lang)} icon={CheckCircle2} loading={analytics.isLoading && !data} />
@@ -280,10 +283,15 @@ export function AnalyticsView() {
           ) : topics.length ? (
             <div className="flex flex-col gap-3">
               <div className="flex flex-wrap gap-1.5">
+                {/* Chip anatomy for RTL: the Badge base has no gap, so token and
+                    count used to glue into "تبدي×1"; flex items are bidi-isolated
+                    and the page's RTL direction reordered the neutral × against the
+                    digit (read "1×"). dir=auto pins the token to its own script,
+                    dir=ltr keeps the count as ×-then-digit in both UI languages. */}
                 {topics.map((tp) => (
-                  <Badge key={tp.token} variant="secondary" className="max-w-full">
-                    <span className="truncate">{tp.token}</span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">×{fmtNumber(tp.count, lang)}</span>
+                  <Badge key={tp.token} variant="secondary" className="max-w-full gap-1.5">
+                    <span dir="auto" className="min-w-0 truncate">{tp.token}</span>
+                    <span dir="ltr" className="shrink-0 tabular-nums text-muted-foreground">×{fmtNumber(tp.count, lang)}</span>
                   </Badge>
                 ))}
               </div>

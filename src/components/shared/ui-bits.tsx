@@ -273,14 +273,20 @@ export function StatCard({
 }) {
   return (
     <Card className="card-hover gap-1 rounded-xl px-4 py-4 shadow-none">
-      <CardHeader className="flex-row items-center justify-between gap-2 px-0">
+      {/* CardHeader is a CSS grid — the old `flex-row justify-between` classes
+          were dead (display:grid wins), stacking label and icon vertically and
+          leaving every KPI card tall with dead horizontal space (ISSUE-093).
+          The icon rides the kit's CardAction slot: one [1fr_auto] row. */}
+      <CardHeader className="gap-1 px-0">
         <CardTitle className="text-xs font-medium text-muted-foreground">{label}</CardTitle>
         {Icon ? (
-          <IconChip
-            icon={Icon}
-            size="sm"
-            tone={tone === "default" ? "muted" : tone}
-          />
+          <CardAction>
+            <IconChip
+              icon={Icon}
+              size="sm"
+              tone={tone === "default" ? "muted" : tone}
+            />
+          </CardAction>
         ) : null}
       </CardHeader>
       <CardContent className="px-0">
@@ -530,15 +536,21 @@ export function Avatar({
   src,
   size = 36,
   className,
+  seed,
 }: {
   name: string;
   src?: string;
   /** Edge length in px; the fallback font-size derives from it. */
   size?: number;
   className?: string;
+  /** Optional deterministic color seed (e.g. a record id). When omitted the
+   *  color hashes `name`; rows whose display name is generic and identical
+   *  ("زائر — مساعد المتجر") all collapse to one hue — seeding by id gives
+   *  them varied, stable colors from the same curated palette. */
+  seed?: string;
 }) {
   const initials = avatarInitials(name);
-  const idx = [...name].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
+  const idx = [...(seed ?? name)].reduce((s, c) => s + c.charCodeAt(0), 0) % AVATAR_COLORS.length;
   const base = AVATAR_COLORS[idx];
   return (
     <AvatarPrimitive

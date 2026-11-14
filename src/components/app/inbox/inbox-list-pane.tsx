@@ -166,7 +166,11 @@ export function InboxListPane({
                         selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
                       )}
                     >
-                      <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} />
+                      {/* Seed by conversation id: demo visitors all share the
+                          display name "زائر — مساعد المتجر", so name-hashing
+                          collapsed every row to one identical hue — id-seeding
+                          gives each row a distinct, stable palette color. */}
+                      <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} seed={c.id} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline gap-2">
                           <span className="truncate text-sm font-semibold" dir="auto">

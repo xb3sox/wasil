@@ -145,7 +145,9 @@ export function InboxChatPane({
             </Button>
             {conv ? (
               <>
-                <Avatar name={contactTitle(conv, t("inbox.guest"))} size={36} />
+                {/* Same id-seed as the list row — one conversation keeps one
+                    deterministic color across all three panes. */}
+                <Avatar name={contactTitle(conv, t("inbox.guest"))} size={36} seed={conv.id} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</div>
                   <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

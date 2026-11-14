@@ -262,9 +262,10 @@ export function InboxDetailsPane({
             ) : lead ? (
               <div className="flex flex-col gap-3">
                 <div className="flex items-center gap-2">
-                  {/* WAVE-D: same contactTitle seed as the conversation avatar
-                      (list + chat panes) → identical deterministic color. */}
-                  <Avatar name={contactTitle(conv, t("inbox.guest"))} size={32} />
+                  {/* WAVE-D: same contactTitle + id-seed as the conversation
+                      avatar (list row + chat header) → identical
+                      deterministic color per conversation. */}
+                  <Avatar name={contactTitle(conv, t("inbox.guest"))} size={32} seed={conv.id} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{lead.name}</p>
                     {lead.phone && (

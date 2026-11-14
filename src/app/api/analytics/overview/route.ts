@@ -128,9 +128,20 @@ export async function GET(req: NextRequest) {
     for (const r of convBuckets) ensure(r.day).conversations += Number(r.n);
     for (const r of msgBuckets) ensure(r.day).messages += Number(r.n);
     for (const r of leadBuckets) ensure(r.day).leads += Number(r.n);
-    const series = [...buckets.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([day, v]) => ({ day, ...v }));
+    // Zero-filled series: EVERY Riyadh day in the range appears, even with
+    // all-zero counts (ISSUE-093). The previous "day appears iff it has a
+    // row" fold collapsed sparse data to a single point, and a one-point
+    // series renders as two lone dots with no trend line — the flow chart
+    // read as broken on exactly the workspaces that need it most (new orgs,
+    // quiet days). `start` is always Riyadh midnight (rangeToDates), +03:00
+    // has no DST, so stepping 24h from `start` lands on each day boundary
+    // through `end` (today stays a partial bucket by definition).
+    const series = [];
+    for (let t = start.getTime(); t <= end.getTime(); t += 24 * 3600 * 1000) {
+      const day = riyadhDayKey(new Date(t));
+      const b = buckets.get(day) ?? { conversations: 0, messages: 0, leads: 0 };
+      series.push({ day, ...b });
+    }
 
     const channelGroups = await db.conversation.groupBy({
       by: ["channel"],
