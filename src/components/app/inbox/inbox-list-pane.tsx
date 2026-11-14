@@ -1,0 +1,199 @@
+"use client";
+// Inbox pane 1 — conversation list (presentational).
+// All state/queries live in InboxView; this pane renders from props only.
+
+import * as React from "react";
+import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
+import { errorMessage } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import { fmtRelative } from "@/lib/format";
+import type { ConversationDTO } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { AlertTriangle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Avatar, EmptyState, ErrRetry, SearchField, Spinner, STATUS_DOT } from "@/components/shared/ui-bits";
+import {
+  ChannelIcon, STATUS_FILTERS, channelLabelKey, contactTitle,
+  type ChannelFilter, type StatusFilter,
+} from "./inbox-shared";
+
+// Envelope of api.conversations.listPage — shapes the convs prop type.
+// TError is `unknown` because InboxView's polled queries pass the pollInterval
+// helper (whose param declares `error: unknown`), which is what TS infers.
+type ConversationsPage = { conversations: ConversationDTO[]; hasMore: boolean };
+
+export function InboxListPane({
+  pane,
+  q,
+  setQ,
+  statusF,
+  setStatusF,
+  channelF,
+  setChannelF,
+  convs,
+  list,
+  selectedId,
+  onSelect,
+}: {
+  pane: "list" | "chat" | "details";
+  q: string;
+  setQ: React.Dispatch<React.SetStateAction<string>>;
+  statusF: StatusFilter;
+  setStatusF: React.Dispatch<React.SetStateAction<StatusFilter>>;
+  channelF: ChannelFilter;
+  setChannelF: React.Dispatch<React.SetStateAction<ChannelFilter>>;
+  convs: UseInfiniteQueryResult<InfiniteData<ConversationsPage, unknown>, unknown>;
+  list: ConversationDTO[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const { t, lang } = useI18n();
+  return (
+    /* ── Pane 1: conversation list ─────────────────────────────────────── */
+    <aside
+      className={cn(
+        // md:w-72 — previously w-full all the way to lg, which (with shrink-0)
+        // collapsed the chat pane to zero width on tablets: picking a
+        // conversation appeared to do nothing in the 768–1023px range.
+        "min-h-0 w-full shrink-0 flex-col border-e md:w-72 lg:w-80",
+        pane === "list" ? "flex" : "hidden md:flex",
+      )}
+      aria-label={t("nav.inbox")}
+    >
+      <div className="flex flex-col gap-2 border-b p-3">
+        {/* Shared SearchField (ISSUE-059) — one geometry, clear refocuses. */}
+        <SearchField value={q} onChange={setQ} placeholder={t("inbox.searchPh")} />
+        <div className="grid grid-cols-2 gap-2">
+          <Select value={statusF} onValueChange={(v) => setStatusF(v as StatusFilter)}>
+            <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterStatus")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">{t("inbox.statusAll")}</SelectItem>
+              {STATUS_FILTERS.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {t(`status.${s}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={channelF} onValueChange={(v) => setChannelF(v as ChannelFilter)}>
+            <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterChannel")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">{t("inbox.channelAll")}</SelectItem>
+              <SelectItem value="WIDGET">{t("inbox.channelWidget")}</SelectItem>
+              <SelectItem value="WHATSAPP">{t("inbox.channelWhatsapp")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {channelF !== "ALL" && convs.hasNextPage ? (
+          // Honesty note: the server has no channel param — channel filtering
+          // is client-side over the pages loaded so far, so unloaded pages
+          // may still hold matches. Say so instead of implying completeness.
+          <p className="text-2xs leading-snug text-muted-foreground">
+            {t("inboxfix.filteredHint")}
+          </p>
+        ) : null}
+      </div>
+
+      <ScrollArea className="scroll-slim min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-contain">
+        {convs.isLoading ? (
+          <div className="flex flex-col gap-2 p-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-2.5 rounded-lg p-2">
+                <Skeleton className="size-9 rounded-full" />
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <Skeleton className="h-3.5 w-2/3" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : convs.isError ? (
+          // DS-03 rule: query-level failure renders the shared ErrRetry
+          // (compact — narrow list pane).
+          <div className="p-3">
+            <ErrRetry
+              onRetry={() => convs.refetch()}
+              errorMessage={errorMessage(convs.error)}
+              className="px-3 py-6"
+            />
+          </div>
+        ) : list.length === 0 ? (
+          <div className="p-3">
+            <EmptyState title={t("inbox.empty")} description={t("inbox.emptyHint")} />
+          </div>
+        ) : (
+          <ul className="flex flex-col gap-0.5 p-2">
+            {list.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(c.id)}
+                  aria-current={selectedId === c.id ? "true" : undefined}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
+                  )}
+                >
+                  <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-2">
+                      <span className="truncate text-sm font-semibold" dir="auto">
+                        {contactTitle(c, t("inbox.guest"))}
+                      </span>
+                      <span className="ms-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+                        {fmtRelative(c.lastMessageAt, lang)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <span
+                        className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status])}
+                        role="img"
+                        aria-label={t(`status.${c.status}`)}
+                      />
+                      <ChannelIcon channel={c.channel} />
+                      {c.agentName ? (
+                        <span className="truncate">{c.agentName}</span>
+                      ) : (
+                        <span className="truncate">{t(channelLabelKey(c.channel))}</span>
+                      )}
+                      {c.status === "ESCALATED" && (
+                        <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
+                      )}
+                    </div>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {convs.hasNextPage && list.length > 0 ? (
+          <div className="p-2 pt-0">
+            <Pagination className="justify-start">
+              <PaginationContent>
+                <PaginationItem>
+                  <Button
+                    variant="ghost"
+                    className="w-full text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    disabled={convs.isFetchingNextPage}
+                    onClick={() => convs.fetchNextPage()}
+                  >
+                    {convs.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+                    {t("inbox.loadMore")}
+                  </Button>
+                </PaginationItem>
+              </PaginationContent>
+            </Pagination>
+          </div>
+        ) : null}
+      </ScrollArea>
+    </aside>
+  );
+}
