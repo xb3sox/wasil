@@ -34,6 +34,13 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   reactStrictMode: true,
+  // ISSUE-094 follow-up: the standalone file trace pulls in
+  // `node_modules/typescript` (~20MB raw) although nothing requires it at
+  // runtime (server chunks only carry path-string artifacts). Excluding it
+  // shrinks the publish tarball; verified by coordinated rebuild + boot test.
+  outputFileTracingExcludes: {
+    "*": ["node_modules/typescript/**"],
+  },
   // Hide the floating Next.js dev-tools badge (the angular "N" bubble in the
   // screen corner). It leaked onto every page in dev — most visibly on the
   // standalone Help Center tab — and was mistaken for third-party branding.

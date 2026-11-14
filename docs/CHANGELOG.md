@@ -23,6 +23,15 @@ Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
   the external 500 remains the platform deploy hop (ISSUE-094 verdict, unchanged).
 - **Guard**: publish between agent turns (clean `git status`) — a publish during
   active source editing races the tree.
+- **Follow-up applied (17:24)**: ISSUE-094's deferred trace slimming —
+  `outputFileTracingExcludes: { "*": ["node_modules/typescript/**"] }` in
+  `next.config.ts` (zero runtime refs verified). Coordinated rebuild → tarball
+  56MB → **52MB** (−20MB raw), typescript 0 entries in the tar, FC-identical
+  extracted-tarball boot → Ready 126ms, all routes 200; :3000 serving the slim
+  artifact. Gates: tsc 0 / eslint 0e-11w / vitest 300. Process note: the boot
+  proxy must run from `next-service-dist/` (artifact root has no server.js),
+  and teardown must target the test PID — a broad `pkill -f "bun server.js"`
+  briefly took down :3000 (watchdog backoff self-healed in ~2 min, logged).
 
 ## [ISSUE-095] — 2026-11-14 — Inbox three-pane overflow: header under details pane + 94px chat collapse in the lg band
 

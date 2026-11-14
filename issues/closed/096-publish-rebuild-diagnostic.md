@@ -76,6 +76,15 @@ never during an active editing session. Repo-side guard is already in place: the
 watchdog keeps :3000 alive and the old artifact serving when a build fails, so a
 failed publish can never break the local preview.
 
+## Follow-up applied (17:24, same work stream)
+
+ISSUE-094's deferred trace slimming shipped with build verification (the
+precondition it was blocked on): `outputFileTracingExcludes` for
+`node_modules/typescript` in `next.config.ts` — coordinated rebuild → tarball
+56→52MB (−20MB raw), 0 typescript entries in the tar, FC-identical
+extracted-tarball boot → Ready 126ms + all routes 200, :3000 serving the slim
+artifact, tsc 0 / eslint 0e / vitest 300.
+
 ## Self-verification
 
 - All commands executed in-session; watchdog log, dmesg, /tmp listings quoted.
