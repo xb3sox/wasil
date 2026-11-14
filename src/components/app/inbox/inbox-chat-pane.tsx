@@ -150,25 +150,38 @@ export function InboxChatPane({
                 <Avatar name={contactTitle(conv, t("inbox.guest"))} size={36} seed={conv.id} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</div>
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <ChannelIcon channel={conv.channel} />
+                  <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                    <ChannelIcon channel={conv.channel} className="size-3.5 shrink-0" />
                     {conv.agentName ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5">
-                        <Bot className="size-3" aria-hidden />
-                        {conv.agentName}
+                      <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-muted px-1.5 py-0.5">
+                        <Bot className="size-3 shrink-0" aria-hidden />
+                        <span className="truncate">{conv.agentName}</span>
                       </span>
                     ) : (
-                      <span>{t(channelLabelKey(conv.channel))}</span>
+                      <span className="truncate">{t(channelLabelKey(conv.channel))}</span>
                     )}
+                    {/* ISSUE-095: status rides the meta line (was a header-level
+                        pill that, with the action buttons, overflowed the
+                        3-pane header at 1280px — actions painted under the
+                        details pane and the contact title collapsed to 0). */}
+                    <span className="ms-auto shrink-0 ps-1">
+                      <StatusBadge status={conv.status} />
+                    </span>
                   </div>
                 </div>
-                <StatusBadge status={conv.status} />
-                <div className="flex items-center gap-1.5">
-                  {/* lg+ inline actions — the audited desktop layout, kept. */}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {/* Take over is the ONE primary inline action — it appears
+                      exactly when AI is handling, so the header itself stays
+                      the status cue. ISSUE-095: Resume/Resolve no longer sit
+                      inline at lg+ — with the status pill they overflowed the
+                      three-pane header (measured: min-content 404px vs 350px
+                      pane, 54px painted beneath the details pane). They live
+                      in the overflow menu below, which is now shown at ALL
+                      widths — same two-click contract as before (both open
+                      confirm dialogs anyway). */}
                   {showTakeover && (
                     <Button
                       size="sm"
-                      className="hidden lg:inline-flex"
                       onClick={() =>
                         actionMut.mutate({ id: conv.id, action: "takeover", ok: t("inbox.toastTakenOver") })
                       }
@@ -178,85 +191,43 @@ export function InboxChatPane({
                       {t("inbox.takeover")}
                     </Button>
                   )}
-                  {showHumanActions && (
-                    <div className="hidden items-center gap-1.5 lg:flex">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={actionMut.isPending}
-                        onClick={() => setConfirmDialog("resumeAi")}
-                      >
-                        <Bot aria-hidden />
-                        {t("inbox.resumeAi")}
-                      </Button>
-                      {/* Resolve stops AI replies permanently — confirm like resume-AI. */}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="text-success"
-                        disabled={actionMut.isPending}
-                        onClick={() => setConfirmDialog("resolve")}
-                      >
-                        <CheckCircle2 aria-hidden />
-                        {t("inbox.resolve")}
-                      </Button>
-                    </div>
-                  )}
-                  {/* <lg — WAVE-D: the three actions collapsed into one overflow
-                      menu behind MoreVertical (they overflowed 390px headers);
-                      Takeover stays primary when applicable. All actions
-                      remain available in the menu. */}
-                  <div className="flex items-center gap-1.5 lg:hidden">
-                    {showTakeover && (
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          actionMut.mutate({ id: conv.id, action: "takeover", ok: t("inbox.toastTakenOver") })
-                        }
-                        disabled={actionMut.isPending}
-                      >
-                        <UserCheck aria-hidden />
-                        {t("inbox.takeover")}
-                      </Button>
-                    )}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-11"
-                          aria-label={t("inboxfix.moreActions")}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-11"
+                      aria-label={t("inboxfix.moreActions")}
+                    >
+                      <MoreVertical aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    {showHumanActions && (
+                      <>
+                        <DropdownMenuItem
+                          disabled={actionMut.isPending}
+                          onClick={() => setConfirmDialog("resumeAi")}
                         >
-                          <MoreVertical aria-hidden />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-44">
-                        {showHumanActions && (
-                          <>
-                            <DropdownMenuItem
-                              disabled={actionMut.isPending}
-                              onClick={() => setConfirmDialog("resumeAi")}
-                            >
-                              <Bot aria-hidden />
-                              {t("inbox.resumeAi")}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              disabled={actionMut.isPending}
-                              className="text-success"
-                              onClick={() => setConfirmDialog("resolve")}
-                            >
-                              <CheckCircle2 aria-hidden />
-                              {t("inbox.resolve")}
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                        <DropdownMenuItem onClick={() => setPane("details")}>
-                          <Info aria-hidden />
-                          {t("inbox.detailsBtn")}
+                          <Bot aria-hidden />
+                          {t("inbox.resumeAi")}
                         </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
+                        <DropdownMenuItem
+                          disabled={actionMut.isPending}
+                          className="text-success"
+                          onClick={() => setConfirmDialog("resolve")}
+                        >
+                          <CheckCircle2 aria-hidden />
+                          {t("inbox.resolve")}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    <DropdownMenuItem onClick={() => setPane("details")}>
+                      <Info aria-hidden />
+                      {t("inbox.detailsBtn")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 </div>
               </>
             ) : convQ.isError ? (

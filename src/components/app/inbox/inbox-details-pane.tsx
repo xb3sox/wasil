@@ -80,8 +80,13 @@ export function InboxDetailsPane({
         // md: details REPLACES the chat pane as a wide sub-view (nothing on
         // md could previously set pane="details" — the info button was
         // md:hidden — so tablet users had no access to contact/lead info).
-        "scroll-slim min-h-0 w-full shrink-0 flex-col overflow-y-auto border-s md:w-auto md:min-w-0 md:flex-1 lg:w-80 lg:flex-none",
-        pane === "details" ? "flex" : "hidden lg:flex",
+        // ISSUE-095: the persistent third column needs ≥xl — at lg (1024–1279)
+        // list(320)+details(320) left the chat pane ~100px wide, and even at
+        // 1280 the chat header overflowed 54px UNDER this pane (actions
+        // painted beneath it, contact title collapsed to 0). Below xl the
+        // existing sub-view pattern keeps details reachable via the ⋯ menu.
+        "scroll-slim min-h-0 w-full shrink-0 flex-col overflow-y-auto border-s md:w-auto md:min-w-0 md:flex-1 xl:w-80 xl:flex-none",
+        pane === "details" ? "flex" : "hidden xl:flex",
       )}
       aria-label={t("inbox.details")}
     >
@@ -89,7 +94,7 @@ export function InboxDetailsPane({
         <Button
           variant="ghost"
           size="icon"
-          className="size-11 lg:hidden"
+          className="size-11 xl:hidden"
           onClick={() => setPane("chat")}
           aria-label={t("inbox.backToChat")}
         >
