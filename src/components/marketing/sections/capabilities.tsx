@@ -5,7 +5,7 @@
 import { CalendarCheck, Globe, KeyRound, MessageCircle, ScrollText, ShieldCheck, UserCheck, Users, Wand2, Webhook, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { Reveal, TILE_SURFACE } from "./shared";
+import { Reveal, SectionHead, TILE_SURFACE } from "./shared";
 
 const CAP_CHANNELS: { icon: LucideIcon; labelKey: string }[] = [
   { icon: Globe, labelKey: "landing.capWidget" },
@@ -28,7 +28,16 @@ export function Capabilities() {
   return (
     <section className="bg-muted/40 py-16 md:py-24">
       <div className="mx-auto max-w-7xl px-4">
-        <div className="grid gap-5 lg:grid-cols-2">
+        {/* Section heading — this was the only band on the page without an
+            h2: the document outline dropped straight from Comparison's h2
+            to the card-level h3s, breaking the eyebrow→title→sub rhythm
+            (ISSUE-089 audit). */}
+        <SectionHead
+          eyebrow={t("landing.capsEyebrow")}
+          title={t("landing.capsTitle")}
+          sub={t("landing.capsSub")}
+        />
+        <div className="mt-12 grid gap-5 lg:grid-cols-2">
           <Reveal className="h-full">
             <div className={cn(TILE_SURFACE, "p-6")}>
               <h3 className="text-lg font-bold">{t("landing.capChannelsTitle")}</h3>

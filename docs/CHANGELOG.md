@@ -5,6 +5,49 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-089] — 2026-11-14 — Repo cleanup: oversized-file splits + homepage motion-law & premium pass
+
+- **Repo cleanup (ISSUE-087 protocol, 2 workstreams)**: the remaining 8
+  oversized files (684–918 lines) split into 44 focused modules with
+  verbatim extractions and facade re-exports so every import site compiles
+  unchanged — `chat-client.tsx` → route-local session/icons/header/messages/
+  composer files; `leads-view` → shared/table/details-sheet/add-dialog;
+  `app-shell` → `shell/` (nav-config/view-host/notifications-bell/user-menu/
+  org-switcher/sidebar-nav/usage-card/trial-banner); `auth-panel` → `auth/`
+  (url-params/feedback/demo-panel/auth-fields/create-org-panel);
+  `ingest.ts` → fetch-guard/html-text/page-fetch/crawler + facade;
+  `chat-engine.ts` → sse/directives/custom-actions/chat-locks/
+  whatsapp-thread + facade; `source-manager` → add-dialog/preview-sheet/
+  table; `agent-wizard` → shared + 6 step files. Security invariants
+  (SEC-1 header stripping, IPv4-mapped recursion, escalation markers,
+  FN-4 contracts, query keys, mutex Map ownership) copied verbatim;
+  `AGENTS.md` DIRECTIVE_TOKEN_RE pin repointed; dead `termsPreview`
+  deleted. Largest non-vendored file now ~603 lines.
+- **Motion law (high-severity audit finding)**: the hero ran ~6 concurrent
+  infinite animations — converged to ONE ambient moment (the scripted chat
+  demo): static `.grid-pattern` replaces `AnimatedGridPattern` (component +
+  registry catalog entry + dist JSON removed), `.gradient-pan` → static
+  `.gradient-text`, ping/pulse dots solid, floating badges one-shot
+  entrances.
+- **Conversion & consistency pass**: hero pills de-duplicated against the
+  FactsBand (new `trustTrial` maps to the real TRIAL plan); all primary
+  CTAs unified to `rounded-full` (header h-8 / pricing h-11 / hero,
+  comparison, final h-12); comparison gains a trailing CTA pair; mobile
+  Sheet gains a Sign-in path; pricing numerals → `text-4xl`; Capabilities
+  gets its missing h2 (eyebrow/title/sub, both locales); TrustStrip h2
+  aligned to the section scale and quotes moved into the dict module as a
+  typed `TRUST_QUOTES` export with 3 more illustrative personas (6 total);
+  HowItWorks rail magic number → documented `--rail-top: 46px` derivation;
+  Solutions scenario copy now visible to screen readers (no aria-hidden);
+  FAQ trigger → `text-sm`; `card-hover` removed from static landing tiles;
+  footer gains a real contact row (sales@wasil.ai — same mailbox as the
+  pricing enterprise line; CR/VAT deliberately not fabricated).
+- Gates: tsc 0 / lint 0e (7 pre-existing warnings) / 289 tests; browser
+  AR/EN × light/dark × 1440 + 390px — zero console errors, zero horizontal
+  overflow, `/login?mode=signup` golden path renders the split auth panel,
+  RTL direction + bidi verified, chat demo loop observed as the single
+  ambient moment.
+
 ## [ISSUE-088] — 2026-11-14 — Homepage premium pass: scroll-reactive header + section polish
 
 - **Scroll-reactive header**: one passive rAF-throttled listener drives (a)

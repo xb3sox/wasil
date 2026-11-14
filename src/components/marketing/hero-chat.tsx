@@ -104,19 +104,14 @@ function FloatBadge({
   delay: number;
   animate: boolean;
 }) {
+  // Entrance only (opacity + scale, one-shot). The infinite y-float was
+  // removed when the hero converged to ONE ambient moment — the scripted
+  // chat demo (ISSUE-089); looping badges stacked 3 more concurrent loops.
   return (
     <motion.div
       initial={animate ? { opacity: 0, scale: 0.9 } : false}
-      animate={
-        animate
-          ? { opacity: 1, scale: 1, y: [0, -7, 0] }
-          : undefined
-      }
-      transition={{
-        opacity: { duration: 0.4, delay },
-        scale: { duration: 0.4, delay },
-        y: { duration: 3.4, repeat: Infinity, ease: "easeInOut", delay },
-      }}
+      animate={animate ? { opacity: 1, scale: 1 } : undefined}
+      transition={{ opacity: { duration: 0.4, delay }, scale: { duration: 0.4, delay } }}
       className={cn(
         "absolute z-10 flex items-center gap-2 rounded-xl border bg-card/95 px-3 py-2 text-xs font-bold text-card-foreground shadow-lg",
         className,
@@ -227,7 +222,9 @@ export function HeroChat() {
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">{t("landing.chatAgentName")}</p>
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="size-2 animate-pulse rounded-full bg-success" aria-hidden />
+              {/* Solid dot — the pulse loop was removed with the hero's other
+                  ambient animations (ISSUE-089). */}
+              <span className="size-2 rounded-full bg-success" aria-hidden />
               {t("landing.chatAgentStatus")}
             </p>
           </div>

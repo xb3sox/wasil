@@ -40,8 +40,11 @@ export function Solutions() {
                 {/* Mini live scenario — customer asks (inline-start), agent
                     answers (inline-end). Logical classes keep it RTL-safe;
                     mt-auto pins the exchange to the card bottom so all four
-                    align despite differing copy lengths. */}
-                <div className="mt-auto flex flex-col gap-2 pt-5" aria-hidden>
+                    align despite differing copy lengths. NOT aria-hidden:
+                    this is real product copy (the Q/A demonstrates the
+                    agent's behavior) — screen readers get it like everyone
+                    else (ISSUE-089 audit). */}
+                <div className="mt-auto flex flex-col gap-2 pt-5">
                   <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-muted/40 px-3 py-1.5 text-xs leading-relaxed">
                     {t(s.qKey)}
                   </p>

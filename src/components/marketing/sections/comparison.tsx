@@ -3,8 +3,9 @@
 /* ── Comparison vs global platforms (category-level, honest) ─────── */
 
 import { Check, Languages, MessageCircle, Minus, Rocket, Timer, Users, Wand2, type LucideIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
-import { Reveal, SectionHead } from "./shared";
+import { Reveal, scrollToSection, SectionHead } from "./shared";
 
 // Every "Wasil" cell is a verified platform fact (see docs/security-endpoint-audit.md
 // and src/lib/plans.ts); the "others" column describes category-level patterns
@@ -23,7 +24,7 @@ const COMPARISON_ROWS: {
   { icon: Wand2, labelKey: "landing.cmpRow6Label", wasilKey: "landing.cmpRow6Wasil", othersKey: "landing.cmpRow6Others" },
 ];
 
-export function Comparison() {
+export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t } = useI18n();
   return (
     <section id="comparison" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
@@ -71,6 +72,26 @@ export function Comparison() {
               ))}
             </ul>
           </div>
+        </Reveal>
+        {/* Conversion follow-through — the page's strongest persuasion
+            surface used to dead-end with no next step (ISSUE-089). Pill
+            geometry matches the hero/final CTAs (h-12 rounded-full). */}
+        <Reveal className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <Button
+            size="lg"
+            className="h-12 rounded-full px-8 text-base shadow-lg shadow-primary/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30"
+            onClick={() => onAuth("signup")}
+          >
+            {t("landing.ctaStart")}
+          </Button>
+          <Button
+            size="lg"
+            variant="outline"
+            className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm hover:bg-card"
+            onClick={() => scrollToSection("pricing")}
+          >
+            {t("landing.navPricing")}
+          </Button>
         </Reveal>
       </div>
     </section>

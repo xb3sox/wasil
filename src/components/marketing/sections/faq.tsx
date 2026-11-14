@@ -35,7 +35,9 @@ export function Faq() {
               >
                 {col.map((item) => (
                   <AccordionItem key={item.q} value={item.q}>
-                    <AccordionTrigger className="text-start text-[15px] font-semibold hover:no-underline">
+                    {/* text-sm: the only off-token font size on the page
+                        (text-[15px]) — normalized to the type scale. */}
+                    <AccordionTrigger className="text-start text-sm font-semibold hover:no-underline">
                       {t(item.q)}
                     </AccordionTrigger>
                     <AccordionContent className="text-sm leading-loose text-muted-foreground">

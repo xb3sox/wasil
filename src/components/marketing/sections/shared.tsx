@@ -30,7 +30,11 @@ export function scrollToSection(id: string): void {
 // Card's foreign defaults (rounded-xl py-6 shadow-sm gap-6) would need more
 // override classes per use than the raw article element — and `article`/
 // `figure` carry better semantics for self-contained marketing tiles.
-export const TILE_SURFACE = "card-hover h-full rounded-2xl border bg-card";
+// `card-hover` deliberately NOT included (ISSUE-089): no landing tile is
+// clickable, and a hover lift/shadow on static content implies an
+// affordance that doesn't exist. Dashboard surfaces (ui-bits) keep the
+// utility for genuinely interactive cards.
+export const TILE_SURFACE = "h-full rounded-2xl border bg-card";
 
 export function Reveal({
   children,

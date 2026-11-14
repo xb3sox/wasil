@@ -5,12 +5,21 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, MessageCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { AnimatedGridPattern } from "@/components/ui/animated-grid-pattern";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { HeroChat } from "./hero-chat";
 
-const TRUST_KEYS = ["landing.trustReady", "landing.trustBilingual", "landing.trustHandoff", "landing.trustNoCode", "landing.trustPricing"] as const;
+// Proof chips under the CTAs — every fact here maps to a verified platform
+// capability or the real TRIAL plan. The old set duplicated three FactsBand
+// KPIs verbatim ("5 minutes", "AR/EN", "handoff") and read as the same
+// message twice in one scroll (ISSUE-089 audit) — the band keeps those.
+const TRUST_KEYS = [
+  "landing.capWhatsapp",
+  "landing.capAppts",
+  "landing.trustTrial",
+  "landing.trustNoCode",
+  "landing.trustPricing",
+] as const;
 
 export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
@@ -19,17 +28,13 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
 
   return (
     <section id="top" className="relative scroll-mt-24 overflow-hidden">
-      {/* Decorative background — animated grid squares (@magicui block, see
-          ISSUE-078). Static grid lines render under prefers-reduced-motion;
-          the radial mask keeps the same fade-out as the old .grid-pattern. */}
-      <AnimatedGridPattern
-        aria-hidden
-        className="text-primary [mask-image:radial-gradient(ellipse_80%_60%_at_50%_0%,black_30%,transparent_75%)]"
-        width={44}
-        height={44}
-        numSquares={28}
-        maxOpacity={0.35}
-      />
+      {/* Decorative background — static token-colored grid lines (.grid-pattern
+          in globals.css: border-derived lines, 44px cells, same radial mask
+          the old animated squares used). Replaced the pulsing-squares block
+          (ISSUE-089): the hero's ONE ambient moment is the scripted chat
+          demo below — 6 concurrent loops broke the page's own
+          one-motion-moment law. */}
+      <div aria-hidden className="grid-pattern pointer-events-none absolute inset-0" />
       {/* Spotlight beam — premium light-source moment (pattern re-derived
           from smoothui header-5, re-skinned: brand token via color-mix
           instead of violet rgba, theme-adaptive, works in light AND dark).
@@ -60,14 +65,14 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
       <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-14 pt-10 md:pb-20 md:pt-16 lg:grid-cols-2">
         <div className="text-center lg:text-start">
           {/* Live-status pill (pattern from the registry conversion heroes):
-              pulsing dot reads as "the agent is live now". animate-ping is
-              covered by the global reduced-motion blanket in globals.css. */}
+              solid success dot. The animate-ping loop was dropped with the
+              hero's other ambient loops (ISSUE-089) — the chat demo is the
+              single motion moment. */}
           <Badge
             variant="secondary"
             className="animate-in-up gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm ring-1 ring-border/60"
           >
             <span aria-hidden className="relative flex size-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
               <span className="relative inline-flex size-2 rounded-full bg-success" />
             </span>
             {t("landing.heroBadge")}
@@ -88,11 +93,11 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 caps at 5xl (≈3 lines at the lg column width). */}
             <span className={isAr ? "xl:text-6xl" : undefined}>
               {t("landing.heroTitle1")}{" "}
-              {/* Accent phrase: gradient sheen instead of flat text-primary —
-                  paint-only (glyph shaping intact), theme-adaptive via
-                  color-mix, pan direction identical in RTL/LTR (see
-                  .gradient-pan CSS). */}
-              <span className="gradient-pan">{t("landing.heroTitle2")}</span>
+              {/* Accent phrase: static two-tone gradient (.gradient-text —
+                  paint-only, glyph shaping intact, theme-adaptive via
+                  color-mix). The panning sheen animation was removed with
+                  the hero's ambient loops (ISSUE-089). */}
+              <span className="gradient-text">{t("landing.heroTitle2")}</span>
             </span>
           </h1>
 

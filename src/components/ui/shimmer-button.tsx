@@ -35,7 +35,8 @@ export interface ShimmerButtonProps extends React.ComponentPropsWithoutRef<"butt
 export function ShimmerButton({
   // Light glint derived from tokens: primary-foreground is near-black in light
   // mode, so mixing toward white keeps the streak visible on the primary fill
-  // in BOTH themes (same derivation pattern as the gradient-pan sheen).
+  // in BOTH themes (same derivation pattern as the hero's .gradient-text
+  // accent — formerly .gradient-pan before its pan loop was removed, ISSUE-089).
   shimmerColor = "color-mix(in oklab, var(--primary-foreground) 20%, white)",
   shimmerSize = "0.05em",
   shimmerDuration = "3s",

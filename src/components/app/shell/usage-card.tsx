@@ -1,6 +1,8 @@
 "use client";
 // Sidebar usage card — error-retry row, messages meter and the upgrade link.
-// The usage query and navigation live in AppShell.
+// The usage query and navigation live in AppShell. (ISSUE-089: extracted
+// verbatim from app-shell.tsx — the return expression is a bare conditional,
+// no JSX wrapper.)
 
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { Role, UsageSummary } from "@/lib/types";

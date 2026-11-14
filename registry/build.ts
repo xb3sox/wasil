@@ -40,15 +40,6 @@ const CATALOG: CatalogEntry[] = [
     docs: "RTL: pass `reverse` in RTL containers (keyframes translateX physically). Reduced motion: consumer-owned — render a static fallback instead of the ticker.",
   },
   {
-    name: "animated-grid-pattern",
-    file: "src/components/ui/animated-grid-pattern.tsx",
-    description:
-      "WASIL animated-grid-pattern — vendored @magicui (MIT), framer-motion import (no motion/react dep), static-grid reduced-motion fallback, brand-colorable via text-* classes.",
-    dependencies: ["framer-motion"],
-    registryDependencies: ["utils"],
-    docs: "Color via `text-primary` (fill/stroke inherit). Reduced motion renders only static grid lines.",
-  },
-  {
     name: "shimmer-button",
     file: "src/components/ui/shimmer-button.tsx",
     description:

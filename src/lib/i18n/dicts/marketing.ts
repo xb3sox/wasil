@@ -37,6 +37,8 @@ export const marketing = {
       trustHandoff: "تسليم فوري لموظف بشري",
       trustNoCode: "بدون كود",
       trustPricing: "أسعار بالريال بلا مفاجآت",
+      // Maps to the real TRIAL plan (priceSAR 0) — no invented offer.
+      trustTrial: "تجربة مجانية",
 
       // ── Hero chat mock ─────────────────────────────────────────────
       chatAgentName: "وكيل واصل",
@@ -184,6 +186,11 @@ export const marketing = {
       capRoles: "أدوار وصلاحيات دقيقة",
       capAudit: "سجل تدقيق",
       cap2fa: "تحقق بخطوتين (2FA)",
+      // Capabilities section heading — the band previously jumped straight to
+      // the two card h3s with no h2 in the document outline.
+      capsEyebrow: "المنصة",
+      capsTitle: "قنوات وأمان جاهزان من اليوم الأول",
+      capsSub: "قنوات تواصل مع عملائك، حماية بيانات نشاطك، وضوابط فريقك — كلها مفعّلة افتراضيًا في كل خطة.",
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "مجانًا",
@@ -226,6 +233,8 @@ export const marketing = {
       footerHelp: "المساعدة",
       footerRights: "© 2025 واصل AI — صُنع في السعودية",
       footerTop: "العودة للأعلى",
+      // Real contact used by the pricing enterprise mailto — reused verbatim.
+      footerContact: "تواصل معنا",
 
       // ── TrustStrip (testimonials heading) ─────────────────────────
       trustTitle: "ماذا يقول أصحاب الأعمال عن واصل؟",
@@ -272,6 +281,8 @@ export const marketing = {
       trustHandoff: "Instant human handoff",
       trustNoCode: "No code",
       trustPricing: "Transparent SAR pricing",
+      // Maps to the real TRIAL plan (priceSAR 0) — no invented offer.
+      trustTrial: "Free trial",
 
       // ── Hero chat mock ─────────────────────────────────────────────
       chatAgentName: "Wasil Agent",
@@ -417,6 +428,11 @@ export const marketing = {
       capRoles: "Roles and fine-grained permissions",
       capAudit: "Audit log",
       cap2fa: "Two-factor authentication (2FA)",
+      // Capabilities section heading — the band previously jumped straight to
+      // the two card h3s with no h2 in the document outline.
+      capsEyebrow: "Platform",
+      capsTitle: "Channels and security, ready from day one",
+      capsSub: "Customer channels, business data protection, and team controls — enabled by default on every plan.",
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "Free",
@@ -460,6 +476,8 @@ export const marketing = {
       footerHelp: "Help",
       footerRights: "© 2025 Wasil AI — Made in Saudi Arabia",
       footerTop: "Back to top",
+      // Real contact used by the pricing enterprise mailto — reused verbatim.
+      footerContact: "Contact us",
 
       // ── TrustStrip (testimonials heading) ─────────────────────────
       trustTitle: "What business owners say about Wasil",
@@ -477,3 +495,68 @@ export const marketing = {
     },
   },
 } as const;
+
+// ── TrustStrip quotes ─────────────────────────────────────────────────
+// Illustrative persona quotes, disclosed in-product via landing.trustNote
+// ("أمثلة توضيحية" — presenting them unlabeled is a compliance risk). Kept
+// as a typed bilingual export instead of t() keys: t() resolves strings
+// only, and this is the one landing surface whose copy is an array. The
+// ar/en structure mirrors the dict contract so parity is mechanical —
+// every entry must exist in BOTH locales. Six entries: three repeat too
+// visibly inside the 60s marquee loop (ISSUE-089 audit).
+export type TrustQuote = {
+  quote: { ar: string; en: string };
+  name: { ar: string; en: string };
+  role: { ar: string; en: string };
+};
+
+export const TRUST_QUOTES: TrustQuote[] = [
+  {
+    quote: {
+      ar: "ركّبنا الوكيل في أقل من ساعة — الآن يرد على أسئلة الشحن والمنتجات فورًا، وفريقنا يشتغل على الطلبات بدل الردود المتكررة.",
+      en: "We set up the agent in under an hour — it now answers shipping and product questions instantly, and our team focuses on orders instead of repetitive replies.",
+    },
+    name: { ar: "أبو فهد", en: "Abu Fahad" },
+    role: { ar: "صاحب متجر إلكتروني", en: "E-commerce store owner" },
+  },
+  {
+    quote: {
+      ar: "أكثر شي عجبني إنه يجاوب بالعربي بشكل طبيعي، ويؤهّل العملاء ويحجز المعاينات مباشرة. طلبات المساء زادت بوضوح.",
+      en: "What impressed us most is how naturally it speaks Arabic, qualifies leads, and books viewings on the spot. Evening requests clearly went up.",
+    },
+    name: { ar: "سعود ع.", en: "Saud O." },
+    role: { ar: "مدير عمليات عقارية", en: "Real-estate operations manager" },
+  },
+  {
+    quote: {
+      ar: "المرضى يحجزون من الموقع أو الواتساب بدون انتظار، والردود مهذبة وواضحة، والتسليم للموظفة سلس عند التدخل البشري.",
+      en: "Patients book from the website or WhatsApp without waiting, replies are polite and clear, and handoff to our staff is seamless.",
+    },
+    name: { ar: "د. نورة ق.", en: "Dr. Noura Q." },
+    role: { ar: "مديرة عيادة", en: "Clinic manager" },
+  },
+  {
+    quote: {
+      ar: "الوكيل يرد على العملاء بعد الإغلاق — يسجل الطلبات الخاصة ويحول الحالات المعقدة لموظفينا الصباح التالي.",
+      en: "The agent answers customers after closing — it logs special orders and hands complex requests to our staff by the next morning.",
+    },
+    name: { ar: "أم عبدالله", en: "Umm Abdullah" },
+    role: { ar: "مالكة مقهى", en: "Café owner" },
+  },
+  {
+    quote: {
+      ar: "أسئلة الشحن المتكررة كانت تستهلك وقت فريقنا — الآن الوكيل يجيب من ملفاتنا ويحول الحالات الخاصة فورًا.",
+      en: "Repetitive shipping questions used to eat our team's time — the agent now answers from our own files and escalates special cases instantly.",
+    },
+    name: { ar: "فهد الدوسري", en: "Fahad Al-Dosari" },
+    role: { ar: "منسق شحن", en: "Logistics coordinator" },
+  },
+  {
+    quote: {
+      ar: "الاستشارات تُحجز من الموقع مباشرة، والعميل يصله رد فوري بالعربي أو الإنجليزي في أي وقت.",
+      en: "Consultations get booked straight from the website, and clients get an instant reply in Arabic or English at any hour.",
+    },
+    name: { ar: "منى ع.", en: "Mona O." },
+    role: { ar: "مديرة مكتب استشارات", en: "Consulting office manager" },
+  },
+];

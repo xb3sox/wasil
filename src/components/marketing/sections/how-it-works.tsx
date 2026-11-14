@@ -2,6 +2,7 @@
 
 /* ── How it works ────────────────────────────────────────────────── */
 
+import type { CSSProperties } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { FlaskConical, FolderUp, PenLine, Rocket, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -23,20 +24,23 @@ export function HowItWorks() {
     <section id="how" tabIndex={-1} className="scroll-mt-24 bg-muted/40 py-16 md:py-24 focus-visible:outline-none">
       <div className="mx-auto max-w-7xl px-4">
         <SectionHead eyebrow={t("landing.howEyebrow")} title={t("landing.howTitle")} sub={t("landing.howSub")} />
-        <div className="relative isolate mt-12">
+        <div className="relative isolate mt-12" style={{ "--rail-top": "46px" } as CSSProperties}>
           {/* Desktop connector rail (lg only): dashed line behind the step
               chips, visible in the gaps between cards. isolate + -z-10 keep it
               under the cards even mid-Reveal. transform-origin follows the
-              reading direction; a static line renders under reduced motion. */}
+              reading direction; a static line renders under reduced motion.
+              --rail-top = card padding-top (p-6 → 24px) + chip half-height
+              (size-11 → 22px): replaces the bare top-[45px] magic number
+              (off-center by 1px) with its derivation (ISSUE-089). */}
           {reduce ? (
             <div
               aria-hidden
-              className="absolute top-[45px] hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
+              className="absolute top-(--rail-top) hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
             />
           ) : (
             <motion.div
               aria-hidden
-              className="absolute top-[45px] hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
+              className="absolute top-(--rail-top) hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
               initial={{ scaleX: 0 }}
               whileInView={{ scaleX: 1 }}
               viewport={{ once: true }}

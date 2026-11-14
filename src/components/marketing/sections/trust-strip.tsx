@@ -8,6 +8,7 @@ import { Marquee } from "@/components/ui/marquee";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
+import { TRUST_QUOTES } from "@/lib/i18n/dicts/marketing";
 import { Reveal, TILE_SURFACE } from "./shared";
 
 // Initials for the persona avatar fallback (first letters of the first two
@@ -21,37 +22,10 @@ function initialsOf(name: string): string {
     .join("");
 }
 
-// Hardcoded (not via the dict) because t() only resolves strings, not arrays.
-const TRUST_QUOTES: {
-  quote: { ar: string; en: string };
-  name: { ar: string; en: string };
-  role: { ar: string; en: string };
-}[] = [
-  {
-    quote: {
-      ar: "ركّبنا الوكيل في أقل من ساعة — الآن يرد على أسئلة الشحن والمنتجات فورًا، وفريقنا يشتغل على الطلبات بدل الردود المتكررة.",
-      en: "We set up the agent in under an hour — it now answers shipping and product questions instantly, and our team focuses on orders instead of repetitive replies.",
-    },
-    name: { ar: "أبو فهد", en: "Abu Fahad" },
-    role: { ar: "صاحب متجر إلكتروني", en: "E-commerce store owner" },
-  },
-  {
-    quote: {
-      ar: "أكثر شي عجبني إنه يجاوب بالعربي بشكل طبيعي، ويؤهّل العملاء ويحجز المعاينات مباشرة. طلبات المساء زادت بوضوح.",
-      en: "What impressed us most is how naturally it speaks Arabic, qualifies leads, and books viewings on the spot. Evening requests clearly went up.",
-    },
-    name: { ar: "سعود ع.", en: "Saud O." },
-    role: { ar: "مدير عمليات عقارية", en: "Real-estate operations manager" },
-  },
-  {
-    quote: {
-      ar: "المرضى يحجزون من الموقع أو الواتساب بدون انتظار، والردود مهذبة وواضحة، والتسليم للموظفة سلس عند التدخل البشري.",
-      en: "Patients book from the website or WhatsApp without waiting, replies are polite and clear, and handoff to our staff is seamless.",
-    },
-    name: { ar: "د. نورة ق.", en: "Dr. Noura Q." },
-    role: { ar: "مديرة عيادة", en: "Clinic manager" },
-  },
-];
+// Quotes live in the dict module (@/lib/i18n/dicts/marketing → TRUST_QUOTES)
+// so ALL landing copy resolves from the i18n layer — t() only resolves
+// strings, so the array surface is a typed bilingual export with the same
+// ar/en parity contract.
 
 export function TrustStrip() {
   const { t, lang, dir } = useI18n();
@@ -94,8 +68,10 @@ export function TrustStrip() {
       aria-label={t("landing.trustAria")}
     >
       <div className="mx-auto max-w-7xl px-4">
+        {/* Same h2 scale as every other section (SectionHead) — this proof
+            section used to carry the weakest heading on the page. */}
         <Reveal className="mx-auto max-w-2xl text-center">
-          <h2 className="text-2xl font-bold text-balance md:text-3xl">
+          <h2 className="text-3xl font-bold text-balance md:text-4xl">
             {t("landing.trustTitle")}
           </h2>
           {/* Honesty label — these are illustrative personas, not verifiable

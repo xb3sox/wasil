@@ -66,7 +66,7 @@ export function Landing() {
         <Features />
         <HowItWorks />
         <Solutions />
-        <Comparison />
+        <Comparison onAuth={openAuth} />
         <Capabilities />
         <Pricing onAuth={openAuth} />
         <Faq />

@@ -180,7 +180,10 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           <Button variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={() => onAuth()}>
             {t("landing.navSignIn")}
           </Button>
-          <Button size="sm" className="font-bold" onClick={() => onAuth("signup")}>
+          {/* Pill geometry — every primary CTA on the page is rounded-full
+              (hero/comparison/pricing/final); the header button was the last
+              rounded-md conversion surface (ISSUE-089 audit). */}
+          <Button size="sm" className="rounded-full font-bold" onClick={() => onAuth("signup")}>
             {t("landing.navStart")}
           </Button>
 
@@ -239,9 +242,24 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                   {mounted ? themeIcons : themePlaceholder}
                 </Button>
               </div>
+              {/* Sign-in path — the mobile Sheet previously offered only
+                  Start free + theme; sign-in existed on desktop only
+                  (ISSUE-089 audit). */}
+              <div className="px-4 pb-3">
+                <Button
+                  variant="outline"
+                  className="h-11 w-full rounded-full font-bold"
+                  onClick={() => {
+                    setNavOpen(false);
+                    onAuth();
+                  }}
+                >
+                  {t("landing.navSignIn")}
+                </Button>
+              </div>
               <div className="px-4 pb-4">
                 <Button
-                  className="w-full font-bold"
+                  className="h-11 w-full rounded-full font-bold"
                   onClick={() => {
                     setNavOpen(false);
                     onAuth("signup");

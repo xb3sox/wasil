@@ -39,6 +39,18 @@ export function SiteFooter() {
             <p className="mt-3 max-w-sm text-sm leading-loose text-muted-foreground">
               {t("landing.footerTagline")}
             </p>
+            {/* Real contact — the same sales mailbox the pricing enterprise
+                line already uses (no invented channel; ISSUE-089 audit: the
+                footer carried no contact path at all). */}
+            <a
+              href="mailto:sales@wasil.ai"
+              className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline sm:min-h-0"
+            >
+              {t("landing.footerContact")}
+              <span dir="ltr" className="text-muted-foreground">
+                sales@wasil.ai
+              </span>
+            </a>
           </div>
           <nav aria-label={t("landing.footerProduct")}>
             <h3 className="text-sm font-bold">{t("landing.footerProduct")}</h3>

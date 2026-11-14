@@ -48,12 +48,15 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                     )}
                   >
                     <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
+                    {/* Price at the 4xl step — a pricing card's numeral is the
+                        conversion surface and used to render smaller than the
+                        section h2 it answers to (ISSUE-089 audit). */}
                     <p className="mt-4 flex items-baseline gap-1.5">
                       {plan.priceSAR === 0 ? (
-                        <span className="text-3xl font-bold">{t("landing.priceFree")}</span>
+                        <span className="text-4xl font-bold">{t("landing.priceFree")}</span>
                       ) : (
                         <>
-                          <span className="text-3xl font-bold tabular-nums">
+                          <span className="text-4xl font-bold tabular-nums">
                             {fmtSAR(plan.priceSAR, lang)}
                           </span>
                           <span className="text-sm font-medium text-muted-foreground">
@@ -70,9 +73,13 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                         </li>
                       ))}
                     </ul>
+                    {/* Pill geometry — the page's primary conversion CTAs are
+                        rounded-full (hero/final/comparison); the pricing
+                        buttons were the last rounded-md holdouts. h-11: card
+                        scale between the h-12 hero row and h-8 header. */}
                     <Button
                       variant={popular ? "default" : "outline"}
-                      className="mt-6 w-full"
+                      className="mt-6 h-11 w-full rounded-full font-bold"
                       onClick={() => onAuth("signup")}
                     >
                       {t("landing.pricingCta")}
