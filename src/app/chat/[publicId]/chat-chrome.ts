@@ -22,6 +22,10 @@ export const CHROME = {
   /** Chrome text-buttons deepen to gray-700 on hover (was a stray literal). */
   hoverMuted: "hover:text-gray-700",
   error: "text-red-600",
+  /** WAVE-D: poller-death strip (live updates paused). Fixed-light exception
+   *  like the rest of this palette — amber is hardcoded here (no app tokens)
+   *  so the strip reads on the always-white share surface. */
+  warning: "text-amber-700 bg-amber-50 border-amber-200",
   onBrand: "text-white",
   focusSurface: "focus:bg-white",
   focusHeading: "focus:text-gray-900",

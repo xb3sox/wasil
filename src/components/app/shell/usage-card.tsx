@@ -10,8 +10,10 @@ import { can } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber } from "@/lib/format";
 import { UsageMeter } from "@/components/shared/ui-bits";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import type { PlanDef } from "@/lib/plans";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ArrowUpCircle } from "lucide-react";
 
 export function UsageCard({
   usage,
@@ -26,6 +28,10 @@ export function UsageCard({
 }) {
   const { t, lang } = useI18n();
   const usageRatio = usage.data ? usage.data.usedMessages / Math.max(1, usage.data.limitMessages) : 0;
+  // Near-limit escalation: the card tints warm so the sidebar itself signals
+  // quota pressure before the meter turns warning/destructive (parity with
+  // the trial banner threshold in app-shell).
+  const nearLimit = usageRatio >= 0.85;
   return (
     usage.isError ? (
         <div className="mx-3 mb-4 flex items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs">
@@ -41,8 +47,19 @@ export function UsageCard({
             {t("common.retry")}
           </button>
         </div>
+      ) : usage.isPending ? (
+        // Shaped pending branch (was: rendered nothing → sidebar jumped on
+        // resolve). Mirrors the loaded card's geometry: label bar + meter + hint.
+        <div className="mx-3 mb-4 rounded-xl border bg-card p-3" aria-hidden>
+          <div className="mb-2 flex items-center justify-between">
+            <Skeleton className="h-3.5 w-16" />
+            <Skeleton className="h-3.5 w-14" />
+          </div>
+          <Skeleton className="h-1.5 w-full rounded-full" />
+          <Skeleton className="mt-2 h-3 w-24" />
+        </div>
       ) : usage.data && (
-        <div className="mx-3 mb-4 rounded-xl border bg-card p-3">
+        <div className={nearLimit ? "mx-3 mb-4 rounded-xl border border-warning/40 bg-warning/5 p-3" : "mx-3 mb-4 rounded-xl border bg-card p-3"}>
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="font-semibold">{t("usage.messages")}</span>
             {/* Shared UsageMeter format — "used / limit" (Latin digits via fmtNumber). */}
@@ -64,14 +81,19 @@ export function UsageCard({
               ? `${lang === "en" ? plan.nameEn : plan.nameAr} · ${fmtNumber(plan.messagesPerMonth, lang)} ${t("common.perMonth")}`
               : t("plan.free")}
           </div>
-          {usageRatio > 0.85 && can(activeRole, "ADMIN") && (
-            <button
+          {nearLimit && can(activeRole, "ADMIN") && (
+            // Real button (was a bare underlined link): min touch target and a
+            // visible affordance on the highest-value conversion surface.
+            <Button
               type="button"
+              size="sm"
+              variant="outline"
               onClick={onUpgrade}
-              className="mt-1.5 rounded-sm text-2xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="mt-2 w-full justify-center gap-1.5 border-warning/40 text-warning hover:bg-warning/10 hover:text-warning"
             >
+              <ArrowUpCircle className="size-3.5" aria-hidden />
               {t("usage.upgrade")}
-            </button>
+            </Button>
           )}
         </div>
       )

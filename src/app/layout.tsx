@@ -68,6 +68,9 @@ export const viewport: Viewport = {
   themeColor: WIDGET_DEFAULT_COLOR,
   width: "device-width",
   initialScale: 1,
+  // Notched/safe-area devices: the page paints edge-to-edge under system bars
+  // (marketing surfaces pad their own safe areas) — WAVE-F.
+  viewportFit: "cover",
 };
 
 /**

@@ -13,7 +13,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { SectionCard, Spinner } from "@/components/shared/ui-bits";
 import { WIDGET_PALETTE as WIDGET_COLORS } from "@/lib/widget-brand";
-import { Copy, Plus, X } from "lucide-react";
+import { Copy, MessageCircle, Plus, X } from "lucide-react";
 import { newRowId, withIds } from "./custom-actions";
 
 // Prompt starters (Chatbase-style chips) — hard cap shown in the UI and enforced on save.
@@ -234,9 +234,11 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
                   onClick={() => setColor(c)}
                   className={cn(
                     "size-9 rounded-full border border-foreground/10 transition focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                    color === c ? "ring-2 ring-primary" : "hover:scale-105",
+                    color === c ? "scale-105" : "hover:scale-105",
                   )}
-                  style={{ backgroundColor: c }}
+                  // Selected ring in the SWATCH'S own color (user-chosen data —
+                  // the design system's primary ring would lie about the pick).
+                  style={{ backgroundColor: c, boxShadow: color === c ? `0 0 0 2px ${c}` : undefined }}
                 />
               ))}
             </div>
@@ -248,7 +250,7 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
                 <Label
                   key={p}
                   htmlFor={`ch-pos-${p}`}
-                  className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", position === p ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+                  className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", position === p ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:border-primary/40")}
                 >
                   <RadioGroupItem id={`ch-pos-${p}`} value={p} />
                   {t(p === "start" ? "agents.chPosStart" : "agents.chPosEnd")}
@@ -313,11 +315,12 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
                   setDelayError(false);
                 }}
                 aria-invalid={delayError}
+                aria-describedby={delayError ? "ch-delay-error" : "ch-delay-hint"}
               />
               {delayError ? (
-                <p className="text-xs text-destructive" role="alert">{t("wactions.delayInvalid")}</p>
+                <p id="ch-delay-error" className="text-xs text-destructive" role="alert">{t("wactions.delayInvalid")}</p>
               ) : (
-                <p className="text-xs text-muted-foreground">{t("wactions.delayHint")}</p>
+                <p id="ch-delay-hint" className="text-xs text-muted-foreground">{t("wactions.delayHint")}</p>
               )}
             </div>
             <div className="flex flex-col gap-1.5">
@@ -328,8 +331,9 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
                 maxLength={2}
                 onChange={(e) => setAvatarInitial(e.target.value)}
                 placeholder={t("wactions.avatarInitialPh")}
+                aria-describedby={`ch-avatar-initial-hint`}
               />
-              <p className="text-xs text-muted-foreground">{t("wactions.avatarInitialHint")}</p>
+              <p id="ch-avatar-initial-hint" className="text-xs text-muted-foreground">{t("wactions.avatarInitialHint")}</p>
             </div>
           </div>
           <div className="flex items-center justify-between gap-3 rounded-xl border p-4">
@@ -385,6 +389,21 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
         </fieldset>
       </SectionCard>
 
+      {/* Live widget preview — mirrors the draft config (color, position,
+          welcome, name, prompts) with zero dependencies. */}
+      <SectionCard title={t("agents.chPreviewTitle")} subtitle={t("agents.chPreviewNote")} className="h-fit">
+        <WidgetPreview
+          agentName={agent.name}
+          color={color}
+          position={position}
+          welcome={welcomeMessage}
+          fallbackWelcome={agent.greeting ?? ""}
+          displayName={displayName}
+          avatarInitial={avatarInitial}
+          prompts={prompts.map((p) => p.value.trim()).filter(Boolean).slice(0, 3)}
+        />
+      </SectionCard>
+
       <SectionCard
         title={t("agents.chEmbed")}
         actions={
@@ -394,7 +413,7 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
           </Button>
         }
       >
-        <pre dir="ltr" className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 text-start text-xs leading-relaxed">
+        <pre dir="ltr" className="scroll-slim overflow-x-auto rounded-md bg-muted p-3 text-start text-xs leading-relaxed ring-1 ring-border/60">
           <code>{snippet}</code>
         </pre>
         <p className="mt-2 text-xs text-muted-foreground">{t("agents.chEmbedNote")}</p>
@@ -407,35 +426,37 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
           ) : null}
           <div className="flex flex-col gap-2">
             {origins.map((o, i) => (
-              <div key={o.id} className="flex items-center gap-2">
-                <Input
-                  value={o.value}
-                  onChange={(e) => {
-                    setOrigins((prev) => prev.map((p, j) => (j === i ? { ...p, value: e.target.value } : p)));
-                    if (originErrors[i]) setOriginErrors((prev) => ({ ...prev, [i]: false }));
-                  }}
-                  dir="ltr"
-                  placeholder={t("agents.originsPh")}
-                  aria-invalid={!!originErrors[i]}
-                  aria-label={`${t("agents.originsTitle")} ${i + 1}`}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
-                  onClick={() => setOrigins((prev) => prev.filter((_, j) => j !== i))}
-                  aria-label={t("common.remove")}
-                >
-                  <X className="size-4" aria-hidden />
-                </Button>
+              <div key={o.id}>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={o.value}
+                    onChange={(e) => {
+                      setOrigins((prev) => prev.map((p, j) => (j === i ? { ...p, value: e.target.value } : p)));
+                      if (originErrors[i]) setOriginErrors((prev) => ({ ...prev, [i]: false }));
+                    }}
+                    dir="ltr"
+                    placeholder={t("agents.originsPh")}
+                    aria-invalid={!!originErrors[i]}
+                    aria-label={`${t("agents.originsTitle")} ${i + 1}`}
+                    aria-describedby={originErrors[i] ? `origin-error-${i}` : undefined}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
+                    onClick={() => setOrigins((prev) => prev.filter((_, j) => j !== i))}
+                    aria-label={t("common.remove")}
+                  >
+                    <X className="size-4" aria-hidden />
+                  </Button>
+                </div>
+                {/* Inline error on the OFFENDING row (was a detached loop below). */}
+                {originErrors[i] ? (
+                  <p id={`origin-error-${i}`} className="mt-1 text-xs text-destructive" role="alert">{t("agents.originsInvalid")}</p>
+                ) : null}
               </div>
             ))}
-            {origins.map((o, i) =>
-              originErrors[i] ? (
-                <p key={`err-${i}`} className="text-xs text-destructive" role="alert">{t("agents.originsInvalid")}</p>
-              ) : null,
-            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -455,6 +476,95 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
           </div>
         </fieldset>
       </SectionCard>
+    </div>
+  );
+}
+
+/* ────────────────────── Live widget preview (mock) ────────────────────── */
+
+function WidgetPreview({
+  agentName,
+  color,
+  position,
+  welcome,
+  fallbackWelcome,
+  displayName,
+  avatarInitial,
+  prompts,
+}: {
+  agentName: string;
+  color: string;
+  position: "start" | "end";
+  welcome: string;
+  /** Saved agent greeting — used when the draft welcome field is empty. */
+  fallbackWelcome: string;
+  displayName: string;
+  avatarInitial: string;
+  prompts: string[];
+}) {
+  const { t, lang } = useI18n();
+  const headerName = displayName.trim() || agentName;
+  // Fallback chain: draft welcome → saved greeting → placeholder demo copy.
+  const bubbleText = welcome.trim() || fallbackWelcome.trim() || t("agents.chWelcomePh");
+  // Tinted bubble from the USER-CHOSEN widget color (color-mix on user data is
+  // allowed by the design system — same rule as the palette swatches).
+  const tintedBg = `color-mix(in srgb, ${color} 12%, white)`;
+  const tintedBorder = `color-mix(in srgb, ${color} 30%, white)`;
+  const initial = (avatarInitial.trim() || Array.from(headerName.trim())[0] || "?").slice(0, 2);
+
+  return (
+    <div dir={lang === "ar" ? "rtl" : "ltr"} className="flex flex-col gap-3">
+      {/* Mini widget panel */}
+      <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
+        {/* Header — status dot in the chosen color + display name */}
+        <div className="flex items-center gap-2 border-b px-3 py-2.5">
+          <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+          <span className="min-w-0 truncate text-sm font-semibold" dir="auto">{headerName}</span>
+        </div>
+        <div className="flex min-h-32 flex-col gap-2.5 p-3">
+          {/* AI bubble — tinted with the chosen accent */}
+          <div className="flex items-start justify-start gap-2">
+            <span
+              aria-hidden
+              className="flex size-7 shrink-0 items-center justify-center rounded-full text-2xs font-bold"
+              style={{ backgroundColor: tintedBg, color, border: `1px solid ${tintedBorder}` }}
+            >
+              {initial}
+            </span>
+            <div
+              className="max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed"
+              style={{ backgroundColor: tintedBg, border: `1px solid ${tintedBorder}` }}
+              dir="auto"
+            >
+              {bubbleText}
+            </div>
+          </div>
+          {/* Prompt starters — first three, as chips */}
+          {prompts.length > 0 ? (
+            <div className="flex flex-wrap justify-start gap-1.5 ps-9">
+              {prompts.map((p) => (
+                <span
+                  key={p}
+                  className="inline-flex max-w-full items-center rounded-full border bg-card px-2.5 py-1 text-2xs text-muted-foreground"
+                  dir="auto"
+                >
+                  <span className="truncate">{p}</span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        {/* Launcher — position-aware (start/end of the screen) */}
+        <div className={cn("flex border-t px-3 py-2.5", position === "start" ? "justify-start" : "justify-end")}>
+          <span
+            aria-hidden
+            className="flex size-11 items-center justify-center rounded-full shadow-md"
+            style={{ backgroundColor: color }}
+          >
+            <MessageCircle className="size-5 text-white" />
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

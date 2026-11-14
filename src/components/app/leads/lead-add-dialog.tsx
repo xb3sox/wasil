@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { UserPlus } from "lucide-react";
+import { Spinner } from "@/components/shared/ui-bits";
 import { EMAIL_RE, PHONE_RE } from "./leads-shared";
 
 // ── manual add dialog ─────────────────────────────────────────────────────────
@@ -26,8 +27,14 @@ export function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [interest, setInterest] = React.useState("");
-  // Inline field errors (email/phone) — validated on submit, cleared on change.
-  const [errors, setErrors] = React.useState<{ phone?: string; email?: string }>({});
+  // Inline field errors (name/email/phone) — validated on submit, cleared on change.
+  const [errors, setErrors] = React.useState<{ name?: string; phone?: string; email?: string }>({});
+  const nameRef = React.useRef<HTMLInputElement>(null);
+
+  // Focus the primary field on open — the dialog is keyboard-first.
+  React.useEffect(() => {
+    if (open) nameRef.current?.focus();
+  }, [open]);
 
   const createMut = useMutation({
     mutationFn: () =>
@@ -80,16 +87,18 @@ export function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!name.trim() || createMut.isPending) return;
-            // Optional fields validate only when filled — name stays the one
-            // hard requirement.
+            if (createMut.isPending) return;
+            // Name is the one hard requirement — an empty submit attempt shows
+            // the inline error instead of dying on a disabled button.
             const next: typeof errors = {};
+            if (!name.trim()) next.name = t("datafix.nameRequired");
+            // Optional fields validate only when filled.
             const emailV = email.trim();
             if (emailV && !EMAIL_RE.test(emailV)) next.email = t("datafix.emailInvalid");
             const phoneV = phone.trim();
             if (phoneV && !PHONE_RE.test(phoneV)) next.phone = t("datafix.phoneInvalid");
             setErrors(next);
-            if (next.email || next.phone) return;
+            if (next.name || next.email || next.phone) return;
             createMut.mutate();
           }}
         >
@@ -98,9 +107,23 @@ export function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               aria-invalid on the control; FieldError keeps role="alert" and
               the aria-describedby id contract exactly as before. */}
           <FieldGroup className="gap-3">
-            <Field>
+            <Field data-invalid={!!errors.name}>
               <FieldLabel htmlFor="add-lead-name">{t("common.name")}</FieldLabel>
-              <Input id="add-lead-name" value={name} onChange={(e) => setName(e.target.value)} />
+              <Input
+                ref={nameRef}
+                id="add-lead-name"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (errors.name) setErrors((p) => ({ ...p, name: undefined }));
+                }}
+                autoComplete="name"
+                aria-invalid={!!errors.name}
+                aria-describedby={errors.name ? "add-lead-name-error" : undefined}
+              />
+              {errors.name ? (
+                <FieldError id="add-lead-name-error">{errors.name}</FieldError>
+              ) : null}
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field data-invalid={!!errors.phone}>
@@ -114,6 +137,7 @@ export function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                   }}
                   dir="ltr"
                   inputMode="tel"
+                  autoComplete="tel"
                   aria-invalid={!!errors.phone}
                   aria-describedby={errors.phone ? "add-lead-phone-error" : undefined}
                 />
@@ -133,6 +157,7 @@ export function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                   dir="ltr"
                   inputMode="email"
                   type="email"
+                  autoComplete="email"
                   aria-invalid={!!errors.email}
                   aria-describedby={errors.email ? "add-lead-email-error" : undefined}
                 />
@@ -152,8 +177,8 @@ export function AddLeadDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             <Button type="button" variant="outline" onClick={() => closeWithReset(false)}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" disabled={!name.trim() || createMut.isPending}>
-              <UserPlus aria-hidden />
+            <Button type="submit" disabled={createMut.isPending}>
+              {createMut.isPending ? <Spinner className="size-4" /> : <UserPlus aria-hidden />}
               {t("common.create")}
             </Button>
           </DialogFooter>

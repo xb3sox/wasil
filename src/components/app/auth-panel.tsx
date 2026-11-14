@@ -256,7 +256,10 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
         </Feedback>
       )}
 
-      <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
+      {/* Keyed by mode: switching signin/signup/forgot/reset plays one quiet
+          fade/slide (reduced-motion blanket zeroes it). aria-busy announces
+          the submit window to assistive tech. */}
+      <form key={mode} onSubmit={submit} aria-busy={busy} className="mt-6 flex animate-in flex-col gap-4 fade-in slide-in-from-bottom-1 duration-200">
         {/* shadcn Field grammar (ISSUE-072/D24): FieldGroup/Field own the
             label-control-error stack; data-invalid on the Field pairs with
             aria-invalid on the control; FieldError keeps role="alert" and the

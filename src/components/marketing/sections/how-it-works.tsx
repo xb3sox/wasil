@@ -48,20 +48,20 @@ export function HowItWorks() {
               style={{ transformOrigin: lang === "ar" ? "right" : "left" }}
             />
           )}
-          <ol className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+          {/* Mobile spine (<md): a start-edge dotted connector runs down the
+              single column, visually chaining the step chips (WAVE-F). The
+              desktop rail below takes over from lg. */}
+          <ol className="grid gap-5 border-s-2 border-dashed border-primary/20 ps-6 md:border-s-0 md:ps-0 md:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((step, i) => (
               <li key={step.titleKey}>
                 <Reveal delay={i * 0.08} className="h-full">
                   <article className={cn(TILE_SURFACE, "p-6")}>
-                    <div className="flex items-start justify-between">
-                      <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
-                        {fmtNumber(i + 1, lang)}
-                      </span>
-                      <step.icon className="size-5 text-muted-foreground/60" aria-hidden />
-                    </div>
-                    <h3 className="mt-4 text-lg font-bold">
-                      {fmtNumber(i + 1, lang)}. {t(step.titleKey)}
-                    </h3>
+                    {/* The chip carries the numeral — the h3 used to repeat it
+                        ("1. أنشئ وكيلك") which read as duplication (WAVE-F). */}
+                    <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
+                      {fmtNumber(i + 1, lang)}
+                    </span>
+                    <h3 className="mt-4 text-lg font-bold">{t(step.titleKey)}</h3>
                     <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
                   </article>
                 </Reveal>

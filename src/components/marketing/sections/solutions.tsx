@@ -30,13 +30,17 @@ export function Solutions() {
           title={t("landing.solutionsTitle")}
           sub={t("landing.solutionsSub")}
         />
-        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+        {/* lg pairs / xl quads — four-up at lg squeezed the Q/A exchange into
+            ~250px columns; two-up reads, xl restores the density (WAVE-F). */}
+        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-4">
           {SOLUTIONS.map((s, i) => (
             <Reveal key={s.titleKey} delay={i * 0.06} className="h-full">
               <article className={cn(TILE_SURFACE, "flex flex-col p-6")}>
                 <IconTile icon={s.icon} />
                 <h3 className="mt-4 text-lg font-bold">{t(s.titleKey)}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(s.descKey)}</p>
+                {/* min-h guard: the shortest description (realtor) left the
+                    Q/A exchanges misaligned across the row (WAVE-F). */}
+                <p className="mt-2 min-h-[3rem] text-sm leading-relaxed text-muted-foreground">{t(s.descKey)}</p>
                 {/* Mini live scenario — customer asks (inline-start), agent
                     answers (inline-end). Logical classes keep it RTL-safe;
                     mt-auto pins the exchange to the card bottom so all four
@@ -45,10 +49,12 @@ export function Solutions() {
                     agent's behavior) — screen readers get it like everyone
                     else (ISSUE-089 audit). */}
                 <div className="mt-auto flex flex-col gap-2 pt-5">
-                  <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-muted/40 px-3 py-1.5 text-xs leading-relaxed">
+                  {/* Customer bubble surface unified with the features bento
+                      (bg-card + border, WAVE-F). */}
+                  <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3 py-1.5 text-xs leading-relaxed">
                     {t(s.qKey)}
                   </p>
-                  <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3 py-1.5 text-xs leading-relaxed text-primary-foreground">
+                  <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3 py-1.5 text-xs leading-relaxed text-primary-foreground">
                     {t(s.aKey)}
                   </p>
                 </div>

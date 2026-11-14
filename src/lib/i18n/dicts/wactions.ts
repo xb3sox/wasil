@@ -47,6 +47,10 @@ export const wactions = {
       caKeywordsHint: "افصل بينها بفاصلة — من كلمة إلى 10 كلمات (كل كلمة 2–40 حرفًا)",
       caRemoveHeader: "حذف الترويسة",
 
+      // ── Card states ───────────────────────────────────────
+      hasErrors: "تحتاج إصلاحًا",
+      kwCount: "كلمات التفعيل: {count}",
+
       // ── Validation errors ───────────────────────────────────────
       errName: "الاسم مطلوب (1–60 حرفًا)",
       errDesc: "الوصف مطلوب (1–200 حرف)",
@@ -99,6 +103,10 @@ export const wactions = {
       caKeywordsPh: "order status, track my order",
       caKeywordsHint: "Comma-separated — 1 to 10 keywords (2–40 characters each)",
       caRemoveHeader: "Remove header",
+
+      // ── Card states ───────────────────────────────────────
+      hasErrors: "Needs fixing",
+      kwCount: "Trigger keywords: {count}",
 
       // ── Validation errors ───────────────────────────────────────
       errName: "Name is required (1–60 characters)",

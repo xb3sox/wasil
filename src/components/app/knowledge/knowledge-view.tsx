@@ -6,19 +6,38 @@ import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { can, useApp } from "@/lib/store";
 import { fmtNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { RefreshCcwDot } from "lucide-react";
-import { EmptyState, ErrRetry, PageHeader, Spinner, StatCard } from "@/components/shared/ui-bits";
-import { SourceManager } from "@/components/app/agents/source-manager";
-import { BookOpen, CircleCheck, CircleAlert, LoaderCircle } from "lucide-react";
+import { EmptyState, ErrRetry, FilterChips, PageHeader, Spinner, StatCard } from "@/components/shared/ui-bits";
+import { SourceManager, type SourceStatusFilter } from "@/components/app/agents/source-manager";
+import type { AddKind } from "@/components/app/agents/source-add-dialog";
+import {
+  BookOpen, CircleCheck, CircleAlert, FileType2,
+  Link as LinkIcon, LoaderCircle, MessageSquareQuote, Plus,
+} from "lucide-react";
+
+const STATUS_FILTERS: SourceStatusFilter[] = ["ALL", "READY", "PROCESSING", "FAILED"];
+
+/** Live-processing loader — StatCard renders icons through IconChip (className
+ *  only), so the spin class rides along on the icon itself. */
+const SpinLoaderIcon = (({ className }: { className?: string }) => (
+  <LoaderCircle className={cn(className, "animate-spin")} />
+)) as unknown as typeof LoaderCircle;
 
 export function KnowledgeView() {
   const { t, lang } = useI18n();
   const activeRole = useApp((s) => s.activeRole);
   const isAdmin = can(activeRole, "ADMIN");
+
+  // Hoisted add-dialog state — the view's empty-state CTA opens the SAME
+  // dialog SourceManager owns (controlled addKind, no duplicate mutation wiring).
+  const [addKind, setAddKind] = React.useState<AddKind | null>(null);
+  const [statusFilter, setStatusFilter] = React.useState<SourceStatusFilter>("ALL");
 
   const sourcesQ = useQuery({
     // Same key SourceManager uses for the unfiltered list — one fetch + one
@@ -43,6 +62,31 @@ export function KnowledgeView() {
     [sources],
   );
 
+  const addMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm">
+          <Plus className="size-4" aria-hidden />
+          {t("agents.smAdd")}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-44">
+        <DropdownMenuItem onSelect={() => setAddKind("url")}>
+          <LinkIcon className="size-4" aria-hidden />
+          {t("agents.typeURL")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setAddKind("text")}>
+          <FileType2 className="size-4" aria-hidden />
+          {t("agents.typeTEXT")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setAddKind("faq")}>
+          <MessageSquareQuote className="size-4" aria-hidden />
+          {t("agents.typeFAQ")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -54,17 +98,42 @@ export function KnowledgeView() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label={t("agents.smTotal")} value={fmtNumber(stats.total, lang)} icon={BookOpen} loading={sourcesQ.isLoading} />
         <StatCard label={t("agents.smReady")} value={fmtNumber(stats.ready, lang)} icon={CircleCheck} loading={sourcesQ.isLoading} tone="success" />
-        <StatCard label={t("agents.smProcessing")} value={fmtNumber(stats.processing, lang)} icon={LoaderCircle} loading={sourcesQ.isLoading} tone="warning" />
+        <StatCard
+          label={t("agents.smProcessing")}
+          value={fmtNumber(stats.processing, lang)}
+          // The icon spins only while something is actually processing.
+          icon={stats.processing > 0 ? SpinLoaderIcon : LoaderCircle}
+          loading={sourcesQ.isLoading}
+          tone="warning"
+        />
         <StatCard label={t("agents.smFailed")} value={fmtNumber(stats.failed, lang)} icon={CircleAlert} loading={sourcesQ.isLoading} />
       </div>
 
+      {/* Status filter — wired into SourceManager's (controlled) statusFilter. */}
+      <FilterChips
+        value={statusFilter}
+        onValueChange={setStatusFilter}
+        options={STATUS_FILTERS.map((f) => ({
+          value: f,
+          label: t(f === "ALL" ? "agents.filterAll" : f === "READY" ? "agents.smReady" : f === "PROCESSING" ? "agents.smProcessing" : "agents.smFailed"),
+        }))}
+        label={t("common.status")}
+      />
+
       <SourceManager
         showAgentFilter
+        // Controlled state — the chips row above and the stats badges inside
+        // SourceManager drive the SAME filter; addKind lets the empty-state
+        // CTA below open the shared add dialog.
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        addKind={addKind}
+        onAddKindChange={setAddKind}
         // View-level states (org-wide page) — override SourceManager's
         // built-in agent-detail ones. Loading rows mirror the inbox list
         // skeleton; the empty state is knowledge-page specific copy. The
         // toolbar (incl. the Add-source button) stays visible in both.
-        errorState={<ErrRetry onRetry={() => void sourcesQ.refetch()} />}
+        errorState={<ErrRetry onRetry={() => void sourcesQ.refetch()} errorMessage={errorMessage(sourcesQ.error)} />}
         loadingState={
           <div className="flex flex-col gap-2 rounded-xl border bg-card p-4" role="status" aria-label={t("agents.kvLoading")} aria-busy="true">
             {[0, 1, 2, 3].map((i) => (
@@ -79,7 +148,14 @@ export function KnowledgeView() {
             ))}
           </div>
         }
-        emptyState={<EmptyState icon={BookOpen} title={t("agents.kvEmptyTitle")} description={t("agents.kvEmptyDesc")} />}
+        emptyState={
+          <EmptyState
+            icon={BookOpen}
+            title={t("agents.kvEmptyTitle")}
+            description={t("agents.kvEmptyDesc")}
+            action={addMenu}
+          />
+        }
       />
     </div>
   );

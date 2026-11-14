@@ -5,6 +5,55 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-091] — 2026-11-14 — Full-stack UI/UX modernization: 5-audit orchestration, every surface modernized, widget boot race fixed
+
+- **Team-of-experts orchestration**: 5 parallel read-only audits (shell+data
+  views / agents domain / inbox+chat / business views / marketing+system
+  pages) → per-file worst-offender specs → 3 parallel implementation waves
+  (agents, inbox+chat, business) + marketing wave + orchestrator waves
+  (shell foundation, data views, widget.js, auth) with strict file
+  ownership and zero overlap.
+- **Shell foundation**: keyed view-enter transition; UsageCard skeleton +
+  near-limit tint + real upgrade button; palette actions ungated for
+  viewers + token/trigger fixes; sidebar start-edge active accent bars;
+  org-switcher hierarchy inversion + monograms; mobile topbar page title;
+  trial banner icon grammar + animation; bell shaped skeletons + rings.
+- **Data views**: overview + analytics charts on the shadcn chart kit;
+  platform tenants → shared DataTable (dead code retired); KPI ragged
+  rows fixed with an honest at-risk merge; localized audit labels;
+  compact empty states; analytics usage panel gated.
+- **Agents domain**: playground stop/caret/copy/aria-live; wizard
+  transitions + clickable steps + progress track + dirty guard; live
+  widget preview in channels tab; card skeletons + status dots + search;
+  Field-kit a11y migration in detail tabs; source filters/inline errors/
+  retries; template tones + taglines. Honest skip: unarchive (no endpoint).
+- **Inbox + chat**: preview line (markdown-stripped) + unread-adjacent UX,
+  mobile header consolidation, per-message time+copy, contact email/tel/
+  wa.me links, 44px inline lead form, share-page role="log" + reconnect
+  strip + failed-input restore + thumbs-down note flow + light-color
+  guard + stream watchdog, markdown code copy, "+N citations".
+- **Business views**: appointments mobile slot + details sheet, leads
+  keyboard rows + no fixed widths, contacts avatar/stat honesty, channels
+  role gating + triad badge, billing enterprise band + DataTable ledger +
+  renewal date, settings hash tabs + InputOTP 2FA + noValidate + live
+  match indicator + cap disclosure, help highlights.
+- **Marketing**: global-error dark mode + brand; comparison header fix +
+  hover gate; trust-strip keyboard pause; pricing per-plan CTAs +
+  honest annual toggle; hero/header choreography (hide-on-down, ref-driven
+  hairline, IO spy); login elevation + mobile brand strip; legal TOC
+  sectionizer; footer single-source + mini-CTA; brand passes on
+  error/not-found/loading; viewportFit cover.
+- **widget.js**: mirrored bubble geometry, WCAG contrast + touch pass,
+  launcher unread badge (closed-panel poll), safe rich-text renderer,
+  composer cap+counter+restore, localized attribution, style dedupe,
+  **boot race fixed** (isConnected staleness + host sweep removes tags) —
+  verified boots on landing, absent on dashboard.
+- **Auth**: InputOTP 2FA, password-rule hint, keyed mode transition,
+  aria-busy, user-menu skeleton.
+- Gates: tsc 0 / eslint 0 / vitest 300 / i18n 1363=1363 / browser
+  AR×EN×light×dark×desktop×390px zero overflow / live AI streaming + widget
+  lifecycle verified.
+
 ## [ISSUE-090] — 2026-11-14 — E2E UX/UI polish: orphaned journeys wired, dead surfaces deleted, shadcn consistency sweep
 
 - **Repo truth-finding first**: 3 parallel read-only audits (dashboard

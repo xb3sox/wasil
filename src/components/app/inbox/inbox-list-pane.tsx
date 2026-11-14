@@ -11,7 +11,6 @@ import type { ConversationDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,6 +24,18 @@ import {
 // TError is `unknown` because InboxView's polled queries pass the pollInterval
 // helper (whose param declares `error: unknown`), which is what TS infers.
 type ConversationsPage = { conversations: ConversationDTO[]; hasMore: boolean };
+
+/** Plain-text-ify a message preview: strip markdown emphasis/fence markers
+ *  (the last AI message is stored as source markdown; the list preview must
+ *  not read literal asterisks). Safe subset only — no HTML stripping needed. */
+export function stripPreview(s: string): string {
+  return s
+    .replace(/```[a-zA-Z0-9_-]*\n?/g, " ")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/(^|\s)`([^`]+)`/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export function InboxListPane({
   pane,
@@ -153,11 +164,14 @@ export function InboxListPane({
                       </span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      {/* WAVE-D a11y: the color dot stays visual-only; a hidden
+                          status text span carries the state to SR users (and
+                          color-blind users get the AlertTriangle icon). */}
                       <span
                         className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")}
-                        role="img"
-                        aria-label={t(`status.${c.status}`)}
+                        aria-hidden
                       />
+                      <span className="sr-only">{t(`status.${c.status}`)}</span>
                       <ChannelIcon channel={c.channel} />
                       {c.agentName ? (
                         <span className="truncate">{c.agentName}</span>
@@ -168,6 +182,15 @@ export function InboxListPane({
                         <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
                       )}
                     </div>
+                    {/* Third line: latest-message preview (DTO field verified in
+                        ConversationDTO.lastMessagePreview) — skipped when empty.
+                        Markdown markers are stripped: the preview is plain text,
+                        so **bold** fences would read as literal asterisks. */}
+                    {c.lastMessagePreview ? (
+                      <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground" dir="auto">
+                        {stripPreview(c.lastMessagePreview)}
+                      </div>
+                    ) : null}
                   </div>
                 </button>
               </li>
@@ -175,22 +198,20 @@ export function InboxListPane({
           </ul>
         )}
         {convs.hasNextPage && list.length > 0 ? (
+          // WAVE-D: a plain ghost Button replaces the Pagination-wrapped "load
+          // more" — the Pagination primitives announced a false navigation
+          // landmark for a single non-paginated action.
           <div className="p-2 pt-0">
-            <Pagination className="justify-start">
-              <PaginationContent>
-                <PaginationItem>
-                  <Button
-                    variant="ghost"
-                    className="w-full text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                    disabled={convs.isFetchingNextPage}
-                    onClick={() => convs.fetchNextPage()}
-                  >
-                    {convs.isFetchingNextPage ? <Spinner className="size-4" /> : null}
-                    {t("inbox.loadMore")}
-                  </Button>
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11 w-full text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
+              disabled={convs.isFetchingNextPage}
+              onClick={() => convs.fetchNextPage()}
+            >
+              {convs.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+              {t("inbox.loadMore")}
+            </Button>
           </div>
         ) : null}
       </ScrollArea>

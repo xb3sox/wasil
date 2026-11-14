@@ -39,9 +39,16 @@ export function ChatHeader({
           </div>
           <div className="min-w-0 flex-1">
             <p className={`truncate text-sm font-semibold ${CHROME.heading}`}>{config.displayName}</p>
+            {/* WAVE-D presence honesty: the share config carries no agent
+                paused-state, so the header never claims a live human presence —
+                the dot is decorative brand tint, the copy is neutral AI-assisted. */}
             <p className={`flex items-center gap-1.5 text-xs ${CHROME.placeholder}`}>
-              <span className={`inline-block h-1.5 w-1.5 rounded-full ${CHROME.online}`} aria-hidden />
-              {strings.onlineNow}
+              <span
+                className="inline-block h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: config.color }}
+                aria-hidden
+              />
+              {strings.aiAssisted}
             </p>
           </div>
           {/* Header actions — 44px (h-11) touch targets, mobile-first */}
@@ -63,7 +70,9 @@ export function ChatHeader({
             title={strings.langToggle}
             className={`flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold ${CHROME.secondary} transition-colors ${CHROME.hover} ${CHROME.hoverMuted}`}
           >
-            {rtl ? "English" : "العربية"}
+            {/* WAVE-D: the target-language self-name comes from the dict
+                (share.langToggleToAr / share.langToggleToEn) — no hardcode. */}
+            {rtl ? strings.langToggleToEn : strings.langToggleToAr}
           </button>
         </div>
         <div className="h-1 w-full" style={{ backgroundColor: config.color }} aria-hidden />

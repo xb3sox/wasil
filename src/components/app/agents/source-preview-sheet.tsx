@@ -2,15 +2,17 @@
 // SourcePreviewSheet — extracted from source-manager.tsx (ISSUE-087 mechanical
 // split); the previewQ useQuery moved inside with it (same cache key, same
 // staleTime: 0 — every open refetches).
+import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtNumber } from "@/lib/format";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { StatusBadge } from "@/components/shared/ui-bits";
-import { CircleAlert, RotateCcw } from "lucide-react";
+import { EmptyState, ErrRetry, StatusBadge } from "@/components/shared/ui-bits";
+import { BookOpen, Copy } from "lucide-react";
 
 /** Knowledge-source chunk preview sheet — RTL contract: side flips for Arabic. */
 export function SourcePreviewSheet({ previewId, onClose }: { previewId: string | null; onClose: () => void }) {
@@ -21,6 +23,17 @@ export function SourcePreviewSheet({ previewId, onClose }: { previewId: string |
     enabled: !!previewId,
     staleTime: 0,
   });
+
+  const copyChunk = async (content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      toast.success(t("common.copied"));
+    } catch {
+      toast.error(t("common.error"), { description: t("agents.clipboardFail") });
+    }
+  };
+
+  const chunks = previewQ.data?.chunks ?? [];
 
   return (
     <Sheet open={!!previewId} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -46,22 +59,26 @@ export function SourcePreviewSheet({ previewId, onClose }: { previewId: string |
           {previewQ.isLoading ? (
             [0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)
           ) : previewQ.isError ? (
-            <div className="flex flex-col items-center gap-2 py-6">
-              <p className="flex items-center gap-1.5 text-sm text-destructive">
-                <CircleAlert className="size-4" aria-hidden />
-                {t("common.error")}
-              </p>
-              <Button variant="outline" size="sm" onClick={() => void previewQ.refetch()}>
-                <RotateCcw className="size-3.5" aria-hidden />
-                {t("common.retry")}
-              </Button>
-            </div>
-          ) : (previewQ.data?.chunks ?? []).length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">{t("agents.smNoChunks")}</p>
+            // DS-03 rule: the shared ErrRetry replaces the hand-rolled error block.
+            <ErrRetry onRetry={() => void previewQ.refetch()} errorMessage={errorMessage(previewQ.error)} />
+          ) : chunks.length === 0 ? (
+            <EmptyState compact icon={BookOpen} title={t("agents.smNoChunks")} />
           ) : (
-            (previewQ.data?.chunks ?? []).map((c) => (
+            chunks.map((c) => (
               <div key={c.id} className="rounded-lg border bg-background p-3">
-                <div className="mb-1 text-3xs font-semibold text-primary">#{c.idx + 1}</div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="text-2xs font-semibold tabular-nums text-primary">#{fmtNumber(c.idx + 1, lang)}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 text-muted-foreground hover:text-foreground"
+                    onClick={() => void copyChunk(c.content)}
+                    aria-label={`${t("agents.smCopyChunk")} ${fmtNumber(c.idx + 1, lang)}`}
+                    title={t("agents.smCopyChunk")}
+                  >
+                    <Copy className="size-3.5" aria-hidden />
+                  </Button>
+                </div>
                 <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{c.content}</p>
               </div>
             ))

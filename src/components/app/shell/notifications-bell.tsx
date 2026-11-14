@@ -79,24 +79,35 @@ export function NotificationsBell({
                 )}
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 p-0">
+            <PopoverContent align="end" className="w-80 max-w-[calc(100dvw-1.5rem)] p-0">
               <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
                 <span className="text-sm font-semibold">{t("notif.title")}</span>
                 {unreadCount > 0 && (
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => void onMarkAllRead()}
-                    className="flex min-h-9 items-center rounded-sm px-1 text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="h-8 px-2 text-xs font-medium text-primary hover:text-primary"
                   >
                     {t("notif.markAllRead")}
-                  </button>
+                  </Button>
                 )}
               </div>
               <div className="scroll-slim max-h-96 overflow-y-auto">
                 {isLoading ? (
-                  <div className="flex flex-col gap-2 p-3">
+                  /* Shaped skeletons mirror the real row: icon chip + title
+                     line + body lines — no snap when data resolves. */
+                  <div className="flex flex-col gap-1 p-3" aria-hidden>
                     {Array.from({ length: 3 }).map((_, i) => (
-                      <Skeleton key={i} className="h-11 w-full rounded-lg" />
+                      <div key={i} className="flex items-start gap-2.5 px-1 py-2">
+                        <Skeleton className="mt-0.5 size-7 shrink-0 rounded-lg" />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <Skeleton className="h-3.5 w-3/4" />
+                          <Skeleton className="h-3 w-full" />
+                          <Skeleton className="h-2.5 w-1/3" />
+                        </div>
+                      </div>
                     ))}
                   </div>
                 ) : isError ? (
@@ -121,7 +132,7 @@ export function NotificationsBell({
                             type="button"
                             onClick={() => void onOpenNotification(n)}
                             className={cn(
-                              "flex w-full items-start gap-2.5 px-3 py-2.5 text-start transition-colors hover:bg-accent/50",
+                              "flex w-full items-start gap-2.5 px-3 py-2.5 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50",
                               !n.read && "bg-muted/40",
                             )}
                           >

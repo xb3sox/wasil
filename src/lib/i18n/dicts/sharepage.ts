@@ -40,6 +40,26 @@ export const sharepage = {
       // ── Not-available screen ─────────────────────────────────────
       notAvailable: "الصفحة غير متاحة",
       notAvailableDesc: "قد يكون الرابط خاطئًا أو الوكيل غير نشط. تواصل مع صاحب النشاط لرابط صحيح.",
+      // ── WAVE-D audit additions ──────────────────────────────────
+      // Neutral AI-assisted subtitle (presence honesty: the share config
+      // carries no agent paused-state, so the header never claims "online").
+      aiAssisted: "يرد فورًا · مدعوم بالذكاء الاصطناعي",
+      // Language toggle labels — self-names of the target language (parity
+      // keys exist in both locales even though the values never localize).
+      langToggleToAr: "العربية",
+      langToggleToEn: "English",
+      // Starter chips group label.
+      startersLabel: "اقتراحات للبدء",
+      // Poller-death strip (live updates stopped after repeated failures).
+      pausedTitle: "توقفت التحديثات الحية",
+      reconnect: "إعادة الاتصال",
+      // Thumbs-down inline note (the /rate endpoint accepts an optional note).
+      rateNoteLabel: "أضف تعليقًا (اختياري)",
+      rateNotePh: "ما الذي كان ناقصًا في الرد؟",
+      rateNoteSent: "تم إرسال ملاحظتك، شكرًا لك",
+      // Markdown fenced-code copy (mirrors common.copyCode in the dashboard
+      // dicts — the share page reads this dict directly, no I18nProvider).
+      copyCode: "نسخ الكود",
     },
   },
   en: {
@@ -73,6 +93,26 @@ export const sharepage = {
       // ── Not-available screen ─────────────────────────────────────
       notAvailable: "Page not available",
       notAvailableDesc: "The link may be wrong or the agent is no longer active. Contact the business for a valid one.",
+      // ── WAVE-D audit additions ──────────────────────────────────
+      // Neutral AI-assisted subtitle (presence honesty: the share config
+      // carries no agent paused-state, so the header never claims "online").
+      aiAssisted: "Replies instantly · AI-powered",
+      // Language toggle labels — self-names of the target language (parity
+      // keys exist in both locales even though the values never localize).
+      langToggleToAr: "العربية",
+      langToggleToEn: "English",
+      // Starter chips group label.
+      startersLabel: "Starter suggestions",
+      // Poller-death strip (live updates stopped after repeated failures).
+      pausedTitle: "Live updates paused",
+      reconnect: "Reconnect",
+      // Thumbs-down inline note (the /rate endpoint accepts an optional note).
+      rateNoteLabel: "Add a comment (optional)",
+      rateNotePh: "What was missing in the reply?",
+      rateNoteSent: "Note sent — thank you",
+      // Markdown fenced-code copy (mirrors common.copyCode in the dashboard
+      // dicts — the share page reads this dict directly, no I18nProvider).
+      copyCode: "Copy code",
     },
   },
 } as const;

@@ -3,17 +3,22 @@ import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { fmtNumber } from "@/lib/format";
 import type { AgentDTO, ResponseLength, Tone } from "@/lib/types";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Field, FieldDescription, FieldLabel, FieldGroup } from "@/components/ui/field";
+import { Label } from "@/components/ui/label";
 import { SectionCard, Spinner } from "@/components/shared/ui-bits";
 
 /* ───────────────────────── Instructions tab ───────────────────────── */
+
+/** Server-side cap mirrored here for the live counter. */
+const INSTRUCTIONS_MAX = 8000;
 
 /** Last-saved snapshot of the instructions draft — the dirty flag compares against it. */
 type InsBaseline = {
@@ -37,7 +42,7 @@ function insBaselineOf(a: AgentDTO): InsBaseline {
 }
 
 export function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const [instructions, setInstructions] = React.useState(agent.instructions ?? "");
   const [escalationRules, setEscalationRules] = React.useState(agent.escalationRules ?? "");
@@ -108,74 +113,85 @@ export function InstructionsTab({ agent, canManage, invalidate, onDirtyChange }:
 
   return (
     <SectionCard title={t("agents.insTitle")} subtitle={t("agents.insSub")}>
-      <fieldset disabled={!canManage} className="flex flex-col gap-4 disabled:opacity-70">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="ag-instructions">{t("agents.insInstructions")}</Label>
-          <Textarea id="ag-instructions" rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t("agents.insInstructionsHint")} className="scroll-slim" />
-          <p className="text-xs text-muted-foreground">{t("agents.insInstructionsHint")}</p>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="ag-escalation">{t("agents.insEscalation")}</Label>
-          <Textarea id="ag-escalation" rows={3} value={escalationRules} onChange={(e) => setEscalationRules(e.target.value)} placeholder={t("agents.insEscalationHint")} className="scroll-slim" />
-          <p className="text-xs text-muted-foreground">{t("agents.insEscalationHint")}</p>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <Label>{t("agents.insTone")}</Label>
-            <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
-              <SelectTrigger aria-label={t("agents.insTone")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="PROFESSIONAL">{t("agents.tonePROFESSIONAL")}</SelectItem>
-                <SelectItem value="FRIENDLY">{t("agents.toneFRIENDLY")}</SelectItem>
-                <SelectItem value="CONCISE">{t("agents.toneCONCISE")}</SelectItem>
-                <SelectItem value="SAUDI">{t("agents.toneSAUDI")}</SelectItem>
-              </SelectContent>
-            </Select>
+      <fieldset disabled={!canManage} className="disabled:opacity-70">
+        <FieldGroup className="gap-4">
+          <Field>
+            <FieldLabel htmlFor="ag-instructions">{t("agents.insInstructions")}</FieldLabel>
+            <Textarea id="ag-instructions" rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t("agents.insInstructionsHint")} className="scroll-slim" />
+            {/* Live char counter + hint — tabular digits keep the row steady. */}
+            <div className="flex items-center justify-between gap-3">
+              <FieldDescription className="text-xs">{t("agents.insInstructionsHint")}</FieldDescription>
+              <span aria-live="polite" className="shrink-0 text-2xs tabular-nums text-muted-foreground">
+                {fmtNumber(instructions.length, lang)} / {fmtNumber(INSTRUCTIONS_MAX, lang)}
+              </span>
+            </div>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="ag-escalation">{t("agents.insEscalation")}</FieldLabel>
+            <Textarea id="ag-escalation" rows={3} value={escalationRules} onChange={(e) => setEscalationRules(e.target.value)} placeholder={t("agents.insEscalationHint")} className="scroll-slim" />
+            <FieldDescription className="text-xs">{t("agents.insEscalationHint")}</FieldDescription>
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="ins-tone">{t("agents.insTone")}</FieldLabel>
+              <Select value={tone} onValueChange={(v) => setTone(v as Tone)}>
+                {/* id pairs with the FieldLabel htmlFor */}
+                <SelectTrigger id="ins-tone">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="PROFESSIONAL">{t("agents.tonePROFESSIONAL")}</SelectItem>
+                  <SelectItem value="FRIENDLY">{t("agents.toneFRIENDLY")}</SelectItem>
+                  <SelectItem value="CONCISE">{t("agents.toneCONCISE")}</SelectItem>
+                  <SelectItem value="SAUDI">{t("agents.toneSAUDI")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel>{t("agents.insLength")}</FieldLabel>
+              {/* Group labels are programmatically exposed on the RadioGroups —
+                  the FieldLabels above are visual-only (groups, not controls). */}
+              <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} aria-label={t("agents.insLength")} className="flex flex-wrap gap-2">
+                {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
+                  <Label
+                    key={rl}
+                    htmlFor={`ins-rl-${rl}`}
+                    className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", responseLength === rl ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:border-primary/40")}
+                  >
+                    <RadioGroupItem id={`ins-rl-${rl}`} value={rl} />
+                    {t(`agents.rl${rl}`)}
+                  </Label>
+                ))}
+              </RadioGroup>
+            </Field>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label>{t("agents.insLength")}</Label>
-            <RadioGroup value={responseLength} onValueChange={(v) => setResponseLength(v as ResponseLength)} className="flex flex-wrap gap-2">
-              {(["CONCISE", "BALANCED", "DETAILED"] as ResponseLength[]).map((rl) => (
+          <Field>
+            <FieldLabel htmlFor="ag-greeting">{t("agents.insGreeting")}</FieldLabel>
+            <Textarea id="ag-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
+          </Field>
+          <Field>
+            <FieldLabel>{t("agents.insLanguage")}</FieldLabel>
+            <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} aria-label={t("agents.insLanguage")} className="flex flex-wrap gap-2">
+              {(["ar", "en"] as const).map((l) => (
                 <Label
-                  key={rl}
-                  htmlFor={`ins-rl-${rl}`}
-                  className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", responseLength === rl ? "border-primary bg-primary/5" : "hover:border-primary/40")}
+                  key={l}
+                  htmlFor={`ins-lang-${l}`}
+                  className={cn("flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition", language === l ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:border-primary/40")}
                 >
-                  <RadioGroupItem id={`ins-rl-${rl}`} value={rl} />
-                  {t(`agents.rl${rl}`)}
+                  <RadioGroupItem id={`ins-lang-${l}`} value={l} />
+                  {t(l === "ar" ? "agents.langAr" : "agents.langEn")}
                 </Label>
               ))}
             </RadioGroup>
+          </Field>
+          <div className="flex items-center gap-2">
+            <Button onClick={save} disabled={!canManage || saveMut.isPending}>
+              {saveMut.isPending ? <Spinner /> : null}
+              {t("common.save")}
+            </Button>
+            {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
           </div>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="ag-greeting">{t("agents.insGreeting")}</Label>
-          <Textarea id="ag-greeting" rows={2} value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder={t("agents.perGreetingPh")} className="scroll-slim" />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label>{t("agents.insLanguage")}</Label>
-          <RadioGroup value={language} onValueChange={(v) => setLanguage(v as "ar" | "en")} className="flex flex-wrap gap-2">
-            {(["ar", "en"] as const).map((l) => (
-              <Label
-                key={l}
-                htmlFor={`ins-lang-${l}`}
-                className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition", language === l ? "border-primary bg-primary/5" : "hover:border-primary/40")}
-              >
-                <RadioGroupItem id={`ins-lang-${l}`} value={l} />
-                {t(l === "ar" ? "agents.langAr" : "agents.langEn")}
-              </Label>
-            ))}
-          </RadioGroup>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button onClick={save} disabled={!canManage || saveMut.isPending}>
-            {saveMut.isPending ? <Spinner /> : null}
-            {t("common.save")}
-          </Button>
-          {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
-        </div>
+        </FieldGroup>
       </fieldset>
     </SectionCard>
   );

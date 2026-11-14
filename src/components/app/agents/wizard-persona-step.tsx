@@ -83,7 +83,7 @@ export function WizardPersonaStep({
               htmlFor={`wz-lang-${l}`}
               className={cn(
                 "flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm font-medium transition",
-                language === l ? "border-primary bg-primary/5" : "hover:border-primary/40",
+                language === l ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:border-primary/40",
               )}
             >
               <RadioGroupItem id={`wz-lang-${l}`} value={l} />
@@ -101,7 +101,7 @@ export function WizardPersonaStep({
               htmlFor={`wz-rl-${rl}`}
               className={cn(
                 "flex cursor-pointer flex-col items-start gap-1 rounded-xl border p-3 transition",
-                responseLength === rl ? "border-primary bg-primary/5" : "hover:border-primary/40",
+                responseLength === rl ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:border-primary/40",
               )}
             >
               <span className="flex items-center gap-2 text-sm font-medium">

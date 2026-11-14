@@ -2,14 +2,16 @@
 
 /* ── Trust strip (anonymized customer quotes) ─────────────────────── */
 
+import * as React from "react";
 import { useReducedMotion } from "framer-motion";
-import { Quote, Star } from "lucide-react";
+import { Pause, Play, Quote, Star } from "lucide-react";
 import { Marquee } from "@/components/ui/marquee";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { TRUST_QUOTES } from "@/lib/i18n/dicts/marketing";
-import { Reveal, TILE_SURFACE } from "./shared";
+import { Reveal, SectionHead, TILE_SURFACE } from "./shared";
 
 // Initials for the persona avatar fallback (first letters of the first two
 // words — decorative only; the real name sits right beside it). Works for
@@ -32,6 +34,11 @@ export function TrustStrip() {
   // Reduced motion: the CSS marquee is disabled globally, so fall back to the
   // static grid instead of an unreachable (cut-off) ticker.
   const reduce = useReducedMotion();
+  // Keyboard/AT pause: a state-driven play-state gate on the marquee tracks
+  // (WAVE-F). Pointer users already get pauseOnHover; this adds an explicit,
+  // focusable control — auto-play text is unreadable at will for keyboard
+  // and screen-reader users (WCAG 2.2.2 pause/stop/hide).
+  const [paused, setPaused] = React.useState(false);
 
   const quoteCard = (q: (typeof TRUST_QUOTES)[number]) => (
     <figure className={cn(TILE_SURFACE, "flex w-[320px] flex-col p-6 sm:w-[400px]")}>
@@ -68,18 +75,30 @@ export function TrustStrip() {
       aria-label={t("landing.trustAria")}
     >
       <div className="mx-auto max-w-7xl px-4">
-        {/* Same h2 scale as every other section (SectionHead) — this proof
-            section used to carry the weakest heading on the page. */}
-        <Reveal className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold text-balance md:text-4xl">
-            {t("landing.trustTitle")}
-          </h2>
-          {/* Honesty label — these are illustrative personas, not verifiable
-              customer testimonials; presenting them unlabeled is a compliance risk. */}
-          <p className="mt-2 text-xs text-muted-foreground">{t("landing.trustNote")}</p>
+        {/* SectionHead rhythm (eyebrow → h2 → note) — same grammar as every
+            other section; the eyebrow reuses the section's aria-label copy. */}
+        <SectionHead eyebrow={t("landing.trustAria")} title={t("landing.trustTitle")} />
+        {/* Honesty label + pause control — these are illustrative personas,
+            not verifiable customer testimonials; presenting them unlabeled is
+            a compliance risk. The pause button sits beside the note. */}
+        <Reveal className="mt-2 flex flex-wrap items-center justify-center gap-2">
+          <p className="text-xs text-muted-foreground">{t("landing.trustNote")}</p>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 text-muted-foreground hover:text-foreground"
+            aria-pressed={paused}
+            aria-label={paused ? t("landing.trustPlay") : t("landing.trustPause")}
+            title={paused ? t("landing.trustPlay") : t("landing.trustPause")}
+            onClick={() => setPaused((v) => !v)}
+          >
+            {paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
+          </Button>
         </Reveal>
         {reduce ? (
-          <div className="mt-10 grid gap-5 md:grid-cols-3">
+          /* Static fallback — full grid (2 rows), md pairs / lg trios so the
+             quotes are always reachable without motion. */
+          <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {TRUST_QUOTES.map((q) => (
               <Reveal key={q.role.en} className="h-full">
                 {quoteCard(q)}
@@ -90,17 +109,21 @@ export function TrustStrip() {
           /* Infinite testimonial ticker (@magicui/marquee — ISSUE-078).
              Repeated copies are aria-hidden inside Marquee; RTL reverses the
              scroll so quotes move in the reading direction; edge fade keeps
-             cards from hard-clipping at the container sides. */
+             cards from hard-clipping at the container sides. The tracks are
+             the marquee's direct-child animated divs — the state pause and
+             the focus-within gate both target them explicitly (pointer hover
+             pause stays delegated to the Marquee itself). */
           <Reveal className="relative mt-10">
             <Marquee
               pauseOnHover
               reverse={dir === "rtl"}
-              className="[--duration:60s] [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+              className={cn(
+                "[--duration:60s] [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)] [&:focus-within>div]:[animation-play-state:paused]",
+                paused && "[&>div]:[animation-play-state:paused]",
+              )}
             >
               {TRUST_QUOTES.map((q) => (
-                <div key={q.role.en} className="pe-0">
-                  {quoteCard(q)}
-                </div>
+                <div key={q.role.en}>{quoteCard(q)}</div>
               ))}
             </Marquee>
           </Reveal>

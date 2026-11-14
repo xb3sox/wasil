@@ -30,7 +30,7 @@ export function SidebarNav({
           if (!gItems.length) return null;
           return (
             <div key={g}>
-              <div className="px-2 pb-1 text-2xs font-medium text-muted-foreground">{t(GROUP_LABEL[g])}</div>
+              <div className="px-2 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground/80">{t(GROUP_LABEL[g])}</div>
               <ul className="flex flex-col gap-0.5">
                 {gItems.map((item) => {
                   const active = view === item.view || (view === "agent-detail" && item.view === "agents");
@@ -39,13 +39,24 @@ export function SidebarNav({
                       <button
                         onClick={() => onNavigate(item.view)}
                         aria-current={active ? "page" : undefined}
+                        title={t(item.labelKey)}
                         className={cn(
                           // h-11 on mobile (44px hit target), h-10 on desktop;
                           // focus ring matches the rest of the app's buttons.
-                          "flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-10",
+                          "relative flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-10",
                           active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
                         )}
                       >
+                        {/* Start-edge accent bar — the canonical selected
+                            affordance, animated with the tint (reduced-motion
+                            blanket zeroes the transition for RM users). */}
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "absolute inset-y-1.5 start-0 w-0.5 rounded-full bg-primary transition-all duration-200",
+                            active ? "opacity-100" : "scale-y-0 opacity-0",
+                          )}
+                        />
                         <item.icon className="size-4.5 shrink-0" aria-hidden />
                         <span className="truncate">{t(item.labelKey)}</span>
                         {item.view === "inbox" && unreadEscalations > 0 && (

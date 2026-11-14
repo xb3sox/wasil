@@ -5,16 +5,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { useApp, can } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
-import { fmtRelative } from "@/lib/format";
+import { fmtNumber, fmtRelative } from "@/lib/format";
 import type { AgentDTO, AgentStatus } from "@/lib/types";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry, FilterChips, IconChip } from "@/components/shared/ui-bits";
+import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry, FilterChips, SearchField, IconChip, STATUS_DOT } from "@/components/shared/ui-bits";
 import { AgentWizard } from "@/components/app/agents/agent-wizard";
 import {
   Archive, Bot, Copy, Ellipsis, Pause,
@@ -26,8 +28,17 @@ type ToggleAction = "pause" | "resume" | "archive" | "duplicate";
 
 const FILTERS: StatusFilter[] = ["ALL", "DRAFT", "ACTIVE", "PAUSED", "ARCHIVED"];
 
+// STATUS_DOT (ui-bits) carries conversation statuses — agent statuses extend
+// it with the same semantic token grammar (kept local, ui-bits is read-only).
+const AGENT_DOT: Record<AgentStatus, string> = {
+  DRAFT: "bg-muted-foreground/40",
+  ACTIVE: "bg-primary",
+  PAUSED: "bg-warning",
+  ARCHIVED: "bg-secondary ring-1 ring-border",
+};
+
 export function AgentsView() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useApp((s) => s.navigate);
   const activeRole = useApp((s) => s.activeRole);
   // ⌘K palette "Create agent" action — the flag crosses the view boundary.
@@ -42,6 +53,7 @@ export function AgentsView() {
   const canDelete = can(activeRole, "ADMIN");
 
   const [filter, setFilter] = React.useState<StatusFilter>("ALL");
+  const [search, setSearch] = React.useState("");
   const [wizardOpen, setWizardOpen] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<AgentDTO | null>(null);
   const [togglingId, setTogglingId] = React.useState<string | null>(null);
@@ -55,7 +67,14 @@ export function AgentsView() {
 
   const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
   const agents = agentsQ.data ?? [];
-  const filtered = filter === "ALL" ? agents : agents.filter((a) => a.status === filter);
+  const term = search.trim().toLowerCase();
+  // Status filter + case-insensitive name search — both client-side.
+  const filtered = agents.filter((a) => {
+    if (filter !== "ALL" && a.status !== filter) return false;
+    if (term && !a.name.toLowerCase().includes(term)) return false;
+    return true;
+  });
+  const searching = term.length > 0 || filter !== "ALL";
 
   const toggleMut = useMutation({
     mutationFn: (v: { id: string; action: ToggleAction }) => {
@@ -116,19 +135,47 @@ export function AgentsView() {
         }
       />
 
-      {/* Status filter chips — shared FilterChips (ISSUE-059). */}
-      <FilterChips
-        value={filter}
-        onValueChange={setFilter}
-        options={FILTERS.map((f) => ({ value: f, label: t(f === "ALL" ? "agents.filterAll" : `agents.filter${f}`) }))}
-        label={t("common.status")}
-      />
+      {/* Status filter chips + name search — shared families (ISSUE-059/DS-09). */}
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+        <FilterChips
+          value={filter}
+          onValueChange={setFilter}
+          options={FILTERS.map((f) => ({ value: f, label: t(f === "ALL" ? "agents.filterAll" : `agents.filter${f}`) }))}
+          label={t("common.status")}
+        />
+        <SearchField
+          value={search}
+          onChange={setSearch}
+          placeholder={t("agents.searchPh")}
+          className="lg:w-72"
+        />
+      </div>
+
+      {/* Filtered count — live region so SR users hear the result of filtering. */}
+      {agentsQ.isSuccess ? (
+        <p className="text-2xs tabular-nums text-muted-foreground" role="status">
+          {t("agents.countVisible", { n: fmtNumber(filtered.length, lang), total: fmtNumber(agents.length, lang) })}
+        </p>
+      ) : null}
 
       {/* Content */}
       {agentsQ.isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        // Shaped skeleton — mirrors the card anatomy (icon chip + title + badge,
+        // two text lines) instead of three blank h-44 blocks.
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-busy="true" aria-label={t("agents.title")}>
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-44 rounded-xl" />
+            <div key={i} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+              <div className="flex items-start gap-3">
+                <Skeleton className="size-10 rounded-lg" />
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                </div>
+                <Skeleton className="size-9 rounded-lg" />
+              </div>
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-4/5" />
+            </div>
           ))}
         </div>
       ) : agentsQ.isError ? (
@@ -151,13 +198,21 @@ export function AgentsView() {
             }
           />
         ) : (
-          // Exists but the active status filter excluded everything — offer a
-          // way back instead of showing the misleading "no agents yet" copy.
+          // Exists but the active status filter / search excluded everything —
+          // offer a way back instead of the misleading "no agents yet" copy.
           <EmptyState
             icon={SearchX}
             title={t("agents.filterEmpty")}
+            description={searching ? t("agents.searchNoMatchDesc") : undefined}
             action={
-              <Button variant="outline" size="sm" onClick={() => setFilter("ALL")}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setFilter("ALL");
+                  setSearch("");
+                }}
+              >
                 {t("agents.clearFilters")}
               </Button>
             }
@@ -244,7 +299,11 @@ function AgentCard({
     // DropdownMenu trigger is no longer interactive-inside-interactive.
     <div
       onClick={onOpen}
-      className="card-hover group relative flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 transition"
+      className={cn(
+        "card-hover group relative flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 transition",
+        // DRAFT = work-in-progress — dashed border distinguishes it from live agents.
+        agent.status === "DRAFT" && "border-dashed",
+      )}
     >
       <div className="flex items-start gap-3">
         <IconChip icon={Icon} size="lg" />
@@ -262,7 +321,9 @@ function AgentCard({
               {agent.name}
             </button>
           </h3>
-          <div className="mt-1.5">
+          <div className="mt-1.5 flex items-center gap-1.5">
+            {/* Status dot + badge — the dot carries the semantic color, the badge the text. */}
+            <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[agent.status] ?? AGENT_DOT[agent.status])} />
             <StatusBadge status={agent.status} />
           </div>
         </div>
@@ -335,17 +396,22 @@ function AgentCard({
 
       <p className="line-clamp-2 min-h-10 text-sm text-muted-foreground">{desc}</p>
 
-      <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground">
-        <span>{t("agents.created", { time: fmtRelative(agent.createdAt, lang) })}</span>
-        {agent.status === "DRAFT" ? (
-          // Passive hint, NOT a CTA — the Rocket + "publish" label read as a
-          // button but only opened the card; publishing lives in agent-detail.
-          <span className="inline-flex items-center gap-1">
-            <Rocket className="size-3" aria-hidden />
-            {t("agents.draftHint")}
-          </span>
-        ) : null}
+      {/* Footer — purpose chip + one config chip (default language) + created time. */}
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <IconChip icon={Icon} size="sm" className="size-6 rounded-md [&_svg]:size-3.5" />
+        <Badge variant="secondary" className="text-2xs font-normal">
+          {t(agent.defaultLanguage === "en" ? "agents.langEn" : "agents.langAr")}
+        </Badge>
+        <span className="ms-auto tabular-nums">{t("agents.created", { time: fmtRelative(agent.createdAt, lang) })}</span>
       </div>
+      {agent.status === "DRAFT" ? (
+        // Passive hint, NOT a CTA — the Rocket + "publish" label read as a
+        // button but only opened the card; publishing lives in agent-detail.
+        <div className="flex items-center gap-1 text-2xs text-muted-foreground">
+          <Rocket className="size-3" aria-hidden />
+          {t("agents.draftHint")}
+        </div>
+      ) : null}
     </div>
   );
 }

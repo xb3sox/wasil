@@ -12,6 +12,7 @@ import {
   Search,
   Sun,
 } from "lucide-react";
+// Search stays imported: the topbar trigger below still uses it.
 import {
   CommandDialog,
   CommandEmpty,
@@ -63,37 +64,38 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       <CommandList className="scroll-slim">
         <CommandEmpty>{t("cmd.empty")}</CommandEmpty>
 
-        {canManageAgents ? (
-          <>
-            <CommandGroup heading={t("cmd.actions")}>
-              <CommandItem
-                value={`action ${t("cmd.createAgent")} agent wizard`}
-                onSelect={() => run(() => { navigate("agents"); setAgentWizardOpen(true); })}
-              >
-                <Bot aria-hidden />
-                <span className="flex-1">
-                  <span className="block text-sm font-medium">{t("cmd.createAgent")}</span>
-                  <span className="block text-xs text-muted-foreground">{t("cmd.createAgentDesc")}</span>
-                </span>
-              </CommandItem>
-              <CommandItem
-                value={`action ${t("a11y.switchLang")} language ${lang}`}
-                onSelect={() => run(() => setLang(lang === "ar" ? "en" : "ar"))}
-              >
-                <Languages aria-hidden />
-                <span className="flex-1">{t("a11y.switchLang")}</span>
-              </CommandItem>
-              <CommandItem
-                value={`action ${t("a11y.toggleTheme")} theme dark light`}
-                onSelect={() => run(() => setTheme(resolvedTheme === "dark" ? "light" : "dark"))}
-              >
-                {resolvedTheme === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}
-                <span className="flex-1">{t("a11y.toggleTheme")}</span>
-              </CommandItem>
-            </CommandGroup>
-            <CommandSeparator />
-          </>
-        ) : null}
+        {/* Quick actions. Language + theme are SESSION-level controls, not
+            agent-management: every role can switch language/theme (the topbar
+            buttons already do) — only the agent wizard stays role-gated. */}
+        <CommandGroup heading={t("cmd.actions")}>
+          {canManageAgents && (
+            <CommandItem
+              value={`action ${t("cmd.createAgent")} agent wizard`}
+              onSelect={() => run(() => { navigate("agents"); setAgentWizardOpen(true); })}
+            >
+              <Bot aria-hidden />
+              <span className="flex-1">
+                <span className="block text-sm font-medium">{t("cmd.createAgent")}</span>
+                <span className="block text-xs text-muted-foreground">{t("cmd.createAgentDesc")}</span>
+              </span>
+            </CommandItem>
+          )}
+          <CommandItem
+            value={`action ${t("a11y.switchLang")} language ${lang}`}
+            onSelect={() => run(() => setLang(lang === "ar" ? "en" : "ar"))}
+          >
+            <Languages aria-hidden />
+            <span className="flex-1">{t("a11y.switchLang")}</span>
+          </CommandItem>
+          <CommandItem
+            value={`action ${t("a11y.toggleTheme")} theme dark light`}
+            onSelect={() => run(() => setTheme(resolvedTheme === "dark" ? "light" : "dark"))}
+          >
+            {resolvedTheme === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}
+            <span className="flex-1">{t("a11y.toggleTheme")}</span>
+          </CommandItem>
+        </CommandGroup>
+        <CommandSeparator />
 
         {PALETTE_GROUPS.map((g) => {
           const gItems = navItems.filter((n) => n.group === g);
@@ -115,12 +117,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         })}
       </CommandList>
 
-      {/* Footer hints — kit Kbd; pure decoration but mirrors OS convention. */}
-      <div className={cn("flex items-center justify-between gap-2 border-t px-3 py-2 text-[11px] text-muted-foreground")}>
-        <span className="flex items-center gap-1.5">
-          <Search className="size-3" aria-hidden />
-          {t("cmd.placeholder")}
-        </span>
+      {/* Footer hints — kit Kbd; pure decoration but mirrors OS convention.
+          (The redundant Search-icon + placeholder echo was dropped — the
+          input already carries it; hints stay for the OS convention.) */}
+      <div className={cn("flex items-center justify-end gap-2 border-t px-3 py-2 text-2xs text-muted-foreground")}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-hidden>
           <span className="flex items-center gap-1">
             <Kbd>↑</Kbd>
@@ -150,7 +150,7 @@ export function CommandPaletteTrigger({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
       aria-label={t("cmd.open")}
       aria-keyshortcuts="Meta+K Control+K"
-      className="flex min-h-9 items-center gap-2 rounded-lg border bg-muted/40 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-8"
+      className="flex min-h-10 items-center gap-2 rounded-lg border bg-muted/40 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-9"
     >
       <Search className="size-4 shrink-0" aria-hidden />
       <span className="hidden md:inline">{t("cmd.placeholder")}</span>

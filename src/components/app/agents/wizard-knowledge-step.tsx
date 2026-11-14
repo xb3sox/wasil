@@ -11,7 +11,10 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Link as LinkIcon, MessageSquareQuote, Sparkles, X } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/shared/ui-bits";
+import { BookOpen, CircleAlert, Link as LinkIcon, FileType2, MessageSquareQuote, X } from "lucide-react";
 
 export function KnowledgeStep({
   pending,
@@ -30,6 +33,11 @@ export function KnowledgeStep({
   const [question, setQuestion] = React.useState("");
   const [answer, setAnswer] = React.useState("");
   const [err, setErr] = React.useState<string | null>(null);
+
+  // Per-tab pending counts — badges inside the tab triggers.
+  const countText = pending.filter((s) => s.kind === "TEXT").length;
+  const countUrl = pending.filter((s) => s.kind === "URL").length;
+  const countFaq = pending.filter((s) => s.kind === "FAQ").length;
 
   const add = () => {
     setErr(null);
@@ -75,15 +83,24 @@ export function KnowledgeStep({
 
       <Tabs value={tab} onValueChange={(v) => { setTab(v); setErr(null); }}>
         <TabsList className="w-full">
-          <TabsTrigger value="text" className="flex-1">{t("agents.knTabText")}</TabsTrigger>
-          <TabsTrigger value="url" className="flex-1">{t("agents.knTabUrl")}</TabsTrigger>
-          <TabsTrigger value="faq" className="flex-1">{t("agents.knTabFaq")}</TabsTrigger>
+          <TabsTrigger value="text" className="flex-1 gap-1.5">
+            {t("agents.knTabText")}
+            {countText > 0 ? <Badge variant="secondary" className="tabular-nums">{fmtNumber(countText, lang)}</Badge> : null}
+          </TabsTrigger>
+          <TabsTrigger value="url" className="flex-1 gap-1.5">
+            {t("agents.knTabUrl")}
+            {countUrl > 0 ? <Badge variant="secondary" className="tabular-nums">{fmtNumber(countUrl, lang)}</Badge> : null}
+          </TabsTrigger>
+          <TabsTrigger value="faq" className="flex-1 gap-1.5">
+            {t("agents.knTabFaq")}
+            {countFaq > 0 ? <Badge variant="secondary" className="tabular-nums">{fmtNumber(countFaq, lang)}</Badge> : null}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="text" className="pt-3">
           {/* Form so Enter adds the source — the plain button ignored it.
               Field grammar (ISSUE-076/D24); the tab-level `err` stays a
-              form-level role=alert paragraph below the Tabs — the knowledge
+              form-level destructive Alert below the Tabs — the knowledge
               step has no per-field error state. */}
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); add(); }}>
             <Field>
@@ -94,7 +111,7 @@ export function KnowledgeStep({
               <FieldLabel htmlFor="wz-kn-text">{t("agents.knTextContent")}</FieldLabel>
               <Textarea id="wz-kn-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" aria-describedby={err ? "wz-kn-error" : undefined} />
             </Field>
-            <Button type="submit" size="sm" variant="secondary">
+            <Button type="submit" size="sm">
               {t("common.add")}
             </Button>
           </form>
@@ -106,7 +123,7 @@ export function KnowledgeStep({
               <FieldLabel htmlFor="wz-kn-url">{t("agents.knUrlLabel")}</FieldLabel>
               <Input id="wz-kn-url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("agents.knUrlPh")} aria-describedby={err ? "wz-kn-error" : undefined} />
             </Field>
-            <Button type="submit" size="sm" variant="secondary">
+            <Button type="submit" size="sm">
               {t("common.add")}
             </Button>
           </form>
@@ -122,7 +139,7 @@ export function KnowledgeStep({
               <FieldLabel htmlFor="wz-kn-a">{t("agents.knFaqA")}</FieldLabel>
               <Textarea id="wz-kn-a" rows={3} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("agents.knFaqAPh")} className="scroll-slim" aria-describedby={err ? "wz-kn-error" : undefined} />
             </Field>
-            <Button type="submit" size="sm" variant="secondary">
+            <Button type="submit" size="sm">
               {t("common.add")}
             </Button>
           </form>
@@ -130,21 +147,22 @@ export function KnowledgeStep({
       </Tabs>
 
       {err ? (
-        <p id="wz-kn-error" role="alert" className="text-xs text-destructive">
-          {err}
-        </p>
+        <Alert variant="destructive" id="wz-kn-error" role="alert" className="py-2.5">
+          <CircleAlert aria-hidden />
+          <AlertDescription className="text-xs">{err}</AlertDescription>
+        </Alert>
       ) : null}
 
       <div>
         <div className="mb-1.5 text-xs font-semibold text-muted-foreground tabular-nums">{t("agents.knPending", { count: fmtNumber(pending.length, lang) })}</div>
         {pending.length === 0 ? (
-          <p className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground">{t("agents.knPendingEmpty")}</p>
+          <EmptyState compact icon={BookOpen} title={t("agents.knPendingEmpty")} />
         ) : (
           <ul className="scroll-slim flex max-h-40 flex-col gap-1.5 overflow-y-auto pe-1">
             {pending.map((s) => (
               <li key={s.key} className="flex items-center gap-2 rounded-lg border bg-muted/30 px-2.5 py-1.5">
                 <span className="text-primary" aria-hidden>
-                  {s.kind === "URL" ? <LinkIcon className="size-3.5" /> : s.kind === "FAQ" ? <MessageSquareQuote className="size-3.5" /> : <Sparkles className="size-3.5" />}
+                  {s.kind === "URL" ? <LinkIcon className="size-3.5" /> : s.kind === "FAQ" ? <MessageSquareQuote className="size-3.5" /> : <FileType2 className="size-3.5" />}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium">{s.title}</span>

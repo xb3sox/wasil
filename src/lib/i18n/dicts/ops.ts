@@ -131,6 +131,8 @@ export const ops = {
       sandboxDesc: "لن يُخصم أي مبلغ — دعم المدى وApple Pay يتطلب مزود مدفوعات سعودي معتمد (قيد الإعداد).",
       ledger: "سجل الاستهلاك",
       ledgerSub: "آخر 50 عملية على النماذج الذكية",
+      // Surfaced from org.planActivatedAt (monthly month-start renewal, Riyadh).
+      renewalDate: "التجديد القادم: {date}",
       colDate: "التاريخ",
       colOperation: "العملية",
       colAgent: "الوكيل",
@@ -150,6 +152,8 @@ export const ops = {
       website: "موقعك الإلكتروني",
       websiteDesc: "أضف الويدجت لموقعك ليرد الوكيل على زوارك مباشرة",
       available: "متاح",
+      // Replaces the static "Available" badge — real count of publishable agents.
+      agentsAvailable: "الوكلاء الجاهزون للنشر: {count}",
       pickAgent: "الوكيل المعروض",
       copyCode: "نسخ الكود",
       snippetAria: "كود تضمين الويدجت — منطقة قابلة للتمرير",
@@ -469,6 +473,8 @@ export const ops = {
       sandboxDesc: "Nothing is charged — Mada and Apple Pay support requires a licensed Saudi payment provider (in setup).",
       ledger: "Usage ledger",
       ledgerSub: "Last 50 model operations",
+      // Surfaced from org.planActivatedAt (monthly month-start renewal, Riyadh).
+      renewalDate: "Next renewal: {date}",
       colDate: "Date",
       colOperation: "Operation",
       colAgent: "Agent",
@@ -487,6 +493,8 @@ export const ops = {
       website: "Your website",
       websiteDesc: "Add the widget to your site so the agent answers visitors instantly",
       available: "Available",
+      // Replaces the static "Available" badge — real count of publishable agents.
+      agentsAvailable: "Agents ready to publish: {count}",
       pickAgent: "Displayed agent",
       copyCode: "Copy code",
       snippetAria: "Widget embed code — scrollable region",

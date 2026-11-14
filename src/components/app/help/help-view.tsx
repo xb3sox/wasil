@@ -19,6 +19,10 @@ import { cn } from "@/lib/utils";
  *  3. Quick-action cards jump straight into the product (agents/channels/billing)
  *     so the help center guides, not just explains.
  *  4. Contact-support escalation stays visible even when nothing matches.
+ *
+ * NOTE: COPY stays inline-bilingual here (migrating to the help dict risks
+ * ar/en parity drift for zero behavior change — help.ts already carries a
+ * partially overlapping set; do not double-source).
  */
 
 type Faq = { q: string; a: string };
@@ -80,6 +84,30 @@ const COPY = {
   },
 } as const;
 
+/** Wrap every occurrence of the (lowercased) query in a subtle <mark> so the
+ *  hit answer shows WHY it matched. Case-insensitive via precomputed needle. */
+function highlight(text: string, q: string): React.ReactNode {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return text;
+  const lower = text.toLowerCase();
+  const parts: React.ReactNode[] = [];
+  let from = 0;
+  let key = 0;
+  for (;;) {
+    const idx = lower.indexOf(needle, from);
+    if (idx === -1) break;
+    if (idx > from) parts.push(text.slice(from, idx));
+    parts.push(
+      <mark key={key++} className="rounded-sm bg-primary/15 px-0.5 text-foreground">
+        {text.slice(idx, idx + needle.length)}
+      </mark>,
+    );
+    from = idx + needle.length;
+  }
+  if (from < text.length) parts.push(text.slice(from));
+  return parts;
+}
+
 export function HelpView() {
   const { lang } = useI18n();
   const c = COPY[lang];
@@ -107,7 +135,8 @@ export function HelpView() {
     <div className="mx-auto max-w-3xl">
       <PageHeader title={c.title} subtitle={c.sub} />
 
-      {/* 1 — Search first: filters every answer as you type (shared SearchField, ISSUE-059). */}
+      {/* 1 — Search first: filters every answer as you type (shared SearchField,
+          default geometry — no per-view h-11/rounded-xl override). */}
       <SearchField
         value={query}
         onChange={setQuery}
@@ -115,7 +144,6 @@ export function HelpView() {
         label={c.searchLabel}
         clearLabel={c.clear}
         className="mt-5"
-        inputClassName="h-11 rounded-xl"
       />
 
       {/* 3 — Contextual quick actions: help that acts, not just explains. */}
@@ -140,24 +168,26 @@ export function HelpView() {
         </section>
       )}
 
-      {/* 2 — Categorized FAQs; while searching, a flat relevance list replaces the sections. */}
+      {/* 2 — Categorized FAQs; while searching, a flat relevance list replaces
+          the sections, with the category as an overline above each hit. */}
       {searching ? (
         <section className="mt-6" aria-live="polite">
           {hits.length > 0 ? (
-            <div className="divide-y rounded-xl border bg-card">
-              {hits.map(({ faq }, i) => (
-                <Accordion key={i} type="single" collapsible className="w-full">
-                  <AccordionItem value={`hit-${i}`} className="border-b-0">
-                    <AccordionTrigger className="px-4 py-3.5 text-start text-sm font-semibold hover:no-underline">
-                      {faq.q}
-                    </AccordionTrigger>
-                    <AccordionContent className="px-4 text-sm leading-relaxed text-muted-foreground">
-                      {faq.a}
-                    </AccordionContent>
-                  </AccordionItem>
-                </Accordion>
+            <Accordion type="single" collapsible className="divide-y rounded-xl border bg-card">
+              {hits.map(({ cat, faq }, i) => (
+                <AccordionItem key={i} value={`hit-${i}`} className="border-b-0">
+                  <p className="px-4 pt-3 text-3xs uppercase tracking-wide text-muted-foreground">
+                    {cat.title}
+                  </p>
+                  <AccordionTrigger className="px-4 pb-3.5 pt-1.5 text-start text-sm font-semibold hover:no-underline">
+                    {faq.q}
+                  </AccordionTrigger>
+                  <AccordionContent className="px-4 text-sm leading-relaxed text-muted-foreground">
+                    {highlight(faq.a, q)}
+                  </AccordionContent>
+                </AccordionItem>
               ))}
-            </div>
+            </Accordion>
           ) : (
             <EmptyState
               icon={SearchX}
@@ -181,20 +211,20 @@ export function HelpView() {
                 <h2 className="text-sm font-semibold">{cat.title}</h2>
                 <span className="text-2xs tabular-nums text-muted-foreground">{cat.faqs.length}</span>
               </div>
-              <div className="divide-y rounded-xl border bg-card">
+              {/* ONE Accordion per category (was one per FAQ) — only one
+                  question open per group, like every docs site. */}
+              <Accordion type="single" collapsible className="divide-y rounded-xl border bg-card">
                 {cat.faqs.map((f, i) => (
-                  <Accordion key={i} type="single" collapsible className="w-full">
-                    <AccordionItem value={`q-${i}`} className="border-b-0">
-                      <AccordionTrigger className="px-4 py-3.5 text-start text-sm font-semibold hover:no-underline">
-                        {f.q}
-                      </AccordionTrigger>
-                      <AccordionContent className="px-4 text-sm leading-relaxed text-muted-foreground">
-                        {f.a}
-                      </AccordionContent>
-                    </AccordionItem>
-                  </Accordion>
+                  <AccordionItem key={i} value={`${cat.id}-${i}`} className="border-b-0">
+                    <AccordionTrigger className="px-4 py-3.5 text-start text-sm font-semibold hover:no-underline">
+                      {f.q}
+                    </AccordionTrigger>
+                    <AccordionContent className="px-4 text-sm leading-relaxed text-muted-foreground">
+                      {f.a}
+                    </AccordionContent>
+                  </AccordionItem>
                 ))}
-              </div>
+              </Accordion>
             </section>
           ))}
         </div>

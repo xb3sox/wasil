@@ -3,10 +3,11 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { DatabaseBackup, Download, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, DatabaseBackup, Download, ShieldCheck, Trash2, X } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { SectionCard, destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -14,8 +15,8 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
@@ -84,8 +85,8 @@ export function DataTab() {
     <div className="grid gap-4 lg:grid-cols-2">
       {/* Retention */}
       <SectionCard title={t("st.retention")}>
-        <div className="flex max-w-xs flex-col gap-1.5">
-          <Label htmlFor="retention">{t("st.retention")}</Label>
+        <Field className="max-w-xs">
+          <FieldLabel htmlFor="retention">{t("st.retention")}</FieldLabel>
           <Select
             value={String(activeOrg.dataRetentionDays)}
             onValueChange={(v) => isAdmin && update.mutate({ dataRetentionDays: Number(v) })}
@@ -102,8 +103,10 @@ export function DataTab() {
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">{t("st.retentionHint")}</p>
-        </div>
+          <FieldDescription>{t("st.retentionHint")}</FieldDescription>
+          {/* The PUT applies at once (no save button on this card) — say so. */}
+          <FieldDescription>{t("settingsfix.localeInstant")}</FieldDescription>
+        </Field>
         <p className="mt-6 flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
           {t("st.pdpl")}
@@ -148,6 +151,7 @@ export function DataTab() {
         <AlertDescription className="text-sm leading-relaxed">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="max-w-xl">{t("st.dangerDesc")}</p>
+            {isOwner ? (
             <AlertDialog
             open={dangerOpen}
             onOpenChange={(o) => {
@@ -162,7 +166,7 @@ export function DataTab() {
             }}
           >
             <AlertDialogTrigger asChild>
-              <Button variant="destructive" disabled={!isOwner}>
+              <Button variant="destructive">
                 <Trash2 className="size-4" aria-hidden />
                 {t("st.dangerConfirm")}
               </Button>
@@ -172,25 +176,57 @@ export function DataTab() {
                 <AlertDialogTitle>{t("st.dangerTitle")}</AlertDialogTitle>
                 <AlertDialogDescription>{t("st.dangerDesc")}</AlertDialogDescription>
               </AlertDialogHeader>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="danger-confirm">{t("st.dangerType")}</Label>
-                <Input
-                  id="danger-confirm"
-                  value={confirmName}
-                  onChange={(e) => setConfirmName(e.target.value)}
-                  placeholder={activeOrg.name}
-                  autoComplete="off"
-                />
-                <Label htmlFor="danger-password">{t("st.dangerPassword")}</Label>
-                <Input
-                  id="danger-password"
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  autoComplete="current-password"
-                />
-                {!isOwner && <p className="text-xs text-destructive">{t("st.dangerOwnerOnly")}</p>}
-              </div>
+              <FieldGroup className="gap-3">
+                <Field
+                  data-invalid={confirmName.length > 0 && confirmName !== activeOrg.name}
+                >
+                  <FieldLabel htmlFor="danger-confirm">{t("st.dangerType")}</FieldLabel>
+                  <Input
+                    id="danger-confirm"
+                    value={confirmName}
+                    onChange={(e) => setConfirmName(e.target.value)}
+                    placeholder={activeOrg.name}
+                    autoComplete="off"
+                    aria-invalid={
+                      confirmName.length > 0 && confirmName !== activeOrg.name || undefined
+                    }
+                    aria-describedby={
+                      confirmName.length > 0 ? "danger-confirm-match" : undefined
+                    }
+                  />
+                  {/* Live match indicator — the disabled confirm button alone
+                      gave no reason. */}
+                  {confirmName.length > 0 ? (
+                    <p
+                      id="danger-confirm-match"
+                      aria-live="polite"
+                      className={cn(
+                        "flex items-center gap-1.5 text-xs font-medium",
+                        confirmName === activeOrg.name ? "text-success" : "text-destructive",
+                      )}
+                    >
+                      {confirmName === activeOrg.name ? (
+                        <Check className="size-3.5 shrink-0" aria-hidden />
+                      ) : (
+                        <X className="size-3.5 shrink-0" aria-hidden />
+                      )}
+                      {confirmName === activeOrg.name
+                        ? t("datafix.matchYes")
+                        : t("datafix.matchNo")}
+                    </p>
+                  ) : null}
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="danger-password">{t("st.dangerPassword")}</FieldLabel>
+                  <Input
+                    id="danger-password"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                </Field>
+              </FieldGroup>
               <AlertDialogFooter>
                 <AlertDialogCancel
                   onClick={() => {
@@ -219,6 +255,21 @@ export function DataTab() {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
+            ) : (
+              // Non-owner: tooltip-gated disabled trigger (billing pattern) —
+              // no dead dialog that would always 403 on the API.
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span tabIndex={-1} className="inline-block rounded-md">
+                    <Button variant="destructive" disabled>
+                      <Trash2 className="size-4" aria-hidden />
+                      {t("st.dangerConfirm")}
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>{t("st.dangerOwnerOnly")}</TooltipContent>
+              </Tooltip>
+            )}
           </div>
         </AlertDescription>
       </Alert>

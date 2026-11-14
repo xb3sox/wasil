@@ -49,7 +49,7 @@ export function Landing() {
   }, [router]);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
+    <div className="flex min-h-dvh flex-col bg-background overflow-x-clip">
       {/* Skip link — first focusable element, visible only on focus. */}
       <a
         href="#main"
@@ -59,7 +59,9 @@ export function Landing() {
       </a>
       <SiteHeader onAuth={openAuth} />
 
-      <main id="main" tabIndex={-1} className="flex-1">
+      {/* focus-visible:outline-none — the skip link hands focus here; the
+          outline ring on a full-page element renders as a giant frame. */}
+      <main id="main" tabIndex={-1} className="flex-1 focus-visible:outline-none">
         <Hero onAuth={openAuth} />
         <FactsBand />
         <TrustStrip />

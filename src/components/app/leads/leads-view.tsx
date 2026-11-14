@@ -16,9 +16,6 @@ import type { LeadDTO, LeadStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  Sheet, SheetContent,
-} from "@/components/ui/sheet";
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -37,7 +34,7 @@ import { LeadSheetBody } from "./lead-details-sheet";
 import { AddLeadDialog } from "./lead-add-dialog";
 
 export function LeadsView() {
-  const { t, lang, dir } = useI18n();
+  const { t, lang } = useI18n();
   const activeRole = useApp((s) => s.activeRole);
   const navigate = useApp((s) => s.navigate);
   const canAgent = can(activeRole, "SUPPORT_AGENT");
@@ -54,10 +51,20 @@ export function LeadsView() {
 
   // CSV export — fetch + blob so a failed download surfaces as an error toast
   // instead of navigating the dashboard away to the JSON error body.
+  // Current filters ride along as status/q — NOTE: GET /api/leads/export does
+  // not read query params today (full-org dump), so they are harmless hints;
+  // the success toast below therefore claims nothing about filtering.
   const [exporting, setExporting] = React.useState(false);
   const exportCsv = () => {
     setExporting(true);
-    downloadCsv("/api/leads/export", "leads.csv")
+    const params = new URLSearchParams();
+    if (statusF !== "ALL") params.set("status", statusF);
+    if (dq) params.set("q", dq);
+    const qs = params.toString();
+    downloadCsv(`/api/leads/export${qs ? `?${qs}` : ""}`, "leads.csv")
+      .then(() =>
+        toast.success(t("exports.exportCsv"), { description: t("exports.exportHint") }),
+      )
       .catch((err: unknown) =>
         toast.error(t("common.error"), { description: errorMessage(err) }),
       )
@@ -227,15 +234,16 @@ export function LeadsView() {
         />
       )}
 
-      {/* Details sheet */}
-      <Sheet open={!!sheetLead} onOpenChange={(o) => !o && setSheetLead(null)}>
-        <SheetContent
-          side={dir === "rtl" ? "left" : "right"}
-          className="scroll-slim w-full overflow-y-auto sm:max-w-sm"
-        >
-          {sheetLead && <LeadSheetBody key={sheetLead.id} lead={sheetLead} onOpenConversation={openConversation} />}
-        </SheetContent>
-      </Sheet>
+      {/* Details sheet — self-guarding: the discard-confirm for unsaved edits
+          lives inside LeadSheetBody (X/Esc/overlay all go through it). */}
+      {sheetLead ? (
+        <LeadSheetBody
+          key={sheetLead.id}
+          lead={sheetLead}
+          onClose={() => setSheetLead(null)}
+          onOpenConversation={openConversation}
+        />
+      ) : null}
 
       {/* Row delete confirm — stays open while pending (closed onSettled). */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>

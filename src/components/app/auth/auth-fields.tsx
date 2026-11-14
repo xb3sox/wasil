@@ -6,9 +6,10 @@
 // byte-identical to the pre-split form.
 
 import { useI18n } from "@/lib/i18n";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Mail, Lock, KeyRound, Eye, EyeOff } from "lucide-react";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { Mail, Lock, Eye, EyeOff } from "lucide-react";
 
 export type AuthMode = "signin" | "signup" | "forgot" | "reset";
 
@@ -64,6 +65,8 @@ export function AuthFields({
                 required
                 dir="ltr"
                 autoComplete="email"
+                spellCheck={false}
+                autoCapitalize="none"
                 className="ps-10 text-start"
                 value={form.email}
                 onChange={(e) => onFormChange({ ...form, email: e.target.value })}
@@ -125,6 +128,11 @@ export function AuthFields({
                 {showPw ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
               </button>
             </div>
+            {/* State the rule BEFORE the error — signup/reset enforce min 8 at
+                submit; the hint prevents the round-trip. */}
+            {mode !== "signin" && (
+              <FieldDescription>{t("authfix.passwordRule")}</FieldDescription>
+            )}
             {error && errorField === "password" ? (
               <FieldError id="auth-password-error">{error}</FieldError>
             ) : null}
@@ -134,21 +142,26 @@ export function AuthFields({
         {twoFaNeeded && mode === "signin" && (
           <Field className="rounded-xl border border-primary/30 bg-primary/10 p-3">
             <FieldLabel htmlFor="auth-2fa">{t("authfix.twoFaLoginTitle")}</FieldLabel>
-            <div className="relative" dir="ltr">
-              <KeyRound className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input
+            {/* Six-slot OTP input (kit) replaces the single tracking-widest
+                field: auto-advance, paste handling and per-slot focus — the
+                premium 2FA pattern. dir=ltr island kept for the digit run. */}
+            <div dir="ltr">
+              <InputOTP
                 id="auth-2fa"
-                dir="ltr"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                className="ps-10 text-start tracking-widest placeholder:tracking-normal"
                 maxLength={6}
-                required
-                value={form.code}
-                onChange={(e) => onFormChange({ ...form, code: e.target.value.replace(/\D/g, "") })}
-                placeholder={t("authfix.twoFaLoginPh")}
                 autoFocus
-              />
+                value={form.code}
+                onChange={(v) => onFormChange({ ...form, code: v.replace(/\D/g, "") })}
+                containerClassName="justify-start"
+              >
+                <InputOTPGroup>
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <InputOTPSlot key={i} index={i} />
+                  ))}
+                </InputOTPGroup>
+              </InputOTP>
             </div>
           </Field>
         )}

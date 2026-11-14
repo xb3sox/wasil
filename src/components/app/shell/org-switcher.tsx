@@ -5,6 +5,7 @@
 
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Avatar } from "@/components/shared/ui-bits";
 import { useI18n } from "@/lib/i18n";
 import type { MembershipDTO, OrgDTO } from "@/lib/types";
 import { ROLE_KEY } from "./nav-config";
@@ -33,13 +34,16 @@ export function OrgSwitcher({
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="group flex min-h-11 w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="group flex min-h-11 w-full min-w-0 items-center justify-between gap-1 rounded-lg px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   aria-label={t("a11y.switchOrg")}
                   aria-busy={switchingOrg}
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold">{t("brand")}</span>
-                    <span className="block truncate text-2xs text-muted-foreground" dir="auto">{activeOrg?.name}</span>
+                    {/* Hierarchy: the active ORG is the operative tenant — it
+                        leads in bold; the brand lives in the BrandMark beside
+                        this block (app-shell header). */}
+                    <span className="block truncate text-sm font-bold" dir="auto">{activeOrg?.name ?? t("brand")}</span>
+                    <span className="block truncate text-2xs text-muted-foreground">{t("brand")}</span>
                   </span>
                   {/* Flips on open; direction-neutral chevron reads correctly in RTL too. */}
                   <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" aria-hidden />
@@ -50,6 +54,9 @@ export function OrgSwitcher({
                 <DropdownMenuSeparator />
                 {memberships.map((m) => (
                   <DropdownMenuItem key={m.org.id} disabled={switchingOrg} onSelect={() => onSwitch(m)}>
+                    {/* Per-org monogram — the shared Avatar derives stable
+                        initials/colors, giving each row a scannable identity. */}
+                    <Avatar name={m.org.name} size={26} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium" dir="auto">{m.org.name}</span>
                       <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-3xs">
@@ -63,8 +70,8 @@ export function OrgSwitcher({
             </DropdownMenu>
           ) : (
             <>
-              <div className="truncate text-sm font-bold">{t("brand")}</div>
-              <div className="truncate text-2xs text-muted-foreground" dir="auto">{activeOrg?.name}</div>
+              <div className="truncate text-sm font-bold" dir="auto">{activeOrg?.name ?? t("brand")}</div>
+              <div className="truncate text-2xs text-muted-foreground">{t("brand")}</div>
             </>
           )}
           {isError && (

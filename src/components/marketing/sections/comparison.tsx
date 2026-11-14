@@ -28,7 +28,7 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
   const { t } = useI18n();
   return (
     <section id="comparison" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
-      <div className="mx-auto max-w-5xl px-4">
+      <div className="mx-auto max-w-7xl px-4">
         <SectionHead eyebrow={t("landing.cmpEyebrow")} title={t("landing.cmpTitle")} sub={t("landing.cmpSub")} />
         <Reveal className="mt-12">
           <div className="overflow-hidden rounded-2xl border bg-card">
@@ -36,8 +36,11 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                 via the check/minus markers). Grid auto-placement follows the
                 inline direction, so columns flip correctly under RTL. */}
             <div className="hidden grid-cols-[0.85fr_1.35fr_1.3fr] sm:grid">
-              <div className="px-5 py-3.5">
-                <span className="sr-only">{t("landing.cmpRow1Label")}</span>
+              {/* Real capability header — this cell used to carry an sr-only copy
+                  of the FIRST ROW's label ("Language"), mislabeling the column
+                  for screen readers (WAVE-F audit). */}
+              <div className="flex items-center px-5 py-3.5">
+                <span className="text-sm font-bold text-muted-foreground">{t("landing.cmpCapabilityHeader")}</span>
               </div>
               <div className="flex items-center gap-2 border-s border-border/70 bg-primary/5 px-4 py-3.5 text-sm font-bold text-primary">
                 <Check className="size-4" aria-hidden />
@@ -52,15 +55,18 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
               {COMPARISON_ROWS.map((row) => (
                 <li
                   key={row.labelKey}
-                  className="grid gap-3 px-4 py-4 transition-colors hover:bg-accent/20 sm:grid-cols-[0.85fr_1.35fr_1.3fr] sm:gap-0 sm:px-0 sm:py-0"
+                  className="grid gap-3 px-4 py-4 transition-colors [@media(hover:hover)]:hover:bg-accent/20 sm:grid-cols-[0.85fr_1.35fr_1.3fr] sm:gap-0 sm:px-0 sm:py-0"
                 >
                   <div className="flex items-center gap-2.5 sm:px-5 sm:py-4">
                     <row.icon className="size-4.5 shrink-0 text-muted-foreground/70" aria-hidden />
                     <span className="text-sm font-bold">{t(row.labelKey)}</span>
                   </div>
                   {/* Wasil cell — the check + tinted background carry the column
-                      meaning on mobile where the header row is hidden. */}
-                  <div className="flex items-start gap-2 rounded-xl bg-primary/5 px-3.5 py-3 sm:rounded-none sm:border-s sm:border-border/70 sm:px-4 sm:py-4">
+                      meaning on mobile where the header row is hidden; the
+                      primary-tinted border adds column emphasis in the stacked
+                      variant while the sm+ reset keeps the shared hairline
+                      grammar (WAVE-F). */}
+                  <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-3 sm:rounded-none sm:border-y-0 sm:border-e-0 sm:border-s sm:border-border/70 sm:px-4 sm:py-4">
                     <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
                     <span className="text-sm font-medium leading-relaxed">{t(row.wasilKey)}</span>
                   </div>
@@ -72,6 +78,12 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
               ))}
             </ul>
           </div>
+          {/* Summary strip — quantifies the table honestly from its own row
+              count (no invented claims): "6 of 6 capabilities included". */}
+          <p className="mt-4 flex items-center justify-center gap-1.5 text-sm font-semibold text-muted-foreground">
+            <Check className="size-4 text-primary" aria-hidden />
+            {t("landing.cmpSummary", { count: COMPARISON_ROWS.length })}
+          </p>
         </Reveal>
         {/* Conversion follow-through — the page's strongest persuasion
             surface used to dead-end with no next step (ISSUE-089). Pill

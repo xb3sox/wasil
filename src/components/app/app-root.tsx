@@ -181,6 +181,15 @@ function PublicDemoWidget() {
       document.head.querySelectorAll("style").forEach((s) => {
         if ((s.textContent ?? "").includes("#wasil-widget-root")) s.remove();
       });
+      // Sweep the script tags too: widget.js now treats a CONNECTED script tag
+      // as proof the requesting mount is still alive (its staleness check —
+      // the data-gen stamp alone races with async fetch). Removing the tags
+      // here is what makes that signal correct: after unmount, any in-flight
+      // script sees a detached tag and aborts instead of resurrecting the
+      // launcher on the dashboard.
+      document
+        .querySelectorAll('script[data-agent="public-demo"]')
+        .forEach((s) => s.remove());
       (window as unknown as { __wasilWidgetLoaded?: boolean }).__wasilWidgetLoaded = false;
     };
     const late = window.setTimeout(() => {

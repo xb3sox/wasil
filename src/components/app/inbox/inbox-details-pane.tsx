@@ -9,13 +9,16 @@ import { useI18n } from "@/lib/i18n";
 import { fmtDate, fmtDateTime, fmtPreferredTime, fmtRelative } from "@/lib/format";
 import type { AppointmentDTO, ConversationDTO, LeadDTO, LeadStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, ArrowLeft, RotateCcw, Sparkles, UserCheck, UserPlus } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertTriangle, ArrowLeft, Copy, Info, Mail, MessageCircle, Phone, RotateCcw, Sparkles, UserCheck, UserPlus,
+} from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Avatar, ErrRetry, SectionCard, Spinner, StatusBadge } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, ErrRetry, SectionCard, Spinner, StatusBadge } from "@/components/shared/ui-bits";
 import { contactTitle } from "./inbox-shared";
 import { LeadCreateInline } from "./lead-create-inline";
 
@@ -55,6 +58,21 @@ export function InboxDetailsPane({
   leadStatusMut: UseMutationResult<LeadDTO, Error, { id: string; status: LeadStatus }>;
 }) {
   const { t, lang } = useI18n();
+
+  // WAVE-D: clipboard helper for contact values — one toast copy for all.
+  const copyValue = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(t("chatfix.chat.copiedMessage"));
+    } catch {
+      /* clipboard unavailable — stay silent */
+    }
+  };
+
+  // WhatsApp deep link digits (wa.me accepts international digits only).
+  const waDigits = conv?.contactPhone ? conv.contactPhone.replace(/\D/g, "") : "";
+  const copyBtnCls =
+    "size-7 shrink-0 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
   return (
     /* ── Pane 3: details ───────────────────────────────────────────────── */
     <aside
@@ -71,7 +89,7 @@ export function InboxDetailsPane({
         <Button
           variant="ghost"
           size="icon"
-          className="size-11 lg:hidden sm:size-9"
+          className="size-11 lg:hidden"
           onClick={() => setPane("chat")}
           aria-label={t("inbox.backToChat")}
         >
@@ -81,7 +99,10 @@ export function InboxDetailsPane({
       </header>
 
       {!selectedId || !conv ? (
-        <p className="p-4 text-sm text-muted-foreground">{t("inbox.detailsIdle")}</p>
+        // WAVE-D: structured compact empty state replaces the bare paragraph.
+        <div className="flex flex-1 items-center justify-center p-4">
+          <EmptyState compact icon={Info} title={t("inbox.detailsIdle")} />
+        </div>
       ) : (
         <div className="flex flex-col gap-4 p-4">
           {/* AI summary — staff-only pane; rendered only once the backend has
@@ -128,10 +149,60 @@ export function InboxDetailsPane({
           {/* Contact */}
           <SectionCard title={t("inbox.contact")} contentClassName="flex flex-col gap-2 p-4">
             <p className="text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</p>
+            {conv.contactEmail && (
+              <div className="flex items-center gap-1" dir="ltr">
+                <a
+                  href={`mailto:${conv.contactEmail}`}
+                  className="flex min-w-0 items-center gap-1.5 text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  <Mail className="size-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">{conv.contactEmail}</span>
+                </a>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={copyBtnCls}
+                  onClick={() => void copyValue(conv.contactEmail!)}
+                  aria-label={t("chatfix.chat.copyMessage")}
+                  title={t("chatfix.chat.copyMessage")}
+                >
+                  <Copy className="size-3.5" aria-hidden />
+                </Button>
+              </div>
+            )}
             {conv.contactPhone && (
-              <p className="text-sm text-muted-foreground text-start" dir="ltr">
-                {conv.contactPhone}
-              </p>
+              <div className="flex items-center gap-1" dir="ltr">
+                <a
+                  href={`tel:${conv.contactPhone}`}
+                  className="flex min-w-0 items-center gap-1.5 text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  <Phone className="size-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">{conv.contactPhone}</span>
+                </a>
+                {/* WhatsApp deep link — only when the digits are plausible. */}
+                {waDigits.length >= 8 && (
+                  <a
+                    href={`https://wa.me/${waDigits}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-lg text-success transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    aria-label="WhatsApp"
+                    title="WhatsApp"
+                  >
+                    <MessageCircle className="size-3.5" aria-hidden />
+                  </a>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={copyBtnCls}
+                  onClick={() => void copyValue(conv.contactPhone!)}
+                  aria-label={t("chatfix.chat.copyMessage")}
+                  title={t("chatfix.chat.copyMessage")}
+                >
+                  <Copy className="size-3.5" aria-hidden />
+                </Button>
+              </div>
             )}
             <div className="text-xs text-muted-foreground tabular-nums">
               <span className="font-medium">{t("inbox.contactCreated")}: </span>
@@ -144,7 +215,8 @@ export function InboxDetailsPane({
             <Alert variant="destructive">
               <AlertTriangle />
               <AlertTitle>{t("inbox.escalationReason")}</AlertTitle>
-              <AlertDescription>{conv.escalationReason}</AlertDescription>
+              {/* WAVE-D: free-text reasons are mixed-direction — auto wins. */}
+              <AlertDescription dir="auto">{conv.escalationReason}</AlertDescription>
             </Alert>
           )}
 
@@ -190,7 +262,9 @@ export function InboxDetailsPane({
             ) : lead ? (
               <div className="flex flex-col gap-3">
                 <div className="flex items-center gap-2">
-                  <Avatar name={lead.name} size={32} />
+                  {/* WAVE-D: same contactTitle seed as the conversation avatar
+                      (list + chat panes) → identical deterministic color. */}
+                  <Avatar name={contactTitle(conv, t("inbox.guest"))} size={32} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{lead.name}</p>
                     {lead.phone && (
@@ -203,7 +277,7 @@ export function InboxDetailsPane({
                 {lead.interest && (
                   <div className="text-xs">
                     <span className="font-medium text-muted-foreground">{t("inbox.leadInterest")}: </span>
-                    <span>{lead.interest}</span>
+                    <span dir="auto">{lead.interest}</span>
                   </div>
                 )}
                 {canAgent ? (
@@ -213,6 +287,11 @@ export function InboxDetailsPane({
                     disabled={leadStatusMut.isPending}
                   >
                     <SelectTrigger size="sm" className="w-full" aria-label={t("biz.leads.colStatus")}>
+                      {/* WAVE-D: in-flight status change shows a spinner in the
+                          trigger (the Select itself is disabled meanwhile). */}
+                      {leadStatusMut.isPending && leadStatusMut.variables?.id === lead.id ? (
+                        <Spinner className="size-3" />
+                      ) : null}
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

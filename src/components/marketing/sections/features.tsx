@@ -21,8 +21,22 @@ const FEATURES: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
 const CHART_BARS = [30, 42, 36, 52, 44, 62, 50];
 const CHART_FILLS = ["fill-chart-1", "fill-chart-2", "fill-chart-3", "fill-chart-4", "fill-chart-5"];
 
-// Sample outcome stat chip for the featured analytics tile.
-function MetricChip({ value, delta, label, lang }: { value: number; delta: string; label: string; lang: string }) {
+// Sample outcome stat chip for the featured analytics tile. Each chip carries
+// the honesty micro-caption (landing.sampleCaption) so the illustrative
+// figures never read as measured results (WAVE-F).
+function MetricChip({
+  value,
+  delta,
+  label,
+  caption,
+  lang,
+}: {
+  value: number;
+  delta: string;
+  label: string;
+  caption: string;
+  lang: string;
+}) {
   return (
     <div className="rounded-xl border bg-background/60 px-3 py-2">
       <div className="flex items-center gap-2">
@@ -34,6 +48,7 @@ function MetricChip({ value, delta, label, lang }: { value: number; delta: strin
         </span>
       </div>
       <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
+      <p className="text-3xs text-muted-foreground/70">{caption}</p>
     </div>
   );
 }
@@ -64,16 +79,30 @@ export function Features() {
                   {`${t("landing.metricConvos")}: ${fmtNumber(128, lang)} · ${t("landing.metricLeads")}: ${fmtNumber(34, lang)} · ${t("landing.metricAppts")}: ${fmtNumber(12, lang)} · ${t("landing.chartLast7")} · ${t("landing.chartSampleNote")}`}
                 </span>
                 <svg viewBox="0 0 280 72" className="h-20 w-full" aria-hidden="true" focusable="false">
+                  {/* One-shot entrance: each bar rises bottom-up (transform-box:
+                      fill-box scopes the transform to the rect's own box —
+                      required inside SVG; transform-origin bottom pins the
+                      grow direction). Staggered delays; the global
+                      reduced-motion blanket disables the animation. */}
                   {CHART_BARS.map((h, i) => (
-                    <rect
+                    <g
                       key={i}
-                      x={i * 40 + 8}
-                      y={72 - h}
-                      width={24}
-                      height={h}
-                      rx={3}
-                      className={CHART_FILLS[i % CHART_FILLS.length]}
-                    />
+                      className="animate-in-up"
+                      style={{
+                        transformBox: "fill-box",
+                        transformOrigin: "bottom",
+                        animationDelay: `${i * 60}ms`,
+                      }}
+                    >
+                      <rect
+                        x={i * 40 + 8}
+                        y={72 - h}
+                        width={24}
+                        height={h}
+                        rx={3}
+                        className={CHART_FILLS[i % CHART_FILLS.length]}
+                      />
+                    </g>
                   ))}
                   <polyline
                     points={CHART_BARS.map((h, i) => `${i * 40 + 20},${72 - h}`).join(" ")}
@@ -89,9 +118,9 @@ export function Features() {
                 </p>
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                <MetricChip value={128} delta="+18%" label={t("landing.metricConvos")} lang={lang} />
-                <MetricChip value={34} delta="+12%" label={t("landing.metricLeads")} lang={lang} />
-                <MetricChip value={12} delta="+25%" label={t("landing.metricAppts")} lang={lang} />
+                <MetricChip value={128} delta="+18%" label={t("landing.metricConvos")} caption={t("landing.sampleCaption")} lang={lang} />
+                <MetricChip value={34} delta="+12%" label={t("landing.metricLeads")} caption={t("landing.sampleCaption")} lang={lang} />
+                <MetricChip value={12} delta="+25%" label={t("landing.metricAppts")} caption={t("landing.sampleCaption")} lang={lang} />
               </div>
             </article>
           </Reveal>
@@ -102,11 +131,13 @@ export function Features() {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature1Desc")}</p>
               {/* Self-contained demo exchange: customer bubble at inline-start,
                   agent reply pushed to inline-end via ms-auto. */}
+              {/* Bubble corners match the hero chat mock (rounded-es/ee-md,
+                  WAVE-F). */}
               <div className="mt-5 flex flex-col gap-2.5">
-                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-sm border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
+                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
                   {t("landing.bentoArQ")}
                 </p>
-                <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
+                <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
                   {t("landing.bentoArReply")}
                 </p>
               </div>
@@ -118,7 +149,7 @@ export function Features() {
               delay={(i % 3) * 0.07}
               className={cn(i === 0 || i === 3 ? "lg:col-span-2" : undefined)}
             >
-              <article className={cn(TILE_SURFACE, "p-5")}>
+              <article className={cn(TILE_SURFACE, "p-6")}>
                 <IconTile icon={f.icon} />
                 <h3 className="mt-4 text-lg font-bold">{t(f.titleKey)}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(f.descKey)}</p>

@@ -2,6 +2,7 @@
 // AddSourceDialog — extracted from source-manager.tsx (ISSUE-087 mechanical split).
 import * as React from "react";
 import { useI18n } from "@/lib/i18n";
+import { fmtNumber } from "@/lib/format";
 import { isValidHttpUrl } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,6 +15,9 @@ import { Spinner } from "@/components/shared/ui-bits";
 // ARCH-01: the FILE tab is gone — /api/knowledge/upload does not exist yet
 // (ISSUE-015); URL / TEXT / FAQ remain fully working.
 export type AddKind = "url" | "text" | "faq";
+
+// Server zod cap for text sources (mirrored for the live counter).
+const TEXT_MAX = 400_000;
 
 /** Add-source dialog — one Dialog, dynamic body per kind (URL / TEXT / FAQ). */
 export function AddSourceDialog({
@@ -35,7 +39,7 @@ export function AddSourceDialog({
   onFaq: (question: string, answer: string) => void;
   faqBusy: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [url, setUrl] = React.useState("");
   // Soft URL validation — the inline error and disabled submit only kick in
   // after the first submit attempt, but an invalid URL is never submitted.
@@ -64,6 +68,8 @@ export function AddSourceDialog({
 
   const busy = kind === "url" ? urlBusy : kind === "text" ? textBusy : faqBusy;
   const titleKey = kind === "url" ? "agents.smDialogTitleUrl" : kind === "text" ? "agents.smDialogTitleText" : "agents.smDialogTitleFaq";
+  // Real per-kind description — one generic sr-only line fit none of the bodies.
+  const descKey = kind === "url" ? "agents.smAddDescUrl" : kind === "text" ? "agents.smAddDescText" : "agents.smAddDescFaq";
 
   const submit = () => {
     if (!kind) return;
@@ -91,7 +97,7 @@ export function AddSourceDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t(titleKey)}</DialogTitle>
-          <DialogDescription className="sr-only">{t("agents.smAdd")}</DialogDescription>
+          <DialogDescription>{kind ? t(descKey) : ""}</DialogDescription>
         </DialogHeader>
 
         {/* Form so Enter submits from any field — the plain submit button
@@ -140,11 +146,15 @@ export function AddSourceDialog({
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="sm-text-title">{t("agents.knTextTitle")}</Label>
-              <Input id="sm-text-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} />
+              <Input id="sm-text-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("agents.knTextTitlePh")} maxLength={200} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="sm-text-body">{t("agents.knTextContent")}</Label>
               <Textarea id="sm-text-body" rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("agents.knTextContentPh")} className="scroll-slim" />
+              {/* Live char counter against the server cap. */}
+              <span aria-live="polite" className="self-end text-2xs tabular-nums text-muted-foreground">
+                {fmtNumber(text.length, lang)} / {fmtNumber(TEXT_MAX, lang)}
+              </span>
             </div>
           </div>
         ) : null}

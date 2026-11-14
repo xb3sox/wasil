@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -81,6 +82,9 @@ export function IntegrationsTab() {
 
   /* API keys */
   const [keyName, setKeyName] = useState("");
+  // Empty-name submit attempt → inline FieldError (the button stays enabled so
+  // Enter can reach the form and reveal why nothing happened).
+  const [keyNameError, setKeyNameError] = useState(false);
   const [keySecret, setKeySecret] = useState<string | null>(null);
 
   const createKey = useMutation({
@@ -88,6 +92,7 @@ export function IntegrationsTab() {
     onSuccess: (res) => {
       setKeySecret(res.secret);
       setKeyName("");
+      setKeyNameError(false);
       qc.invalidateQueries({ queryKey: ["apiKeys"] });
     },
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
@@ -224,22 +229,35 @@ export function IntegrationsTab() {
             className="flex flex-col gap-2 sm:flex-row sm:items-end"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!keyName.trim()) return;
+              if (createKey.isPending) return;
+              if (!keyName.trim()) {
+                setKeyNameError(true);
+                return;
+              }
+              setKeyNameError(false);
               createKey.mutate();
             }}
           >
-            <div className="flex flex-1 flex-col gap-1.5">
-              <Label htmlFor="apikey-name">{t("integrations.keyName")}</Label>
+            <Field data-invalid={keyNameError} className="flex-1">
+              <FieldLabel htmlFor="apikey-name">{t("integrations.keyName")}</FieldLabel>
               <Input
                 id="apikey-name"
                 value={keyName}
-                onChange={(e) => setKeyName(e.target.value)}
+                onChange={(e) => {
+                  setKeyName(e.target.value);
+                  if (keyNameError) setKeyNameError(false);
+                }}
                 placeholder={t("integrations.keyNamePh")}
                 maxLength={80}
                 autoComplete="off"
+                aria-invalid={keyNameError || undefined}
+                aria-describedby={keyNameError ? "apikey-name-error" : undefined}
               />
-            </div>
-            <Button type="submit" disabled={createKey.isPending || !keyName.trim()}>
+              {keyNameError ? (
+                <FieldError id="apikey-name-error">{t("settingsfix.nameRequired")}</FieldError>
+              ) : null}
+            </Field>
+            <Button type="submit" disabled={createKey.isPending}>
               {createKey.isPending ? <Spinner /> : <KeyRound className="size-4" aria-hidden />}
               {t("integrations.createKey")}
             </Button>
@@ -268,18 +286,18 @@ export function IntegrationsTab() {
               {keysQ.data.keys.map((k) => {
                 const revoked = !!k.revokedAt;
                 return (
-                  <li key={k.id} className={cn("flex flex-col gap-2 py-3 first:pt-0 sm:flex-row sm:items-center sm:justify-between", revoked && "opacity-60")}>
+                  // 3-col grid on sm+: identity / status / actions (stacks on
+                  // mobile — grid-cols-1 wraps naturally).
+                  <li key={k.id} className={cn(
+                    "grid grid-cols-1 gap-2 py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4",
+                    revoked && "opacity-60",
+                  )}>
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium" dir="auto">{k.name}</span>
-                        {revoked ? (
-                          <Badge variant="outline" className="text-muted-foreground">
-                            {t("integrations.revoked")}
-                          </Badge>
-                        ) : null}
-                      </div>
+                      <span className="block truncate text-sm font-medium" dir="auto">{k.name}</span>
                       <div dir="ltr" className="mt-0.5 text-start font-mono text-xs text-muted-foreground">
-                        {k.prefix}••••••••
+                        {k.prefix}
+                        {/* mask dots are decorative */}
+                        <span aria-hidden>••••••••</span>
                       </div>
                       <div className="mt-0.5 text-xs text-muted-foreground">
                         {fmtDate(k.createdAt, lang)}
@@ -287,37 +305,48 @@ export function IntegrationsTab() {
                         {k.lastUsedAt ? `${t("integrations.lastUsed")} ${fmtRelative(k.lastUsedAt, lang)}` : t("integrations.neverUsed")}
                       </div>
                     </div>
-                    {!revoked ? (
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="self-start text-muted-foreground hover:text-destructive sm:self-auto"
-                          >
-                            <X className="size-3.5" aria-hidden />
-                            {t("integrations.revoke")}
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>{t("integrations.revoke")}</AlertDialogTitle>
-                            <AlertDialogDescription>{k.name}</AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                            <AlertDialogAction
-                              className={destructiveDialogAction}
-                              disabled={revokeKey.isPending}
-                              onClick={() => revokeKey.mutate(k.id)}
+                    <div className="flex items-center">
+                      {revoked ? (
+                        <Badge variant="outline" className="text-muted-foreground">
+                          {t("integrations.revoked")}
+                        </Badge>
+                      ) : (
+                        <Badge variant="success">{t("integrations.active")}</Badge>
+                      )}
+                    </div>
+                    <div className="flex items-center sm:justify-end">
+                      {!revoked ? (
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="self-start text-muted-foreground hover:text-destructive sm:self-auto"
                             >
-                              {revokeKey.isPending ? <Spinner /> : null}
-                              {t("common.confirm")}
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    ) : null}
+                              <X className="size-3.5" aria-hidden />
+                              {t("integrations.revoke")}
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>{t("integrations.revoke")}</AlertDialogTitle>
+                              <AlertDialogDescription>{k.name}</AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                              <AlertDialogAction
+                                className={destructiveDialogAction}
+                                disabled={revokeKey.isPending}
+                                onClick={() => revokeKey.mutate(k.id)}
+                              >
+                                {revokeKey.isPending ? <Spinner /> : null}
+                                {t("common.confirm")}
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      ) : null}
+                    </div>
                   </li>
                 );
               })}
@@ -439,7 +468,8 @@ export function IntegrationsTab() {
           ) : (
             <ul className="divide-y">
               {webhooksQ.data.webhooks.map((w) => (
-                <li key={w.id} className="flex flex-col gap-3 py-3 first:pt-0 lg:flex-row lg:items-center lg:justify-between">
+                // 3-col grid on lg+: identity / status / actions (stacks on mobile).
+                <li key={w.id} className="grid grid-cols-1 gap-3 py-3 first:pt-0 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-6">
                   <div className="min-w-0 lg:max-w-md">
                     <div dir="ltr" className="truncate text-start font-mono text-xs">
                       {w.url}
@@ -454,15 +484,18 @@ export function IntegrationsTab() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <Switch
                         id={`wh-active-${w.id}`}
                         checked={w.active}
                         onCheckedChange={(v) => toggleWebhook.mutate({ id: w.id, active: v })}
+                        aria-label={`${w.active ? t("integrations.active") : t("integrations.inactive")} — ${w.url}`}
                       />
-                      <Label htmlFor={`wh-active-${w.id}`} className="text-xs font-normal text-muted-foreground">
+                      {/* Active state badge beside the switch — the text label
+                          was the only signal and scrolled off on narrow rows. */}
+                      <Badge variant={w.active ? "success" : "secondary"} className="px-1.5 py-0 text-3xs">
                         {w.active ? t("integrations.active") : t("integrations.inactive")}
-                      </Label>
+                      </Badge>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span>{t("integrations.lastStatus")}:</span>
@@ -478,64 +511,64 @@ export function IntegrationsTab() {
                       {w.lastDeliveryAt ? <span className="tabular-nums">· {fmtRelative(w.lastDeliveryAt, lang)}</span> : null}
                       {w.failCount > 0 ? <span className="tabular-nums text-destructive">{w.failCount}</span> : null}
                     </div>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-11 text-muted-foreground hover:text-foreground sm:size-9"
-                        onClick={() => openEditWebhook(w)}
-                        aria-label={t("integrations.editWebhook")}
-                      >
-                        <Pencil className="size-4" aria-hidden />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={testWebhook.isPending && testWebhook.variables !== w.id}
-                        onClick={() => testWebhook.mutate(w.id)}
-                        aria-label={t("st.webhookTest")}
-                      >
-                        {testWebhook.isPending && testWebhook.variables === w.id ? (
-                          <Spinner className="size-3.5" />
-                        ) : (
-                          <Zap className="size-3.5" aria-hidden />
-                        )}
-                        {t("integrations.test")}
-                      </Button>
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-11 text-muted-foreground hover:text-destructive sm:size-9"
-                            aria-label={t("integrations.deleteWebhook")}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 lg:justify-end">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-11 text-muted-foreground hover:text-foreground sm:size-9"
+                      onClick={() => openEditWebhook(w)}
+                      aria-label={t("integrations.editWebhook")}
+                    >
+                      <Pencil className="size-4" aria-hidden />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={testWebhook.isPending && testWebhook.variables !== w.id}
+                      onClick={() => testWebhook.mutate(w.id)}
+                      aria-label={t("st.webhookTest")}
+                    >
+                      {testWebhook.isPending && testWebhook.variables === w.id ? (
+                        <Spinner className="size-3.5" />
+                      ) : (
+                        <Zap className="size-3.5" aria-hidden />
+                      )}
+                      {t("integrations.test")}
+                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-11 text-muted-foreground hover:text-destructive sm:size-9"
+                          aria-label={t("integrations.deleteWebhook")}
+                        >
+                          <Trash2 className="size-4" aria-hidden />
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>{t("integrations.deleteWebhook")}</AlertDialogTitle>
+                          <AlertDialogDescription asChild>
+                            <span dir="ltr" className="block break-all text-start font-mono text-xs">
+                              {w.url}
+                            </span>
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                          <AlertDialogAction
+                            className={destructiveDialogAction}
+                            disabled={removeWebhook.isPending}
+                            onClick={() => removeWebhook.mutate(w.id)}
                           >
-                            <Trash2 className="size-4" aria-hidden />
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>{t("integrations.deleteWebhook")}</AlertDialogTitle>
-                            <AlertDialogDescription asChild>
-                              <span dir="ltr" className="block break-all text-start font-mono text-xs">
-                                {w.url}
-                              </span>
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                            <AlertDialogAction
-                              className={destructiveDialogAction}
-                              disabled={removeWebhook.isPending}
-                              onClick={() => removeWebhook.mutate(w.id)}
-                            >
-                              {removeWebhook.isPending ? <Spinner /> : null}
-                              {t("common.confirm")}
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </div>
+                            {removeWebhook.isPending ? <Spinner /> : null}
+                            {t("common.confirm")}
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </div>
                 </li>
               ))}

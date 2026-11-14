@@ -236,7 +236,7 @@ export function AnalyticsView() {
       <div className="grid gap-4 md:grid-cols-2">
         <SectionCard title={t("csat.title")}>
           {analytics.isLoading && !data ? (
-            <Skeleton className="h-16 w-full rounded-lg" />
+            <Skeleton className="h-24 w-full rounded-lg" />
           ) : csat && csat.total > 0 ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -270,13 +270,13 @@ export function AnalyticsView() {
               <Progress value={csat.scorePct ?? 0} className="h-1.5" aria-label={t("csat.title")} />
             </div>
           ) : (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("csat.noRatings")}</p>
+            <EmptyState compact title={t("csat.noRatings")} />
           )}
         </SectionCard>
 
         <SectionCard title={t("topics.title")}>
           {analytics.isLoading && !data ? (
-            <Skeleton className="h-16 w-full rounded-lg" />
+            <Skeleton className="h-24 w-full rounded-lg" />
           ) : topics.length ? (
             <div className="flex flex-col gap-3">
               <div className="flex flex-wrap gap-1.5">
@@ -299,7 +299,7 @@ export function AnalyticsView() {
               ) : null}
             </div>
           ) : (
-            <p className="py-6 text-center text-sm text-muted-foreground">{t("topics.empty")}</p>
+            <EmptyState compact title={t("topics.empty")} />
           )}
         </SectionCard>
       </div>
@@ -405,11 +405,13 @@ export function AnalyticsView() {
         )}
       </SectionCard>
 
-      {/* Usage panel */}
+      {/* Usage panel — the whole card is gated so lesser roles never see an
+          empty titled shell (was: title rendered, body null). */}
+      {can(activeRole, "ADMIN") && (
       <SectionCard title={t("an.usageTitle")}>
         {/* Usage/tokens/provider-cost is the billing & plan aspect — admins
             only. Viewers and operators get pure operational analytics. */}
-        {!can(activeRole, "ADMIN") ? null : analytics.isLoading && !data ? (
+        {analytics.isLoading && !data ? (
           <Skeleton className="h-24 w-full rounded-lg" />
         ) : usage ? (
           <div className="grid gap-6 lg:grid-cols-2">
@@ -434,6 +436,7 @@ export function AnalyticsView() {
           </div>
         ) : null}
       </SectionCard>
+      )}
       </>
       )}
     </div>

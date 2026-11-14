@@ -15,6 +15,14 @@ export const settingsfix = {
       integrations: "التكاملات",
       emailInvalid: "أدخل بريدًا إلكترونيًا صحيحًا",
       phoneInvalid: "أدخل رقمًا صحيحًا مع رمز الدولة، مثل ‎+9665XXXXXXXX",
+      // Workspace locale select / data-tab retention select — instant-apply note.
+      localeInstant: "يُطبَّق فورًا",
+      // Integrations — empty key-name submit attempt.
+      nameRequired: "اسم المفتاح مطلوب",
+      // Audit tab — the API serves the latest 100 events only.
+      auditCap: "يُعرض آخر 100 حدث",
+      // Team invite link block — keyboard copy hint.
+      copyKbdHint: "للنسخ السريع",
     },
   },
   en: {
@@ -27,6 +35,14 @@ export const settingsfix = {
       integrations: "Integrations",
       emailInvalid: "Enter a valid email address",
       phoneInvalid: "Enter a valid number with country code, e.g. +9665XXXXXXXX",
+      // Workspace locale select / data-tab retention select — instant-apply note.
+      localeInstant: "Applies immediately",
+      // Integrations — empty key-name submit attempt.
+      nameRequired: "Key name is required",
+      // Audit tab — the API serves the latest 100 events only.
+      auditCap: "Showing the latest 100 events",
+      // Team invite link block — keyboard copy hint.
+      copyKbdHint: "to copy quickly",
     },
   },
 } as const;

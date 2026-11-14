@@ -87,6 +87,7 @@ export const marketing = {
       pricingSub: "ابدأ مجانًا وارتقِ عندما يكبر نشاطك — بدون رسوم مخفية.",
       faqEyebrow: "الأسئلة الشائعة",
       faqTitle: "كل ما تود معرفته قبل ما تبدأ",
+      faqSub: "لم تجد إجابتك؟ مركز المساعدة فيه المزيد",
 
       // ── Features (differentiators) ─────────────────────────────────
       feature1Title: "ذكاء عربي أصلي",
@@ -109,6 +110,8 @@ export const marketing = {
       // Honesty label — the bento chart shows sample dashboard values, not
       // measured results; presenting them unlabeled is a compliance risk.
       chartSampleNote: "بيانات تجريبية للتوضيح",
+      // Micro-caption on the sample metric chips (text-3xs, WAVE-F).
+      sampleCaption: "بيانات تجريبية",
       metricConvos: "محادثة تم حلها",
       metricLeads: "عميل محتمل",
       metricAppts: "طلب موعد",
@@ -170,6 +173,11 @@ export const marketing = {
       cmpRow6Label: "الإعداد",
       cmpRow6Wasil: "5 دقائق، بدون كود، وبلا اجتماعات تهيئة",
       cmpRow6Others: "التنفيذ غالبًا يحتاج اجتماعات إعداد أو مستشارًا",
+      // Real column header for the capability list (the first header cell used
+      // to repeat the first row's label — WAVE-F).
+      cmpCapabilityHeader: "القدرة",
+      // Summary strip under the table — rendered from the actual row count.
+      cmpSummary: "{count} من {count} قدرات مضمّنة في واصل",
 
       // ── Capabilities band (verified platform facts) ───────────────
       capChannelsTitle: "قنوات وقدرات تعمل اليوم",
@@ -196,8 +204,20 @@ export const marketing = {
       priceFree: "مجانًا",
       // fmtSAR already renders the currency ("449 ر.س") — the unit adds only the cadence.
       priceUnit: "/ شهريًا",
+      priceUnitYear: "/ سنويًا",
       popularBadge: "الأكثر اختيارًا",
       pricingCta: "ابدأ الآن",
+      // Per-plan CTA labels (WAVE-F): TRIAL opens the free plan; BUSINESS is
+      // the sales path.
+      planCtaTrial: "ابدأ مجانًا",
+      planCtaSales: "تواصل مع المبيعات",
+      // Billing-cadence toggle — presentational; checkout stays monthly today.
+      billingMonthly: "شهري",
+      billingAnnual: "سنوي",
+      annualNote: "دفع سنوي — شهران مجانًا",
+      annualCheckoutNote: "الدفع حاليًا شهري عند الاشتراك — السعر السنوي المعروض يوفّر شهرين.",
+      // First feature row on paid tiers (GROWTH/BUSINESS).
+      planEscalation: "كل ما في {plan}، بالإضافة إلى:",
       pricingNote:
         "الأسعار شهريًا. تُعرض ضريبة القيمة المضافة عند الدفع. الدفع يتطلب مزود مدفوعات سعودي (قريبًا).",
       pricingEnterprise: "الخطة المؤسسية بتسعير مخصص.",
@@ -231,7 +251,7 @@ export const marketing = {
       footerPrivacy: "الخصوصية",
       footerTerms: "الشروط والأحكام",
       footerHelp: "المساعدة",
-      footerRights: "© 2025 واصل AI — صُنع في السعودية",
+      footerRights: "واصل AI — صُنع في السعودية",
       footerTop: "العودة للأعلى",
       // Real contact used by the pricing enterprise mailto — reused verbatim.
       footerContact: "تواصل معنا",
@@ -240,9 +260,16 @@ export const marketing = {
       trustTitle: "ماذا يقول أصحاب الأعمال عن واصل؟",
       trustAria: "آراء العملاء",
       trustNote: "أمثلة توضيحية لأعمال مماثلة تستخدم وكلاء محادثة.",
+      // Marquee pause control (keyboard/AT pause — WCAG 2.2.2).
+      trustPause: "إيقاف حركة الاقتباسات",
+      trustPlay: "تشغيل حركة الاقتباسات",
 
       // ── Legal dialogs (explicit DRAFT) ─────────────────────────────
       legalDraftBadge: "مسودة للمراجعة القانونية",
+      // Reading-surface metadata — was hardcoded in the component with a wrong
+      // future year; now dict-driven and dated to the drafting cycle (WAVE-F).
+      legalUpdated: "آخر تحديث: نوفمبر 2025",
+      legalTocLabel: "محتويات الصفحة",
       legalPrivacyTitle: "سياسة الخصوصية",
       legalPrivacyBody:
         "هذه مسودة أولية تُعرض للمراجعة القانونية قبل النشر النهائي. نجمع البيانات اللازمة لتشغيل الخدمة فقط: بيانات حسابك، ومحتوى مصادر المعرفة التي ترفعها، وبيانات الاستخدام. نستخدمها حصرًا لتقديم الخدمة ودعمها وتحسينها، مع عزل كامل لبيانات كل عميل، ولا نستخدم بيانات عملائك للتسويق مع أي طرف ثالث. ستُستكمل تفاصيل مدة الاحتفاظ والحذف وجهات المعالجة بعد إقرار النسخة النهائية.",
@@ -327,6 +354,7 @@ export const marketing = {
       pricingSub: "Start free and upgrade as you grow — no hidden fees.",
       faqEyebrow: "FAQ",
       faqTitle: "Everything you want to know before you start",
+      faqSub: "Can't find it? The Help Center has more",
 
       // ── Features ───────────────────────────────────────────────────
       feature1Title: "Native Arabic intelligence",
@@ -351,6 +379,8 @@ export const marketing = {
       chartLast7: "Last 7 days",
       // Honesty label — see the AR twin above.
       chartSampleNote: "Sample data for illustration",
+      // Micro-caption on the sample metric chips — see the AR twin above.
+      sampleCaption: "Sample data",
       metricConvos: "Conversations resolved",
       metricLeads: "Leads captured",
       metricAppts: "Appointment requests",
@@ -412,6 +442,9 @@ export const marketing = {
       cmpRow6Label: "Setup",
       cmpRow6Wasil: "5 minutes, no code, no onboarding calls",
       cmpRow6Others: "Rollouts often need setup calls or a consultant",
+      // Real column header for the capability list — see the AR twin above.
+      cmpCapabilityHeader: "Capability",
+      cmpSummary: "{count} of {count} capabilities included",
 
       // ── Capabilities band (verified platform facts) ───────────────
       capChannelsTitle: "Channels and capabilities that work today",
@@ -438,8 +471,19 @@ export const marketing = {
       priceFree: "Free",
       // fmtSAR already renders the currency ("SAR 449") — the unit adds only the cadence.
       priceUnit: "/ month",
+      priceUnitYear: "/ year",
       popularBadge: "Most popular",
       pricingCta: "Get started",
+      // Per-plan CTA labels — see the AR twin above.
+      planCtaTrial: "Start free",
+      planCtaSales: "Contact sales",
+      // Billing-cadence toggle — presentational; checkout stays monthly today.
+      billingMonthly: "Monthly",
+      billingAnnual: "Annual",
+      annualNote: "Annual — 2 months free",
+      annualCheckoutNote: "Checkout is billed monthly today — the annual figure shown saves 2 months.",
+      // First feature row on paid tiers (GROWTH/BUSINESS).
+      planEscalation: "Everything in {plan}, plus:",
       pricingNote:
         "Prices are monthly. VAT is shown at checkout. Payments require a Saudi payment provider (coming soon).",
       pricingEnterprise: "Enterprise plan with custom pricing.",
@@ -474,7 +518,7 @@ export const marketing = {
       footerPrivacy: "Privacy",
       footerTerms: "Terms of Service",
       footerHelp: "Help",
-      footerRights: "© 2025 Wasil AI — Made in Saudi Arabia",
+      footerRights: "Wasil AI — Made in Saudi Arabia",
       footerTop: "Back to top",
       // Real contact used by the pricing enterprise mailto — reused verbatim.
       footerContact: "Contact us",
@@ -483,9 +527,15 @@ export const marketing = {
       trustTitle: "What business owners say about Wasil",
       trustAria: "Customer testimonials",
       trustNote: "Illustrative examples from businesses like those we serve.",
+      // Marquee pause control — see the AR twin above.
+      trustPause: "Pause quote motion",
+      trustPlay: "Play quote motion",
 
       // ── Legal dialogs (explicit DRAFT) ─────────────────────────────
       legalDraftBadge: "Draft — pending legal review",
+      // Dict-driven date — see the AR twin above.
+      legalUpdated: "Last updated: November 2025",
+      legalTocLabel: "On this page",
       legalPrivacyTitle: "Privacy Policy",
       legalPrivacyBody:
         "This is an initial draft shown for legal review before final publication. We collect only the data needed to run the service: your account details, the knowledge content you upload, and usage data. We use it solely to provide, support, and improve the service, with full isolation of each customer's data, and we never use your customers' data for third-party marketing. Retention, deletion, and processor details will be completed once the final version is approved.",

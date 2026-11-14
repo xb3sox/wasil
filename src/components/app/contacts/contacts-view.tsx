@@ -122,26 +122,32 @@ export function ContactsView() {
       <PageHeader title={t("contacts.title")} subtitle={t("contacts.subtitle")} />
 
       {/* Stats — computed from the loaded page */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <StatCard
-          label={t("contacts.statTotal")}
-          value={fmtNumber(contacts.length, lang)}
-          icon={Users}
-          loading={contactsQ.isLoading}
-          tone="primary"
-        />
-        <StatCard
-          label={t("contacts.statWithLeads")}
-          value={fmtNumber(stats.withLeads, lang)}
-          icon={UserPlus}
-          loading={contactsQ.isLoading}
-        />
-        <StatCard
-          label={t("contacts.statChats")}
-          value={fmtNumber(stats.totalChats, lang)}
-          icon={MessagesSquare}
-          loading={contactsQ.isLoading}
-        />
+      <div className="flex flex-col gap-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <StatCard
+            label={t("contacts.statTotal")}
+            value={fmtNumber(contacts.length, lang)}
+            icon={Users}
+            loading={contactsQ.isLoading}
+            tone="primary"
+          />
+          <StatCard
+            label={t("contacts.statWithLeads")}
+            value={fmtNumber(stats.withLeads, lang)}
+            icon={UserPlus}
+            loading={contactsQ.isLoading}
+          />
+          <StatCard
+            label={t("contacts.statChats")}
+            value={fmtNumber(stats.totalChats, lang)}
+            icon={MessagesSquare}
+            loading={contactsQ.isLoading}
+          />
+        </div>
+        {/* Honesty hint — same loaded-only copy the leads/appointments badges use. */}
+        {contactsQ.hasNextPage ? (
+          <p className="text-xs text-muted-foreground">{t("datafix.loadedOnly")}</p>
+        ) : null}
       </div>
 
       {/* Search — shared SearchField (one control geometry; clear chip + refocus built in). */}
@@ -337,7 +343,9 @@ function ContactSheetBody({
     <div className="flex h-full flex-col">
       <SheetHeader>
         <div className="flex items-center gap-3">
-          <Avatar name={contact.name || "?"} className="size-11" />
+          {/* Numeric size drives the fallback font — a bare size-11 className
+              left the initials text-xs inside a 44px mark. */}
+          <Avatar name={contact.name || "?"} size={44} />
           <div className="min-w-0">
             <SheetTitle className="truncate" dir="auto">{displayName}</SheetTitle>
             <SheetDescription>

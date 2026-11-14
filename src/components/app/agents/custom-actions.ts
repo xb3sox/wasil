@@ -63,7 +63,7 @@ export function draftFromStored(ca: CustomAction): CustomActionDraft {
 }
 
 /** Both Latin and Arabic commas — Arabic-first users naturally type «،». */
-function splitKeywords(raw: string): string[] {
+export function splitKeywords(raw: string): string[] {
   return raw
     .split(/[,،]/)
     .map((k) => k.trim())

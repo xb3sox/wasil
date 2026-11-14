@@ -1,6 +1,7 @@
 "use client";
 // Landing hero — headline, CTAs, trust chips, and the animated chat mock.
 
+import * as React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, MessageCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +26,15 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
   const reduce = useReducedMotion();
+
+  // Demo-widget launcher — mirrored by FinalCta's secondary CTA (WAVE-F):
+  // same public window bridge, same auth fallback when the widget hasn't
+  // booted.
+  const openDemoWidget = React.useCallback(() => {
+    const w = window as unknown as { WasilWidget?: { open?: () => void } };
+    if (w.WasilWidget?.open) w.WasilWidget.open();
+    else onAuth();
+  }, [onAuth]);
 
   return (
     <section id="top" className="relative scroll-mt-24 overflow-hidden">
@@ -53,14 +63,13 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           WebkitMaskImage: "linear-gradient(to bottom, black, transparent 92%)",
         }}
       />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute top-40 end-[5%] size-72 rounded-full bg-accent/40 blur-3xl"
-      />
+      {/* Blur blobs live in a clipped containment layer so they can never
+          bleed past the hero onto FactsBand (WAVE-F) — one overflow boundary
+          instead of relying on the section's own paint order. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl" />
+        <div className="absolute top-40 end-[5%] size-72 rounded-full bg-accent/40 blur-3xl" />
+      </div>
 
       <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-14 pt-10 md:pb-20 md:pt-16 lg:grid-cols-2">
         <div className="text-center lg:text-start">
@@ -132,12 +141,8 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             <Button
               size="lg"
               variant="outline"
-              className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm hover:bg-card"
-              onClick={() => {
-                const w = window as unknown as { WasilWidget?: { open?: () => void } };
-                if (w.WasilWidget?.open) w.WasilWidget.open();
-                else onAuth();
-              }}
+              className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm"
+              onClick={openDemoWidget}
             >
               <MessageCircle aria-hidden />
               {t("landing.ctaDemo")}
@@ -145,15 +150,18 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           </div>
 
           {/* Glass trust pills — checklist row promoted to proof chips
-              (registry hero pattern); same copy, hairline glass surface. */}
+              (registry hero pattern); same copy, hairline glass surface.
+              ONE composited backdrop layer on the container (WAVE-F): five
+              stacked per-chip backdrop filters used to force five separate
+              composite passes; chips keep their borders. */}
           <ul
-            className="animate-in-up mt-7 flex flex-wrap items-center justify-center gap-2 lg:justify-start"
+            className="animate-in-up mt-7 flex w-fit flex-wrap items-center justify-center gap-2 rounded-3xl p-2 backdrop-blur mx-auto max-w-full lg:mx-0 lg:justify-start"
             style={{ animationDelay: "0.32s" }}
           >
             {TRUST_KEYS.map((key) => (
               <li
                 key={key}
-                className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground backdrop-blur-sm"
+                className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground"
               >
                 <Check className="size-3.5 text-primary" aria-hidden />
                 {t(key)}

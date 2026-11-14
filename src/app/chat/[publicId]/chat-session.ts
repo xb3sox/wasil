@@ -170,6 +170,9 @@ export function saveSession(publicId: string, visitorId: string, conversationId:
 /**
  * Fetches the visitor-visible thread. Returns null on ANY failure (network,
  * HTTP status, malformed payload) — callers treat null as "skip silently".
+ * WAVE-D: null stays the contract, but failures now warn with distinct
+ * causes (HTTP status vs network/parse) so a dead poller is diagnosable
+ * from the console instead of failing invisibly.
  */
 export async function fetchThread(publicId: string, s: SessionInfo): Promise<ThreadResponse | null> {
   try {
@@ -178,13 +181,52 @@ export async function fetchThread(publicId: string, s: SessionInfo): Promise<Thr
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ conversationId: s.conversationId, sessionToken: s.sessionToken }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // HTTP-level failure (404 invalid capability, 429 limiter, 5xx) — a dead
+      // poller previously failed invisibly (WAVE-D distinct-status warnings).
+      // eslint-disable-next-line no-console -- intentional diagnostics (WAVE-D)
+      console.warn(`[chat] thread fetch failed: HTTP ${res.status} (agent=${publicId})`);
+      return null;
+    }
     const data = (await res.json()) as Record<string, unknown>;
-    if (!Array.isArray(data.messages)) return null;
+    if (!Array.isArray(data.messages)) {
+      // eslint-disable-next-line no-console -- intentional diagnostics (WAVE-D)
+      console.warn("[chat] thread fetch failed: malformed payload");
+      return null;
+    }
     return { status: data.status as string | undefined, handlingMode: data.handlingMode as string | undefined, messages: data.messages as ThreadMessage[] };
-  } catch {
+  } catch (err) {
+    // Network-level failure (offline, DNS, aborted request).
+    // eslint-disable-next-line no-console -- intentional diagnostics (WAVE-D)
+    console.warn("[chat] thread fetch failed: network error", err);
     return null;
   }
+}
+
+/**
+ * WAVE-D: 30s stream stall watchdog — aborts the SSE request when no frames
+ * arrive for 30s (a stalled proxy or dead connection used to hang the turn
+ * with sending=true forever). `ping()` restarts the window on every frame;
+ * the timeout fires `controller.abort()`, which surfaces as a fetch error in
+ * the caller and settles the turn (mirror of the embedded widget's finish()
+ * cleanup: typing indicator off, aria-busy cleared, composer re-enabled).
+ */
+export function createStreamWatchdog(controller: AbortController, timeoutMs = 30_000): {
+  ping: () => void;
+  stop: () => void;
+} {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const disarm = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  return {
+    ping() {
+      disarm();
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+    },
+    stop: disarm,
+  };
 }
 
 export function isEscalationNotice(row: ThreadMessage): boolean {

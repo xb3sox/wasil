@@ -4,10 +4,11 @@ import { useI18n } from "@/lib/i18n";
 import { fmtNumber, percent } from "@/lib/format";
 import type { AgentDTO } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
+import { SectionCard, StatCard } from "@/components/shared/ui-bits";
 import { Progress } from "@/components/ui/progress";
-import { StatCard, SectionCard } from "@/components/shared/ui-bits";
 import {
-  CalendarDays, Check, MessageCircle, MessagesSquare, UserPlus, UserRoundCog,
+  CalendarDays, MessageCircle, MessagesSquare, UserPlus, UserRoundCog,
+  type LucideIcon,
 } from "lucide-react";
 
 /* ─────────────────────────── Overview tab ─────────────────────────── */
@@ -24,15 +25,16 @@ export function OverviewTab({
   const { t, lang } = useI18n();
   const cov = Math.max(0, Math.min(1, typeof stats?.coverage === "number" ? (stats.coverage <= 1 ? stats.coverage : stats.coverage / 100) : 0));
 
+  // Per-action lucide icons replace the uniform Check glyphs.
   const actionChips = [
-    agent.actions?.captureLead ? t("agents.actCaptureLead") : null,
-    agent.actions?.appointmentBooking ? t("agents.actAppointment") : null,
-    agent.actions?.escalateOnUnknown ? t("agents.actEscalate") : null,
-  ].filter((x): x is string => Boolean(x));
+    agent.actions?.captureLead ? { icon: UserPlus, label: t("agents.actCaptureLead") } : null,
+    agent.actions?.appointmentBooking ? { icon: CalendarDays, label: t("agents.actAppointment") } : null,
+    agent.actions?.escalateOnUnknown ? { icon: UserRoundCog, label: t("agents.actEscalate") } : null,
+  ].filter((x): x is { icon: LucideIcon; label: string } => Boolean(x));
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard label={t("agents.statConversations")} value={fmtNumber(stats?.conversations30d ?? 0, lang)} icon={MessagesSquare} loading={loading} />
         <StatCard label={t("agents.statMessages")} value={fmtNumber(stats?.messages30d ?? 0, lang)} icon={MessageCircle} loading={loading} tone="primary" />
         <StatCard label={t("agents.statEscalations")} value={fmtNumber(stats?.escalations30d ?? 0, lang)} icon={UserRoundCog} loading={loading} tone="warning" />
@@ -40,14 +42,22 @@ export function OverviewTab({
         <StatCard label={t("nav.appointments")} value={fmtNumber(stats?.appointments30d ?? 0, lang)} icon={CalendarDays} loading={loading} />
       </div>
 
-      <div className="rounded-xl border bg-card p-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground">{t("agents.coverage")}</span>
-          <span className="text-sm font-bold tabular-nums text-primary">{percent(cov)}</span>
+      {/* Coverage — plain Progress, NOT the UsageMeter: the meter's threshold
+          grammar is consumption-shaped (high = destructive); coverage is the
+          inverse (100% = healthy). Tone follows the app's semantic scale. */}
+      <SectionCard
+        title={t("agents.coverage")}
+        actions={<span className="text-sm font-bold tabular-nums text-primary">{percent(cov)}</span>}
+      >
+        <div className="flex flex-col gap-1.5">
+          <Progress
+            value={Math.round(cov * 100)}
+            aria-label={t("agents.coverage")}
+            indicatorClassName={cov >= 0.7 ? "bg-success" : cov >= 0.4 ? "bg-warning" : "bg-destructive"}
+          />
+          <p className="text-xs text-muted-foreground">{t("agents.coverageHint", { percent: percent(cov) })}</p>
         </div>
-        <Progress value={cov * 100} className="mt-2 h-2" aria-label={t("agents.coverage")} />
-        <p className="mt-1.5 text-xs text-muted-foreground">{t("agents.coverageHint", { percent: percent(cov) })}</p>
-      </div>
+      </SectionCard>
 
       <SectionCard title={t("agents.cfgTitle")}>
         <div>
@@ -58,9 +68,9 @@ export function OverviewTab({
           <CfgRow label={t("agents.cfgActions")}>
             {actionChips.length > 0 ? (
               actionChips.map((chip) => (
-                <Badge key={chip} variant="secondary" className="gap-1">
-                  <Check className="size-3" aria-hidden />
-                  {chip}
+                <Badge key={chip.label} variant="secondary" className="gap-1">
+                  <chip.icon className="size-3" aria-hidden />
+                  {chip.label}
                 </Badge>
               ))
             ) : (

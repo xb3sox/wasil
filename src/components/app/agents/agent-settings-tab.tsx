@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
@@ -9,10 +9,10 @@ import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { SectionCard, Spinner, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { SectionCard, Spinner, destructiveDialogAction, UsageMeter } from "@/components/shared/ui-bits";
 import { Trash2 } from "lucide-react";
 
 /* ─────────────────────────── Settings tab ─────────────────────────── */
@@ -35,7 +35,7 @@ function metaBaselineOf(a: AgentDTO): SetBaseline {
 }
 
 export function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; canDelete: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const qc = useQueryClient();
   const navigate = useApp((s) => s.navigate);
 
@@ -45,6 +45,10 @@ export function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyCh
   const [limitRaw, setLimitRaw] = React.useState(agent.usageLimitMessages != null ? String(agent.usageLimitMessages) : "");
   const [limitError, setLimitError] = React.useState(false);
   const [baseline, setBaseline] = React.useState<SetBaseline>(() => metaBaselineOf(agent));
+
+  // Org-level live usage (shared cache with app-shell/billing) — surfaces next
+  // to the limit input so the number being edited has a "so what" beside it.
+  const usageQ = useQuery({ queryKey: ["usage-summary"], queryFn: () => api.usage.summary(), staleTime: 30_000 });
 
   const seededMetaRef = React.useRef<string | null>(null);
   React.useEffect(() => {
@@ -121,59 +125,78 @@ export function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyCh
   return (
     <div className="flex flex-col gap-4">
       <SectionCard title={t("agents.setTitle")} subtitle={t("agents.setSub")}>
-        <fieldset disabled={!canManage} className="flex flex-col gap-4 disabled:opacity-70">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="set-name">{t("agents.setName")}</Label>
-              <Input id="set-name" value={name} onChange={(e) => setName(e.target.value)} />
+        <fieldset disabled={!canManage} className="disabled:opacity-70">
+          <FieldGroup className="gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="set-name">{t("agents.setName")}</FieldLabel>
+                <Input id="set-name" value={name} onChange={(e) => setName(e.target.value)} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="set-purpose">{t("agents.setPurpose")}</FieldLabel>
+                <Select value={purpose} onValueChange={(v) => setPurpose(v as AgentPurpose)}>
+                  <SelectTrigger id="set-purpose">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="SUPPORT">{t("agents.purposeSUPPORT")}</SelectItem>
+                    <SelectItem value="SALES">{t("agents.purposeSALES")}</SelectItem>
+                    <SelectItem value="APPOINTMENTS">{t("agents.purposeAPPOINTMENTS")}</SelectItem>
+                    <SelectItem value="GENERAL">{t("agents.purposeGENERAL")}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <FieldDescription className="text-xs">{t("agents.setPurposeHint")}</FieldDescription>
+              </Field>
             </div>
-            <div className="flex flex-col gap-1.5">
-              <Label>{t("agents.setPurpose")}</Label>
-              <Select value={purpose} onValueChange={(v) => setPurpose(v as AgentPurpose)}>
-                <SelectTrigger aria-label={t("agents.setPurpose")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="SUPPORT">{t("agents.purposeSUPPORT")}</SelectItem>
-                  <SelectItem value="SALES">{t("agents.purposeSALES")}</SelectItem>
-                  <SelectItem value="APPOINTMENTS">{t("agents.purposeAPPOINTMENTS")}</SelectItem>
-                  <SelectItem value="GENERAL">{t("agents.purposeGENERAL")}</SelectItem>
-                </SelectContent>
-              </Select>
+            <Field>
+              <FieldLabel htmlFor="set-desc">{t("agents.setDesc")}</FieldLabel>
+              <Textarea id="set-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("agents.bizDescPh")} className="scroll-slim" />
+            </Field>
+            <Field className="sm:max-w-xs">
+              <FieldLabel htmlFor="set-limit">{t("agents.setUsageLimit")}</FieldLabel>
+              <Input
+                id="set-limit"
+                type="number"
+                min={100}
+                max={100000}
+                step={1}
+                inputMode="numeric"
+                dir="ltr"
+                value={limitRaw}
+                onChange={(e) => {
+                  setLimitRaw(e.target.value);
+                  setLimitError(false);
+                }}
+                placeholder={t("agents.setUsageLimitPh")}
+                aria-invalid={limitError}
+                aria-describedby={limitError ? "set-limit-error" : "set-limit-hint"}
+              />
+              {limitError ? (
+                <FieldDescription id="set-limit-error" className="text-xs text-destructive" role="alert">{t("agents.usageLimitInvalid")}</FieldDescription>
+              ) : (
+                <FieldDescription id="set-limit-hint" className="text-xs">{t("agents.setUsageLimitHint")}</FieldDescription>
+              )}
+              {/* Org-level live usage (compact meter) beside the limit input. */}
+              {usageQ.data && usageQ.data.limitMessages > 0 ? (
+                <div className="pt-1">
+                  <UsageMeter
+                    compact
+                    label={t("an.usageTitle")}
+                    used={usageQ.data.usedMessages}
+                    limit={usageQ.data.limitMessages}
+                    lang={lang}
+                  />
+                </div>
+              ) : null}
+            </Field>
+            <div className="flex items-center gap-2">
+              <Button onClick={save} disabled={!canManage || saveMut.isPending || !name.trim()}>
+                {saveMut.isPending ? <Spinner /> : null}
+                {t("common.save")}
+              </Button>
+              {!canManage ? <span className="text-xs text-muted-foreground">{t("agents.noPermission")}</span> : null}
             </div>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="set-desc">{t("agents.setDesc")}</Label>
-            <Textarea id="set-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("agents.bizDescPh")} className="scroll-slim" />
-          </div>
-          <div className="flex flex-col gap-1.5 sm:max-w-xs">
-            <Label htmlFor="set-limit">{t("agents.setUsageLimit")}</Label>
-            <Input
-              id="set-limit"
-              type="number"
-              min={100}
-              max={100000}
-              step={1}
-              inputMode="numeric"
-              dir="ltr"
-              value={limitRaw}
-              onChange={(e) => {
-                setLimitRaw(e.target.value);
-                setLimitError(false);
-              }}
-              placeholder={t("agents.setUsageLimitPh")}
-              aria-invalid={limitError}
-            />
-            {limitError ? (
-              <p className="text-xs text-destructive" role="alert">{t("agents.usageLimitInvalid")}</p>
-            ) : (
-              <p className="text-xs text-muted-foreground">{t("agents.setUsageLimitHint")}</p>
-            )}
-          </div>
-          <Button onClick={save} disabled={!canManage || saveMut.isPending || !name.trim()}>
-            {saveMut.isPending ? <Spinner /> : null}
-            {t("common.save")}
-          </Button>
+          </FieldGroup>
         </fieldset>
       </SectionCard>
 

@@ -9,7 +9,6 @@ import { fmtRelative } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -31,7 +30,8 @@ export function LeadsTableSkeleton() {
               <TableRow>
                 <TableHead className="w-[26%]">{t("biz.leads.colName")}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t("biz.leads.colInterest")}</TableHead>
-                <TableHead className="w-[170px]">{t("biz.leads.colStatus")}</TableHead>
+                {/* min/max (not fixed w-) so Arabic status labels never clip. */}
+                <TableHead className="min-w-36 max-w-52">{t("biz.leads.colStatus")}</TableHead>
                 <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
                 <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
@@ -54,7 +54,7 @@ export function LeadsTableSkeleton() {
                     <Skeleton className="h-3.5 w-40" />
                   </TableCell>
                   <TableCell>
-                    <Skeleton className="h-8 w-[140px]" />
+                    <Skeleton className="h-8 w-full max-w-44" />
                   </TableCell>
                   <TableCell className="hidden md:table-cell">
                     <Skeleton className="h-5 w-16 rounded-full" />
@@ -103,7 +103,8 @@ export function LeadsTable({
                 <TableRow>
                   <TableHead className="w-[26%]">{t("biz.leads.colName")}</TableHead>
                   <TableHead className="hidden lg:table-cell">{t("biz.leads.colInterest")}</TableHead>
-                  <TableHead className="w-[170px]">{t("biz.leads.colStatus")}</TableHead>
+                  {/* min/max (not fixed w-) so Arabic status labels never clip. */}
+                  <TableHead className="min-w-36 max-w-52">{t("biz.leads.colStatus")}</TableHead>
                   <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
                   <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
                   <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
@@ -154,7 +155,7 @@ export function LeadsTable({
                         >
                           <SelectTrigger
                             size="sm"
-                            className="w-[140px]"
+                            className="w-full min-w-32"
                             aria-label={`${t("biz.leads.colStatus")}: ${lead.name}`}
                           >
                             <SelectValue />
@@ -202,22 +203,17 @@ export function LeadsTable({
             </Table>
           </div>
         </div>
+        {/* Load-more — bare ghost button (same as contacts/appointments). */}
         {leadsQ.hasNextPage ? (
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <Button
-                  variant="ghost"
-                  className="w-full min-w-56 text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  disabled={leadsQ.isFetchingNextPage}
-                  onClick={() => leadsQ.fetchNextPage()}
-                >
-                  {leadsQ.isFetchingNextPage ? <Spinner className="size-4" /> : null}
-                  {t("inbox.loadMore")}
-                </Button>
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
+          <Button
+            variant="ghost"
+            className="min-h-11 w-full text-muted-foreground sm:min-h-9"
+            disabled={leadsQ.isFetchingNextPage}
+            onClick={() => leadsQ.fetchNextPage()}
+          >
+            {leadsQ.isFetchingNextPage ? <Spinner className="size-4" /> : null}
+            {t("inbox.loadMore")}
+          </Button>
         ) : null}
         </>
   );

@@ -17,8 +17,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -33,6 +33,11 @@ const ROLE_LABEL: Record<Role, string> = {
 };
 
 const ASSIGNABLE: Role[] = ["ADMIN", "AGENT_MANAGER", "SUPPORT_AGENT", "VIEWER"];
+
+// Loose email check for the invite dialog — the SAME regex literal as
+// leads/leads-shared (that file is out of this task's ownership, so the
+// literal is repeated here with a comment instead of imported).
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function TeamTab() {
   const { t, lang } = useI18n();
@@ -56,7 +61,7 @@ export function TeamTab() {
   // button on a real shape instead of just non-emptiness — and show the
   // problem inline (aria-invalid + destructive hint) while typing, instead of
   // leaving a disabled button with no explanation.
-  const inviteEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(inviteEmail.trim());
+  const inviteEmailOk = EMAIL_RE.test(inviteEmail.trim());
   const inviteEmailBad = inviteEmail.trim().length > 0 && !inviteEmailOk;
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["team"] });
@@ -148,26 +153,35 @@ export function TeamTab() {
                     <DialogTitle>{t("st.inviteLinkTitle")}</DialogTitle>
                     <DialogDescription>{t("st.inviteLinkHint")}</DialogDescription>
                   </DialogHeader>
-                  <div className="flex items-center gap-2">
-                    <code dir="ltr" className="scroll-slim min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2 text-xs">
-                      {inviteLink}
-                    </code>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="size-11 sm:size-9"
-                      aria-label={t("common.copy")}
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(inviteLink);
-                          toast.success(t("common.success"), { description: t("common.copied") });
-                        } catch {
-                          toast.error(t("common.error"), { description: t("agents.clipboardFail") });
-                        }
-                      }}
-                    >
-                      <Copy className="size-4" />
-                    </Button>
+                  <div className="flex flex-col gap-2 rounded-lg border p-2.5">
+                    <div className="flex items-center gap-2">
+                      <code dir="ltr" className="scroll-slim min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2 text-xs">
+                        {inviteLink}
+                      </code>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-11 sm:size-9"
+                        aria-label={t("common.copy")}
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(inviteLink);
+                            toast.success(t("common.success"), { description: t("common.copied") });
+                          } catch {
+                            toast.error(t("common.error"), { description: t("agents.clipboardFail") });
+                          }
+                        }}
+                      >
+                        <Copy className="size-4" />
+                      </Button>
+                    </div>
+                    {/* kbd hint — the copy button is not the only path. */}
+                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <kbd dir="ltr" className="rounded-md border bg-muted px-1.5 py-0.5 font-mono text-3xs">
+                        Ctrl + C
+                      </kbd>
+                      {t("settingsfix.copyKbdHint")}
+                    </p>
                   </div>
                   <DialogFooter>
                     <Button onClick={() => closeInvite(false)}>{t("st.inviteDone")}</Button>
@@ -192,12 +206,14 @@ export function TeamTab() {
                       invite.mutate();
                     }}
                   >
-                    <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="inv-email">{t("st.inviteEmail")}</Label>
+                  <FieldGroup className="gap-3">
+                    <Field data-invalid={inviteEmailBad}>
+                      <FieldLabel htmlFor="inv-email">{t("st.inviteEmail")}</FieldLabel>
                       <Input
                         id="inv-email"
                         dir="ltr"
                         type="email"
+                        autoComplete="email"
                         value={inviteEmail}
                         onChange={(e) => setInviteEmail(e.target.value)}
                         placeholder="name@company.sa"
@@ -206,13 +222,11 @@ export function TeamTab() {
                         aria-describedby={inviteEmailBad ? "inv-email-error" : undefined}
                       />
                       {inviteEmailBad ? (
-                        <p id="inv-email-error" className="text-xs text-destructive">
-                          {t("settingsfix.emailInvalid")}
-                        </p>
+                        <FieldError id="inv-email-error">{t("settingsfix.emailInvalid")}</FieldError>
                       ) : null}
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="inv-role">{t("st.inviteRole")}</Label>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="inv-role">{t("st.inviteRole")}</FieldLabel>
                       <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as Role)}>
                         <SelectTrigger id="inv-role" className="w-full">
                           <SelectValue />
@@ -225,7 +239,8 @@ export function TeamTab() {
                           ))}
                         </SelectContent>
                       </Select>
-                    </div>
+                    </Field>
+                  </FieldGroup>
                     <DialogFooter>
                       <Button type="button" variant="outline" onClick={() => closeInvite(false)}>{t("common.cancel")}</Button>
                       <Button type="submit" disabled={invite.isPending || !inviteEmailOk}>
@@ -293,8 +308,14 @@ export function TeamTab() {
                         }
                       >
                         {/* size="sm": in-table control — matches the leads and
-                            inbox tables so every in-row select is the same height. */}
-                        <SelectTrigger size="sm" className="w-36">
+                            inbox tables so every in-row select is the same height.
+                            aria-label combines column + member: a screen-reader user
+                            tabbing the role column hears whose role it is. */}
+                        <SelectTrigger
+                          size="sm"
+                          className="w-36"
+                          aria-label={`${t("st.colRole")}: ${m.name}`}
+                        >
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

@@ -36,6 +36,9 @@ const SCRIPT: readonly ScriptLine[] = [
 
 // Pause after the last message before the loop restarts (ms).
 const LOOP_HOLD_MS = 5200;
+// Fade-out duration applied to the last exchange before the loop clears
+// (WAVE-F: the restart used to hard-cut to empty — a jarring pop).
+const LOOP_FADE_MS = 300;
 // Thinking pause before the next typing indicator appears (ms).
 const THINK_MS = 650;
 // How long the typing indicator shows per side (ms).
@@ -131,6 +134,10 @@ export function HeroChat() {
 
   const [visible, setVisible] = React.useState(0);
   const [typing, setTyping] = React.useState<Side | null>(null);
+  // Loop-restart state machine: hold → fade the last exchange (~300ms) →
+  // clear. Reduced-motion users take the static script path and never
+  // enter this state (WAVE-F).
+  const [exiting, setExiting] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
 
   // Reduced motion → show the full conversation statically, no timers.
@@ -144,7 +151,15 @@ export function HeroChat() {
   React.useEffect(() => {
     if (reduce) return;
     if (visible >= SCRIPT.length) {
-      const timer = setTimeout(() => setVisible(0), LOOP_HOLD_MS);
+      if (!exiting) {
+        const timer = setTimeout(() => setExiting(true), LOOP_HOLD_MS);
+        return () => clearTimeout(timer);
+      }
+      // Fading — clear once the opacity transition has run its course.
+      const timer = setTimeout(() => {
+        setVisible(0);
+        setExiting(false);
+      }, LOOP_FADE_MS);
       return () => clearTimeout(timer);
     }
     const next = SCRIPT[visible]!;
@@ -157,18 +172,22 @@ export function HeroChat() {
       setTyping(null);
     }, TYPING_MS[next.from]);
     return () => clearTimeout(timer);
-  }, [visible, typing, reduce]);
+  }, [visible, typing, reduce, exiting]);
 
-  // Keep the newest bubble in view.
+  // Keep the newest bubble in view — but only when the feed actually
+  // overflows (WAVE-F: the old unconditional smooth scroll fought the page
+  // scroll on short viewports where nothing needed scrolling).
   React.useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+    if (!el) return;
+    if (el.scrollHeight <= el.clientHeight) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
   }, [visible, typing, reduce]);
 
   const shown = SCRIPT.slice(0, visible);
 
   return (
-    <div className="relative mx-auto w-full max-w-md px-3 py-4">
+    <div className="relative mx-auto w-full max-w-md px-3 py-4 lg:max-w-lg">
       {/* Ambient glow + offset card echoes (decorative depth stack). Absolute
           siblings painted BEFORE the card in DOM order, so the mock sits on
           top without z-index games; rotations mirror via the rtl: variant. */}
@@ -237,7 +256,8 @@ export function HeroChat() {
         {/* Messages */}
         <div
           ref={scrollRef}
-          className="scroll-slim flex h-[300px] flex-col gap-2.5 overflow-y-auto p-4 sm:h-[340px]"
+          className="scroll-slim flex h-[min(340px,42dvh)] flex-col gap-2.5 overflow-y-auto p-4 transition-opacity duration-300 sm:h-[min(360px,44dvh)]"
+          style={{ opacity: exiting ? 0 : undefined }}
         >
           {/* Bottom-anchored like a real chat feed: the mt-auto spacer eats the
               free space when the conversation is short (dead zone moves to the
@@ -273,12 +293,19 @@ export function HeroChat() {
           {typing ? <TypingBubble side={typing} /> : null}
         </div>
 
-        {/* Mock composer (decorative) */}
+        {/* Mock composer (decorative) — a real readonly input gives the
+            honest hover/selection affordance (I-beam cursor) instead of
+            fake text; the container stays aria-hidden and the input stays
+            out of the Tab order. */}
         <div className="border-t p-3" aria-hidden>
           <div className="flex items-center gap-2 rounded-full border bg-muted/40 ps-4 pe-1.5 py-1.5">
-            <span className="flex-1 truncate text-sm text-muted-foreground">
-              {t("landing.chatInputPh")}
-            </span>
+            <input
+              type="text"
+              readOnly
+              value={t("landing.chatInputPh")}
+              tabIndex={-1}
+              className="min-w-0 flex-1 cursor-text truncate border-0 bg-transparent text-sm text-muted-foreground outline-none"
+            />
             <span className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
               <SendHorizontal className="size-4 flip-rtl" />
             </span>

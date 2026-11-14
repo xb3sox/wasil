@@ -1,21 +1,22 @@
 "use client";
 // Billing — current plan with entitlement meters, plan grid (sandbox or live Stripe checkout), usage ledger, ZATCA note.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Check, Receipt, RefreshCw, ShieldAlert } from "lucide-react";
-import type { PlanId } from "@/lib/types";
+import type { PlanId, UsageRecordDTO } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf, type PlanDef } from "@/lib/plans";
 import { fmtCost, fmtDateTime, fmtNumber, fmtSAR } from "@/lib/format";
-import { EmptyState, ErrRetry, PageHeader, SectionCard, UsageMeter } from "@/components/shared/ui-bits";
+import { DataTable } from "@/components/shared/data-table";
+import type { ColumnDef } from "@tanstack/react-table";
+import { ErrRetry, PageHeader, SectionCard, Spinner, UsageMeter } from "@/components/shared/ui-bits";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -112,6 +113,83 @@ export function BillingView() {
   const featuresOf = (p: PlanDef) => (lang === "ar" ? p.featuresAr : p.featuresEn);
   const nameOf = (p: PlanDef) => (lang === "ar" ? p.nameAr : p.nameEn);
 
+  // Next renewal — the plan renews monthly at the month's start (Riyadh, per
+  // the header copy); derive the concrete date from the org's plan activation
+  // payload. Formatted in Riyadh tz so the day is stable across viewer TZs.
+  const renewalLabel = useMemo(() => {
+    if (!activeOrg?.planActivatedAt || !currentPlan || currentPlan.priceSAR <= 0) return null;
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Riyadh", year: "numeric", month: "numeric" }).formatToParts(new Date());
+      const y = Number(parts.find((p) => p.type === "year")?.value);
+      const m = Number(parts.find((p) => p.type === "month")?.value); // 1-based
+      return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", {
+        timeZone: "Asia/Riyadh",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      }).format(Date.UTC(y, m, 1));
+    } catch {
+      return null;
+    }
+  }, [activeOrg?.planActivatedAt, currentPlan, lang]);
+
+  // Ledger columns — shared DataTable contract; token-in/out columns ride
+  // meta classes so they only appear from lg up (same responsive hiding the
+  // hand-rolled table had, now declarative).
+  const ledgerColumns = useMemo<ColumnDef<UsageRecordDTO, unknown>[]>(
+    () => [
+      {
+        accessorKey: "createdAt",
+        header: t("bl.colDate"),
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-xs tabular-nums">{fmtDateTime(row.original.createdAt, lang)}</span>
+        ),
+        meta: { th: "whitespace-nowrap", label: t("bl.colDate") },
+      },
+      {
+        accessorKey: "operation",
+        header: t("bl.colOperation"),
+        cell: ({ row }) => <span className="text-sm">{opLabel(row.original.operation, t)}</span>,
+        meta: { label: t("bl.colOperation") },
+      },
+      {
+        accessorKey: "agentName",
+        header: t("bl.colAgent"),
+        cell: ({ row }) => (
+          <span className="max-w-40 truncate text-sm" title={row.original.agentName || undefined}>
+            {row.original.agentName || "—"}
+          </span>
+        ),
+        meta: { label: t("bl.colAgent") },
+      },
+      {
+        accessorKey: "inputTokens",
+        header: t("bl.colTokensIn"),
+        cell: ({ row }) => <span className="text-xs tabular-nums">{fmtNumber(row.original.inputTokens, lang)}</span>,
+        meta: { th: "hidden text-end lg:table-cell", td: "hidden text-end lg:table-cell", label: t("bl.colTokensIn") },
+      },
+      {
+        accessorKey: "outputTokens",
+        header: t("bl.colTokensOut"),
+        cell: ({ row }) => <span className="text-xs tabular-nums">{fmtNumber(row.original.outputTokens, lang)}</span>,
+        meta: { th: "hidden text-end lg:table-cell", td: "hidden text-end lg:table-cell", label: t("bl.colTokensOut") },
+      },
+      {
+        accessorKey: "providerCost",
+        header: t("bl.colCost"),
+        cell: ({ row }) => <span className="text-xs tabular-nums">{fmtCost(row.original.providerCost, lang)}</span>,
+        meta: { th: "text-end", td: "text-end", label: t("bl.colCost") },
+      },
+      {
+        accessorKey: "billableUnits",
+        header: t("bl.colBillable"),
+        cell: ({ row }) => <span className="text-xs tabular-nums">{fmtNumber(row.original.billableUnits, lang)}</span>,
+        meta: { th: "text-end", td: "text-end", label: t("bl.colBillable") },
+      },
+    ],
+    [t, lang],
+  );
+
   return (
     <div className="flex flex-col gap-6" data-view="billing">
       {/* Header */}
@@ -146,6 +224,11 @@ export function BillingView() {
                   </Badge>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">{t("bl.renews")}</p>
+                {renewalLabel ? (
+                  <p className="mt-0.5 text-xs font-medium text-foreground/80 tabular-nums">
+                    {t("bl.renewalDate", { date: renewalLabel })}
+                  </p>
+                ) : null}
               </div>
               <div className="text-end">
                 {currentPlan && currentPlan.priceSAR > 0 ? (
@@ -202,6 +285,7 @@ export function BillingView() {
                 isCurrent && "ring-1 ring-primary/40",
               )}
               aria-label={nameOf(p)}
+              aria-current={isCurrent ? "true" : undefined}
             >
               {p.popular ? (
                 <Badge className="absolute -top-2.5 start-4">{t("bl.popular")}</Badge>
@@ -234,6 +318,7 @@ export function BillingView() {
                   className="mt-4 w-full"
                   variant={p.popular ? "default" : "outline"}
                   onClick={() => setPendingPlan(p)}
+                  disabled={subscribe.isPending}
                 >
                   {t("bl.activate")}
                 </Button>
@@ -255,65 +340,43 @@ export function BillingView() {
           );
         })}
 
-        {/* Enterprise */}
-        <section className="flex flex-col rounded-2xl border border-dashed bg-card p-6" aria-label={t("bl.enterpriseTitle")}>
-          <h3 className="text-sm font-semibold">{t("bl.enterpriseTitle")}</h3>
-          <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">{t("bl.enterpriseDesc")}</p>
-          <Button className="mt-4 w-full" variant="outline" asChild>
-            <a href="mailto:sales@wasil.ai">{t("bl.contactUs")}</a>
-          </Button>
+        {/* Enterprise — full-width band on xl so the 5-card grid completes;
+            copy stays constrained inside the wide card. */}
+        <section
+          className="flex flex-col rounded-2xl border border-dashed bg-card p-6 xl:col-span-4"
+          aria-label={t("bl.enterpriseTitle")}
+        >
+          <div className="max-w-md">
+            <h3 className="text-sm font-semibold">{t("bl.enterpriseTitle")}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("bl.enterpriseDesc")}</p>
+            <Button className="mt-4 w-full sm:w-auto" variant="outline" asChild>
+              <a href="mailto:sales@wasil.ai">{t("bl.contactUs")}</a>
+            </Button>
+          </div>
         </section>
       </div>
 
-      {/* Usage ledger */}
+      {/* Usage ledger — shared DataTable (sticky header, page-size 0: the
+          server caps the payload at 50 rows, no client pagination). */}
       <SectionCard title={t("bl.ledger")} subtitle={t("bl.ledgerSub")} contentClassName="p-0">
-        {records.isLoading ? (
-          <div className="flex flex-col gap-3 p-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="h-8 w-full" />
-            ))}
-          </div>
-        ) : records.isError ? (
-          <ErrRetry onRetry={() => records.refetch()} />
-        ) : !records.data?.length ? (
-          <div className="p-4">
-            <EmptyState icon={Receipt} title={t("bl.emptyLedger")} />
-          </div>
-        ) : (
-          <>
-            <div className="scroll-slim overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("bl.colDate")}</TableHead>
-                    <TableHead>{t("bl.colOperation")}</TableHead>
-                    <TableHead>{t("bl.colAgent")}</TableHead>
-                    <TableHead className="text-end">{t("bl.colTokensIn")}</TableHead>
-                    <TableHead className="text-end">{t("bl.colTokensOut")}</TableHead>
-                    <TableHead className="text-end">{t("bl.colCost")}</TableHead>
-                    <TableHead className="text-end">{t("bl.colBillable")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {records.data.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="whitespace-nowrap text-xs tabular-nums">{fmtDateTime(r.createdAt, lang)}</TableCell>
-                      <TableCell className="text-sm">{opLabel(r.operation, t)}</TableCell>
-                      <TableCell className="max-w-40 truncate text-sm" title={r.agentName || undefined}>{r.agentName || "—"}</TableCell>
-                      <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.inputTokens, lang)}</TableCell>
-                      <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.outputTokens, lang)}</TableCell>
-                      <TableCell className="text-end text-xs tabular-nums">{fmtCost(r.providerCost, lang)}</TableCell>
-                      <TableCell className="text-end text-xs tabular-nums">{fmtNumber(r.billableUnits, lang)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-            {/* The ledger request is capped server-side at 50 rows — say so, or
-                users assume the table is the complete history. */}
+        <DataTable
+          columns={ledgerColumns}
+          data={records.data ?? []}
+          loading={records.isLoading}
+          error={records.isError ? errorMessage(records.error) : null}
+          onRetry={() => records.refetch()}
+          emptyTitle={t("bl.emptyLedger")}
+          emptyIcon={Receipt}
+          pageSize={0}
+          stickyHeader
+          bodyClassName="max-h-96 overflow-y-auto"
+          caption={t("bl.ledger")}
+          footerNote={
+            /* The ledger request is capped server-side at 50 rows — say so, or
+                users assume the table is the complete history. */
             <p className="border-t px-4 py-2 text-xs text-muted-foreground">{t("inboxfix.ledgerCap")}</p>
-          </>
-        )}
+          }
+        />
       </SectionCard>
 
       {/* ZATCA note */}
@@ -337,6 +400,7 @@ export function BillingView() {
                 if (pendingPlan) subscribe.mutate(pendingPlan.id);
               }}
             >
+              {subscribe.isPending ? <Spinner className="size-4" /> : null}
               {subscribe.isPending ? t("common.loading") : t("common.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>

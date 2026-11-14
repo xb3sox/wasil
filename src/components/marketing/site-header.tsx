@@ -2,6 +2,12 @@
 // Sticky glass header — brand, anchor navigation, language + theme toggles, and
 // auth CTAs. Mobile users get the same anchors via a hamburger + Sheet
 // (direction-aware side).
+//
+// Scroll chrome (WAVE-F): one rAF-throttled listener drives the glass
+// intensification, hide-on-scroll-down / reveal-on-scroll-up, and the
+// reading-progress hairline. The hairline is written ref-first via
+// style.setProperty (zero re-renders per frame); scroll-spy moved to an
+// IntersectionObserver (no per-frame getBoundingClientRect loops).
 
 import * as React from "react";
 import { Menu, Moon, Sun } from "lucide-react";
@@ -19,7 +25,9 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { scrollToSection } from "./sections/shared";
 
-const NAV_ITEMS = [
+// Single source of truth for the landing anchors — the footer maps its
+// product column from this export too (WAVE-F: the two lists used to drift).
+export const NAV_ITEMS = [
   { id: "features", key: "landing.navFeatures" },
   { id: "how", key: "landing.navHow" },
   { id: "solutions", key: "landing.navSolutions" },
@@ -44,12 +52,16 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
 
-  // Scroll-reactive chrome: one passive rAF-throttled listener drives the
-  // glass intensification, the reading-progress hairline, and the scroll-spy
-  // highlight. Initial state is all-neutral so SSR and first render match.
+  // Scroll-reactive chrome. Initial state is all-neutral so SSR and first
+  // render match.
   const [scrolled, setScrolled] = React.useState(false);
-  const [progress, setProgress] = React.useState(0);
+  const [hidden, setHidden] = React.useState(false);
   const [activeId, setActiveId] = React.useState<string | null>(null);
+  const hairlineRef = React.useRef<HTMLDivElement | null>(null);
+  const lastY = React.useRef(0);
+  // Programmatic scrolls (nav taps, back-to-top) must not hide the header —
+  // it would swallow the freshly highlighted section indicator mid-glide.
+  const suppressHideUntil = React.useRef(0);
 
   React.useEffect(() => {
     let raf = 0;
@@ -57,17 +69,22 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
       raf = 0;
       const y = window.scrollY;
       setScrolled(y > 8);
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      setProgress(max > 0 ? Math.min(1, y / max) : 0);
-      // Scroll-spy: the last section whose top crossed the reading line at
-      // 35% viewport height wins. Above the first section → nothing active.
-      const line = y + window.innerHeight * 0.35;
-      let current: string | null = null;
-      for (const item of NAV_ITEMS) {
-        const el = document.getElementById(item.id);
-        if (el && el.getBoundingClientRect().top + y <= line) current = item.id;
+      // Hide on scroll-down, reveal on scroll-up — gated past the first 80px
+      // so the top of the page always shows full chrome. -translate-y-full is
+      // physical and therefore correct in both RTL and LTR.
+      const dy = y - lastY.current;
+      lastY.current = y;
+      if (Date.now() < suppressHideUntil.current || y <= 80 || dy < -4) {
+        setHidden(false);
+      } else if (dy > 4) {
+        setHidden(true);
       }
-      setActiveId(current);
+      // Reading-progress hairline — ref-driven (no per-frame setState).
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      hairlineRef.current?.style.setProperty(
+        "transform",
+        `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`,
+      );
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(measure);
@@ -80,6 +97,33 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
+  }, []);
+
+  // Scroll-spy: an IntersectionObserver watches each section against a thin
+  // band around 30–40% of the viewport height (the old reading line at 35%).
+  // The last section in DOM order that intersects the band is active; above
+  // the first section nothing is. aria-current stays the consumer contract.
+  React.useEffect(() => {
+    const crossing = new Set<string>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) crossing.add(e.target.id);
+          else crossing.delete(e.target.id);
+        }
+        let current: string | null = null;
+        for (const item of NAV_ITEMS) {
+          if (crossing.has(item.id)) current = item.id;
+        }
+        setActiveId(current);
+      },
+      { rootMargin: "-30% 0px -60% 0px" },
+    );
+    for (const item of NAV_ITEMS) {
+      const el = document.getElementById(item.id);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
   }, []);
 
   const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
@@ -95,10 +139,15 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
   // Same footprint placeholder shown pre-hydration (no icon flash/mismatch).
   const themePlaceholder = <span className="size-4.5" aria-hidden />;
 
-  const scrollTop = () =>
+  const scrollTop = () => {
+    // Covers the longest smooth glide (header→faq) so the header never
+    // mid-flight-hides during a programmatic jump.
+    suppressHideUntil.current = Date.now() + 1500;
     window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  };
 
   const goSection = (id: string) => {
+    suppressHideUntil.current = Date.now() + 1500;
     setNavOpen(false);
     // Defer until after the mobile Sheet unlocks scrolling — scrolling while
     // the Radix scroll-lock is still engaged swallows the first nav tap.
@@ -112,11 +161,18 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
   return (
     <header
       className={cn(
-        "glass sticky top-0 z-50 border-b transition-shadow duration-300",
+        "glass sticky top-0 z-50 border-b transition-[transform,box-shadow] duration-300",
         scrolled && "shadow-lg shadow-foreground/5",
+        hidden ? "-translate-y-full" : "translate-y-0",
       )}
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4">
+      {/* Header compresses one step once scrolled (h-16 → h-14, WAVE-F). */}
+      <div
+        className={cn(
+          "mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 transition-[height] duration-300",
+          scrolled ? "h-14" : "h-16",
+        )}
+      >
         <button
           type="button"
           onClick={scrollTop}
@@ -182,8 +238,13 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           </Button>
           {/* Pill geometry — every primary CTA on the page is rounded-full
               (hero/comparison/pricing/final); the header button was the last
-              rounded-md conversion surface (ISSUE-089 audit). */}
-          <Button size="sm" className="rounded-full font-bold" onClick={() => onAuth("signup")}>
+              rounded-md conversion surface (ISSUE-089 audit). h-11 keeps the
+              44px touch target on mobile; desktop relaxes to h-9 px-4 so the
+              CTA doesn't outweigh its compact ghost siblings (WAVE-F). */}
+          <Button
+            className="h-11 rounded-full px-4 font-bold sm:h-9 sm:px-4"
+            onClick={() => onAuth("signup")}
+          >
             {t("landing.navStart")}
           </Button>
 
@@ -275,11 +336,13 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
 
       {/* Reading-progress hairline — grows from the inline reading start in
           both directions (origin follows dir), riding the header's bottom
-          border. aria-hidden: purely decorative. */}
+          border. aria-hidden: purely decorative. Width is written ref-first
+          from the scroll handler (no per-frame re-render). */}
       <div aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
         <div
+          ref={hairlineRef}
           className="h-full w-full origin-left bg-gradient-to-r from-primary via-primary to-accent transition-transform duration-150 ease-out rtl:origin-right"
-          style={{ transform: `scaleX(${progress})` }}
+          style={{ transform: "scaleX(0)" }}
         />
       </div>
     </header>

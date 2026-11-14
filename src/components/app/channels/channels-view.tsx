@@ -1,13 +1,15 @@
 "use client";
 // Channels — website widget (snippet, copy, live preview) + WhatsApp Business (connect, simulator, disconnect).
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Bot, Copy, FlaskConical, Globe, MessageCircle, MonitorPlay, Send } from "lucide-react";
 import type { AgentDTO, ChannelDTO } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
-import { useApp } from "@/lib/store";
+import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
+import { fmtNumber } from "@/lib/format";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,10 +23,32 @@ import { PageHeader, SectionCard, EmptyState, StatusBadge, destructiveDialogActi
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
+
+/** Tooltip-gated affordance (billing-view pattern): below ADMIN the action
+ *  renders disabled inside a tabIndex={-1} span with an explanatory tooltip —
+ *  disabled buttons drop pointer events, so the span carries them. */
+function RoleGated({ allowed, tooltip, children }: { allowed: boolean; tooltip: string; children: ReactNode }) {
+  if (allowed) return <>{children}</>;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={-1} className="inline-block rounded-md">
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function ChannelsView() {
   const { t } = useI18n();
+  const activeRole = useApp((s) => s.activeRole);
+  // Channel wiring is ADMIN+ (the connect/simulate/disconnect endpoints
+  // enforce it server-side) — below ADMIN the actions render disabled + tooltip.
+  const canAdmin = can(activeRole, "ADMIN");
 
   const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
   const channelsQ = useQuery({ queryKey: ["channels"], queryFn: () => api.channels.list() });
@@ -35,7 +59,7 @@ export function ChannelsView() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <WebsiteCard agentsQ={agentsQ} />
-        <WhatsappCard channelsQ={channelsQ} />
+        <WhatsappCard canAdmin={canAdmin} channelsQ={channelsQ} />
       </div>
     </div>
   );
@@ -77,7 +101,7 @@ function bootPreviewWidget(publicId: string) {
 /* ─────────────────────────── Website widget ─────────────────────────── */
 
 function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useApp((s) => s.navigate);
   const qc = useQueryClient();
   const [selectedId, setSelectedId] = useState("");
@@ -136,12 +160,14 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
 
   return (
     <SectionCard title={t("ch.website")} subtitle={t("ch.websiteDesc")}>
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <Badge variant="secondary" className="gap-1">
-          <Globe className="size-3" aria-hidden />
-          {t("ch.available")}
-        </Badge>
-      </div>
+      {/* Replaces the static "Available" badge — show the real count of
+          publishable agents (same query, zero extra cost). */}
+      {!agentsQ.isLoading && !agentsQ.isError ? (
+        <p className="mb-4 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Globe className="size-3.5" aria-hidden />
+          {t("ch.agentsAvailable", { count: fmtNumber(eligible.length, lang) })}
+        </p>
+      ) : null}
 
       {agentsQ.isLoading ? (
         <Skeleton className="h-10 w-full rounded-md" />
@@ -205,12 +231,10 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
                   <MonitorPlay className="size-4" aria-hidden />
                   {t("ch.preview")}
                 </Button>
-                {previewed ? (
-                  <Badge variant="outline" className="text-muted-foreground">
-                    {t("ch.previewHint")}
-                  </Badge>
-                ) : null}
               </div>
+              {previewed ? (
+                <p className="text-xs text-muted-foreground">{t("ch.previewHint")}</p>
+              ) : null}
 
               <p className="text-xs text-muted-foreground">{t("ch.configNote")}</p>
             </>
@@ -223,7 +247,7 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
 
 /* ─────────────────────────── WhatsApp Business ─────────────────────────── */
 
-function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], Error> }) {
+function WhatsappCard({ canAdmin, channelsQ }: { canAdmin: boolean; channelsQ: UseQueryResult<ChannelDTO[], Error> }) {
   const { t } = useI18n();
   const navigate = useApp((s) => s.navigate);
   const qc = useQueryClient();
@@ -303,11 +327,22 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
           // panel + retry below is shown.
           null
         ) : disconnected ? (
-          /* Connect form */
-          <form
+          /* Connect form — a DISCONNECTED badge keeps the status triad
+              (Connected / Pending / Disconnected) consistent with the
+              connected view below. */
+          <>
+            {wa && wa.status === "DISCONNECTED" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status="DISCONNECTED" />
+              </div>
+            ) : null}
+            <form
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
+              // Keyboard path into a gated control — ADMIN+ only, like the
+              // disabled submit below (the API enforces this server-side too).
+              if (!canAdmin) return;
               if (!phoneValid) {
                 setPhoneError(true);
                 return;
@@ -349,12 +384,15 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                 onChange={(e) => setDisplayName(e.target.value)}
               />
             </div>
-            <Button type="submit" disabled={connect.isPending || !phone.trim()}>
-              {connect.isPending ? <Spinner aria-hidden /> : null}
-              <MessageCircle aria-hidden />
-              {connect.isPending ? t("common.loading") : t("ch.connect")}
-            </Button>
+            <RoleGated allowed={canAdmin} tooltip={t("agents.noPermission")}>
+              <Button type="submit" disabled={connect.isPending || !phone.trim() || !canAdmin}>
+                {connect.isPending ? <Spinner aria-hidden /> : null}
+                <MessageCircle aria-hidden />
+                {connect.isPending ? t("common.loading") : t("ch.connect")}
+              </Button>
+            </RoleGated>
           </form>
+          </>
         ) : wa ? (
           <>
             {/* Status row */}
@@ -397,15 +435,17 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    className="min-h-11 min-w-11 sm:min-h-8"
-                    disabled={simulate.isPending || !simText.trim() || !simFromValid}
-                    onClick={() => simulate.mutate()}
-                  >
-                    {simulate.isPending ? <Spinner aria-hidden /> : <Send className="flip-rtl" aria-hidden />}
-                    {t("ch.simSend")}
-                  </Button>
+                  <RoleGated allowed={canAdmin} tooltip={t("agents.noPermission")}>
+                    <Button
+                      size="sm"
+                      className="min-h-11 min-w-11 sm:min-h-8"
+                      disabled={simulate.isPending || !simText.trim() || !simFromValid || !canAdmin}
+                      onClick={() => simulate.mutate()}
+                    >
+                      {simulate.isPending ? <Spinner aria-hidden /> : <Send className="flip-rtl" aria-hidden />}
+                      {t("ch.simSend")}
+                    </Button>
+                  </RoleGated>
                   {lastConversationId ? (
                     <Button size="sm" variant="outline" onClick={() => navigate("inbox", { conversationId: lastConversationId })}>
                       {t("ch.openInbox")}
@@ -415,31 +455,50 @@ function WhatsappCard({ channelsQ }: { channelsQ: UseQueryResult<ChannelDTO[], E
               </div>
             </div>
 
-            {/* Disconnect */}
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
+            {/* Disconnect — the confirm dialog is ADMIN-only; below ADMIN the
+                entry point is the tooltip-gated disabled pattern (no dead
+                trigger that would open a 403 dialog). */}
+            {canAdmin ? (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    {t("ch.disconnect")}
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{t("ch.disconnectTitle")}</AlertDialogTitle>
+                    <AlertDialogDescription>{t("ch.disconnectDesc")}</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                    <AlertDialogAction
+                      className={destructiveDialogAction}
+                      disabled={disconnect.isPending}
+                      onClick={() => disconnect.mutate(wa.id)}
+                    >
+                      {disconnect.isPending ? <Spinner /> : null}
+                      {t("ch.disconnectConfirm")}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            ) : (
+              <RoleGated allowed={false} tooltip={t("agents.noPermission")}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  disabled
+                >
                   {t("ch.disconnect")}
                 </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>{t("ch.disconnectTitle")}</AlertDialogTitle>
-                  <AlertDialogDescription>{t("ch.disconnectDesc")}</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                  <AlertDialogAction
-                    className={destructiveDialogAction}
-                    disabled={disconnect.isPending}
-                    onClick={() => disconnect.mutate(wa.id)}
-                  >
-                    {disconnect.isPending ? <Spinner /> : null}
-                    {t("ch.disconnectConfirm")}
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+              </RoleGated>
+            )}
           </>
         ) : null}
 

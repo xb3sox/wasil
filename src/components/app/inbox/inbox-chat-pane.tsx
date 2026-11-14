@@ -8,15 +8,19 @@ import { errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type { ConversationDTO, ConversationStatus, MessageDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import {
-  AlertTriangle, ArrowLeft, Bot, CheckCircle2, Info, MessagesSquare, RotateCcw, Send,
+  AlertTriangle, ArrowLeft, Bot, CheckCircle2, Info, MessagesSquare, MoreVertical, RotateCcw, Send,
   UserCheck, WandSparkles,
 } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import {
   MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
@@ -29,6 +33,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
 import { Avatar, destructiveDialogAction, EmptyState, ErrRetry, Spinner, StatusBadge } from "@/components/shared/ui-bits";
 import { ChannelIcon, channelLabelKey, contactTitle } from "./inbox-shared";
+
+// Composer auto-grow ceiling — 5 rows of text-sm (5 × 20px lines + 16px padding).
+const COMPOSER_MAX_H = 116;
 
 export function InboxChatPane({
   pane,
@@ -81,6 +88,27 @@ export function InboxChatPane({
   const showComposer = canAgent && status !== "RESOLVED" && status !== undefined;
   const showTakeover = canAgent && (status === "ESCALATED" || status === "AI_HANDLING");
   const showHumanActions = canAgent && status === "HUMAN_HANDLING";
+
+  // WAVE-D: per-message copy affordance — clipboard + one shared toast copy.
+  const copyMessage = async (m: MessageDTO) => {
+    try {
+      await navigator.clipboard.writeText(m.content);
+      toast.success(t("chatfix.chat.copiedMessage"));
+    } catch {
+      /* clipboard unavailable — stay silent */
+    }
+  };
+
+  // WAVE-D: auto-grow the composer on input, capped at 5 rows. Mirrors the
+  // share page's chat-composer pattern (measure at height 0, clamp, reapply);
+  // the kit's field-sizing-content covers Chromium, this covers the rest.
+  React.useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_H)}px`;
+  }, [text, composerRef]);
+
   return (
     /* ── Pane 2: chat ──────────────────────────────────────────────────── */
     <section
@@ -104,10 +132,12 @@ export function InboxChatPane({
         <>
           {/* Chat header */}
           <header className="flex min-h-14 items-center gap-2 border-b px-3 py-2 sm:px-4">
+            {/* WAVE-D: single size band (size-11 while visible <md) — the old
+                "size-11 md:hidden sm:size-9" declared conflicting widths. */}
             <Button
               variant="ghost"
               size="icon"
-              className="size-11 md:hidden sm:size-9"
+              className="size-11 md:hidden"
               onClick={() => setPane("list")}
               aria-label={t("inbox.backToList")}
             >
@@ -132,9 +162,11 @@ export function InboxChatPane({
                 </div>
                 <StatusBadge status={conv.status} />
                 <div className="flex items-center gap-1.5">
+                  {/* lg+ inline actions — the audited desktop layout, kept. */}
                   {showTakeover && (
                     <Button
                       size="sm"
+                      className="hidden lg:inline-flex"
                       onClick={() =>
                         actionMut.mutate({ id: conv.id, action: "takeover", ok: t("inbox.toastTakenOver") })
                       }
@@ -145,80 +177,84 @@ export function InboxChatPane({
                     </Button>
                   )}
                   {showHumanActions && (
-                    <>
-                      <AlertDialog
-                        open={confirmDialog === "resumeAi"}
-                        onOpenChange={(o) => setConfirmDialog(o ? "resumeAi" : null)}
+                    <div className="hidden items-center gap-1.5 lg:flex">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={actionMut.isPending}
+                        onClick={() => setConfirmDialog("resumeAi")}
                       >
-                        <AlertDialogTrigger asChild>
-                          <Button size="sm" variant="outline" disabled={actionMut.isPending}>
-                            <Bot aria-hidden />
-                            {t("inbox.resumeAi")}
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>{t("inbox.resumeAiTitle")}</AlertDialogTitle>
-                            <AlertDialogDescription>{t("inbox.resumeAiDesc")}</AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                            <AlertDialogAction
-                              onClick={(e) => {
-                                // Keep the dialog open while the mutation is in flight
-                                // (onSettled closes it) — no optimistic close, no double-fire.
-                                e.preventDefault();
-                                actionMut.mutate({ id: conv.id, action: "resumeAi", ok: t("inbox.toastResumed") });
-                              }}
-                              disabled={actionMut.isPending}
-                            >
-                              {t("inbox.resumeAi")}
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
+                        <Bot aria-hidden />
+                        {t("inbox.resumeAi")}
+                      </Button>
                       {/* Resolve stops AI replies permanently — confirm like resume-AI. */}
-                      <AlertDialog
-                        open={confirmDialog === "resolve"}
-                        onOpenChange={(o) => setConfirmDialog(o ? "resolve" : null)}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-success"
+                        disabled={actionMut.isPending}
+                        onClick={() => setConfirmDialog("resolve")}
                       >
-                        <AlertDialogTrigger asChild>
-                          <Button size="sm" variant="outline" className="text-success" disabled={actionMut.isPending}>
-                            <CheckCircle2 aria-hidden />
-                            {t("inbox.resolve")}
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>{t("inboxfix.resolveTitle")}</AlertDialogTitle>
-                            <AlertDialogDescription>{t("inboxfix.resolveDesc")}</AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                            <AlertDialogAction
-                              className={destructiveDialogAction}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                actionMut.mutate({ id: conv.id, action: "resolve", ok: t("inbox.toastResolved") });
-                              }}
-                              disabled={actionMut.isPending}
-                            >
-                              {t("inbox.resolve")}
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </>
+                        <CheckCircle2 aria-hidden />
+                        {t("inbox.resolve")}
+                      </Button>
+                    </div>
                   )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-11 lg:hidden sm:size-9"
-                    onClick={() => setPane("details")}
-                    aria-label={t("inbox.detailsBtn")}
-                  >
-                    <Info aria-hidden />
-                  </Button>
+                  {/* <lg — WAVE-D: the three actions collapsed into one overflow
+                      menu behind MoreVertical (they overflowed 390px headers);
+                      Takeover stays primary when applicable. All actions
+                      remain available in the menu. */}
+                  <div className="flex items-center gap-1.5 lg:hidden">
+                    {showTakeover && (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          actionMut.mutate({ id: conv.id, action: "takeover", ok: t("inbox.toastTakenOver") })
+                        }
+                        disabled={actionMut.isPending}
+                      >
+                        <UserCheck aria-hidden />
+                        {t("inbox.takeover")}
+                      </Button>
+                    )}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-11"
+                          aria-label={t("inboxfix.moreActions")}
+                        >
+                          <MoreVertical aria-hidden />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        {showHumanActions && (
+                          <>
+                            <DropdownMenuItem
+                              disabled={actionMut.isPending}
+                              onClick={() => setConfirmDialog("resumeAi")}
+                            >
+                              <Bot aria-hidden />
+                              {t("inbox.resumeAi")}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={actionMut.isPending}
+                              className="text-success"
+                              onClick={() => setConfirmDialog("resolve")}
+                            >
+                              <CheckCircle2 aria-hidden />
+                              {t("inbox.resolve")}
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        <DropdownMenuItem onClick={() => setPane("details")}>
+                          <Info aria-hidden />
+                          {t("inbox.detailsBtn")}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 </div>
               </>
             ) : convQ.isError ? (
@@ -241,6 +277,63 @@ export function InboxChatPane({
             )}
           </header>
 
+          {/* Terminal-action confirms — controlled dialogs (no inline trigger):
+              both the lg+ buttons and the <lg overflow menu open the SAME
+              dialog, and onSettled in InboxView closes whichever is open. */}
+          {conv && showHumanActions && (
+            <>
+              <AlertDialog
+                open={confirmDialog === "resumeAi"}
+                onOpenChange={(o) => setConfirmDialog(o ? "resumeAi" : null)}
+              >
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{t("inbox.resumeAiTitle")}</AlertDialogTitle>
+                    <AlertDialogDescription>{t("inbox.resumeAiDesc")}</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={(e) => {
+                        // Keep the dialog open while the mutation is in flight
+                        // (onSettled closes it) — no optimistic close, no double-fire.
+                        e.preventDefault();
+                        actionMut.mutate({ id: conv.id, action: "resumeAi", ok: t("inbox.toastResumed") });
+                      }}
+                      disabled={actionMut.isPending}
+                    >
+                      {t("inbox.resumeAi")}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+              <AlertDialog
+                open={confirmDialog === "resolve"}
+                onOpenChange={(o) => setConfirmDialog(o ? "resolve" : null)}
+              >
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{t("inboxfix.resolveTitle")}</AlertDialogTitle>
+                    <AlertDialogDescription>{t("inboxfix.resolveDesc")}</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                    <AlertDialogAction
+                      className={destructiveDialogAction}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        actionMut.mutate({ id: conv.id, action: "resolve", ok: t("inbox.toastResolved") });
+                      }}
+                      disabled={actionMut.isPending}
+                    >
+                      {t("inbox.resolve")}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </>
+          )}
+
           {/* Messages — MessageScroller owns follow + jump-to-latest */}
           <MessageScrollerProvider key={selectedId ?? "none"} autoScroll defaultScrollPosition="end">
             <MessageScroller className="min-h-0 flex-1">
@@ -252,12 +345,29 @@ export function InboxChatPane({
               >
                 <MessageScrollerContent className="gap-2.5 p-4">
                   {msgsQ.isLoading ? (
+                    // WAVE-D: skeleton mirrors the real Message rows (avatar +
+                    // bubble, alternating sides) instead of floating pills.
                     <div className="flex flex-col gap-3">
-                      {Array.from({ length: 4 }).map((_, i) => (
-                        <div key={i} className={cn("flex", i % 2 === 0 ? "justify-start" : "justify-end")}>
-                          <Skeleton className={cn("h-10 rounded-2xl", i % 2 === 0 ? "w-2/3" : "w-1/2")} />
-                        </div>
-                      ))}
+                      {Array.from({ length: 4 }).map((_, i) => {
+                        const visitor = i % 2 === 0;
+                        return (
+                          <div
+                            key={i}
+                            className={cn(
+                              "flex items-start gap-2",
+                              visitor ? "justify-start" : "flex-row-reverse justify-end",
+                            )}
+                          >
+                            <Skeleton
+                              className={cn(
+                                "mt-1 size-7 shrink-0 rounded-full",
+                                !visitor && "bg-primary/10",
+                              )}
+                            />
+                            <Skeleton className={cn("h-10 rounded-2xl", visitor ? "w-2/3" : "w-1/2")} />
+                          </div>
+                        );
+                      })}
                     </div>
                   ) : msgsQ.isError ? (
                     // DS-03 rule: query-level failure renders the shared ErrRetry.
@@ -276,6 +386,8 @@ export function InboxChatPane({
                           simulate={m.meta?.simulation}
                           rating={m.rating}
                           ratingNote={m.ratingNote}
+                          createdAt={m.createdAt}
+                          onCopy={() => void copyMessage(m)}
                         />
                       </MessageScrollerItem>
                     ))
@@ -291,7 +403,8 @@ export function InboxChatPane({
 
           {/* Banners */}
           {status === "RESOLVED" && (
-            <div className="flex flex-wrap items-center gap-2 border-t bg-muted/40 px-4 py-2.5">
+            // WAVE-D: role="status" — passive state change, announced politely.
+            <div role="status" className="flex flex-wrap items-center gap-2 border-t bg-muted/40 px-4 py-2.5">
               <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
               <span className="flex-1 text-sm">{t("inbox.resolvedBanner")}</span>
               {canAgent && (
@@ -311,7 +424,8 @@ export function InboxChatPane({
             </div>
           )}
           {status === "ESCALATED" && !canAgent && (
-            <div className="flex items-center gap-2 border-t bg-warning/10 px-4 py-2.5 text-xs text-warning">
+            // WAVE-D: role="alert" — an escalation demands attention.
+            <div role="alert" className="flex items-center gap-2 border-t bg-warning/10 px-4 py-2.5 text-xs text-warning">
               <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
               {t("inbox.escalationHint")}
             </div>
@@ -336,6 +450,7 @@ export function InboxChatPane({
               </div>
               <Textarea
                 ref={composerRef}
+                id="inbox-composer"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 dir="auto"
@@ -348,15 +463,23 @@ export function InboxChatPane({
                 placeholder={t(noteMode ? "inbox.notePh" : "inbox.composerPh")}
                 rows={2}
                 className={cn(
-                  "resize-none text-sm",
+                  "max-h-[116px] resize-none text-sm",
                   noteMode && "border-warning/60 bg-warning/10 focus-visible:ring-warning/30",
                 )}
                 aria-label={t(noteMode ? "inbox.notePh" : "inbox.composerPh")}
+                aria-describedby="inbox-composer-hint"
               />
               <div className="flex items-center justify-between gap-2">
-                <span className="hidden text-3xs text-muted-foreground sm:block">
-                  {t("inbox.composerHint")}
-                </span>
+                <div className="flex min-w-0 items-center gap-2">
+                  <span id="inbox-composer-hint" className="hidden text-3xs text-muted-foreground sm:block">
+                    {t("inbox.composerHint")}
+                  </span>
+                  {/* WAVE-D: char counter appears past 800 chars (the inbox
+                      composer has no maxLength, so the threshold is fixed). */}
+                  {text.length > 800 && (
+                    <span className="text-3xs tabular-nums text-muted-foreground">{text.length}</span>
+                  )}
+                </div>
                 <div className="flex items-center gap-1">
                   {/* AI-drafted reply — human-handling statuses only (409
                       otherwise); fills the composer, never auto-sends. */}

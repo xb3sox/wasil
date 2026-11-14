@@ -9,6 +9,7 @@ import { AuthPanel, type AuthDeepLink } from "@/components/app/auth-panel";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { currentYear } from "./sections/shared";
 
 /**
  * The dedicated auth page (ISSUE-050): a quiet, focused surface — form card
@@ -74,15 +75,54 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
         <main className="flex flex-1 items-center justify-center py-8">
           {/* The card: native page scroll on every viewport — no max-h
               container, no overscroll chaining, nothing to clip. */}
-          <div className="w-full max-w-md rounded-2xl border bg-card p-6 shadow-sm sm:p-7">
-            <AuthPanel deepLink={deepLink} />
+          <div className="w-full max-w-md">
+            <div className="rounded-2xl border bg-card p-8 shadow-lg shadow-primary/10 ring-1 ring-border/60">
+              <AuthPanel deepLink={deepLink} />
+              {/* Legal micro-links — the terms/privacy entry points sat one
+                  click deeper than every other marketing surface; a quiet row
+                  under the submit area fixes reach without adding noise. */}
+              <div className="mt-5 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+                <Link
+                  href="/legal/terms"
+                  className="rounded-sm underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  {t("landing.footerTerms")}
+                </Link>
+                <span aria-hidden>·</span>
+                <Link
+                  href="/legal/privacy"
+                  className="rounded-sm underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  {t("landing.footerPrivacy")}
+                </Link>
+              </div>
+            </div>
+            {/* Mobile brand strip — the brand column (aside) is desktop-only,
+                  so <lg the page had zero brand presence beyond the tiny
+                  header mark; a compact strip echoes the hero promise. */}
+            <div className="mt-6 flex flex-col items-center gap-3 lg:hidden">
+              <BrandMark size={28} rounded="rounded-lg" />
+              <ul className="flex flex-wrap items-center justify-center gap-2">
+                {trustKeys.map((key) => (
+                  <li
+                    key={key}
+                    className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground"
+                  >
+                    <svg viewBox="0 0 12 12" className="size-2.5 fill-none stroke-primary stroke-2" aria-hidden>
+                      <path d="M2 6.5 4.8 9 10 3.5" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    {t(key)}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </main>
 
         <footer className="text-center text-xs text-muted-foreground">
           {/* suppressHydrationWarning: the year can roll over between SSR and
               hydration on Dec 31 (QA-21). */}
-          <span dir={dir === "rtl" ? "rtl" : "ltr"} suppressHydrationWarning>© {new Date().getFullYear()} Wasil AI</span>
+          <span dir={dir === "rtl" ? "rtl" : "ltr"} suppressHydrationWarning>© {currentYear()} Wasil AI</span>
         </footer>
       </div>
 
@@ -91,12 +131,15 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
         aria-hidden
         className="relative hidden flex-col justify-between overflow-hidden bg-primary p-10 text-primary-foreground lg:flex"
       >
-        {/* Soft glow — subtle depth without a bitmap. */}
-        <div className="pointer-events-none absolute -end-24 -top-24 size-96 rounded-full bg-white/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 -start-16 size-[28rem] rounded-full bg-black/10 blur-3xl" />
+        {/* Soft glow — subtle depth without a bitmap. Token-safe alphas:
+            primary-foreground is the guaranteed contrast partner of this
+            solid primary surface, in both themes (raw white/black alphas
+            inverted in dark mode). */}
+        <div className="pointer-events-none absolute -end-24 -top-24 size-96 rounded-full bg-primary-foreground/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-32 -start-16 size-[28rem] rounded-full bg-primary-foreground/10 blur-3xl" />
 
         <div className="relative flex items-center gap-3">
-          <span className="flex size-11 items-center justify-center rounded-xl bg-white/15">
+          <span className="flex size-11 items-center justify-center rounded-xl bg-primary-foreground/15">
             <BrandMark size={40} rounded="rounded-lg" className="shadow-sm" />
           </span>
           <div className="leading-tight">
@@ -106,14 +149,17 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
         </div>
 
         <div className="relative max-w-md">
-          <h2 className="text-balance text-3xl font-bold leading-snug">
+          {/* A <p>, not an <h2>: the aside is aria-hidden, so an invisible
+              heading inside it would pollute the document outline while never
+              being announced (heading-order hygiene, WAVE-F). */}
+          <p className="text-balance text-2xl font-bold leading-snug">
             {t("landing.heroTitle1")} <span className="text-primary-foreground/90">{t("landing.heroTitle2")}</span>
-          </h2>
+          </p>
           <p className="mt-4 text-pretty leading-relaxed text-primary-foreground/85">{t("landing.heroSub")}</p>
           <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2">
             {trustKeys.map((key) => (
               <li key={key} className="flex items-center gap-1.5 text-sm font-medium text-primary-foreground/90">
-                <span className="flex size-5 items-center justify-center rounded-full bg-white/15" aria-hidden>
+                <span className="flex size-5 items-center justify-center rounded-full bg-primary-foreground/15" aria-hidden>
                   <svg viewBox="0 0 12 12" className="size-2.5 fill-none stroke-current stroke-2" aria-hidden>
                     <path d="M2 6.5 4.8 9 10 3.5" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>

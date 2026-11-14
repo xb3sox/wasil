@@ -24,6 +24,16 @@ export function scrollToSection(id: string): void {
   el.focus({ preventScroll: true });
 }
 
+/**
+ * Footer year — one helper for every marketing surface that prints © so the
+ * year can never drift between them. Callers still add
+ * suppressHydrationWarning (the year can roll over between SSR and hydration
+ * on Dec 31 — QA-21).
+ */
+export function currentYear(): number {
+  return new Date().getFullYear();
+}
+
 // One source of truth for the landing tile surface (ISSUE-078: was duplicated
 // verbatim across 8 call sites). Callers add their own flex-col / padding /
 // gradient on top. Deliberately a class string, not the shadcn Card primitive:

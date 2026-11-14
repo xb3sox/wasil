@@ -168,6 +168,19 @@
     "#wasil-widget-root .w-launcher{position:fixed;bottom:20px;inset-inline-end:var(--w-end);inset-inline-start:var(--w-start);width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;box-shadow:0 10px 30px -8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:2147483000;transition:transform .2s ease}",
     "#wasil-widget-root .w-launcher:hover{transform:scale(1.08)}",
     "#wasil-widget-root .w-launcher svg{width:28px;height:28px;fill:#fff}",
+    // Focus-visible ring — the brand-colored circle relied on the UA default
+    // outline (invisible on some hosts); a white ring with offset reads on any
+    // background and mirrors the hover scale.
+    "#wasil-widget-root .w-launcher:focus-visible{outline:3px solid #fff;outline-offset:3px;transform:scale(1.08)}",
+    // Launcher unread badge — a staff reply landing while the panel is closed
+    // must be visible without opening (old behavior: invisible until reopen).
+    "#wasil-widget-root .w-unread{position:absolute;top:-4px;inset-inline-end:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#fff;color:var(--w-color);font-size:11px;font-weight:700;display:none;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.25);font-variant-numeric:tabular-nums}",
+    "#wasil-widget-root .w-unread.show{display:flex}",
+    // Rich rendering of AI replies (bold / inline code / fenced blocks) — text
+    // is still inserted via textContent-only DOM building (no innerHTML with
+    // message data), so the old XSS posture is unchanged.
+    "#wasil-widget-root .w-code{background:#f0efe9;color:#1f2a2a;border-radius:8px;padding:8px 10px;margin:4px 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;direction:ltr;text-align:start}",
+    "#wasil-widget-root .w-inline-code{background:rgba(255,255,255,.22);border-radius:4px;padding:1px 5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}",
     "#wasil-widget-root .w-panel{position:fixed;bottom:94px;inset-inline-end:var(--w-end);inset-inline-start:var(--w-start);width:min(380px,calc(100vw - 32px));height:min(600px,calc(100dvh - 130px));background:#fff;border-radius:18px;box-shadow:0 24px 70px -12px rgba(2,44,44,.35);display:none;flex-direction:column;overflow:hidden;z-index:2147483001;border:1px solid rgba(0,0,0,.06)}",
     "#wasil-widget-root .w-panel.open{display:flex;animation:w-pop .25s cubic-bezier(.22,1,.36,1)}",
     "@keyframes w-pop{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}",
@@ -176,47 +189,64 @@
     "#wasil-widget-root .w-head .w-ava svg{width:20px;height:20px;fill:#fff}",
     "#wasil-widget-root .w-head .w-name{font-size:14px;font-weight:700}",
     "#wasil-widget-root .w-head .w-sub{font-size:11px;opacity:.85}",
-    "#wasil-widget-root .w-close{margin-inline-start:auto;background:rgba(255,255,255,.15);border:none;color:#fff;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:15px}",
+    "#wasil-widget-root .w-close{margin-inline-start:auto;background:rgba(255,255,255,.15);border:none;color:#fff;width:40px;height:40px;border-radius:10px;cursor:pointer;font-size:17px;display:flex;align-items:center;justify-content:center}",
     "#wasil-widget-root .w-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#fafaf8}",
     "#wasil-widget-root .w-msg{max-width:82%;padding:9px 12px;border-radius:14px;font-size:13.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word}",
-    "#wasil-widget-root .w-msg.user{align-self:flex-start;background:#eef1ef;color:#1f2a2a;border-start-end-radius:4px}", /* RTL: visitor on start side */
+    // Bubble geometry mirrors mainstream chat convention per direction: the
+    // VISITOR hugs the inline-END edge (right on LTR hosts, left on RTL hosts —
+    // the WhatsApp-Arabic mirror), the AGENT/AI hugs inline-START. The old
+    // fixed sides put the visitor on the LEFT on English sites — inverted vs
+    // every mainstream widget. The .w-rtl class (set on the root) flips the
+    // tail corner to keep the bubble pointing at its own edge.
+    "#wasil-widget-root .w-msg.user{align-self:flex-end;background:#eef1ef;color:#1f2a2a;border-start-end-radius:4px}",
+    "#wasil-widget-root .w-rtl .w-msg.user{border-start-end-radius:14px;border-start-start-radius:4px}",
     // Bot bubbles MUST carry the brand background — white text without it was
     // invisible on the white panel (~1:1 contrast).
-    "#wasil-widget-root .w-msg.bot{align-self:flex-end;background:var(--w-color);color:#fff;border-start-start-radius:4px}",
-    "#wasil-widget-root .w-msg .w-cite{display:block;margin-top:6px;font-size:10px;opacity:.75}",
-    "#wasil-widget-root .w-sys{align-self:center;font-size:11px;color:#8a8a83;background:#f0efe9;border-radius:999px;padding:4px 10px}",
-    "#wasil-widget-root .w-typing{align-self:flex-end;display:flex;gap:3px;padding:12px 14px;background:#e7f0ee;border-radius:14px}",
+    "#wasil-widget-root .w-msg.bot{align-self:flex-start;background:var(--w-color);color:#fff;border-start-start-radius:4px}",
+    "#wasil-widget-root .w-rtl .w-msg.bot{border-start-start-radius:14px;border-start-end-radius:4px}",
+    // Citations: 11px at near-full opacity (10px @ .75 fell below AA on the
+    // brand background).
+    "#wasil-widget-root .w-msg .w-cite{display:block;margin-top:6px;font-size:11px;opacity:.95}",
+    // System notices are safety-critical copy — #6f6f68 on #f0efe9 clears WCAG
+    // AA at 11px (the old #8a8a83 measured ~3.4:1).
+    "#wasil-widget-root .w-sys{align-self:center;font-size:11px;color:#6f6f68;background:#f0efe9;border-radius:999px;padding:4px 10px}",
+    "#wasil-widget-root .w-typing{align-self:flex-start;display:flex;gap:3px;padding:12px 14px;background:#e7f0ee;border-radius:14px}",
     "#wasil-widget-root .w-typing i{width:6px;height:6px;border-radius:50%;background:var(--w-color);animation:w-b 1.2s infinite}",
     "#wasil-widget-root .w-typing i:nth-child(2){animation-delay:.15s}",
     "#wasil-widget-root .w-typing i:nth-child(3){animation-delay:.3s}",
     "@keyframes w-b{0%,60%,100%{transform:none;opacity:.4}30%{transform:translateY(-4px);opacity:1}}",
-    "#wasil-widget-root .w-foot{padding:10px;border-top:1px solid #eee;display:flex;gap:8px;flex-shrink:0;background:#fff}",
+    "#wasil-widget-root .w-foot{padding:10px;border-top:1px solid #eee;display:flex;gap:8px;align-items:center;flex-shrink:0;background:#fff}",
     "#wasil-widget-root .w-input{flex:1;border:1px solid #ddd;border-radius:10px;padding:9px 12px;font-size:13.5px;outline:none;font-family:inherit;background:#fafaf8}",
     "#wasil-widget-root .w-input:focus{border-color:var(--w-color)}",
-    "#wasil-widget-root .w-send{border:none;background:var(--w-color);color:#fff;border-radius:10px;padding:0 14px;cursor:pointer;display:flex;align-items:center;justify-content:center}",
+    // 44px touch minimum on the send control (was ~32px tall).
+    "#wasil-widget-root .w-send{border:none;background:var(--w-color);color:#fff;border-radius:10px;padding:0 14px;min-width:44px;min-height:44px;cursor:pointer;display:flex;align-items:center;justify-content:center}",
     "#wasil-widget-root .w-send svg{width:16px;height:16px;fill:#fff}",
     "#wasil-widget-root .w-send:disabled{opacity:.5;cursor:default}",
+    // Char counter — appears only near the 2000-char ceiling (silent truncation
+    // was the old behavior).
+    "#wasil-widget-root .w-count{font-size:11px;color:#6f6f68;flex-shrink:0;font-variant-numeric:tabular-nums;display:none}",
+    "#wasil-widget-root .w-count.show{display:block}",
     // Attribution footer — sits between the log and the composer (below
     // messages, above input), hidden entirely for white-label agents.
-    "#wasil-widget-root .w-brand{font-size:11px;text-align:center;padding:3px 4px;color:#8a8a83;background:#fafaf8;flex-shrink:0;direction:rtl}",
+    "#wasil-widget-root .w-brand{font-size:11px;text-align:center;padding:3px 4px;color:#6b6b64;background:#fafaf8;flex-shrink:0}",
     "#wasil-widget-root .w-brand a{color:inherit;text-decoration:none}",
     "#wasil-widget-root .w-brand b{color:var(--w-color);font-weight:700}",
     // Suggested-prompt starter chips — same side as the greeting bubble, wrap
     // like pills, accent wash via inline rgba (tint()) so no color-mix needed.
-    "#wasil-widget-root .w-chips{align-self:flex-end;display:flex;flex-wrap:wrap;gap:6px;max-width:88%}",
-    "#wasil-widget-root .w-chip{border:1px solid transparent;border-radius:999px;padding:5px 12px;font-size:12px;line-height:1.6;font-family:inherit;cursor:pointer;max-width:100%;text-align:start}",
+    "#wasil-widget-root .w-chips{align-self:flex-start;display:flex;flex-wrap:wrap;gap:6px;max-width:88%}",
+    "#wasil-widget-root .w-chip{border:1px solid transparent;border-radius:999px;padding:7px 12px;font-size:12px;line-height:1.6;font-family:inherit;cursor:pointer;max-width:100%;text-align:start}",
     "#wasil-widget-root .w-chip:hover{border-color:currentColor}",
     // CSAT row under a completed AI answer — muted icons, accent on hover/active.
     // Icons are Lucide-outline style (stroke), matching the share-page chat so
     // both "talk to the agent" surfaces share one icon language.
-    "#wasil-widget-root .w-rate{align-self:flex-end;display:flex;align-items:center;gap:2px}",
-    "#wasil-widget-root .w-rate-btn{border:none;background:none;padding:2px;cursor:pointer;color:#8a8a83;border-radius:6px;display:flex}",
+    "#wasil-widget-root .w-rate{align-self:flex-start;display:flex;align-items:center;gap:2px}",
+    "#wasil-widget-root .w-rate-btn{border:none;background:none;padding:6px;cursor:pointer;color:#6f6f68;border-radius:8px;display:flex}",
     "#wasil-widget-root .w-rate-btn:hover{color:var(--w-color)}",
     "#wasil-widget-root .w-rate-btn.active{color:var(--w-color)}",
     "#wasil-widget-root .w-rate-btn:disabled{cursor:default}",
     "#wasil-widget-root .w-rate-btn:disabled:not(.active){opacity:.4}",
     "#wasil-widget-root .w-rate-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}",
-    "#wasil-widget-root .w-rate-thanks{font-size:11px;color:#8a8a83;line-height:1.7}",
+    "#wasil-widget-root .w-rate-thanks{font-size:11px;color:#6f6f68;line-height:1.7;align-self:center}",
     // iOS Safari auto-zooms the viewport when an input's font-size is <16px —
     // on the fullscreen mobile panel that clipped the header/composer.
     "@media (max-width:480px){#wasil-widget-root .w-panel{bottom:0;inset-inline-end:0;inset-inline-start:0;width:100vw;height:100dvh;border-radius:0}#wasil-widget-root .w-input{font-size:16px}}",
@@ -262,6 +292,9 @@
   var AVATAR_INITIAL = ""; // 1-2 letter bubble head; empty derives the letter from DISPLAY_NAME
   var userToggled = false; // visitor opened/closed the widget manually on this page load
   var autoOpenTimer = null; // pending auto-open timeout — cleared on any manual toggle
+  var unreadClosed = 0; // unseen staff/AI replies that arrived while the panel was CLOSED
+  var unreadBadge = null; // launcher badge element (created in init)
+  var countEl = null; // composer char-counter element (created in init)
 
   function applyConfig() {
     if (!root) return;
@@ -338,6 +371,10 @@
     panel.classList.add("open");
     var launcher = root && root.querySelector(".w-launcher");
     if (launcher) launcher.setAttribute("aria-expanded", "true");
+    // Opening surfaces every message that arrived while closed — the badge
+    // has done its job and must reset (the rows themselves render via poll).
+    unreadClosed = 0;
+    if (unreadBadge) unreadBadge.classList.remove("show");
     if (msgs) msgs.scrollTop = msgs.scrollHeight;
     if (focusInput && input) input.focus();
   }
@@ -351,7 +388,15 @@
   }
 
   function init() {
-    if (gen !== window.__wasilWidgetGen) {
+    // Staleness check. The data-gen stamp alone is racy: the script fetch is
+    // async and ALWAYS lands after the requesting component's effect cycle,
+    // and a cleanup (React StrictMode, HMR re-mount, SPA transition) bumps
+    // window.__wasilWidgetGen past the stamp without a matching re-append —
+    // a wanted widget then aborted as "stale" and never booted. The honest
+    // signal is the script tag's DOM connection: a detached tag means the
+    // requesting page really moved on; a connected tag means the mount that
+    // asked for the widget is still alive.
+    if (gen !== window.__wasilWidgetGen && (!script || !script.isConnected)) {
       // Stale generation — the host page moved on. MUST clear the load-guard
       // before returning: leaving it set would make the NEXT legitimate script
       // early-return and the widget never boots again for this SPA session.
@@ -365,12 +410,19 @@
       close: closePanel,
       toggle: toggle,
     };
-    var style = document.createElement("style");
-    style.textContent = css;
-    document.head.appendChild(style);
+    // Dedupe: SPA re-entry used to append a duplicate <style> per boot.
+    if (!document.getElementById("wasil-widget-style")) {
+      var style = document.createElement("style");
+      style.id = "wasil-widget-style";
+      style.textContent = css;
+      document.head.appendChild(style);
+    }
 
     root = el("div");
     root.id = "wasil-widget-root";
+    // Direction class hook — the CSS needs a scoping key for the mirrored
+    // bubble tails (the island never carries the host page's dir attribute).
+    if (RTL) root.className = "w-rtl";
     document.body.appendChild(root);
     applyConfig();
 
@@ -381,6 +433,10 @@
     launcher.setAttribute("aria-expanded", "false"); // kept in sync by toggle()
     launcher.setAttribute("aria-controls", "wasil-widget-panel");
     launcher.onclick = toggle;
+    // Unread counter bubble pinned to the launcher's end corner; the count is
+    // folded into the accessible name via aria-live on the badge itself.
+    unreadBadge = el("span", "w-unread", launcher);
+    unreadBadge.setAttribute("aria-live", "polite");
 
     panel = el("div", "w-panel", root);
     panel.id = "wasil-widget-panel";
@@ -408,20 +464,31 @@
     // Attribution lives between the log and the composer (below messages,
     // above input). Config may white-label it away via showBranding:false.
     brandEl = el("div", "w-brand", panel);
-    brandEl.dir = "rtl"; // Arabic-only line — keep bidi stable on EN host sites
+    // Localized attribution — the line used to render Arabic on EN host sites.
     var brandLink = document.createElement("a");
     brandLink.href = "https://wasil.ai";
     brandLink.target = "_blank";
     brandLink.rel = "noopener noreferrer";
-    brandLink.appendChild(document.createTextNode("مدعوم بواسطة "));
+    brandLink.appendChild(document.createTextNode(RTL ? "مدعوم بواسطة " : "Powered by "));
     var brandName = el("b", null, brandLink);
-    brandName.textContent = "واصل AI";
+    brandName.textContent = RTL ? "واصل AI" : "Wasil AI";
     brandEl.appendChild(brandLink);
 
     var foot = el("div", "w-foot", panel);
     input = el("input", "w-input", foot);
     input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
     input.setAttribute("aria-label", RTL ? "اكتب رسالتك" : "Type a message");
+    // Parity with the share page's 2000-char cap — the server VALIDATION error
+    // was the only guard before (silent truncation).
+    input.maxLength = 2000;
+    countEl = el("span", "w-count", foot);
+    countEl.setAttribute("aria-live", "off");
+    input.addEventListener("input", function () {
+      var left = 2000 - (input.value || "").length;
+      var near = left <= 200;
+      countEl.textContent = String(left);
+      countEl.className = near ? "w-count show" : "w-count";
+    });
     input.onkeydown = function (e) {
       // isComposing: an IME confirm-Enter (Arabic/Japanese keyboards) must not
       // post the half-composed text — same guard as the in-app composers.
@@ -492,10 +559,54 @@
   function bubble(text, who, cite) {
     var b = el("div", "w-msg " + who, msgs);
     b.dir = dirOf(text);
-    b.textContent = text;
+    if (who === "bot") {
+      // AI replies render rich (bold / inline code / fenced blocks) — parity
+      // with the in-app surfaces that render markdown. Still 100% safe:
+      // every text node goes through createTextNode, never innerHTML.
+      renderRich(b, text);
+    } else {
+      b.textContent = text; // visitor input stays literal
+    }
     if (cite) appendCite(b, cite);
     msgs.scrollTop = msgs.scrollHeight;
     return b;
+  }
+
+  // Minimal safe rich-text renderer for AI bubbles: fenced code blocks →
+  // .w-code <pre>, **bold** → <strong>, `code` → .w-inline-code. All content
+  // is attached with textContent — no HTML parsing of message data.
+  function renderRich(container, text) {
+    var s = String(text || "");
+    var fence = s.split(/```(?:[a-zA-Z0-9_-]*\n)?/);
+    for (var fi = 0; fi < fence.length; fi++) {
+      var seg = fence[fi];
+      if (fi % 2 === 1) {
+        // Inside a fence — code block (strip one trailing newline pair).
+        var pre = el("pre", "w-code", container);
+        pre.appendChild(document.createTextNode(seg.replace(/\n$/, "")));
+        continue;
+      }
+      renderInlineRich(container, seg);
+    }
+  }
+
+  function renderInlineRich(container, seg) {
+    // Token pass: **bold** and `code` — a single regex walk keeps nesting out
+    // of scope on purpose (chat replies rarely nest).
+    var re = /\*\*([^*]+)\*\*|`([^`]+)`/g;
+    var last = 0, m;
+    while ((m = re.exec(seg)) !== null) {
+      if (m.index > last) container.appendChild(document.createTextNode(seg.slice(last, m.index)));
+      if (m[1] !== undefined) {
+        var st = el("strong", null, container);
+        st.appendChild(document.createTextNode(m[1]));
+      } else {
+        var cd = el("code", "w-inline-code", container);
+        cd.appendChild(document.createTextNode(m[2]));
+      }
+      last = re.lastIndex;
+    }
+    if (last < seg.length) container.appendChild(document.createTextNode(seg.slice(last)));
   }
   function appendCite(bubbleEl, cite) {
     var c = el("span", "w-cite", bubbleEl);
@@ -747,7 +858,11 @@
       return;
     }
     if (!booted || !conversationId || !sessionToken || streaming || document.hidden) return;
-    if (!panel || !panel.classList.contains("open")) return;
+    // Closed panel: the poll now CONTINUES (was an early return) but only
+    // counts unseen rows into the launcher badge — nothing renders and no
+    // seenId is written while closed, so every row still renders on open
+    // (the silent-priming bug this poll was built against stays fixed).
+    var panelClosed = !panel || !panel.classList.contains("open");
     // POST (not GET): the capability pair must stay out of URLs — proxies,
     // access logs and analytics routinely capture query strings.
     fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/messages", {
@@ -764,6 +879,20 @@
         // carries are the in-flight reply and would duplicate the streaming
         // bubble (the stream only marks them seen on its done event).
         if (streaming) return;
+        if (panelClosed) {
+          var newWhileClosed = 0;
+          (d.messages || []).forEach(function (m) {
+            if (!seenIds[m.id] && (m.senderType === "AGENT" || m.senderType === "SYSTEM" || m.senderType === "AI")) newWhileClosed++;
+          });
+          if (newWhileClosed > 0) {
+            unreadClosed += newWhileClosed;
+            if (unreadBadge) {
+              unreadBadge.textContent = unreadClosed > 9 ? "9+" : String(unreadClosed);
+              unreadBadge.classList.add("show");
+            }
+          }
+          return; // nothing renders while closed — rows stay unseen for open
+        }
         (d.messages || []).forEach(function (m) {
           if (seenIds[m.id]) return;
           if (m.senderType !== "AGENT" && m.senderType !== "SYSTEM" && m.senderType !== "AI") return;
@@ -906,6 +1035,15 @@
           (err && err.handled && errText(err.code, err.serverMessage)) ||
             (RTL ? "تعذر الإرسال — تحقق من اتصالك" : "Send failed — check connection"),
         );
+        // Draft restore: the input was cleared optimistically — if NOTHING
+        // streamed the visitor gets their text back instead of retyping it.
+        if (!acc) {
+          input.value = text;
+          input.focus();
+          var left = 2000 - text.length;
+          countEl.textContent = String(left);
+          countEl.className = left <= 200 ? "w-count show" : "w-count";
+        }
         streaming = false;
         sendBtn.disabled = false;
         msgs.removeAttribute("aria-busy");

@@ -2,9 +2,11 @@
 
 /* ── Pricing ─────────────────────────────────────────────────────── */
 
+import * as React from "react";
 import { Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { fmtSAR } from "@/lib/format";
@@ -13,8 +15,24 @@ import { Reveal, SectionHead, TILE_SURFACE } from "./shared";
 
 const PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;
 
+// Feature escalation: each paid tier opens with "Everything in {prev}, plus"
+// so the ladder reads as growth, not four unrelated lists (WAVE-F audit).
+const ESCALATION_FROM: Partial<Record<(typeof PLAN_KEYS)[number], (typeof PLAN_KEYS)[number]>> = {
+  GROWTH: "STARTER",
+  BUSINESS: "GROWTH",
+};
+
+type Billing = "monthly" | "annual";
+
 export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
+  // PRESENTATIONAL only: annual re-prices the card display (price × 10 = 12
+  // months for the price of 10); the CTAs still subscribe the monthly plan —
+  // the honest checkout note under the toggle says exactly that (WASIL
+  // honesty rule: no fabricated capability).
+  const [billing, setBilling] = React.useState<Billing>("monthly");
+  const annual = billing === "annual";
+
   return (
     <section id="pricing" tabIndex={-1} className="scroll-mt-24 bg-muted/40 py-16 md:py-24 focus-visible:outline-none">
       <div className="mx-auto max-w-7xl px-4">
@@ -23,11 +41,59 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           title={t("landing.pricingTitle")}
           sub={t("landing.pricingSub")}
         />
-        <div className="mt-14 grid items-stretch gap-5 md:grid-cols-2 xl:grid-cols-4">
+        {/* Billing cadence toggle (FilterChips-like) — presentational price
+            display; see the checkout note below. */}
+        <Reveal className="mt-10 flex flex-col items-center gap-2">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={billing}
+            onValueChange={(v) => {
+              if (v === "monthly" || v === "annual") setBilling(v);
+            }}
+            aria-label={t("landing.pricingEyebrow")}
+            className="rounded-full border bg-card p-1 shadow-sm"
+          >
+            <ToggleGroupItem
+              value="monthly"
+              className="rounded-full border-0 px-4 py-1.5 text-sm font-semibold data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm"
+            >
+              {t("landing.billingMonthly")}
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="annual"
+              className="rounded-full border-0 px-4 py-1.5 text-sm font-semibold data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm"
+            >
+              {t("landing.billingAnnual")}
+            </ToggleGroupItem>
+          </ToggleGroup>
+          {annual ? (
+            <div className="text-center">
+              <p className="text-xs font-bold text-primary">{t("landing.annualNote")}</p>
+              {/* Honest checkout note — annual figures are display-only until
+                  an annual billing cycle exists; never a silent mismatch. */}
+              <p className="mt-1 text-xs text-muted-foreground">{t("landing.annualCheckoutNote")}</p>
+            </div>
+          ) : null}
+        </Reveal>
+        {/* pt-3.5: headroom for the popular badge (absolute -top-3.5) so the
+            adjacent card tops stay visually aligned (WAVE-F audit). */}
+        <div className="mt-10 grid items-stretch gap-5 pt-3.5 md:grid-cols-2 xl:grid-cols-4">
           {PLAN_KEYS.map((key, i) => {
             const plan = PLANS[key];
             const popular = Boolean(plan.popular);
             const features = lang === "ar" ? plan.featuresAr : plan.featuresEn;
+            const prevId = ESCALATION_FROM[key];
+            const prevName = prevId ? (lang === "ar" ? PLANS[prevId].nameAr : PLANS[prevId].nameEn) : null;
+            // TRIAL → free-start label; STARTER/GROWTH → the shared
+            // "get started"; BUSINESS → talk to sales (the enterprise path
+            // the section already exposes via the sales mailbox).
+            const ctaLabel =
+              key === "TRIAL"
+                ? t("landing.planCtaTrial")
+                : key === "BUSINESS"
+                  ? t("landing.planCtaSales")
+                  : t("landing.pricingCta");
             return (
               <Reveal key={plan.id} delay={i * 0.07} className="h-full">
                 <div className="relative h-full">
@@ -50,22 +116,32 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                     <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
                     {/* Price at the 4xl step — a pricing card's numeral is the
                         conversion surface and used to render smaller than the
-                        section h2 it answers to (ISSUE-089 audit). */}
+                        section h2 it answers to (ISSUE-089 audit). Annual
+                        selection re-prices to priceSAR × 10 (2 months free),
+                        labeled per year. */}
                     <p className="mt-4 flex items-baseline gap-1.5">
                       {plan.priceSAR === 0 ? (
                         <span className="text-4xl font-bold">{t("landing.priceFree")}</span>
                       ) : (
                         <>
                           <span className="text-4xl font-bold tabular-nums">
-                            {fmtSAR(plan.priceSAR, lang)}
+                            {fmtSAR(annual ? plan.priceSAR * 10 : plan.priceSAR, lang)}
                           </span>
                           <span className="text-sm font-medium text-muted-foreground">
-                            {t("landing.priceUnit")}
+                            {annual ? t("landing.priceUnitYear") : t("landing.priceUnit")}
                           </span>
                         </>
                       )}
                     </p>
                     <ul className="mt-5 flex flex-col gap-2.5 border-t border-border/70 pt-4">
+                      {prevName ? (
+                        <li className="flex items-start gap-2 text-sm">
+                          <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
+                          <span className="font-semibold text-foreground">
+                            {t("landing.planEscalation", { plan: prevName })}
+                          </span>
+                        </li>
+                      ) : null}
                       {features.map((f) => (
                         <li key={f} className="flex items-start gap-2 text-sm">
                           <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
@@ -76,14 +152,25 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                     {/* Pill geometry — the page's primary conversion CTAs are
                         rounded-full (hero/final/comparison); the pricing
                         buttons were the last rounded-md holdouts. h-11: card
-                        scale between the h-12 hero row and h-8 header. */}
-                    <Button
-                      variant={popular ? "default" : "outline"}
-                      className="mt-6 h-11 w-full rounded-full font-bold"
-                      onClick={() => onAuth("signup")}
-                    >
-                      {t("landing.pricingCta")}
-                    </Button>
+                        scale between the h-12 hero row and h-8 header.
+                        BUSINESS routes to the real sales mailbox instead of
+                        the signup form — the label must not lie. */}
+                    {key === "BUSINESS" ? (
+                      <a
+                        href="mailto:sales@wasil.ai"
+                        className={buttonVariants({ variant: "outline", className: "mt-6 h-11 w-full rounded-full font-bold" })}
+                      >
+                        {ctaLabel}
+                      </a>
+                    ) : (
+                      <Button
+                        variant={popular ? "default" : "outline"}
+                        className="mt-6 h-11 w-full rounded-full font-bold"
+                        onClick={() => onAuth("signup")}
+                      >
+                        {ctaLabel}
+                      </Button>
+                    )}
                   </article>
                 </div>
               </Reveal>

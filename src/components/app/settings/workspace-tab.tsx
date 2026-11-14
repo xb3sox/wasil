@@ -12,7 +12,7 @@ import { planOf } from "@/lib/plans";
 import { SectionCard, Spinner } from "@/components/shared/ui-bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -95,6 +95,7 @@ export function WorkspaceTab() {
     <div className="grid gap-4 lg:grid-cols-3">
       <SectionCard title={t("st.wsTitle")} className="lg:col-span-2">
         <form
+          noValidate
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
@@ -127,7 +128,7 @@ export function WorkspaceTab() {
             </Field>
             <Field>
               <FieldLabel htmlFor="ws-website">{t("st.wsWebsite")}</FieldLabel>
-              <Input id="ws-website" dir="ltr" value={website} onChange={(e) => setWebsite(e.target.value)} disabled={!isAdmin} placeholder="https://" className="text-start" />
+              <Input id="ws-website" dir="ltr" type="url" value={website} onChange={(e) => setWebsite(e.target.value)} disabled={!isAdmin} placeholder="https://" className="text-start" />
             </Field>
             <Field>
               <FieldLabel htmlFor="ws-locale">{t("st.wsLocale")}</FieldLabel>
@@ -151,11 +152,24 @@ export function WorkspaceTab() {
                   <SelectItem value="en">{t("st.localeEn")}</SelectItem>
                 </SelectContent>
               </Select>
+              {/* The switch calls setLang() immediately — say so next to the
+                  control instead of surprising the user on save. */}
+              <FieldDescription>{t("settingsfix.localeInstant")}</FieldDescription>
             </Field>
           </FieldGroup>
           <Field>
             <FieldLabel htmlFor="ws-desc">{t("st.wsDescription")}</FieldLabel>
-            <Textarea id="ws-desc" value={description} onChange={(e) => setDescription(e.target.value)} disabled={!isAdmin} rows={3} placeholder={t("st.wsDescriptionPh")} />
+            <Textarea
+              id="ws-desc"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              disabled={!isAdmin}
+              rows={3}
+              maxLength={400}
+              placeholder={t("st.wsDescriptionPh")}
+            />
+            {/* Live counter — the hard cap is silent otherwise. */}
+            <p className="text-xs tabular-nums text-muted-foreground">{description.length} / 400</p>
           </Field>
           {isAdmin ? (
             <Button type="submit" disabled={update.isPending || !name.trim()}>

@@ -87,23 +87,30 @@ export function ViewHost({
     // alive — and the key resets it on navigation (incl. context ids
     // so two agents/conversations inside one view never share state).
     <ViewErrorBoundary key={`${view}:${agentId ?? ""}:${conversationId ?? ""}`} view={view}>
-      {view === "overview" && <OverviewView />}
-      {view === "agents" && <AgentsView />}
-      {view === "agent-detail" && <AgentDetail />}
-      {view === "knowledge" && <KnowledgeView />}
-      {/* key: a Back/Forward into inbox with a different ?conv remounts
-          the view so its deep-link consume runs exactly like a fresh
-          cross-view navigation. */}
-      {view === "inbox" && <InboxView key={conversationId ?? "inbox"} />}
-      {view === "leads" && <LeadsView />}
-      {view === "contacts" && <ContactsView />}
-      {view === "appointments" && <AppointmentsView />}
-      {view === "analytics" && <AnalyticsView />}
-      {view === "channels" && <ChannelsView />}
-      {view === "billing" && <BillingView />}
-      {view === "settings" && <SettingsView />}
-      {view === "platform" && <PlatformView />}
-      {view === "help" && <HelpView />}
+      {/* Keyed enter transition (single choke point for every view): the
+          boundary's key already changes per view/context, so this wrapper
+          re-mounts with it and plays one quiet fade/slide. Layout-neutral
+          (block div, views own their padding) and reduced-motion-safe — the
+          global prefers-reduced-motion blanket zeroes the animation. */}
+      <div key={`${view}:${agentId ?? ""}:${conversationId ?? ""}`} className="animate-in fade-in slide-in-from-bottom-2 duration-300">
+        {view === "overview" && <OverviewView />}
+        {view === "agents" && <AgentsView />}
+        {view === "agent-detail" && <AgentDetail />}
+        {view === "knowledge" && <KnowledgeView />}
+        {/* key: a Back/Forward into inbox with a different ?conv remounts
+            the view so its deep-link consume runs exactly like a fresh
+            cross-view navigation. */}
+        {view === "inbox" && <InboxView key={conversationId ?? "inbox"} />}
+        {view === "leads" && <LeadsView />}
+        {view === "contacts" && <ContactsView />}
+        {view === "appointments" && <AppointmentsView />}
+        {view === "analytics" && <AnalyticsView />}
+        {view === "channels" && <ChannelsView />}
+        {view === "billing" && <BillingView />}
+        {view === "settings" && <SettingsView />}
+        {view === "platform" && <PlatformView />}
+        {view === "help" && <HelpView />}
+      </div>
     </ViewErrorBoundary>
   );
 }

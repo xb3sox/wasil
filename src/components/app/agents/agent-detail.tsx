@@ -143,8 +143,19 @@ export function AgentDetail() {
   if (agentQ.isLoading) {
     return (
       <div className="flex flex-col gap-4">
-        <Skeleton className="h-24 rounded-xl" />
-        <Skeleton className="h-9 w-full max-w-xl rounded-lg" />
+        {/* Shaped header skeleton — icon chip + two text bars + button row. */}
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 sm:p-6" role="status" aria-busy="true" aria-label={t("agents.title")}>
+          <Skeleton className="size-10 rounded-xl" />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton className="h-3.5 w-1/3" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-8 w-20 rounded-lg" />
+            <Skeleton className="size-9 rounded-lg" />
+            <Skeleton className="size-9 rounded-lg" />
+          </div>
+        </div>
         <LoadingBlock />
       </div>
     );
@@ -181,7 +192,7 @@ export function AgentDetail() {
           <IconChip icon={Icon} size="lg" className="rounded-xl" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl" dir="auto">{agent.name}</h1>
+              <h1 className="line-clamp-2 text-xl font-bold tracking-tight rtl:tracking-normal sm:text-2xl" dir="auto">{agent.name}</h1>
               <StatusBadge status={agent.status} />
               {/* Public share-page link — open /chat/<publicId> in a new tab, or copy its URL. */}
               <span className="flex items-center gap-1">
@@ -334,7 +345,9 @@ export function AgentDetail() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={requestTab} className="gap-4">
-        <TabsList className="h-auto w-full flex-wrap justify-start gap-0.5">
+        {/* Horizontally scrollable on mobile — flex-nowrap + overflow-x-auto
+            instead of wrapping (triggers keep their kit whitespace-nowrap). */}
+        <TabsList className="scroll-slim h-auto w-full flex-nowrap justify-start overflow-x-auto gap-0.5">
           <TabsTrigger value="overview">{t("agents.tabOverview")}</TabsTrigger>
           <TabsTrigger value="playground">{t("agents.tabPlayground")}</TabsTrigger>
           <TabsTrigger value="knowledge">{t("agents.tabKnowledge")}</TabsTrigger>
@@ -348,7 +361,9 @@ export function AgentDetail() {
           <OverviewTab agent={agent} stats={statsQ.data} loading={statsQ.isLoading} />
         </TabsContent>
 
-        <TabsContent value="playground" className="outline-none">
+        {/* forceMount keeps the playground mounted across tab switches so the
+            test conversation survives; inactive state is hidden via CSS. */}
+        <TabsContent value="playground" forceMount className="outline-none data-[state=inactive]:hidden">
           <Playground agentId={agent.id} agentName={agent.name} greeting={agent.greeting} />
         </TabsContent>
 

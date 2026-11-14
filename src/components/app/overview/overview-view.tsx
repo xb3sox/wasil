@@ -3,8 +3,9 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis,
 } from "recharts";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import {
   AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, CheckCircle2, Circle, Coins, EyeOff,
   Inbox, MessageSquare, Sparkles, Target, UserPlus, Users,
@@ -20,16 +21,13 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+// Single source of truth for view→role gating: shell/nav-config (the same map
+// that drives sidebar filtering + deep-link guards — no drift).
+import { MIN_ROLE_BY_VIEW } from "@/components/app/shell/nav-config";
 
-const TOOLTIP_STYLE = {
-  background: "var(--card)",
-  border: "1px solid var(--border)",
-  borderRadius: 12,
-  fontSize: 12,
-};
-// Tooltip direction follows the UI language — a module const forced RTL
-// layout on English users' hover tooltips.
-const tooltipStyle = (lang: string) => ({ ...TOOLTIP_STYLE, direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" });
+// Chart series config (shadcn chart kit) — labels follow the UI language and
+// colors resolve via ChartStyle-injected `--color-<key>` tokens, the same
+// grammar analytics-view standardized on (kills the hand-rolled tooltip).
 const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
 const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
 
@@ -44,23 +42,8 @@ const STEP_TARGET: Record<string, View> = {
   inviteTeam: "settings",
 };
 
-/** Mirrors the sidebar NAV table — overview CTAs must not route lesser roles into 403 views. */
-const VIEW_MIN_ROLE: Record<View, "VIEWER" | "SUPPORT_AGENT" | "AGENT_MANAGER" | "ADMIN"> = {
-  overview: "VIEWER",
-  inbox: "SUPPORT_AGENT",
-  agents: "AGENT_MANAGER",
-  "agent-detail": "AGENT_MANAGER",
-  knowledge: "AGENT_MANAGER",
-  leads: "SUPPORT_AGENT",
-  contacts: "SUPPORT_AGENT",
-  appointments: "SUPPORT_AGENT",
-  analytics: "VIEWER",
-  channels: "ADMIN",
-  billing: "ADMIN",
-  settings: "ADMIN",
-  platform: "VIEWER",
-  help: "VIEWER",
-};
+/** Single source of truth for view→role gating (see imports). */
+const viewMinRole = (v: View) => MIN_ROLE_BY_VIEW[v];
 
 const STEP_LABEL: Record<string, string> = {
   createAgent: "ov.stepCreateAgent",
@@ -162,6 +145,22 @@ export function OverviewView() {
     })).filter((d) => d.value > 0 || byChannel.length === 0);
   }, [analytics.data, t]);
 
+  const flowConfig = {
+    conversations: { label: t("ov.seriesConversations"), color: "var(--chart-1)" },
+    messages: { label: t("ov.seriesMessages"), color: "var(--chart-2)" },
+  } satisfies ChartConfig;
+  const channelConfig = Object.fromEntries(
+    channelData.map((d) => [d.key, { label: d.label, color: d.fill }]),
+  ) satisfies ChartConfig;
+  // Tooltip direction follows the UI language (kit wrapper style).
+  const tipDir = { direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" };
+
+  // Bottom-row grid math — an AGENT_MANAGER (no SUPPORT_AGENT) would leave
+  // the quick-actions card alone in a 3-col row (two dead columns).
+  const showRecent = can(activeRole, "SUPPORT_AGENT");
+  const showQuick = can(activeRole, "SUPPORT_AGENT") || can(activeRole, "AGENT_MANAGER") || can(activeRole, "ADMIN");
+  const bottomGridClass = showRecent && showQuick ? "grid gap-4 lg:grid-cols-3" : "grid gap-4";
+
   const escPct = totals && totals.conversations > 0 ? totals.escalations / totals.conversations : 0;
 
   return (
@@ -210,7 +209,7 @@ export function OverviewView() {
               {steps.map((step) => {
                 const target = STEP_TARGET[step.key] ?? "agents";
                 const labelKey = STEP_LABEL[step.key];
-                const canOpen = can(activeRole, VIEW_MIN_ROLE[target]);
+                const canOpen = can(activeRole, viewMinRole(target));
                 return (
                   <li key={step.key} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -333,26 +332,30 @@ export function OverviewView() {
                 <Skeleton className="h-[260px] w-full rounded-lg" />
               ) : (
                 <div dir="ltr">
-                  <ResponsiveContainer width="100%" height={260}>
+                  <ChartContainer config={flowConfig} className="h-[260px] w-full">
                     <AreaChart data={flowSeries} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
                       <defs>
                         <linearGradient id="ovGradConv" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.25} />
-                          <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0.02} />
+                          <stop offset="0%" stopColor="var(--color-conversations)" stopOpacity={0.25} />
+                          <stop offset="100%" stopColor="var(--color-conversations)" stopOpacity={0.02} />
                         </linearGradient>
                         <linearGradient id="ovGradMsg" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="var(--chart-2)" stopOpacity={0.25} />
-                          <stop offset="100%" stopColor="var(--chart-2)" stopOpacity={0.02} />
+                          <stop offset="0%" stopColor="var(--color-messages)" stopOpacity={0.25} />
+                          <stop offset="100%" stopColor="var(--color-messages)" stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="day" tick={TICK} tickFormatter={(d: string) => fmtDayLabel(d, lang)} tickLine={false} axisLine={false} minTickGap={24} />
                       <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
-                      <Tooltip contentStyle={tooltipStyle(lang)} labelFormatter={(d) => fmtDayLabel(String(d), lang)} />
-                      <Area type="monotone" dataKey="conversations" name={t("ov.seriesConversations")} stroke="var(--chart-1)" strokeWidth={2} fill="url(#ovGradConv)" />
-                      <Area type="monotone" dataKey="messages" name={t("ov.seriesMessages")} stroke="var(--chart-2)" strokeWidth={2} fill="url(#ovGradMsg)" />
+                      <ChartTooltip
+                        wrapperStyle={tipDir}
+                        cursor={{ stroke: "var(--border)" }}
+                        content={<ChartTooltipContent labelFormatter={(d) => fmtDayLabel(String(d), lang)} />}
+                      />
+                      <Area type="monotone" dataKey="conversations" name={t("ov.seriesConversations")} stroke="var(--color-conversations)" strokeWidth={2} fill="url(#ovGradConv)" />
+                      <Area type="monotone" dataKey="messages" name={t("ov.seriesMessages")} stroke="var(--color-messages)" strokeWidth={2} fill="url(#ovGradMsg)" />
                     </AreaChart>
-                  </ResponsiveContainer>
+                  </ChartContainer>
                 </div>
               )}
             </SectionCard>
@@ -365,26 +368,30 @@ export function OverviewView() {
                   {/* Sector names: Recharts marks each sector role="img" and
                       its accessibilityLayer keeps the chart keyboard-operable
                       (svg must stay focusable) — so sectors are NAMED via
-                      Cell aria-label rather than hidden; the legend below
-                      carries the values for everyone. */}
+                      Cell aria-label rather than hidden; the kit legend below
+                      carries the values for everyone. cornerRadius rounds the
+                      sector edges to match the app's rounded vocabulary. */}
                   <div dir="ltr">
-                    <ResponsiveContainer width="100%" height={190}>
+                    <ChartContainer config={channelConfig} className="h-[190px] w-full">
                       <PieChart>
-                        <Pie data={channelData} dataKey="value" nameKey="label" innerRadius={55} outerRadius={82} paddingAngle={3} strokeWidth={0}>
+                        <Pie data={channelData} dataKey="value" nameKey="label" innerRadius={55} outerRadius={82} paddingAngle={3} strokeWidth={0} cornerRadius={6}>
                           {channelData.map((d) => (
                             <Cell key={d.key} fill={d.fill} aria-label={d.label} />
                           ))}
                         </Pie>
-                        <Tooltip contentStyle={tooltipStyle(lang)} />
+                        <ChartTooltip wrapperStyle={tipDir} content={<ChartTooltipContent hideLabel />} />
                       </PieChart>
-                    </ResponsiveContainer>
+                    </ChartContainer>
                   </div>
-                  <ul className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+                  {/* Legend keeps the value readouts (kit legend shows only
+                      names) but mirrors the kit legend item anatomy — dot +
+                      label + tabular value, same tokens/muted styling. */}
+                  <ul className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
                     {channelData.map((d) => (
-                      <li key={d.key} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <span className="size-2.5 rounded-full" style={{ background: d.fill }} aria-hidden />
+                      <li key={d.key} className="flex items-center gap-1.5">
+                        <span className="size-2.5 rounded-[2px]" style={{ background: d.fill }} aria-hidden />
                         {d.label}
-                        <span className="tabular-nums">{fmtNumber(d.value, lang)}</span>
+                        <span className="tabular-nums text-foreground">{fmtNumber(d.value, lang)}</span>
                       </li>
                     ))}
                   </ul>
@@ -393,9 +400,11 @@ export function OverviewView() {
             </SectionCard>
           </div>
 
-          {/* Bottom row */}
-          <div className="grid gap-4 lg:grid-cols-3">
-            {can(activeRole, "SUPPORT_AGENT") ? (
+          {/* Bottom row — grid template follows what actually renders so no
+              card is ever stranded beside dead columns (AGENT_MANAGER sees
+              quick-actions alone; SUPPORT_AGENT+ sees both). */}
+          <div className={bottomGridClass}>
+            {showRecent ? (
               <SectionCard
                 title={t("ov.recent")}
                 className="lg:col-span-2"
@@ -420,11 +429,13 @@ export function OverviewView() {
                 <ErrRetry onRetry={() => recent.refetch()} />
               ) : !recent.data?.length ? (
                 <div className="p-4">
+                  {/* compact variant — the default py-14 empty dwarfs a card. */}
                   <EmptyState
+                    compact
                     icon={Inbox}
                     title={t("ov.noConversations")}
                     action={
-                      <Button onClick={() => navigate("inbox")}>
+                      <Button size="sm" onClick={() => navigate("inbox")}>
                         <Inbox className="size-4" aria-hidden />
                         {t("ov.openInbox")}
                       </Button>
@@ -454,29 +465,32 @@ export function OverviewView() {
               </SectionCard>
             ) : null}
 
-            {can(activeRole, "AGENT_MANAGER") || can(activeRole, "SUPPORT_AGENT") || can(activeRole, "ADMIN") ? (
-              <SectionCard title={t("ov.quick")}>
+            {showQuick ? (
+              <SectionCard
+                title={t("ov.quick")}
+                className={showRecent ? undefined : "lg:col-span-3"}
+              >
                 <div className="grid grid-cols-2 gap-3">
                   {can(activeRole, "AGENT_MANAGER") ? (
-                    <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("agents")}>
+                    <Button variant="outline" className="h-auto flex-col gap-2 rounded-xl py-4" onClick={() => navigate("agents")}>
                       <Bot className="size-5 text-primary" aria-hidden />
                       <span className="text-xs font-medium">{t("ov.qaAgents")}</span>
                     </Button>
                   ) : null}
                   {can(activeRole, "AGENT_MANAGER") ? (
-                    <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("knowledge")}>
+                    <Button variant="outline" className="h-auto flex-col gap-2 rounded-xl py-4" onClick={() => navigate("knowledge")}>
                       <BookOpen className="size-5 text-primary" aria-hidden />
                       <span className="text-xs font-medium">{t("ov.qaKnowledge")}</span>
                     </Button>
                   ) : null}
                   {can(activeRole, "SUPPORT_AGENT") ? (
-                    <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("inbox")}>
+                    <Button variant="outline" className="h-auto flex-col gap-2 rounded-xl py-4" onClick={() => navigate("inbox")}>
                       <Inbox className="size-5 text-primary" aria-hidden />
                       <span className="text-xs font-medium">{t("ov.qaInbox")}</span>
                     </Button>
                   ) : null}
                   {can(activeRole, "ADMIN") ? (
-                    <Button variant="outline" className="h-auto flex-col gap-2 py-4" onClick={() => navigate("settings")}>
+                    <Button variant="outline" className="h-auto flex-col gap-2 rounded-xl py-4" onClick={() => navigate("settings")}>
                       <UserPlus className="size-5 text-primary" aria-hidden />
                       <span className="text-xs font-medium">{t("ov.qaInvite")}</span>
                     </Button>

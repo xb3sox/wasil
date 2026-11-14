@@ -3,6 +3,7 @@ import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { fmtNumber } from "@/lib/format";
 import type { AgentActions, AgentDTO } from "@/lib/types";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -14,11 +15,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { SectionCard, Spinner } from "@/components/shared/ui-bits";
-import { ChevronDown, Plus, Trash2, X } from "lucide-react";
+import { EmptyState, SectionCard, Spinner } from "@/components/shared/ui-bits";
+import { ChevronDown, Plus, Trash2, Webhook, X } from "lucide-react";
 import {
   MAX_CUSTOM_ACTIONS, MAX_HEADER_ROWS,
-  draftFromStored, draftsToWire, newCustomActionDraft, newRowId, validateDrafts,
+  draftFromStored, draftsToWire, newCustomActionDraft, newRowId, splitKeywords, validateDrafts,
 } from "./custom-actions";
 import type { CaFieldErrors, CustomActionDraft } from "./custom-actions";
 
@@ -45,7 +46,7 @@ function actBaselineOf(a: AgentDTO): ActBaseline {
 }
 
 export function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { agent: AgentDTO; canManage: boolean; invalidate: () => void; onDirtyChange?: (dirty: boolean) => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const [captureLead, setCaptureLead] = React.useState(Boolean(agent.actions?.captureLead));
   const [appointmentBooking, setAppointmentBooking] = React.useState(Boolean(agent.actions?.appointmentBooking));
@@ -238,12 +239,12 @@ export function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { ag
               <p className="mt-0.5 text-xs text-muted-foreground">{t("wactions.caSub")}</p>
             </div>
             <Badge variant="secondary" className="shrink-0 tabular-nums">
-              {customActions.length}/{MAX_CUSTOM_ACTIONS}
+              {fmtNumber(customActions.length, lang)} / {fmtNumber(MAX_CUSTOM_ACTIONS, lang)}
             </Badge>
           </div>
 
           {customActions.length === 0 ? (
-            <p className="mt-3 text-xs text-muted-foreground">{t("wactions.caEmpty")}</p>
+            <EmptyState compact icon={Webhook} title={t("wactions.caEmpty")} className="mt-1" />
           ) : (
             <div className="mt-3 flex flex-col gap-2">
               {customActions.map((d) => (
@@ -302,12 +303,15 @@ function ActionRow({ checked, onCheckedChange, title, desc }: { checked: boolean
   );
 }
 
-/** Inline validation error under an editor field — `k` is a wactions.* dict key. */
-function FieldError({ k }: { k?: string }) {
+/**
+ * Inline validation error under an editor field — `k` is a wactions.* dict key.
+ * `id` must be referenced by the offending input's aria-describedby.
+ */
+function FieldError({ k, id }: { k?: string; id: string }) {
   const { t } = useI18n();
   if (!k) return null;
   return (
-    <p className="text-xs text-destructive" role="alert">
+    <p id={id} className="text-xs text-destructive" role="alert">
       {t(k)}
     </p>
   );
@@ -331,9 +335,20 @@ function CustomActionCard({
   onRemove: () => void;
   onUpdate: (patch: Partial<CustomActionDraft>) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const hasErrors = Boolean(errors && Object.keys(errors).length);
   const name = draft.name.trim();
+  const kwCount = splitKeywords(draft.keywordsRaw).length;
+  // Host for the collapsed metadata line — parse failures fall back to the raw URL.
+  const host = React.useMemo(() => {
+    const raw = draft.url.trim();
+    if (!raw) return null;
+    try {
+      return new URL(raw).host;
+    } catch {
+      return raw;
+    }
+  }, [draft.url]);
 
   const updateHeaderRow = (i: number, patch: Partial<{ key: string; value: string }>) =>
     onUpdate({ headerRows: draft.headerRows.map((h, j) => (j === i ? { ...h, ...patch } : h)) });
@@ -349,15 +364,28 @@ function CustomActionCard({
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-start transition-colors hover:bg-muted/60"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-start transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             aria-label={t("wactions.caToggle")}
+            aria-describedby={hasErrors ? `ca-errors-${draft.id}` : undefined}
           >
             <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
             <span className="truncate text-sm font-medium">{name || t("wactions.caUnnamed")}</span>
             <Badge variant="outline" className="shrink-0 font-mono text-3xs">
               {draft.method}
             </Badge>
-            {hasErrors ? <span className="ms-auto size-2 shrink-0 rounded-full bg-destructive" aria-hidden /> : null}
+            {/* Needs-fixing state — a labeled destructive Badge replaces the
+                sight-only dot (screen readers and color-blind users both win). */}
+            {hasErrors ? (
+              <Badge
+                id={`ca-errors-${draft.id}`}
+                variant="destructive"
+                className="ms-auto shrink-0 text-3xs"
+                title={t("wactions.hasErrors")}
+                aria-label={t("wactions.hasErrors")}
+              >
+                {t("wactions.hasErrors")}
+              </Badge>
+            ) : null}
           </button>
         </CollapsibleTrigger>
         <Button
@@ -372,6 +400,20 @@ function CustomActionCard({
           <Trash2 className="size-4" aria-hidden />
         </Button>
       </div>
+      {/* Collapsed metadata — method · host · trigger-keyword count. */}
+      {!open ? (
+        <div className="px-3.5 pb-2.5 text-2xs text-muted-foreground">
+          <span className="tabular-nums">
+            {host ? (
+              <>
+                <span dir="ltr" className="font-mono">{host}</span>
+                {" · "}
+              </>
+            ) : null}
+            {t("wactions.kwCount", { count: fmtNumber(kwCount, lang) })}
+          </span>
+        </div>
+      ) : null}
       <CollapsibleContent>
         <fieldset disabled={!canManage} className="flex flex-col gap-4 border-t p-4 disabled:opacity-70">
           <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
@@ -384,8 +426,9 @@ function CustomActionCard({
                 onChange={(e) => onUpdate({ name: e.target.value })}
                 placeholder={t("wactions.caNamePh")}
                 aria-invalid={Boolean(errors?.name)}
+                aria-describedby={errors?.name ? `${draft.id}-name-error` : undefined}
               />
-              <FieldError k={errors?.name} />
+              <FieldError id={`${draft.id}-name-error`} k={errors?.name} />
             </div>
             <div className="flex flex-col gap-1.5 sm:w-32">
               <Label htmlFor={`ca-method-${draft.id}`}>{t("wactions.caMethod")}</Label>
@@ -411,8 +454,9 @@ function CustomActionCard({
               placeholder={t("wactions.caDescPh")}
               className="scroll-slim"
               aria-invalid={Boolean(errors?.desc)}
+              aria-describedby={errors?.desc ? `${draft.id}-desc-error` : undefined}
             />
-            <FieldError k={errors?.desc} />
+            <FieldError id={`${draft.id}-desc-error`} k={errors?.desc} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`ca-url-${draft.id}`}>{t("wactions.caUrl")}</Label>
@@ -425,9 +469,10 @@ function CustomActionCard({
               placeholder={t("wactions.caUrlPh")}
               className="font-mono text-xs"
               aria-invalid={Boolean(errors?.url)}
+              aria-describedby={cn(errors?.url ? `${draft.id}-url-error` : undefined, !errors?.url ? `ca-url-hint-${draft.id}` : undefined)}
             />
-            <p className="text-xs text-muted-foreground">{t("wactions.caUrlHint")}</p>
-            <FieldError k={errors?.url} />
+            <p id={`ca-url-hint-${draft.id}`} className="text-xs text-muted-foreground">{t("wactions.caUrlHint")}</p>
+            <FieldError id={`${draft.id}-url-error`} k={errors?.url} />
           </div>
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -445,6 +490,7 @@ function CustomActionCard({
                     placeholder={t("wactions.caHeaderKeyPh")}
                     className="font-mono text-xs"
                     aria-invalid={Boolean(errors?.headers?.[i] === "key")}
+                    aria-describedby={errors?.headers?.[i] === "key" ? `${draft.id}-header-${i}-error` : undefined}
                   />
                   <Input
                     dir="ltr"
@@ -454,6 +500,7 @@ function CustomActionCard({
                     placeholder={t("wactions.caHeaderValuePh")}
                     className="font-mono text-xs"
                     aria-invalid={Boolean(errors?.headers?.[i] === "value")}
+                    aria-describedby={errors?.headers?.[i] === "value" ? `${draft.id}-header-${i}-error` : undefined}
                   />
                   <Button
                     type="button"
@@ -466,7 +513,7 @@ function CustomActionCard({
                     <X className="size-4" aria-hidden />
                   </Button>
                 </div>
-                {errors?.headers?.[i] ? <FieldError k={errors.headers[i] === "key" ? "wactions.errHeaderKey" : "wactions.errHeaderValue"} /> : null}
+                {errors?.headers?.[i] ? <FieldError id={`${draft.id}-header-${i}-error`} k={errors.headers[i] === "key" ? "wactions.errHeaderKey" : "wactions.errHeaderValue"} /> : null}
               </div>
             ))}
             <Button type="button" variant="outline" size="sm" onClick={addHeaderRow} disabled={draft.headerRows.length >= MAX_HEADER_ROWS}>
@@ -487,9 +534,10 @@ function CustomActionCard({
                 placeholder={t("wactions.caBodyPh")}
                 className="scroll-slim font-mono text-xs"
                 aria-invalid={Boolean(errors?.body)}
+                aria-describedby={errors?.body ? `${draft.id}-body-error` : undefined}
               />
               <p className="text-xs text-muted-foreground">{t("wactions.caBodyHint")}</p>
-              <FieldError k={errors?.body} />
+              <FieldError id={`${draft.id}-body-error`} k={errors?.body} />
             </div>
           ) : null}
           <div className="flex flex-col gap-1.5">
@@ -500,9 +548,10 @@ function CustomActionCard({
               onChange={(e) => onUpdate({ keywordsRaw: e.target.value })}
               placeholder={t("wactions.caKeywordsPh")}
               aria-invalid={Boolean(errors?.keywords)}
+              aria-describedby={cn(errors?.keywords ? `${draft.id}-kw-error` : undefined, !errors?.keywords ? `ca-kw-hint-${draft.id}` : undefined)}
             />
-            <p className="text-xs text-muted-foreground">{t("wactions.caKeywordsHint")}</p>
-            <FieldError k={errors?.keywords} />
+            <p id={`ca-kw-hint-${draft.id}`} className="text-xs text-muted-foreground">{t("wactions.caKeywordsHint")}</p>
+            <FieldError id={`${draft.id}-kw-error`} k={errors?.keywords} />
           </div>
         </fieldset>
       </CollapsibleContent>

@@ -17,11 +17,17 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+/** IconChip accent tone — tints the template chip in the business step. */
+export type TemplateTone = "primary" | "warning" | "success" | "muted";
+
 export interface AgentTemplate {
   id: string;
   icon: LucideIcon;
   purpose: AgentPurpose;
+  /** Accent tone for the tinted IconChip in the wizard chips. */
+  tone: TemplateTone;
   name: { ar: string; en: string };
+  /** Chip label — deliberately DISTINCT from `name` (the chips are verbs/scenarios, not the entity). */
   tagline: { ar: string; en: string };
   description: { ar: string; en: string };
   greeting: { ar: string; en: string };
@@ -34,8 +40,9 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     id: "ecom",
     icon: ShoppingCart,
     purpose: "SUPPORT",
+    tone: "primary",
     name: { ar: "متجر إلكتروني", en: "E-commerce store" },
-    tagline: { ar: "متجر إلكتروني", en: "E-commerce" },
+    tagline: { ar: "بيع أونلاين", en: "Online selling" },
     description: {
       ar: "متجر إلكتروني سعودي يبيع منتجاته ويشحن لكل مدن المملكة. الأسئلة الشائعة عنده: توفر المنتجات والمقاسات، مدة التوصيل (2-3 أيام عمل)، الشحن 25 ر.س ومجاني فوق 200 ر.س، الإرجاع خلال 14 يومًا، وطرق الدفع. المطلوب من الوكيل: يرد على الاستفسارات من قاعدة المعرفة، يساعد العميل على الاختيار، وعند رغبة العميل بإتمام الطلب يجمع الاسم ورقم الجوال والعنوان ويسلّمها للفريق.",
       en: "A Saudi online store selling its products with nationwide shipping. Common questions: product and size availability, delivery time (2-3 business days), SAR 25 shipping (free over SAR 200), the 14-day return policy, and payment methods. The agent should answer from the knowledge base, help the customer choose, and when the customer wants to order, collect their name, phone number, and address and hand them to the team.",
@@ -49,8 +56,9 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     id: "realtor",
     icon: Building2,
     purpose: "SALES",
+    tone: "success",
     name: { ar: "مكتب عقاري", en: "Real-estate office" },
-    tagline: { ar: "عقارات", en: "Real estate" },
+    tagline: { ar: "بيع وإيجار", en: "Sales & rentals" },
     description: {
       ar: "مكتب عقاري سعودي يبيع ويؤجر الفلل والشقق والأراضي. المطلوب من الوكيل: يفهم ميزانية العميل والمدينة والحي ومواصفات العقار المطلوبة (عدد الغرف، دور أرضي…)، يرشّح الخيارات المتوفرة من قاعدة المعرفة، ويرتب موعد معاينة مناسب. إذا كان العميل جادًا (ميزانية واضحة أو طلب معاينة) يسجّله كعميل محتمل مع اسمه ورقم جواله.",
       en: "A Saudi real-estate office selling and renting villas, apartments, and land. The agent should understand the customer's budget, city, district, and property requirements (rooms, ground floor, etc.), shortlist matching options from the knowledge base, and arrange a suitable viewing. When the customer is serious (clear budget or viewing request), log them as a lead with their name and phone number.",
@@ -64,8 +72,9 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     id: "clinic",
     icon: Stethoscope,
     purpose: "APPOINTMENTS",
+    tone: "warning",
     name: { ar: "عيادة", en: "Clinic" },
-    tagline: { ar: "عيادة", en: "Clinic" },
+    tagline: { ar: "حجوزات المرضى", en: "Patient bookings" },
     description: {
       ar: "عيادة تقدم خدماتها الطبية بمواعيد نظيمة. المطلوب من الوكيل: يرد على أسئلة الخدمات والأسعار وأوقات العمل وموقع العيادة من قاعدة المعرفة، ويستقبل طلبات المواعيد بجمع الاسم ورقم الجوال والخدمة المطلوبة والوقت المفضل. المواضيع الطبية الحساسة وحالات الطوارئ تُسلّم فورًا لموظف الاستقبال — الوكيل لا يقدّم تشخيصًا ولا نصيحة طبية إطلاقًا.",
       en: "A clinic serving patients by appointment. The agent should answer questions about services, prices, working hours, and location from the knowledge base, and take appointment requests by collecting the patient's name, phone number, required service, and preferred time. Sensitive medical topics and emergencies must be handed to reception immediately — the agent never gives a diagnosis or medical advice.",
@@ -79,8 +88,9 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     id: "restaurant",
     icon: UtensilsCrossed,
     purpose: "APPOINTMENTS",
+    tone: "warning",
     name: { ar: "مطعم", en: "Restaurant" },
-    tagline: { ar: "مطعم", en: "Restaurant" },
+    tagline: { ar: "حجز الطاولات", en: "Table booking" },
     description: {
       ar: "مطعم سعودي يقدم الأطباق الرئيسية والمشاوي، مع خدمة التيك أواي والتوصيل. المطلوب من الوكيل: يرد على أسئلة قائمة الطعام والأسعار وأوقات العمل ومناطق التوصيل من قاعدة المعرفة، ويستقبل طلبات حجز الطاولات (عدد الأشخاص والوقت واسم صاحب الحجز ورقمه) وطلبات الطلب الخارجي، ويسلّمها للفريق للتأكيد.",
       en: "A Saudi restaurant serving main dishes and grills, with takeaway and delivery. The agent should answer menu, pricing, working-hours, and delivery-area questions from the knowledge base, take table reservations (party size, time, guest name and phone) and takeaway or delivery orders, and hand them to the team for confirmation.",
@@ -94,8 +104,9 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     id: "pro",
     icon: Briefcase,
     purpose: "SALES",
+    tone: "success",
     name: { ar: "خدمات مهنية", en: "Professional services" },
-    tagline: { ar: "خدمات مهنية", en: "Professional services" },
+    tagline: { ar: "استشارات وتأهيل", en: "Consulting & qualifying" },
     description: {
       ar: "مكتب خدمات مهنية (محاسبة، استشارات إدارية، تأسيس شركات). المطلوب من الوكيل: يرد على أسئلة الخدمات والأسعار والخطوات والمستندات المطلوبة من قاعدة المعرفة، يؤهّل العميل بنوع النشاط ومرحلته واحتياجه، وعند الجدية يرتّب استشارة مع المختص ويسجّل بيانات العميل (الاسم، رقم الجوال، نوع الخدمة).",
       en: "A professional-services firm (accounting, management consulting, company formation). The agent should answer service, pricing, process, and required-document questions from the knowledge base, qualify the customer by business type, stage, and need, and when they are serious, arrange a consultation with the right specialist and record their details (name, phone, service type).",

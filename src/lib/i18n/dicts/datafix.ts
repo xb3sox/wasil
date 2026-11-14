@@ -18,6 +18,15 @@ export const datafix = {
       leadDeleteTitle: "حذف العميل المحتمل؟",
       leadDeleteDesc: "سيُحذف «{name}» نهائيًا.",
       leadDeleted: "تم حذف العميل المحتمل",
+      // Lead add dialog + lead details sheet — empty name on submit attempt.
+      nameRequired: "الاسم مطلوب",
+      // Lead details sheet — unsaved-changes guard (self-guarded AlertDialog).
+      discardTitle: "تجاهل التغييرات؟",
+      discardDesc: "لديك تعديلات غير محفوظة على بيانات العميل — هل تريد المغادرة دون حفظ؟",
+      discardAction: "تجاهل",
+      // Data-tab danger confirm — live workspace-name match indicator.
+      matchYes: "يطابق اسم المساحة",
+      matchNo: "لا يطابق",
     },
   },
   en: {
@@ -29,6 +38,15 @@ export const datafix = {
       leadDeleteTitle: "Delete lead?",
       leadDeleteDesc: "«{name}» will be permanently deleted.",
       leadDeleted: "Lead deleted",
+      // Lead add dialog + lead details sheet — empty name on submit attempt.
+      nameRequired: "Name is required",
+      // Lead details sheet — unsaved-changes guard (self-guarded AlertDialog).
+      discardTitle: "Discard changes?",
+      discardDesc: "You have unsaved changes to this lead — leave without saving?",
+      discardAction: "Discard",
+      // Data-tab danger confirm — live workspace-name match indicator.
+      matchYes: "Matches workspace name",
+      matchNo: "Doesn't match",
     },
   },
 } as const;

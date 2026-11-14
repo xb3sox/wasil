@@ -67,6 +67,11 @@ export function AppShell() {
   // Trial/quota banner dismissal — per-page-load (NOT persisted), keyed to the
   // banner kind so a NEW, more severe condition still surfaces after a dismiss.
   const [dismissedBanner, setDismissedBanner] = React.useState<string | null>(null);
+  // Mobile topbar page context (lg:hidden title): the label of the current
+  // view — agent-detail maps to the agents nav item, matching the sidebar's
+  // active-state rule in sidebar-nav.
+  const currentLabelKey =
+    NAV.find((n) => n.view === view || (view === "agent-detail" && n.view === "agents"))?.labelKey ?? "nav.overview";
   const notifQ = useQuery({
     queryKey: ["notifications"],
     queryFn: () => api.notifications.list(),
@@ -287,16 +292,28 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
         <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
-          <button
-            className="flex size-10 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:hidden"
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-10 lg:hidden"
             onClick={() => setSidebarOpen(true)}
             aria-label={t("a11y.toggleSidebar")}
           >
             <Menu className="size-5" aria-hidden />
-          </button>
+          </Button>
           <div className="lg:hidden">
             <BrandMark size={32} rounded="rounded-lg" />
           </div>
+
+          {/* Mobile page context — when the sidebar is drawer-only (< lg) the
+              current view name disappears entirely; this restores orientation
+              between the brand mark and the trailing controls. */}
+          <span
+            className="min-w-0 truncate text-sm font-semibold text-muted-foreground lg:hidden"
+            aria-hidden={false}
+          >
+            {t(currentLabelKey)}
+          </span>
 
           <div className="flex-1" />
 

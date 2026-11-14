@@ -11,6 +11,7 @@ import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtNumber } from "@/lib/format";
 import type { KnowledgeSourceDTO } from "@/lib/types";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,6 +28,8 @@ import {
   FileType2, MessageSquareQuote, Plus, Search,
 } from "lucide-react";
 
+export type SourceStatusFilter = "ALL" | "READY" | "PROCESSING" | "FAILED";
+
 export function SourceManager({
   agentId,
   showAgentFilter = false,
@@ -35,6 +38,14 @@ export function SourceManager({
   loadingState,
   emptyState,
   errorState,
+  /** Controlled status filter (org-wide view hoists it to render its own
+   *  FilterChips row); when omitted the manager owns an internal one. */
+  statusFilter,
+  onStatusFilterChange,
+  /** Controlled add-dialog kind — lets a parent view open the add flow from
+   *  its own empty-state CTA; when omitted the manager owns it internally. */
+  addKind,
+  onAddKindChange,
 }: {
   agentId?: string;
   showAgentFilter?: boolean;
@@ -42,6 +53,10 @@ export function SourceManager({
   emptyState?: React.ReactNode;
   /** View-level error override — lets a page replace the inline alert with the shared ErrRetry. */
   errorState?: React.ReactNode;
+  statusFilter?: SourceStatusFilter;
+  onStatusFilterChange?: (f: SourceStatusFilter) => void;
+  addKind?: AddKind | null;
+  onAddKindChange?: (k: AddKind | null) => void;
 }) {
   const { t, lang } = useI18n();
   const activeRole = useApp((s) => s.activeRole);
@@ -50,9 +65,23 @@ export function SourceManager({
 
   const [search, setSearch] = React.useState("");
   const [agentFilter, setAgentFilter] = React.useState<string>("all");
-  const [addKind, setAddKind] = React.useState<AddKind | null>(null);
+  const [internalKind, setInternalKind] = React.useState<AddKind | null>(null);
+  const [internalStatusFilter, setInternalStatusFilter] = React.useState<SourceStatusFilter>("ALL");
   const [previewId, setPreviewId] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<KnowledgeSourceDTO | null>(null);
+
+  // Controlled-if-provided: the org view hoists addKind/statusFilter, the
+  // agent-detail tab uses the internal states untouched.
+  const activeAddKind = addKind !== undefined ? addKind : internalKind;
+  const setAddKind = (k: AddKind | null) => {
+    setInternalKind(k);
+    onAddKindChange?.(k);
+  };
+  const activeStatusFilter = statusFilter ?? internalStatusFilter;
+  const setStatusFilter = (f: SourceStatusFilter) => {
+    setInternalStatusFilter(f);
+    onStatusFilterChange?.(f);
+  };
 
   const effectiveAgentId = agentId ?? (agentFilter !== "all" ? agentFilter : undefined);
   // Org-wide view: the agent filter must drive BOTH the cache key and the
@@ -91,9 +120,12 @@ export function SourceManager({
     const term = search.trim().toLowerCase();
     return sources.filter((s) => {
       if (term && !s.title.toLowerCase().includes(term)) return false;
+      if (activeStatusFilter === "READY" && s.status !== "READY") return false;
+      if (activeStatusFilter === "PROCESSING" && s.status !== "PENDING" && s.status !== "PROCESSING") return false;
+      if (activeStatusFilter === "FAILED" && s.status !== "FAILED") return false;
       return true;
     });
-  }, [sources, search]);
+  }, [sources, search, activeStatusFilter]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["knowledge", qKey] });
@@ -192,9 +224,16 @@ export function SourceManager({
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
+  /** Stats badge as a status-filter toggle (aria-pressed, active = ringed). */
+  const statusToggleCls = (active: boolean) =>
+    cn(
+      "rounded-md transition focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+      active && "ring-2 ring-primary ring-offset-2 ring-offset-background",
+    );
+
   return (
     <div className="flex flex-col gap-3">
-      {/* Stats chips */}
+      {/* Stats chips — Processing/Failed are clickable status-filter toggles. */}
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary" className="gap-1.5">
           <BookOpen className="size-3" aria-hidden />
@@ -203,14 +242,30 @@ export function SourceManager({
         <Badge variant="success" className="gap-1.5">
           {t("agents.smReady")}: {fmtNumber(stats.ready, lang)}
         </Badge>
-        <Badge variant="warning" className="gap-1.5">
-          {t("agents.smProcessing")}: {fmtNumber(stats.processing, lang)}
-        </Badge>
-        {stats.failed > 0 ? (
-          <Badge variant="destructive" className="gap-1.5">
-            <CircleAlert className="size-3" aria-hidden />
-            {t("agents.smFailed")}: {fmtNumber(stats.failed, lang)}
+        <button
+          type="button"
+          className={statusToggleCls(activeStatusFilter === "PROCESSING")}
+          aria-pressed={activeStatusFilter === "PROCESSING"}
+          onClick={() => setStatusFilter(activeStatusFilter === "PROCESSING" ? "ALL" : "PROCESSING")}
+          title={t("common.status")}
+        >
+          <Badge variant="warning" className="gap-1.5">
+            {t("agents.smProcessing")}: {fmtNumber(stats.processing, lang)}
           </Badge>
+        </button>
+        {stats.failed > 0 ? (
+          <button
+            type="button"
+            className={statusToggleCls(activeStatusFilter === "FAILED")}
+            aria-pressed={activeStatusFilter === "FAILED"}
+            onClick={() => setStatusFilter(activeStatusFilter === "FAILED" ? "ALL" : "FAILED")}
+            title={t("common.status")}
+          >
+            <Badge variant="destructive" className="gap-1.5">
+              <CircleAlert className="size-3" aria-hidden />
+              {t("agents.smFailed")}: {fmtNumber(stats.failed, lang)}
+            </Badge>
+          </button>
         ) : null}
       </div>
 
@@ -278,7 +333,8 @@ export function SourceManager({
       {/* Table */}
       {sourcesQ.isLoading ? (
         loadingState ?? (
-          <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
+          // role="status" + aria-busy — parity with the knowledge-view override.
+          <div className="flex flex-col gap-2 rounded-xl border bg-card p-4" role="status" aria-busy="true" aria-label={t("agents.kvLoading")}>
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-10 w-full" />
             ))}
@@ -290,8 +346,8 @@ export function SourceManager({
       ) : sources.length === 0 ? (
         emptyState ?? <EmptyState icon={BookOpen} title={t("agents.smEmptyTitle")} description={t("agents.smEmptyDesc")} />
       ) : filtered.length === 0 ? (
-        // Search filtered everything out — this is a "no match", not an empty
-        // database; telling users to add sources here would mislead them.
+        // Search/status filtered everything out — this is a "no match", not an
+        // empty database; telling users to add sources here would mislead them.
         <EmptyState icon={Search} title={t("agents.smNoMatch")} description={t("agents.smNoMatchDesc")} />
       ) : (
         <SourceTable
@@ -306,7 +362,7 @@ export function SourceManager({
 
       {/* Add dialogs */}
       <AddSourceDialog
-        kind={addKind}
+        kind={activeAddKind}
         onClose={() => setAddKind(null)}
         onUrl={(url, crawl) => addUrlMut.mutate({ url, crawl })}
         urlBusy={addUrlMut.isPending}

@@ -22,10 +22,22 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+
+// Local hook — both 2FA dialogs must reset their transient state on EVERY
+// close path (Esc / overlay / Cancel) so reopening never shows a stale
+// half-typed code or a leftover secret. Extracted from two identical inline
+// onOpenChange blocks.
+function useResetOnClose(setOpen: (open: boolean) => void, reset: () => void) {
+  return (open: boolean) => {
+    setOpen(open);
+    if (!open) reset();
+  };
+}
 
 export function SecurityTab() {
   const { t, lang } = useI18n();
@@ -65,6 +77,18 @@ export function SecurityTab() {
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
   const sessions = sessionsQ.data?.sessions ?? [];
+
+  // Per-dialog close+reset handlers (see useResetOnClose above).
+  const closeSetup = useResetOnClose(setSetupOpen, () => {
+    setSetup(null);
+    setCode("");
+    setTwoFaPw("");
+    setTwoFaError(null);
+  });
+  const closeDisable = useResetOnClose(setDisableOpen, () => {
+    setCode("");
+    setTwoFaError(null);
+  });
 
   const submitPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,7 +205,10 @@ export function SecurityTab() {
       )}
 
       <SectionCard title={t("authfix.pwTitle")}>
-        <form onSubmit={submitPassword} className="flex flex-col gap-4">
+        {/* noValidate — the inputs carry required/minLength, but native bubbles
+            are English-only on an Arabic-first UI; the inline FieldErrors below
+            are the single error surface. */}
+        <form onSubmit={submitPassword} noValidate className="flex flex-col gap-4">
           {/* Field grammar (ISSUE-073/D24): data-invalid on the Field pairs with
               aria-invalid on the control; FieldError owns role="alert" and the
               describedby id. Short → new field, mismatch → confirm field,
@@ -339,7 +366,7 @@ export function SecurityTab() {
       </SectionCard>
 
       {/* 2FA enable dialog */}
-      <Dialog open={setupOpen} onOpenChange={(o) => { if (!o) { setSetupOpen(false); setSetup(null); setCode(""); setTwoFaPw(""); setTwoFaError(null); } }}>
+      <Dialog open={setupOpen} onOpenChange={closeSetup}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{t("authfix.twoFaSetupTitle")}</DialogTitle>
@@ -367,17 +394,25 @@ export function SecurityTab() {
               </div>
               <Field>
                 <FieldLabel htmlFor="twofa-code">{t("authfix.twoFaCode")}</FieldLabel>
-                <Input
-                  id="twofa-code"
-                  dir="ltr"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  className="tracking-widest"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                  placeholder="123456"
-                />
+                {/* 6-slot OTP input — replaces the free-text input (digits only,
+                    one char per cell, paste-friendly). dir=ltr: codes always read LTR. */}
+                <div dir="ltr">
+                  <InputOTP
+                    id="twofa-code"
+                    maxLength={6}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    aria-label={t("authfix.twoFaCode")}
+                    value={code}
+                    onChange={(v) => setCode(v.replace(/\D/g, ""))}
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: 6 }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+                </div>
               </Field>
               {/* FN-3: password re-auth — same proof as password change. */}
               <Field>
@@ -402,7 +437,7 @@ export function SecurityTab() {
             </FieldGroup>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setSetupOpen(false); setSetup(null); setCode(""); setTwoFaPw(""); setTwoFaError(null); }}>
+            <Button variant="outline" onClick={() => closeSetup(false)}>
               {t("common.cancel")}
             </Button>
             <Button onClick={confirmEnable} disabled={twoFaBusy || code.trim().length !== 6 || !twoFaPw}>
@@ -414,7 +449,7 @@ export function SecurityTab() {
       </Dialog>
 
       {/* 2FA disable dialog */}
-      <Dialog open={disableOpen} onOpenChange={(o) => { if (!o) { setDisableOpen(false); setCode(""); setTwoFaError(null); } }}>
+      <Dialog open={disableOpen} onOpenChange={closeDisable}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{t("authfix.twoFaDisableTitle")}</DialogTitle>
@@ -423,17 +458,23 @@ export function SecurityTab() {
           <FieldGroup className="gap-3">
             <Field>
               <FieldLabel htmlFor="twofa-disable-code">{t("authfix.twoFaCode")}</FieldLabel>
-              <Input
-                id="twofa-disable-code"
-                dir="ltr"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                className="tracking-widest"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                placeholder="123456"
-              />
+              <div dir="ltr">
+                <InputOTP
+                  id="twofa-disable-code"
+                  maxLength={6}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  aria-label={t("authfix.twoFaCode")}
+                  value={code}
+                  onChange={(v) => setCode(v.replace(/\D/g, ""))}
+                >
+                  <InputOTPGroup>
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <InputOTPSlot key={i} index={i} />
+                    ))}
+                  </InputOTPGroup>
+                </InputOTP>
+              </div>
             </Field>
             {twoFaError && (
               <Alert variant="destructive">
@@ -443,7 +484,7 @@ export function SecurityTab() {
             )}
           </FieldGroup>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setDisableOpen(false); setCode(""); }}>
+            <Button variant="outline" onClick={() => closeDisable(false)}>
               {t("common.cancel")}
             </Button>
             <Button variant="destructive" className={destructiveDialogAction} onClick={confirmDisable} disabled={twoFaBusy || code.trim().length !== 6}>

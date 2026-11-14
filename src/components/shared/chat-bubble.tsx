@@ -3,18 +3,53 @@
 // Message/MessageAvatar/MessageContent own the row layout (align + RTL
 // mirroring); Bubble owns the bubble chrome; Marker owns system notes.
 // Per-message text direction is still decided by textDirection(content).
+import * as React from "react";
 import { cn } from "@/lib/utils";
-import { textDirection } from "@/lib/format";
+import { fmtRelative, textDirection } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { Bot, User, StickyNote, Info, ThumbsUp, ThumbsDown } from "lucide-react";
+import { Bot, User, StickyNote, Info, ThumbsUp, ThumbsDown, Copy } from "lucide-react";
 import type { Citation, SenderType } from "@/lib/types";
 import { Message, MessageAvatar, MessageContent } from "@/components/ui/message";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Marker, MarkerIcon, MarkerContent } from "@/components/ui/marker";
+import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/shared/markdown";
 
 function MessageAvatarIcon({ kind }: { kind: "bot" | "user" }) {
   return kind === "bot" ? <Bot className="size-4" /> : <User className="size-4" />;
+}
+
+/**
+ * Citation chips — WAVE-D audit: >3 citations used to be sliced silently.
+ * The first three render; an interactive "+N" chip reveals the rest via
+ * local state (no dialog, no layout surprise).
+ */
+function CitationChips({ citations, dir }: { citations: Citation[]; dir: "rtl" | "ltr" }) {
+  const { t } = useI18n();
+  const [showAll, setShowAll] = React.useState(false);
+  const shown = showAll ? citations : citations.slice(0, 3);
+  const hidden = citations.length - shown.length;
+  return (
+    <div className="flex flex-wrap gap-1" dir={dir}>
+      {shown.map((c, i) => (
+        <span key={i} className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-3xs text-muted-foreground" title={c.title}>
+          <span className="text-primary">[{i + 1}]</span>
+          <span className="max-w-28 truncate">{c.title}</span>
+        </span>
+      ))}
+      {hidden > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="inline-flex items-center rounded-full border bg-card px-2 py-0.5 text-3xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          aria-label={t("inboxfix.showAllCitations", { n: hidden })}
+          title={t("inboxfix.showAllCitations", { n: hidden })}
+        >
+          +{hidden}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function ChatBubble({
@@ -24,6 +59,8 @@ export function ChatBubble({
   simulate,
   rating,
   ratingNote,
+  createdAt,
+  onCopy,
 }: {
   senderType: SenderType;
   content: string;
@@ -33,8 +70,14 @@ export function ChatBubble({
   rating?: "UP" | "DOWN" | null;
   /** Comment the visitor attached to the rating. */
   ratingNote?: string | null;
+  /** WAVE-D (backward-compatible addition): renders a muted micro footer
+   *  (tabular-nums relative time) under the bubble when provided. */
+  createdAt?: string | Date;
+  /** WAVE-D (backward-compatible addition): enables the hover-revealed copy
+   *  affordance in the footer; the caller owns clipboard + toast feedback. */
+  onCopy?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const isVisitor = senderType === "VISITOR";
   const isNote = senderType === "NOTE";
   const isSystem = senderType === "SYSTEM";
@@ -75,6 +118,8 @@ export function ChatBubble({
   }
 
   return (
+    /* The Message primitive already carries the named group (group/message) —
+       the footer's hover reveal targets it (WAVE-D per-message affordances). */
     <Message
       align={isVisitor ? "start" : "end"}
       dir={dir}
@@ -106,16 +151,7 @@ export function ChatBubble({
             )}
           </BubbleContent>
         </Bubble>
-        {citations && citations.length > 0 && (
-          <div className="flex flex-wrap gap-1" dir={dir}>
-            {citations.slice(0, 3).map((c, i) => (
-              <span key={i} className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-3xs text-muted-foreground" title={c.title}>
-                <span className="text-primary">[{i + 1}]</span>
-                <span className="max-w-28 truncate">{c.title}</span>
-              </span>
-            ))}
-          </div>
-        )}
+        {citations && citations.length > 0 && <CitationChips citations={citations} dir={dir} />}
         {simulate && (
           <span className="block text-3xs text-muted-foreground" dir={dir}>
             {t("inbox.simulatedTag")}
@@ -145,6 +181,39 @@ export function ChatBubble({
                 <span className="truncate">{ratingNote}</span>
               </span>
             )}
+          </div>
+        )}
+        {/* WAVE-D per-message footer — relative time + optional hover-revealed
+            copy affordance. Deliberately NOT data-slot="message-footer": the
+            kit couples that slot to a bottom-aligned avatar (translate hack)
+            which conflicts with this row's self-start avatar. */}
+        {(createdAt || onCopy) && (
+          <div
+            data-slot="chat-bubble-footer"
+            className={cn(
+              "flex w-fit items-center gap-1.5 text-3xs tabular-nums text-muted-foreground",
+              !isVisitor && "self-end",
+            )}
+            dir={dir}
+          >
+            {createdAt ? <span>{fmtRelative(createdAt, lang)}</span> : null}
+            {onCopy ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "size-7 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  // Hover-gated reveal; keyboard focus and touch (no hover)
+                  // surfaces keep it visible and operable.
+                  "opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+                )}
+                onClick={onCopy}
+                aria-label={t("chatfix.chat.copyMessage")}
+                title={t("chatfix.chat.copyMessage")}
+              >
+                <Copy className="size-3.5" aria-hidden />
+              </Button>
+            ) : null}
           </div>
         )}
       </MessageContent>

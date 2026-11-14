@@ -6,6 +6,7 @@ import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { Avatar } from "@/components/shared/ui-bits";
+import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
@@ -32,7 +33,10 @@ export function UserMenu() {
                    it is even though no name is visible anywhere. */
                 aria-label={user?.name ? `${t("a11y.userMenu")} — ${user.name}` : t("a11y.userMenu")}
               >
-                <Avatar name={user?.name ?? "?"} />
+                {/* Shaped pending state — the "?" fallback avatar flashed during
+                    the session-resolve window; a skeleton circle reads as
+                    "loading" instead of a wrong identity. */}
+                {user ? <Avatar name={user.name} /> : <Skeleton className="size-8 rounded-full" />}
               </button>
             </DropdownMenuTrigger>
             {/* collisionPadding keeps the 14rem menu off viewport edges on

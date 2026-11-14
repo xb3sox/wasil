@@ -23,6 +23,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sharepage } from "@/lib/i18n/dicts/sharepage";
 import {
+  createStreamWatchdog,
   fetchThread,
   getVisitorId,
   isEscalationNotice,
@@ -46,6 +47,21 @@ import { ChatComposer } from "./chat-composer";
 // keeps importing it from here unchanged.
 export type { SharePageConfig } from "./chat-session";
 
+/**
+ * WAVE-D light merchant color guard — canvas-free relative luminance from a
+ * validated hex (config.color passes /^#[0-9a-fA-F]{3,8}$/ server-side).
+ * Handles 3/4/6/8-digit forms; unknown shapes read as dark (no clamp).
+ */
+function hexLuminance(hex: string): number {
+  let h = hex.trim().replace(/^#/, "");
+  if (h.length === 4 || h.length === 8) h = h.slice(0, h.length - 1); // drop alpha
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  if (h.length !== 6) return 0;
+  const channel = (i: number) => parseInt(h.slice(i, i + 2), 16) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(channel(0)) + 0.7152 * lin(channel(2)) + 0.0722 * lin(channel(4));
+}
+
 export default function ChatClient({
   publicId,
   lang: initialLang,
@@ -55,7 +71,7 @@ export default function ChatClient({
   lang: "ar" | "en";
   config: SharePageConfig;
 }) {
-  const [lang, setLang] = useState<"ar" | "en">(initialLang);
+  const [lang, setLang] = useState<("ar" | "en")>(initialLang);
   const rtl = lang === "ar";
   const strings = sharepage[lang].sharepage;
   const [messages, setMessages] = useState<ChatMsg[]>(() => [
@@ -68,10 +84,16 @@ export default function ChatClient({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [humanJoined, setHumanJoined] = useState(false);
+  /** WAVE-D: the staff-reply poller died after repeated failures — live
+   *  updates are paused and a reconnect strip shows above the composer. */
+  const [pollDead, setPollDead] = useState(false);
   /** Server row ids already rendered — hydration seeds it, polls dedupe on it. */
   const seenIds = useRef<Set<string>>(new Set());
   const sendingRef = useRef(false);
   const hydratingRef = useRef(false);
+  /** WAVE-D: last submitted input text — restored into the composer when a
+   *  stream turn fails outright, so the visitor never retypes a lost draft. */
+  const lastRawRef = useRef("");
   /** PERF-8: in-flight SSE fetch — aborted on unmount so the read loop stops
    *  draining battery/memory after the visitor leaves (server still drains). */
   const sendAbortRef = useRef<AbortController | null>(null);
@@ -84,13 +106,27 @@ export default function ChatClient({
     return () => sendAbortRef.current?.abort();
   }, []);
 
+  // WAVE-D light merchant color guard: near-white brand colors (relative
+  // luminance > 0.82) used to wash out completely — the tint mixes at 26%
+  // (audit spec) and the border falls back to standard gray so the bubble
+  // stays visible; solid brand surfaces (user bubble, send button, header
+  // avatar — all painted white-on-color) get a darkened mix so white text
+  // keeps its contrast.
+  const isVeryLight = useMemo(() => hexLuminance(config.color) > 0.82, [config.color]);
   const assistantTint = useMemo(
-    () => `color-mix(in srgb, ${config.color} 10%, #ffffff)`,
-    [config.color],
+    () => `color-mix(in srgb, ${config.color} ${isVeryLight ? 26 : 10}%, #ffffff)`,
+    [config.color, isVeryLight],
   );
   const assistantBorder = useMemo(
-    () => `color-mix(in srgb, ${config.color} 24%, #ffffff)`,
-    [config.color],
+    () => (isVeryLight ? "#e5e7eb" : `color-mix(in srgb, ${config.color} 24%, #ffffff)`),
+    [config.color, isVeryLight],
+  );
+  const safeConfig = useMemo<SharePageConfig>(
+    () =>
+      isVeryLight
+        ? { ...config, color: `color-mix(in srgb, ${config.color} 40%, #111827)` }
+        : config,
+    [config, isVeryLight],
   );
 
   // ── Language toggle (client-only; server painted initialLang) ──────────────
@@ -195,6 +231,9 @@ export default function ChatClient({
   // ── Staff-reply polling: 6s, visible-tab only, dies after 2 failures ───────
   useEffect(() => {
     if (!session) return;
+    // WAVE-D: a fresh poller (new session / reconnect) always resumes live
+    // updates — clear any stale "paused" strip from a previous dead interval.
+    setPollDead(false);
     let dead = false;
     let failures = 0;
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -209,6 +248,8 @@ export default function ChatClient({
         if (failures >= 2) {
           dead = true;
           if (timer) clearInterval(timer);
+          // WAVE-D: surface the death — persistent strip + Reconnect.
+          setPollDead(true);
         }
         return;
       }
@@ -234,14 +275,16 @@ export default function ChatClient({
   // Stream-follow + jump-to-latest are owned by MessageScroller (ISSUE-044) —
   // the hand-rolled scrollTop-on-messages effect is gone.
 
+  // CSAT + thumbs-down note — one endpoint (POST /rate accepts an optional
+  // note, verified in the route): thumbs post rating-only; the note posts the
+  // same DOWN rating with the comment. Optimistic marks; a failed vote must
+  // never disturb the conversation.
   const rate = useCallback(
-    async (msgKey: string, serverId: string, rating: "UP" | "DOWN") => {
+    async (msgKey: string, serverId: string, rating: "UP" | "DOWN", note?: string) => {
       if (!session) return;
-      // Optimistic mark; the POST is best-effort (a failed vote must never
-      // disturb the conversation — the route's own errors stay silent too).
       setMessages((m) => m.map((x) => (x.key === msgKey ? { ...x, rating } : x)));
       try {
-        await fetch(`/api/widget/${publicId}/rate`, {
+        const res = await fetch(`/api/widget/${publicId}/rate`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -249,8 +292,17 @@ export default function ChatClient({
             sessionToken: session.sessionToken,
             messageId: serverId,
             rating,
+            ...(note ? { note: note.slice(0, 500) } : {}),
           }),
         });
+        // Note submissions need the round-trip: only a confirmed POST flips
+        // noteSent (a failed note keeps the inline form + draft for retry).
+        if (res.ok && note) {
+          const saved = note.slice(0, 500);
+          setMessages((m) =>
+            m.map((x) => (x.key === msgKey ? { ...x, note: saved, noteSent: true, noteDraft: undefined } : x)),
+          );
+        }
       } catch {
         /* keep the optimistic mark */
       }
@@ -262,6 +314,7 @@ export default function ChatClient({
     async (raw: string) => {
       const text = raw.trim();
       if (!session || sendingRef.current || !text) return;
+      lastRawRef.current = text; // WAVE-D: restore-on-failure source
       const userKey = newId();
       const aiKey = newId();
       setMessages((m) => [
@@ -275,8 +328,15 @@ export default function ChatClient({
       setError(null);
       let streamFailed = false;
       let streamCode: unknown = null;
+      // WAVE-D: true once the first delta lands — a mid-stream failure after
+      // real content must NOT restore the draft (the message was delivered;
+      // restoring would invite a duplicate send).
+      let sawDelta = false;
       const controller = new AbortController();
       sendAbortRef.current = controller;
+      // WAVE-D: 30s stall watchdog — no frames for 30s aborts the stream and
+      // settles the turn below (widget.js finish() semantics).
+      const watchdog = createStreamWatchdog(controller);
       try {
         const res = await fetch(`/api/widget/${publicId}/message`, {
           method: "POST",
@@ -290,7 +350,9 @@ export default function ChatClient({
           }),
         });
         if (!res.ok || !res.body) throw new Error(`message HTTP ${res.status}`);
+        watchdog.ping(); // armed before the first frame — every frame restarts it
         await readSse(res, (ev) => {
+          watchdog.ping();
           if (ev.type === "meta" && typeof ev.conversationId === "string") {
             const conversationId = ev.conversationId;
             setSession((s) => {
@@ -299,6 +361,7 @@ export default function ChatClient({
               return { ...s, conversationId };
             });
           } else if (ev.type === "delta" && typeof ev.text === "string" && ev.text) {
+            sawDelta = true;
             const chunk = ev.text;
             setMessages((m) =>
               m.map((x) => (x.key === aiKey ? { ...x, content: x.content + chunk, pending: false } : x)),
@@ -332,12 +395,21 @@ export default function ChatClient({
       } catch {
         streamFailed = true;
       } finally {
+        watchdog.stop();
         if (sendAbortRef.current === controller) sendAbortRef.current = null;
       }
       // Settle the turn: drop an assistant bubble that never got content, and
       // surface a localized error when the stream failed outright.
       setMessages((m) => m.filter((x) => x.key !== aiKey || x.content.trim().length > 0));
-      if (streamFailed) setError(sseErrorCopy(streamCode, lang) ?? strings.errorGeneric);
+      if (streamFailed) {
+        setError(sseErrorCopy(streamCode, lang) ?? strings.errorGeneric);
+        // WAVE-D failed input restore: nothing streamed → the draft never
+        // reached the server — put it back and refocus the composer.
+        if (!sawDelta) {
+          setInput(lastRawRef.current);
+          (document.getElementById("wasil-composer") as HTMLTextAreaElement | null)?.focus();
+        }
+      }
       sendingRef.current = false;
       setSending(false);
     },
@@ -392,7 +464,7 @@ export default function ChatClient({
         {strings.skipToChat}
       </a>
       <ChatHeader
-        config={config}
+        config={safeConfig}
         strings={strings}
         rtl={rtl}
         onToggleLang={applyLang}
@@ -401,17 +473,19 @@ export default function ChatClient({
       />
       <ChatMessages
         messages={messages}
-        config={config}
+        config={safeConfig}
         strings={strings}
         rtl={rtl}
         assistantTint={assistantTint}
         assistantBorder={assistantBorder}
+        sending={sending}
         onRate={rate}
+        onNote={(msgKey, serverId, note) => rate(msgKey, serverId, "DOWN", note)}
         onSend={send}
         showSuggestions={showSuggestions}
       />
       <ChatComposer
-        config={config}
+        config={safeConfig}
         strings={strings}
         session={session}
         sending={sending}
@@ -422,6 +496,13 @@ export default function ChatClient({
         humanJoined={humanJoined}
         bootFailed={bootFailed}
         onRetryBoot={() => setBootNonce((n) => n + 1)}
+        pollDead={pollDead}
+        onReconnect={() => {
+          // WAVE-D: fresh boot + fresh poller — the boot effect re-runs and
+          // its new session identity restarts the staff-reply interval.
+          setPollDead(false);
+          setBootNonce((n) => n + 1);
+        }}
         assistantTint={assistantTint}
         assistantBorder={assistantBorder}
       />

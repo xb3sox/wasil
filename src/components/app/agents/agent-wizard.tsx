@@ -15,7 +15,8 @@ import { isValidHttpUrl } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Spinner } from "@/components/shared/ui-bits";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import { AGENT_TEMPLATES } from "@/lib/agent-templates";
 import { WizardStepIndicator } from "./wizard-step-indicator";
 import { WizardBusinessStep } from "./wizard-business-step";
@@ -66,6 +67,19 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
   const [createError, setCreateError] = React.useState<string | null>(null);
   const [publishing, setPublishing] = React.useState(false);
 
+  // Dirty-guard: any field edit (steps 0–3) marks the wizard "touched"; a
+  // close attempt then asks before discarding. A ref — only read at close
+  // time, no re-render needed.
+  const touchedRef = React.useRef(false);
+  const [confirmDiscard, setConfirmDiscard] = React.useState(false);
+
+  // Step body scroller — reset to the top on every step change so a long
+  // step never leaves the next one scrolled into the middle.
+  const bodyRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [step]);
+
   React.useEffect(() => {
     if (open) {
       setStep(0);
@@ -87,6 +101,8 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
       setCreateError(null);
       setPublishing(false);
       nameTouched.current = false;
+      touchedRef.current = false;
+      setConfirmDiscard(false);
     }
   }, [open, activeOrg?.name]);
 
@@ -203,6 +219,22 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
     if (step > 0) setStep(step - 1);
   };
 
+  /** Indicator jump — COMPLETED steps only (target < current). */
+  const jumpToStep = (target: number) => {
+    if (target >= step || creating || publishing) return;
+    setStepError(null);
+    setStep(target);
+  };
+
+  /** Close guard — a touched wizard asks before discarding (Esc / X / overlay / skip). */
+  const requestClose = () => {
+    if (touchedRef.current) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
+
   const finish = () => {
     qc.invalidateQueries({ queryKey: ["agents"] });
     onClose();
@@ -228,6 +260,12 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
 
   const addPending = (s: Omit<PendingSource, "key">) => setPending((p) => [...p, { ...s, key: pnext() }]);
 
+  /** Field-setter wrapper that marks the wizard dirty (used for steps 0–3). */
+  const touch = <T,>(setter: (v: T) => void) => (v: T) => {
+    touchedRef.current = true;
+    setter(v);
+  };
+
   // Saudi business templates: one tap fills the business description (which
   // becomes the agent's instructions), the greeting, and a purpose that fits
   // the trade — with the Saudi tone. All fields stay editable afterward.
@@ -235,6 +273,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
     (id: string) => {
       const tpl = AGENT_TEMPLATES.find((x) => x.id === id);
       if (!tpl) return;
+      touchedRef.current = true;
       setTplId(id);
       setDescription(tpl.description[lang]);
       setGreeting(tpl.greeting[lang]);
@@ -245,66 +284,18 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
   );
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) requestClose(); }}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("agents.wizardTitle")}</DialogTitle>
           <DialogDescription className="sr-only">{t("agents.wizardTitle")}</DialogDescription>
         </DialogHeader>
 
-        {/* Step indicator */}
-        <WizardStepIndicator step={step} />
+        {/* Step indicator — completed steps navigate back */}
+        <WizardStepIndicator step={step} onStepClick={jumpToStep} />
 
-        {/* Step body */}
-        <div className="scroll-slim max-h-[55vh] min-h-72 overflow-y-auto pe-1">
-          {step === 0 ? (
-            <WizardBusinessStep
-              businessName={businessName}
-              setBusinessName={setBusinessName}
-              website={website}
-              setWebsite={setWebsite}
-              description={description}
-              setDescription={setDescription}
-              tplId={tplId}
-              applyTemplate={applyTemplate}
-              stepError={stepError}
-            />
-          ) : null}
-
-          {step === 1 ? <WizardPurposeStep purpose={purpose} setPurpose={setPurpose} /> : null}
-
-          {step === 2 ? <KnowledgeStep pending={pending} onAdd={addPending} onRemove={(key) => setPending((p) => p.filter((x) => x.key !== key))} /> : null}
-
-          {step === 3 ? (
-            <WizardPersonaStep
-              agentName={agentName}
-              setAgentName={setAgentName}
-              nameTouchedRef={nameTouched}
-              tone={tone}
-              setTone={setTone}
-              greeting={greeting}
-              setGreeting={setGreeting}
-              language={language}
-              setLanguage={setLanguage}
-              responseLength={responseLength}
-              setResponseLength={setResponseLength}
-            />
-          ) : null}
-
-          {step === 4 ? (
-            <WizardPreviewStep
-              creating={creating}
-              createError={createError}
-              created={created}
-              agentName={agentName}
-              greeting={greeting}
-              onRetry={() => { void ensureCreated(); }}
-            />
-          ) : null}
-
-          {step === 5 ? <WizardPublishStep agentName={agentName} purpose={purpose} knCount={knCount} tone={tone} /> : null}
-        </div>
-
+        {/* Step-level validation error — ABOVE the scrollable body so it is
+            always visible, even when the body is scrolled deep. */}
         {stepError ? (
           <Alert variant="destructive" id="wz-step-error" role="alert" aria-live="assertive">
             <CircleAlert aria-hidden />
@@ -312,11 +303,63 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
           </Alert>
         ) : null}
 
+        {/* Step body — keyed so each step re-runs its entrance animation */}
+        <div ref={bodyRef} className="scroll-slim max-h-[55vh] min-h-72 overflow-y-auto pe-1">
+          <div key={step} className="animate-in fade-in slide-in-from-bottom-1 duration-200">
+            {step === 0 ? (
+              <WizardBusinessStep
+                businessName={businessName}
+                setBusinessName={touch(setBusinessName)}
+                website={website}
+                setWebsite={touch(setWebsite)}
+                description={description}
+                setDescription={touch(setDescription)}
+                tplId={tplId}
+                applyTemplate={applyTemplate}
+                stepError={stepError}
+              />
+            ) : null}
+
+            {step === 1 ? <WizardPurposeStep purpose={purpose} setPurpose={touch(setPurpose)} /> : null}
+
+            {step === 2 ? <KnowledgeStep pending={pending} onAdd={touch(addPending)} onRemove={(key) => { touchedRef.current = true; setPending((p) => p.filter((x) => x.key !== key)); }} /> : null}
+
+            {step === 3 ? (
+              <WizardPersonaStep
+                agentName={agentName}
+                setAgentName={touch(setAgentName)}
+                nameTouchedRef={nameTouched}
+                tone={tone}
+                setTone={touch(setTone)}
+                greeting={greeting}
+                setGreeting={touch(setGreeting)}
+                language={language}
+                setLanguage={touch(setLanguage)}
+                responseLength={responseLength}
+                setResponseLength={touch(setResponseLength)}
+              />
+            ) : null}
+
+            {step === 4 ? (
+              <WizardPreviewStep
+                creating={creating}
+                createError={createError}
+                created={created}
+                agentName={agentName}
+                greeting={greeting}
+                onRetry={() => { void ensureCreated(); }}
+              />
+            ) : null}
+
+            {step === 5 ? <WizardPublishStep agentName={agentName} purpose={purpose} knCount={knCount} tone={tone} publicId={created?.publicId ?? null} /> : null}
+          </div>
+        </div>
+
         {/* Footer */}
         <div className="flex items-center justify-between gap-2 border-t pt-3">
           <div>
             {step < 4 && !created ? (
-              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onClose}>
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={requestClose}>
                 {t("agents.wizardSkip")}
               </Button>
             ) : null}
@@ -353,6 +396,29 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
             ) : null}
           </div>
         </div>
+
+        {/* Dirty-guard confirm — mirrors the agent-detail unsaved-changes dialog */}
+        <AlertDialog open={confirmDiscard} onOpenChange={(o) => { if (!o) setConfirmDiscard(false); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("agents.unsavedTitle")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("agents.unsavedDesc")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t("agents.unsavedStay")}</AlertDialogCancel>
+              <AlertDialogAction
+                className={destructiveDialogAction}
+                onClick={() => {
+                  setConfirmDiscard(false);
+                  touchedRef.current = false;
+                  onClose();
+                }}
+              >
+                {t("agents.unsavedLeave")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );

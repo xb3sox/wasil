@@ -3,23 +3,19 @@
 /* ── Footer ──────────────────────────────────────────────────────── */
 
 import Link from "next/link";
-import { ChevronUp } from "lucide-react";
+import { ChevronUp, Mail } from "lucide-react";
 import { BrandMark } from "@/components/shared/brand-mark";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useI18n } from "@/lib/i18n";
-import { scrollToSection } from "./shared";
-
-const FOOTER_ANCHORS = [
-  { id: "features", key: "landing.navFeatures" },
-  { id: "how", key: "landing.navHow" },
-  { id: "solutions", key: "landing.navSolutions" },
-  { id: "comparison", key: "landing.navCompare" },
-  { id: "pricing", key: "landing.navPricing" },
-  { id: "faq", key: "landing.navFaq" },
-] as const;
+import { currentYear, scrollToSection } from "./shared";
+// Single anchor source — imported from site-header (exported there, WAVE-F)
+// so the header nav and the footer product column can never drift apart.
+import { NAV_ITEMS } from "../site-header";
 
 export function SiteFooter() {
   const { t } = useI18n();
+  const year = currentYear();
   const toTop = () => {
     const reduce =
       typeof window !== "undefined" &&
@@ -41,11 +37,15 @@ export function SiteFooter() {
             </p>
             {/* Real contact — the same sales mailbox the pricing enterprise
                 line already uses (no invented channel; ISSUE-089 audit: the
-                footer carried no contact path at all). */}
+                footer carried no contact path at all). Icon link for email
+                only — no fabricated WhatsApp number exists to link (WAVE-F:
+                the audit suggested wa.me; inventing a number violates the
+                honesty rule, so it is skipped). */}
             <a
               href="mailto:sales@wasil.ai"
               className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline sm:min-h-0"
             >
+              <Mail className="size-4" aria-hidden />
               {t("landing.footerContact")}
               <span dir="ltr" className="text-muted-foreground">
                 sales@wasil.ai
@@ -55,7 +55,7 @@ export function SiteFooter() {
           <nav aria-label={t("landing.footerProduct")}>
             <h3 className="text-sm font-bold">{t("landing.footerProduct")}</h3>
             <ul className="mt-4 flex flex-col gap-2.5">
-              {FOOTER_ANCHORS.map((a) => (
+              {NAV_ITEMS.map((a) => (
                 <li key={a.id}>
                   <a
                     href={`#${a.id}`}
@@ -101,10 +101,23 @@ export function SiteFooter() {
             </ul>
           </nav>
         </div>
+        {/* Mini-CTA row — the last surface on the page closed with legal links
+            only; one quiet conversion line gives the scroll a destination. */}
+        <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-2xl border border-primary/20 bg-primary/5 px-5 py-4 sm:flex-row sm:items-center">
+          <p className="text-sm font-bold">{t("landing.finalTitle")}</p>
+          <Button size="sm" className="h-11 rounded-full px-5 font-bold sm:h-9" asChild>
+            <a href="/login?mode=signup">{t("landing.ctaStart")}</a>
+          </Button>
+        </div>
         {/* shadcn Separator — was a border-t on the row container. */}
         <Separator className="mt-10" />
         <div className="flex flex-col items-center justify-between gap-3 pt-6 text-sm text-muted-foreground sm:flex-row">
-          <p>{t("landing.footerRights")}</p>
+          {/* suppressHydrationWarning: the year can roll over between SSR and
+              hydration on Dec 31 (QA-21). Shared currentYear() helper — the
+              dict string no longer hardcodes a year. */}
+          <p suppressHydrationWarning>
+            © {year} {t("landing.footerRights")}
+          </p>
           <button
             type="button"
             onClick={toTop}
