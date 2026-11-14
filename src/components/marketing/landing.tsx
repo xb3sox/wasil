@@ -8,19 +8,17 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Hero } from "./hero";
 import { SiteHeader } from "./site-header";
-import {
-  Capabilities,
-  Comparison,
-  Faq,
-  FactsBand,
-  Features,
-  FinalCta,
-  HowItWorks,
-  Pricing,
-  SiteFooter,
-  Solutions,
-  TrustStrip,
-} from "./sections";
+import { FactsBand } from "./sections/facts-band";
+import { TrustStrip } from "./sections/trust-strip";
+import { Features } from "./sections/features";
+import { HowItWorks } from "./sections/how-it-works";
+import { Solutions } from "./sections/solutions";
+import { Comparison } from "./sections/comparison";
+import { Capabilities } from "./sections/capabilities";
+import { Pricing } from "./sections/pricing";
+import { Faq } from "./sections/faq";
+import { FinalCta } from "./sections/final-cta";
+import { SiteFooter } from "./sections/site-footer";
 import { useI18n } from "@/lib/i18n";
 
 export function Landing() {

@@ -1,0 +1,71 @@
+"use client";
+
+/* ── How it works ────────────────────────────────────────────────── */
+
+import { motion, useReducedMotion } from "framer-motion";
+import { FlaskConical, FolderUp, PenLine, Rocket, type LucideIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
+import { fmtNumber } from "@/lib/format";
+import { Reveal, SectionHead, TILE_SURFACE } from "./shared";
+
+const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
+  { icon: PenLine, titleKey: "landing.howStep1Title", descKey: "landing.howStep1Desc" },
+  { icon: FolderUp, titleKey: "landing.howStep2Title", descKey: "landing.howStep2Desc" },
+  { icon: FlaskConical, titleKey: "landing.howStep3Title", descKey: "landing.howStep3Desc" },
+  { icon: Rocket, titleKey: "landing.howStep4Title", descKey: "landing.howStep4Desc" },
+];
+
+export function HowItWorks() {
+  const { t, lang } = useI18n();
+  const reduce = useReducedMotion();
+  return (
+    <section id="how" tabIndex={-1} className="scroll-mt-24 bg-muted/40 py-16 md:py-24 focus-visible:outline-none">
+      <div className="mx-auto max-w-7xl px-4">
+        <SectionHead eyebrow={t("landing.howEyebrow")} title={t("landing.howTitle")} sub={t("landing.howSub")} />
+        <div className="relative isolate mt-12">
+          {/* Desktop connector rail (lg only): dashed line behind the step
+              chips, visible in the gaps between cards. isolate + -z-10 keep it
+              under the cards even mid-Reveal. transform-origin follows the
+              reading direction; a static line renders under reduced motion. */}
+          {reduce ? (
+            <div
+              aria-hidden
+              className="absolute top-[45px] hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
+            />
+          ) : (
+            <motion.div
+              aria-hidden
+              className="absolute top-[45px] hidden start-[12.5%] end-[12.5%] border-t-2 border-dashed border-primary/30 lg:block"
+              initial={{ scaleX: 0 }}
+              whileInView={{ scaleX: 1 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.9, ease: "easeOut" }}
+              style={{ transformOrigin: lang === "ar" ? "right" : "left" }}
+            />
+          )}
+          <ol className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            {STEPS.map((step, i) => (
+              <li key={step.titleKey}>
+                <Reveal delay={i * 0.08} className="h-full">
+                  <article className={cn(TILE_SURFACE, "p-6")}>
+                    <div className="flex items-start justify-between">
+                      <span className="flex size-11 items-center justify-center rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-sm">
+                        {fmtNumber(i + 1, lang)}
+                      </span>
+                      <step.icon className="size-5 text-muted-foreground/60" aria-hidden />
+                    </div>
+                    <h3 className="mt-4 text-lg font-bold">
+                      {fmtNumber(i + 1, lang)}. {t(step.titleKey)}
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
+                  </article>
+                </Reveal>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    </section>
+  );
+}

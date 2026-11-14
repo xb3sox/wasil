@@ -5,6 +5,53 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-088] — 2026-11-14 — Homepage premium pass: scroll-reactive header + section polish
+
+- **Scroll-reactive header**: one passive rAF-throttled listener drives (a)
+  glass intensification (`shadow-lg shadow-foreground/5`) once scrolled, (b)
+  a reading-progress hairline riding the header's bottom border —
+  `scaleX` with `origin-left rtl:origin-right` so it grows from the reading
+  start in both directions, and (c) scroll-spy: the section under a 35%-viewport
+  reading line gets `text-foreground` + a 2px primary underline +
+  `aria-current="location"` on desktop, a tinted row in the mobile Sheet.
+  SSR-neutral initial state; header height unchanged (anchor offsets stable).
+- **Trust strip**: persona row rebuilt with an initials `Avatar` fallback
+  (shadcn avatar; first letters of the first two words — Arabic and Latin)
+  and stacked name/role hierarchy; no fabricated photos, honesty note stands.
+- **Comparison** rows get a hover tint; **popular plan** card gains a
+  `from-primary/[0.07]` vertical wash on top of the existing ring/badge.
+- No new dependencies; BorderBeam stays banned (082); hero keeps its single
+  spotlight moment (one motion moment per screen).
+- Gates: tsc 0 / lint 0e / 289 tests; browser AR/EN × light/dark × 1440px +
+  390px — scroll-spy + hairline direction verified both ways, avatar
+  initials render, no overflow, no console errors.
+
+## [ISSUE-087] — 2026-11-14 — Repo hygiene: split the four oversized view/section files
+
+- **settings-view.tsx 1979 → 58-line shell + 6 tab files** (workspace/team/
+  data/integrations/audit/security; constants co-located with their only
+  consumer; `key={activeOrg?.id}` reset + settings-dirty coupling intact;
+  integrations tab gating unchanged).
+- **agent-detail.tsx 1928 → 411-line container + 5 tab files + pure
+  `custom-actions.ts`** (121 lines of draft/validate/wire logic, no React);
+  dropped the vestigial local `CustomAction`/`WidgetConfigEx`/`AgentActionsEx`
+  aliases in favor of `@/lib/types` after verifying they were superseded;
+  dirty-tab guard + GatedButton stay in the container.
+- **inbox-view.tsx 1199 → 408-line orchestrator + 5 presentational files**
+  (list/chat/details panes + lead-create-inline + shared helpers); ALL state,
+  queries, mutations and the consume-once deep-link logic stay in the
+  orchestrator; `MessageScrollerProvider key` + query-key namespacing intact.
+- **marketing/sections.tsx 935 → deleted**; `marketing/sections/` now holds
+  one file per landing section (facts-band, trust-strip, features,
+  how-it-works, solutions, comparison, capabilities, pricing, faq,
+  final-cta, site-footer) + `shared.tsx` (scrollToSection, TILE_SURFACE,
+  Reveal, SectionHead, IconTile). Importers (landing, site-header) updated.
+- Pure verbatim extraction (sed line-range copies diffed against originals);
+  zero-prop app-shell contracts untouched; no barrels; one-way layering;
+  largest repo file now 763 lines.
+- Gates: tsc 0 (after every split) / lint 0e / 289 tests; browser smoke
+  AR/EN × light/dark × mobile.
+
 ## [ISSUE-086] — 2026-11-14 — Landing demo widget self-heals on an unseeded DB
 
 - **Found live**: `POST /api/widget/public-demo/session` 404 — on a DB that

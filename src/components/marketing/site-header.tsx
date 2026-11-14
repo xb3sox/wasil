@@ -8,6 +8,7 @@ import { Menu, Moon, Sun } from "lucide-react";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   Sheet,
   SheetContent,
@@ -16,7 +17,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { useI18n } from "@/lib/i18n";
-import { scrollToSection } from "./sections";
+import { scrollToSection } from "./sections/shared";
 
 const NAV_ITEMS = [
   { id: "features", key: "landing.navFeatures" },
@@ -42,6 +43,44 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
   // first client render identical (disabled placeholder) behind `mounted`.
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
+
+  // Scroll-reactive chrome: one passive rAF-throttled listener drives the
+  // glass intensification, the reading-progress hairline, and the scroll-spy
+  // highlight. Initial state is all-neutral so SSR and first render match.
+  const [scrolled, setScrolled] = React.useState(false);
+  const [progress, setProgress] = React.useState(0);
+  const [activeId, setActiveId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const y = window.scrollY;
+      setScrolled(y > 8);
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      setProgress(max > 0 ? Math.min(1, y / max) : 0);
+      // Scroll-spy: the last section whose top crossed the reading line at
+      // 35% viewport height wins. Above the first section → nothing active.
+      const line = y + window.innerHeight * 0.35;
+      let current: string | null = null;
+      for (const item of NAV_ITEMS) {
+        const el = document.getElementById(item.id);
+        if (el && el.getBoundingClientRect().top + y <= line) current = item.id;
+      }
+      setActiveId(current);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
 
   const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
 
@@ -71,7 +110,12 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
   };
 
   return (
-    <header className="glass sticky top-0 z-50 border-b">
+    <header
+      className={cn(
+        "glass sticky top-0 z-50 border-b transition-shadow duration-300",
+        scrolled && "shadow-lg shadow-foreground/5",
+      )}
+    >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4">
         <button
           type="button"
@@ -84,16 +128,32 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
         </button>
 
         <nav aria-label={t("landing.a11yMainNav")} className="hidden items-center gap-1 md:flex">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => scrollToSection(item.id)}
-              className="rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              {t(item.key)}
-            </button>
-          ))}
+          {NAV_ITEMS.map((item) => {
+            const active = activeId === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToSection(item.id)}
+                aria-current={active ? "location" : undefined}
+                className={cn(
+                  "relative rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  active ? "text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {t(item.key)}
+                {/* Reading-position indicator — a quiet 2px underline under the
+                    section the visitor is currently viewing. */}
+                <span
+                  aria-hidden
+                  className={cn(
+                    "absolute inset-x-2.5 bottom-0.5 h-0.5 rounded-full bg-primary transition-opacity duration-200",
+                    active ? "opacity-100" : "opacity-0",
+                  )}
+                />
+              </button>
+            );
+          })}
         </nav>
 
         <div className="flex items-center gap-1.5">
@@ -146,19 +206,26 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                 </SheetTitle>
               </SheetHeader>
               <nav aria-label={t("landing.a11yMainNav")} className="flex flex-col gap-1 px-4">
-                {NAV_ITEMS.map((item) => (
-                  <a
-                    key={item.id}
-                    href={`#${item.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      goSection(item.id);
-                    }}
-                    className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  >
-                    {t(item.key)}
-                  </a>
-                ))}
+                {NAV_ITEMS.map((item) => {
+                  const active = activeId === item.id;
+                  return (
+                    <a
+                      key={item.id}
+                      href={`#${item.id}`}
+                      aria-current={active ? "location" : undefined}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        goSection(item.id);
+                      }}
+                      className={cn(
+                        "rounded-lg px-3 py-2.5 text-sm font-medium transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                        active ? "bg-accent/50 text-foreground" : "text-muted-foreground",
+                      )}
+                    >
+                      {t(item.key)}
+                    </a>
+                  );
+                })}
               </nav>
               <div className="px-4 pb-2">
                 <Button
@@ -186,6 +253,16 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
             </SheetContent>
           </Sheet>
         </div>
+      </div>
+
+      {/* Reading-progress hairline — grows from the inline reading start in
+          both directions (origin follows dir), riding the header's bottom
+          border. aria-hidden: purely decorative. */}
+      <div aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
+        <div
+          className="h-full w-full origin-left bg-gradient-to-r from-primary via-primary to-accent transition-transform duration-150 ease-out rtl:origin-right"
+          style={{ transform: `scaleX(${progress})` }}
+        />
       </div>
     </header>
   );
