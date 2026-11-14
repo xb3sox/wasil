@@ -5,6 +5,25 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-096] — 2026-11-14 — Publish failure 16:44 diagnosed: mid-edit source overlap; committed tree rebuilds clean
+
+- **What happened**: the user's re-publish ran `.zscripts/build.sh` at 16:44:33 and
+  the build aborted in-sandbox without an artifact (watchdog: "build ended without a
+  fresh artifact"). External link kept the ISSUE-094 platform-side instant-500.
+- **Root cause (reconstructed)**: the publish window overlapped the ISSUE-095 editing
+  session (16:42–16:51; commit 936e92c at 16:51:09). A mid-edit tree fails `next
+  build` in seconds — matching the single-db-checkpoint signature (build processes
+  alive ≲30s). No OOM after 16:07 (dmesg); no leftover build dir (platform cleanup).
+- **Decisive experiment**: coordinated rebuild (ISSUE-071 protocol, watchdog v5
+  live) of the committed tree at 17:16 → **exit 0, 56MB tarball, 3170 entries**,
+  hostname pin + packaged DB + no-WAL verified; watchdog swapped :3000 to the fresh
+  artifact (`/` + `/api/health` 200).
+- **Verdict**: repo-side publish chain healthy end-to-end; the 16:44 build failure
+  was caused by building a mid-edit tree (since superseded by the ISSUE-095 commit);
+  the external 500 remains the platform deploy hop (ISSUE-094 verdict, unchanged).
+- **Guard**: publish between agent turns (clean `git status`) — a publish during
+  active source editing races the tree.
+
 ## [ISSUE-095] — 2026-11-14 — Inbox three-pane overflow: header under details pane + 94px chat collapse in the lg band
 
 - **Found by measured audit** of the production artifact during the
