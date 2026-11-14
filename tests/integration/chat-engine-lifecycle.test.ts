@@ -23,11 +23,11 @@ import {
  * ESCALATION_REASONS) stays REAL via importOriginal.
  *
  * Pins:
- *  - SSE wire contract (chat-engine.ts sseStream): frames are `data: {...}\n\n`
+ *  - SSE wire contract (src/lib/server/sse.ts sseStream): frames are `data: {...}\n\n`
  *    JSON lines; a `meta` frame comes first, `delta` frames carry the reply, a
  *    `done` frame closes the turn, and the raw body terminates with the
  *    sentinel `data: [DONE]\n\n`.
- *  - Usage reservation lifecycle (chat-engine.ts:364-395, usage settle): a
+ *  - Usage reservation lifecycle (chat-engine.ts:99-130, usage settle): a
  *    UsageRecord(op=CHAT, billableUnits=1) is RESERVED before generation and
  *    SETTLED after with the actual token counts + estimateCost — billable
  *    units stay at the reserved 1.
@@ -35,7 +35,7 @@ import {
  *    turns never bill — the finally's settleReservation() release), the visitor
  *    message row survives (never lose customer text), no AI row is persisted,
  *    and the stream still terminates with a localized INTERNAL error frame.
- *  - Directive scrubbing (chat-engine.ts:110-180): [[LEAD]]/[[ESCALATE]]
+ *  - Directive scrubbing (src/lib/server/directives.ts:3-75): [[LEAD]]/[[ESCALATE]]
  *    payloads are stripped from BOTH the live stream and the persisted row —
  *    the two paths must never diverge (the historical leak).
  */

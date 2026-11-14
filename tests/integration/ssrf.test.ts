@@ -5,10 +5,11 @@ import { HttpError } from "@/lib/server/http";
 /**
  * ISSUE-031 integration suite — SSRF blocklist for user-registered webhook
  * URLs (server later dereferences them from the delivery path).
- * Pins: src/lib/server/ingest.ts:178-189 (BLOCKED_HOST_PATTERNS), :192-210
+ * Pins: src/lib/server/fetch-guard.ts:7-18 (BLOCKED_HOST_PATTERNS), :20-51
  * (isPrivateIp — loopback/private/link-local/CGNAT/IPv4-mapped-IPv6, unknown
- * family fails closed), :227-248 (assertSafeWebhookUrl — HTTP(S)-only scheme,
- * hostname range check; pure — no DNS, no network).
+ * family fails closed), :53-89 (assertSafeWebhookUrl — HTTP(S)-only scheme,
+ * hostname range check; pure — no DNS, no network). ISSUE-087 moved the
+ * guards out of ingest.ts; its facade re-exports them unchanged.
  */
 
 const expectBlocked = (url: string) => {
@@ -24,7 +25,7 @@ const expectBlocked = (url: string) => {
   throw new Error(`[tests] expected ${url} to be rejected by the SSRF blocklist`);
 };
 
-describe("guardedPublicFetch (ingest.ts) — redirect hop header policy (R3 SEC-1)", () => {
+describe("guardedPublicFetch (fetch-guard.ts) — redirect hop header policy (R3 SEC-1)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -83,7 +84,7 @@ describe("guardedPublicFetch (ingest.ts) — redirect hop header policy (R3 SEC-
   });
 });
 
-describe("assertSafeWebhookUrl (ingest.ts:227) — rejects internal targets", () => {
+describe("assertSafeWebhookUrl (fetch-guard.ts:68) — rejects internal targets", () => {
   it("rejects loopback and localhost hostnames", () => {
     expectBlocked("http://127.0.0.1:8080/admin");
     expectBlocked("http://localhost:3000/api");

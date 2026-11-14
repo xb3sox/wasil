@@ -46,7 +46,7 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 - Server guard matrix (`src/lib/server/guard.ts` ↔ `src/components/app/app-shell.tsx`)
   and CSRF proof (D15) are do-not-regress invariants.
 - Chat directive tokens (`[[LEAD]]` `[[APPT]]` `[[ESCALATE]]`) are parsed by
-  `src/lib/server/chat-engine.ts:107` (`DIRECTIVE_TOKEN_RE`) — never rename the tokens
+  `src/lib/server/directives.ts:3` (`DIRECTIVE_TOKEN_RE`) — never rename the tokens
   or scrub them from persisted rows; they drive the human-handoff contract.
 
 ## UI engineering (shadcn — read the skill first)
