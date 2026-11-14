@@ -20,315 +20,31 @@
 //   staff replies arrive as senderType AGENT, conversation.handlingMode flips
 //   to "HUMAN" on takeover — all three are honest handoff signals.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ThumbsDown, ThumbsUp } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sharepage } from "@/lib/i18n/dicts/sharepage";
 import {
-  MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
-  MessageScrollerProvider, MessageScrollerViewport,
-} from "@/components/ui/message-scroller";
-import { Bubble, BubbleContent } from "@/components/ui/bubble";
-import { Marker, MarkerContent } from "@/components/ui/marker";
+  fetchThread,
+  getVisitorId,
+  isEscalationNotice,
+  LANG_KEY,
+  loadSavedSession,
+  newId,
+  POLL_MS,
+  readSse,
+  rowToMsg,
+  saveSession,
+  sseErrorCopy,
+} from "./chat-session";
+import type { ChatMsg, SessionInfo, SharePageConfig, ThreadResponse } from "./chat-session";
+import { CHROME } from "./chat-chrome";
+import { ChatHeader } from "./chat-header";
+import { ChatMessages } from "./chat-messages";
+import { ChatComposer } from "./chat-composer";
 
-// R3 (FN-1): code-keyed localized copy for SSE error frames — mirrors the
-// embedded widget's ERR_COPY (public/widget.js) so both visitor surfaces say
-// the same thing. The frame's code was previously dropped and every failure
-// (paused agent, exhausted quota, rate limit…) showed the generic line.
-const SSE_ERROR_COPY: Record<string, Record<"ar" | "en", string>> = {
-  RATE_LIMIT: {
-    ar: "عدد كبير من المحاولات — انتظر قليلًا ثم أعد المحاولة",
-    en: "Too many attempts — wait a moment and try again",
-  },
-  QUOTA_EXCEEDED: {
-    ar: "وصل هذا الوكيل إلى حد رسائله الشهري — حاول لاحقًا",
-    en: "This agent reached its monthly message limit — try later",
-  },
-  AGENT_PAUSED: {
-    ar: "هذا الوكيل متوقف مؤقتًا — جرّب لاحقًا",
-    en: "This agent is paused — try again later",
-  },
-  AGENT_ARCHIVED: {
-    ar: "هذا الوكيل لم يعد متاحًا",
-    en: "This agent is no longer available",
-  },
-  HUMAN_HANDLING: {
-    ar: "أحد أعضاء فريقنا سيرد عليك هنا قريبًا",
-    en: "One of our team members will reply here shortly",
-  },
-  NOT_FOUND: {
-    ar: "المحادثة غير متاحة الآن",
-    en: "This conversation is no longer available",
-  },
-  VALIDATION: {
-    ar: "الرسالة غير صالحة",
-    en: "That message is not valid",
-  },
-  AI_PROVIDER: {
-    ar: "تعذر توليد الرد الآن — حاول مرة أخرى",
-    en: "Could not generate a reply — please try again",
-  },
-  AI_EMPTY: {
-    ar: "لم يتم توليد رد — أعد المحاولة",
-    en: "No reply was generated — please try again",
-  },
-  INTERNAL: {
-    ar: "حدث خطأ غير متوقع — أعد المحاولة",
-    en: "Something went wrong — please try again",
-  },
-};
-
-function sseErrorCopy(code: unknown, lang: "ar" | "en"): string | null {
-  const key = typeof code === "string" ? code : "";
-  return SSE_ERROR_COPY[key]?.[lang] ?? null;
-}
-
-export interface SharePageConfig {
-  displayName: string;
-  avatarInitial: string;
-  welcomeMessage: string;
-  /** Validated hex color (server-side) — used for header bar, bubbles, buttons. */
-  color: string;
-  suggestedPrompts: string[];
-  showBranding: boolean;
-}
-
-interface ChatMsg {
-  /** Client-local identity (also the React key). */
-  key: string;
-  role: "user" | "assistant" | "system";
-  content: string;
-  /** Streaming placeholder until the first delta arrives. */
-  pending?: boolean;
-  /** Persisted server message id (SSE "done" / poll row) — unlocks CSAT. */
-  serverId?: string;
-  /** AGENT (human staff) reply — never gets CSAT thumbs, like the widget. */
-  staff?: boolean;
-  rating?: "UP" | "DOWN";
-  /** Persisted thumbs-down comment (hydrated from the thread). */
-  note?: string;
-  /** Thumbs-down comment draft — client-local, per message. */
-  noteDraft?: string;
-  /** Thumbs-down comment submitted — the form swaps to a thanks line. */
-  noteSent?: boolean;
-}
-
-interface SessionInfo {
-  conversationId: string;
-  sessionToken: string;
-  visitorId: string;
-}
-
-/** Row shape returned by POST /api/widget/[publicId]/messages. */
-interface ThreadMessage {
-  id: string;
-  senderType: string;
-  content: string;
-  createdAt?: string;
-  rating?: "UP" | "DOWN" | null;
-  ratingNote?: string | null;
-}
-
-interface ThreadResponse {
-  status?: string;
-  handlingMode?: string;
-  messages: ThreadMessage[];
-}
-
-const SS_KEY = "wasil_share_session";
-
-/** Fixed-light chrome palette (DS-13) — the share page is a DELIBERATE
- *  fixed-light surface (it renders on arbitrary merchant sites with no
- *  dashboard theme context), so app tokens are intentionally not used here.
- *  The values live in this one object instead of scattered gray and emerald
- *  literals, keeping the documented exception auditable. The merchant brand
- *  color stays inline (config.color — server-validated hex). */
-const CHROME = {
-  pageBg: "bg-[#f6f7f8]",
-  surface: "bg-white",
-  surfaceTranslucent: "bg-white/70",
-  heading: "text-gray-900",
-  body: "text-gray-700",
-  secondary: "text-gray-600",
-  muted: "text-gray-500",
-  placeholder: "text-gray-400",
-  border: "border-gray-200",
-  fieldBg: "bg-gray-50",
-  fieldFocus: "focus:border-gray-300",
-  online: "bg-emerald-500",
-  hover: "hover:bg-black/5",
-  hoverSecondary: "hover:text-gray-600",
-  error: "text-red-600",
-  onBrand: "text-white",
-  focusSurface: "focus:bg-white",
-  focusHeading: "focus:text-gray-900",
-} as const;
-const LANG_KEY = "wasil_share_lang";
-const POLL_MS = 6000;
-/** Escalation SYSTEM row markers persisted by the chat engine (ar + en). */
-const ESCALATION_MARKERS = ["تم تحويل المحادثة", "transferred to the team"];
-
-/** IDs ≥8 chars — the widget session route validates visitorId min 8. */
-function newId(): string {
-  try {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-      return crypto.randomUUID();
-    }
-  } catch {
-    /* fall through */
-  }
-  return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-}
-
-function getVisitorId(): string {
-  try {
-    const k = "wasil_share_visitor";
-    const existing = window.sessionStorage.getItem(k);
-    if (existing) return existing;
-    const id = newId();
-    window.sessionStorage.setItem(k, id);
-    return id;
-  } catch {
-    return newId(); // private mode — in-memory only
-  }
-}
-
-/** Session triple for THIS agent+visitor, from sessionStorage (survives reload). */
-function loadSavedSession(publicId: string, visitorId: string): { conversationId: string; sessionToken: string } | null {
-  try {
-    const raw = window.sessionStorage.getItem(SS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (parsed.publicId !== publicId || parsed.visitorId !== visitorId) return null;
-    if (typeof parsed.conversationId !== "string" || typeof parsed.sessionToken !== "string") return null;
-    return { conversationId: parsed.conversationId, sessionToken: parsed.sessionToken };
-  } catch {
-    return null;
-  }
-}
-
-function saveSession(publicId: string, visitorId: string, conversationId: string, sessionToken: string): void {
-  try {
-    window.sessionStorage.setItem(SS_KEY, JSON.stringify({ publicId, visitorId, conversationId, sessionToken }));
-  } catch {
-    /* private mode — session lives in memory for this page view only */
-  }
-}
-
-/**
- * Fetches the visitor-visible thread. Returns null on ANY failure (network,
- * HTTP status, malformed payload) — callers treat null as "skip silently".
- */
-async function fetchThread(publicId: string, s: SessionInfo): Promise<ThreadResponse | null> {
-  try {
-    const res = await fetch(`/api/widget/${publicId}/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ conversationId: s.conversationId, sessionToken: s.sessionToken }),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as Record<string, unknown>;
-    if (!Array.isArray(data.messages)) return null;
-    return { status: data.status as string | undefined, handlingMode: data.handlingMode as string | undefined, messages: data.messages as ThreadMessage[] };
-  } catch {
-    return null;
-  }
-}
-
-function isEscalationNotice(row: ThreadMessage): boolean {
-  return row.senderType === "SYSTEM" && ESCALATION_MARKERS.some((marker) => row.content.includes(marker));
-}
-
-function rowToMsg(row: ThreadMessage): ChatMsg | null {
-  const key = `srv-${row.id}`;
-  switch (row.senderType) {
-    case "VISITOR":
-      return { key, role: "user", content: row.content };
-    case "AI":
-      // Hydrate the persisted CSAT mark so thumbs show as already-rated
-      // after a reload instead of silently re-arming (double-rating bug).
-      return {
-        key,
-        role: "assistant",
-        content: row.content,
-        serverId: row.id,
-        rating: row.rating ?? undefined,
-        note: row.ratingNote ?? undefined,
-        noteSent: row.ratingNote ? true : undefined,
-      };
-    case "AGENT":
-      return { key, role: "assistant", content: row.content, serverId: row.id, staff: true };
-    case "SYSTEM":
-      return { key, role: "system", content: row.content };
-    default:
-      return null;
-  }
-}
-
-// ── Inline icons (no extra deps; mirrored via scaleX(-1) in RTL) ────────────
-
-function SendIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
-      <path d="m22 2-7 20-4-9-9-4Z" />
-      <path d="M22 2 11 13" />
-    </svg>
-  );
-}
-
-function ThumbIcon({ down, ...props }: React.SVGProps<SVGSVGElement> & { down?: boolean }) {
-  // Lucide's standard thumbs — the previous hand-rolled paths were mangled
-  // (mixed up/down geometry) and rendered as deformed blobs in the chat.
-  return down ? <ThumbsDown {...props} /> : <ThumbsUp {...props} />;
-}
-
-function DownloadIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <path d="m7 10 5 5 5-5" />
-      <path d="M12 15V3" />
-    </svg>
-  );
-}
-
-function UsersIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </svg>
-  );
-}
-
-/** Streaming-safe SSE reader: newline-delimited `data: {json}` frames. */
-async function readSse(res: Response, onEvent: (ev: Record<string, unknown>) => void): Promise<void> {
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  const handleLine = (line: string) => {
-    const t = line.trim();
-    if (!t.startsWith("data:")) return;
-    const payload = t.slice(5).trim();
-    if (!payload || payload === "[DONE]") return;
-    try {
-      onEvent(JSON.parse(payload) as Record<string, unknown>);
-    } catch {
-      /* skip malformed frame — never crash the page on a bad chunk */
-    }
-  };
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) handleLine(line);
-  }
-  buffer += decoder.decode();
-  if (buffer.trim()) handleLine(buffer);
-}
+// SharePageConfig lives with the session data types so the section components
+// can type their config prop without importing this orchestrator — page.tsx
+// keeps importing it from here unchanged.
+export type { SharePageConfig } from "./chat-session";
 
 export default function ChatClient({
   publicId,
@@ -672,247 +388,39 @@ export default function ChatClient({
       >
         {strings.skipToChat}
       </a>
-      {/* ── Header ── */}
-      <header className="shrink-0 bg-white">
-        <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
-          <div
-            className="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white"
-            style={{ backgroundColor: config.color }}
-            aria-hidden
-          >
-            {config.avatarInitial}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className={`truncate text-sm font-semibold ${CHROME.heading}`}>{config.displayName}</p>
-            <p className={`flex items-center gap-1.5 text-xs ${CHROME.placeholder}`}>
-              <span className={`inline-block h-1.5 w-1.5 rounded-full ${CHROME.online}`} aria-hidden />
-              {strings.onlineNow}
-            </p>
-          </div>
-          {/* Header actions — 44px (h-11) touch targets, mobile-first */}
-          <button
-            type="button"
-            onClick={downloadTranscript}
-            disabled={!canDownload}
-            aria-label={strings.saveTranscript}
-            title={strings.saveTranscript}
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${CHROME.muted} transition-colors ${CHROME.hover} hover:text-gray-700 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent`}
-          >
-            <DownloadIcon className="h-[18px] w-[18px]" />
-            <span className="sr-only">{strings.saveTranscript}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => applyLang(rtl ? "en" : "ar")}
-            aria-label={strings.langToggle}
-            title={strings.langToggle}
-            className={`flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold ${CHROME.secondary} transition-colors ${CHROME.hover} hover:text-gray-800`}
-          >
-            {rtl ? "English" : "العربية"}
-          </button>
-        </div>
-        <div className="h-1 w-full" style={{ backgroundColor: config.color }} aria-hidden />
-      </header>
-
-      {/* ── Messages — MessageScroller owns follow + jump-to-latest ── */}
-      <MessageScrollerProvider autoScroll defaultScrollPosition="end">
-        <MessageScroller className="h-auto min-h-0 flex-1">
-          <MessageScrollerViewport className="overscroll-contain">
-            <MessageScrollerContent
-              className="mx-auto flex w-full max-w-2xl flex-col gap-2 px-4 py-4"
-              aria-label={config.displayName}
-            >
-              {messages.map((m) => (
-                <MessageScrollerItem key={m.key} messageId={m.key}>
-                {m.role === "user" ? (
-                  <Bubble align="end" variant="outline" className="max-w-[85%] border-none shadow-none">
-                    <BubbleContent
-                      className="rounded-2xl px-4 py-2.5 text-sm leading-relaxed text-white"
-                      style={{ backgroundColor: config.color }}
-                    >
-                      <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
-                    </BubbleContent>
-                  </Bubble>
-                ) : m.role === "system" ? (
-                  <Marker className="justify-center">
-                    <MarkerContent
-                      dir="auto"
-                      className={`w-fit max-w-full rounded-full ${CHROME.border} ${CHROME.surfaceTranslucent} px-3.5 py-1 text-center text-2xs leading-relaxed ${CHROME.muted}`}
-                    >
-                      {m.content}
-                    </MarkerContent>
-                  </Marker>
-                ) : (
-                  <div className="flex flex-col items-start">
-                    <Bubble align="start" variant="outline" className="max-w-[85%] border-none shadow-none">
-                      <BubbleContent
-                        className={`rounded-2xl border px-4 py-2.5 text-sm leading-relaxed ${CHROME.heading}`}
-                        style={{ backgroundColor: assistantTint, borderColor: assistantBorder }}
-                      >
-                        {m.pending && !m.content ? (
-                          <>
-                            <TypingDots color={config.color} />
-                            <span className="sr-only">{strings.thinking}</span>
-                          </>
-                        ) : (
-                          <div dir="auto" className="whitespace-pre-wrap break-words">{m.content}</div>
-                        )}
-                      </BubbleContent>
-                    </Bubble>
-                    {/* CSAT — per-message thumbs on persisted AI replies only
-                        (never staff replies, mirroring the widget) */}
-                    {m.serverId && !m.pending && !m.staff && (
-                      <div className="mt-1 flex items-center gap-1">
-                        <button
-                          type="button"
-                          aria-label={strings.rateUp}
-                          title={strings.rateUp}
-                          disabled={!!m.rating}
-                          aria-pressed={m.rating === "UP"}
-                          onClick={() => rate(m.key, m.serverId!, "UP")}
-                          className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:cursor-default sm:h-9 sm:w-9 ${
-                            m.rating === "UP" ? CHROME.onBrand : `${CHROME.placeholder} ${CHROME.hover} ${CHROME.hoverSecondary}`
-                          }`}
-                          style={m.rating === "UP" ? { backgroundColor: config.color } : undefined}
-                        >
-                          <ThumbIcon className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={strings.rateDown}
-                          title={strings.rateDown}
-                          disabled={!!m.rating}
-                          aria-pressed={m.rating === "DOWN"}
-                          onClick={() => rate(m.key, m.serverId!, "DOWN")}
-                          className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:cursor-default sm:h-9 sm:w-9 ${
-                            m.rating === "DOWN" ? CHROME.onBrand : `${CHROME.placeholder} ${CHROME.hover} ${CHROME.hoverSecondary}`
-                          }`}
-                          style={m.rating === "DOWN" ? { backgroundColor: config.color } : undefined}
-                        >
-                          <ThumbIcon down className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-                </MessageScrollerItem>
-              ))}
-
-              {/* Prompt starters (Chatbase parity) — before the first user message */}
-              {showSuggestions && config.suggestedPrompts.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {config.suggestedPrompts.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => send(p)}
-                      className={`rounded-full ${CHROME.surface} px-3.5 py-2 text-start text-xs leading-relaxed ${CHROME.body} transition-colors ${CHROME.hover}`}
-                      style={{ borderColor: assistantBorder }}
-                      dir="auto"
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-          <MessageScrollerButton direction="end" className="size-11 sm:size-9" endLabel={strings.jumpToEnd} />
-        </MessageScroller>
-      </MessageScrollerProvider>
-
-      {/* ── Composer ── */}
-      <footer className="shrink-0 bg-white">
-        <div className="mx-auto w-full max-w-2xl px-4">
-          {bootFailed ? (
-            <div className="flex flex-col items-center gap-2 py-4 text-center">
-              <p className={`text-sm ${CHROME.muted}`}>{strings.sessionError}</p>
-              <button
-                type="button"
-                onClick={() => setBootNonce((n) => n + 1)}
-                className="rounded-full px-4 py-2 text-sm font-medium text-white"
-                style={{ backgroundColor: config.color }}
-              >
-                {strings.retry}
-              </button>
-            </div>
-          ) : (
-            <>
-              {/* Handoff banner — real server signals only (see mergeThread) */}
-              {humanJoined && (
-                <div role="status" className="px-1 pt-2">
-                  <div
-                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed ${CHROME.body}`}
-                    style={{ borderColor: assistantBorder, backgroundColor: assistantTint }}
-                  >
-                    <UsersIcon className="size-4 shrink-0" style={{ color: config.color }} />
-                    <span>{strings.humanJoined}</span>
-                  </div>
-                </div>
-              )}
-              {error && <p className={`px-1 pt-2 text-xs ${CHROME.error}`} role="alert">{error}</p>}
-              <form
-                className="flex items-end gap-2 py-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void send(input);
-                }}
-              >
-                <textarea
-                  id="wasil-composer"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void send(input);
-                    }
-                  }}
-                  placeholder={strings.inputPlaceholder}
-                  aria-label={strings.messageInputLabel}
-                  rows={1}
-                  maxLength={2000}
-                  disabled={!session || sending}
-                  // Focus ring picks up the agent's brand color through the
-                  // ring-color custom property — always visible, never placeholder-only.
-                  className={`max-h-28 min-h-11 flex-1 resize-none rounded-2xl ${CHROME.border} ${CHROME.fieldBg} px-4 py-2.5 text-base leading-relaxed ${CHROME.heading} outline-none transition-colors placeholder:text-gray-400 ${CHROME.fieldFocus} focus:ring-2 disabled:opacity-60`}
-                  style={{ "--tw-ring-color": config.color } as React.CSSProperties}
-                  dir="auto"
-                />
-                <button
-                  type="submit"
-                  aria-label={strings.send}
-                  disabled={!session || sending || !input.trim()}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
-                  style={{ backgroundColor: config.color }}
-                >
-                  <SendIcon className="size-5 flip-rtl" />
-                </button>
-              </form>
-            </>
-          )}
-          {config.showBranding && (
-            // F-18: gray-500 (was gray-400) meets AA contrast on the light page.
-            // dir="auto": poweredBy is a localized mixed AR/Latin string — a
-            // forced LTR base direction scrambled the Arabic run order.
-            <p className={`pb-2 text-center text-2xs ${CHROME.muted}`} dir="auto">
-              {strings.poweredBy}
-            </p>
-          )}
-        </div>
-      </footer>
+      <ChatHeader
+        config={config}
+        strings={strings}
+        rtl={rtl}
+        onToggleLang={applyLang}
+        onDownload={downloadTranscript}
+        canDownload={canDownload}
+      />
+      <ChatMessages
+        messages={messages}
+        config={config}
+        strings={strings}
+        assistantTint={assistantTint}
+        assistantBorder={assistantBorder}
+        onRate={rate}
+        onSend={send}
+        showSuggestions={showSuggestions}
+      />
+      <ChatComposer
+        config={config}
+        strings={strings}
+        session={session}
+        sending={sending}
+        input={input}
+        setInput={setInput}
+        onSend={send}
+        error={error}
+        humanJoined={humanJoined}
+        bootFailed={bootFailed}
+        onRetryBoot={() => setBootNonce((n) => n + 1)}
+        assistantTint={assistantTint}
+        assistantBorder={assistantBorder}
+      />
     </div>
-  );
-}
-
-function TypingDots({ color }: { color: string }) {
-  // Uses the global .typing-dot animation (globals.css) so the shared
-  // prefers-reduced-motion rule disables it — animate-bounce is NOT covered.
-  return (
-    <span className="flex items-center gap-1 py-1" aria-hidden>
-      {[0, 1, 2].map((i) => (
-        <span key={i} className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: color, opacity: 0.55 }} />
-      ))}
-    </span>
   );
 }

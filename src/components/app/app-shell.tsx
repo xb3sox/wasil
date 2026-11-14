@@ -1,165 +1,26 @@
 "use client";
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { cn } from "@/lib/utils";
 import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
-import { useApp, can, isView, viewToQuery, type View } from "@/lib/store";
+import { useApp, can, isView, viewToQuery } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, EmptyState, PageSpinner, UsageMeter } from "@/components/shared/ui-bits";
-import { ViewErrorBoundary } from "@/components/shared/view-error-boundary";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Progress } from "@/components/ui/progress";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/shared/brand-mark";
-import type { MembershipDTO, NotificationDTO, NotificationType, Role } from "@/lib/types";
-import {
-  Bot, BookOpen, Check, Inbox as InboxIcon, Users, CalendarDays, BarChart3, Plug, CreditCard,
-  Settings, LayoutDashboard, LogOut, Languages, Menu, Moon, Sun, ChevronDown,
-  AlertTriangle, Bell, CalendarClock, Info, UserPlus, ShieldCheck, X, LifeBuoy,
-} from "lucide-react";
-import { AgentsView } from "./agents/agents-view";
-import { AgentDetail } from "./agents/agent-detail";
-import { KnowledgeView } from "./knowledge/knowledge-view";
-import { InboxView } from "./inbox/inbox-view";
-import dynamic from "next/dynamic";
-
-// PageSpinner's label is required (A11Y-01) and the dynamic() fallbacks below
-// render at module scope — this wrapper is the component that reaches useI18n.
-function LocalizedPageSpinner() {
-  const { t } = useI18n();
-  return <PageSpinner label={t("common.loading")} />;
-}
-
-// Chart-heavy / rarely-visited views are split out of the initial bundle —
-// recharts alone is ~100KB gzipped and the first paint is the overview, not
-// analytics. ssr:false: this shell is a client SPA already mounted on the
-// client, and the lazy chunks need window anyway.
-// Overview joins the lazy set too (ARCH-03): its hero carries recharts, so
-// without the split the very first paint still paid for the chart bundle.
-// The admin/business surfaces (leads, appointments, channels, settings) and
-// the help center follow the same policy — none of them is the first paint
-// and each pulls its own dep weight. Inbox and the agents cluster (view +
-// detail) stay eager: inbox is the highest-frequency work surface and agent
-// detail opens straight from agent cards on the eager agents view.
-const OverviewView = dynamic(() => import("./overview/overview-view").then((m) => m.OverviewView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
-const AnalyticsView = dynamic(() => import("./analytics/analytics-view").then((m) => m.AnalyticsView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
-const PlatformView = dynamic(() => import("./platform/platform-view").then((m) => m.PlatformView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
-const BillingView = dynamic(() => import("./billing/billing-view").then((m) => m.BillingView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
-const LeadsView = dynamic(() => import("./leads/leads-view").then((m) => m.LeadsView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
-const AppointmentsView = dynamic(() => import("./appointments/appointments-view").then((m) => m.AppointmentsView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
-const ChannelsView = dynamic(() => import("./channels/channels-view").then((m) => m.ChannelsView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
-const SettingsView = dynamic(() => import("./settings/settings-view").then((m) => m.SettingsView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
-const HelpView = dynamic(() => import("./help/help-view").then((m) => m.HelpView), {
-  ssr: false,
-  loading: () => <LocalizedPageSpinner />,
-});
+import type { MembershipDTO, NotificationDTO } from "@/lib/types";
+import { Languages, Menu, Moon, Sun } from "lucide-react";
 import { planOf } from "@/lib/plans";
-import { fmtNumber, fmtRelative } from "@/lib/format";
-
-interface NavItem {
-  view: View;
-  icon: React.ComponentType<{ className?: string }>;
-  labelKey: string;
-  minRole: "VIEWER" | "SUPPORT_AGENT" | "AGENT_MANAGER" | "ADMIN" | "OWNER";
-  group: "work" | "intelligence" | "business" | "admin";
-  /** Hidden from (and deep-link-blocked for) non-Wasil-staff users. */
-  requiresPlatformAdmin?: boolean;
-}
-
-const NAV: NavItem[] = [
-  { view: "overview", icon: LayoutDashboard, labelKey: "nav.overview", minRole: "VIEWER", group: "work" },
-  { view: "inbox", icon: InboxIcon, labelKey: "nav.inbox", minRole: "SUPPORT_AGENT", group: "work" },
-  // Help Center: a first-class, searchable view — visible to every role.
-  { view: "help", icon: LifeBuoy, labelKey: "nav.help", minRole: "VIEWER", group: "work" },
-  { view: "agents", icon: Bot, labelKey: "nav.agents", minRole: "AGENT_MANAGER", group: "intelligence" },
-  { view: "knowledge", icon: BookOpen, labelKey: "nav.knowledge", minRole: "AGENT_MANAGER", group: "intelligence" },
-  { view: "leads", icon: Users, labelKey: "nav.leads", minRole: "SUPPORT_AGENT", group: "business" },
-  { view: "appointments", icon: CalendarDays, labelKey: "nav.appointments", minRole: "SUPPORT_AGENT", group: "business" },
-  { view: "analytics", icon: BarChart3, labelKey: "nav.analytics", minRole: "VIEWER", group: "business" },
-  { view: "channels", icon: Plug, labelKey: "nav.channels", minRole: "ADMIN", group: "admin" },
-  { view: "billing", icon: CreditCard, labelKey: "nav.billing", minRole: "ADMIN", group: "admin" },
-  { view: "settings", icon: Settings, labelKey: "nav.settings", minRole: "ADMIN", group: "admin" },
-  { view: "platform", icon: ShieldCheck, labelKey: "pl.nav", minRole: "VIEWER", group: "admin", requiresPlatformAdmin: true },
-];
-
-/**
- * View → minimum role, derived from the NAV table above — the same map that
- * drives nav filtering also gates URL deep links (?view=…), so a shared or
- * bookmarked link cannot land a lesser role inside a hidden view. agent-detail
- * is not a nav destination (opened from agent cards) — its deep links gate
- * exactly like the agents list.
- */
-const MIN_ROLE_BY_VIEW: Record<View, NavItem["minRole"]> = (() => {
-  const map = {} as Record<View, NavItem["minRole"]>;
-  for (const n of NAV) map[n.view] = n.minRole;
-  map["agent-detail"] = "AGENT_MANAGER";
-  return map;
-})();
-
-/** Views gated behind Wasil-staff status in addition to the role check. */
-const isPlatformGated = (v: View): boolean =>
-  NAV.find((n) => n.view === v)?.requiresPlatformAdmin === true;
-
-const GROUP_LABEL: Record<NavItem["group"], string> = {
-  work: "nav.groupWork",
-  intelligence: "nav.groupIntelligence",
-  business: "nav.groupBusiness",
-  admin: "nav.groupAdmin",
-};
-
-const ROLE_KEY: Record<Role, string> = {
-  OWNER: "st.roleOwner",
-  ADMIN: "st.roleAdmin",
-  AGENT_MANAGER: "st.roleAgentManager",
-  SUPPORT_AGENT: "st.roleSupportAgent",
-  VIEWER: "st.roleViewer",
-};
-
-// Notification rows reuse the nav-item icon slot contract — token colors only
-// (warning/primary/muted) so both themes stay readable.
-const NOTIF_ICON: Record<NotificationType, React.ComponentType<{ className?: string }>> = {
-  ESCALATION: AlertTriangle,
-  LEAD: UserPlus,
-  APPOINTMENT: CalendarClock,
-  SYSTEM: Info,
-};
-
-const NOTIF_ICON_CLS: Record<NotificationType, string> = {
-  ESCALATION: "bg-warning/10 text-warning",
-  LEAD: "bg-primary/10 text-primary",
-  APPOINTMENT: "bg-secondary text-secondary-foreground",
-  SYSTEM: "bg-muted text-muted-foreground",
-};
+import { fmtNumber } from "@/lib/format";
+import { NAV, MIN_ROLE_BY_VIEW, isPlatformGated } from "./shell/nav-config";
+import { ViewHost } from "./shell/view-host";
+import { NotificationsBell } from "./shell/notifications-bell";
+import { UserMenu } from "./shell/user-menu";
+import { OrgSwitcher } from "./shell/org-switcher";
+import { SidebarNav } from "./shell/sidebar-nav";
+import { UsageCard } from "./shell/usage-card";
+import { TrialBanner, type Banner } from "./shell/trial-banner";
 
 export function AppShell() {
   const { t, lang, setLang } = useI18n();
@@ -325,7 +186,6 @@ export function AppShell() {
   };
 
   const items = NAV.filter((n) => can(activeRole, n.minRole) && (!n.requiresPlatformAdmin || isPlatformAdmin));
-  const groups: NavItem["group"][] = ["work", "intelligence", "business", "admin"];
   const plan = activeOrg ? planOf(activeOrg.plan) : null;
   const usageRatio = usage.data ? usage.data.usedMessages / Math.max(1, usage.data.limitMessages) : 0;
 
@@ -335,7 +195,6 @@ export function AppShell() {
   // Trial banners gate on trialEndsAt != null (belt & braces with the plan id).
   const trialEndsAt = usage.data?.trialEndsAt ?? null;
   const daysLeft = trialEndsAt ? Math.ceil((new Date(trialEndsAt).getTime() - Date.now()) / 86_400_000) : null;
-  type Banner = { kind: string; tone: "destructive" | "warning"; body: string; cta?: boolean; progress?: number };
   let banner: Banner | null = null;
   if (usage.data?.trialExpired) {
     banner = { kind: "trial-expired", tone: "destructive", body: t("banner.trialEnded"), cta: true };
@@ -361,144 +220,27 @@ export function AppShell() {
       <div className="flex items-center gap-2.5 px-4 py-4">
         {/* Real platform logo — was a hand-rolled Sparkles chip (ISSUE-048). */}
         <BrandMark size={36} className="shadow-sm" />
-        <div className="min-w-0 flex-1">
-          {memberships.length > 1 ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="group flex min-h-11 w-full min-w-0 items-center justify-between gap-1 rounded-md px-1 py-0.5 text-start transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  aria-label={t("a11y.switchOrg")}
-                  aria-busy={switchingOrg}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold">{t("brand")}</span>
-                    <span className="block truncate text-2xs text-muted-foreground" dir="auto">{activeOrg?.name}</span>
-                  </span>
-                  {/* Flips on open; direction-neutral chevron reads correctly in RTL too. */}
-                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" aria-hidden />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-56">
-                <DropdownMenuLabel>{switchingOrg ? t("org.switching") : t("a11y.switchOrg")}</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {memberships.map((m) => (
-                  <DropdownMenuItem key={m.org.id} disabled={switchingOrg} onSelect={() => void switchOrg(m)}>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium" dir="auto">{m.org.name}</span>
-                      <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-3xs">
-                        {t(ROLE_KEY[m.role])}
-                      </Badge>
-                    </span>
-                    {m.org.id === activeOrg?.id ? <Check className="size-4 shrink-0 text-primary" aria-hidden /> : null}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            <>
-              <div className="truncate text-sm font-bold">{t("brand")}</div>
-              <div className="truncate text-2xs text-muted-foreground" dir="auto">{activeOrg?.name}</div>
-            </>
-          )}
-          {membershipsQ.isError && (
-            <button
-              type="button"
-              onClick={() => void membershipsQ.refetch()}
-              className="mt-0.5 flex items-center gap-1 text-2xs font-medium text-destructive hover:underline"
-            >
-              <AlertTriangle className="size-3 shrink-0" aria-hidden />
-              {t("common.retry")}
-            </button>
-          )}
-        </div>
+        <OrgSwitcher
+          memberships={memberships}
+          isError={membershipsQ.isError}
+          onRetry={() => void membershipsQ.refetch()}
+          activeOrg={activeOrg}
+          switchingOrg={switchingOrg}
+          onSwitch={(m) => void switchOrg(m)}
+        />
       </div>
-      <nav className="scroll-slim flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4" aria-label={t("a11y.mainNav")}>
-        {groups.map((g) => {
-          const gItems = items.filter((i) => i.group === g);
-          if (!gItems.length) return null;
-          return (
-            <div key={g}>
-              <div className="px-2 pb-1 text-2xs font-medium text-muted-foreground">{t(GROUP_LABEL[g])}</div>
-              <ul className="flex flex-col gap-0.5">
-                {gItems.map((item) => {
-                  const active = view === item.view || (view === "agent-detail" && item.view === "agents");
-                  return (
-                    <li key={item.view}>
-                      <button
-                        onClick={() => navigate(item.view)}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          // h-11 on mobile (44px hit target), h-10 on desktop;
-                          // focus ring matches the rest of the app's buttons.
-                          "flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-10",
-                          active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                        )}
-                      >
-                        <item.icon className="size-4.5 shrink-0" aria-hidden />
-                        <span className="truncate">{t(item.labelKey)}</span>
-                        {item.view === "inbox" && unreadEscalations > 0 && (
-                          <span className="ms-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning/10 px-1.5 text-3xs font-semibold leading-none text-warning tabular-nums">
-                            {unreadEscalations > 9 ? "9+" : fmtNumber(unreadEscalations, lang)}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          );
-        })}
-      </nav>
-      {usage.isError ? (
-        <div className="mx-3 mb-4 flex items-center justify-between gap-2 rounded-xl border bg-card p-3 text-xs">
-          <span className="flex min-w-0 items-center gap-1.5 text-destructive">
-            <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
-            {t("common.error")}
-          </span>
-          <button
-            type="button"
-            onClick={() => void usage.refetch()}
-            className="shrink-0 font-medium text-primary hover:underline"
-          >
-            {t("common.retry")}
-          </button>
-        </div>
-      ) : usage.data && (
-        <div className="mx-3 mb-4 rounded-xl border bg-card p-3">
-          <div className="mb-1.5 flex items-center justify-between text-xs">
-            <span className="font-semibold">{t("usage.messages")}</span>
-            {/* Shared UsageMeter format — "used / limit" (Latin digits via fmtNumber). */}
-            <span className="tabular-nums text-muted-foreground">
-              {t("usage.ofLimit", { used: fmtNumber(usage.data.usedMessages, lang), limit: fmtNumber(usage.data.limitMessages, lang) })}
-            </span>
-          </div>
-          {/* Shared UsageMeter (compact) — was a hand-rolled bare-div mirror. */}
-          <UsageMeter
-            label={t("usage.messages")}
-            used={usage.data.usedMessages}
-            limit={usage.data.limitMessages}
-            lang={lang}
-            compact
-            hideCounts
-          />
-          <div className="mt-1 text-3xs text-muted-foreground">
-            {plan && plan.priceSAR > 0
-              ? `${lang === "en" ? plan.nameEn : plan.nameAr} · ${fmtNumber(plan.messagesPerMonth, lang)} ${t("common.perMonth")}`
-              : t("plan.free")}
-          </div>
-          {usageRatio > 0.85 && can(activeRole, "ADMIN") && (
-            <button
-              type="button"
-              onClick={() => navigate("billing")}
-              className="mt-1.5 text-2xs font-medium text-primary hover:underline"
-            >
-              {t("usage.upgrade")}
-            </button>
-          )}
-        </div>
-      )}
+      <SidebarNav
+        items={items}
+        view={view}
+        onNavigate={navigate}
+        unreadEscalations={unreadEscalations}
+      />
+      <UsageCard
+        usage={usage}
+        plan={plan}
+        activeRole={activeRole}
+        onUpgrade={() => navigate("billing")}
+      />
       {/* Legal links — pinned to the sidebar foot via mt-auto (ISSUE-046.4):
           privacy/terms were marketing-only before; the mt-auto keeps the row
           at the bottom whether or not the usage card is rendered, and it
@@ -565,240 +307,36 @@ export function AppShell() {
             <Moon className="hidden size-4.5 dark:block" aria-hidden />
           </Button>
 
-          {/* Notification bell — unread badge sits visually in the icon's end
-              corner; -end-* keeps it on the trailing side in RTL and LTR. */}
-          <Popover open={notifOpen} onOpenChange={setNotifOpen}>
-            <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" className="relative size-10" aria-label={t("notif.a11yBell")} title={t("notif.a11yBell")}>
-                <Bell className="size-4.5" aria-hidden />
-                {unreadCount > 0 && (
-                  <span
-                    className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-3xs font-semibold leading-none text-destructive-foreground tabular-nums"
-                    aria-hidden
-                  >
-                    {unreadCount > 9 ? "9+" : fmtNumber(unreadCount, lang)}
-                  </span>
-                )}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 p-0">
-              <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
-                <span className="text-sm font-semibold">{t("notif.title")}</span>
-                {unreadCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void markAllNotificationsRead()}
-                    className="flex min-h-9 items-center text-xs font-medium text-primary hover:underline"
-                  >
-                    {t("notif.markAllRead")}
-                  </button>
-                )}
-              </div>
-              <div className="scroll-slim max-h-96 overflow-y-auto">
-                {notifQ.isLoading ? (
-                  <div className="flex flex-col gap-2 p-3">
-                    {Array.from({ length: 3 }).map((_, i) => (
-                      <Skeleton key={i} className="h-11 w-full rounded-lg" />
-                    ))}
-                  </div>
-                ) : notifQ.isError ? (
-                  <div className="flex items-center justify-between gap-2 px-4 py-4 text-sm text-destructive" role="alert">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <AlertTriangle className="size-4 shrink-0" aria-hidden />
-                      {t("common.error")}
-                    </span>
-                    <Button size="sm" variant="outline" onClick={() => void notifQ.refetch()}>
-                      {t("common.retry")}
-                    </Button>
-                  </div>
-                ) : !notifications.length ? (
-                  <EmptyState compact icon={Bell} title={t("notif.empty")} className="py-6" />
-                ) : (
-                  <ul>
-                    {notifications.map((n) => {
-                      const NotifIcon = NOTIF_ICON[n.type];
-                      return (
-                        <li key={n.id}>
-                          <button
-                            type="button"
-                            onClick={() => void openNotification(n)}
-                            className={cn(
-                              "flex w-full items-start gap-2.5 px-3 py-2.5 text-start transition-colors hover:bg-accent/50",
-                              !n.read && "bg-muted/40",
-                            )}
-                          >
-                            <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg", NOTIF_ICON_CLS[n.type])}>
-                              <NotifIcon className="size-4" aria-hidden />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className={cn("block truncate text-xs text-foreground", n.read ? "font-medium" : "font-semibold")} dir="auto">
-                                {n.title}
-                              </span>
-                              {n.body ? (
-                                <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground" dir="auto">{n.body}</span>
-                              ) : null}
-                              <span className="mt-1 block text-2xs text-muted-foreground">{fmtRelative(n.createdAt, lang)}</span>
-                            </span>
-                            {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            </PopoverContent>
-          </Popover>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              {/* Avatar-only trigger (shadcn dashboard-01 user-nav pattern, the
-                  ecosystem standard — Google/GitHub/Linear ship a bare avatar,
-                  no chevron): the topbar reads as one row of equal size-10
-                  circular controls (lang/theme/bell/avatar). Identity lives in
-                  the menu header; the named aria-label keeps SR users oriented
-                  and the title tooltip covers hover discovery. */}
-              <button
-                type="button"
-                className="flex size-10 items-center justify-center rounded-full transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-accent"
-                title={user?.name}
-                /* Name inside the accessible name: SR users hear whose menu
-                   it is even though no name is visible anywhere. */
-                aria-label={user?.name ? `${t("a11y.userMenu")} — ${user.name}` : t("a11y.userMenu")}
-              >
-                <Avatar name={user?.name ?? "?"} />
-              </button>
-            </DropdownMenuTrigger>
-            {/* collisionPadding keeps the 14rem menu off viewport edges on
-                small screens (default 0 can touch the border). */}
-            <DropdownMenuContent align="end" className="w-56" collisionPadding={8}>
-              {/* Redesign (ISSUE-054, user decision): identity + account actions
-                  only. Role/staff badges and the active-org row duplicated info
-                  already surfaced in the sidebar org-switcher chip and
-                  Settings → Members, so the menu stays minimal. */}
-              <DropdownMenuLabel className="py-2">
-                {/* Identity row: larger avatar mirrors the trigger and anchors
-                    the menu; name/email stack to its end. */}
-                <div className="flex items-center gap-2.5">
-                  <Avatar name={user?.name ?? "?"} size={40} />
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold">{user?.name}</div>
-                    {/* Inline span (not a dir="ltr" block): an LTR block inside
-                        the RTL menu resolves its own text-align:start to the LEFT
-                        edge, so the email sat on the opposite side from the name.
-                        As inline content it keeps LTR glyph order while aligning
-                        to the menu's start edge like every other line here. */}
-                    <div className="truncate text-xs font-normal text-muted-foreground">
-                      <span dir="ltr">{user?.email}</span>
-                    </div>
-                  </div>
-                </div>
-              </DropdownMenuLabel>
-              {/* Account actions only: app navigation (Help, Settings) lives in
-                  the sidebar — duplicating links here desyncs the two surfaces. */}
-              {/* Destructive actions always sit below a separator. */}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                /* onSelect: Radix's menu-selection API — fires for pointer AND
-                   keyboard, and coordinates menu-close timing. (Radix also
-                   click()s items on Enter/Space, but onSelect is the intended
-                   contract.) */
-                onSelect={() => {
-                  void api.auth
-                    .logout()
-                    .catch((err) => {
-                      toast.error(t("common.error"), { description: errorMessage(err) });
-                    })
-                    .finally(() => {
-                      // Always clear local state — never keep the previous
-                      // account's cached data (agents, usage, …) around.
-                      qc.clear();
-                      qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
-                      setActiveOrgClientId(null);
-                      useApp.getState().setUser(null);
-                      useApp.getState().setActiveOrg(null, null);
-                      useApp.getState().navigate("overview");
-                    });
-                }}
-              >
-                <LogOut className="size-4" aria-hidden />
-                {t("auth.signOut")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <NotificationsBell
+            open={notifOpen}
+            onOpenChange={setNotifOpen}
+            notifications={notifications}
+            unreadCount={unreadCount}
+            isLoading={notifQ.isLoading}
+            isError={notifQ.isError}
+            onRetry={() => void notifQ.refetch()}
+            onOpenNotification={openNotification}
+            onMarkAllRead={markAllNotificationsRead}
+            lang={lang}
+          />
+          <UserMenu />
         </header>
 
         {/* Trial/quota banner — one row, highest-severity condition only.
             Dismissal is per-page-load state keyed to the banner kind, so a
             different/new condition still re-surfaces within this page load. */}
         {bannerVisible && banner && (
-          <div
-            role={banner.tone === "destructive" ? "alert" : "status"}
-            className={cn(
-              "flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm sm:px-6",
-              banner.tone === "destructive"
-                ? "border-destructive/30 bg-destructive/10 text-destructive"
-                : "border-warning/30 bg-warning/10 text-warning",
-            )}
-          >
-            <AlertTriangle className="size-4 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 font-medium" dir="auto">
-              {banner.body}
-            </span>
-            {banner.kind === "quota" && (
-              <Progress
-                aria-hidden
-                value={banner.progress ?? 0}
-                indicatorClassName="bg-warning"
-                className="hidden h-1.5 w-28 shrink-0 bg-warning/25 sm:block"
-              />
-            )}
-            {banner.cta && can(activeRole, "ADMIN") && (
-              <Button
-                size="sm"
-                variant={banner.tone === "destructive" ? "destructive" : "outline"}
-                onClick={() => navigate("billing")}
-              >
-                {t("usage.upgrade")}
-              </Button>
-            )}
-            <button
-              type="button"
-              onClick={() => setDismissedBanner(banner.kind)}
-              aria-label={t("common.close")}
-              className="-me-1 flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent"
-            >
-              <X className="size-4" aria-hidden />
-            </button>
-          </div>
+          <TrialBanner
+            banner={banner}
+            onDismiss={() => setDismissedBanner(banner.kind)}
+            canUpgrade={can(activeRole, "ADMIN")}
+          />
         )}
 
         {/* Content */}
         <main className="scroll-slim flex-1 overflow-y-auto" id="main-scroll" tabIndex={-1}>
           <div className="mx-auto w-full max-w-7xl p-4 sm:p-6">
-            {/* Per-view render-crash boundary (ISSUE-037): a crash inside any
-                single view shows the in-shell fallback — sidebar/nav stay
-                alive — and the key resets it on navigation (incl. context ids
-                so two agents/conversations inside one view never share state). */}
-            <ViewErrorBoundary key={`${view}:${deepAgentId ?? ""}:${deepConversationId ?? ""}`} view={view}>
-              {view === "overview" && <OverviewView />}
-              {view === "agents" && <AgentsView />}
-              {view === "agent-detail" && <AgentDetail />}
-              {view === "knowledge" && <KnowledgeView />}
-              {/* key: a Back/Forward into inbox with a different ?conv remounts
-                  the view so its deep-link consume runs exactly like a fresh
-                  cross-view navigation. */}
-              {view === "inbox" && <InboxView key={deepConversationId ?? "inbox"} />}
-              {view === "leads" && <LeadsView />}
-              {view === "appointments" && <AppointmentsView />}
-              {view === "analytics" && <AnalyticsView />}
-              {view === "channels" && <ChannelsView />}
-              {view === "billing" && <BillingView />}
-              {view === "settings" && <SettingsView />}
-              {view === "platform" && <PlatformView />}
-              {view === "help" && <HelpView />}
-            </ViewErrorBoundary>
+            <ViewHost view={view} agentId={deepAgentId} conversationId={deepConversationId} />
           </div>
         </main>
       </div>

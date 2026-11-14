@@ -3,124 +3,20 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Spinner, IconChip } from "@/components/shared/ui-bits";
+import { FieldGroup } from "@/components/ui/field";
+import { Spinner } from "@/components/shared/ui-bits";
 import { BrandMark } from "@/components/shared/brand-mark";
-import { Sparkles, Eye, EyeOff, MailCheck, Mail, Lock, KeyRound, Check, Copy, Crown, ShieldCheck, UserCog, Headset, ServerCog, CircleAlert, CircleCheck, Users } from "lucide-react";
+import { MailCheck, CircleAlert, CircleCheck, ShieldCheck, Users } from "lucide-react";
 import { api, errorMessage, setActiveOrgClientId, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { useApp, viewToQuery, type View } from "@/lib/store";
 import type { AuthUser, MeResponse } from "@/lib/types";
+import { authErrorField, cleanUrlParams, urlParam } from "./auth/url-params";
+import { Feedback } from "./auth/feedback";
+import { AuthFields, type AuthMode } from "./auth/auth-fields";
+import { DemoPanel } from "./auth/demo-panel";
 
-/**
- * Which field a sign-in/up failure belongs to. Wrong-credential errors
- * (UNAUTHORIZED — the server deliberately returns one generic message for an
- * unknown email AND a wrong password, so it can never mark the email) point at
- * the password field; email-shape failures (zod VALIDATION) and sign-up email
- * collisions (CONFLICT) point at the email field. The 2FA challenge is not an
- * error state — it opens the code field instead. Everything else (rate
- * limit, network, internal) is form-wide and marks neither input.
- */
-function authErrorField(e: unknown): "email" | "password" | null {
-  if (!(e instanceof ApiError)) return null;
-  if (e.code === "TWO_FA_REQUIRED") return null;
-  if (e.code === "UNAUTHORIZED") return "password";
-  if (e.code === "CONFLICT" || e.code === "VALIDATION") return "email";
-  return null;
-}
-
-type AuthMode = "signin" | "signup" | "forgot" | "reset";
-
-/**
- * One-click demo personas (DEMO_MODE only). Each maps to a seeded account so
- * reviewers can experience every permission tier — including the platform
- * operations console — without touching the keyboard.
- */
-const DEMO_ACCOUNTS: { role: string; labelKey: string; email: string; landing: View }[] = [
-  { role: "OWNER", labelKey: "st.roleOwner", email: "demo@wasil.ai", landing: "overview" },
-  { role: "PLATFORM", labelKey: "auth.demoPlatform", email: "platform@wasil.ai", landing: "platform" },
-  { role: "ADMIN", labelKey: "st.roleAdmin", email: "workspace-admin@wasil.ai", landing: "overview" }, // F-11: renamed from admin@wasil.ai
-  { role: "AGENT_MANAGER", labelKey: "st.roleAgentManager", email: "manager@wasil.ai", landing: "overview" },
-  { role: "SUPPORT_AGENT", labelKey: "st.roleSupportAgent", email: "noura@wasil.ai", landing: "inbox" },
-  { role: "VIEWER", labelKey: "st.roleViewer", email: "viewer@wasil.ai", landing: "overview" },
-];
-
-/** Distinct glyph per persona — instant scannability across the grid. */
-const DEMO_ROLE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  OWNER: Crown,
-  PLATFORM: ServerCog,
-  ADMIN: ShieldCheck,
-  AGENT_MANAGER: UserCog,
-  SUPPORT_AGENT: Headset,
-  VIEWER: Eye,
-};
-
-/**
- * Inline feedback block for the auth form — one visual language for every
- * outcome: destructive alert (errors), positive confirmation (success), and a
- * brand-tinted notice (contextual info like invites / the 2FA challenge).
- * Icon + role make each state scannable and announced by screen readers.
- */
-function Feedback({
-  tone,
-  icon: Icon,
-  id,
-  className = "",
-  children,
-}: {
-  tone: "error" | "success" | "info";
-  icon: React.ComponentType<{ className?: string }>;
-  id?: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  // Delegates to the kit Alert (ISSUE-057): one callout system, the variants
-  // carry the canonical tint recipe. The kit hardcodes role="alert", but a
-  // spread `role: undefined` would clobber it — always pass one explicitly
-  // (alert for errors, polite status for success/info).
-  return (
-    <Alert
-      id={id}
-      variant={tone === "error" ? "destructive" : tone}
-      role={tone === "error" ? "alert" : "status"}
-      className={className}
-    >
-      <Icon aria-hidden />
-      <AlertDescription className="text-start leading-relaxed">{children}</AlertDescription>
-    </Alert>
-  );
-}
-
-function urlParam(key: string): string | null {
-  try {
-    return new URLSearchParams(window.location.search).get(key);
-  } catch {
-    return null;
-  }
-}
-
-/** Drops consumed deep-link params (?verified / ?reset) from the address bar. */
-function cleanUrlParams(keys: string[]) {
-  try {
-    const sp = new URLSearchParams(window.location.search);
-    let touched = false;
-    for (const k of keys) {
-      if (sp.has(k)) {
-        sp.delete(k);
-        touched = true;
-      }
-    }
-    if (touched) {
-      const qs = sp.toString();
-      window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
-    }
-  } catch {
-    /* cosmetic only */
-  }
-}
+export { CreateOrgPanel } from "./auth/create-org-panel";
 
 export type AuthDeepLink = {
   invite: string | null;
@@ -156,10 +52,6 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
   const [errorField, setErrorField] = React.useState<"email" | "password" | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [showPw, setShowPw] = React.useState(false);
-  // Persona currently signing in — powers the per-button spinner.
-  const [demoRole, setDemoRole] = React.useState<string | null>(null);
-  // Demo-password copy feedback (auto-resets).
-  const [copiedPw, setCopiedPw] = React.useState(false);
   // 2FA challenge state — set when the server answers TWO_FA_REQUIRED.
   const [twoFaNeeded, setTwoFaNeeded] = React.useState(false);
   // Demo affordances only render when the server runs with DEMO_MODE.
@@ -257,6 +149,14 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
       setBusy(false);
     }
   };
+
+  // Demo personas sign in through the same finish() flow — DemoPanel owns the
+  // per-button spinner state, the orchestrator owns session + navigation.
+  const demoLogin = (role: string, landing: View): Promise<string | null> =>
+    finish(() => api.auth.demoLogin(role), landing).then((target) => {
+      if (target) router.replace(target);
+      return target;
+    });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -364,125 +264,22 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
             render under their field (leads-dialog pattern); form-wide errors
             (rate limit, network, wrong 2FA code) stay in the Feedback alert. */}
         <FieldGroup className="gap-4">
-        {mode === "signup" && (
-          <>
-            <Field>
-              <FieldLabel htmlFor="auth-name">{t("auth.name")}</FieldLabel>
-              <Input id="auth-name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("auth.namePh")} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="auth-org">{t("auth.orgName")}</FieldLabel>
-              <Input id="auth-org" autoComplete="organization" value={form.orgName} onChange={(e) => setForm({ ...form, orgName: e.target.value })} placeholder={t("auth.orgNamePh")} />
-            </Field>
-          </>
-        )}
-
-        {mode !== "reset" && (
-          <Field data-invalid={errorField === "email"}>
-            <FieldLabel htmlFor="auth-email">{t("auth.email")}</FieldLabel>
-            {/* dir="ltr" wrapper: the email content is LTR, so the leading
-                Mail icon and its inline-start padding resolve in LTR terms. */}
-            <div className="relative" dir="ltr">
-              <Mail className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input
-                id="auth-email"
-                type="email"
-                required
-                dir="ltr"
-                autoComplete="email"
-                className="ps-10 text-start"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="name@company.sa"
-                aria-invalid={errorField === "email" ? true : undefined}
-                aria-describedby={error && errorField === "email" ? "auth-email-error" : undefined}
-              />
-            </div>
-            {error && errorField === "email" ? (
-              <FieldError id="auth-email-error">{error}</FieldError>
-            ) : null}
-          </Field>
-        )}
-
-        {(mode === "signin" || mode === "signup" || mode === "reset") && (
-          <Field data-invalid={errorField === "password"}>
-            {/* Forgot-password sits inline beside its field's label — users
-                reach it where the problem occurs, not after the CTA. */}
-            <div className="flex items-center justify-between gap-2">
-              <FieldLabel htmlFor="auth-password">{mode === "reset" ? t("authfix.resetNew") : t("auth.password")}</FieldLabel>
-              {mode === "signin" && !twoFaNeeded && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("forgot");
-                    setError(null);
-                    setInfo(null);
-                    setErrorField(null);
-                  }}
-                  className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                >
-                  {t("auth.forgotInline")}
-                </button>
-              )}
-            </div>
-            {/* dir="ltr" on the wrapper: the input inside is LTR, so the eye
-                button's `end-*` and the input's `pe-*` must resolve against the
-                same direction — under page RTL they used to disagree (padding
-                reserved on the right, button rendered at the left, overlapping
-                the typed password). */}
-            <div className="relative" dir="ltr">
-              <Lock className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input
-                id="auth-password"
-                type={showPw ? "text" : "password"}
-                required
-                dir="ltr"
-                autoComplete={mode === "signin" ? "current-password" : "new-password"}
-                minLength={mode === "signin" ? undefined : 8}
-                className="text-start ps-10 pe-10"
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                placeholder="••••••••"
-                aria-invalid={errorField === "password" ? true : undefined}
-                aria-describedby={error && errorField === "password" ? "auth-password-error" : undefined}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPw((v) => !v)}
-                className="absolute end-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                aria-label={t("auth.togglePassword")}
-                aria-pressed={showPw}
-              >
-                {showPw ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-              </button>
-            </div>
-            {error && errorField === "password" ? (
-              <FieldError id="auth-password-error">{error}</FieldError>
-            ) : null}
-          </Field>
-        )}
-
-        {twoFaNeeded && mode === "signin" && (
-          <Field className="rounded-xl border border-primary/30 bg-primary/10 p-3">
-            <FieldLabel htmlFor="auth-2fa">{t("authfix.twoFaLoginTitle")}</FieldLabel>
-            <div className="relative" dir="ltr">
-              <KeyRound className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input
-                id="auth-2fa"
-                dir="ltr"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                className="ps-10 text-start tracking-widest placeholder:tracking-normal"
-                maxLength={6}
-                required
-                value={form.code}
-                onChange={(e) => setForm({ ...form, code: e.target.value.replace(/\D/g, "") })}
-                placeholder={t("authfix.twoFaLoginPh")}
-                autoFocus
-              />
-            </div>
-          </Field>
-        )}
+        <AuthFields
+          mode={mode}
+          form={form}
+          onFormChange={setForm}
+          error={error}
+          errorField={errorField}
+          showPw={showPw}
+          onToggleShowPw={() => setShowPw((v) => !v)}
+          twoFaNeeded={twoFaNeeded}
+          onForgotClick={() => {
+            setMode("forgot");
+            setError(null);
+            setInfo(null);
+            setErrorField(null);
+          }}
+        />
 
         {/* Form-wide errors only — field-scoped ones render in their Field via
             FieldError above (single source of truth, no double display). */}
@@ -536,149 +333,8 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
       )}
 
       {demoMode && mode !== "forgot" && mode !== "reset" && (
-        <>
-          {/* Labeled divider via the shadcn Field kit (ISSUE-072) — replaces
-              the hand-rolled absolute border-t + overlay label. */}
-          <FieldSeparator className="my-5">{t("auth.quickLogin")}</FieldSeparator>
-          {/* One click = one persona. Leading role glyph (unique per persona)
-              + role name + email keep the grid scannable while manual
-              credential entry stays possible (single demo password). */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label={t("auth.quickLogin")}>
-            {DEMO_ACCOUNTS.map((acct) => {
-              const RoleIcon = DEMO_ROLE_ICONS[acct.role] ?? Sparkles;
-              return (
-                <button
-                  key={acct.role}
-                  type="button"
-                  disabled={busy}
-                  title={acct.email}
-                  onClick={() => {
-                    setDemoRole(acct.role);
-                    finish(() => api.auth.demoLogin(acct.role), acct.landing)
-                      .then((target) => {
-                        if (target) router.replace(target);
-                      })
-                      .finally(() => setDemoRole(null));
-                  }}
-                  className="group flex min-h-[52px] items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 text-start transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 active:scale-[0.99]"
-                >
-                  <IconChip
-                    icon={demoRole === acct.role ? Spinner : RoleIcon}
-                    size="sm"
-                    className="transition-colors group-hover:bg-primary/15"
-                  />
-                  <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-xs font-semibold leading-none">{t(acct.labelKey)}</span>
-                    <span className="truncate font-mono text-2xs leading-none text-muted-foreground" dir="ltr">{acct.email}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {/* Demo password as a copy-to-clipboard chip — the credential lives
-              right where it's needed instead of a far-away footnote. */}
-          <div className="mt-3 flex justify-center">
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText("demo1234");
-                  setCopiedPw(true);
-                  window.setTimeout(() => setCopiedPw(false), 2000);
-                } catch {
-                  /* clipboard denied (http) — chip still shows the password */
-                }
-              }}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border bg-muted/50 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              aria-label={copiedPw ? t("auth.copied") : `${t("auth.demoPwLabel")} demo1234`}
-            >
-              <span>{t("auth.demoPwLabel")}</span>
-              <code className="font-mono font-semibold text-foreground" dir="ltr">demo1234</code>
-              {copiedPw ? <Check className="size-3 text-primary" aria-hidden /> : <Copy className="size-3" aria-hidden />}
-            </button>
-          </div>
-        </>
+        <DemoPanel busy={busy} onDemoLogin={demoLogin} />
       )}
     </div>
-  );
-}
-
-/** Shown when a signed-in user has no organization yet. */
-export function CreateOrgPanel() {
-  const { t } = useI18n();
-  const qc = useQueryClient();
-  const setActiveOrg = useApp((s) => s.setActiveOrg);
-  const [name, setName] = React.useState("");
-  const [industry, setIndustry] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  // Once the org creation succeeds we must never call create again —
-  // re-submits only retry the ["me"] fetch.
-  const createdRef = React.useRef(false);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      if (!createdRef.current) {
-        await api.org.create({ name: name.trim(), industry: industry || undefined });
-        createdRef.current = true;
-        await qc.invalidateQueries({ queryKey: ["me"] });
-      }
-      // First submit (or retry after a failed me fetch) — never re-creates the org.
-      const me = await qc.fetchQuery({ queryKey: ["me"], queryFn: () => api.auth.me() });
-      await qc.cancelQueries({ queryKey: ["me"] });
-      qc.setQueryData(["me"], me);
-      const m = me.memberships?.find((x) => x.org.id === me.activeOrgId) ?? me.memberships?.[0];
-      setActiveOrgClientId(me.activeOrgId ?? null);
-      setActiveOrg(m?.org ?? null, m?.role ?? null);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
-      {/* Brand anchor — this panel renders standalone on a bare full screen
-          (signed-in, no org), so it carries the same identity row as auth. */}
-      <div className="text-center">
-        <BrandMark size={44} className="mx-auto mb-3 ring-1 ring-border" />
-        <h2 className="text-balance text-xl font-bold tracking-tight rtl:tracking-normal">{t("auth.creatingOrg")}</h2>
-      </div>
-      <FieldGroup className="gap-4">
-        <Field>
-          <FieldLabel htmlFor="org-name">{t("auth.orgName")}</FieldLabel>
-          <Input id="org-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder={t("auth.orgNamePh")} />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="org-industry">{t("auth.industry")}</FieldLabel>
-          <Select value={industry} onValueChange={setIndustry}>
-          <SelectTrigger id="org-industry" className="w-full">
-            <SelectValue placeholder={t("auth.industryPh")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ECOMMERCE">{t("auth.industryEcommerce")}</SelectItem>
-            <SelectItem value="REAL_ESTATE">{t("auth.industryRealEstate")}</SelectItem>
-            <SelectItem value="SERVICES">{t("auth.industryServices")}</SelectItem>
-            <SelectItem value="APPOINTMENTS">{t("auth.industryAppointments")}</SelectItem>
-            <SelectItem value="OTHER">{t("auth.industryOther")}</SelectItem>
-          </SelectContent>
-        </Select>
-        </Field>
-      </FieldGroup>
-      {error && (
-        <Feedback tone="error" icon={CircleAlert}>
-          {error}
-        </Feedback>
-      )}
-      <Button type="submit" className="w-full" size="lg" disabled={busy || !name.trim()}>
-        {busy && <Spinner />}
-        {t("auth.createOrg")}
-      </Button>
-    </form>
   );
 }
