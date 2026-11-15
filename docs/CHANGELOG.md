@@ -5,6 +5,34 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-099] — 2026-11-15 — Mission Control hardening: evidence freshness, release law, widget truth (D28)
+
+- **Release law enforced (was prose-only)**: `readyForRelease` now requires all three —
+  every mandatory gate passing, zero open production blockers, and a recorded human
+  release approval (`approvals[]`; latest release decision wins, rejection vetoes) —
+  each surfaced individually in the panel with an approval-record display.
+- **Verification-stamp law (D28)**: the stamp advances only on a green
+  `bun run mission:reconcile --with-tests`; `/api/mission` reports stamp→HEAD drift
+  (bookkeeping-only ranges exempt by path scope) and stamp debt becomes the
+  high-severity next action; reconcile evidence pin checks upgraded to lineage
+  (`merge-base --is-ancestor`); explicit `import { $ } from "bun"` fixed a latent
+  unimported-global bug in the `--with-tests` path.
+- **Periodic reconciliation**: scheduled CI workflow (Mon/Thu + manual dispatch) runs
+  reconcile + regression pass — drift can no longer depend on agent memory alone.
+- **Widget truth**: shows VERIFIED progress (not raw delivery), critical-blocker chip,
+  current activity (next action), `aria-expanded/haspopup/controls`, no refetch
+  flicker; shared `status.ts` maps end widget/panel drift.
+- **Panel**: product-overview section (status tallies + evidence health + drift
+  banner), blocker status-history list, localized evidence result/environment
+  (previously raw English enums in AR mode), `dir="auto"` on all user content (RTL
+  law), ≥44px sheet close target, `Cache-Control: no-store`.
+- **Tests**: 340 passed / 2 todo (+15 pins: release law incl. rejection veto,
+  stamp drift, dependency penalty, approval/history schemas). `verify` exit 0;
+  browser E2E AR/EN/dark/390px zero console errors (`audit/mission-099-*.png`).
+  Release verdict stays honestly BLOCKED (5/10 gates, 4 production blockers,
+  no approval recorded). Hygiene: tracker drift filed as ISSUE-100 (36 duplicates,
+  ISSUE-059 ID collision, ISSUE-046 row).
+
 ## [ISSUE-098] — 2026-11-15 — Mission Control: persistent delivery state, independent verification, release gates (D27)
 
 - **What landed**: a trustworthy, always-updated picture of the product's real
