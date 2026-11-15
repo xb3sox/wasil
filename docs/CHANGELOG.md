@@ -5,6 +5,33 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-097] — 2026-11-15 — AI Engineering Constitution adopted: precedence ladder, ten binding articles, automated boundary gates (D26)
+
+- **What landed**: `docs/constitution.md` — 6-level conflict-precedence ladder
+  (platform/security → user approvals → project invariants → constitution → scoped
+  instructions → general preferences), the DISCOVER→…→DELIVER workflow with
+  risk-based verification tiers, articles A1–A10 (Required / Prohibited /
+  Enforcement / Verification, referencing existing authority files — no
+  duplication), a human-approval matrix, an honest DORA measurement contract, and
+  an amendment protocol. Traceability: `docs/traceability-matrix.md`.
+- **Automated enforcement (instructions → controls)**: `bun run verify` (lint +
+  typecheck + test, 27.8s measured) wired into `.githooks/pre-commit` via
+  `git config core.hooksPath .githooks` (escape hatch + rollback in
+  `.githooks/README.md`); two ESLint gates enabled at **error** level on a
+  verified-clean baseline — Gate 1: `z-ai-web-dev-sdk` server-only
+  (`no-restricted-imports`, allowlist `src/lib/server/**` + `tests/**`); Gate 2:
+  gateway law — no `localhost/127.*/0.0.0.0/:port` URL literals in
+  browser-reachable code (`no-restricted-syntax`, server contexts exempt).
+  Negative test: probe file with both violations → eslint exit 1 with
+  constitution-referencing messages.
+- **Hygiene**: AGENTS.md gains the precedence section + verify command and loses
+  its duplicated "next free ID" line (drifted to 087 vs tracker's 097 — single
+  source = `issues/README.md`); DoD references the verify shortcut.
+- **Evidence**: `bun run verify` exit 0 — lint 0 errors / 11 documented warnings
+  (unchanged), tsc 0, vitest 34 files | 300 passed | 2 todo — identical to
+  baseline; `:3000` health + root 200. Adoption commit executed through the
+  pre-commit gate (live hook proof).
+
 ## [ISSUE-096] — 2026-11-14 — Publish failure 16:44 diagnosed: mid-edit source overlap; committed tree rebuilds clean
 
 - **What happened**: the user's re-publish ran `.zscripts/build.sh` at 16:44:33 and

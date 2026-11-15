@@ -18,6 +18,7 @@
     "db:seed": "bun --conditions react-server scripts/seed.ts",
     "db:reset": "prisma migrate reset",
     "typecheck": "tsc --noEmit",
+    "verify": "bun run lint && bun run typecheck && bun run test",
     "registry:build": "bun registry/build.ts"
   },
   "dependencies": {

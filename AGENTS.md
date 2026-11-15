@@ -2,8 +2,9 @@
 
 Shared guidance for every AI coding agent (and human) in this repo. **Read this file
 first**, then `README.md` (docs map). One source of truth per topic: why →
-`docs/decisions/DECISIONS.md` · product scope → `docs/TASKS.md` · what changed →
-`docs/CHANGELOG.md` · work items → `issues/`.
+`docs/decisions/DECISIONS.md` · binding law & precedence → `docs/constitution.md` ·
+product scope → `docs/TASKS.md` · what changed → `docs/CHANGELOG.md` · work items →
+`issues/`.
 
 ## Stack (do not swap without an ADR)
 
@@ -21,8 +22,21 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 | Dev server | `bun run dev` (port 3000; tail `dev.log` for errors) |
 | Tests | `bun run test` — vitest regression suite. **Never `bun test`** (wrong runner) |
 | Lint / types | `bun run lint` · `bun run typecheck` |
+| Verify all | `bun run verify` — lint + typecheck + test (~30s); the pre-commit gate |
 | Fresh DB | `bun run db:push && bun run db:seed` |
 | Load/memory check | `scripts/load-validate.sh` (dev server must be up) |
+
+## Constitution & precedence (docs/constitution.md — binding)
+
+Conflicts resolve by precedence: (1) sandbox/platform/security laws (D18–D23, guard
+matrix, CSP) → (2) explicit user requirements & approvals → (3) project invariants
+(`issues/README.md` invariants, ADRs D1–D25) → (4) `docs/constitution.md` articles →
+(5) scoped instructions (this file's sections, issue scopes) → (6) general agent
+preferences. Never silently weaken security, user requirements, or working
+functionality — `[[ESCALATE]]` unresolved conflicts. Approval gates (build, destructive
+data ops, security-sensitive changes, new dependencies): `docs/constitution.md` §4.
+One-time per clone: `git config core.hooksPath .githooks` — enables the pre-commit
+`bun run verify` gate (escape hatch + rollback: `.githooks/README.md`).
 
 ## ⛔ Sandbox law (DECISIONS D18 → D23 — non-negotiable)
 
@@ -102,11 +116,12 @@ first**, then `README.md` (docs map). One source of truth per topic: why →
 ## Work items (local issue tracker)
 
 - One file per issue in `issues/open|in-progress|closed/` — schema, workflow and sync
-  rules: `issues/README.md`. IDs are stable; **next free ID: ISSUE-087**.
+  rules: `issues/README.md`. IDs are stable; the **next free ID** lives in
+  `issues/README.md` only (single source — never duplicate the number here).
 - Pick from `issues/open/`, respect `depends_on` and the issue's *Do Not Modify* scope.
-- Definition of Done for any change: `bun run test` + `bun run lint` +
-  `bun run typecheck` green → issue checkboxes updated → CHANGELOG entry → conventional
-  commit. Full protocol: `issues/README.md` (Agent contract).
+- Definition of Done for any change: `bun run verify` (lint + typecheck + test) green
+  → issue checkboxes updated → CHANGELOG entry → conventional commit. Full protocol:
+  `issues/README.md` (Agent contract).
 - **[[ESCALATE]] when blocked**: failing checks you cannot explain, scope conflicts,
   or anything outside the issue's *Do Not Modify* boundary — stop and report instead
   of improvising (same spirit as the chat-engine handoff contract above).

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Wasil AI pre-commit gate — AI Engineering Constitution A2/A7 (ISSUE-097, D26).
+#
+# Install (one-time, per clone):
+#   git config core.hooksPath .githooks
+#
+# Bypass with `git commit --no-verify` ONLY when the app toolchain cannot run
+# (platform/infra commits, mid-recovery) — record the reason in the commit
+# message. Removing or weakening this hook requires an ADR (DECISIONS.md).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+echo "[pre-commit] bun run verify — lint → typecheck → test (constitution gate)"
+exec bun run verify

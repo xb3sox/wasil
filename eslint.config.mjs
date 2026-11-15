@@ -51,8 +51,51 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "no-unreachable": "off",
     "no-useless-escape": "off",
   },
-}, {
-  ignores: ["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "examples/**", "skills"]
+},
+// ── Constitution A4 boundary gates (ISSUE-097 / D26) — automated enforcement ──
+// Gate 1: z-ai-web-dev-sdk is server-only. Forbidden everywhere EXCEPT the
+// server allowlist below (single current import site: src/lib/server/ai-provider.ts).
+// AGENTS.md documented this law; this rule makes it machine-enforced (baseline
+// verified clean before enabling at error level).
+{
+  files: ["**/*.{js,jsx,ts,tsx}"],
+  rules: {
+    "no-restricted-imports": ["error", {
+      patterns: [{
+        group: ["z-ai-web-dev-sdk", "z-ai-web-dev-sdk/**"],
+        message:
+          "Constitution A4 (ISSUE-097): z-ai-web-dev-sdk is server-only. Import it only from src/lib/server/** (currently src/lib/server/ai-provider.ts). Client bundles, tests (use tests/stubs/zai.ts via the vitest alias) and scripts must never pull the SDK directly.",
+      }],
+    }],
+  },
+},
+{
+  // Server-side allowlist — must come AFTER the forbid block above (flat-config
+  // last-match-wins per rule). tests/** is allowed so the stub can be aliased.
+  files: ["src/lib/server/**", "tests/**"],
+  rules: {
+    "no-restricted-imports": "off",
+  },
+},
+// Gate 2: gateway law — browser-reachable code must use same-origin relative
+// paths. Absolute URLs carrying localhost/loopback hosts or explicit ports are
+// how agents historically hardcode :3000 and break the Caddy gateway
+// (XTransformPort contract). Server contexts below are exempt: they build
+// absolute URLs from request origin / env by design (D19 fallbacks in
+// config.ts, auth.ts). Baseline verified clean before enabling at error level.
+{
+  files: ["src/**/*.{js,jsx,ts,tsx}", "public/**/*.js"],
+  ignores: ["src/lib/server/**", "src/app/api/**", "src/instrumentation.ts", "src/middleware.ts"],
+  rules: {
+    "no-restricted-syntax": ["error", {
+      selector: "Literal[value=/^https?:\\/\\/[^\\/\\s]*(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|:\\d{2,5})/i]",
+      message:
+        "Constitution A4 / AGENTS.md gateway law (ISSUE-097): client code must fetch same-origin relative paths only — never absolute localhost/ported URLs (the single exposed port is reached via the gateway, not the origin). Server contexts (src/lib/server, src/app/api, middleware, instrumentation) are exempt.",
+    }],
+  },
+},
+{
+  ignores: ["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "examples/**", "skills", ".githooks/**", "tool-results/**"]
 }];
 
 export default eslintConfig;

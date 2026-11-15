@@ -7,6 +7,9 @@ tooling: machine enforcement lives in CI (ISSUE-004/024), not here.
 ## DoD checklist
 
 - [ ] `bun run lint` — 0 errors · `bun run typecheck` — exit 0.
+- [ ] Shortcut: `bun run verify` runs lint + typecheck + test in one command and is
+      what the pre-commit hook (`.githooks/`, install: `git config core.hooksPath
+      .githooks`) enforces — see `docs/constitution.md` A2/A7.
 - [ ] `bun test` green — invoke as **`bun run test`** (raw `bun test` is not the repo's
       runner). Mandatory since ISSUE-031. Extend regression pins when touching auth,
       tenancy, quota, SSRF, or webhook behavior.
