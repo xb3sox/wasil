@@ -30,6 +30,7 @@ import { SidebarNav } from "./shell/sidebar-nav";
 import { UsageCard } from "./shell/usage-card";
 import { TrialBanner, type Banner } from "./shell/trial-banner";
 import { CommandPalette, CommandPaletteTrigger, useCommandPaletteKey } from "./command-palette";
+import { MissionWidget } from "./mission/mission-widget";
 
 export function AppShell() {
   const { t, lang, setLang } = useI18n();
@@ -403,6 +404,10 @@ export function AppShell() {
       {/* Global ⌘K launcher — portal-rendered by the kit Dialog, so it can sit
           outside the flex row. Mounted once, session-wide. */}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+
+      {/* Mission Control floating widget — session-wide, floats over every
+          console view (z-40, below dialogs). Owns the side panel + query. */}
+      <MissionWidget />
     </SidebarProvider>
   );
 }

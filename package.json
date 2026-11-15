@@ -19,6 +19,7 @@
     "db:reset": "prisma migrate reset",
     "typecheck": "tsc --noEmit",
     "verify": "bun run lint && bun run typecheck && bun run test",
+    "mission:reconcile": "bun scripts/mission-reconcile.ts",
     "registry:build": "bun registry/build.ts"
   },
   "dependencies": {

@@ -5,6 +5,36 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-098] — 2026-11-15 — Mission Control: persistent delivery state, independent verification, release gates (D27)
+
+- **What landed**: a trustworthy, always-updated picture of the product's real
+  state, integrated into the agent workflow (not conversation memory). Four
+  responsibilities (D27): agents update `mission/state.json` at issue closure;
+  `bun run mission:reconcile` independently re-verifies (tracker cross-check,
+  git commit pins on evidence, optional `--with-tests` regression pass that
+  demotes verified→implemented and fails GATE-03); state is repo-versioned and
+  zod-validated at every read; the UI is a floating widget + RTL side panel in
+  the console shell reading `/api/mission` (requireUser, computed server-side).
+- **Progress model (4 independent dimensions, never one percentage)**: delivery
+  73% · verification 82% · readiness **50%** (5/10 mandatory gates — release
+  blocked by law until all pass + zero production blockers) · evidence
+  confidence 77%. Status vocabulary is closed (verified/implemented/in-progress/
+  blocked/not-started/unknown/n-a) — unknown never counts as passed.
+- **Baseline (Stage-1 audit productized)**: 11 lifecycle areas / 31 milestones /
+  7 blockers (impact-ranked: BLK-1 platform deploy hop = critical) / 11 gates.
+  Next-best action computed deterministically: trigger a publish with the clean
+  tree to re-test the platform hop (ISSUE-094/096).
+- **Self-tested**: `tests/unit/mission-compute.test.ts` pins the status math (25
+  tests) — it caught two audit miscounts during authoring; suite now **325
+  passed / 2 todo**. Browser E2E: AR/EN × light/dark × 390px mobile, RTL sheet
+  side, localized area/gate names, zero console errors, no horizontal overflow
+  (`audit/mission-*.png`).
+- **Wiring**: `next.config.ts` tracing include ships the state file into the
+  standalone artifact; `issues/README.md` §Mission Control protocol + AGENTS.md
+  one-liner make agents update state when work lands; reconcile flagged 10
+  pre-existing tracker folder duplications (master index remains truth — cleanup
+  issue to be filed separately).
+
 ## [ISSUE-097] — 2026-11-15 — AI Engineering Constitution adopted: precedence ladder, ten binding articles, automated boundary gates (D26)
 
 - **What landed**: `docs/constitution.md` — 6-level conflict-precedence ladder

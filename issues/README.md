@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-098`.** Check the master index below + `rg -i "keyword" issues/`
+- **Next free ID: `ISSUE-099`.** Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
@@ -81,6 +81,7 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
+| ISSUE-098 | closed | 098-mission-control.md | Mission Control implemented end-to-end (D27): persistent repo state `mission/state.json` (11 areas / 31 milestones / 7 blockers / 11 gates, evidence-pinned from a Stage-1 audit of 97 tracker issues + 300-test suite + 26 ADRs), zod schema with closed status vocabulary (unknown ≠ passed), pure compute engine (4 independent dimensions — delivery 73 / verification 82 / readiness 50 / evidence 77 at baseline; readiness = mandatory gates, release requires ALL pass), reconcile engine (`bun run mission:reconcile` — tracker cross-check + git commit-pin checks + `--with-tests` regression demotion verified→implemented + history), `/api/mission` (requireUser, 15s cache, tracing-include ships state into artifact), floating widget + RTL side panel (Task 7-a, 71 dict keys AR/EN, localized area/gate overlay, zero console errors, 390px no overflow). Protocol wired: issues/README §Mission Control + AGENTS.md. Evidence: verify exit 0 (325 tests / 25 new pins; suite caught 2 audit miscounts), reconcile 5/5 pins valid + 10 pre-existing tracker duplication drifts flagged, browser E2E AR/EN/dark/mobile screenshots in audit/mission-*.png. Readiness verdict: release blocked (BLK-1 platform hop critical; GATE-05/07/09 unverified; GATE-06/11 fail) | EP1 | high | ISSUE-097 |
 | ISSUE-097 | closed | 097-ai-engineering-constitution.md | AI Engineering Constitution implemented (not docs-only): `docs/constitution.md` = 6-level precedence ladder + DISCOVER→…→DELIVER workflow with risk tiers + articles A1–A10 (Required/Prohibited/Enforcement/Verification, referencing existing authority files — no duplication) + human-approval matrix + honest DORA contract + amendment protocol; `docs/traceability-matrix.md` maps the 8 philosophies → controls → evidence. Automated enforcement: `bun run verify` (lint+typecheck+test, 27.8s) as pre-commit hook (`.githooks/` + `core.hooksPath`, escape hatch + rollback documented, gate-weakening needs ADR); ESLint Gate 1 = SDK server-only (`no-restricted-imports`, allowlist `src/lib/server/**`+`tests/**`), Gate 2 = gateway law (`no-restricted-syntax` bans localhost/loopback/:port URL literals in browser code, server contexts exempt) — both error-level on verified-clean baseline; negative probe → exit 1. Hygiene: AGENTS.md precedence section + verify command; stale "next free ID: 087" drift removed (single source = this file). Evidence: verify exit 0 identical to baseline (lint 0E/11W, tsc 0, vitest 300 passed/2 todo), :3000 health 200, adoption commit ran through the hook. ADR D26 | EP1 | high | — |
 | ISSUE-096 | closed | 096-publish-rebuild-diagnostic.md | User re-published 16:44 — build failed in-sandbox without artifact (watchdog log). Reconstruction: publish window overlapped ISSUE-095 mid-edit source (16:42–16:51, commit 936e92c 16:51:09); single-checkpoint signature = processes died ≲30s (compile abort, set -e); no OOM (dmesg). Decisive experiment: coordinated rebuild of committed tree → exit 0, 56MB tar, 3170 entries, hostname pin + DB + no-WAL verified, watchdog swap OK, :3000 200. Verdict: build failure = mid-edit overlap (tree superseded); external 500 = platform-side deploy hop unchanged (ISSUE-094). Guard: publish between agent turns (clean git status) | EP4 | critical | ISSUE-094 |
 | ISSUE-095 | closed | 095-inbox-three-pane-overflow.md | Measured audit of production artifact found: at 1280 the chat header min-content (376–404px: status pill + Resume AI + Resolve + avatar) overflowed its 350px pane — Resolve painted 26–54px beneath the details pane, contact title collapsed to 0px (AR+EN); at 1024–1279 the forced third column collapsed the chat pane to 94px (per-char thread/composer, unusable tablet-landscape). Root cause: viewport-breakpoint pane visibility vs actual card-width constraint. Fix (936e92c): details pane needs xl (sub-view pattern reaches it below via ⋯ menu at all widths), status badge rides title meta line, Resume/Resolve collapsed into overflow menu at all widths (two-click contract kept), takeover stays primary CTA. Live-DOM simulation: sw 376→350, title 0→172px; tsc 0/lint 0/vitest 300; pixel check of final artifact lands with next publish (sandbox cannot build — documented honestly) | EP6 | high | ISSUE-092, ISSUE-094 |
@@ -203,6 +204,21 @@ hashes. Closed: ISSUE-001, 006, 008, 018, 031, 032, 037–045 (master index belo
 8. Shared files: `docs/decisions/DECISIONS.md` (root stub remains) — aim ADR entries there.
    `.env.example` (010, 014, 015, 018, 019, 020, 027, 030, 034) and `ci.yml` (004 owns; 019,
    022, 024 add) are multi-issue files — coordinate, one edit wins.
+
+## Mission Control protocol (ISSUE-098 / D27)
+
+- `mission/state.json` is the persistent product-delivery source of truth (not
+  conversation memory). Milestones/blocks/gates update **when work lands**, not from
+  memory: after closing/reopening an issue that maps to a milestone, edit the
+  milestone status/evidence (status vocabulary + evidence schema in
+  `src/lib/mission/schema.ts`), then run `bun run mission:reconcile`.
+- Evidence is mandatory for any `verified` claim: test file, ADR, commit pin, or
+  issue ref. No evidence → `implemented`, never `verified`. Unknown ≠ passed.
+- Reconcile cross-checks tracker refs + commit pins and flags drift; `--with-tests`
+  runs the regression suite and demotes verified→implemented when it fails
+  (auto-reopen of previously verified work).
+- Human approval gates for production release live in `docs/constitution.md` §4 —
+  GATE failures block release by law, not by dashboard color.
 
 ## Do-not-regress invariants (binding on every issue)
 

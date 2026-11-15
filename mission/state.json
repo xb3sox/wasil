@@ -1,0 +1,1596 @@
+{
+  "version": 1,
+  "product": {
+    "name": "Wasil AI (واصل AI)",
+    "updatedAt": "2026-11-15T22:01:46.944Z",
+    "updatedBy": "mission-reconcile",
+    "commit": "87c677e"
+  },
+  "settings": {
+    "staleDays": 45
+  },
+  "areas": [
+    {
+      "id": "requirements",
+      "title": "Product requirements & scope",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-01",
+          "objective": "Product scope defined and frozen for v1 (multi-tenant AI customer-engagement: agents, inbox, widget, WhatsApp, billing, knowledge)",
+          "status": "verified",
+          "owner": "human",
+          "acceptanceCriteria": [
+            "Scope document exists and is the backlog source",
+            "Every implemented surface traces to a scope item"
+          ],
+          "tasks": [
+            {
+              "id": "MS-01-T1",
+              "title": "Author scope + milestones doc",
+              "status": "done",
+              "evidenceIds": [
+                "EV-01-1"
+              ]
+            }
+          ],
+          "dependsOn": [],
+          "evidence": [
+            {
+              "id": "EV-01-1",
+              "what": "docs/TASKS.md scope + master issue index 97 issues cross-checked against implemented surfaces",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "docs/TASKS.md"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-008"
+        },
+        {
+          "id": "MS-02",
+          "objective": "Acceptance-criteria discipline: every closed issue records verification evidence",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Definition of Done protocol enforced",
+            "Evidence protocol (exact commands + raw output) followed"
+          ],
+          "tasks": [
+            {
+              "id": "MS-02-T1",
+              "title": "DoD + evidence protocol + agent contract",
+              "status": "done",
+              "evidenceIds": [
+                "EV-02-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-01"
+          ],
+          "evidence": [
+            {
+              "id": "EV-02-1",
+              "what": "docs/definition-of-done.md + issues/README.md agent contract + constitution A2 adopted (ISSUE-097)",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "commit": "87c677e",
+              "environment": "sandbox",
+              "ref": "docs/constitution.md"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-007"
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": "Architecture & technical foundations",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-03",
+          "objective": "Stack and architectural boundaries frozen under ADR discipline (Next.js 16 App Router, Bun, Tailwind 4, shadcn, Prisma/SQLite)",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "ADRs D1–D26 recorded with rationale",
+            "Stack swaps require ADR (enforced by AGENTS.md + lint gates)"
+          ],
+          "tasks": [
+            {
+              "id": "MS-03-T1",
+              "title": "ADR ledger + constitution enforcement gates",
+              "status": "done",
+              "evidenceIds": [
+                "EV-03-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-01"
+          ],
+          "evidence": [
+            {
+              "id": "EV-03-1",
+              "what": "26 ADRs indexed (DECISIONS.md) + ESLint boundary gates live (SDK server-only, gateway law)",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "commit": "87c677e",
+              "environment": "sandbox",
+              "ref": "docs/decisions/DECISIONS.md"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-097"
+        },
+        {
+          "id": "MS-04",
+          "objective": "Security architecture: authorization outside the model, capability tokens, CSRF proof, prompt layering",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Tenant scoping never trusts client input",
+            "Deterministic authorization independent of LLM",
+            "Widget capabilities hash-at-rest"
+          ],
+          "tasks": [
+            {
+              "id": "MS-04-T1",
+              "title": "Guard matrix + capability handshake + prompt layering",
+              "status": "done",
+              "evidenceIds": [
+                "EV-04-1",
+                "EV-04-2"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-03"
+          ],
+          "evidence": [
+            {
+              "id": "EV-04-1",
+              "what": "tenant-isolation + csrf + api-key-auth + session-management suites green",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/integration/tenant-isolation.test.ts"
+            },
+            {
+              "id": "EV-04-2",
+              "what": "ADRs D5 (prompt security), D14 (capability tokens), D15 (CSRF) recorded with pinned tests",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "docs/decisions/DECISIONS.md"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-013"
+        },
+        {
+          "id": "MS-05",
+          "objective": "Data model: SQLite + Prisma, quota ledger, widget thread semantics, JSON-as-string constraint",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Quota reserve→settle→release holds under concurrency",
+            "No unbounded growth paths without caps"
+          ],
+          "tasks": [
+            {
+              "id": "MS-05-T1",
+              "title": "Schema + quota ledger + thread multiplicity decision",
+              "status": "done",
+              "evidenceIds": [
+                "EV-05-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-03"
+          ],
+          "evidence": [
+            {
+              "id": "EV-05-1",
+              "what": "quota.test.ts green (D16 TOCTOU window); knowledge-cap.test.ts green; D17 documented",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/integration/quota.test.ts"
+            }
+          ],
+          "remainingWork": [
+            "Production-grade migration strategy (Postgres) is a separate milestone (MS-25)"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-014"
+        }
+      ]
+    },
+    {
+      "id": "features",
+      "title": "Feature implementation (console scope)",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-06",
+          "objective": "Auth & organizations: register/login/2FA/sessions, org switch, invites, roles, API keys",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "All auth flows pass suite",
+            "2FA TOTP verified",
+            "Session hardening landed"
+          ],
+          "tasks": [
+            {
+              "id": "MS-06-T1",
+              "title": "Auth flows + 2FA + sessions + team management",
+              "status": "done",
+              "evidenceIds": [
+                "EV-06-1",
+                "EV-06-2"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-04"
+          ],
+          "evidence": [
+            {
+              "id": "EV-06-1",
+              "what": "auth-flows + team-lifecycle + session-management suites green (300-test run)",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/integration/auth-flows.test.ts"
+            },
+            {
+              "id": "EV-06-2",
+              "what": "totp.test.ts + json-crypto.test.ts green",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/unit/totp.test.ts"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-013"
+        },
+        {
+          "id": "MS-07",
+          "objective": "Agent builder: 8-step wizard, persona/knowledge/actions/channels/publish, agent lifecycle",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Wizard publish path lands working agents",
+            "Duplicate/archive/pause/resume/retrain verified"
+          ],
+          "tasks": [
+            {
+              "id": "MS-07-T1",
+              "title": "Wizard + agent detail + lifecycle actions",
+              "status": "done",
+              "evidenceIds": [
+                "EV-07-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-05"
+          ],
+          "evidence": [
+            {
+              "id": "EV-07-1",
+              "what": "agent-publish + agent-utils suites green; browser audits (audit/*.png) of wizard steps",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/integration/agent-publish.test.ts"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-076"
+        },
+        {
+          "id": "MS-08",
+          "objective": "Inbox & human handoff: three-pane inbox, takeover/resume, directives [[LEAD]][[APPT]][[ESCALATE]], assignment",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Directive tokens parsed server-side and scrubbed from client deltas",
+            "Human reply suspends AI; resume restores",
+            "Three-pane layout verified at 390/1024/1280"
+          ],
+          "tasks": [
+            {
+              "id": "MS-08-T1",
+              "title": "Inbox panes + takeover contract + directive parser",
+              "status": "done",
+              "evidenceIds": [
+                "EV-08-1",
+                "EV-08-2"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-05"
+          ],
+          "evidence": [
+            {
+              "id": "EV-08-1",
+              "what": "conversation-reply + inbox-scoped-lookup + chat-engine-lifecycle suites green; directives pinned (DIRECTIVE_TOKEN_RE)",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "src/lib/server/directives.ts"
+            },
+            {
+              "id": "EV-08-2",
+              "what": "ISSUE-095 three-pane overflow fixed at all widths (936e92c)",
+              "result": "pass",
+              "at": "2026-11-14T17:00:00.000Z",
+              "commit": "936e92c",
+              "environment": "sandbox",
+              "ref": "issues/closed/095-inbox-three-pane-overflow.md"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-095"
+        },
+        {
+          "id": "MS-09",
+          "objective": "Knowledge & RAG: multi-source ingestion (text/URL/FAQ), SSRF-guarded fetcher, TF-IDF retrieval, citations",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Retrieval grounded and tenant-scoped",
+            "SSRF blocked incl. mapped-IPv6 bypass",
+            "Citations rendered in chat"
+          ],
+          "tasks": [
+            {
+              "id": "MS-09-T1",
+              "title": "Ingest pipeline + retrieval + citation plumbing",
+              "status": "done",
+              "evidenceIds": [
+                "EV-09-1",
+                "EV-09-2"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-04"
+          ],
+          "evidence": [
+            {
+              "id": "EV-09-1",
+              "what": "rag-cache + knowledge-cap suites green; ssrf.test.ts pins the mapped-IPv6 bypass fix (ISSUE-039)",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/integration/ssrf.test.ts"
+            },
+            {
+              "id": "EV-09-2",
+              "what": "Cross-lingual EN→AR query expansion documented (D3)",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "docs/decisions/DECISIONS.md"
+            }
+          ],
+          "remainingWork": [
+            "File-upload knowledge path (ISSUE-015) needs object storage — tracked as blocker BLK-5"
+          ],
+          "blockerIds": [
+            "BLK-5"
+          ],
+          "issue": "ISSUE-012"
+        },
+        {
+          "id": "MS-10",
+          "objective": "Analytics & billing sandbox: usage metering ledger, plans/entitlements, SAR checkout simulation, audit log",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Every AI turn writes UsageRecord",
+            "Entitlements enforced server-side",
+            "Checkout labeled sandbox honestly"
+          ],
+          "tasks": [
+            {
+              "id": "MS-10-T1",
+              "title": "Usage ledger + plans + sandbox checkout + audit tab",
+              "status": "done",
+              "evidenceIds": [
+                "EV-10-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-05"
+          ],
+          "evidence": [
+            {
+              "id": "EV-10-1",
+              "what": "usage-period + quota suites green; D7/D8 recorded; billing daily-reset bug fixed (ISSUE-038 closed)",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/unit/usage-period.test.ts"
+            }
+          ],
+          "remainingWork": [
+            "Live PSP connection (BLK-2)"
+          ],
+          "blockerIds": [
+            "BLK-2"
+          ],
+          "issue": "ISSUE-038"
+        },
+        {
+          "id": "MS-11",
+          "objective": "Public widget embed: capability-token handshake, themed chat UI, rate limiting, share page",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Leaked DB yields no usable capabilities",
+            "Multi-tab safe handshake",
+            "Widget message pipeline pinned"
+          ],
+          "tasks": [
+            {
+              "id": "MS-11-T1",
+              "title": "Handshake + widget chat + share page + rate limits",
+              "status": "done",
+              "evidenceIds": [
+                "EV-11-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-04"
+          ],
+          "evidence": [
+            {
+              "id": "EV-11-1",
+              "what": "widget-message + widget-demo-self-heal suites green; D14 hash-at-rest verified",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/integration/widget-message.test.ts"
+            }
+          ],
+          "remainingWork": [
+            "Widget embed hardening sweep (ISSUE-025 open)"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-025"
+        }
+      ]
+    },
+    {
+      "id": "integrations",
+      "title": "Integrations & external channels",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-12",
+          "objective": "WhatsApp channel: real webhook contract (verify + HMAC + idempotency) with sandbox simulator running the production pipeline",
+          "status": "implemented",
+          "owner": "user",
+          "acceptanceCriteria": [
+            "HMAC fail-closed when secret configured",
+            "Idempotent providerMessageId handling",
+            "Live mode requires credentials only — no code path change"
+          ],
+          "tasks": [
+            {
+              "id": "MS-12-T1",
+              "title": "Webhook contract + simulator + routing/replay pins",
+              "status": "done",
+              "evidenceIds": [
+                "EV-12-1"
+              ]
+            },
+            {
+              "id": "MS-12-T2",
+              "title": "Live Meta credentials + connection state verification",
+              "status": "not-started",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-08"
+          ],
+          "evidence": [
+            {
+              "id": "EV-12-1",
+              "what": "whatsapp-routing + whatsapp-replay + webhook-replay suites green (fail-closed pinned)",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/integration/whatsapp-routing.test.ts"
+            }
+          ],
+          "remainingWork": [
+            "Real WhatsApp Business credentials + end-to-end live verification"
+          ],
+          "blockerIds": [
+            "BLK-3"
+          ],
+          "issue": "ISSUE-030"
+        },
+        {
+          "id": "MS-13",
+          "objective": "Payments: entitlement-enforced checkout with Stripe adapter (sandbox verified), webhook handling",
+          "status": "implemented",
+          "owner": "user",
+          "acceptanceCriteria": [
+            "Entitlement activation path verified in sandbox",
+            "Webhook signature verification fail-closed",
+            "Live keys activate real PSP without code change"
+          ],
+          "tasks": [
+            {
+              "id": "MS-13-T1",
+              "title": "Stripe adapter + webhook + sandbox checkout",
+              "status": "done",
+              "evidenceIds": [
+                "EV-13-1"
+              ]
+            },
+            {
+              "id": "MS-13-T2",
+              "title": "Live Saudi PSP credentials (Moyasar/Tap) + live verification",
+              "status": "not-started",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-10"
+          ],
+          "evidence": [
+            {
+              "id": "EV-13-1",
+              "what": "billing flows pinned by suite; D7 sandbox checkout honestly labeled; isStripeConfigured() gate",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "src/lib/plans.ts"
+            }
+          ],
+          "remainingWork": [
+            "Live PSP credentials + ZATCA e-invoicing (separate milestone MS-22)"
+          ],
+          "blockerIds": [
+            "BLK-2"
+          ],
+          "issue": "ISSUE-027"
+        },
+        {
+          "id": "MS-14",
+          "objective": "Transactional email (Resend): password reset, invites, verification — config-gated",
+          "status": "implemented",
+          "owner": "user",
+          "acceptanceCriteria": [
+            "Flows degrade gracefully without key (D19 config gate)",
+            "Deliverability verified with real key"
+          ],
+          "tasks": [
+            {
+              "id": "MS-14-T1",
+              "title": "Resend adapter + config gate (APP_URL required when key set)",
+              "status": "done",
+              "evidenceIds": [
+                "EV-14-1"
+              ]
+            },
+            {
+              "id": "MS-14-T2",
+              "title": "Live key + deliverability verification",
+              "status": "not-started",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-06"
+          ],
+          "evidence": [
+            {
+              "id": "EV-14-1",
+              "what": "D19 production config gate: assertProductionConfig requires APP_URL only when RESEND set; boot verified",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "src/lib/server/config.ts"
+            }
+          ],
+          "remainingWork": [
+            "RESEND_API_KEY + live send test"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-019"
+        }
+      ]
+    },
+    {
+      "id": "testing",
+      "title": "Testing & quality assurance",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-15",
+          "objective": "Regression suite: unit + integration pins for security, tenancy, quota, webhooks, i18n, HTTP contract",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Suite green on every change (DoD)",
+            "Security behavior changes extend pins"
+          ],
+          "tasks": [
+            {
+              "id": "MS-15-T1",
+              "title": "35-file suite (300 tests) incl. security pins",
+              "status": "done",
+              "evidenceIds": [
+                "EV-15-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-06"
+          ],
+          "evidence": [
+            {
+              "id": "EV-15-1",
+              "what": "bun run verify exit 0: Test Files 34 passed | 1 skipped, Tests 300 passed | 2 todo (302)",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "commit": "87c677e",
+              "environment": "sandbox",
+              "ref": "tests/"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-031"
+        },
+        {
+          "id": "MS-16",
+          "objective": "Browser E2E automation (AR/EN × light/dark × mobile) replacing manual agent-browser audits",
+          "status": "not-started",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Headless E2E for critical journeys runs in CI",
+            "RTL + reduced-motion assertions included"
+          ],
+          "tasks": [
+            {
+              "id": "MS-16-T1",
+              "title": "Choose runner + wire journeys",
+              "status": "not-started",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-15"
+          ],
+          "evidence": [],
+          "remainingWork": [
+            "Runner selection blocked on CI availability (ISSUE-004)"
+          ],
+          "blockerIds": [
+            "BLK-4"
+          ],
+          "issue": "ISSUE-023"
+        },
+        {
+          "id": "MS-17",
+          "objective": "Load & memory validation harness as repeatable gate",
+          "status": "implemented",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "12 routes + Arabic AI turns under load",
+            "anon ≤1.6GB steady, no deaths",
+            "Runs automatically on hot-path changes"
+          ],
+          "tasks": [
+            {
+              "id": "MS-17-T1",
+              "title": "load-validate.sh harness + thresholds",
+              "status": "done",
+              "evidenceIds": [
+                "EV-17-1"
+              ]
+            },
+            {
+              "id": "MS-17-T2",
+              "title": "Automatic invocation (CI/manual gate)",
+              "status": "blocked",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-15"
+          ],
+          "evidence": [
+            {
+              "id": "EV-17-1",
+              "what": "load-validate.sh measured: 0 failed requests, 0 kernel kills, anon steady 1.35–1.57GB (D18a evidence)",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "scripts/load-validate.sh"
+            }
+          ],
+          "remainingWork": [
+            "Wire into automation once CI exists"
+          ],
+          "blockerIds": [
+            "BLK-4"
+          ],
+          "issue": "ISSUE-024"
+        }
+      ]
+    },
+    {
+      "id": "security",
+      "title": "Security & privacy",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-18",
+          "objective": "Core security controls: CSRF same-origin proof, SSRF guard, CSP + security headers, rate limiting, TOTP, secrets management",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "All security pins green",
+            "No secrets client-side",
+            "Security policy published"
+          ],
+          "tasks": [
+            {
+              "id": "MS-18-T1",
+              "title": "Controls + pins + SECURITY.md",
+              "status": "done",
+              "evidenceIds": [
+                "EV-18-1",
+                "EV-18-2"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-04"
+          ],
+          "evidence": [
+            {
+              "id": "EV-18-1",
+              "what": "csp/csrf/ssrf/totp suites green in 300-test run",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/unit/csp.test.ts"
+            },
+            {
+              "id": "EV-18-2",
+              "what": "SECURITY.md published with response targets; D19 auto-generated AUTH_SECRET (0600) beside DB",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "SECURITY.md"
+            }
+          ],
+          "remainingWork": [
+            "CSP 'unsafe-inline' residue needs middleware nonces (ISSUE-009 follow-up)"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-009"
+        },
+        {
+          "id": "MS-19",
+          "objective": "PDPL (Saudi Personal Data Protection) compliance evidence: data map, retention proof, subject rights",
+          "status": "blocked",
+          "owner": "human",
+          "acceptanceCriteria": [
+            "Retention pipeline verified (partially done)",
+            "PDPL evidence pack reviewed"
+          ],
+          "tasks": [
+            {
+              "id": "MS-19-T1",
+              "title": "Retention cron + data export/delete-all",
+              "status": "done",
+              "evidenceIds": [
+                "EV-19-1"
+              ]
+            },
+            {
+              "id": "MS-19-T2",
+              "title": "PDPL compliance evidence pack + review",
+              "status": "blocked",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-18"
+          ],
+          "evidence": [
+            {
+              "id": "EV-19-1",
+              "what": "retention.test.ts green; /api/data/export + delete-all implemented (delete-all is approval-gated)",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/integration/retention.test.ts"
+            }
+          ],
+          "remainingWork": [
+            "Legal review of PDPL evidence pack (ISSUE-029)"
+          ],
+          "blockerIds": [
+            "BLK-6"
+          ],
+          "issue": "ISSUE-029"
+        },
+        {
+          "id": "MS-22",
+          "objective": "ZATCA e-invoicing integration",
+          "status": "not-started",
+          "owner": "user",
+          "acceptanceCriteria": [
+            "E-invoice generation for sandbox checkout",
+            "ZATCA phase-1 compliance"
+          ],
+          "tasks": [
+            {
+              "id": "MS-22-T1",
+              "title": "Scope + integration",
+              "status": "not-started",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-13"
+          ],
+          "evidence": [],
+          "remainingWork": [
+            "Entire milestone — external credentials + legal scope (ISSUE-028)"
+          ],
+          "blockerIds": [
+            "BLK-2"
+          ],
+          "issue": "ISSUE-028"
+        }
+      ]
+    },
+    {
+      "id": "performance",
+      "title": "Performance & scalability",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-20",
+          "objective": "Sandbox memory law: Turbopack cap + heap cap + watchdog guard (zero kernel kills since landing)",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Watchdog supervises :3000",
+            "Publish builds coordinate with watchdog (D23)"
+          ],
+          "tasks": [
+            {
+              "id": "MS-20-T1",
+              "title": "Caps v4.1 + watchdog v5.0 + publish coordination",
+              "status": "done",
+              "evidenceIds": [
+                "EV-20-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-03"
+          ],
+          "evidence": [
+            {
+              "id": "EV-20-1",
+              "what": "D18/D18a/D18b measured caps; zero kernel kills since; dev.log warning-free; :3000 production serving 174MB idle",
+              "result": "pass",
+              "at": "2026-11-15T20:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "scripts/dev-watchdog.sh"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-071"
+        },
+        {
+          "id": "MS-21",
+          "objective": "Performance budgets (route-level, bundle, response time SLOs) measured and enforced",
+          "status": "not-started",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Budgets defined per route",
+            "CI enforcement or local gate"
+          ],
+          "tasks": [
+            {
+              "id": "MS-21-T1",
+              "title": "Define budgets + measurement",
+              "status": "not-started",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-17"
+          ],
+          "evidence": [],
+          "remainingWork": [
+            "Whole milestone (ISSUE-024); sandbox cannot run build-based bundle analysis"
+          ],
+          "blockerIds": [
+            "BLK-4"
+          ],
+          "issue": "ISSUE-024"
+        }
+      ]
+    },
+    {
+      "id": "infrastructure",
+      "title": "Infrastructure & deployment",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-23",
+          "objective": "Publish build chain (repo-side): standalone artifact, DB packaging, tarball delivery, hostname pin",
+          "status": "verified",
+          "owner": "platform",
+          "acceptanceCriteria": [
+            "Coordinated rebuild exits 0 with intact artifact",
+            "Extracted tarball boots and serves 200s under FC-identical env"
+          ],
+          "tasks": [
+            {
+              "id": "MS-23-T1",
+              "title": "D23 production-serving + ISSUE-096 rebuild proof + trace slimming (56→52MB)",
+              "status": "done",
+              "evidenceIds": [
+                "EV-23-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-20"
+          ],
+          "evidence": [
+            {
+              "id": "EV-23-1",
+              "what": "Coordinated rebuild exit 0, 52MB tarball, 3170 entries; exact extracted tarball booted: Ready ~109–126ms, all routes 200 (ISSUE-094 decisive experiment)",
+              "result": "pass",
+              "at": "2026-11-14T17:16:00.000Z",
+              "environment": "sandbox",
+              "ref": "issues/closed/096-publish-rebuild-diagnostic.md"
+            }
+          ],
+          "remainingWork": [],
+          "blockerIds": [],
+          "issue": "ISSUE-096"
+        },
+        {
+          "id": "MS-24",
+          "objective": "Platform deploy hop: upload → FC deploy/warmup → domain binding serving the public URL",
+          "status": "blocked",
+          "owner": "platform",
+          "acceptanceCriteria": [
+            "Public URL serves 200 end-to-end after publish"
+          ],
+          "tasks": [
+            {
+              "id": "MS-24-T1",
+              "title": "Re-test platform hop with clean tree",
+              "status": "blocked",
+              "evidenceIds": [
+                "EV-24-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-23"
+          ],
+          "evidence": [
+            {
+              "id": "EV-24-1",
+              "what": "ISSUE-094 full-chain RCA: instant stable 500 on all paths = no healthy backend registered; failing hop is platform-side (outside sandbox, no logs); repo-side hops all proven healthy",
+              "result": "fail",
+              "at": "2026-11-14T16:44:00.000Z",
+              "environment": "production",
+              "ref": "issues/closed/094-publish-link-500-full-chain-rca.md"
+            }
+          ],
+          "remainingWork": [
+            "User-triggered publish (tree is clean — ISSUE-096 guard satisfied); platform deploy pipeline investigation"
+          ],
+          "blockerIds": [
+            "BLK-1"
+          ],
+          "issue": "ISSUE-094"
+        },
+        {
+          "id": "MS-25",
+          "objective": "Production data strategy: Postgres migration path (multi-instance safe) replacing single-node SQLite",
+          "status": "not-started",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Migrations + staging environment verified"
+          ],
+          "tasks": [
+            {
+              "id": "MS-25-T1",
+              "title": "Migration strategy + staging proof",
+              "status": "not-started",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-24"
+          ],
+          "evidence": [],
+          "remainingWork": [
+            "Needs real staging environment beyond sandbox (ISSUE-014)"
+          ],
+          "blockerIds": [
+            "BLK-7"
+          ],
+          "issue": "ISSUE-014"
+        }
+      ]
+    },
+    {
+      "id": "operations",
+      "title": "Monitoring, backups & disaster recovery",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-26",
+          "objective": "Backups & restore: verified snapshots (VACUUM INTO + secrets + sha256 manifest), 6h cadence, drilled restore",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Restore refuses live DB path",
+            "Secret bundle mandatory in every restore",
+            "RPO 6h / RTO ≈ 1min proven by drill"
+          ],
+          "tasks": [
+            {
+              "id": "MS-26-T1",
+              "title": "backup.sh/restore.sh + drill (2026-11-12): restore 9ms + boot-to-health 3s",
+              "status": "done",
+              "evidenceIds": [
+                "EV-26-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-05"
+          ],
+          "evidence": [
+            {
+              "id": "EV-26-1",
+              "what": "D22 drill measured restore 9ms + boot-to-health 3s; secret byte-identity proven via manifest",
+              "result": "pass",
+              "at": "2026-11-12T12:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "scripts/restore.sh"
+            }
+          ],
+          "remainingWork": [
+            "Off-box encrypted storage for backups/ (carries secrets)"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-016"
+        },
+        {
+          "id": "MS-27",
+          "objective": "Observability: structured logger with request IDs, x-request-id echo, access lines, health probe contract",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Every API response echoes requestId",
+            "Health probe contract frozen (exact key set)"
+          ],
+          "tasks": [
+            {
+              "id": "MS-27-T1",
+              "title": "Logger funnels + request-id plumbing + health contract",
+              "status": "done",
+              "evidenceIds": [
+                "EV-27-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-03"
+          ],
+          "evidence": [
+            {
+              "id": "EV-27-1",
+              "what": "logger.test.ts + health.test.ts green; x-request-id accepted/sanitized/echoed (ISSUE-018 closed)",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "tests/unit/logger.test.ts"
+            }
+          ],
+          "remainingWork": [
+            "Route/duration context needs ISSUE-009 middleware"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-018"
+        },
+        {
+          "id": "MS-28",
+          "objective": "Alerting & uptime: Sentry wiring with alert policy, uptime monitoring of the deployed URL",
+          "status": "unknown",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Errors surface with request-id correlation",
+            "Uptime probe on public URL"
+          ],
+          "tasks": [
+            {
+              "id": "MS-28-T1",
+              "title": "Sentry SDK installed; DSN-wiring policy undecided",
+              "status": "in-progress",
+              "evidenceIds": [
+                "EV-28-1"
+              ]
+            },
+            {
+              "id": "MS-28-T2",
+              "title": "Uptime probe on deployed URL",
+              "status": "blocked",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-27"
+          ],
+          "evidence": [
+            {
+              "id": "EV-28-1",
+              "what": "@sentry/nextjs present; instrumentation.ts wired; DSN optional — policy open (ISSUE-019); uptime doc exists (docs/observability/uptime.md)",
+              "result": "partial",
+              "at": "2026-11-15T20:00:00.000Z",
+              "environment": "sandbox",
+              "ref": "src/instrumentation.ts"
+            }
+          ],
+          "remainingWork": [
+            "Alert policy decision; deployed-URL probe (blocked by BLK-1)"
+          ],
+          "blockerIds": [
+            "BLK-1"
+          ],
+          "issue": "ISSUE-019"
+        }
+      ]
+    },
+    {
+      "id": "docs",
+      "title": "Documentation & operational readiness",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-29",
+          "objective": "Operator + user documentation: runbooks (server-down, gateway 5xx, db-locked migration, memory pressure, rollback), help center, SECURITY/CONTRIBUTING",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "Runbooks cover known failure modes",
+            "Help center bilingual",
+            "Security policy published"
+          ],
+          "tasks": [
+            {
+              "id": "MS-29-T1",
+              "title": "5 runbooks + help content map + help center pages",
+              "status": "done",
+              "evidenceIds": [
+                "EV-29-1"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-27"
+          ],
+          "evidence": [
+            {
+              "id": "EV-29-1",
+              "what": "docs/runbooks/* (5 runbooks) + docs/help-content-map.md + seo-jsonld/i18n-parity tests green",
+              "result": "pass",
+              "at": "2026-11-15T20:08:32.000Z",
+              "environment": "sandbox",
+              "ref": "docs/runbooks/README.md"
+            }
+          ],
+          "remainingWork": [
+            "Production runbooks for deploy/monitoring once deployed (ISSUE-021)"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-021"
+        },
+        {
+          "id": "MS-30",
+          "objective": "Mission Control: trustworthy product-delivery state with independent verification and gates",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "State survives restarts/sessions",
+            "Evidence-backed statuses only",
+            "Gates + human approval wired",
+            "Suite pins the status math"
+          ],
+          "tasks": [
+            {
+              "id": "MS-30-T1",
+              "title": "Baseline state + engine + API + widget/panel + reconcile",
+              "status": "done",
+              "evidenceIds": [
+                "EV-30-1",
+                "EV-30-2",
+                "EV-30-3"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-02"
+          ],
+          "evidence": [
+            {
+              "id": "EV-30-1",
+              "what": "ISSUE-098 Stage-1 audit cross-checked 97 tracker issues, 300-test suite, 26 ADRs, git @87c677e",
+              "result": "pass",
+              "at": "2026-11-15T20:20:00.000Z",
+              "commit": "87c677e",
+              "environment": "sandbox",
+              "ref": "mission/state.json"
+            },
+            {
+              "id": "EV-30-2",
+              "what": "mission engine pinned: tests/unit/mission-compute.test.ts 25 tests (baseline math frozen: readiness 50%, blockers 7/4, statusLine blocked_critical)",
+              "result": "pass",
+              "at": "2026-11-15T21:56:01.000Z",
+              "environment": "sandbox",
+              "ref": "tests/unit/mission-compute.test.ts"
+            },
+            {
+              "id": "EV-30-3",
+              "what": "Browser E2E authenticated: widget+panel AR/EN/dark/390px, no console errors, no h-overflow (audit/mission-*.png)",
+              "result": "pass",
+              "at": "2026-11-15T22:10:00.000Z",
+              "environment": "sandbox",
+              "ref": "issues/closed/098-mission-control.md"
+            }
+          ],
+          "remainingWork": [
+            "Reconcile cadence adopted per issue closures (protocol live)"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-098"
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "title": "Production release",
+      "applies": true,
+      "milestones": [
+        {
+          "id": "MS-31",
+          "objective": "Production release: all mandatory gates pass + human approval for the release decision",
+          "status": "blocked",
+          "owner": "human",
+          "acceptanceCriteria": [
+            "Every mandatory gate pass (no unverified/failed)",
+            "Zero blocksProduction blockers open",
+            "Explicit human approval recorded"
+          ],
+          "tasks": [
+            {
+              "id": "MS-31-T1",
+              "title": "Gate review + approval record",
+              "status": "blocked",
+              "evidenceIds": []
+            }
+          ],
+          "dependsOn": [
+            "MS-24",
+            "MS-13",
+            "MS-12",
+            "MS-21",
+            "MS-28",
+            "MS-19"
+          ],
+          "evidence": [],
+          "remainingWork": [
+            "Blocked by BLK-1/2/3 + unverified gates GATE-05/07/09"
+          ],
+          "blockerIds": [
+            "BLK-1",
+            "BLK-2",
+            "BLK-3"
+          ],
+          "issue": "ISSUE-036"
+        }
+      ]
+    },
+    {
+      "id": "native",
+      "title": "Native mobile shells (iOS/Android)",
+      "applies": false,
+      "rationale": "Web-first product per scope (docs/TASKS.md); responsive web + widget embed cover the v1 surface. Re-evaluate at v2 planning.",
+      "milestones": []
+    }
+  ],
+  "blockers": [
+    {
+      "id": "BLK-1",
+      "title": "Platform deploy hop returns instant 500 (public URL dead)",
+      "criticality": "critical",
+      "impact": "No customer can reach the product; all other production work is unverifiable end-to-end until the public URL serves",
+      "blocksProduction": true,
+      "owner": "platform",
+      "resolution": "Trigger a user-initiated publish now (tree clean post-87c677e, ISSUE-096 guard satisfied); if still 500, platform deploy pipeline (upload→FC deploy/warmup→domain binding) needs investigation outside the sandbox",
+      "status": "open",
+      "dependsOn": [],
+      "issue": "ISSUE-094"
+    },
+    {
+      "id": "BLK-2",
+      "title": "Live payment channel not connected (PSP credentials absent)",
+      "criticality": "high",
+      "impact": "Revenue path is sandbox-only; checkout honestly labeled simulation — cannot accept real money",
+      "blocksProduction": true,
+      "owner": "user",
+      "resolution": "Provide Moyasar/Tap or Stripe live credentials; adapter + webhook + entitlement path already verified in sandbox (D7)",
+      "status": "open",
+      "dependsOn": [],
+      "issue": "ISSUE-027"
+    },
+    {
+      "id": "BLK-3",
+      "title": "WhatsApp production channel not connected (Meta credentials absent)",
+      "criticality": "high",
+      "impact": "Flagship Arabic channel runs only via simulator; no real customer conversations possible",
+      "blocksProduction": true,
+      "owner": "user",
+      "resolution": "Provide WhatsApp Business API credentials; webhook contract (HMAC fail-closed, idempotent replay) already verified (D9)",
+      "status": "open",
+      "dependsOn": [],
+      "issue": "ISSUE-030"
+    },
+    {
+      "id": "BLK-4",
+      "title": "No CI runner in sandbox (build proof, budgets, E2E automation blocked)",
+      "criticality": "medium",
+      "impact": "Build verification relies on coordinated sandbox rebuilds; performance budgets and browser E2E stay manual",
+      "blocksProduction": false,
+      "owner": "platform",
+      "resolution": "Enable CI (ISSUE-004): test job + build proof + i18n parity + budgets (ISSUE-022/024)",
+      "status": "open",
+      "dependsOn": [],
+      "issue": "ISSUE-004"
+    },
+    {
+      "id": "BLK-5",
+      "title": "Object storage for knowledge file uploads (ISSUE-015)",
+      "criticality": "medium",
+      "impact": "File-based knowledge upload path broken/unverified (knowledge-upload suite skipped); URL/text ingestion unaffected",
+      "blocksProduction": false,
+      "owner": "user",
+      "resolution": "Provide object storage credentials (S3-compatible) or defer file knowledge at launch with honest UI state",
+      "status": "open",
+      "dependsOn": [],
+      "issue": "ISSUE-015"
+    },
+    {
+      "id": "BLK-6",
+      "title": "PDPL compliance evidence pack pending legal review",
+      "criticality": "medium",
+      "impact": "Regulatory exposure for Saudi launch; retention/export/delete-all implemented but compliance evidence incomplete",
+      "blocksProduction": true,
+      "owner": "human",
+      "resolution": "Legal review of ISSUE-029 evidence pack (data map, retention proof, subject-rights flows)",
+      "status": "open",
+      "dependsOn": [],
+      "issue": "ISSUE-029"
+    },
+    {
+      "id": "BLK-7",
+      "title": "Postgres staging environment absent (migration strategy unproven)",
+      "criticality": "medium",
+      "impact": "Single-node SQLite limits horizontal scale; multi-instance state (rate limiting, locks) unverified beyond sandbox",
+      "blocksProduction": false,
+      "owner": "user",
+      "resolution": "Provision staging Postgres (ISSUE-014); migration scripts + runbook pattern already exist",
+      "status": "open",
+      "dependsOn": [
+        "BLK-1"
+      ],
+      "issue": "ISSUE-014"
+    }
+  ],
+  "gates": [
+    {
+      "id": "GATE-01",
+      "name": "Requirements satisfaction (defined scope implemented)",
+      "mandatory": true,
+      "status": "pass",
+      "notes": "Console scope per docs/TASKS.md implemented; traceability via tracker + suite",
+      "evidenceIds": [
+        "EV-01-1"
+      ]
+    },
+    {
+      "id": "GATE-02",
+      "name": "Critical user journeys verified",
+      "mandatory": true,
+      "status": "pass",
+      "notes": "Widget chat journey, inbox takeover, agent wizard publish — pinned by suites + browser audits",
+      "evidenceIds": [
+        "EV-08-1",
+        "EV-11-1",
+        "EV-07-1"
+      ]
+    },
+    {
+      "id": "GATE-03",
+      "name": "Test coverage & results (regression suite green)",
+      "mandatory": true,
+      "status": "pass",
+      "notes": "34 files | 300 passed | 2 todo (2026-11-15)",
+      "evidenceIds": [
+        "EV-15-1"
+      ]
+    },
+    {
+      "id": "GATE-04",
+      "name": "Security findings (no open critical/high)",
+      "mandatory": true,
+      "status": "pass",
+      "notes": "Security pins green; known debts tracked (CSP nonce ISSUE-009, widget hardening 025) — none critical/high open",
+      "evidenceIds": [
+        "EV-18-1"
+      ]
+    },
+    {
+      "id": "GATE-05",
+      "name": "Performance requirements measured",
+      "mandatory": true,
+      "status": "unverified",
+      "notes": "Load-validate harness exists + thresholds defined; formal budgets never measured (ISSUE-024)",
+      "evidenceIds": [
+        "EV-17-1"
+      ]
+    },
+    {
+      "id": "GATE-06",
+      "name": "Production infrastructure & deployment serving",
+      "mandatory": true,
+      "status": "fail",
+      "notes": "Platform deploy hop instant-500 (ISSUE-094/096); repo-side chain proven healthy",
+      "evidenceIds": [
+        "EV-24-1"
+      ]
+    },
+    {
+      "id": "GATE-07",
+      "name": "Monitoring & alerting operational",
+      "mandatory": true,
+      "status": "unverified",
+      "notes": "Logger + health probe verified; Sentry policy undecided, uptime probe blocked by deploy (ISSUE-019/020)",
+      "evidenceIds": [
+        "EV-28-1"
+      ]
+    },
+    {
+      "id": "GATE-08",
+      "name": "Backups & recovery drilled",
+      "mandatory": true,
+      "status": "pass",
+      "notes": "D22 drill: restore 9ms, boot-to-health 3s, RPO 6h",
+      "evidenceIds": [
+        "EV-26-1"
+      ]
+    },
+    {
+      "id": "GATE-09",
+      "name": "Legal & privacy compliance (PDPL/ZATCA)",
+      "mandatory": true,
+      "status": "unverified",
+      "notes": "PDPL evidence pack pending legal review (ISSUE-029); ZATCA not started (ISSUE-028)",
+      "evidenceIds": [
+        "EV-19-1"
+      ]
+    },
+    {
+      "id": "GATE-10",
+      "name": "Documentation & operational ownership",
+      "mandatory": false,
+      "status": "pass",
+      "notes": "Runbooks + help center + SECURITY.md + CODEOWNERS; production runbooks land with deploy (ISSUE-021)",
+      "evidenceIds": [
+        "EV-29-1"
+      ]
+    },
+    {
+      "id": "GATE-11",
+      "name": "Revenue & messaging channels live",
+      "mandatory": true,
+      "status": "fail",
+      "notes": "Sandbox-verified adapters; live credentials absent (BLK-2/BLK-3)",
+      "evidenceIds": [
+        "EV-12-1",
+        "EV-13-1"
+      ]
+    }
+  ],
+  "history": [
+    {
+      "at": "2026-11-15T20:20:00.000Z",
+      "actor": "mission-audit",
+      "event": "Stage-1 baseline established: 11 areas / 31 milestones / 7 blockers / 11 gates from verified evidence (97 tracker issues, 300-test suite, 26 ADRs, git 87c677e)",
+      "ref": "issues/closed/098"
+    },
+    {
+      "at": "2026-11-15T20:00:00.000Z",
+      "actor": "ISSUE-097",
+      "event": "AI Engineering Constitution adopted with automated boundary gates (D26); bun run verify wired as pre-commit gate",
+      "ref": "issues/closed/097-ai-engineering-constitution.md"
+    },
+    {
+      "at": "2026-11-14T17:16:00.000Z",
+      "actor": "ISSUE-096",
+      "event": "Publish failure diagnosed: mid-edit overlap; coordinated rebuild proof — repo chain healthy, platform hop is the failing boundary",
+      "ref": "issues/closed/096-publish-rebuild-diagnostic.md"
+    },
+    {
+      "at": "2026-11-14T15:00:00.000Z",
+      "actor": "ISSUE-094",
+      "event": "Full-chain publish RCA: extracted tarball boots 200s under FC-identical env; verdict = platform-side deploy hop",
+      "ref": "issues/closed/094-publish-link-500-full-chain-rca.md"
+    },
+    {
+      "at": "2026-11-14T16:51:00.000Z",
+      "actor": "ISSUE-095",
+      "event": "Inbox three-pane overflow fixed at all breakpoints (commit 936e92c)",
+      "ref": "issues/closed/095-inbox-three-pane-overflow.md"
+    },
+    {
+      "at": "2026-11-12T12:00:00.000Z",
+      "actor": "ISSUE-016",
+      "event": "Backup/restore drill: RPO 6h, restore 9ms, boot-to-health 3s (D22)",
+      "ref": "docs/backup-restore-runbook.md"
+    },
+    {
+      "at": "2026-11-15T22:12:00.000Z",
+      "actor": "ISSUE-098",
+      "event": "Mission Control delivered: persistent state + compute engine + reconcile + API + widget/panel; 325-test suite green; release verdict = blocked (5/10 mandatory gates)",
+      "ref": "issues/closed/098-mission-control.md"
+    }
+  ]
+}

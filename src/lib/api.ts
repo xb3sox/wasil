@@ -1,6 +1,7 @@
 "use client";
 // Typed API client — the single source of truth for frontend ↔ backend contracts.
 import { readUiLang } from "./store";
+import type { MissionSnapshot } from "./mission/schema";
 import type {
   AgentDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
   ApiKeyDTO, ChannelDTO, Citation, ContactDTO, ContactDetailDTO, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
@@ -576,4 +577,12 @@ export async function downloadCsv(path: string, filename: string): Promise<void>
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Mission Control snapshot (ISSUE-098 / D27) — the computed read-only view of
+ * `mission/state.json`. Authenticated (any console role); relative path only.
+ */
+export function getMissionSnapshot(): Promise<MissionSnapshot> {
+  return request<MissionSnapshot>("/api/mission");
 }

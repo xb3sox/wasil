@@ -41,6 +41,12 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "*": ["node_modules/typescript/**"],
   },
+  // Mission Control (ISSUE-098/D27): /api/mission reads mission/state.json via
+  // fs at runtime — dynamic reads are not auto-traced, so include it explicitly
+  // or the standalone artifact would 500 on /api/mission (dev reads repo cwd).
+  outputFileTracingIncludes: {
+    "/api/mission": ["./mission/**"],
+  },
   // Hide the floating Next.js dev-tools badge (the angular "N" bubble in the
   // screen corner). It leaked onto every page in dev — most visibly on the
   // standalone Help Center tab — and was mistaken for third-party branding.

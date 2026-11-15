@@ -16,6 +16,7 @@ import { inboxfix } from "./dicts/inboxfix";
 import { authfix } from "./dicts/authfix";
 import { platform } from "./dicts/platform";
 import { chatfix } from "./dicts/chatfix";
+import { mission } from "./dicts/mission";
 
 export type Lang = "ar" | "en";
 
@@ -33,7 +34,7 @@ function deepMerge(target: Dict, src: Dict): Dict {
   return out;
 }
 
-const DICT_SOURCES = [core, marketing, agents, inbox, ops, crawler, wactions, sharepage, exports, shellfix, settingsfix, datafix, inboxfix, authfix, platform, chatfix];
+const DICT_SOURCES = [core, marketing, agents, inbox, ops, crawler, wactions, sharepage, exports, shellfix, settingsfix, datafix, inboxfix, authfix, platform, chatfix, mission];
 
 function mergedDicts(lang: Lang): Dict {
   return DICT_SOURCES.reduce(

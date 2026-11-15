@@ -125,6 +125,10 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 - **[[ESCALATE]] when blocked**: failing checks you cannot explain, scope conflicts,
   or anything outside the issue's *Do Not Modify* boundary — stop and report instead
   of improvising (same spirit as the chat-engine handoff contract above).
+- **Mission Control** (`mission/state.json`, ISSUE-098/D27): when your task changes
+  product-delivery reality (issue closed/reopened, gate status, new evidence), update
+  the owning milestone + evidence there, then `bun run mission:reconcile`. Protocol:
+  `issues/README.md` §Mission Control.
 
 ## Where to look
 
