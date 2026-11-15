@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-15T22:01:46.944Z",
+    "updatedAt": "2026-11-15T22:03:19.630Z",
     "updatedBy": "mission-reconcile",
-    "commit": "87c677e"
+    "commit": "fbe3fc8"
   },
   "settings": {
     "staleDays": 45
