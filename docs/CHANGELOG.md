@@ -5,6 +5,33 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-100] — 2026-11-15 — Tracker hygiene: 36 duplicates resolved, 059 collision re-filed, false closures corrected
+
+- **33 stale folder duplicates deleted** (30 open + 3 in-progress) — every closed twin
+  reality-verified against the live tree before deletion (middleware nonce for 009,
+  live DoD for 007, audit/uptime/a11y docs for 017/020/023, csp pins + embedding.md for
+  025, help corpus for 026, OpenAPI yaml pair for 033, delivered point-of-record twins
+  for the rest).
+- **ISSUE-059 ID collision resolved**: the open full-registry adoption plan re-filed as
+  ISSUE-101 (content unchanged, redirect stub in `closed/`); next free ID → 102.
+- **ISSUE-046 drift fixed**: the `6b8dd37`-era record's `lastSeenAt` claims proven
+  never-landed (`git log -S` → the string exists only in the record's own text); the
+  accurate 2026-11-14 batch record (`07b1b07`, honest DEVIATION note included) ported
+  into the closed file behind a correction section; both stale index rows collapsed
+  into one accurate closed row.
+- **2 false closures re-opened per tracker protocol**: 022 (checker green 1375=1375
+  today, but the closed twin's "CI runs it" claim is false — no i18n step in ci.yml;
+  remaining step coordinated with ISSUE-004) and 035 (fonts self-hosting never landed —
+  layout.tsx still serves a googleapis CDN stylesheet, zero next/font in src/ — and
+  tailwind.config.ts was resurrected by the `6b8dd37` snapshot; raw-img + form-stack
+  claims verified true and kept).
+- **8 index rows flipped open→closed against code reality** (007/009/017/020/023/025/
+  026/033); master index re-verified line-by-line against the folders.
+- **Reconcile guard hardened**: `bun run mission:reconcile` now flags ANY issue number
+  spanning more than one tracker folder (previously only state-referenced ones) —
+  duplication is illegal, not "pre-existing drift". Post-fix reconcile: **0 warnings**
+  (was 10). Bookkeeping-only (D28 exemption); no product code touched.
+
 ## [ISSUE-099] — 2026-11-15 — Mission Control hardening: evidence freshness, release law, widget truth (D28)
 
 - **Release law enforced (was prose-only)**: `readyForRelease` now requires all three —

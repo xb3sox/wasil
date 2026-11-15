@@ -106,3 +106,30 @@ grep -rn "@config" src/app/globals.css || echo "tailwind config truly unwired"
   documented block — CI (ISSUE-004) verifies the build path.
 - Related: ISSUE-024 (budgets will reward self-hosted fonts), ISSUE-032
   (lint strictness), ISSUE-036 (gate).
+
+## Status correction (ISSUE-100, 2026-11-15) — re-opened per tracker protocol
+
+The `closed/035` twin created by the `6b8dd37` bookkeeping commit claimed full closure,
+but two acceptance criteria are FALSE against today's tree:
+
+1. **Fonts self-hosting never landed.** `rg -n "next/font" src/` → zero matches; `src/app/layout.tsx`
+   still loads `https://fonts.googleapis.com/css2?...` as a live stylesheet (preconnect +
+   stylesheet link). The record's "6 woff2 preloads, 0 googleapis refs" describes work that
+   does not exist in any commit.
+2. **tailwind.config.ts resurrection.** The config WAS deleted by `6ea141b` (2026-11-07
+   hygiene audit) and the record said so — but the `6b8dd37` snapshot commit (2026-11-14)
+   restored it. It is dead weight today: no `@config` in `globals.css` (TW4 CSS-first
+   `@theme`), no references anywhere; it even imports `tailwindcss-animate` (the package
+   Wave-0 hygiene wants gone).
+
+Verified still-true claims (kept):
+- Raw `<img>` sites: 0 in src/ today — the logo surfaces are the inline-SVG `BrandMark`
+  (ISSUE-049). The record's "logo-img.tsx" component name was wrong; the substance held.
+- Dead form stack: react-hook-form/@hookform absent from package.json.
+- Lint: clean at the 2026-11-07 point in time (repo now carries 11 justified warnings
+  from later waves — point-in-time criterion, not a regression of this issue).
+
+Remaining work: (a) fonts self-hosting via `next/font` (IBM Plex Sans Arabic + Inter,
+AR glyphs + RTL verified), (b) delete `tailwind.config.ts` with a DECISIONS note
+(D20 already records the TW4 CSS-first stance — extend it). Then re-close with fresh
+HTML-grep evidence (0 googleapis refs + woff2 preloads).

@@ -99,3 +99,21 @@ rg -n "دردشة|بوت" src/lib/i18n/dicts/         # ban-list hits (warnings)
   only by trailing whitespace do — normalize before comparing key sets only, never values.
 - Related: ISSUE-026 (new help content must pass this check), ISSUE-004 (CI layout),
   ISSUE-023 (a11y copy must keep AR+EN parity), DECISIONS D11.
+
+## Status correction (ISSUE-100, 2026-11-15) — re-opened per tracker protocol
+
+The `closed/022` twin created by the `6b8dd37` bookkeeping commit claimed full closure,
+but one acceptance criterion did not hold: **"CI runs it and the job is green on the PR"**
+— `.github/workflows/ci.yml` contains no i18n step today (CI hardening is ISSUE-004, still
+open). Re-opened per the tracker re-open protocol ("re-opens move the file back to open/,
+history intact"); the false-closure twin was removed after merging its true claims here.
+
+Verified still-true against today's tree:
+- `bun scripts/i18n-check.ts` exits 0 — **1375 AR keys = 1375 EN keys, parity clean**
+  (re-executed 2026-11-15).
+- `docs/i18n-server-messages.md` exists with extracted/intentional status.
+- Negative test from the record re-verified in spirit: checker fails on drift by design.
+
+Remaining work: add the `bun run i18n:check` (or `bun scripts/i18n-check.ts`) step to
+`.github/workflows/ci.yml`'s verify job — coordinate with ISSUE-004 (owns ci.yml), then
+re-close with the CI-job-green evidence.

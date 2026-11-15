@@ -1,13 +1,19 @@
 ---
 name: "shadcn/ui full-registry adoption — components, charts & features plan of record"
-id: "ISSUE-059"
+id: "ISSUE-101"
 labels: ["epic:ux-redesign", "agent-ready", "priority:high"]
 depends_on: ["ISSUE-044", "ISSUE-053", "ISSUE-055"]
 assignees: []
 milestone: "v1.0-readiness"
 ---
 
-# ISSUE-059 — shadcn/ui full-registry adoption plan (components + charts + features)
+# ISSUE-101 — shadcn/ui full-registry adoption plan (components + charts + features)
+
+> **Re-filed from ISSUE-059** (ISSUE-100 tracker hygiene, 2026-11-15): the tracker allows
+> one issue per number and `ISSUE-059` was already taken by the delivered shared-controls
+> extraction (`closed/059-shared-controls.md`). The open plan of record moves to the next
+> free ID with content unchanged; a redirect stub remains at
+> `closed/059-shadcn-full-registry-adoption.md`.
 
 ## Overview
 User directive: adopt **all relevant shadcn/ui components, charts and useful

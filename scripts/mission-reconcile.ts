@@ -4,9 +4,9 @@
  *
  * Independent-verification pass over `mission/state.json`:
  *  1. schema validation (exit 1 on malformed state — never serve drift as truth)
- *  2. tracker cross-check: every referenced ISSUE-NNN must exist in issues/
- *     (folder duplicates are flagged as drift — the tracker has known stale
- *     duplicates; the master index remains the source of truth)
+ *  2. tracker cross-check: every referenced ISSUE-NNN must exist in issues/;
+ *     ANY issue number found in more than one folder is flagged (ISSUE-100:
+ *     duplication is illegal — the master index is the source of truth)
  *  3. evidence commit pins must exist in git history AND be in HEAD's lineage
  *     (a pin outside the current lineage — rebase/rewrite — invalidates the
  *     claim → warning + exit code)
@@ -71,7 +71,16 @@ for (const b of state.blockers) if (b.issue) referencedIssues.add(b.issue);
 for (const id of referencedIssues) {
   const folders = trackerIndex.get(id);
   if (!folders || folders.length === 0) warnings.push(`${id} referenced by state but no tracker file found`);
-  else if (folders.length > 1) warnings.push(`${id} exists in ${folders.join(" + ")} — tracker duplication drift (pre-existing; master index is truth)`);
+}
+
+// ISSUE-100 guard (no longer "pre-existing drift" — duplication is illegal): ANY
+// issue number found in more than one tracker folder is flagged, referenced or not.
+// The master index (issues/README.md) is the single source of truth for status.
+for (const [id, folders] of trackerIndex) {
+  const distinct = [...new Set(folders)];
+  if (distinct.length > 1) {
+    warnings.push(`${id} exists in ${distinct.join(" + ")} — tracker duplication drift (master index is truth; resolve before closing work)`);
+  }
 }
 
 // 3 — evidence commit pins must exist AND be ancestors of HEAD (lineage integrity)
