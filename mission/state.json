@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-15T22:03:19.630Z",
+    "updatedAt": "2026-11-15T22:37:40.696Z",
     "updatedBy": "mission-reconcile",
-    "commit": "fbe3fc8"
+    "commit": "ea34fe9"
   },
   "settings": {
     "staleDays": 45
@@ -1391,7 +1391,8 @@
       "resolution": "Trigger a user-initiated publish now (tree clean post-87c677e, ISSUE-096 guard satisfied); if still 500, platform deploy pipeline (upload→FC deploy/warmup→domain binding) needs investigation outside the sandbox",
       "status": "open",
       "dependsOn": [],
-      "issue": "ISSUE-094"
+      "issue": "ISSUE-094",
+      "history": []
     },
     {
       "id": "BLK-2",
@@ -1403,7 +1404,8 @@
       "resolution": "Provide Moyasar/Tap or Stripe live credentials; adapter + webhook + entitlement path already verified in sandbox (D7)",
       "status": "open",
       "dependsOn": [],
-      "issue": "ISSUE-027"
+      "issue": "ISSUE-027",
+      "history": []
     },
     {
       "id": "BLK-3",
@@ -1415,7 +1417,8 @@
       "resolution": "Provide WhatsApp Business API credentials; webhook contract (HMAC fail-closed, idempotent replay) already verified (D9)",
       "status": "open",
       "dependsOn": [],
-      "issue": "ISSUE-030"
+      "issue": "ISSUE-030",
+      "history": []
     },
     {
       "id": "BLK-4",
@@ -1427,7 +1430,8 @@
       "resolution": "Enable CI (ISSUE-004): test job + build proof + i18n parity + budgets (ISSUE-022/024)",
       "status": "open",
       "dependsOn": [],
-      "issue": "ISSUE-004"
+      "issue": "ISSUE-004",
+      "history": []
     },
     {
       "id": "BLK-5",
@@ -1439,7 +1443,8 @@
       "resolution": "Provide object storage credentials (S3-compatible) or defer file knowledge at launch with honest UI state",
       "status": "open",
       "dependsOn": [],
-      "issue": "ISSUE-015"
+      "issue": "ISSUE-015",
+      "history": []
     },
     {
       "id": "BLK-6",
@@ -1451,7 +1456,8 @@
       "resolution": "Legal review of ISSUE-029 evidence pack (data map, retention proof, subject-rights flows)",
       "status": "open",
       "dependsOn": [],
-      "issue": "ISSUE-029"
+      "issue": "ISSUE-029",
+      "history": []
     },
     {
       "id": "BLK-7",
@@ -1465,7 +1471,8 @@
       "dependsOn": [
         "BLK-1"
       ],
-      "issue": "ISSUE-014"
+      "issue": "ISSUE-014",
+      "history": []
     }
   ],
   "gates": [
@@ -1632,6 +1639,18 @@
       "actor": "ISSUE-098",
       "event": "Mission Control delivered: persistent state + compute engine + reconcile + API + widget/panel; 325-test suite green; release verdict = blocked (5/10 mandatory gates)",
       "ref": "issues/closed/098-mission-control.md"
+    },
+    {
+      "at": "2026-11-15T22:36:48.858Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to cc40c2d (full suite green)",
+      "ref": "D28"
+    },
+    {
+      "at": "2026-11-15T22:37:40.696Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to ea34fe9 (full suite green)",
+      "ref": "D28"
     }
   ]
 }
