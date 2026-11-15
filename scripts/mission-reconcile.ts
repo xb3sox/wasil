@@ -25,7 +25,6 @@
  */
 import { readdirSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { $ } from "bun";
 import { MissionState, type MissionState as MissionStateT } from "../src/lib/mission/schema";
 import { demoteOnRegression } from "../src/lib/mission/compute";
 
@@ -101,7 +100,9 @@ let demoted: string[] = [];
 let stampAdvanced = false;
 if (WITH_TESTS) {
   console.log("[mission] running regression suite (--with-tests)…");
-  const run = await $`cd ${ROOT} && bun run test`.quiet.noThrow();
+  // Bun.spawnSync (not the $ shell tag — its quiet/noThrow chain API does not
+  // compose the way the old code assumed, which crashed the regression pass).
+  const run = Bun.spawnSync(["bun", "run", "test"], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
   if (run.exitCode !== 0) {
     const reason = "bun run test failed during reconcile";
     const r = demoteOnRegression(state, reason, now());
