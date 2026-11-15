@@ -28,19 +28,11 @@ import {
   CheckCircle2, Circle, CircleAlert, CircleDashed, HelpCircle, Inbox, Minus, XCircle,
   type LucideIcon,
 } from "lucide-react";
+import { EV_ENV_KEY, EV_RESULT_KEY, MS_VARIANT, STATUS_DOT_CLS } from "./status";
 
 // ───────────────────────── vocabulary maps (semantic tokens only) ─────────────────────────
 
-/** Milestone status → Badge variant (status vocabulary mapping, task §7-a). */
-const MS_VARIANT: Record<MilestoneStatus, "success" | "default" | "warning" | "destructive" | "secondary" | "outline"> = {
-  verified: "success",
-  implemented: "default",
-  "in-progress": "warning",
-  blocked: "destructive",
-  "not-started": "secondary",
-  unknown: "outline",
-  "n-a": "secondary",
-};
+/** Milestone status → Badge variant — SHARED map in ./status.ts (ISSUE-099). */
 
 const MS_KEY: Record<MilestoneStatus, string> = {
   verified: "mission.status.verified",
@@ -107,6 +99,29 @@ const COUNT_KEYS: Array<{ k: keyof StatusCounts; key: string }> = [
   { k: "na", key: "mission.status.na" },
 ];
 
+/** Overview tally chip tone per status (mirrors the milestone badge variants). */
+const COUNT_VARIANT: Record<keyof StatusCounts, "success" | "default" | "warning" | "destructive" | "secondary" | "outline"> = {
+  verified: "success",
+  implemented: "default",
+  inProgress: "warning",
+  blocked: "destructive",
+  notStarted: "secondary",
+  unknown: "outline",
+  na: "secondary",
+};
+
+/** Release-law condition row (D28): each condition shown individually. */
+function ReleaseCheckRow({ ok, label }: { ok: boolean; label: string }) {
+  const Icon = ok ? CheckCircle2 : XCircle;
+  return (
+    <div className={cn("flex items-center gap-2 text-xs", ok ? "text-success" : "text-destructive")}>
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">{label}</span>
+      <span aria-hidden className="shrink-0 text-[10px]">{ok ? "✓" : "✕"}</span>
+    </div>
+  );
+}
+
 // ───────────────────────── small building blocks ─────────────────────────
 
 function StatusDot({ cls, label }: { cls: string; label: string }) {
@@ -158,16 +173,16 @@ function DimensionRow({
 // ───────────────────────── section 4 — blockers ─────────────────────────
 
 function BlockerRow({ b }: { b: MissionSnapshot["blockers"][number] }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <AccordionItem value={b.id}>
       <AccordionTrigger className="items-start gap-2 py-2.5 text-start hover:no-underline">
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-center gap-2">
             <StatusDot cls={CRIT_DOT[b.criticality]} label={t(CRIT_KEY[b.criticality])} />
-            <span className="truncate text-sm font-medium">{b.title}</span>
+            <span dir="auto" className="truncate text-sm font-medium">{b.title}</span>
           </span>
-          <span className="truncate ps-4 text-xs text-muted-foreground">{b.impact}</span>
+          <span dir="auto" className="truncate ps-4 text-xs text-muted-foreground">{b.impact}</span>
         </span>
       </AccordionTrigger>
       <AccordionContent className="flex flex-col gap-2.5 ps-4">
@@ -182,8 +197,23 @@ function BlockerRow({ b }: { b: MissionSnapshot["blockers"][number] }) {
         </div>
         <div className="rounded-lg bg-muted/50 p-2.5">
           <div className="text-xs font-medium">{t("mission.blocker.resolution")}</div>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{b.resolution}</p>
+          <p dir="auto" className="mt-1 text-xs leading-relaxed text-muted-foreground">{b.resolution}</p>
         </div>
+        {b.history.length > 0 ? (
+          <DetailList label={t("mission.blocker.history")}>
+            <ul className="flex flex-col gap-1">
+              {b.history.map((h, i) => (
+                <li key={i} className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                  <span className="shrink-0 tabular-nums">{fmtRelative(h.at, lang)}</span>
+                  <span>
+                    {t(`mission.blockerStatus.${h.from}`)} → {t(`mission.blockerStatus.${h.to}`)}
+                  </span>
+                  {h.by ? <span dir="auto" className="truncate">{h.by}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </DetailList>
+        ) : null}
       </AccordionContent>
     </AccordionItem>
   );
@@ -221,7 +251,7 @@ function GateRow({ gate }: { gate: MissionSnapshot["gates"][number] }) {
     <AccordionItem value={gate.id} className="border-b-0">
       <AccordionTrigger className="py-2 hover:no-underline">{summary}</AccordionTrigger>
       <AccordionContent>
-        <p className="text-xs leading-relaxed text-muted-foreground">{gate.notes}</p>
+        <p dir="auto" className="text-xs leading-relaxed text-muted-foreground">{gate.notes}</p>
       </AccordionContent>
     </AccordionItem>
   );
@@ -252,7 +282,7 @@ function MilestoneDetail({ m }: { m: MilestoneView }) {
       {m.acceptanceCriteria.length > 0 ? (
         <DetailList label={t("mission.milestone.acceptanceCriteria")}>
           <ul className="flex list-disc flex-col gap-1 ps-4 text-xs leading-relaxed text-muted-foreground">
-            {m.acceptanceCriteria.map((c, i) => <li key={i}>{c}</li>)}
+            {m.acceptanceCriteria.map((c, i) => <li key={i} dir="auto">{c}</li>)}
           </ul>
         </DetailList>
       ) : null}
@@ -267,7 +297,7 @@ function MilestoneDetail({ m }: { m: MilestoneView }) {
                 <li key={task.id} className="flex items-start gap-2 text-xs">
                   <Icon className={cn("mt-0.5 size-3.5 shrink-0", meta.cls)} aria-hidden />
                   <span className="sr-only">{t(meta.key)}</span>
-                  <span className="min-w-0 flex-1 leading-relaxed">{task.title}</span>
+                  <span dir="auto" className="min-w-0 flex-1 leading-relaxed">{task.title}</span>
                   <span className="shrink-0 text-[10px] text-muted-foreground">{t(meta.key)}</span>
                 </li>
               );
@@ -297,13 +327,13 @@ function MilestoneDetail({ m }: { m: MilestoneView }) {
               return (
                 <li key={ev.id} className="flex items-start gap-2 text-xs">
                   <Icon className={cn("mt-0.5 size-3.5 shrink-0", meta.cls)} aria-hidden />
-                  <span className="sr-only">{ev.result}</span>
+                  <span className="sr-only">{t(EV_RESULT_KEY[ev.result] ?? ev.result)}</span>
                   <div className="min-w-0 flex-1">
-                    <div className="leading-relaxed">{ev.what}</div>
+                    <div dir="auto" className="leading-relaxed">{ev.what}</div>
                     <div className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] text-muted-foreground">
                       <span>{fmtRelative(ev.at, lang)}</span>
                       {ev.commit ? <span className="font-mono">{ev.commit.slice(0, 7)}</span> : null}
-                      <span className="font-mono">{ev.environment}</span>
+                      <span>{t(EV_ENV_KEY[ev.environment] ?? ev.environment)}</span>
                       {ev.ref ? <span className="truncate font-mono">{ev.ref}</span> : null}
                     </div>
                   </div>
@@ -317,7 +347,7 @@ function MilestoneDetail({ m }: { m: MilestoneView }) {
       {m.remainingWork.length > 0 ? (
         <DetailList label={t("mission.milestone.remainingWork")}>
           <ul className="flex list-disc flex-col gap-1 ps-4 text-xs leading-relaxed text-muted-foreground">
-            {m.remainingWork.map((w, i) => <li key={i}>{w}</li>)}
+            {m.remainingWork.map((w, i) => <li key={i} dir="auto">{w}</li>)}
           </ul>
         </DetailList>
       ) : null}
@@ -332,7 +362,7 @@ function MilestoneRow({ m }: { m: MilestoneView }) {
     <AccordionItem value={m.id}>
       <AccordionTrigger className="items-start gap-2 py-2.5 text-start hover:no-underline">
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <span className="line-clamp-2 text-start text-xs font-medium leading-relaxed">{m.objective}</span>
+          <span dir="auto" className="line-clamp-2 text-start text-xs font-medium leading-relaxed">{m.objective}</span>
           <span className="flex flex-wrap items-center gap-1.5">
             <MsStatusBadge status={m.status} />
             {m.evidence.length > 0 ? (
@@ -382,7 +412,7 @@ function AreaRow({ area }: { area: MissionSnapshot["areas"][number] }) {
       </AccordionTrigger>
       <AccordionContent className="flex flex-col gap-2">
         {!area.applies && area.rationale ? (
-          <p className="text-xs leading-relaxed text-muted-foreground">{area.rationale}</p>
+          <p dir="auto" className="text-xs leading-relaxed text-muted-foreground">{area.rationale}</p>
         ) : null}
         {area.milestones.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t("mission.milestone.none")}</p>
@@ -420,28 +450,25 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side={dir === "rtl" ? "left" : "right"} className="w-full gap-0 sm:max-w-md">
+      <SheetContent
+        id="mission-panel-sheet"
+        side={dir === "rtl" ? "left" : "right"}
+        className="w-full gap-0 sm:max-w-md [&>button]:size-11 [&>button]:rounded-full"
+      >
         <div className="flex h-full min-h-0 flex-col">
-          <SheetHeader className="gap-1.5 border-b px-4 pb-3 pt-4">
-            <SheetTitle className="truncate text-base">{snap?.product.name ?? t("mission.title")}</SheetTitle>
+          <SheetHeader className="gap-1.5 border-b pe-14 px-4 pb-3 pt-4">
+            <SheetTitle dir="auto" className="truncate text-base">{snap?.product.name ?? t("mission.title")}</SheetTitle>
             <SheetDescription className="flex items-center gap-2 text-xs">
               {snap ? (
                 <>
                   <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      snap.statusLineKey === "ready" && "bg-success",
-                      snap.statusLineKey === "blocked_critical" && "bg-destructive",
-                      snap.statusLineKey === "blocked" && "bg-warning",
-                      snap.statusLineKey === "in_progress" && "bg-primary",
-                      snap.statusLineKey === "early" && "bg-secondary ring-1 ring-border",
-                    )}
+                    className={cn("size-2 shrink-0 rounded-full", STATUS_DOT_CLS[snap.statusLineKey])}
                     aria-hidden
                   />
                   <span>{t(`mission.statusLine.${snap.statusLineKey}`)}</span>
                 </>
               ) : (
-                <span>{t("mission.section.overview")}</span>
+                <span>{t("mission.title")}</span>
               )}
             </SheetDescription>
             {snap ? (
@@ -468,6 +495,47 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
               </div>
             ) : snap ? (
               <div className="flex flex-col gap-4 p-4">
+                {/* 1 — Product overview: honest tally + evidence health + stamp
+                    drift. Many numbers, NEVER merged into one percentage. */}
+                <SectionCard title={t("mission.section.overview")}>
+                  <div className="flex flex-col gap-2.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {COUNT_KEYS.filter((c) => snap.summary.counts[c.k] > 0).map((c) => (
+                        <Badge
+                          key={c.k}
+                          variant={COUNT_VARIANT[c.k]}
+                          className={cn("text-[10px]", c.k === "na" && "opacity-60")}
+                        >
+                          {t(c.key)} {n(snap.summary.counts[c.k])}
+                        </Badge>
+                      ))}
+                    </div>
+                    {snap.summary.evidence.stale > 0 || snap.summary.evidence.missing > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {snap.summary.evidence.stale > 0 ? (
+                          <Badge variant="warning" className="text-[10px]">
+                            {t("mission.overview.staleEvidence")} {n(snap.summary.evidence.stale)}
+                          </Badge>
+                        ) : null}
+                        {snap.summary.evidence.missing > 0 ? (
+                          <Badge variant="outline" className="text-[10px]">
+                            {t("mission.overview.missingEvidence")} {n(snap.summary.evidence.missing)}
+                          </Badge>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {snap.drift.behind ? (
+                      <div className="flex items-start gap-2 rounded-lg bg-warning/10 p-2.5 text-xs text-warning">
+                        <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                        <span>
+                          {t("mission.drift.behind")}{' '}
+                          <span className="font-mono">{snap.drift.stampCommit} → {snap.drift.headCommit}</span>
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                </SectionCard>
+
                 {/* 2 — Next action: THE answer to "what happens next". */}
                 {snap.nextAction ? (
                   <section aria-label={t("mission.section.nextAction")} className="relative overflow-hidden rounded-xl border bg-card p-4">
@@ -476,8 +544,8 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                       <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground rtl:tracking-normal">
                         {t("mission.section.nextAction")}
                       </div>
-                      <p className="text-sm font-semibold leading-snug">{snap.nextAction.title}</p>
-                      <p className="text-xs leading-relaxed text-muted-foreground">{snap.nextAction.why}</p>
+                      <p dir="auto" className="text-sm font-semibold leading-snug">{snap.nextAction.title}</p>
+                      <p dir="auto" className="text-xs leading-relaxed text-muted-foreground">{snap.nextAction.why}</p>
                       {snap.nextAction.ref ? (
                         <span className="font-mono text-[10px] text-muted-foreground">{snap.nextAction.ref}</span>
                       ) : null}
@@ -525,14 +593,18 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                   </SectionCard>
                 ) : null}
 
-                {/* 5 — Production readiness (gates). */}
+                {/* 5 — Production readiness (release law, D28): the three
+                    conditions shown individually — gates, production blockers,
+                    human approval. */}
                 <SectionCard title={t("mission.section.readinessSection")}>
                   <div className="flex flex-col gap-2">
-                    {snap.readyForRelease ? (
-                      <div className="flex items-start gap-2 rounded-xl bg-success/10 p-3 text-xs leading-relaxed text-success">
-                        <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />
-                        <span>{t("mission.gate.allPassNote")}</span>
-                      </div>
+                    <ReleaseCheckRow ok={snap.releaseChecks.allGatesPass} label={t("mission.release.checkGates")} />
+                    <ReleaseCheckRow ok={snap.releaseChecks.noOpenProductionBlockers} label={t("mission.release.checkBlockers")} />
+                    <ReleaseCheckRow ok={snap.releaseChecks.releaseApproved} label={t("mission.release.checkApproval")} />
+                    {snap.releaseApproval ? (
+                      <p dir="auto" className="text-[10px] text-muted-foreground">
+                        {t("mission.release.approvedBy", { by: snap.releaseApproval.by, time: fmtRelative(snap.releaseApproval.at, lang) })}
+                      </p>
                     ) : null}
                     {snap.gates.length === 0 ? (
                       <EmptyState compact icon={CircleDashed} title={t("mission.labels.noGates")} />
@@ -566,7 +638,7 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                           <span aria-hidden className="absolute start-[-5px] top-1.5 size-2 rounded-full bg-muted-foreground/40" />
                           <div className="flex items-baseline gap-2 text-xs">
                             <span className="shrink-0 tabular-nums text-muted-foreground">{fmtRelative(h.at, lang)}</span>
-                            <span className="min-w-0 flex-1 leading-relaxed">{h.event}</span>
+                            <span dir="auto" className="min-w-0 flex-1 leading-relaxed">{h.event}</span>
                           </div>
                           {h.ref ? <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">{h.ref}</span> : null}
                         </li>

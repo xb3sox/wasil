@@ -14,16 +14,25 @@ import type {
 } from "./schema";
 
 /**
- * Mission Control compute engine (ISSUE-098 / D27) — PURE functions, pinned by
- * tests/unit/mission-compute.test.ts. Same input + same `now` ⇒ same snapshot.
+ * Mission Control compute engine (ISSUE-098 / D27, hardened ISSUE-099 / D28) —
+ * PURE functions, pinned by tests/unit/mission-compute.test.ts. Same input +
+ * same `now` ⇒ same snapshot.
  *
  * Laws encoded here (task §2 — the reason the engine exists):
  *  - never one misleading percentage (four independent dimensions)
  *  - "unknown" is never treated as passed (counts as 0 everywhere)
  *  - n-a is excluded from scope math entirely
  *  - stale evidence demotes confidence, never inflates it
- *  - a product is NOT production-ready while any mandatory gate is
- *    unverified/failed or any blocksProduction blocker is open
+ *  - RELEASE LAW (D28): production-ready requires ALL THREE — every mandatory
+ *    gate passing (unverified counts as not passing), ZERO open
+ *    blocksProduction blockers, and a recorded human release approval
+ *    (constitution §4). Each condition is surfaced individually so the UI can
+ *    show WHY release is blocked.
+ *  - VERIFICATION STAMP LAW (D28): `product.commit` is the last HEAD where the
+ *    full suite re-verified green (set only by `mission:reconcile
+ *    --with-tests`). When HEAD advances past it, the snapshot reports drift
+ *    and the next-best action becomes re-verification — a code change must
+ *    never silently keep claiming verified-by-earlier-code.
  */
 
 const CRITICALITY_WEIGHT: Record<Blocker["criticality"], number> = {
@@ -98,7 +107,8 @@ function verificationLabel(percent: number): string {
   return "mission.labels.verificationWeak";
 }
 
-/** Readiness: share of mandatory gates passing. Release requires ALL mandatory gates to pass. */
+/** Readiness DIMENSION: share of mandatory gates passing (gate-level only; the
+ *  full release law — blockers + human approval — is enforced in computeSnapshot). */
 export function computeReadiness(gates: Gate[]): { score: DimensionScore; readyForRelease: boolean; failingGates: Gate[] } {
   const mandatory = gates.filter((g) => g.mandatory);
   if (mandatory.length === 0) return { score: { percent: 0, labelKey: "mission.labels.noGates" }, readyForRelease: false, failingGates: [] };
@@ -156,12 +166,33 @@ export function rankBlockers(blockers: Blocker[]): RankedBlocker[] {
 }
 
 /**
+ * Latest release-subject approval wins: an approval is valid only if it is the
+ * most recent release decision (a later rejection vetoes an earlier approval).
+ */
+export function resolveReleaseApproval(state: MissionState): { approved: boolean; approval: MissionSnapshot["releaseApproval"] } {
+  const latest = [...state.approvals]
+    .filter((a) => a.subject === "release")
+    .sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (!latest) return { approved: false, approval: null };
+  return {
+    approved: latest.decision === "approved",
+    approval: { id: latest.id, decision: latest.decision, by: latest.by, at: latest.at },
+  };
+}
+
+/**
  * Next-best action (deterministic, human-overridable via a pinned action in
  * state if ever needed): production blockers first (top-ranked), then failing
- * mandatory gates, then unverified gates (verification debt), then nearest
- * unfinished work. One action — never a list (task §5).
+ * mandatory gates, then verification-stamp debt (HEAD moved past the last
+ * fully-verified commit — re-run the suite), then unverified gates, then
+ * implemented-but-unverified work, then nearest unfinished work. One action —
+ * never a list (task §5).
  */
-export function pickNextAction(state: MissionState, blockers: RankedBlocker[]): NextAction | null {
+export function pickNextAction(
+  state: MissionState,
+  blockers: RankedBlocker[],
+  opts: { headCommit?: string } = {},
+): NextAction | null {
   const top = blockers[0];
   if (top && top.criticality === "critical") {
     return { title: top.resolution, why: top.impact, ref: top.issue, severity: "critical" };
@@ -173,6 +204,17 @@ export function pickNextAction(state: MissionState, blockers: RankedBlocker[]): 
       title: blockerForGate ? blockerForGate.resolution : `Remediate failed gate: ${failingGate.name}`,
       why: failingGate.notes ?? "A mandatory release gate is failing — release is blocked by precedence law (constitution §4).",
       ref: failingGate.id,
+      severity: "high",
+    };
+  }
+  // Verification-stamp debt (D28): code moved past the last fully-verified
+  // commit — old green runs must not keep claiming the current code.
+  const stamp = state.product.commit;
+  if (stamp && opts.headCommit && stamp !== opts.headCommit) {
+    return {
+      title: "Re-run verification at current HEAD (bun run mission:reconcile --with-tests)",
+      why: `Verification stamp ${stamp} is behind HEAD ${opts.headCommit} — until the suite re-verifies, earlier green runs do not vouch for the current code.`,
+      ref: "D28",
       severity: "high",
     };
   }
@@ -220,8 +262,10 @@ function statusLine(ready: boolean, blockers: RankedBlocker[], delivery: number)
   return delivery >= 50 ? "in_progress" : "early";
 }
 
-/** Full snapshot — the exact shape GET /api/mission returns. */
-export function computeSnapshot(state: MissionState, now: Date = new Date()): MissionSnapshot {
+/** Full snapshot — the exact shape GET /api/mission returns.
+ *  `opts.headCommit` (injected by the API route when git is available) powers
+ *  the verification-stamp drift report. */
+export function computeSnapshot(state: MissionState, now: Date = new Date(), opts: { headCommit?: string } = {}): MissionSnapshot {
   const staleDays = state.settings.staleDays;
   const allMilestones: Array<Milestone & { area: Area }> = state.areas.flatMap((a) => a.milestones.map((m) => ({ ...m, area: a })));
 
@@ -240,6 +284,19 @@ export function computeSnapshot(state: MissionState, now: Date = new Date()): Mi
     blockerTally.total += 1;
     if (b.blocksProduction) blockerTally.blocksProduction += 1;
   }
+
+  // D28 release law: all three conditions must hold. Individually reported.
+  const release = resolveReleaseApproval(state);
+  const releaseChecks = {
+    allGatesPass: readiness.readyForRelease,
+    noOpenProductionBlockers: blockerTally.blocksProduction === 0,
+    releaseApproved: release.approved,
+  };
+  const readyForRelease = releaseChecks.allGatesPass && releaseChecks.noOpenProductionBlockers && releaseChecks.releaseApproved;
+
+  const stamp = state.product.commit;
+  const headCommit = opts.headCommit;
+  const drift = { stampCommit: stamp, headCommit, behind: !!stamp && !!headCommit && stamp !== headCommit };
 
   const areas = state.areas.map((a) => {
     const areaCounts = emptyCounts();
@@ -262,8 +319,11 @@ export function computeSnapshot(state: MissionState, now: Date = new Date()): Mi
   return {
     product: state.product,
     computedAt: now.toISOString(),
-    statusLineKey: statusLine(readiness.readyForRelease, blockers, delivery.percent),
-    readyForRelease: readiness.readyForRelease,
+    statusLineKey: statusLine(readyForRelease, blockers, delivery.percent),
+    readyForRelease,
+    releaseChecks,
+    releaseApproval: release.approval,
+    drift,
     summary: {
       delivery,
       verification,
@@ -271,8 +331,9 @@ export function computeSnapshot(state: MissionState, now: Date = new Date()): Mi
       evidenceConfidence: evidence.score,
       counts,
       blockers: blockerTally,
+      evidence: { stale: evidence.staleCount, missing: evidence.missingCount },
     },
-    nextAction: pickNextAction(state, blockers),
+    nextAction: pickNextAction(state, blockers, { headCommit }),
     blockers,
     areas,
     gates: state.gates,

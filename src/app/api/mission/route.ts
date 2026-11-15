@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import path from "node:path";
 import { handleApiError, jsonOk } from "@/lib/server/http";
 import { requireUser } from "@/lib/server/guard";
@@ -6,6 +8,8 @@ import { logWarn } from "@/lib/server/logger";
 import { MissionState } from "@/lib/mission/schema";
 import { computeSnapshot } from "@/lib/mission/compute";
 import type { MissionSnapshot } from "@/lib/mission/schema";
+
+const execFileAsync = promisify(execFile);
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,11 +29,43 @@ export const dynamic = "force-dynamic";
  *
  * Cache: 15s in-memory TTL — reconcile-driven changes land fast while the
  * file is parsed at most once per TTL window (cheap zod parse, small file).
+ *
+ * Stamp drift (ISSUE-099 / D28): when git is available (dev/repo checkout) the
+ * current HEAD is injected into the snapshot so the UI can report honestly
+ * that the verification stamp lags the code. No git (standalone artifact) ⇒
+ * no drift report — absence is never faked as "fresh".
+ *
+ * Bookkeeping-only exemption (D28): commits between the stamp and HEAD that
+ * change NOTHING but mission bookkeeping (mission/, issues/, docs/,
+ * AGENTS.md, the mission workflow) do not touch code and therefore do not
+ * invalidate code verification — they do not count as drift. Any change to
+ * src/, tests/, config, or anything else in the range restores the banner.
  */
 const READ_TTL_MS = 15_000;
+const NO_STORE = { headers: { "Cache-Control": "no-store" } } as const;
+const BOOKKEEPING_PATH = /^(mission\/|issues\/|docs\/|AGENTS\.md$|\.github\/workflows\/mission\.yml$)/;
 let cache: { snapshot: MissionSnapshot; at: number } | null = null;
 
 const CANDIDATES = ["mission/state.json", "../mission/state.json"];
+
+/**
+ * Short HEAD sha + whether the stamp→HEAD range is bookkeeping-only.
+ * `bookkeepingOnly` ⇒ the caller omits headCommit so compute reports no drift
+ * (the stamp still verifies the code, because no code changed in between).
+ */
+async function headInfo(stamp?: string): Promise<{ sha?: string; bookkeepingOnly: boolean }> {
+  try {
+    const { stdout } = await execFileAsync("git", ["rev-parse", "--short", "HEAD"], { timeout: 2_000 });
+    const sha = stdout.trim();
+    if (!/^[0-9a-f]{7,40}$/.test(sha)) return { bookkeepingOnly: false };
+    if (!stamp || stamp === sha) return { sha, bookkeepingOnly: false };
+    const { stdout: files } = await execFileAsync("git", ["diff", "--name-only", `${stamp}..${sha}`], { timeout: 2_000 });
+    const changed = files.split("\n").filter(Boolean);
+    return { sha, bookkeepingOnly: changed.length > 0 && changed.every((f) => BOOKKEEPING_PATH.test(f)) };
+  } catch {
+    return { bookkeepingOnly: false };
+  }
+}
 
 async function loadState(): Promise<MissionState> {
   let lastErr: unknown = new Error("mission/state.json not found");
@@ -50,15 +86,19 @@ export async function GET() {
     const now = Date.now();
     if (!cache || now - cache.at > READ_TTL_MS) {
       const state = await loadState();
-      cache = { snapshot: computeSnapshot(state), at: now };
+      const { sha, bookkeepingOnly } = await headInfo(state.product.commit);
+      cache = {
+        snapshot: computeSnapshot(state, new Date(), { headCommit: bookkeepingOnly ? undefined : sha }),
+        at: now,
+      };
     }
-    return await jsonOk(cache.snapshot);
+    return await jsonOk(cache.snapshot, NO_STORE);
   } catch (err) {
     // A stale cache entry is still better than a blank panel when the file is
     // momentarily unreadable (deploy swaps) — serve it with a warn.
     if (cache && !(err instanceof Error && err.message.includes("not found"))) {
       logWarn("[mission] state read failed, serving cached snapshot", { err });
-      return await jsonOk(cache.snapshot);
+      return await jsonOk(cache.snapshot, NO_STORE);
     }
     return await handleApiError(err);
   }

@@ -12,6 +12,8 @@ export const mission = {
         blockers: "معوّقات",
         unavailable: "مركز المهمة غير متاح حاليًا",
         retry: "إعادة المحاولة",
+        verified: "موثّق",
+        next: "التالي",
       },
       statusLine: {
         ready: "جاهز للإصدار",
@@ -54,10 +56,33 @@ export const mission = {
         activity: "النشاط الأخير",
         gates: "البوابات",
       },
+      overview: {
+        staleEvidence: "أدلة قديمة",
+        missingEvidence: "بلا أدلة مسجّلة",
+      },
+      drift: {
+        behind: "طابع التحقق خلف الكود الحالي — شغّل bun run mission:reconcile --with-tests",
+      },
+      release: {
+        checkGates: "جميع البوابات الإلزامية ناجحة",
+        checkBlockers: "لا معوّقات إنتاج مفتوحة",
+        checkApproval: "موافقة بشرية مسجّلة على الإصدار",
+        approvedBy: "وافق {by} · {time}",
+      },
+      evidence: {
+        pass: "ناجح",
+        fail: "فاشل",
+        partial: "جزئي",
+        envSandbox: "بيئة الاختبار",
+        envCi: "CI",
+        envProduction: "الإنتاج",
+        envLocal: "محلي",
+      },
       blocker: {
         blocksProduction: "يعيق الإنتاج",
         owner: "المسؤول",
         resolution: "المعالجة المقترحة",
+        history: "تاريخ الحالة",
         criticalityCritical: "حرج",
         criticalityHigh: "عالٍ",
         criticalityMedium: "متوسط",
@@ -67,12 +92,16 @@ export const mission = {
         ownerAgent: "الوكيل الذكي",
         ownerHuman: "الفريق",
       },
+      blockerStatus: {
+        open: "مفتوح",
+        monitoring: "قيد المراقبة",
+        resolved: "محلول",
+      },
       gate: {
         mandatory: "إلزامية",
         pass: "ناجحة",
         fail: "فاشلة",
         unverified: "غير موثّقة",
-        allPassNote: "جميع البوابات الإلزامية ناجحة — يبقى الإصدار بحاجة إلى موافقة بشرية",
       },
       status: {
         verified: "موثّق",
@@ -142,6 +171,8 @@ export const mission = {
         blockers: "Blockers",
         unavailable: "Mission Control unavailable",
         retry: "Retry",
+        verified: "verified",
+        next: "Next",
       },
       statusLine: {
         ready: "Ready for release",
@@ -184,10 +215,33 @@ export const mission = {
         activity: "Recent activity",
         gates: "Gates",
       },
+      overview: {
+        staleEvidence: "stale evidence",
+        missingEvidence: "missing evidence",
+      },
+      drift: {
+        behind: "Verification stamp behind HEAD — run bun run mission:reconcile --with-tests",
+      },
+      release: {
+        checkGates: "All mandatory gates pass",
+        checkBlockers: "No open production blockers",
+        checkApproval: "Human release approval recorded",
+        approvedBy: "Approved by {by} · {time}",
+      },
+      evidence: {
+        pass: "pass",
+        fail: "fail",
+        partial: "partial",
+        envSandbox: "sandbox",
+        envCi: "CI",
+        envProduction: "production",
+        envLocal: "local",
+      },
       blocker: {
         blocksProduction: "Blocks production",
         owner: "Owner",
         resolution: "Recommended resolution",
+        history: "Status history",
         criticalityCritical: "Critical",
         criticalityHigh: "High",
         criticalityMedium: "Medium",
@@ -197,12 +251,16 @@ export const mission = {
         ownerAgent: "AI agent",
         ownerHuman: "Human team",
       },
+      blockerStatus: {
+        open: "Open",
+        monitoring: "Monitoring",
+        resolved: "Resolved",
+      },
       gate: {
         mandatory: "Mandatory",
         pass: "Pass",
         fail: "Fail",
         unverified: "Unverified",
-        allPassNote: "All mandatory gates pass — release still requires human approval",
       },
       status: {
         verified: "Verified",

@@ -64,6 +64,7 @@ const STATE: MissionStateT = {
   ],
   blockers: [],
   gates: [],
+  approvals: [],
   history: [],
 };
 
@@ -83,6 +84,28 @@ describe("mission schema", () => {
 
   it("rejects a blocker with unknown criticality", () => {
     const bad = { ...STATE, blockers: [{ id: "B", title: "t", criticality: "cosmic", impact: "i", owner: "user", resolution: "r" }] };
+    expect(() => MissionState.parse(bad as unknown as MissionStateT)).toThrow();
+  });
+
+  it("accepts blocker status-change history (ISSUE-099)", () => {
+    const ok = {
+      ...STATE,
+      blockers: [{ id: "B", title: "t", criticality: "high", impact: "i", owner: "user", resolution: "r", dependsOn: [], history: [{ at: FRESH, from: "open", to: "monitoring", by: "PO", note: "mitigated" }] }],
+    };
+    const parsed = MissionState.parse(ok);
+    expect(parsed.blockers[0].history[0].to).toBe("monitoring");
+  });
+
+  it("rejects a blocker history transition with an unknown status", () => {
+    const bad = {
+      ...STATE,
+      blockers: [{ id: "B", title: "t", criticality: "high", impact: "i", owner: "user", resolution: "r", dependsOn: [], history: [{ at: FRESH, from: "opened", to: "resolved" }] }],
+    };
+    expect(() => MissionState.parse(bad as unknown as MissionStateT)).toThrow();
+  });
+
+  it("rejects an approval with an unknown decision (vocabulary is closed)", () => {
+    const bad = { ...STATE, approvals: [{ id: "A", subject: "release", decision: "maybe", by: "x", at: FRESH }] };
     expect(() => MissionState.parse(bad as unknown as MissionStateT)).toThrow();
   });
 });
@@ -170,10 +193,10 @@ describe("evidence confidence", () => {
 // ── blockers ────────────────────────────────────────────────────────────────
 describe("blocker ranking (impact, not date)", () => {
   const blockers: Blocker[] = [
-    { id: "B-old-critical", title: "old critical", criticality: "critical", impact: "i", blocksProduction: false, owner: "user", resolution: "r", status: "open", dependsOn: [] },
-    { id: "B-new-medium-prod", title: "new medium prod", criticality: "medium", impact: "i", blocksProduction: true, owner: "user", resolution: "r", status: "open", dependsOn: [] },
-    { id: "B-high-prod", title: "high prod", criticality: "high", impact: "i", blocksProduction: true, owner: "user", resolution: "r", status: "open", dependsOn: [] },
-    { id: "B-resolved", title: "resolved", criticality: "critical", impact: "i", blocksProduction: true, owner: "user", resolution: "r", status: "resolved", dependsOn: [] },
+    { id: "B-old-critical", title: "old critical", criticality: "critical", impact: "i", blocksProduction: false, owner: "user", resolution: "r", status: "open", dependsOn: [], history: [] },
+    { id: "B-new-medium-prod", title: "new medium prod", criticality: "medium", impact: "i", blocksProduction: true, owner: "user", resolution: "r", status: "open", dependsOn: [], history: [] },
+    { id: "B-high-prod", title: "high prod", criticality: "high", impact: "i", blocksProduction: true, owner: "user", resolution: "r", status: "open", dependsOn: [], history: [] },
+    { id: "B-resolved", title: "resolved", criticality: "critical", impact: "i", blocksProduction: true, owner: "user", resolution: "r", status: "resolved", dependsOn: [], history: [] },
   ];
 
   it("ranks by criticality + production bonus, drops resolved", () => {
@@ -183,12 +206,21 @@ describe("blocker ranking (impact, not date)", () => {
     expect(ranked[1].score).toBe(90);
     expect(ranked[2].score).toBe(60);
   });
+
+  it("unresolved dependencies demote the score (unblock order matters)", () => {
+    const base = { title: "t", impact: "i", blocksProduction: false, owner: "user" as const, resolution: "r", status: "open" as const, history: [] };
+    const plain = { id: "B1", criticality: "high" as const, dependsOn: [], ...base };
+    const dependent = { id: "B2", criticality: "high" as const, dependsOn: ["B1"], ...base };
+    const ranked = rankBlockers([dependent, plain]);
+    expect(ranked[0].id).toBe("B1");
+    expect(ranked[1].score).toBe(ranked[0].score - 2);
+  });
 });
 
 // ── next action ─────────────────────────────────────────────────────────────
 describe("next-best action priority chain", () => {
   it("critical blocker wins over everything", () => {
-    const ranked = rankBlockers([{ id: "B1", title: "t", criticality: "critical", impact: "imp", blocksProduction: true, owner: "platform", resolution: "do this", status: "open", dependsOn: [] }]);
+    const ranked = rankBlockers([{ id: "B1", title: "t", criticality: "critical", impact: "imp", blocksProduction: true, owner: "platform", resolution: "do this", status: "open", dependsOn: [], history: [] }]);
     const a = pickNextAction(STATE, ranked);
     expect(a?.severity).toBe("critical");
     expect(a?.title).toBe("do this");
@@ -215,6 +247,96 @@ describe("next-best action priority chain", () => {
     const ns = { ...STATE, areas: [area("a0", [ms({ id: "NS", status: "not-started" })]), STATE.areas[1]] };
     expect(pickNextAction(ns, [])?.title).toContain("NS");
     expect(pickNextAction({ ...STATE, areas: [] }, [])).toBeNull();
+  });
+});
+
+// ── release law (ISSUE-099 / D28) ────────────────────────────────────────
+describe("release law (gates + production blockers + human approval)", () => {
+  const passingGates = [gate({ id: "G1", status: "pass" }), gate({ id: "G2", status: "pass" })];
+
+  function stateWith(extra: Partial<MissionStateT>): MissionStateT {
+    return { ...STATE, gates: passingGates, blockers: [], approvals: [], ...extra };
+  }
+
+  it("green gates + zero production blockers + no approval → NOT ready", () => {
+    const snap = computeSnapshot(stateWith({}), NOW);
+    expect(snap.releaseChecks.allGatesPass).toBe(true);
+    expect(snap.releaseChecks.noOpenProductionBlockers).toBe(true);
+    expect(snap.releaseChecks.releaseApproved).toBe(false);
+    expect(snap.readyForRelease).toBe(false);
+  });
+
+  it("an open blocksProduction blocker vetoes readiness even with green gates", () => {
+    const s = stateWith({
+      blockers: [{ id: "BP", title: "t", criticality: "high", impact: "i", blocksProduction: true, owner: "user", resolution: "r", status: "open", dependsOn: [], history: [] }],
+    });
+    const snap = computeSnapshot(s, NOW);
+    expect(snap.releaseChecks.noOpenProductionBlockers).toBe(false);
+    expect(snap.readyForRelease).toBe(false);
+  });
+
+  it("a recorded human release approval completes the law (all three true)", () => {
+    const s = stateWith({
+      approvals: [{ id: "A1", subject: "release", decision: "approved", by: "Product Owner", at: FRESH }],
+    });
+    const snap = computeSnapshot(s, NOW);
+    expect(snap.releaseChecks.releaseApproved).toBe(true);
+    expect(snap.readyForRelease).toBe(true);
+    expect(snap.releaseApproval?.by).toBe("Product Owner");
+  });
+
+  it("a later rejection vetoes an earlier approval", () => {
+    const s = stateWith({
+      approvals: [
+        { id: "A1", subject: "release", decision: "approved", by: "PO", at: "2026-11-10T00:00:00.000Z" },
+        { id: "A2", subject: "release", decision: "rejected", by: "PO", at: "2026-11-14T00:00:00.000Z" },
+      ],
+    });
+    expect(computeSnapshot(s, NOW).releaseChecks.releaseApproved).toBe(false);
+  });
+
+  it("non-release approvals never unlock the release", () => {
+    const s = stateWith({
+      approvals: [{ id: "A1", subject: "gate", decision: "approved", by: "PO", at: FRESH }],
+    });
+    expect(computeSnapshot(s, NOW).releaseChecks.releaseApproved).toBe(false);
+  });
+});
+
+// ── verification stamp drift (ISSUE-099 / D28) ─────────────────────────
+describe("verification stamp drift (code change ≠ fresh evidence)", () => {
+  const stamped: MissionStateT = { ...STATE, product: { ...STATE.product, commit: "abc1234" } };
+
+  it("reports drift when HEAD moved past the stamp", () => {
+    const snap = computeSnapshot(stamped, NOW, { headCommit: "def5678" });
+    expect(snap.drift.behind).toBe(true);
+    expect(snap.drift.stampCommit).toBe("abc1234");
+  });
+
+  it("no drift when HEAD equals the stamp", () => {
+    expect(computeSnapshot(stamped, NOW, { headCommit: "abc1234" }).drift.behind).toBe(false);
+  });
+
+  it("absence of git (no headCommit) is never faked as drift or freshness", () => {
+    const snap = computeSnapshot(stamped, NOW);
+    expect(snap.drift.behind).toBe(false);
+    expect(snap.drift.headCommit).toBeUndefined();
+  });
+
+  it("stamp debt becomes the next action once blockers and failing gates are clear", () => {
+    const s: MissionStateT = {
+      ...stamped,
+      areas: [area("a1", [ms({ id: "V", status: "verified" })])],
+      gates: [gate({ id: "G", status: "pass" })],
+    };
+    const a = pickNextAction(s, [], { headCommit: "def5678" });
+    expect(a?.severity).toBe("high");
+    expect(a?.title).toContain("reconcile --with-tests");
+  });
+
+  it("failing gate still outranks stamp debt", () => {
+    const s = { ...stamped, gates: [gate({ id: "G", status: "fail", name: "Deploy" })] };
+    expect(pickNextAction(s, [], { headCommit: "def5678" })?.title).toContain("Deploy");
   });
 });
 
@@ -252,6 +374,13 @@ describe("baseline snapshot (mission/state.json)", () => {
     expect(snap.summary.blockers.total).toBe(7);
     expect(snap.summary.blockers.blocksProduction).toBe(4);
     expect(snap.statusLineKey).toBe("blocked_critical");
+  });
+
+  it("release law blocks the baseline on all three fronts (D28)", () => {
+    expect(snap.releaseChecks.allGatesPass).toBe(false);
+    expect(snap.releaseChecks.noOpenProductionBlockers).toBe(false);
+    expect(snap.releaseChecks.releaseApproved).toBe(false);
+    expect(snap.readyForRelease).toBe(false);
   });
 
   it("next action is the platform publish blocker (BLK-1)", () => {

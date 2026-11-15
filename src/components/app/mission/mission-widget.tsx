@@ -10,24 +10,13 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getMissionSnapshot } from "@/lib/api";
-import type { MissionSnapshot } from "@/lib/mission/schema";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChevronUp, RotateCcw } from "lucide-react";
 import { MissionPanel } from "./mission-panel";
-
-type StatusLineKey = MissionSnapshot["statusLineKey"];
-
-/** statusLineKey → STATUS_DOT convention (semantic tokens only, no hex). */
-const STATUS_DOT_CLS: Record<StatusLineKey, string> = {
-  ready: "bg-success",
-  blocked_critical: "bg-destructive",
-  blocked: "bg-warning",
-  in_progress: "bg-primary",
-  early: "bg-secondary ring-1 ring-border",
-};
+import { STATUS_DOT_CLS } from "./status";
 
 export function MissionWidget() {
   const { t, lang } = useI18n();
@@ -42,8 +31,15 @@ export function MissionWidget() {
 
   const snap = q.data;
   const tally = snap?.summary.blockers;
+  const critical = tally?.critical ?? 0;
   const showChip = !!tally && tally.total > 0;
-  const productionBlocked = !!tally && tally.blocksProduction > 0;
+  const alarming = critical > 0 || (tally?.blocksProduction ?? 0) > 0;
+  const fmt = (v: number) => new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(v);
+  // Widget answer set (task §7-a): name · status · VERIFIED progress (not raw
+  // delivery) · critical blocker count · current activity (next action).
+  const label = snap
+    ? `${snap.product.name} — ${t(`mission.statusLine.${snap.statusLineKey}`)}${snap.nextAction ? ` — ${snap.nextAction.title}` : ""}`
+    : t("mission.widget.open");
 
   return (
     <>
@@ -59,6 +55,9 @@ export function MissionWidget() {
                   type="button"
                   onClick={() => setPanelOpen(true)}
                   aria-label={t("mission.widget.open")}
+                  aria-haspopup="dialog"
+                  aria-expanded={panelOpen}
+                  aria-controls="mission-panel-sheet"
                   className="flex size-11 items-center justify-center rounded-full outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-9"
                 >
                   <span className="size-2.5 rounded-full bg-destructive" aria-hidden />
@@ -81,7 +80,10 @@ export function MissionWidget() {
           <button
             type="button"
             onClick={() => setPanelOpen(true)}
-            aria-label={t("mission.widget.open")}
+            aria-label={label}
+            aria-haspopup="dialog"
+            aria-expanded={panelOpen}
+            aria-controls="mission-panel-sheet"
             className="flex min-h-11 max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border bg-card/95 p-1.5 ps-3 shadow-lg outline-none backdrop-blur transition-opacity hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
           >
             {snap ? (
@@ -91,22 +93,36 @@ export function MissionWidget() {
                   aria-hidden
                 />
                 <span className="sr-only">{t(`mission.statusLine.${snap.statusLineKey}`)}</span>
-                <span className="max-w-32 truncate text-xs font-semibold sm:max-w-44">{snap.product.name}</span>
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                  {q.isFetching ? "…" : `${new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(snap.summary.delivery.percent)}%`}
+                <span dir="auto" className="max-w-32 truncate text-xs font-semibold sm:max-w-44">{snap.product.name}</span>
+                {/* VERIFIED share of done work — the spec's "verified progress";
+                    raw delivery stays a panel-only dimension. Stale value is
+                    kept during background refetch (no flicker to "…"). */}
+                <span className="shrink-0 whitespace-nowrap text-xs tabular-nums">
+                  <span className="font-semibold">{fmt(snap.summary.verification.percent)}%</span>{" "}
+                  <span className="text-[10px] text-muted-foreground">{t("mission.widget.verified")}</span>
+                  <span className="sr-only">{t("mission.section.verification")}</span>
                 </span>
+                {snap.nextAction ? (
+                  // Current activity — the next-best action, truncated; full
+                  // text lives in the panel and this button's accessible name.
+                  <span dir="auto" className="hidden max-w-44 truncate text-[10px] text-muted-foreground lg:block">
+                    {t("mission.widget.next")}: {snap.nextAction.title}
+                  </span>
+                ) : null}
                 {showChip && tally ? (
                   // <span> chip — Badge renders a <div>, invalid inside <button>.
+                  // Critical count first (the spec data point); falls back to
+                  // the open total. Destructive when critical or production-blocking.
                   <span
                     className={cn(
                       "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
-                      productionBlocked
-                        ? "bg-destructive text-destructive-foreground"
-                        : "bg-secondary text-secondary-foreground",
+                      alarming ? "bg-destructive text-destructive-foreground" : "bg-secondary text-secondary-foreground",
                     )}
                   >
-                    {new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(tally.total)}
-                    <span className="sr-only">{t("mission.widget.blockers")}</span>
+                    {fmt(critical > 0 ? critical : tally.total)}
+                    <span className="sr-only">
+                      {critical > 0 ? t("mission.blocker.criticalityCritical") : t("mission.widget.blockers")}
+                    </span>
                   </span>
                 ) : null}
               </>

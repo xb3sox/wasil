@@ -100,8 +100,21 @@ export const Blocker = z.object({
   status: z.enum(["open", "monitoring", "resolved"]).default("open"),
   dependsOn: z.array(z.string()).default([]),
   issue: z.string().optional(),
+  /** Status-change history (ISSUE-099): each transition recorded, oldest first. */
+  history: z
+    .array(
+      z.object({
+        at: z.string().min(8),
+        from: z.enum(["open", "monitoring", "resolved"]),
+        to: z.enum(["open", "monitoring", "resolved"]),
+        by: z.string().optional(),
+        note: z.string().optional(),
+      }),
+    )
+    .default([]),
 });
 export type Blocker = z.infer<typeof Blocker>;
+export type BlockerHistoryEvent = z.infer<typeof Blocker>["history"][number];
 
 export const Gate = z.object({
   id: z.string().min(1),
@@ -121,6 +134,23 @@ export const HistoryEvent = z.object({
 });
 export type HistoryEvent = z.infer<typeof HistoryEvent>;
 
+/**
+ * Human approval record (ISSUE-099 / D28) — release decisions are human-gated
+ * by law (constitution §4); the record makes the sign-off machine-checkable:
+ * `readyForRelease` stays false without an approved `release` subject entry.
+ */
+export const Approval = z.object({
+  id: z.string().min(1),
+  subject: z.enum(["release", "gate", "breaking-change", "security"]),
+  decision: z.enum(["approved", "rejected"]),
+  /** Who signed (human name/role — never an agent). */
+  by: z.string().min(1),
+  at: z.string().min(8),
+  ref: z.string().optional(),
+  note: z.string().optional(),
+});
+export type Approval = z.infer<typeof Approval>;
+
 export const MissionState = z.object({
   version: z.literal(1),
   product: z.object({
@@ -138,6 +168,7 @@ export const MissionState = z.object({
   areas: z.array(Area).min(1),
   blockers: z.array(Blocker).default([]),
   gates: z.array(Gate).default([]),
+  approvals: z.array(Approval).default([]),
   history: z.array(HistoryEvent).default([]),
 });
 export type MissionState = z.infer<typeof MissionState>;
@@ -170,6 +201,23 @@ export interface MilestoneView extends Milestone {
   areaTitle: string;
 }
 
+/**
+ * The three release conditions (D28 release law) — surfaced individually so
+ * the UI can show WHY release is blocked instead of one opaque verdict.
+ */
+export interface ReleaseChecks {
+  allGatesPass: boolean;
+  noOpenProductionBlockers: boolean;
+  releaseApproved: boolean;
+}
+
+/** Verification-stamp drift (D28): HEAD moved past the last fully-verified commit. */
+export interface StampDrift {
+  stampCommit?: string;
+  headCommit?: string;
+  behind: boolean;
+}
+
 export interface AreaView {
   id: string;
   title: string;
@@ -191,6 +239,10 @@ export interface MissionSnapshot {
   computedAt: string;
   statusLineKey: "ready" | "blocked_critical" | "blocked" | "in_progress" | "early";
   readyForRelease: boolean;
+  releaseChecks: ReleaseChecks;
+  /** Latest release-subject approval (any decision) — null when none recorded. */
+  releaseApproval: Pick<Approval, "id" | "decision" | "by" | "at"> | null;
+  drift: StampDrift;
   summary: {
     delivery: DimensionScore;
     verification: DimensionScore;
@@ -198,6 +250,8 @@ export interface MissionSnapshot {
     evidenceConfidence: DimensionScore;
     counts: StatusCounts;
     blockers: { critical: number; high: number; medium: number; low: number; total: number; blocksProduction: number };
+    /** Evidence health tallies (stale = age-expired, missing = no passing record). */
+    evidence: { stale: number; missing: number };
   };
   nextAction: NextAction | null;
   blockers: RankedBlocker[];

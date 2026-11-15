@@ -1254,6 +1254,16 @@
                 "EV-30-2",
                 "EV-30-3"
               ]
+            },
+            {
+              "id": "MS-30-T2",
+              "title": "Hardening (ISSUE-099/D28): release law enforced (gates + production blockers + human approval), verification-stamp drift + bookkeeping exemption, reconcile stamp advances only on green suite, pin lineage checks, widget truth (verified %, critical chip, current activity, aria), overview + localized enums + dir=auto, CI reconcile cadence",
+              "status": "done",
+              "evidenceIds": [
+                "EV-30-4",
+                "EV-30-5",
+                "EV-30-6"
+              ]
             }
           ],
           "dependsOn": [
@@ -1284,6 +1294,30 @@
               "at": "2026-11-15T22:10:00.000Z",
               "environment": "sandbox",
               "ref": "issues/closed/098-mission-control.md"
+            },
+            {
+              "id": "EV-30-4",
+              "what": "D28 laws pinned by suite: release law (gates+production blockers+human approval, incl. rejection veto), stamp drift + re-verify debt action, dependency penalty, approvals/history schemas — mission-compute.test.ts 40 tests (340 total)",
+              "result": "pass",
+              "at": "2026-11-15T22:27:00.000Z",
+              "environment": "sandbox",
+              "ref": "tests/unit/mission-compute.test.ts"
+            },
+            {
+              "id": "EV-30-5",
+              "what": "Browser E2E of hardened UI: widget shows VERIFIED % + critical chip + next action + aria-expanded; panel overview tallies + drift banner (fbe3fc8→fc9e9c8) + three release-law rows ✕; AR/EN, dark, 390px no overflow, zero console errors (audit/mission-099-*.png)",
+              "result": "pass",
+              "at": "2026-11-15T22:55:00.000Z",
+              "environment": "sandbox",
+              "ref": "audit/mission-099-en-panel.png"
+            },
+            {
+              "id": "EV-30-6",
+              "what": "Reconcile hardened: pin ancestry (merge-base --is-ancestor), stamp advances ONLY on green --with-tests pass, bookkeeping-only drift exemption (path-scoped); CI schedule .github/workflows/mission.yml twice weekly",
+              "result": "pass",
+              "at": "2026-11-15T22:56:00.000Z",
+              "environment": "sandbox",
+              "ref": "scripts/mission-reconcile.ts"
             }
           ],
           "remainingWork": [
@@ -1549,7 +1583,14 @@
       ]
     }
   ],
+  "approvals": [],
   "history": [
+    {
+      "at": "2026-11-15T23:00:00.000Z",
+      "actor": "ISSUE-099",
+      "event": "Mission Control hardened (D28): release law machine-enforced (gates + zero production blockers + human approval), verification-stamp drift law (stamp advances only on green suite; bookkeeping-only commits exempt), widget shows verified progress + critical blockers + current activity, overview + release-check rows in panel, reconcile pin-lineage checks, CI reconciliation cadence; 340-test suite green; release verdict = blocked (5/10 gates, 4 production blockers, no approval)",
+      "ref": "issues/closed/099-mission-control-hardening.md"
+    },
     {
       "at": "2026-11-15T20:20:00.000Z",
       "actor": "mission-audit",

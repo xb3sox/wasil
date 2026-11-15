@@ -7,10 +7,15 @@
  *  2. tracker cross-check: every referenced ISSUE-NNN must exist in issues/
  *     (folder duplicates are flagged as drift — the tracker has known stale
  *     duplicates; the master index remains the source of truth)
- *  3. evidence commit pins must exist in git history (deleted/rewritten
- *     evidence invalidates the claim → warning + exit code)
+ *  3. evidence commit pins must exist in git history AND be in HEAD's lineage
+ *     (a pin outside the current lineage — rebase/rewrite — invalidates the
+ *     claim → warning + exit code)
  *  4. optional regression pass (--with-tests): runs the suite; on failure the
- *     verified→implemented demotion loop fires (compute.demoteOnRegression)
+ *     verified→implemented demotion loop fires (compute.demoteOnRegression);
+ *     on success the verification stamp (product.commit) advances to HEAD —
+ *     ONLY a green suite may claim "this code is verified" (ISSUE-099 / D28:
+ *     a plain reconcile never re-stamps, so bookkeeping commits cannot fake
+ *     freshness)
  *  5. refreshes the product stamp and writes state back atomically when
  *     anything changed, appending history events
  *
@@ -20,6 +25,7 @@
  */
 import { readdirSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { $ } from "bun";
 import { MissionState, type MissionState as MissionStateT } from "../src/lib/mission/schema";
 import { demoteOnRegression } from "../src/lib/mission/compute";
 
@@ -69,7 +75,7 @@ for (const id of referencedIssues) {
   else if (folders.length > 1) warnings.push(`${id} exists in ${folders.join(" + ")} — tracker duplication drift (pre-existing; master index is truth)`);
 }
 
-// 3 — evidence commit pins must still exist in git history
+// 3 — evidence commit pins must exist AND be ancestors of HEAD (lineage integrity)
 let commitChecked = 0;
 const gitHead = Bun.spawnSync(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"]).stdout.toString().trim();
 for (const area of state.areas) {
@@ -80,13 +86,19 @@ for (const area of state.areas) {
       const probe = Bun.spawnSync(["git", "-C", ROOT, "cat-file", "-e", `${ev.commit}^{commit}`]);
       if (probe.exitCode !== 0) {
         warnings.push(`evidence ${ev.id} (${m.id}) pins missing commit ${ev.commit} — claim stale, demote manually`);
+        continue;
+      }
+      const lineage = Bun.spawnSync(["git", "-C", ROOT, "merge-base", "--is-ancestor", ev.commit, "HEAD"]);
+      if (lineage.exitCode !== 0) {
+        warnings.push(`evidence ${ev.id} (${m.id}) pin ${ev.commit} is NOT an ancestor of HEAD — history rewrite? claim stale, demote manually`);
       }
     }
   }
 }
 
-// 4 — optional regression pass → verified-claim demotion loop
+// 4 — optional regression pass → verified-claim demotion loop + stamp advance
 let demoted: string[] = [];
+let stampAdvanced = false;
 if (WITH_TESTS) {
   console.log("[mission] running regression suite (--with-tests)…");
   const run = await $`cd ${ROOT} && bun run test`.quiet.noThrow();
@@ -103,26 +115,37 @@ if (WITH_TESTS) {
     });
   } else {
     console.log("[mission] regression suite green — verified claims stand");
+    // D28 stamp law: only a green full suite may advance the verification
+    // stamp. A stamp behind HEAD is reported as drift by /api/mission.
+    if (state.product.commit !== gitHead) {
+      state.product.commit = gitHead;
+      stampAdvanced = true;
+      history.push({
+        at: now(),
+        actor: "mission-reconcile",
+        event: `Verification stamp advanced to ${gitHead} (full suite green)`,
+        ref: "D28",
+      });
+    }
   }
 }
 
-// 5 — write back (atomic: tmp + rename) with refreshed product stamp
+// 5 — write back (atomic: tmp + rename); stamp advanced only via the green pass above
 if (warnings.length > 0) {
   console.log(`[mission] ${warnings.length} drift warning(s):`);
   for (const w of warnings) console.log(`  ! ${w}`);
 }
-const changed = warnings.length > 0 || demoted.length > 0 || state.product.commit !== gitHead;
+const changed = warnings.length > 0 || demoted.length > 0 || stampAdvanced;
 if (changed) {
   state.product.updatedAt = now();
-  state.product.commit = gitHead;
   state.product.updatedBy = "mission-reconcile";
   state.history.push(...history);
   if (state.history.length > 200) state.history = state.history.slice(-200);
   const tmp = `${STATE_PATH}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(tmp, STATE_PATH);
-  console.log(`[mission] state written back (${warnings.length} warnings, ${demoted.length} demotions)`);
+  console.log(`[mission] state written back (${warnings.length} warnings, ${demoted.length} demotions, stamp ${stampAdvanced ? "→ " + gitHead : "unchanged"})`);
 } else {
   console.log("[mission] state clean — no write needed");
 }
-console.log(`[mission] reconcile done: ${referencedIssues.size} issue refs, ${commitChecked} commit pins checked, ${demoted.length} demotions, ${warnings.length} warnings`);
+console.log(`[mission] reconcile done: ${referencedIssues.size} issue refs, ${commitChecked} commit pins checked (lineage), stamp ${state.product.commit ?? "unset"}, ${demoted.length} demotions, ${warnings.length} warnings`);

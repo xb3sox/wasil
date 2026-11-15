@@ -125,10 +125,15 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 - **[[ESCALATE]] when blocked**: failing checks you cannot explain, scope conflicts,
   or anything outside the issue's *Do Not Modify* boundary — stop and report instead
   of improvising (same spirit as the chat-engine handoff contract above).
-- **Mission Control** (`mission/state.json`, ISSUE-098/D27): when your task changes
+- **Mission Control** (`mission/state.json`, ISSUE-098/D27 + 099/D28): when your task changes
   product-delivery reality (issue closed/reopened, gate status, new evidence), update
-  the owning milestone + evidence there, then `bun run mission:reconcile`. Protocol:
-  `issues/README.md` §Mission Control.
+  the owning milestone + evidence there, then `bun run mission:reconcile`. After CODE
+  changes, re-establish verification freshness with
+  `bun run mission:reconcile --with-tests` — the verification stamp (`product.commit`)
+  advances ONLY on a green suite (D28); a stamp behind HEAD is reported as drift in
+  `/api/mission` and becomes the next-best action. Release is machine-gated: green
+  gates + zero open production blockers + a recorded human `release` approval in
+  `approvals[]` (constitution §4). Protocol: `issues/README.md` §Mission Control.
 
 ## Where to look
 

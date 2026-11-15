@@ -1,0 +1,37 @@
+name: Mission Control reconciliation
+
+# Periodic + on-demand independent verification (ISSUE-098/099, D27/D28).
+# Complements the agent contract (reconcile after meaningful actions) with a
+# scheduled drift check: a verification stamp that lags HEAD, tracker drift,
+# or a failing regression suite is surfaced here — never silently absorbed.
+on:
+  schedule:
+    # Twice weekly — cheap enough to always run, frequent enough to matter.
+    - cron: "0 6 * * 1,4"
+  workflow_dispatch:
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Prisma generate
+        run: bun run db:generate
+
+      - name: Mission reconcile (tracker cross-check + pin lineage + stamp law)
+        run: bun run mission:reconcile
+
+      - name: Regression pass (demotes verified claims on failure; re-stamps on green)
+        run: bun run mission:reconcile --with-tests
+        env:
+          DATABASE_URL: file:./ci.db
