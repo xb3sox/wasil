@@ -1,6 +1,6 @@
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 const alertVariants = cva(
   "group/alert relative grid w-full gap-0.5 rounded-lg border px-2.5 py-2 text-start text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pe-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4",
@@ -8,12 +8,10 @@ const alertVariants = cva(
     variants: {
       variant: {
         default: "bg-card text-card-foreground",
-        // Canonical destructive callout recipe (ISSUE-057): /30 border + /10 bg.
-        // Views must not re-tint destructive callouts with ad-hoc alpha combos.
         destructive:
-          "border-destructive/30 bg-destructive/10 text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
-        // Semantic siblings restored on the nova base — appointments, billing,
-        // auth feedback and inbox banners style state through these.
+          "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
+        /* Project extensions kept across the preset migration — auth feedback,
+           appointments and billing banners use semantic alert states. */
         info: "border-primary/30 bg-primary/10 text-primary *:data-[slot=alert-description]:text-primary/90 *:[svg]:text-current",
         warning:
           "border-warning/30 bg-warning/10 text-warning *:data-[slot=alert-description]:text-warning/90 *:[svg]:text-current",
@@ -75,7 +73,6 @@ function AlertAction({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="alert-action"
-      // end-2 (not right-2): the action mirrors to the left edge in RTL.
       className={cn("absolute top-2 end-2", className)}
       {...props}
     />

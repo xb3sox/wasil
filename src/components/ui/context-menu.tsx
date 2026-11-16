@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 import { ChevronRightIcon, CheckIcon } from "lucide-react"
 
@@ -116,7 +116,7 @@ function ContextMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ms-auto rtl:-scale-x-100" />
+      <ChevronRightIcon className="rtl:rotate-180 ms-auto" />
     </ContextMenuPrimitive.SubTrigger>
   )
 }

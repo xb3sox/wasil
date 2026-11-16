@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 import { ScrollArea as ScrollAreaPrimitive } from "radix-ui"
 
 function ScrollArea({
@@ -38,8 +38,6 @@ function ScrollBar({
       data-orientation={orientation}
       orientation={orientation}
       className={cn(
-        // R4 (ISSUE-065): border-s — Radix mirrors the vertical scrollbar to
-        // left:0 in RTL, so the content-edge gutter must follow inline-start.
         "flex touch-none p-px transition-colors select-none data-horizontal:h-2.5 data-horizontal:flex-col data-horizontal:border-t data-horizontal:border-t-transparent data-vertical:h-full data-vertical:w-2.5 data-vertical:border-s data-vertical:border-s-transparent",
         className
       )}

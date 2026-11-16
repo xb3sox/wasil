@@ -1,11 +1,5 @@
-// ButtonGroup — nova base with the local RTL seam convention re-applied
-// (reconcile task 2b-b):
-//   Physical l/r radius/border utilities are mirrored to logical s/e
-//   (`rounded-s-*` / `rounded-e-*` / `border-s-0`) so connected groups
-//   seam on the correct edge in RTL — same convention as ui/toggle-group.tsx.
-//   Vertical orientation is direction-neutral (t/b) and stays upstream.
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 import { Slot } from "radix-ui"
 
 import { Separator } from "@/components/ui/separator"

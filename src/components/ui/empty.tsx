@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 function Empty({ className, ...props }: React.ComponentProps<"div">) {
   return (
@@ -59,8 +59,7 @@ function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="empty-title"
       className={cn(
-        // rtl:tracking-normal: Arabic titles must not inherit tight tracking.
-        "font-heading text-sm font-medium tracking-tight rtl:tracking-normal",
+        "font-heading text-sm font-medium tracking-tight",
         className
       )}
       {...props}
