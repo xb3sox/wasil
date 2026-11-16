@@ -1647,4 +1647,4 @@ browser evidence · single-commit ff-only merge.
 | Types | `bun run typecheck` | 0 errors |
 | Lint | `bun run lint` | 0 errors, 20 warnings (all pre-existing) |
 | Load/memory | `scripts/load-validate.sh` | 0 failed requests, 0 OOM kills, anon 1.44–1.57GB (2026-11-06 · D18a; re-run required on hot-path changes) |
-| Browser E2E | manual rounds + golden path | latest: Mission Control QA — `audit/mission-100-*.png` (2026-11-15) |
+| Browser E2E | manual rounds + golden path | latest: Mission Control QA — `audit/mission-102-*.png` (2026-11-16; AR/EN, light/dark, 390px, zero console errors; post-fix no-drift re-check live) |
