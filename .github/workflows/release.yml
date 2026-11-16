@@ -1,0 +1,142 @@
+name: Release
+
+# ISSUE-005: a vX.Y.Z tag is the only path to a published image. Builds the
+# existing Dockerfile, smoke-tests the container, pushes to GHCR under
+# X.Y.Z / X.Y / sha tags, and cuts a GitHub Release with generated notes.
+# No `origin` remote exists yet — the workflow activates the moment one
+# lands (spec req 5).
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  packages: write
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Derive version from tag
+        id: ver
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          MAJOR_MINOR="${TAG%.*}"
+          echo "version=$TAG" >> "$GITHUB_OUTPUT"
+          echo "major_minor=$MAJOR_MINOR" >> "$GITHUB_OUTPUT"
+
+      # --- build (Dockerfile is ISSUE-034's file; never edited here) ---
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (local load, no push yet)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: wasil-ai:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # --- image smoke: boot the container, /api/health must be 2xx ---
+      - name: Smoke the built image
+        run: |
+          set -eu
+          docker run -d --name wasil-smoke -p 3100:3000 \
+            -e DATABASE_URL=file:/app/data/smoke.db \
+            -v wasil-smoke-data:/app/data \
+            wasil-ai:smoke
+          trap 'docker logs wasil-smoke | tail -50; docker rm -f wasil-smoke' EXIT
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 http://localhost:3100/api/health || true)
+            if [ "$code" = "200" ]; then echo "container healthy after ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::container /api/health never returned 200"
+          exit 1
+
+      # --- changelog notes: conventional commits grouped Keep-a-Changelog ---
+      - name: Generate release notes
+        id: notes
+        run: |
+          set -eu
+          PREV="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}${GITHUB_REF_NAME}"
+          echo "range: $RANGE"
+          {
+            echo "## What's changed"
+            for section in "feat:Features" "fix:Fixes" "perf:Performance" "refactor:Refactoring" "docs:Documentation" "ci:CI / Build" "test:Tests" "chore:Chores"; do
+              type="${section%%:*}"; label="${section#*:}"
+              body="$(git log --no-merges --pretty=format:"- %s (%h)" "$RANGE" \
+                | grep -E "^- ${type}" || true)"
+              if [ -n "$body" ]; then
+                echo ""
+                echo "### $label"
+                echo "$body"
+              fi
+            done
+            OTHER="$(git log --no-merges --pretty=format:"- %s (%h)" "$RANGE" \
+              | grep -vE "^- (feat|fix|perf|refactor|docs|ci|test|chore)(\(|:)" || true)"
+            if [ -n "$OTHER" ]; then
+              echo ""
+              echo "### Other"
+              echo "$OTHER"
+            fi
+          } > release-notes.md
+          {
+            echo "### Image"
+            echo "- \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.ver.outputs.version }}\`"
+            echo "- Digest: attached after push (see job summary)"
+          } >> release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      # --- publish to GHCR: X.Y.Z + X.Y + sha ---
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          cache-from: type=gha
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.ver.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.ver.outputs.major_minor }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+      # --- GitHub Release with notes + image digest ---
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+          append_body: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Record digest in job summary
+        run: |
+          {
+            echo "## Published image"
+            echo '```'
+            echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.ver.outputs.version }}"
+            echo "digest: ${{ steps.push.outputs.digest }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

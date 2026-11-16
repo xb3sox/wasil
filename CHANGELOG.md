@@ -1,3 +1,63 @@
 # Changelog
 
-Moved to **[docs/CHANGELOG.md](./docs/CHANGELOG.md)** — newest first (Keep a Changelog style); round-by-round archive: `docs/archive/`.
+Release-facing changelog (Keep a Changelog format). All notable changes to
+this project are documented here; sections are cut into GitHub Releases when
+a `vX.Y.Z` tag lands (see `.github/workflows/release.yml` and the
+[version-bump discipline](./CONTRIBUTING.md#releases--version-bump)).
+
+Round-by-round engineering mission history lives in
+[docs/CHANGELOG.md](./docs/CHANGELOG.md) (newest first) with frozen evidence
+snapshots in `docs/archive/` — that file records *how* work was verified;
+this file records *what* shipped, per release.
+
+## [Unreleased]
+
+Seed baseline for the first `v1.0.0` tag — highlights from the conventional
+commit history (full per-round detail in [docs/CHANGELOG.md](./docs/CHANGELOG.md)).
+
+### Features
+- **Public website**: research-first premium redesign — new section spine
+  (hero → proof band → features bento → how-it-works → solutions → showcase
+  → comparison → pricing → FAQ → final CTA), honest product claims,
+  AR-RTL/EN-LTR parity, browser matrix validated (ISSUE-104).
+- **UI kit**: shadcn/ui full-registry adoption on the `radix-nova` preset
+  (`shadcn apply --preset bJMSkkrY`) with project invariants reconciled on
+  top — brand tokens, Arabic-first font chain, RTL logical utilities,
+  localized close labels (ISSUE-101, ISSUE-103).
+- **Security**: cookie-only dashboard auth with bearer fallback removed
+  (D30), demotion revocation, security threat model (ISSUE-013); rate
+  limiting unified under config-driven store selection (ISSUE-010, D31).
+- **Assets**: fonts self-hosted via `next/font` (ISSUE-035, D29).
+- **Widget**: embed hardening with opt-in `EMBED_FRAME_ANCESTORS` framing
+  and CSP pins (ISSUE-025).
+- **Help & onboarding**: help center corpus single-sourced (ISSUE-049),
+  FAQ search with synonyms and deep links (ISSUE-026).
+
+### Engineering system
+- Project constitution (`docs/constitution.md`): priority ladder, risk-tiered
+  verification table, approval gates (§4), honest DORA contract (§5);
+  `bun run verify` = lint + typecheck + test with a git pre-commit hook
+  (ISSUE-097).
+- Local agent-ready issue tracker (`issues/`) with reconcile
+  cross-checking; verification stamps advanced only via
+  `mission:reconcile --with-tests` (ISSUE-098–100, 102).
+
+### Continuous integration
+- ci.yml hardened: corrupted push branch filter fixed (`branches: ain]` never
+  matched — CI had silently never run on main pushes), workflow concurrency
+  cancel-in-progress, lockfile-keyed bun cache, test job, e2e-smoke job
+  (build → seeded SQLite → boot standalone → login → 12 warm targets,
+  fail on non-2xx), standalone artifact upload, bun pinned 1.3.14
+  (ISSUE-004).
+- AR/EN dictionary parity enforced in CI (`bun run i18n:check`, 1398 keys
+  both sides) with server-message inventory (ISSUE-022).
+
+### Known gaps (tracked, not hidden)
+- Production readiness gate (ISSUE-036) is intentionally red until external
+  blockers land: live PSP (ISSUE-027), ZATCA e-invoicing (ISSUE-028), PDPL
+  (ISSUE-029), production WhatsApp (ISSUE-030), Postgres migrations
+  (ISSUE-014), container hardening (ISSUE-034).
+- Docker image runs as root with `prisma db push --accept-data-loss` on
+  boot — owned by ISSUE-034, referenced here for honesty.
+
+[Unreleased]: https://github.com/wasil-ai/wasil-ai/compare/v0.0.0...HEAD

@@ -37,6 +37,20 @@ bun run typecheck
 - UI changes: include screenshots for both locales; respect the 44px touch-target
   and sticky-footer layout rules.
 
+## Releases & version bump
+
+Releases are tag-driven: the `v*.*.*` tag is the only path to a published
+image (`.github/workflows/release.yml` builds the Dockerfile, smoke-tests
+`/api/health`, pushes `ghcr.io` under `X.Y.Z` / `X.Y` / sha, and cuts a
+GitHub Release with generated notes).
+
+1. Bump `"version"` in `package.json` inside the release PR (e.g. `1.0.0` →
+   `1.0.1`), move the top entry of [`CHANGELOG.md`](./CHANGELOG.md) from
+   `## [Unreleased]` to `## [1.0.1] - YYYY-MM-DD`, merge to `main`.
+2. Tag the merged main: `git tag v1.0.1 && git push origin v1.0.1` —
+   never tag a commit that is not on `main`, and never bump the version in
+   the same PR as the change it releases.
+
 ## Reporting bugs & suggesting features
 
 - External reports: use the GitHub issue forms (`.github/ISSUE_TEMPLATE/`).

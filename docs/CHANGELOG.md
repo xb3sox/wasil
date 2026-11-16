@@ -1,3 +1,23 @@
+## [ISSUE-005] — 2026-11-16 — Release flow: tag-driven GHCR publishing + release changelog + bump discipline
+
+- **release.yml** created: tag push `v*.*.*` only; Buildx build (local load,
+  GHA cache) → container smoke (throwaway SQLite volume, `/api/health` 200
+  within 60s, logs on failure) → GHCR push `X.Y.Z`/`X.Y`/sha → GitHub
+  Release with notes generated from conventional commits (grouped
+  feat/fix/perf/refactor/docs/ci/test/chore + Other) + image digest summary.
+- **Root CHANGELOG.md** converted from the 3-line redirect stub into the real
+  release changelog: `## [Unreleased]` seed with honest highlights (website
+  redesign, radix-nova kit, security waves, CI/i18n gates) and an explicit
+  Known-gaps section (ISSUE-036 gate red until external blockers; ISSUE-034
+  owns Dockerfile residuals). docs/CHANGELOG.md pointer retained.
+- **CONTRIBUTING.md** `## Releases & version bump`: bump package.json +
+  move the CHANGELOG Unreleased entry in the release PR, merge, tag on main;
+  never tag off-main; never bump in the same PR as the change.
+- **Evidence**: js-yaml parse (tags, permissions, 1 job); issue self-verification
+  greps green (api/health ×3, ghcr ×4); lint 0E/20W + tsc clean. No Docker
+  daemon / no origin remote in sandbox → smoke+push implemented-not-verified
+  until the remote lands (spec req 5: workflow activates then).
+
 ## [ISSUE-004 + ISSUE-022] — 2026-11-16 — CI hardened (branch bug fixed, e2e-smoke, artifact, pins) + i18n parity CI with real claim
 
 - **ISSUE-004 close**: ci.yml push filter was corrupted (`branches: ain]`) — CI had never
