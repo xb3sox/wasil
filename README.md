@@ -31,7 +31,7 @@ Unit tests are pure; integration tests invoke route handlers as direct function 
 | Doc | Purpose |
 |---|---|
 | `AGENTS.md` | **AI-agent entry point** — stack, commands, sandbox law, conventions (shared standard; `CLAUDE.md` points to it) |
-| `docs/decisions/DECISIONS.md` | Decision log (ADR-style, indexed D1–D19; root stub keeps old links alive) |
+| `docs/decisions/DECISIONS.md` | Decision log (ADR-style, indexed D1–D28; root stub keeps old links alive) |
 | `docs/TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
 | `docs/CHANGELOG.md` | Changelog (Keep-a-Changelog style) + standing verification results |
 | `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |

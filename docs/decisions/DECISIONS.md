@@ -26,6 +26,15 @@ New entries append D20+; superseded entries stay (see D18 → D18a/D18b extend-c
 | D17 | Widget thread multiplicity allowed (no unique constraint; handshake-bounded) |
 | D18 | Sandbox memory law: Turbopack 512MB / heap 768MB / watchdog 1.72GB anon guard (+D18a tuning evidence, D18b incident addenda) |
 | D19 | Production config gate: auto-generated AUTH_SECRET persisted beside DB; APP_URL only when email configured |
+| D20 | Card scale: app = rounded-xl + SectionCard p-4; pricing/marketing/widget keep rounded-2xl p-6 (documented exception) |
+| D21 | Orphan shadcn kit RETAINED (documented, tree-shaken); skeleton tint = neutral; chat share-page fixed-light chrome centralized |
+| D22 | Backups = scheduled verified file-copy (VACUUM INTO + secret bundle + sha256 manifest); RPO 6 h / RTO ≈ 1 min (drilled) |
+| D23 | Port 3000 serves the production standalone build; watchdog v5.0 owns publish coordination; HOSTNAME pinned to 0.0.0.0 |
+| D24 | shadcn UI engineering system: Field grammar is the form standard; micro-affordances map to kit primitives; evidence-based non-adoptions owned |
+| D25 | Internal registry: minimal generated artifact layer (D24 refined, not overturned); vendored blocks are the catalog |
+| D26 | AI Engineering Constitution: precedence ladder, ten binding articles, automated boundary gates |
+| D27 | Mission Control: repo-versioned delivery state, pure compute engine, reconcile-driven verification |
+| D28 | Mission Control hardening: verification-stamp freshness law, three-condition release law, machine-checkable approvals |
 
 ## D1 — Foundation: equivalent stack instead of TurboStarter Core Kit
 - **Decision:** Build the platform on the sandbox-provided Next.js 16 (App Router) + TypeScript + Tailwind 4 + shadcn/ui + Prisma/SQLite + TanStack Query + z-ai-web-dev-sdk.

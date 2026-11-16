@@ -5,6 +5,31 @@ All notable changes per review round (newest first). Format follows
 `docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
 Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
 
+## [ISSUE-102] — 2026-11-15 — Mission stamp exemption (audit/), /api/mission route tests, doc reconciliation
+
+- **False drift banner fixed**: the D28 bookkeeping exemption now recognizes
+  `audit/` QA evidence screenshots — the screenshot-only commit `3390ed2`
+  (post-ISSUE-100 QA) no longer reports a stale verification stamp; any
+  `src/`/`tests/`/config change in the stamp→HEAD range still does. Predicate
+  exported pure (`isBookkeepingOnly`) and case-pinned (exempt set + rejection set).
+- **Route contract pinned**: new `tests/integration/mission-route.test.ts`
+  (9 tests) — 401 unauthenticated (auth gate isolated from CSRF), 200 happy path
+  (full snapshot shape: 4 independent dimensions, status counts, impact-ranked
+  blockers, gates, drift object, D28 release law surfaced individually AND the
+  law equality re-pinned end-to-end), `Cache-Control: no-store`, 15s TTL cache
+  (same `computedAt`), missing-state honest 500, stale-cache fallback 200.
+- **Doc drift reconciled**: README ADR line "indexed D1–D19" → D1–D28;
+  `DECISIONS.md` index table extended D20–D28 (index was 9 entries behind the
+  body); `traceability-matrix.md` gains a D27/D28 postdate note; standing
+  verification table refreshed below (was stuck at the ISSUE-031-era 139 tests).
+- **Audit-claim correction recorded**: the fresh audit's "reconcile logs
+  `ission]`" claim was verified FALSE against the current tree — all `[mission]`
+  prefixes correct; no fix needed.
+- Evidence: `bun run verify` exit 0 (36 files / 349 passed / 2 todo, 5.56s);
+  lint 0 errors / 20 warnings (all pre-existing); `bun run tracker:verify` green;
+  stamp advanced via `bun run mission:reconcile --with-tests`. ADR D27/D28
+  refined, not changed. No new dependencies, no UI/schema changes.
+
 ## [ISSUE-100] — 2026-11-15 — Tracker hygiene: 36 duplicates resolved, 059 collision re-filed, false closures corrected
 
 - **33 stale folder duplicates deleted** (30 open + 3 in-progress) — every closed twin
@@ -1613,10 +1638,10 @@ browser evidence · single-commit ff-only merge.
 
 ## Verification (standing)
 
-| Check | Command | Status |
+| Check | Command | Status (as of 2026-11-15, ISSUE-102) |
 |---|---|---|
-| Tests | `bun run test` | 139 passed, 2 todo |
+| Tests | `bun run test` | 349 passed, 2 todo |
 | Types | `bun run typecheck` | 0 errors |
-| Lint | `bun run lint` | 0 errors, 1 benign warning |
-| Load/memory | `scripts/load-validate.sh` | 0 failed requests, 0 OOM kills, anon 1.44–1.57GB |
-| Browser E2E | manual rounds 1–10 + golden path | green (see archive) |
+| Lint | `bun run lint` | 0 errors, 20 warnings (all pre-existing) |
+| Load/memory | `scripts/load-validate.sh` | 0 failed requests, 0 OOM kills, anon 1.44–1.57GB (2026-11-06 · D18a; re-run required on hot-path changes) |
+| Browser E2E | manual rounds + golden path | latest: Mission Control QA — `audit/mission-100-*.png` (2026-11-15) |

@@ -36,14 +36,25 @@ export const dynamic = "force-dynamic";
  * no drift report — absence is never faked as "fresh".
  *
  * Bookkeeping-only exemption (D28): commits between the stamp and HEAD that
- * change NOTHING but mission bookkeeping (mission/, issues/, docs/,
- * AGENTS.md, the mission workflow) do not touch code and therefore do not
- * invalidate code verification — they do not count as drift. Any change to
- * src/, tests/, config, or anything else in the range restores the banner.
+ * change NOTHING but mission bookkeeping (mission/, issues/, docs/, audit/
+ * QA evidence screenshots, AGENTS.md, the mission workflow) do not touch
+ * code and therefore do not invalidate code verification — they do not
+ * count as drift. Any change to src/, tests/, config, or anything else in
+ * the range restores the banner. (ISSUE-102: audit/ screenshots are evidence
+ * artifacts — a screenshot-only commit used to raise a false drift banner.)
  */
 const READ_TTL_MS = 15_000;
 const NO_STORE = { headers: { "Cache-Control": "no-store" } } as const;
-const BOOKKEEPING_PATH = /^(mission\/|issues\/|docs\/|AGENTS\.md$|\.github\/workflows\/mission\.yml$)/;
+export const BOOKKEEPING_PATH =
+  /^(mission\/|issues\/|docs\/|audit\/|AGENTS\.md$|\.github\/workflows\/mission\.yml$)/;
+
+/**
+ * Pure predicate (exported for tests): every changed file in the stamp→HEAD
+ * range is mission bookkeeping. Empty range never counts (defensive).
+ */
+export function isBookkeepingOnly(changed: string[]): boolean {
+  return changed.length > 0 && changed.every((f) => BOOKKEEPING_PATH.test(f));
+}
 let cache: { snapshot: MissionSnapshot; at: number } | null = null;
 
 const CANDIDATES = ["mission/state.json", "../mission/state.json"];
@@ -60,8 +71,7 @@ async function headInfo(stamp?: string): Promise<{ sha?: string; bookkeepingOnly
     if (!/^[0-9a-f]{7,40}$/.test(sha)) return { bookkeepingOnly: false };
     if (!stamp || stamp === sha) return { sha, bookkeepingOnly: false };
     const { stdout: files } = await execFileAsync("git", ["diff", "--name-only", `${stamp}..${sha}`], { timeout: 2_000 });
-    const changed = files.split("\n").filter(Boolean);
-    return { sha, bookkeepingOnly: changed.length > 0 && changed.every((f) => BOOKKEEPING_PATH.test(f)) };
+    return { sha, bookkeepingOnly: isBookkeepingOnly(files.split("\n").filter(Boolean)) };
   } catch {
     return { bookkeepingOnly: false };
   }

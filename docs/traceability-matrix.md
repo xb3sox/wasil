@@ -40,3 +40,9 @@ ISSUE-097 and the adoption report. Legend: **A** = automated enforcement ·
 - **Not instrumented:** CI runner (sandbox has none — DoD line "CI wiring" stays
   ISSUE-004/024), coverage percentage, uptime percentiles. Declared in
   constitution §5; never estimated.
+
+> 2026-11-15 (ISSUE-102): D27–D28 (Mission Control + release law) postdate this
+> matrix's adoption snapshot. Delivery/readiness state is machine-checkable —
+> `mission/state.json` + `bun run mission:reconcile` (`--with-tests` = regression
+> demotion + stamp advance) — and is pinned by `tests/unit/mission-compute.test.ts`
+> + `tests/integration/mission-route.test.ts`.
