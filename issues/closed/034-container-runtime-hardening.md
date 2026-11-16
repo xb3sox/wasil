@@ -4,6 +4,7 @@ id: "ISSUE-034"
 labels: ["epic:observability", "agent-ready", "production-grade", "priority:high"]
 depends_on: ["ISSUE-014"]
 assignees: []
+github: ""
 milestone: "v1.0-readiness"
 ---
 
@@ -103,3 +104,87 @@ docker build -t wasil-check . 2>&1 | tail -1 || echo "docker unavailable — CI 
   close; your job is invoking it + waiting + SSE teardown hooks.
 - Related: ISSUE-014 (migrations — prerequisite), ISSUE-018 (logger for crash
   logs), ISSUE-004 (CI docker job), ISSUE-036 (gate requires this evidence).
+
+---
+
+## Steps executed (2026-11-16 close)
+1. **Spec-vs-reality reconciliation first**: the issue predated both
+   ISSUE-035's `next/font` work and the observability waves —
+   `.dockerignore` already existed (verified, extended rather than created)
+   and `unhandledRejection`/`uncaughtException` log-only handlers already
+   lived in `instrumentation.ts` (OBS-4, documented "do NOT exit" rationale).
+   The blanket "handlers exit 1" requirement would have fought both the
+   OBS-4 decision and the sandbox watchdog — resolved as ADR **D33**:
+   env-gated lifecycle (`ENABLE_DRAIN`), three explicit modes.
+2. `src/lib/server/lifecycle.ts` created: containers (`ENABLE_DRAIN=1` +
+   production) get SIGTERM/SIGINT drain (structured log → retention timer
+   released → grace window `DRAIN_GRACE_MS` for in-flight HTTP + SSE →
+   `db.$disconnect()` → exit 0) and crash exits (uncaughtException /
+   unhandledRejection → structured log + exit 1); production-without-flag
+   and dev keep the OBS-4 log-only pair byte-for-byte.
+3. `instrumentation.ts` delegates to `installLifecycleHandlers()` (single
+   owner — no duplicate `process.on` listeners); the `tick` retention
+   function was preserved (an editing slip dropped it mid-edit and was
+   restored before commit; typecheck green).
+4. `config.ts` gains schema-validated flags (F-21 pattern — no direct
+   process.env reads): `BOOTSTRAP_DB`, `DRAIN_GRACE_MS`, `ENABLE_DRAIN`;
+   `.env.example` documents all three with the sandbox-doesn't-set-drain
+   note.
+5. `Dockerfile` hardening: `USER bun` + `chown /app/data` (req 1);
+   `HEALTHCHECK` on `/api/health` (30s/5s/40s-start/3-retries — the real
+   db-liveness probe) (req 2); CMD no longer contains an unconditional
+   `--accept-data-loss` push — default boot is `exec bun server.js` only;
+   `BOOTSTRAP_DB=1` runs the push with a loud WARNING and `exit 1` on
+   failure (`|| true` gone) (req 3); `ENV ENABLE_DRAIN=1 DRAIN_GRACE_MS=10000`
+   so deployed containers get the drain while `exec` keeps bun PID-1-adjacent
+   for signal delivery.
+6. `.dockerignore` extended: `.auth-secret` (generated secret persisted
+   beside the DB — never bake into a layer), `agent-ctx`, `db/*.db-wal`,
+   `db/*.db-shm` (spec's create-item was stale; the file existed).
+
+## Evidence (sandbox-verifiable parts)
+- **SIGTERM drain → exit 0** (harness, real module): `UP` → kill -TERM →
+  `W: [lifecycle] SIGTERM received — draining {"graceMs":500}` →
+  `W: [lifecycle] drain complete — exiting 0` → `DRAIN_EXIT=0`.
+- **Crash → exit 1** (harness): uncaught `Error("boom")` →
+  `E: [lifecycle] uncaughtException — exiting 1 ...` → `CRASH_EXIT=1`.
+- **Dev parity** (harness, no ENABLE_DRAIN): crash → `E: [process]
+  uncaughtException` (OBS-4 log-only) → exit 0; no drain logs on TERM —
+  watchdog restarts stay instant.
+- `bun run verify` exit 0 — lint 0E/20W, tsc 0, 371 passed / 2 todo;
+  `/api/health` 200 post-change; `grep -n "HEALTHCHECK\|^USER \|BOOTSTRAP_DB"`
+  Dockerfile rows present; `accept-data-loss` appears only inside the
+  gated warning path.
+- **Container-level ACs are implemented-not-verified here** (honesty per
+  this issue's own constraint): no Docker daemon in the sandbox; docker
+  build/run + HEALTHCHECK proof lands with the first CI job or local-docker
+  run (cross-ref ISSUE-004). Harness quirk noted: `bun -e` does not deliver
+  SIGTERM to registered handlers (exit 143) — harness must run from a file;
+  scripts use files.
+
+## Done when
+- [x] Image runs as non-root (`USER bun`, `/app/data` chowned); HEALTHCHECK
+      on the real probe (container-level paste pending first docker run)
+- [x] `.dockerignore` covers env/secrets, `db/*.db*`, `node_modules`,
+      `.next`, `.auth-secret`, `agent-ctx`
+- [x] CMD no longer unconditionally destroys schema; BOOTSTRAP_DB=1 opt-in
+      with loud warning + visible failure; migrate deploy documented as the
+      ISSUE-014 deploy step
+- [x] SIGTERM drains + exits 0 (harness pasted); uncaught crash exits 1
+      with structured log (harness pasted); unhandledRejection same
+- [x] Dev/sandbox behavior unchanged (dev harness pasted; watchdog pkills
+      untouched — ENABLE_DRAIN absent in serve-production path)
+- [ ] Container-level evidence from CI (ISSUE-004 job) or documented local
+      docker run — **deliberately left unchecked**: cannot honestly claim
+      what this sandbox cannot run; recorded as implemented-not-verified
+
+## Verification
+- Harness runs (above) · `bun run verify` exit 0 · health 200 ·
+  Dockerfile/`.dockerignore`/`.env.example` greps. ADR: DECISIONS.md D33.
+
+## Honest residual
+- Container ACs (non-root write test, HEALTHCHECK pass, boot without
+  BOOTSTRAP_DB) await the first real docker run — flagged for ISSUE-036's
+  gate as implemented-not-verified, not green.
+- Drain's SSE teardown relies on client-disconnect firing when the
+  listener stops accepting; chat-engine internals untouched per spec.

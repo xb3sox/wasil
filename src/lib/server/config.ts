@@ -31,6 +31,18 @@ const envSchema = z.object({
   // webhooks (F-21: previously read directly from process.env, bypassing
   // this schema; it is fail-closed 503 when unset, so optional here).
   WHATSAPP_APP_SECRET: z.string().min(1).optional(),
+  // ISSUE-034: boot-time schema push opt-in. Default OFF — the destructive
+  // `prisma db push --accept-data-loss` no longer runs on every container
+  // boot; operators opt in explicitly (first-boot provisioning). When
+  // ISSUE-014 (migrations) lands, `prisma migrate deploy` becomes the
+  // documented deploy step and this flag stays emergency-only.
+  BOOTSTRAP_DB: z.enum(["1", "true", "0", "false"]).optional(),
+  // ISSUE-034: SIGTERM/SIGINT drain grace window (ms) before forced exit 0.
+  DRAIN_GRACE_MS: z.string().regex(/^\d+$/).optional(),
+  // ISSUE-034: install the full container signal/crash policy (drain + exit
+  // 1). Containers set this in the Dockerfile; the sandbox dev standalone
+  // never sets it, so watchdog pkills stay instant (no 10s stall).
+  ENABLE_DRAIN: z.enum(["1", "true", "0", "false"]).optional(),
   // Stripe live billing (all optional — billing falls back to the sandbox flow
   // when unset; see isStripeConfigured + src/lib/server/billing.ts).
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
@@ -56,6 +68,15 @@ export const IS_PROD = env.NODE_ENV === "production";
 
 /** Demo mode: explicit override wins; otherwise ON in dev/sandbox, OFF in prod. */
 export const DEMO_MODE: boolean = (env.DEMO_MODE ?? (IS_PROD ? "false" : "true")) === "true";
+
+/** ISSUE-034: boot-time `prisma db push` bootstrap opt-in (default OFF). */
+export const BOOTSTRAP_DB: boolean = env.BOOTSTRAP_DB === "1" || env.BOOTSTRAP_DB === "true";
+
+/** ISSUE-034: SIGTERM drain grace window in ms (default 10s). */
+export const DRAIN_GRACE_MS: number = env.DRAIN_GRACE_MS ? parseInt(env.DRAIN_GRACE_MS, 10) : 10_000;
+
+/** ISSUE-034: container signal/crash policy switch (default OFF — sandbox safe). */
+export const ENABLE_DRAIN: boolean = env.ENABLE_DRAIN === "1" || env.ENABLE_DRAIN === "true";
 
 /** Absolute base URL used in emails/links. Falls back to the request origin at runtime. */
 export const APP_URL: string = env.APP_URL ?? (IS_PROD ? "" : "http://localhost:3000");

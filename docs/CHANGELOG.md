@@ -1,3 +1,33 @@
+## [ISSUE-034] — 2026-11-16 — Container hardening + env-gated lifecycle policy (ADR D33)
+
+- **ADR D33**: signal/crash policy env-gated, not global — containers
+  (`ENABLE_DRAIN=1` in Dockerfile) get SIGTERM/SIGINT drain (retention timer
+  released, `DRAIN_GRACE_MS` grace for in-flight HTTP + SSE, `db.$disconnect`,
+  exit 0) and uncaughtException/unhandledRejection → structured log + exit 1;
+  dev/sandbox (and prod-without-flag) keep the OBS-4 log-only pair
+  byte-for-byte. Rationale: the sandbox dev server runs a prod build but the
+  watchdog pkills with SIGTERM — an unconditional drain would stall every
+  watchdog restart; the flag separates "deployed container" from "sandbox".
+- **Dockerfile**: `USER bun` + `/app/data` chown; `HEALTHCHECK` on the real
+  `/api/health` probe (30s/5s/40s-start/3-retries); CMD's unconditional
+  `prisma db push --accept-data-loss` removed — default boot is
+  `exec bun server.js` only; `BOOTSTRAP_DB=1` is the explicit opt-in (loud
+  WARNING, `exit 1` on failure, no `|| true`); ISSUE-014's migrate deploy
+  documented as the future deploy step.
+- **`src/lib/server/lifecycle.ts`** (new) owns all three modes;
+  `instrumentation.ts` delegates via `installLifecycleHandlers()` (no
+  duplicate listeners); `config.ts` schema-validates `BOOTSTRAP_DB`,
+  `DRAIN_GRACE_MS`, `ENABLE_DRAIN` (F-21 — no direct process.env reads);
+  `.env.example` documents all three; `.dockerignore` extended
+  (`.auth-secret`, `agent-ctx`, `db/*.db-wal|shm`).
+- **Harness evidence** (real module, files not `bun -e` — that quirk drops
+  SIGTERM handlers): prod drain `SIGTERM received — draining` →
+  `drain complete — exiting 0` → exit 0; crash → `exiting 1` → exit 1;
+  dev parity: log-only OBS-4, exit 0, no drain logs.
+- **Evidence**: `bun run verify` exit 0 (lint 0E/20W, tsc 0, 371 passed /
+  2 todo); `/api/health` 200; container-level ACs honestly
+  implemented-not-verified (no Docker daemon — flagged to ISSUE-036).
+
 ## [ISSUE-024] — 2026-11-16 — Performance budgets in CI (artifact-measured, Next 16 Turbopack reality)
 
 - **Toolchain honesty**: the spec's per-route First Load JS source does not

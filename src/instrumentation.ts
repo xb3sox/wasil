@@ -51,19 +51,6 @@ export async function register(): Promise<void> {
   const SWEEP_INTERVAL_MS = 6 * 3600 * 1000;
   const BOOT_DELAY_MS = 60 * 1000;
 
-  // OBS-4 (audit): stray rejections/exceptions used to vanish into default
-  // stderr noise (or nothing at all) — log them through the structured logger
-  // so crash forensics land in dev.log with requestId-able JSON lines. Do NOT
-  // exit: Next owns process lifetime, and a self-crashed server turns one bad
-  // async task into a total outage.
-  const logger = await import("@/lib/server/logger");
-  process.on("unhandledRejection", (reason) => {
-    logger.logError("[process] unhandledRejection", { err: reason });
-  });
-  process.on("uncaughtException", (err) => {
-    logger.logError("[process] uncaughtException", { err });
-  });
-
   const tick = async (): Promise<void> => {
     try {
       const { runRetentionSweep } = await import("@/lib/server/retention");
@@ -74,9 +61,16 @@ export async function register(): Promise<void> {
     }
   };
 
+  // OBS-4 + ISSUE-034: crash/signal policy lives in lifecycle.ts —
+  // ENABLE_DRAIN=1 (containers) gets the full deploy policy (SIGTERM drain
+  // → exit 0; uncaught crash → structured log + exit 1); dev/sandbox keeps
+  // the OBS-4 log-only pair, byte-for-byte (watchdog owns restarts there).
+  const logger = await import("@/lib/server/logger");
+  const { installLifecycleHandlers } = await import("@/lib/server/lifecycle");
   const timer = setInterval(() => void tick(), SWEEP_INTERVAL_MS);
   // Don't hold the event loop open on shutdown — Next owns process lifetime.
   if (typeof timer.unref === "function") timer.unref();
+  installLifecycleHandlers(logger, { timers: [timer] });
   setTimeout(() => void tick(), BOOT_DELAY_MS).unref?.();
 }
 

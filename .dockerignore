@@ -29,9 +29,15 @@ tsconfig.tsbuildinfo
 # runtime artifacts
 db/*.db
 db/*.db-journal
+db/*.db-wal
+db/*.db-shm
+# ISSUE-034: the generated auth secret lives beside the DB on the volume —
+# never bake a real secret into an image layer.
+.auth-secret
 upload
 download
 *.log
+agent-ctx
 
 # env files (real env injected at runtime; template not needed in image)
 .env*
