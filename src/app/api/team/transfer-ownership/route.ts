@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
+import { invalidateOtherSessions, currentSessionTokenHash } from "@/lib/server/auth";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -67,12 +68,23 @@ export async function POST(req: NextRequest) {
       await tx.membership.update({ where: { id: target.id }, data: { role: "OWNER" } });
     });
 
+    // ISSUE-013 (GAP 2): ownership moved AWAY from the caller — their OTHER
+    // sessions (other devices that still hold OWNER-era authority) are
+    // revoked. The acting session is kept (currentSessionTokenHash) with the
+    // recorded rationale: the transfer was just performed in this very
+    // session, the OWNER→ADMIN downgrade is re-resolved live from the
+    // membership row on every guarded request (guard.ts requireAuth), and
+    // killing the actor's browser mid-confirmation adds no security while
+    // breaking the flow. The NEW owner's sessions are untouched — their role
+    // is likewise resolved live.
+    const sessionsRevoked = await invalidateOtherSessions(ctx.userId, await currentSessionTokenHash());
+
     await audit({
       orgId: ctx.orgId,
       actorRef: ctx.userName,
       action: AUDIT_ACTIONS.TEAM_OWNERSHIP_TRANSFER,
       resourceRef: target.id,
-      metadata: { fromUserId: ctx.userId, toUserId: target.userId },
+      metadata: { fromUserId: ctx.userId, toUserId: target.userId, sessionsRevoked },
     });
 
     return jsonOk({ ok: true });

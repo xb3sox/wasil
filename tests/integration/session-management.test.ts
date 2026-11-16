@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GET as sessionsGET } from "@/app/api/auth/sessions/route";
 import { DELETE as sessionDELETE } from "@/app/api/auth/sessions/[id]/route";
 import { db } from "@/lib/db";
-import { hashToken, newToken } from "@/lib/server/auth";
+import { SESSION_COOKIE, hashToken, newToken } from "@/lib/server/auth";
 import { AUDIT_ACTIONS } from "@/lib/server/audit";
 import {
   buildRequest,
@@ -22,11 +22,16 @@ import {
  *  - DELETE /api/auth/sessions/[id] revokes an OWN non-current row;
  *    a foreign id is the SAME 404 as an unknown id (no existence leak);
  *    revoking the CURRENT session goes through destroySession().
+ *
+ * ISSUE-013 (D30) pins the cookie-only auth contract: a VALID session token
+ * in an `Authorization: Bearer` header authenticates NOTHING (the fallback
+ * was removed) — the same token delivered as the wasil_session cookie still
+ * authenticates.
  */
 
 /** User-scoped routes need no x-active-org — requireUser ignores it. */
 function userHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, "sec-fetch-site": "same-origin" };
+  return { cookie: `${SESSION_COOKIE}=${token}`, "sec-fetch-site": "same-origin" };
 }
 
 const CHROME_WINDOWS_UA =
@@ -161,5 +166,37 @@ describe("DELETE /api/auth/sessions/[id] — revoke contract", () => {
     );
     expect(res.status).toBe(404);
     expect((await jsonOf(res)).code).toBe("NOT_FOUND");
+  });
+});
+
+describe("cookie-only auth — bearer fallback removed (ISSUE-013 / D30)", () => {
+  it("a VALID session token in Authorization: Bearer with NO cookie → 401 (bearer no longer accepted)", async () => {
+    const user = await seedUser();
+    const token = await seedSessionFor(user.id); // a real, live, unexpired session row
+    const res = await callRoute(
+      sessionsGET,
+      buildRequest("/api/auth/sessions"),
+      // Bearer header ONLY — the jar stays empty. The pre-D30 server accepted
+      // this; the cookie-only server must refuse it.
+      { scopeHeaders: { authorization: `Bearer ${token}`, "sec-fetch-site": "same-origin" } },
+    );
+    expect(res.status).toBe(401);
+    expect((await jsonOf(res)).code).toBe("UNAUTHORIZED");
+    // The row itself is untouched — the request simply failed to authenticate.
+    expect(await db.session.findUnique({ where: { tokenHash: hashToken(token) } })).not.toBeNull();
+  });
+
+  it("the SAME token delivered as the wasil_session cookie → 200", async () => {
+    const user = await seedUser();
+    const token = await seedSessionFor(user.id);
+    const res = await callRoute(
+      sessionsGET,
+      buildRequest("/api/auth/sessions"),
+      { scopeHeaders: userHeaders(token) },
+    );
+    expect(res.status).toBe(200);
+    const body = await jsonOf<{ sessions: Array<{ current: boolean }> }>(res);
+    expect(body.sessions).toHaveLength(1);
+    expect(body.sessions[0].current).toBe(true);
   });
 });

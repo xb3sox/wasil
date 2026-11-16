@@ -27,7 +27,7 @@ import { buildRequest, callRoute, jsonOf, seedSessionFor, seedUser } from "./hel
  */
 
 const userHeaders = (token: string) => ({
-  authorization: `Bearer ${token}`,
+  cookie: `wasil_session=${token}`,
   "sec-fetch-site": "same-origin",
 });
 

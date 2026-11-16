@@ -82,7 +82,7 @@ export async function baseUrl(): Promise<string> {
 
 /**
  * Sessions store only SHA-256(token) — a leaked DB file/backups yield useless
- * hashes, while the raw token lives solely in the cookie / Authorization header.
+ * hashes, while the raw token lives solely in the httpOnly cookie.
  */
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -137,24 +137,22 @@ export async function createSession(userId: string, userAgent?: string | null): 
 }
 
 /**
- * Dual-mode session resolution.
- * 1) `Authorization: Bearer <token>` — used when the app runs inside embedded
- *    browsers (preview iframes) that block or partition cookies entirely.
- * 2) httpOnly cookie — standard same-site deployment.
- * Returns the token plus WHERE it came from, so the sliding refresh knows
- * whether a cookie re-write is meaningful (bearer clients have no cookie).
+ * Session resolution — httpOnly cookie ONLY (ISSUE-013, D30: the
+ * `Authorization: Bearer` fallback was REMOVED). It turned every guarded
+ * route into a bearer-token sink and, paired with the client-side
+ * localStorage copy, gave XSS a long-lived exfiltratable credential; the
+ * httpOnly cookie is unreadable to script. The embedded-preview iframe case
+ * is covered by the same-origin gateway (one origin serves the app and the
+ * iframe shell, relative-path fetches only — eslint-gated), so cookies are
+ * first-party there. See docs/decisions/DECISIONS.md D30 and
+ * docs/security-threat-model.md §4.
+ *
+ * `fromCookie` remains in the return shape so the sliding refresh knows a
+ * cookie re-write is meaningful (it always is now, but the flag keeps the
+ * refresh logic honest if a non-cookie transport is ever reintroduced via a
+ * new ADR).
  */
 async function readSessionToken(): Promise<{ token: string; fromCookie: boolean } | null> {
-  try {
-    const h = await headers();
-    const auth = h.get("authorization");
-    if (auth && auth.toLowerCase().startsWith("bearer ")) {
-      const token = auth.slice(7).trim();
-      if (token) return { token, fromCookie: false };
-    }
-  } catch {
-    /* headers() unavailable outside request scope — ignore */
-  }
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   return token ? { token, fromCookie: true } : null;
@@ -223,9 +221,8 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
       .update({ where: { id: session.id }, data: { expiresAt: newExpiresAt } })
       .catch(() => {}); // row deleted concurrently — auth decision already made
     // Keep the browser cookie's expiry in sync — otherwise the cookie would
-    // still die at the ORIGINAL 30-day mark and silently undo the slide for
-    // cookie sessions. Best-effort: cookies() throws during server-component
-    // render (caught) and is pointless for bearer-only clients.
+    // still die at the ORIGINAL 30-day mark and silently undo the slide.
+    // Best-effort: cookies() throws during server-component render (caught).
     if (sessionInfo.fromCookie) {
       try {
         const jar = await cookies();
@@ -252,7 +249,8 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 }
 
 export async function getActiveOrgId(userId: string): Promise<string | null> {
-  // 1) Explicit header (bearer mode — cookies may be unavailable).
+  // 1) Explicit request header (set by the API client; membership-validated
+  //    below, so a spoofed value can only select orgs the user belongs to).
   try {
     const h = await headers();
     const headerOrg = h.get("x-active-org");

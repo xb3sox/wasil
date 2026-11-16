@@ -106,3 +106,53 @@ rg -n 'wasil_token' src/lib/api.ts   # confirm the stored token matches the deci
   and sliding refresh only touch DB sessions — an embedded token needs its own expiry
   story or it silently outlives the session. Removing it outright breaks the preview
   panel silently (cookies are dropped, not erroring) — verify the panel, not just curl.
+
+---
+
+## Closure — 2026-11-16 (orchestrator + Task S-1 re-certification)
+
+All four work items landed and re-certified:
+
+1. **GAP 1 — bearer fallback REMOVED (D30).** Server: `readSessionToken()` resolves
+   the session from the httpOnly `wasil_session` cookie exclusively; the
+   `Authorization: Bearer` branch is deleted (a comment at `auth.ts:141` records why).
+   Client (`api.ts`): token persistence/attaching deleted; one-time boot self-heal
+   removes the legacy key (`localStorage.removeItem("wasil_token")`, :33-41). XSS
+   argument: an httpOnly cookie is unreadable to script, so a successful XSS can no
+   longer exfiltrate a 30–90-day credential. Same-origin gateway argument recorded
+   for the preview iframe (one origin serves app + panel; relative fetches enforced
+   by eslint Gate 2); residual: future cross-origin embedder ⇒ CHIPS via new ADR.
+2. **GAP 2 — revocation on demotion/transfer.** `team/role/route.ts:61-63`:
+   demotion (canonical `ROLE_LEVEL` in guard.ts, guard untouched) →
+   `invalidateOtherSessions(target)` + audit with `previousRole/demotion/
+   sessionsRevoked`; `transfer-ownership/route.ts:80`: former owner's other sessions
+   revoked (acting session kept — recorded rationale: OWNER→ADMIN downgrade
+   re-resolves per request; mid-confirmation logout adds no security). Response
+   shapes unchanged (additive metadata only).
+3. **GAP 3 — 2FA checklist 6/6 PASS, zero fixes needed** (threat-model §5): enable
+   verifies TOTP + password re-auth before persist (`2fa/route.ts:59-66`); disable
+   verifies TOTP (:74-77); secret AES-256-GCM "enc1:" (crypto.ts); recovery = email
+   reset clears `totpSecret` + all sessions (`reset-password/route.ts:55-57`) and is
+   itself protected (1h single-use hashed token, double-spend-proof tx, per-IP +
+   per-email limits); login enforces the second factor; both toggles revoke sessions.
+4. **`docs/security-threat-model.md`** committed (7 sections: trust boundaries,
+   session lifecycle + revocation matrix, cookie-flag audit table for every
+   Set-Cookie site, bearer decision → D30, 2FA checklist, public-surface pointer to
+   ISSUE-012, honest known-residuals).
+
+**DoD evidence (exact commands)**
+- `bun run lint` → **0 errors / 20 warnings** (none from touched files) ·
+  `bun run typecheck` → exit 0 · `bun run test` → **37 files passed / 1 skipped ·
+  354 passed / 2 todo / 0 failures** (+5 pins: 3 team-session-revocation, 2
+  bearer-removal contracts in session-management).
+- Live curl: bearer-only `GET /api/auth/sessions` → **401**; same token as cookie →
+  200 (test-pinned); forged-origin `POST /api/auth/logout` → **403** (CSRF alive);
+  login Set-Cookie shows `HttpOnly; SameSite=lax` (dual-mode flags per auth.ts).
+- Browser (agent-browser, fresh context): `localStorage.clear()` → login demo →
+  console loads real data; `wasil_token` = **null**, `wasil_org_id` set, URL `/`.
+  Self-heal re-proven: seeded stale token → absent after reload.
+- Cookie-flag audit table in `docs/security-threat-model.md` §3 matches the
+  verified state (no defects found).
+
+Honest residual (recorded, not hidden): login/register/demo-login response bodies
+still carry the raw token once (shape-compat); a coordinated cleanup may drop it.

@@ -1,3 +1,33 @@
+## [ISSUE-013] — 2026-11-16 — Auth hardening: cookie-only dashboard auth, revocation on demotion, threat model
+
+- **Bearer fallback removed (D30)**: the `Authorization: Bearer` acceptance
+  branch is gone — sessions resolve exclusively from the httpOnly
+  `wasil_session` cookie; the client no longer persists/sends `wasil_token`
+  and self-heals legacy browsers (`localStorage.removeItem` on boot). A
+  successful XSS can no longer exfiltrate a long-lived credential. The
+  preview-iframe concern is covered by the same-origin gateway argument
+  (relative-path fetches enforced by eslint Gate 2); cross-origin embedders
+  would need CHIPS via a new ADR (recorded residual, no speculative code).
+- **Demotion / ownership-transfer revocation**: lowering a member's role
+  (canonical `ROLE_LEVEL`) or transferring ownership away revokes the
+  affected user's sessions (`invalidateOtherSessions`), with audit events
+  carrying `previousRole/demotion/sessionsRevoked`; the acting session is
+  kept with recorded rationale. Pinned by 3 new integration tests.
+- **2FA checklist 6/6 pass** (zero fixes needed): enable requires TOTP +
+  password re-auth before persist; disable requires TOTP; secret AES-256-GCM
+  "enc1:"; email reset clears `totpSecret` + all sessions and is itself
+  protected (1h single-use hashed token, double-spend-proof, per-IP/email
+  limits); login enforces the second factor; both toggles revoke sessions.
+- **docs/security-threat-model.md** (new): trust boundaries, session
+  lifecycle + revocation matrix, cookie-flag audit table (every Set-Cookie
+  site), bearer decision → D30, 2FA checklist, public-surface pointer to
+  ISSUE-012, honest known-residuals (incl. response bodies still carrying the
+  raw token once — shape-compat, droppable in a coordinated cleanup).
+- **Verify**: lint 0 errors / 20 warnings · typecheck 0 · tests **354 passed
+  / 2 todo** (+5 pins: bearer-only 401 contract ×2, revocation ×3) · live
+  curl proofs (bearer-only 401, forged-origin 403) · browser cookie-only
+  login walk with `wasil_token` absent.
+
 ## [ISSUE-035] — 2026-11-16 — Asset hygiene: fonts self-hosted (next/font), dead TW config deleted, accordion animation restored
 
 - **Fonts self-hosted**: the render-blocking Google Fonts `<link>` (and both

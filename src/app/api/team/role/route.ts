@@ -16,8 +16,9 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth, roleAtLeast } from "@/lib/server/guard";
+import { invalidateOtherSessions } from "@/lib/server/auth";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
-import { API_ERROR_CODES } from "@/lib/types";
+import { API_ERROR_CODES, type Role } from "@/lib/types";
 
 const schema = z.object({
   membershipId: z.string().min(1),
@@ -48,7 +49,18 @@ export async function PATCH(req: NextRequest) {
       throw new HttpError(API_ERROR_CODES.FORBIDDEN, "تعديل أدوار المديرين متاح لمالك المساحة فقط", 403);
     }
     await db.membership.update({ where: { id: membershipId }, data: { role } });
-    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_ROLE_CHANGE, resourceRef: membershipId, metadata: { role } });
+    // ISSUE-013 (GAP 2): a role DEMOTION is a permission downgrade for every
+    // device the member is signed in on — sessions implicitly carry the old
+    // authority (cached UI, in-flight calls), so all of the affected user's
+    // sessions are revoked and they re-login into the new role. The canonical
+    // rank order lives in guard.ts ROLE_LEVEL; roleAtLeast(new, current) is
+    // false exactly when the new role is lower. Lateral/promotion changes
+    // revoke nothing. The acting admin's own session is untouched by
+    // construction (self-change is blocked above, and only the target's
+    // userId is passed to the revocation helper).
+    const isDemotion = !roleAtLeast(role, membership.role as Role);
+    const sessionsRevoked = isDemotion ? await invalidateOtherSessions(membership.userId) : 0;
+    await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.TEAM_ROLE_CHANGE, resourceRef: membershipId, metadata: { role, previousRole: membership.role, demotion: isDemotion, sessionsRevoked } });
     return jsonOk({ ok: true });
   } catch (e) {
     return handleApiError(e);

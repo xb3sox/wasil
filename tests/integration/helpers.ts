@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { hashToken, newToken } from "@/lib/server/auth";
+import { SESSION_COOKIE, hashToken, newToken } from "@/lib/server/auth";
 import { genPublicId } from "@/lib/server/agent-utils";
 import { withRequestScope } from "../setup/next-context";
 
@@ -10,9 +10,9 @@ import { withRequestScope } from "../setup/next-context";
  * invoke route handlers as plain functions (no HTTP server, no dev :3000).
  *
  * Every handler call runs inside `withRequestScope`, which feeds the mocked
- * next/headers (see tests/setup/next-context.ts) — bearer-token session
- * resolution (auth.ts:143-157) and the active-org header (auth.ts:250-263)
- * both read headers(), exactly like production.
+ * next/headers (see tests/setup/next-context.ts) — cookie session resolution
+ * (the mocked cookie jar is seeded from the `cookie` request header) and the
+ * active-org header both read the request scope, exactly like production.
  */
 
 let seq = 0;
@@ -59,7 +59,8 @@ export async function seedMembership(userId: string, orgId: string, role: string
   return db.membership.create({ data: { userId, orgId, role } });
 }
 
-/** Mints a real bearer session — raw token returned, only its SHA-256 stored (auth.ts:87). */
+/** Mints a real session — raw token returned, only its SHA-256 stored (auth.ts:87).
+ *  Passed to tests as the `wasil_session` cookie value (cookie-only auth, D30). */
 export async function seedSessionFor(userId: string): Promise<string> {
   const token = newToken();
   await db.session.create({
@@ -111,10 +112,11 @@ export async function seedConversation(
   });
 }
 
-/** Standard dashboard-actor headers: bearer session + server-resolved org + CSRF pass. */
+/** Standard dashboard-actor headers: session cookie (cookie-only auth, D30)
+ *  + server-resolved org + CSRF pass. */
 export function authHeaders(token: string, orgId: string, ip: string, extra: Record<string, string> = {}) {
   return {
-    authorization: `Bearer ${token}`,
+    cookie: `${SESSION_COOKIE}=${token}`,
     "x-active-org": orgId,
     "sec-fetch-site": "same-origin",
     "x-real-ip": ip,

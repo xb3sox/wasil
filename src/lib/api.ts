@@ -20,15 +20,28 @@ export class ApiError extends Error {
   }
 }
 
-// ───────────────────────── Session token (bearer fallback) ─────────────────────────
-// The httpOnly session cookie is the primary mechanism, but embedded contexts
-// (preview iframes) block third-party cookies entirely. The server therefore
-// also accepts `Authorization: Bearer <token>`; we persist the token issued at
-// login so the session survives in both contexts.
-const TOKEN_KEY = "wasil_token";
+// ───────────────────────── Auth transport (cookie-only) ─────────────────────────
+// ISSUE-013 / D30: the session travels exclusively in the httpOnly
+// `wasil_session` cookie (fetch's same-origin default sends it on every call;
+// relative paths only — eslint-gated). The old bearer fallback — session
+// token persisted in localStorage and attached as `Authorization: Bearer` —
+// is REMOVED: a script-readable long-lived credential is exactly what an XSS
+// wants to exfiltrate, and the httpOnly cookie it is replaced with is
+// invisible to script. The embedded-preview iframe is same-origin with the
+// API (one gateway origin), so cookies are first-party there too.
+//
+// Self-heal for existing browsers: wipe the legacy `wasil_token` localStorage
+// key left behind by earlier versions, once per boot.
+if (typeof window !== "undefined") {
+  try {
+    window.localStorage.removeItem("wasil_token");
+  } catch {
+    /* private mode */
+  }
+}
+
 const ORG_KEY = "wasil_org_id";
 
-let cachedToken: string | null = null;
 let cachedOrg: string | null = null;
 
 function readStore(key: string): string | null {
@@ -46,16 +59,6 @@ function writeStore(key: string, value: string | null) {
   } catch {
     /* private mode */
   }
-}
-
-export function getSessionToken(): string | null {
-  if (cachedToken === null) cachedToken = readStore(TOKEN_KEY);
-  return cachedToken;
-}
-
-function setSessionToken(token: string | null) {
-  cachedToken = token;
-  writeStore(TOKEN_KEY, token);
 }
 
 export function getActiveOrgClientId(): string | null {
@@ -80,8 +83,6 @@ const AUTH_EXEMPT_PATHS = ["/api/auth/login", "/api/auth/register", "/api/auth/d
 
 function authHeaders(): Record<string, string> {
   const h: Record<string, string> = {};
-  const token = getSessionToken();
-  if (token) h["authorization"] = `Bearer ${token}`;
   const org = getActiveOrgClientId();
   if (org) h["x-active-org"] = org;
   return h;
@@ -100,12 +101,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const b = body as { code?: string; message?: string; details?: unknown } | null;
-    // Invalid/expired session — drop the stale bearer token so the UI
-    // falls back to the signed-out state instead of looping on 401s,
-    // and notify the app so it can reset cached state (not for auth endpoints,
-    // where a 401 simply means wrong credentials).
+    // Expired/revoked session — notify the app so it can reset cached state
+    // to the signed-out view (not for auth endpoints, where a 401 simply
+    // means wrong credentials).
     if (res.status === 401) {
-      setSessionToken(null);
       if (!AUTH_EXEMPT_PATHS.some((p) => path.startsWith(p))) unauthorizedHandler?.();
     }
     throw new ApiError(b?.code ?? "INTERNAL", b?.message ?? res.statusText, res.status, b?.details);
@@ -143,11 +142,10 @@ export function streamChat(
           code = j.code ?? code;
           message = j.message ?? message;
         } catch { /* noop */ }
-        // Mirror request(): an expired session during streaming must drop the
-        // stale bearer token and reset the app to the signed-out state, instead
-        // of surfacing a generic error while "still signed in".
+        // Mirror request(): an expired session during streaming must reset
+        // the app to the signed-out state, instead of surfacing a generic
+        // error while "still signed in".
         if (res.status === 401) {
-          setSessionToken(null);
           unauthorizedHandler?.();
         }
         onEvent({ type: "error", code, message });
@@ -256,26 +254,24 @@ export const api = {
         "/api/auth/login",
         code ? { email, password, code } : { email, password },
       );
-      setSessionToken(r.token);
+      // Cookie-only auth (D30): the session already lives in the httpOnly
+      // cookie set by the login response — nothing is persisted client-side.
       return r.user;
     },
     register: async (data: { email: string; password: string; name: string; orgName?: string; inviteToken?: string }) => {
       const r = await post<{ user: AuthUser; token: string }>("/api/auth/register", data);
-      setSessionToken(r.token);
       return r.user;
     },
     logout: async () => {
       try {
         await post<{ ok: true }>("/api/auth/logout");
       } finally {
-        setSessionToken(null);
         setActiveOrgClientId(null);
       }
       return { ok: true as const };
     },
     demoLogin: async (role?: string) => {
       const r = await post<{ user: AuthUser; token: string }>("/api/auth/demo-login", role ? { role } : undefined);
-      setSessionToken(r.token);
       return r.user;
     },
     forgotPassword: (email: string) => post<{ ok: true }>("/api/auth/forgot-password", { email }),
@@ -544,9 +540,9 @@ export type { Citation };
 /**
  * Authenticated CSV download — streams the response into a blob and triggers
  * the browser's save dialog. Shared by the leads and analytics exports so the
- * auth-header plumbing lives in ONE place (it must include the bearer-token
- * fallback for embedded contexts, like every other client call). The server's
- * Content-Disposition filename wins when present; `filename` is the fallback.
+ * auth plumbing lives in ONE place (cookie-only, like every other client
+ * call). The server's Content-Disposition filename wins when present;
+ * `filename` is the fallback.
  */
 export async function downloadCsv(path: string, filename: string): Promise<void> {
   const res = await fetch(path, { headers: authHeaders() });
@@ -561,7 +557,6 @@ export async function downloadCsv(path: string, filename: string): Promise<void>
       /* non-JSON error body */
     }
     if (res.status === 401) {
-      setSessionToken(null);
       unauthorizedHandler?.();
     }
     throw new ApiError(code, message, res.status);
