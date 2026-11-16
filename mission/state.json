@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-16T00:04:28.027Z",
+    "updatedAt": "2026-11-16T03:37:55.617Z",
     "updatedBy": "mission-reconcile",
-    "commit": "710fd76"
+    "commit": "5a7213f"
   },
   "settings": {
     "staleDays": 45
@@ -170,6 +170,24 @@
               "at": "2026-11-15T20:00:00.000Z",
               "environment": "sandbox",
               "ref": "docs/decisions/DECISIONS.md"
+            },
+            {
+              "id": "EV-04-3",
+              "what": "ISSUE-013 closed: bearer fallback removed (cookie-only auth, D30), demotion/ownership-transfer session revocation with audit events, 2FA checklist 6/6 pass, docs/security-threat-model.md (7 sections, file:line-cited). Bearer-only request 401, forged-origin 403 live-proofs",
+              "result": "pass",
+              "at": "2026-11-16T02:50:00.000Z",
+              "commit": "233bc86",
+              "environment": "sandbox",
+              "ref": "issues/closed/013-session-auth-hardening.md"
+            },
+            {
+              "id": "EV-04-4",
+              "what": "ISSUE-010 closed: rate limiting unified under config-driven store selection (D31) — REDIS_URL via zod config only (0 direct process.env reads), one shared bounded memory window, 36-row key registry single-source, TRUST_PROXY intact; live 429 proof (10 admitted then hard 429s); Redis live leg UNVERIFIED (no binary in sandbox, smoke recipe in D31)",
+              "result": "pass",
+              "at": "2026-11-16T03:40:00.000Z",
+              "commit": "5a7213f",
+              "environment": "sandbox",
+              "ref": "issues/closed/010-shared-rate-limiting.md"
             }
           ],
           "remainingWork": [],
@@ -261,6 +279,15 @@
               "at": "2026-11-15T20:08:32.000Z",
               "environment": "sandbox",
               "ref": "tests/unit/totp.test.ts"
+            },
+            {
+              "id": "EV-06-3",
+              "what": "ISSUE-013 re-certified: session revocation matrix extended (demotion + ownership transfer), bearer-only 401 pinned by tests, cookie-only browser login walk with wasil_token absent; suite 362 passed / 2 todo at 5a7213f",
+              "result": "pass",
+              "at": "2026-11-16T03:40:00.000Z",
+              "commit": "5a7213f",
+              "environment": "sandbox",
+              "ref": "issues/closed/013-session-auth-hardening.md"
             }
           ],
           "remainingWork": [],
@@ -1662,6 +1689,12 @@
       "at": "2026-11-16T00:04:28.027Z",
       "actor": "mission-reconcile",
       "event": "Verification stamp advanced to 710fd76 (full suite green)",
+      "ref": "D28"
+    },
+    {
+      "at": "2026-11-16T03:37:55.617Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to 5a7213f (full suite green)",
       "ref": "D28"
     }
   ]
