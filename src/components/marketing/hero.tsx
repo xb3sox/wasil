@@ -72,7 +72,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
         <div className="absolute top-40 end-[5%] size-72 rounded-full bg-accent/40 blur-3xl" />
       </div>
 
-      <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-14 pt-10 md:pb-20 md:pt-16 lg:grid-cols-2">
+      <div className="relative mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 px-4 pb-14 pt-10 md:pb-20 md:pt-16 lg:grid-cols-2">
         <div className="text-center lg:text-start">
           {/* Live-status pill (pattern from the registry conversion heroes):
               solid success dot. The animate-ping loop was dropped with the
