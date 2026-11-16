@@ -60,13 +60,39 @@
      [container-type:size] spark layer. */
   --animate-shimmer-slide: shimmer-slide var(--speed, 3s) ease-in-out infinite alternate;
   --animate-spin-around: spin-around calc(var(--speed, 3s) * 2) infinite linear;
+  /* Radix accordion expand/collapse (ISSUE-035): the classes were carried over
+     from the TW3 kit but their keyframes were lost in the TW4 CSS-first move —
+     the animation silently no-oped while the unread tailwind.config.ts (now
+     deleted) was wrongly assumed to provide it. Heights come from Radix. */
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+
+  @keyframes accordion-up {
+    from {
+      height: var(--radix-accordion-content-height);
+    }
+    to {
+      height: 0;
+    }
+  }
+
+  @keyframes accordion-down {
+    from {
+      height: 0;
+    }
+    to {
+      height: var(--radix-accordion-content-height);
+    }
+  }
 }
 
 :root {
   --radius: 0.75rem;
-  /* Brand type stacks — IBM Plex Sans Arabic loads via the Google Fonts <link>
-     in layout.tsx; Inter covers Latin, system fonts are the fallback. */
-  --font-wasil: "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Brand type stacks — self-hosted via next/font (ISSUE-035): the
+     --font-plex-sans-arabic / --font-inter variables are mounted on <html>
+     by layout.tsx; Plex covers Arabic glyphs and stays the primary face,
+     Inter remains the Latin fallback, system fonts close the stack. */
+  --font-wasil: var(--font-plex-sans-arabic), var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-geist-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   /* Warm paper background, charcoal-navy ink, deep teal brand */
   --background: oklch(0.984 0.004 95);

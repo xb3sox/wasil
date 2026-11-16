@@ -1,7 +1,27 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
+import { IBM_Plex_Sans_Arabic, Inter } from "next/font/google";
 import "./globals.css";
 import { WIDGET_DEFAULT_COLOR } from "@/lib/widget-brand";
+
+// ISSUE-035: fonts are self-hosted via next/font (build-time download, hashed
+// immutable assets, zero render-blocking googleapis requests). Same families
+// and weights as the retired <link> stylesheet; the CSS variables feed the
+// --font-wasil brand stack in globals.css (order preserved: Plex covers
+// Arabic glyphs and is the primary face, Inter stays the Latin fallback).
+const plexSansArabic = IBM_Plex_Sans_Arabic({
+  weight: ["300", "400", "500", "600", "700"],
+  subsets: ["arabic", "latin"],
+  display: "swap",
+  variable: "--font-plex-sans-arabic",
+});
+
+const inter = Inter({
+  weight: ["400", "500", "600", "700"],
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-inter",
+});
 
 // Keep in sync with the landing hero copy (src/lib/i18n/dicts/marketing.ts —
 // heroTitle1/heroTitle2/heroSub); the dict is a client module, so the server
@@ -85,15 +105,12 @@ export default async function RootLayout({
   const saved = (await cookies()).get("wasil_lang")?.value;
   const lang: "ar" | "en" = saved === "en" ? "en" : "ar";
   return (
-    <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"} suppressHydrationWarning>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <html
+      lang={lang}
+      dir={lang === "ar" ? "rtl" : "ltr"}
+      className={`${plexSansArabic.variable} ${inter.variable}`}
+      suppressHydrationWarning
+    >
       {/* Toaster lives inside AppProviders (app-root.tsx) so sonner receives
           the picked theme + UI direction — QA-03. */}
       <body className="antialiased">{children}</body>

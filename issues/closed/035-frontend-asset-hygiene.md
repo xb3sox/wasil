@@ -133,3 +133,44 @@ Remaining work: (a) fonts self-hosting via `next/font` (IBM Plex Sans Arabic + I
 AR glyphs + RTL verified), (b) delete `tailwind.config.ts` with a DECISIONS note
 (D20 already records the TW4 CSS-first stance — extend it). Then re-close with fresh
 HTML-grep evidence (0 googleapis refs + woff2 preloads).
+
+---
+
+## Closure — 2026-11-16 (orchestrator, Wave F)
+
+Remaining items (a) and (b) from the status correction are now landed and verified:
+
+1. **Fonts self-hosted via `next/font`** (`src/app/layout.tsx`): `IBM_Plex_Sans_Arabic`
+   (300–700, subsets arabic+latin) + `Inter` (400–700, latin), `display: swap`,
+   variables `--font-plex-sans-arabic` / `--font-inter` mounted on `<html>`;
+   both preconnects + the stylesheet `<link>` deleted; `--font-wasil` stack in
+   `globals.css` now consumes the variables (family order preserved — Plex
+   primary/Arabic, Inter Latin fallback). Recorded as **D29**.
+2. **`tailwind.config.ts` deleted + `tailwindcss-animate` removed from
+   package.json** (bun remove; 0 refs left in package.json/bun.lock). Inertness
+   evidence: no `@config` in globals.css (TW4 `@theme inline`), zero references
+   repo-wide. Recorded in **D29**.
+3. **Discovery fixed en route:** `animate-accordion-up/down` had no TW4 theme
+   entries — the accordion animation silently no-oped since the TW4 move (the
+   unread config never provided it). Keyframes + `--animate-accordion-*`
+   restored in `@theme inline` (Radix height vars); verified live in the app
+   help search results: `getAnimations()` captured `accordion-down` running on
+   open.
+
+**DoD evidence (exact commands)**
+- `curl -s http://127.0.0.1:3000/ | rg -c 'fonts.googleapis'` → **0**;
+  `rg -o '_next/static/media.*?\.woff2' | wc -l` → **11** self-hosted font
+  files; `<html class="ibm_plex_sans_arabic_…__variable inter_…__variable">`;
+  computed h1 fontFamily = `"IBM Plex Sans Arabic", "IBM Plex Sans Arabic
+  Fallback", Inter, "Inter Fallback"` (next/font metric fallbacks — zero-CLS).
+- `bun run lint` → **0 errors / 20 warnings** — the repo's
+  `no-page-custom-font` warning is gone (21 → 20, no new warnings).
+- `bun run typecheck` → exit 0 · `bun run test` → **36 files / 349 passed /
+  2 todo** / 0 failures (same counts as pre-wave — no test surface touched).
+- Browser (agent-browser): AR landing glyphs + console overview (Inter Latin +
+  Plex Arabic) render identical letterforms; `dir=rtl/ltr` switching intact;
+  accordion animation verified running (help search hit "How do I create my
+  first agent?" → content opens with `accordion-down` animation). Screenshots:
+  `audit/wave-f-landing-ar-fonts.png`, `audit/wave-f-app-accordion-anim.png`.
+- Raw `<img>` sites: still 0 (unchanged from ISSUE-100 correction — inline-SVG
+  BrandMark). Dead form stack: still absent. Health: 200.

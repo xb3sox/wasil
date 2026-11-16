@@ -1,9 +1,26 @@
-# Changelog — Wasil AI (واصل AI)
+## [ISSUE-035] — 2026-11-16 — Asset hygiene: fonts self-hosted (next/font), dead TW config deleted, accordion animation restored
 
-All notable changes per review round (newest first). Format follows
-[Keep a Changelog](https://keepachangelog.com). Full round-by-round history:
-`docs/archive/PROGRESS-rounds-1-10.md`. Decisions: `docs/decisions/DECISIONS.md` ·
-Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
+- **Fonts self-hosted**: the render-blocking Google Fonts `<link>` (and both
+  preconnects) in `src/app/layout.tsx` is replaced by `next/font/google` —
+  `IBM_Plex_Sans_Arabic` (300–700, arabic+latin) + `Inter` (400–700, latin),
+  `display:swap`, CSS variables on `<html>` feeding the unchanged `--font-wasil`
+  stack. Evidence: 0 `fonts.googleapis` refs in served HTML, 11 self-hosted
+  woff2 assets, computed fontFamily = Plex + metric-adjusted fallbacks
+  (zero-CLS). AR glyphs + RTL verified in-browser; AR/EN + light/dark pass.
+- **Dead Tailwind config deleted**: `tailwind.config.ts` (stale content globs,
+  never read under the TW4 CSS-first pipeline — no `@config` anywhere) removed
+  along with the orphaned `tailwindcss-animate` dependency. `tw-animate-css`
+  (already imported in globals.css) remains the sole animation provider.
+- **Discovery fixed en route**: `animate-accordion-up/down` had no TW4 theme
+  entries — the Radix accordion animation silently no-oped since the TW4 move.
+  Keyframes + `--animate-accordion-*` restored in `@theme inline`; verified
+  live (`getAnimations()` captures `accordion-down` on open in the in-app help
+  search results).
+- **Decision**: D29 (Tailwind v4 CSS-first only + next/font self-hosting).
+- **Verify**: lint 0 errors / **20 warnings** (the repo's single
+  `no-page-custom-font` warning eliminated: 21 → 20) · typecheck 0 · tests
+  **349 passed / 2 todo** (unchanged — no test surface touched) · health 200.
+  Screenshots: `audit/wave-f-*.png`.
 
 ## [ISSUE-102] — 2026-11-15 — Mission stamp exemption (audit/), /api/mission route tests, doc reconciliation
 
