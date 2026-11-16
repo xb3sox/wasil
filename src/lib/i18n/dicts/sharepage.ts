@@ -39,7 +39,7 @@ export const sharepage = {
       poweredBy: "مدعوم من واصل AI",
       // ── Not-available screen ─────────────────────────────────────
       notAvailable: "الصفحة غير متاحة",
-      notAvailableDesc: "قد يكون الرابط خاطئًا أو الوكيل غير نشط. تواصل مع صاحب النشاط لرابط صحيح.",
+      notAvailableDesc: "الرابط خاطئ أو الوكيل متوقف — اطلب رابطًا صحيحًا من صاحب النشاط.",
       // ── WAVE-D audit additions ──────────────────────────────────
       // Neutral AI-assisted subtitle (presence honesty: the share config
       // carries no agent paused-state, so the header never claims "online").
@@ -92,7 +92,7 @@ export const sharepage = {
       poweredBy: "Powered by Wasil AI",
       // ── Not-available screen ─────────────────────────────────────
       notAvailable: "Page not available",
-      notAvailableDesc: "The link may be wrong or the agent is no longer active. Contact the business for a valid one.",
+      notAvailableDesc: "The link may be wrong or the agent inactive — ask the business for a valid one.",
       // ── WAVE-D audit additions ──────────────────────────────────
       // Neutral AI-assisted subtitle (presence honesty: the share config
       // carries no agent paused-state, so the header never claims "online").

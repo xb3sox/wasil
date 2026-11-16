@@ -18,14 +18,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { EmptyState, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { AddSourceDialog, type AddKind } from "./source-add-dialog";
 import { SourcePreviewSheet } from "./source-preview-sheet";
 import { SourceTable } from "./source-table";
 import {
-  BookOpen, CircleAlert, Link as LinkIcon,
+  BookOpen, ChevronsUpDown, CircleAlert, Link as LinkIcon,
   FileType2, MessageSquareQuote, Plus, Search, X,
 } from "lucide-react";
 
@@ -66,6 +67,7 @@ export function SourceManager({
 
   const [search, setSearch] = React.useState("");
   const [agentFilter, setAgentFilter] = React.useState<string>("all");
+  const [agentPickerOpen, setAgentPickerOpen] = React.useState(false);
   const [internalKind, setInternalKind] = React.useState<AddKind | null>(null);
   const [internalStatusFilter, setInternalStatusFilter] = React.useState<SourceStatusFilter>("ALL");
   const [previewId, setPreviewId] = React.useState<string | null>(null);
@@ -296,19 +298,63 @@ export function SourceManager({
           ) : null}
         </InputGroup>
         {showAgentFilter ? (
-          <Select value={agentFilter} onValueChange={setAgentFilter}>
-            <SelectTrigger className="min-w-44 max-w-56" aria-label={t("agents.smAgent")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("agents.smAllAgents")}</SelectItem>
-              {(agentsQ.data ?? []).map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          // ISSUE-101 B6 (B6b): agent lists grow — a plain Select has no search
+          // and stops scaling. Canonical shadcn Combobox (Popover + Command):
+          // type-to-filter runs over agent NAMES (not ids), so the picker stays
+          // usable as the roster grows. agentFilter/effectiveAgentId/qKey are
+          // untouched — only the picker surface changed. The kit CommandItem
+          // gates its own trailing Check on data-checked, so selection state is
+          // expressed through that attribute instead of an extra Check child.
+          <Popover open={agentPickerOpen} onOpenChange={setAgentPickerOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                role="combobox"
+                aria-expanded={agentPickerOpen}
+                aria-label={t("agents.smAgent")}
+                size="sm"
+                className="min-w-44 max-w-56 w-full justify-between"
+              >
+                <span className="min-w-0 truncate">
+                  {(agentsQ.data ?? []).find((a) => a.id === agentFilter)?.name ?? t("agents.smAllAgents")}
+                </span>
+                <ChevronsUpDown className="size-4 text-muted-foreground shrink-0" aria-hidden />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+              <Command>
+                <CommandInput placeholder={t("uifix.kb.searchAgents")} />
+                <CommandList className="max-h-60">
+                  <CommandEmpty>{t("uifix.kb.noAgentsMatch")}</CommandEmpty>
+                  <CommandGroup>
+                    <CommandItem
+                      value={t("agents.smAllAgents")}
+                      data-checked={agentFilter === "all" || undefined}
+                      onSelect={() => {
+                        setAgentFilter("all");
+                        setAgentPickerOpen(false);
+                      }}
+                    >
+                      {t("agents.smAllAgents")}
+                    </CommandItem>
+                    {(agentsQ.data ?? []).map((a) => (
+                      <CommandItem
+                        key={a.id}
+                        value={a.name}
+                        data-checked={agentFilter === a.id || undefined}
+                        onSelect={() => {
+                          setAgentFilter(a.id);
+                          setAgentPickerOpen(false);
+                        }}
+                      >
+                        {a.name}
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
         ) : null}
         {canManage ? (
           <DropdownMenu>

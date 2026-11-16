@@ -401,7 +401,7 @@ export function BillingView() {
               }}
             >
               {subscribe.isPending ? <Spinner className="size-4" /> : null}
-              {subscribe.isPending ? t("common.loading") : t("common.confirm")}
+              {t("common.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

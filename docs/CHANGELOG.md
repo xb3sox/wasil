@@ -1,3 +1,43 @@
+## [ISSUE-101] — 2026-11-16 — shadcn/ui full-registry adoption COMPLETE: B4 + B6 residual + B7 closing wave
+
+- **Orchestrator pre-wave**: new `uifix` dict namespace (AR+EN symmetric,
+  chat/kb/pg keys) registered centrally; i18n parity guard extended to ALL
+  18 dicts (`tests/unit/i18n-parity.test.ts` — chatfix/mission/uifix were
+  unguarded; suite 362→371 tests).
+- **B4 — metadata disclosure** (`chat-bubble.tsx`, `source-table.tsx`,
+  `source-preview-sheet.tsx`): citation chips → per-chip controlled HoverCard
+  (hover + keyboard focus + touch toggle + Escape; label/full title/chunk #/
+  relevance % — the demo 0.42 score renders "تطابق 42%"); source-title rows →
+  HoverCard summary (icon, status, chars/chunks, updated, hint) with a 150 ms
+  pointer-grace; preview sheet gains the Knowledge breadcrumb (parent as plain
+  span — no duplicate `aria-current="page"`).
+- **B6 — power UX residual** (`agent-detail.tsx`, `source-manager.tsx`,
+  `app-shell.tsx`): playground tab → `ResizablePanelGroup` chat ↔ test-brief
+  card (single Playground mount via `useIsMobile`; `forceMount` preserved;
+  split persisted in `sessionStorage["wasil.pgSplit"]`); agent filter Select →
+  searchable Combobox (Popover+Command, type-to-search on names); shell
+  language toggle → `ButtonGroup` segmented AR|EN endonyms with
+  `aria-pressed`. ContextMenu/Sidebar already landed via ISSUE-092 (D32).
+- **B7 — content + feedback sweep** (solo wave): 35 longest AR+EN strings
+  rewritten (−1,343 chars; keys/placeholders/pluralAr pairs/honesty law
+  intact); toast coverage audited across 53 mutations + 6 manual-await files —
+  zero silent user-initiated failures; 3 loading outliers normalized to
+  Spinner+disabled with stable labels; TrialBanner verified as the
+  system-callout surface (maintenance banner N/A — no endpoint).
+- **B5 record**: sidebar kit adoption (ISSUE-092, `127d444`) now documented as
+  ADR **D32** per the plan's adopt-then-ADR requirement.
+- **End-of-plan census**: every installed primitive counted — in-use or
+  explicitly evidenced as no-fit (toggle/drawer/pagination/slider/menubar/
+  navigation-menu/aspect-ratio with reasons in the issue record).
+- **Verification**: `bun run verify` → lint 0E/20W · tsc 0 · **371 passed /
+  2 todo / 1 skipped**; browser (fresh owner session): citation HoverCard
+  hover/focus/toggle + AR metadata verbatim, source HoverCard, breadcrumb
+  trail, Combobox search→Enter→filter, ButtonGroup aria-pressed,
+  keyboard resize 65→78 (clamped) + sessionStorage restore after reload;
+  zero app console errors. Honest residual: pointer-drag commit not
+  reproducible under the synthetic CDP harness (state machine + RTL math
+  verified at source; keyboard is the a11y-guaranteed path).
+
 ## [ISSUE-104] — 2026-11-16 — Public website redesign: research-first spine, proof band, showcase, anchor nav
 
 - **Research** (`UX-RESEARCH.md`): 2 parallel read-only audits (marketing

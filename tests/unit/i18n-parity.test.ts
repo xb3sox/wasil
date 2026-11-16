@@ -14,6 +14,9 @@ import { datafix } from "@/lib/i18n/dicts/datafix";
 import { inboxfix } from "@/lib/i18n/dicts/inboxfix";
 import { authfix } from "@/lib/i18n/dicts/authfix";
 import { platform } from "@/lib/i18n/dicts/platform";
+import { chatfix } from "@/lib/i18n/dicts/chatfix";
+import { mission } from "@/lib/i18n/dicts/mission";
+import { uifix } from "@/lib/i18n/dicts/uifix";
 
 /**
  * Audit r2 (R2-E work order, P2 — measured manually during the audit: AR 1206
@@ -28,6 +31,9 @@ import { platform } from "@/lib/i18n/dicts/platform";
 const DICTS: Record<string, { ar: Record<string, unknown>; en: Record<string, unknown> }> = {
   core, marketing, agents, inbox, ops, crawler, wactions, sharepage,
   exports, shellfix, settingsfix, datafix, inboxfix, authfix, platform,
+  // ISSUE-101: the parity guard must cover EVERY dict merged by index.tsx —
+  // chatfix/mission predate this pin, uifix ships with the B4/B6 wave.
+  chatfix, mission, uifix,
 };
 
 function leafKeys(obj: unknown, prefix = ""): string[] {

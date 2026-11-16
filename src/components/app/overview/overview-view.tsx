@@ -16,7 +16,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useApp, can, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, fmtRelative, percent } from "@/lib/format";
-import { Avatar, EmptyState, ErrRetry, PageHeader, SectionCard, StatCard, STATUS_DOT, destructiveDialogAction } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, StatCard, STATUS_DOT, destructiveDialogAction } from "@/components/shared/ui-bits";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
@@ -268,8 +268,8 @@ export function OverviewView() {
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button variant="outline" disabled={seed.isPending}>
-                        <Sparkles className="size-4" aria-hidden />
-                        {seed.isPending ? t("common.loading") : t("ov.heroSeed")}
+                        {seed.isPending ? <Spinner className="size-4" /> : <Sparkles className="size-4" aria-hidden />}
+                        {t("ov.heroSeed")}
                       </Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>

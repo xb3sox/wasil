@@ -388,7 +388,7 @@ function WhatsappCard({ canAdmin, channelsQ }: { canAdmin: boolean; channelsQ: U
               <Button type="submit" disabled={connect.isPending || !phone.trim() || !canAdmin}>
                 {connect.isPending ? <Spinner aria-hidden /> : null}
                 <MessageCircle aria-hidden />
-                {connect.isPending ? t("common.loading") : t("ch.connect")}
+                {t("ch.connect")}
               </Button>
             </RoleGated>
           </form>

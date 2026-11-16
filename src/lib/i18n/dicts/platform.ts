@@ -6,7 +6,7 @@ export const platform = {
   ar: {
     pl: {
       title: "إدارة المنصة",
-      subtitle: "لوحة فريق واصل — كل المساحات والمستخدمون والاستخدام. منفصلة تمامًا عن أدوار مساحة العمل.",
+      subtitle: "لوحة فريق واصل — مساحات ومستخدمون واستخدام، منفصلة عن أدوار مساحة العمل.",
       nav: "إدارة المنصة",
       kpiOrgs: "المساحات",
       kpiUsers: "المستخدمون",
@@ -58,7 +58,7 @@ export const platform = {
   en: {
     pl: {
       title: "Platform operations",
-      subtitle: "Wasil staff console — all workspaces, users, and usage. Fully separate from workspace roles.",
+      subtitle: "Wasil staff console — workspaces, users, usage. Separate from workspace roles.",
       // F-11: "staff" avoids colliding with the org role "Workspace admin"
       nav: "Platform staff",
       kpiOrgs: "Workspaces",

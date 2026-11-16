@@ -13,6 +13,7 @@ import { Message, MessageAvatar, MessageContent } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Marker, MarkerIcon, MarkerContent } from "@/components/ui/marker";
 import { Button } from "@/components/ui/button";
+import { HoverCard, HoverCardTrigger, HoverCardContent } from "@/components/ui/hover-card";
 import { Markdown } from "@/components/shared/markdown";
 
 function MessageAvatarIcon({ kind }: { kind: "bot" | "user" }) {
@@ -23,7 +24,50 @@ function MessageAvatarIcon({ kind }: { kind: "bot" | "user" }) {
  * Citation chips — WAVE-D audit: >3 citations used to be sliced silently.
  * The first three render; an interactive "+N" chip reveals the rest via
  * local state (no dialog, no layout surprise).
+ * ISSUE-101 B4: chips were `<span title={...}>` — the title attribute's
+ * metadata was invisible to touch + screen-reader users. Each chip is now
+ * a controlled HoverCard so hover, keyboard focus and touch all reach the
+ * full source details (Escape/outside-click close comes from Radix).
  */
+function CitationChip({ c, index, dir }: { c: Citation; index: number; dir: "rtl" | "ltr" }) {
+  const { t } = useI18n();
+  // Per-chip state — sibling chips hover/focus/toggle independently.
+  const [open, setOpen] = React.useState(false);
+  return (
+    <HoverCard open={open} onOpenChange={setOpen}>
+      <HoverCardTrigger asChild>
+        {/* Real button (keyboard reachable); visual footprint matches the old
+            span (plus the repo's standard hover/focus-ring treatment) so chat
+            rows keep their exact size (AC: no shift). */}
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-3xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          onMouseEnter={() => setOpen(true)}
+          onMouseLeave={() => setOpen(false)}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span className="text-primary">[{index + 1}]</span>
+          <span className="max-w-28 truncate">{c.title}</span>
+        </button>
+      </HoverCardTrigger>
+      {/* Portalled by Radix — popover can never shift the chat row layout. */}
+      <HoverCardContent className="w-64 max-w-[calc(100vw-2rem)] p-3">
+        <div dir={dir}>
+          <div className="text-2xs text-muted-foreground">{t("uifix.chat.citationSource")}</div>
+          <p dir="auto" className="mt-0.5 break-words text-xs font-medium">{c.title}</p>
+          <div className="mt-1 text-2xs tabular-nums text-muted-foreground">
+            {t("uifix.chat.citationChunk", { n: c.idx + 1 })}
+            {" · "}
+            {t("uifix.chat.citationRelevance", { p: Math.round(c.score * 100) })}
+          </div>
+        </div>
+      </HoverCardContent>
+    </HoverCard>
+  );
+}
+
 function CitationChips({ citations, dir }: { citations: Citation[]; dir: "rtl" | "ltr" }) {
   const { t } = useI18n();
   const [showAll, setShowAll] = React.useState(false);
@@ -32,10 +76,7 @@ function CitationChips({ citations, dir }: { citations: Citation[]; dir: "rtl" |
   return (
     <div className="flex flex-wrap gap-1" dir={dir}>
       {shown.map((c, i) => (
-        <span key={i} className="inline-flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-3xs text-muted-foreground" title={c.title}>
-          <span className="text-primary">[{i + 1}]</span>
-          <span className="max-w-28 truncate">{c.title}</span>
-        </span>
+        <CitationChip key={i} c={c} index={i} dir={dir} />
       ))}
       {hidden > 0 && (
         <button

@@ -14,11 +14,11 @@ export const wactions = {
       hideBrandingHint: "إخفاء شريط «مدعوم بواسطة واصل AI» من مربع المحادثة",
       avatarInitial: "الحرف التعريفي",
       avatarInitialPh: "مثال: و",
-      avatarInitialHint: "حرف أو حرفان يظهران بدل الأيقونة الافتراضية — اتركه فارغًا ليُستخدم أول حرف من الاسم المعروض",
+      avatarInitialHint: "حرف أو حرفان بدل الأيقونة — اتركه فارغًا لاستخدام أول حرف من الاسم",
 
       // ── Custom AI actions (actions.customActions) ───────────────
       caTitle: "إجراءات مخصصة عبر API",
-      caSub: "الوكيل يستدعي واجهاتك الخارجية عندما يطلبها الزائر — حتى 3 إجراءات لكل وكيل",
+      caSub: "يستدعي الوكيل واجهاتك الخارجية عند طلب الزائر — حتى 3 إجراءات",
       caAdd: "إضافة إجراء",
       caMaxReached: "وصلت للحد الأقصى — 3 إجراءات لكل وكيل",
       caEmpty: "لا توجد إجراءات مخصصة بعد — أضف أول إجراء ليربط الوكيل بأنظمتك",
@@ -71,11 +71,11 @@ export const wactions = {
       hideBrandingHint: "Hide the \"Powered by Wasil AI\" bar from the chat widget",
       avatarInitial: "Avatar initial",
       avatarInitialPh: "e.g. W",
-      avatarInitialHint: "One or two letters shown instead of the default icon — leave empty to reuse the first letter of the display name",
+      avatarInitialHint: "One or two letters instead of the icon — empty reuses the name's first letter",
 
       // ── Custom AI actions (actions.customActions) ───────────────
       caTitle: "Custom API actions",
-      caSub: "Let the agent call your own endpoints when the visitor asks — up to 3 per agent",
+      caSub: "The agent calls your endpoints when the visitor asks — max 3 per agent",
       caAdd: "Add action",
       caMaxReached: "Limit reached — 3 actions per agent",
       caEmpty: "No custom actions yet — add one to connect the agent to your systems",

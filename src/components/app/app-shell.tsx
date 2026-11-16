@@ -6,6 +6,7 @@ import { useApp, can, isView, viewToQuery } from "@/lib/store";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   TooltipProvider,
 } from "@/components/ui/tooltip";
@@ -21,7 +22,7 @@ import {
 import { toast } from "sonner";
 import { BrandMark } from "@/components/shared/brand-mark";
 import type { MembershipDTO, NotificationDTO } from "@/lib/types";
-import { Languages, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { planOf } from "@/lib/plans";
 import { fmtNumber } from "@/lib/format";
 import { NAV, MIN_ROLE_BY_VIEW, isPlatformGated } from "./shell/nav-config";
@@ -362,9 +363,30 @@ export function AppShell() {
 
             {/* Topbar controls — one icon-button size (size-10) across the row. */}
             <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
-            <Button variant="ghost" size="icon" className="size-10" onClick={() => setLang(lang === "ar" ? "en" : "ar")} aria-label={t("a11y.switchLang")} title={t("common.language")}>
-              <Languages className="size-4.5" aria-hidden />
-            </Button>
+            {/* ISSUE-101 B6 (B6b): the single Languages toggle hid which
+                languages exist; a pressed-state group shows both endonyms at
+                once. Kit ButtonGroup already renders role="group" and seams
+                with logical (s/e) utilities — RTL-safe by construction. */}
+            <ButtonGroup aria-label={t("common.language")}>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-pressed={lang === "ar"}
+                onClick={() => setLang("ar")}
+                className={lang === "ar" ? "bg-accent text-foreground font-medium" : "text-muted-foreground"}
+              >
+                العربية
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-pressed={lang === "en"}
+                onClick={() => setLang("en")}
+                className={lang === "en" ? "bg-accent text-foreground font-medium" : "text-muted-foreground"}
+              >
+                English
+              </Button>
+            </ButtonGroup>
             <Button variant="ghost" size="icon" className="size-10" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
               {/* CSS-swapped icons render both states server-side — no mounted
                   guard needed, no hydration mismatch, no icon flash. Click uses

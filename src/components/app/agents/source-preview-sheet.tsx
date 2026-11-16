@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { EmptyState, ErrRetry, StatusBadge } from "@/components/shared/ui-bits";
 import { BookOpen, Copy } from "lucide-react";
 
@@ -39,6 +40,24 @@ export function SourcePreviewSheet({ previewId, onClose }: { previewId: string |
     <Sheet open={!!previewId} onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent side={lang === "ar" ? "left" : "right"} className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
         <SheetHeader className="border-b px-4 py-3">
+          {/* ISSUE-101 B4 — the detail sheet had no location context; a compact
+              breadcrumb above the title row anchors it to Knowledge. The parent
+              is deliberately a non-link (not BreadcrumbPage: that role claims
+              aria-current="page" and would double the marker with the real
+              current crumb below). */}
+          <Breadcrumb aria-label={t("nav.knowledge")}>
+            <BreadcrumbList className="text-xs">
+              <BreadcrumbItem>
+                <span className="text-muted-foreground">{t("nav.knowledge")}</span>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <BreadcrumbPage dir="auto" className="max-w-56 truncate">
+                  {previewQ.data?.title ?? t("agents.smPreviewTitle")}
+                </BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
           <SheetTitle className="truncate text-start">{previewQ.data?.title ?? t("agents.smPreviewTitle")}</SheetTitle>
           {previewQ.data ? (
             <div className="flex items-center gap-2 pt-1">

@@ -21,11 +21,17 @@ import { ChannelsTab } from "@/components/app/agents/agent-channels-tab";
 import { SettingsTab } from "@/components/app/agents/agent-settings-tab";
 import { SourceManager } from "@/components/app/agents/source-manager";
 import { Playground } from "@/components/app/agents/playground";
+import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   Archive, ArrowLeft, Check, Copy, Ellipsis, ExternalLink, Pause, Play, Rocket, Sparkles, Trash2,
 } from "lucide-react";
 
 type StatusAction = "publish" | "pause" | "resume" | "archive" | "duplicate";
+
+// ISSUE-101 B6 — playground split ratio persists for the browser session.
+const PG_SPLIT_KEY = "wasil.pgSplit";
+const PG_SPLIT_DEFAULT: [number, number] = [65, 35];
 
 export function AgentDetail() {
   const { t } = useI18n();
@@ -139,6 +145,37 @@ export function AgentDetail() {
     [],
   );
 
+  // ── Playground split (ISSUE-101 B6) ───────────────────────────────
+  // Testing an agent benefits from seeing its instructions/greeting beside
+  // the chat, so the playground tab becomes a resizable chat ↔ test-brief
+  // split (batch plan B6). The ratio persists in sessionStorage for the
+  // session: lazy-initialized once (length/NaN validated, guarded for SSR
+  // prerender and privacy mode), 65/35 fallback; onLayout writes it back.
+  const isMobile = useIsMobile();
+  const [pgSplit] = React.useState<[number, number]>(() => {
+    try {
+      const raw = sessionStorage.getItem(PG_SPLIT_KEY);
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length >= 2) {
+          const chat = Number(parsed[0]);
+          const brief = Number(parsed[1]);
+          if (Number.isFinite(chat) && Number.isFinite(brief)) return [chat, brief];
+        }
+      }
+    } catch {
+      // SSR prerender or privacy mode — fall through to the default split.
+    }
+    return PG_SPLIT_DEFAULT;
+  });
+  const onPgLayout = React.useCallback((sizes: number[]) => {
+    try {
+      sessionStorage.setItem(PG_SPLIT_KEY, JSON.stringify(sizes));
+    } catch {
+      // Privacy mode — the ratio just won't persist this session.
+    }
+  }, []);
+
   if (!agentId) return <LoadingBlock />;
 
   if (agentQ.isLoading) {
@@ -169,6 +206,11 @@ export function AgentDetail() {
 
   const agent = agentQ.data;
   const Icon = PURPOSE_ICON[agent.purpose] ?? Sparkles;
+
+  // ISSUE-101 B6 — a single Playground element shared by the desktop split and
+  // the mobile stack: whichever layout useIsMobile picks, only ONE chat
+  // instance is ever mounted (never two with different state).
+  const playgroundEl = <Playground agentId={agent.id} agentName={agent.name} greeting={agent.greeting} />;
 
   const copyShareLink = async () => {
     try {
@@ -389,10 +431,30 @@ export function AgentDetail() {
           <OverviewTab agent={agent} stats={statsQ.data} loading={statsQ.isLoading} />
         </TabsContent>
 
-        {/* forceMount keeps the playground mounted across tab switches so the
-            test conversation survives; inactive state is hidden via CSS. */}
+        {/* ISSUE-101 B6 — playground tab: resizable chat ↔ test-brief split.
+            Why: testing an agent benefits from seeing its instructions and
+            greeting beside the chat; resizable per the batch plan, with the
+            ratio persisted in sessionStorage. Mobile (<768px) stacks both
+            cards. Both layouts render the SAME playgroundEl so the chat mounts
+            EXACTLY ONCE, and forceMount + CSS hiding still keep it mounted
+            across tab switches. */}
         <TabsContent value="playground" forceMount className="outline-none data-[state=inactive]:hidden">
-          <Playground agentId={agent.id} agentName={agent.name} greeting={agent.greeting} />
+          {isMobile ? (
+            <div className="flex flex-col gap-3">
+              {playgroundEl}
+              <TestBriefCard instructions={agent.instructions} greeting={agent.greeting} />
+            </div>
+          ) : (
+            <ResizablePanelGroup direction="horizontal" onLayout={onPgLayout}>
+              <ResizablePanel defaultSize={pgSplit[0]} minSize={40}>
+                {playgroundEl}
+              </ResizablePanel>
+              <ResizableHandle withHandle />
+              <ResizablePanel defaultSize={pgSplit[1]} minSize={22} maxSize={45}>
+                <TestBriefCard instructions={agent.instructions} greeting={agent.greeting} />
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          )}
         </TabsContent>
 
         <TabsContent value="knowledge" className="outline-none">
@@ -416,6 +478,42 @@ export function AgentDetail() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/**
+ * Test-brief card (ISSUE-101 B6) — the agent's instructions/greeting shown
+ * beside the playground chat so testers can see what they are testing against.
+ * Plain `rounded-xl border bg-card` section matching the file's card style;
+ * the header row mirrors the Playground header (Sparkles + text-sm semibold).
+ */
+function TestBriefCard({ instructions, greeting }: { instructions?: string | null; greeting?: string | null }) {
+  const { t } = useI18n();
+  return (
+    <section aria-label={t("uifix.pg.briefTitle")} className="flex flex-col overflow-hidden rounded-xl border bg-card md:h-full">
+      {/* Header row — mirrors the Playground header. */}
+      <div className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5">
+        <Sparkles className="size-4 shrink-0 text-primary" aria-hidden />
+        <span className="truncate text-sm font-semibold">{t("uifix.pg.briefTitle")}</span>
+      </div>
+      {/* Body scrolls independently: capped on mobile, fills the panel on desktop. */}
+      <div className="scroll-slim flex max-h-64 flex-col gap-3 overflow-y-auto p-4 md:min-h-0 md:max-h-none md:flex-1">
+        <div className="flex flex-col gap-1">
+          <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground rtl:tracking-normal">{t("agents.tabInstructions")}</span>
+          {instructions && instructions.trim() ? (
+            <p dir="auto" className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{instructions}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("uifix.pg.briefEmpty")}</p>
+          )}
+        </div>
+        {greeting && greeting.trim() ? (
+          <div className="flex flex-col gap-1">
+            <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground rtl:tracking-normal">{t("agents.insGreeting")}</span>
+            <p dir="auto" className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{greeting}</p>
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }
 

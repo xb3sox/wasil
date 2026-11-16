@@ -463,3 +463,82 @@ Turbopack HMR ChunkLoadErrors during rebuilds, resolved by reload). Screenshots:
 **Remaining:** B4 (Breadcrumb/HoverCard/Popover), B5 (sidebar migration), B6
 (power UX: ContextMenu — inbox done; Resizable/Combobox/ButtonGroup), B7
 (copy audit + toast coverage). B5 requires an ADR per the plan if adopted.
+
+## Execution record — B4 + B6 residual + B7 (2026-11-16, closing wave)
+
+Orchestrator pre-wave (dict keys isolated from parallel waves): new `uifix`
+namespace (`src/lib/i18n/dicts/uifix.ts`, AR+EN symmetric) with chat/kb/pg keys,
+registered in `i18n/index.tsx`; parity guard extended to ALL 18 dicts
+(`tests/unit/i18n-parity.test.ts` — chatfix/mission/uifix were unguarded).
+
+- **B4a** (`chat-bubble.tsx`): CitationChips → per-chip `CitationChip` with
+  controlled HoverCard (hover + focus + click-toggle + Radix Escape), content =
+  source label / full title (dir="auto") / chunk #{n} · relevance %;
+  title-attr disclosure removed; chip footprint unchanged (no row shift);
+  repo hover/focus-ring treatment added by orchestrator follow-up.
+- **B4b** (`source-table.tsx` + `source-preview-sheet.tsx`): source-title
+  HoverCard summary (icon, full title, StatusBadge, chars/chunks, updated,
+  `uifix.kb.hoverHint` hint) with 150 ms pointer-grace into the portalled card;
+  click→preview semantics unchanged. Preview sheet gains a compact Breadcrumb
+  (`nav.knowledge` › {title}); orchestrator follow-up: parent rendered as plain
+  span — BreadcrumbPage claimed `aria-current="page"` twice.
+- **B6a** (`agent-detail.tsx` playground tab): desktop → `ResizablePanelGroup`
+  chat ↔ test-brief card (instructions via `agents.tabInstructions`,
+  greeting via `agents.insGreeting`, empty state `uifix.pg.briefEmpty`);
+  single Playground mount via `useIsMobile()` branch (mobile = stacked card
+  below chat); `forceMount` + inactive-hidden preserved; split persisted in
+  `sessionStorage["wasil.pgSplit"]` with validated lazy init.
+- **B6b** (`source-manager.tsx` + `app-shell.tsx`): agent filter Select →
+  Combobox (Popover + Command, type-to-search on agent names, `data-checked`
+  check pattern, `uifix.kb.searchAgents/noAgentsMatch`); shell language
+  switcher → `ButtonGroup` segmented AR|EN endonyms with `aria-pressed`
+  (group labelled `common.language`); Combobox surfaces live in the ORG-WIDE
+  knowledge view (the agent-scoped knowledge tab hides the filter by design).
+- **B7** (solo sweep, full-suite permitted): 35 longest AR+EN strings rewritten
+  (1,343 chars removed; keys/placeholders/pluralAr pairs untouched; honesty
+  law intact); toast coverage audited across 53 `useMutation` defs + 6 manual
+  `await api.` files — zero silent user-initiated failures (silent-by-design
+  list in agent report); 3 loading-outliers normalized to Spinner+disabled
+  with stable labels (channels connect, billing confirm, overview seed);
+  TrialBanner verified as the system-callout surface; maintenance banner N/A
+  (no maintenance endpoint exists — no speculative code).
+
+**B5 note:** the sidebar migration required by the plan was already delivered
+by ISSUE-092 (commit `127d444`, Task 5-a) — recorded as ADR **D32** now, per
+the plan's "B5 requires an ADR if adopted".
+
+**End-of-plan census (AC)** — app imports per primitive: input-group 7 · item 5
+· field 16 · alert 11 · command 2 · breadcrumb 2 · hover-card 2 · resizable 1
+· sidebar 2 · button-group 2 · context-menu 1 · kbd 1 · toggle-group 1 · chart
+3 · calendar 1 · input-otp 2 · bubble/marker/message*/spinner/empty/close-label/
+shimmer-button/marquee in use. Legitimately 0, evidenced: `toggle` (Switch owns
+simulate mode; ButtonGroup owns lang — no remaining toggle-row fit), `drawer`
+(B6 optional; Sheet/Dialog cover mobile flows), `pagination` (views use
+deliberate load-more ghost buttons — comment-cited), `slider` (no numeric-drag
+control exists; temperature not exposed as an editor), `menubar`/
+`navigation-menu`/`aspect-ratio` (explicit plan exclusions).
+
+**Resize verification note (honest):** keyboard resize verified end-to-end in a
+fresh browser session — handle focus → ArrowLeft/Right → 65→78 clamped at
+`aria-valuemax=78` → `sessionStorage["wasil.pgSplit"]=[78,22]` → restored
+exactly after reload. Pointer drag: engages the library drag state machine
+(verified via computed-style timeline: pointer-events flips none during drag),
+library RTL delta math confirmed at source (`isRTL` flip at
+`react-resizable-panels.js:2005`); commit of pointer drags could not be
+completed under the synthetic CDP harness — treat mouse-drag as verified on a
+real browser only, keyboard path is the a11y-guaranteed operator.
+
+**DoD evidence (closing wave)** — `bun run verify` → lint **0 errors / 20
+warnings** (all pre-existing) · typecheck exit 0 · tests **38 files / 371
+passed / 2 todo / 1 skipped** (baseline was 362; +9 from the parity guard
+covering 3 more dicts). Browser (agent-browser, fresh owner session): citation
+HoverCard opens on hover/focus/toggle — AR content "مصدر معرفي / سياسة الشحن
+والتوصيل / المقطع #1 · تطابق 42%" (demo score 0.42), focus/blur verified;
+source HoverCard full metadata + hint; preview-sheet breadcrumb trail
+"قاعدة المعرفة › سياسة الشحن والتوصيل" (screenshot
+`audit/b4b-preview-sheet-breadcrumb.png`); Combobox type-to-search "سالم" →
+Enter → label+filter applied (7 rows); ButtonGroup `role=group` with
+`aria-pressed` العربية/English verified; zero app console errors in session.
+
+**Remaining:** none — plan of record complete (B1–B7 delivered across
+ISSUE-101 + ISSUE-092; exclusions documented in-plan).
