@@ -1,3 +1,47 @@
+## [ISSUE-103] — 2026-11-16 — Preset radix-nova adoption: shadcn apply bJMSkkrY + invariant reconciliation
+
+- **Preset applied**: `bunx --bun shadcn@latest apply --preset bJMSkkrY --yes`
+  (style `radix-nova`, stone base, IBM Plex Sans, lucide; `components.json`
+  updated, `rtl: true`). First attempt timed out on the interactive confirm
+  prompt — stdin hang, not network (`ui.shadcn.com` reachable; `r.shadcn.com`
+  NXDOMAIN globally, irrelevant to `apply`).
+- **Reconcile, not blind accept** — stock nova erased project invariants;
+  all re-landed on the nova base:
+  * Foundation: brand palette + `--font-wasil` chain restored
+    (globals.css/layout.tsx — preset had injected latin-only IBM_Plex_Sans as
+    `--font-sans`, breaking Arabic-first type); nova structural tokens kept
+    (`shadcn/tailwind.css` import, `--font-heading`→`--font-wasil`,
+    `--radius-3xl/4xl`); `utils.ts` cn + isValidHttpUrl restored; `cn` package
+    dropped (imports normalized to `@/lib/utils`).
+  * RTL law (3 parallel agents, disjoint ownership): menus — logical
+    utilities + chevron mirrors (dropdown/menubar/context-menu/nav-menu/
+    breadcrumb/pagination/command/tooltip); forms — logical paddings, switch
+    RTL thumb travel (verified in compiled CSS order), toggle-group/
+    button-group seam conventions (input-group/input-otp/field/select/toggle/
+    item); overlays — `useCloseLabel` localized X (QA-04), `end-2`/`end-3`
+    mirrors, `text-start` (dialog/alert-dialog/sheet/drawer/accordion/table/
+    avatar/scroll-area/empty/marker/bubble).
+  * API re-landing: badge success/warning/soft; alert info/warning/success +
+    ISSUE-057 destructive recipe; progress `indicatorClassName` + RTL-safe
+    width fill (nova translateX slides the wrong way in RTL); spinner
+    localized `label` contract; SidebarInset `asChild` + `ms-*` gutter;
+    select default `position="popper"` (10+ bare `<SelectContent>` callers).
+  * Restored from HEAD (customized, frozen-stack): chart.tsx (recharts 2 +
+    localized numerals), calendar.tsx (v9), sidebar.tsx (controlled mobile
+    state + localized titles + RTL mirror), message-scroller.tsx
+    (start/endLabel), resizable.tsx (v3 API). Deps pinned back:
+    recharts ^2.15.4, react-day-picker ^9.8.0.
+  * Critical catch: stock nova CommandDialog dropped the cmdk `<Command>`
+    Root wrapper + close button — palette typing would crash; restored.
+- **Verify**: lint 0 errors / 20 warnings · typecheck 0 · tests **362 passed
+  / 2 todo** · tracker:verify PASS · commit a6ab9f7 through the pre-commit
+  hook · stamp advanced via `mission:reconcile --with-tests`.
+- **Browser E2E** (1440 + 390): landing AR-RTL light (hero chat demo, chips,
+  facts band, footer), console demo login → overview (charts/progress), inbox
+  Select popper RTL (trailing check edge), settings tabs/inputs/textarea,
+  dark mode (brand navy + teal), EN-LTR mirror with dir="auto" Arabic content,
+  390px mobile single column — zero blocking console errors.
+
 ## [ISSUE-010] — 2026-11-16 — Rate limiting unified: config-driven store selection, 36-row key registry
 
 - **One source of truth**: `REDIS_URL` is consumed exclusively through the
