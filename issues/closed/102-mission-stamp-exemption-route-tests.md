@@ -89,10 +89,12 @@ stopping at D19, CHANGELOG standing-verification table stuck at 139 tests).
 | Tracker index | `bun run tracker:verify` | green — index ↔ disk consistent, next free ID 103 |
 | Stamp | `bun run mission:reconcile --with-tests` | stamp advanced to the ISSUE-102 wave commit; regression demotion live; history event written to `mission/state.json` |
 
-Audit corrections carried in-record: the fresh audit's "reconcile logs `ission]`" claim
-was verified FALSE against the current tree (all `[mission]` prefixes correct at
-scripts/mission-reconcile.ts lines 40–161) — no fix needed, recorded here to keep the
-audit honest.
+Audit-claim root cause: the fresh audit's "reconcile logs `ission]`" observation
+is a tooling artifact, not a code bug — ANSI stripping in the output-capture
+pipeline over-matches bare `[m` (probe: `printf '[mission] raw\n'` displays as
+`ission] raw`; `cat -v` proves the emitted bytes are intact). Source verified
+correct at scripts/mission-reconcile.ts lines 40–161; no fix needed. Recorded
+to keep the audit honest and prevent re-raising the false positive.
 
 ## Context & Hints for AI Agents
 - The route reads `mission/state.json` via candidates `["mission/state.json",

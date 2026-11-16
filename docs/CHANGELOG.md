@@ -22,9 +22,12 @@ Product scope: `docs/TASKS.md` · Roadmap: `issues/`.
   `DECISIONS.md` index table extended D20–D28 (index was 9 entries behind the
   body); `traceability-matrix.md` gains a D27/D28 postdate note; standing
   verification table refreshed below (was stuck at the ISSUE-031-era 139 tests).
-- **Audit-claim correction recorded**: the fresh audit's "reconcile logs
-  `ission]`" claim was verified FALSE against the current tree — all `[mission]`
-  prefixes correct; no fix needed.
+- **Audit-claim root-caused**: the fresh audit's "reconcile logs `ission]`"
+  observation is a capture-pipeline artifact, not a code defect — ANSI stripping
+  in the tool chain over-matches bare `[m` (probe: `printf '[mission] raw\n'`
+  displays as `ission] raw`; `cat -v` proves the emitted bytes are intact).
+  Source verified correct (`scripts/mission-reconcile.ts`); no fix needed.
+  Recorded so future audits don't re-raise the same false positive.
 - Evidence: `bun run verify` exit 0 (36 files / 349 passed / 2 todo, 5.56s);
   lint 0 errors / 20 warnings (all pre-existing); `bun run tracker:verify` green;
   stamp advanced via `bun run mission:reconcile --with-tests`. ADR D27/D28
