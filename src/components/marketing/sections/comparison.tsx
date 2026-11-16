@@ -2,7 +2,7 @@
 
 /* ── Comparison vs global platforms (category-level, honest) ─────── */
 
-import { Check, Languages, MessageCircle, Minus, Rocket, Timer, Users, Wand2, type LucideIcon } from "lucide-react";
+import { Check, Languages, MessageCircle, Minus, Rocket, Sparkles, Timer, Users, Wand2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { Reveal, scrollToSection, SectionHead } from "./shared";
@@ -27,8 +27,8 @@ const COMPARISON_ROWS: {
 export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t } = useI18n();
   return (
-    <section id="comparison" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
-      <div className="mx-auto max-w-7xl px-4">
+    <section id="comparison" tabIndex={-1} className="scroll-mt-24 py-20 md:py-28 focus-visible:outline-none">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <SectionHead eyebrow={t("landing.cmpEyebrow")} title={t("landing.cmpTitle")} sub={t("landing.cmpSub")} />
         <Reveal className="mt-12">
           <div className="overflow-hidden rounded-2xl border bg-card">
@@ -39,11 +39,13 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
               {/* Real capability header — this cell used to carry an sr-only copy
                   of the FIRST ROW's label ("Language"), mislabeling the column
                   for screen readers (WAVE-F audit). */}
-              <div className="flex items-center px-5 py-3.5">
+              <div className="flex items-center px-4 py-3.5">
                 <span className="text-sm font-bold text-muted-foreground">{t("landing.cmpCapabilityHeader")}</span>
               </div>
+              {/* Sparkles marks the Wasil column header (the brand column);
+                  body cells keep the per-row Check markers. */}
               <div className="flex items-center gap-2 border-s border-border/70 bg-primary/5 px-4 py-3.5 text-sm font-bold text-primary">
-                <Check className="size-4" aria-hidden />
+                <Sparkles className="size-3.5" aria-hidden />
                 {t("landing.cmpColWasil")}
               </div>
               <div className="flex items-center gap-2 border-s border-border/70 px-4 py-3.5 text-sm font-bold text-muted-foreground">
@@ -53,11 +55,14 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
             </div>
             <ul className="divide-y divide-border/70">
               {COMPARISON_ROWS.map((row) => (
+                /* Row hover tint is hover-capable devices only (no sticky
+                    hover on touch); muted/30 keeps it subtler than the
+                    Wasil cell tint. */
                 <li
                   key={row.labelKey}
-                  className="grid gap-3 px-4 py-4 transition-colors [@media(hover:hover)]:hover:bg-accent/20 sm:grid-cols-[0.85fr_1.35fr_1.3fr] sm:gap-0 sm:px-0 sm:py-0"
+                  className="grid gap-3 px-4 py-4 transition-colors [@media(hover:hover)]:hover:bg-muted/30 sm:grid-cols-[0.85fr_1.35fr_1.3fr] sm:gap-0 sm:px-0 sm:py-0"
                 >
-                  <div className="flex items-center gap-2.5 sm:px-5 sm:py-4">
+                  <div className="flex items-center gap-2.5 sm:px-4 sm:py-4 md:py-5">
                     <row.icon className="size-4.5 shrink-0 text-muted-foreground/70" aria-hidden />
                     <span className="text-sm font-bold">{t(row.labelKey)}</span>
                   </div>
@@ -66,11 +71,11 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                       primary-tinted border adds column emphasis in the stacked
                       variant while the sm+ reset keeps the shared hairline
                       grammar (WAVE-F). */}
-                  <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-3 sm:rounded-none sm:border-y-0 sm:border-e-0 sm:border-s sm:border-border/70 sm:px-4 sm:py-4">
+                  <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-3 sm:rounded-none sm:border-y-0 sm:border-e-0 sm:border-s sm:border-border/70 sm:px-4 sm:py-4 md:py-5">
                     <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
                     <span className="text-sm font-medium leading-relaxed">{t(row.wasilKey)}</span>
                   </div>
-                  <div className="flex items-start gap-2 rounded-xl bg-muted/40 px-3.5 py-3 sm:rounded-none sm:border-s sm:border-border/70 sm:px-4 sm:py-4">
+                  <div className="flex items-start gap-2 rounded-xl bg-muted/40 px-3.5 py-3 sm:rounded-none sm:border-s sm:border-border/70 sm:px-4 sm:py-4 md:py-5">
                     <Minus className="mt-0.5 size-4 shrink-0 text-muted-foreground/60" aria-hidden />
                     <span className="text-sm leading-relaxed text-muted-foreground">{t(row.othersKey)}</span>
                   </div>

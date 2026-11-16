@@ -69,21 +69,109 @@ export function Reveal({
   );
 }
 
-export function SectionHead({ eyebrow, title, sub }: { eyebrow: string; title: string; sub?: string }) {
+export function SectionHead({
+  eyebrow,
+  title,
+  sub,
+  align = "center",
+}: {
+  eyebrow: string;
+  title: string;
+  sub?: string;
+  /** "start" = editorial layouts (showcase, proof band) — head reads from the
+      inline-start edge; "center" is the classic stacked-section head. */
+  align?: "center" | "start";
+}) {
   const { lang } = useI18n();
   return (
-    <Reveal className="mx-auto max-w-2xl text-center">
+    <Reveal
+      className={cn(
+        "max-w-2xl",
+        align === "center"
+          ? "mx-auto text-center"
+          : "text-start",
+      )}
+    >
       {/* shadcn Badge with the `soft` variant — was a hand-rolled chip span. */}
       <Badge variant="soft" className="rounded-full px-3 py-1 font-bold">
         {eyebrow}
       </Badge>
-      <h2 className="mt-3 text-3xl font-bold text-balance md:text-4xl">{title}</h2>
+      <h2
+        className={cn(
+          "mt-3 text-3xl font-bold text-balance md:text-4xl",
+          lang === "ar" && "rtl:tracking-normal tracking-tight",
+        )}
+      >
+        {title}
+      </h2>
       {sub ? (
         <p className={cn("mt-4 text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
           {sub}
         </p>
       ) : null}
     </Reveal>
+  );
+}
+
+/**
+ * Big-type capability fact tile (proof band). Values stay TEXTUAL — the
+ * honesty law forbids count-up/animated numerics, and every stat must map to
+ * a verified product capability (see facts-band rationale, ISSUE-081).
+ */
+export function StatTile({
+  value,
+  label,
+  className,
+}: {
+  value: string;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col justify-center gap-1 rounded-2xl border bg-card px-6 py-7",
+        className,
+      )}
+    >
+      {/* AR numerals stay Latin (U+200E pattern lives in the dicts); text-3xl
+          keeps 390px single-column wraps to one line for the four facts. */}
+      <p className="text-3xl font-bold tracking-tight md:text-4xl rtl:tracking-normal">
+        {value}
+      </p>
+      <p className="text-sm text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+/**
+ * Numbered step marker for the how-it-works rail — big ghost numeral + solid
+ * chip, direction-safe (numerals are direction-neutral; the rail itself draws
+ * its connector with logical borders in the section component).
+ */
+export function GlyphStep({
+  index,
+  total,
+  className,
+}: {
+  index: number;
+  total: number;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-2",
+        className,
+      )}
+    >
+      <span className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary ring-1 ring-primary/25">
+        {index}
+      </span>
+      <span aria-hidden className="text-2xs font-medium text-muted-foreground/70">
+        / {total}
+      </span>
+    </span>
   );
 }
 

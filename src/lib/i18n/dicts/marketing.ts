@@ -127,6 +127,9 @@ export const marketing = {
       howStep3Desc: "ساحة تجربة فورية بالعربية والإنجليزية، تتأكد من إجاباته قبل أن يراها عملاؤك.",
       howStep4Title: "انشره على قنواتك",
       howStep4Desc: "سطر كود واحد لموقعك، وربط واتساب بخطوات موجّهة.",
+      // Inline conversion strip at the end of the mechanism story (the only
+      // mid-page ask between hero and comparison — UX-RESEARCH funnel fix).
+      howCtaLine: "كل هذا بدون كود — وبدون اجتماعات تهيئة.",
 
       // ── Solutions ──────────────────────────────────────────────────
       solEcomTitle: "التجارة الإلكترونية",
@@ -147,6 +150,12 @@ export const marketing = {
       solProA: "300 ر.س للساعة — أحجز لك مع المستشار الثلاثاء 10 صباحًا؟",
       solApptQ: "أبغى أقرب موعد لتنظيف الأسنان",
       solApptA: "أقرب موعد بكرة 4:30 عصرًا مع د. سارة — أؤكده لك؟",
+      // Template tags map to the REAL agent wizard templates
+      // (src/lib/agent-templates.ts) — honest naming, no invented verticals.
+      solTagEcom: "قالب التجارة الإلكترونية",
+      solTagRealtor: "قالب العقارات",
+      solTagPro: "قالب الخدمات المهنية",
+      solTagAppt: "قالب المواعيد والحجوزات",
 
       // ── Comparison vs global platforms (category-level, honest) ────
       cmpEyebrow: "المقارنة",
@@ -199,6 +208,18 @@ export const marketing = {
       capsEyebrow: "المنصة",
       capsTitle: "قنوات وأمان جاهزان من اليوم الأول",
       capsSub: "قنوات تواصل مع عملائك، حماية بيانات نشاطك، وضوابط فريقك — كلها مفعّلة افتراضيًا في كل خطة.",
+
+      // ── Showcase / integrations (absorbs the capabilities band) ────
+      showEyebrow: "التكاملات والقنوات",
+      showTitle: "يتصل بموقعك وواتساب وفريقك",
+      showSub: "كل ما يلي مدمج في المنتج اليوم — بلا قوائم انتظار ولا وعود مستقبلية.",
+      // Channel rows — titles reuse capWidget/capApi; only the descriptions
+      // are new. WhatsApp copy states the sandbox reality honestly (ISSUE-030).
+      showRow1Desc: "سطر كود واحد يتركّب على أي موقع، بألوان علامتك، ويعمل بالعربية والإنجليزية.",
+      showRow2Title: "واتساب جاهز للربط",
+      showRow2Desc: "ربط موجّه عبر WhatsApp Business API — يعمل حاليًا في وضع التجربة حتى اكتمال اعتماد ميتا.",
+      showRow3Desc: "مفاتيح API وويب هوك للأحداث: عميل محتمل جديد، تسليم لموظف، موعد جديد.",
+      showBilling: "فوترة جاهزة عبر Stripe",
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "مجانًا",
@@ -397,6 +418,9 @@ export const marketing = {
         "An instant playground in Arabic and English — verify its answers before your customers see them.",
       howStep4Title: "Publish to your channels",
       howStep4Desc: "One line of code for your website, and guided steps to connect WhatsApp.",
+      // Inline conversion strip at the end of the mechanism story (the only
+      // mid-page ask between hero and comparison — UX-RESEARCH funnel fix).
+      howCtaLine: "All of this without code — and without setup meetings.",
 
       // ── Solutions ──────────────────────────────────────────────────
       solEcomTitle: "E-commerce",
@@ -416,6 +440,12 @@ export const marketing = {
       solProA: "SAR 300 per hour — shall I book you with the consultant on Tuesday at 10 AM?",
       solApptQ: "What's the earliest teeth-cleaning appointment?",
       solApptA: "The earliest is tomorrow 4:30 PM with Dr. Sara — shall I confirm it?",
+      // Template tags map to the REAL agent wizard templates
+      // (src/lib/agent-templates.ts) — honest naming, no invented verticals.
+      solTagEcom: "E-commerce template",
+      solTagRealtor: "Real-estate template",
+      solTagPro: "Professional-services template",
+      solTagAppt: "Appointments template",
 
       // ── Comparison vs global platforms (category-level, honest) ────
       cmpEyebrow: "The comparison",
@@ -466,6 +496,18 @@ export const marketing = {
       capsEyebrow: "Platform",
       capsTitle: "Channels and security, ready from day one",
       capsSub: "Customer channels, business data protection, and team controls — enabled by default on every plan.",
+
+      // ── Showcase / integrations (absorbs the capabilities band) ────
+      showEyebrow: "Channels & integrations",
+      showTitle: "Connects to your site, WhatsApp, and your team",
+      showSub: "Everything below ships in the product today — no waitlists, no future promises.",
+      // Channel rows — titles reuse capWidget/capApi; only the descriptions
+      // are new. WhatsApp copy states the sandbox reality honestly (ISSUE-030).
+      showRow1Desc: "One line of code on any site, in your brand colors, working in Arabic and English.",
+      showRow2Title: "WhatsApp-ready connection",
+      showRow2Desc: "Guided setup via the WhatsApp Business API — currently in sandbox mode until Meta approval completes.",
+      showRow3Desc: "API keys and webhooks for events: new lead, human escalation, new appointment.",
+      showBilling: "Stripe-ready billing",
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "Free",

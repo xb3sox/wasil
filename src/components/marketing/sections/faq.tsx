@@ -3,7 +3,9 @@
 /* ── FAQ ─────────────────────────────────────────────────────────── */
 
 import Link from "next/link";
+import { LifeBuoy } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { Reveal, SectionHead } from "./shared";
 
@@ -24,13 +26,15 @@ export function Faq() {
   // multiple lets users compare answers across the two columns.
   const columns = [FAQ_KEYS.slice(0, 3), FAQ_KEYS.slice(3)];
   return (
-    <section id="faq" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
-      <div className="mx-auto max-w-7xl px-4">
-        <SectionHead
-          eyebrow={t("landing.faqEyebrow")}
-          title={t("landing.faqTitle")}
-          sub={t("landing.faqSub")}
-        />
+    <section
+      id="faq"
+      tabIndex={-1}
+      className="scroll-mt-24 border-t border-border/60 py-20 focus-visible:outline-none md:py-28"
+    >
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+        {/* faqSub moved out of the head: it is the escape-hatch line, so it
+            lives directly above the /help CTA it introduces. */}
+        <SectionHead eyebrow={t("landing.faqEyebrow")} title={t("landing.faqTitle")} />
         <Reveal className="mx-auto mt-10 max-w-5xl">
           <div className="grid items-start gap-5 lg:grid-cols-2">
             {columns.map((col, c) => (
@@ -42,7 +46,9 @@ export function Faq() {
                 {col.map((item) => (
                   <AccordionItem key={item.q} value={item.q}>
                     {/* text-sm: the only off-token font size on the page
-                        (text-[15px]) — normalized to the type scale. */}
+                        (text-[15px]) — normalized to the type scale. The kit
+                        chevron carries ms-auto (inline-end), so it rides the
+                        correct edge in RTL and rotates via aria-expanded. */}
                     <AccordionTrigger className="rounded-lg text-start text-sm font-semibold transition-colors hover:bg-accent/50 hover:no-underline">
                       {t(item.q)}
                     </AccordionTrigger>
@@ -55,15 +61,19 @@ export function Faq() {
             ))}
           </div>
         </Reveal>
-        {/* Escape hatch to the Help Center — the FAQ answers 5 questions;
-            the route page carries the full categorized set. */}
-        <Reveal className="mt-6 flex justify-center">
-          <Link
-            href="/help"
-            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline sm:min-h-0"
-          >
-            {t("nav.help")}
-          </Link>
+        {/* Escape hatch to the Help Center — the FAQ answers 5 questions; the
+            route page carries the full categorized set. Promoted from a bare
+            text link to a proper secondary CTA: the faqSub line sets the
+            context, the pill button is the action (O4 conversion cadence —
+            every scroll stretch ends with a reachable ask). */}
+        <Reveal className="mt-8 flex flex-col items-center gap-3 text-center">
+          <p className="text-sm text-muted-foreground">{t("landing.faqSub")}</p>
+          <Button variant="outline" className="h-10 rounded-full px-5 font-semibold" asChild>
+            <Link href="/help">
+              <LifeBuoy aria-hidden />
+              {t("nav.help")}
+            </Link>
+          </Button>
         </Reveal>
       </div>
     </section>

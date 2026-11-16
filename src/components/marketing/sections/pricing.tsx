@@ -6,7 +6,6 @@ import * as React from "react";
 import { Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { fmtSAR } from "@/lib/format";
@@ -34,51 +33,80 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const annual = billing === "annual";
 
   return (
-    <section id="pricing" tabIndex={-1} className="scroll-mt-24 bg-muted/40 py-16 md:py-24 focus-visible:outline-none">
-      <div className="mx-auto max-w-7xl px-4">
+    <section
+      id="pricing"
+      tabIndex={-1}
+      className="scroll-mt-24 bg-muted/40 py-20 focus-visible:outline-none md:py-28"
+    >
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <SectionHead
           eyebrow={t("landing.pricingEyebrow")}
           title={t("landing.pricingTitle")}
           sub={t("landing.pricingSub")}
         />
-        {/* Billing cadence toggle (FilterChips-like) — presentational price
-            display; see the checkout note below. */}
-        <Reveal className="mt-10 flex flex-col items-center gap-2">
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            value={billing}
-            onValueChange={(v) => {
-              if (v === "monthly" || v === "annual") setBilling(v);
-            }}
+        {/* Billing cadence — segmented control on a muted track. aria-pressed
+            exposes the selection to AT; the pressed style mirrors the page's
+            primary pill. Presentational price display — see the checkout
+            note below. */}
+        <Reveal className="mt-10 flex flex-col items-center gap-2.5">
+          <div
+            role="group"
             aria-label={t("landing.pricingEyebrow")}
-            className="rounded-full border bg-card p-1 shadow-sm"
+            className="inline-flex items-center rounded-full bg-muted p-1"
           >
-            <ToggleGroupItem
-              value="monthly"
-              className="rounded-full border-0 px-4 py-1.5 text-sm font-semibold data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm"
+            <Button
+              type="button"
+              variant="ghost"
+              aria-pressed={billing === "monthly"}
+              onClick={() => setBilling("monthly")}
+              className={cn(
+                "h-8 rounded-full px-4 text-sm font-semibold",
+                billing === "monthly"
+                  ? // dark:hover override pairs with the ghost variant's own
+                    // dark:hover:bg-muted so the pressed pill never flips to
+                    // the track color on hover.
+                    "bg-primary text-primary-foreground shadow-sm hover:bg-primary/80 hover:text-primary-foreground dark:hover:bg-primary/80"
+                  : "text-muted-foreground",
+              )}
             >
               {t("landing.billingMonthly")}
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="annual"
-              className="rounded-full border-0 px-4 py-1.5 text-sm font-semibold data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm"
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              aria-pressed={billing === "annual"}
+              onClick={() => setBilling("annual")}
+              className={cn(
+                "h-8 rounded-full px-4 text-sm font-semibold",
+                billing === "annual"
+                  ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/80 hover:text-primary-foreground dark:hover:bg-primary/80"
+                  : "text-muted-foreground",
+              )}
             >
               {t("landing.billingAnnual")}
-            </ToggleGroupItem>
-          </ToggleGroup>
+            </Button>
+          </div>
           {annual ? (
-            <div className="text-center">
-              <p className="text-xs font-bold text-primary">{t("landing.annualNote")}</p>
-              {/* Honest checkout note — annual figures are display-only until
-                  an annual billing cycle exists; never a silent mismatch. */}
-              <p className="mt-1 text-xs text-muted-foreground">{t("landing.annualCheckoutNote")}</p>
-            </div>
+            <p className="text-xs font-bold text-primary">{t("landing.annualNote")}</p>
           ) : null}
+          {/* Honest checkout note — ALWAYS visible, not gated behind the
+              annual toggle: the monthly-only billing reality must be legible
+              at rest (honesty law), text-xs minimum. */}
+          <p
+            className={cn(
+              "max-w-md text-center text-xs text-muted-foreground",
+              lang === "ar" ? "leading-loose" : "leading-relaxed",
+            )}
+          >
+            {t("landing.annualCheckoutNote")}
+          </p>
         </Reveal>
         {/* pt-3.5: headroom for the popular badge (absolute -top-3.5) so the
-            adjacent card tops stay visually aligned (WAVE-F audit). */}
-        <div className="mt-10 grid items-stretch gap-5 pt-3.5 md:grid-cols-2 xl:grid-cols-4">
+            adjacent card tops stay visually aligned (WAVE-F audit). The row
+            gap clears the 14px badge overhang at every breakpoint — 2px at
+            390px (gap-4, single column), 10px from md up (gap-6, two/four
+            columns). */}
+        <div className="mt-10 grid items-stretch gap-4 pt-3.5 md:grid-cols-2 md:gap-6 xl:grid-cols-4">
           {PLAN_KEYS.map((key, i) => {
             const plan = PLANS[key];
             const popular = Boolean(plan.popular);
@@ -114,17 +142,23 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                     )}
                   >
                     <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
-                    {/* Price at the 4xl step — a pricing card's numeral is the
-                        conversion surface and used to render smaller than the
-                        section h2 it answers to (ISSUE-089 audit). Annual
-                        selection re-prices to priceSAR × 10 (2 months free),
-                        labeled per year. */}
-                    <p className="mt-4 flex items-baseline gap-1.5">
+                    {/* Price at the 4xl step (5xl on md+ where cards have
+                        room) — a pricing card's numeral is the conversion
+                        surface and used to render smaller than the section h2
+                        it answers to (ISSUE-089 audit). tracking-tight pairs
+                        with rtl:tracking-normal per the type-scale law; the
+                        row wraps instead of clipping the widest figure
+                        ("SAR 9,990" in the xl 4-col grid). Annual selection
+                        re-prices to priceSAR × 10 (2 months free), labeled
+                        per year. */}
+                    <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5">
                       {plan.priceSAR === 0 ? (
-                        <span className="text-4xl font-bold">{t("landing.priceFree")}</span>
+                        <span className="text-4xl font-bold tracking-tight whitespace-nowrap md:text-5xl rtl:tracking-normal">
+                          {t("landing.priceFree")}
+                        </span>
                       ) : (
                         <>
-                          <span className="text-4xl font-bold tabular-nums">
+                          <span className="text-4xl font-bold tracking-tight tabular-nums whitespace-nowrap md:text-5xl rtl:tracking-normal">
                             {fmtSAR(annual ? plan.priceSAR * 10 : plan.priceSAR, lang)}
                           </span>
                           <span className="text-sm font-medium text-muted-foreground">
@@ -136,7 +170,7 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                     <ul className="mt-5 flex flex-col gap-2.5 border-t border-border/70 pt-4">
                       {prevName ? (
                         <li className="flex items-start gap-2 text-sm">
-                          <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
+                          <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
                           <span className="font-semibold text-foreground">
                             {t("landing.planEscalation", { plan: prevName })}
                           </span>
@@ -144,7 +178,7 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                       ) : null}
                       {features.map((f) => (
                         <li key={f} className="flex items-start gap-2 text-sm">
-                          <Check className="mt-1 size-4 shrink-0 text-primary" aria-hidden />
+                          <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
                           <span className="leading-relaxed text-muted-foreground">{f}</span>
                         </li>
                       ))}

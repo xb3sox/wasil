@@ -262,7 +262,7 @@ export function HeroChat() {
               {t("landing.chatAgentStatus")}
             </p>
           </div>
-          <span className="ms-auto rounded-full bg-secondary px-2.5 py-1 text-2xs font-bold text-secondary-foreground">
+          <span className="ms-auto rounded-full bg-secondary px-2.5 py-1 text-xs font-bold text-secondary-foreground">
             {t("landing.chatAiChip")}
           </span>
         </div>
@@ -288,7 +288,7 @@ export function HeroChat() {
               <Bubble side={line.from} animate={animate && i > 0}>
                 <span>{t(line.textKey)}</span>
                 {line.citeKey ? (
-                  <span className="mt-2 flex w-fit items-center gap-1 rounded-md bg-accent px-2 py-1 text-2xs font-semibold text-accent-foreground">
+                  <span className="mt-2 flex w-fit items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs font-semibold text-accent-foreground">
                     <BookOpen className="size-3" aria-hidden />
                     {t(line.citeKey)}
                   </span>
@@ -301,7 +301,7 @@ export function HeroChat() {
                   transition={{ ...bubbleMotion, delay: 0.25 }}
                   className="self-center"
                 >
-                  <span className="flex items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-3 py-1 text-2xs font-bold text-success">
+                  <span className="flex items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-3 py-1 text-xs font-bold text-success">
                     <BadgeCheck className="size-3.5" aria-hidden />
                     {t(line.badgeKey)}
                   </span>

@@ -36,6 +36,18 @@ export const NAV_ITEMS = [
   { id: "faq", key: "landing.navFaq" },
 ] as const;
 
+/**
+ * True for an unmodified primary activation (left-click, touch, keyboard
+ * Enter). Modified clicks — cmd/ctrl/shift/alt or non-primary buttons (which
+ * fire auxclick, not click) — return false so the browser keeps its default:
+ * `href="#id"` deep-links natively (new tab, middle-click, no-JS fallback).
+ * Shared by the desktop nav, the mobile Sheet, and the footer product column
+ * so all three behave identically.
+ */
+export function isPlainLeftClick(e: React.MouseEvent<HTMLAnchorElement>): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -187,10 +199,20 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           {NAV_ITEMS.map((item) => {
             const active = activeId === item.id;
             return (
-              <button
+              // Real anchors (UX-RESEARCH §6.5 / O5): href="#id" makes every
+              // section deep-linkable — middle-click, cmd-click and the no-JS
+              // fallback all use native hash navigation. Plain left-clicks are
+              // still intercepted for the smooth scroll + focus handoff
+              // (scrollToSection) and the suppress-hide guard; scroll-spy
+              // keeps driving aria-current exactly as before.
+              <a
                 key={item.id}
-                type="button"
-                onClick={() => scrollToSection(item.id)}
+                href={`#${item.id}`}
+                onClick={(e) => {
+                  if (!isPlainLeftClick(e)) return;
+                  e.preventDefault();
+                  goSection(item.id);
+                }}
                 aria-current={active ? "location" : undefined}
                 className={cn(
                   "relative rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
@@ -207,7 +229,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                     active ? "opacity-100" : "opacity-0",
                   )}
                 />
-              </button>
+              </a>
             );
           })}
         </nav>
@@ -278,6 +300,10 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                       href={`#${item.id}`}
                       aria-current={active ? "location" : undefined}
                       onClick={(e) => {
+                        // Same helper as the desktop nav: plain taps get the
+                        // sheet-close + deferred smooth scroll; modified
+                        // clicks fall through to native hash navigation.
+                        if (!isPlainLeftClick(e)) return;
                         e.preventDefault();
                         goSection(item.id);
                       }}

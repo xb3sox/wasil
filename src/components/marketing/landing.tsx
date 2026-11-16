@@ -8,13 +8,12 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Hero } from "./hero";
 import { SiteHeader } from "./site-header";
-import { FactsBand } from "./sections/facts-band";
-import { TrustStrip } from "./sections/trust-strip";
+import { ProofBand } from "./sections/proof-band";
 import { Features } from "./sections/features";
 import { HowItWorks } from "./sections/how-it-works";
 import { Solutions } from "./sections/solutions";
+import { Showcase } from "./sections/showcase";
 import { Comparison } from "./sections/comparison";
-import { Capabilities } from "./sections/capabilities";
 import { Pricing } from "./sections/pricing";
 import { Faq } from "./sections/faq";
 import { FinalCta } from "./sections/final-cta";
@@ -61,15 +60,18 @@ export function Landing() {
 
       {/* focus-visible:outline-none — the skip link hands focus here; the
           outline ring on a full-page element renders as a giant frame. */}
+      {/* New spine (DESIGN-DECISIONS §2, convention-backed journey):
+          hook → proof → value bento → mechanism → verticals → channels
+          showcase → edge → price → objections → close. ProofBand merges the
+          retired FactsBand + TrustStrip; Showcase absorbs Capabilities. */}
       <main id="main" tabIndex={-1} className="flex-1 focus-visible:outline-none">
         <Hero onAuth={openAuth} />
-        <FactsBand />
-        <TrustStrip />
+        <ProofBand />
         <Features />
         <HowItWorks />
         <Solutions />
+        <Showcase onAuth={openAuth} />
         <Comparison onAuth={openAuth} />
-        <Capabilities />
         <Pricing onAuth={openAuth} />
         <Faq />
         <FinalCta onAuth={openAuth} />

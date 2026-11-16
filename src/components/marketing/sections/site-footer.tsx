@@ -7,11 +7,14 @@ import { ChevronUp, Mail } from "lucide-react";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { currentYear, scrollToSection } from "./shared";
+import { currentYear, scrollToSection, TILE_SURFACE } from "./shared";
 // Single anchor source — imported from site-header (exported there, WAVE-F)
 // so the header nav and the footer product column can never drift apart.
-import { NAV_ITEMS } from "../site-header";
+// isPlainLeftClick keeps the two navigations behaviorally identical: plain
+// clicks smooth-scroll, modified clicks deep-link natively in a new tab.
+import { NAV_ITEMS, isPlainLeftClick } from "../site-header";
 
 export function SiteFooter() {
   const { t } = useI18n();
@@ -23,9 +26,9 @@ export function SiteFooter() {
     window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
   };
   return (
-    <footer className="border-t bg-card/40">
+    <footer className="border-t border-border/60 bg-muted/30">
       <div className="mx-auto max-w-7xl px-4 py-12">
-        <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
+        <div className="grid gap-8 md:grid-cols-[1.4fr_1fr_1fr] md:gap-12">
           <div>
             <p className="flex items-center gap-2.5 text-lg font-bold">
               {/* Shared BrandMark — one logo component everywhere (ISSUE-048). */}
@@ -57,13 +60,16 @@ export function SiteFooter() {
             <ul className="mt-4 flex flex-col gap-2.5">
               {NAV_ITEMS.map((a) => (
                 <li key={a.id}>
+                  {/* Real hash anchors (O5) — same plain/modified-click split
+                      as the header nav. */}
                   <a
                     href={`#${a.id}`}
                     onClick={(e) => {
+                      if (!isPlainLeftClick(e)) return;
                       e.preventDefault();
                       scrollToSection(a.id);
                     }}
-                    className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    className="inline-flex items-center gap-1 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   >
                     {t(a.key)}
                   </a>
@@ -102,8 +108,15 @@ export function SiteFooter() {
           </nav>
         </div>
         {/* Mini-CTA row — the last surface on the page closed with legal links
-            only; one quiet conversion line gives the scroll a destination. */}
-        <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-2xl border border-primary/20 bg-primary/5 px-5 py-4 sm:flex-row sm:items-center">
+            only; one quiet conversion line gives the scroll a destination.
+            TILE_SURFACE keeps the tile grammar (rounded-2xl border bg-card)
+            with the primary tint layered on top. */}
+        <div
+          className={cn(
+            TILE_SURFACE,
+            "mt-10 flex flex-col items-start justify-between gap-4 border-primary/20 bg-primary/5 px-5 py-4 sm:flex-row sm:items-center",
+          )}
+        >
           <p className="text-sm font-bold">{t("landing.finalTitle")}</p>
           <Button size="sm" className="h-11 rounded-full px-5 font-bold sm:h-9" asChild>
             <a href="/login?mode=signup">{t("landing.ctaStart")}</a>
@@ -121,6 +134,7 @@ export function SiteFooter() {
           <button
             type="button"
             onClick={toTop}
+            aria-label={t("landing.footerTop")}
             className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {t("landing.footerTop")}

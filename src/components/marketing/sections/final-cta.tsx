@@ -20,10 +20,10 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
     else onAuth();
   };
   return (
-    <section className="py-16 md:py-24">
-      <div className="mx-auto max-w-7xl px-4">
+    <section className="border-t border-border/60 py-20 md:py-28">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <Reveal>
-          <div className="relative rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-16">
+          <div className="relative rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-20">
             {/* Aurora decorations — grid overlay + drifting glow blobs at
                 opposite corners. Clipped by the inner rounded frame. */}
             <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
@@ -45,10 +45,13 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
               <div className="aurora-drift absolute -bottom-28 -end-24 size-80 rounded-full bg-accent/25 blur-3xl [animation-delay:-5s]" />
             </div>
             <div className="relative z-10">
-              <h2 className="text-3xl font-bold text-balance md:text-4xl">{t("landing.finalTitle")}</h2>
+              {/* Display step up on md+; tracking-tight pairs with
+                  rtl:tracking-normal per the type-scale law (EN-only
+                  tightening — Arabic letterforms don't track). */}
+              <h2 className="text-3xl font-bold text-balance tracking-tight md:text-5xl rtl:tracking-normal">{t("landing.finalTitle")}</h2>
               <p
                 className={cn(
-                  "mx-auto mt-4 max-w-xl text-muted-foreground",
+                  "mx-auto mt-4 max-w-xl text-base text-muted-foreground",
                   lang === "ar" ? "leading-loose" : "leading-relaxed",
                 )}
               >

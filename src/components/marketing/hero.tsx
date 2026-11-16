@@ -10,13 +10,14 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { HeroChat } from "./hero-chat";
 
-// Proof chips under the CTAs — every fact here maps to a verified platform
-// capability or the real TRIAL plan. The old set duplicated three FactsBand
-// KPIs verbatim ("5 minutes", "AR/EN", "handoff") and read as the same
-// message twice in one scroll (ISSUE-089 audit) — the band keeps those.
+// Proof chips under the CTAs — W1 condenses five pills to three (DESIGN-
+// DECISIONS §2 row 1): the offer (real TRIAL plan, priceSAR 0), the mechanism
+// (no-code builder), the differentiator (transparent SAR pricing). The
+// capability chips (WhatsApp/appointments) are gone — the merged proof band
+// directly below now owns the capability facts, killing the duplicate
+// adjacency documented in UX-RESEARCH §6.3 (O2: bilingual claim appeared 4×
+// in one scroll). Dict keys stay untouched.
 const TRUST_KEYS = [
-  "landing.capWhatsapp",
-  "landing.capAppts",
   "landing.trustTrial",
   "landing.trustNoCode",
   "landing.trustPricing",
@@ -64,7 +65,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
         }}
       />
       {/* Blur blobs live in a clipped containment layer so they can never
-          bleed past the hero onto FactsBand (WAVE-F) — one overflow boundary
+          bleed past the hero onto the proof band — one overflow boundary
           instead of relying on the section's own paint order. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl" />
@@ -89,30 +90,31 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
 
           <h1
             className={cn(
-              "animate-in-up mt-4 text-4xl font-bold text-balance md:text-5xl",
-              // Latin display headlines earn tight tracking; Arabic glyph
-              // density must not be tightened (would collide diacritics).
-              !isAr && "tracking-tight",
+              "animate-in-up mt-4 text-4xl font-bold text-balance sm:text-5xl",
+              isAr
+                ? // Arabic: glyph density earns the xl 6xl step-up (still ~3
+                  // lines) but NOT the 7xl step — at 72px it stacks 4-5 lines
+                  // in the lg column. Leading stays loose: tightening would
+                  // collide diacritics (390px AR wrap audit, UX-RESEARCH §6).
+                  "leading-[1.35] tracking-normal xl:text-6xl"
+                : // W1 display scale (DESIGN-DECISIONS §1.1): EN takes the full
+                  // 4xl→7xl staircase — text-balance + the smaller text-base
+                  // sub keep the CTAs inside the first screen at lg/xl.
+                  "leading-[1.15] tracking-tight lg:text-6xl xl:text-7xl",
             )}
-            style={{ animationDelay: "0.08s", lineHeight: isAr ? 1.35 : 1.15 }}
+            style={{ animationDelay: "0.08s" }}
           >
-            {/* Arabic glyphs are denser → it earns the xl step-up and still
-                wraps to 3 lines; the longer English headline at 60px wrapped
-                to 6 lines and pushed the CTAs out of the first screen, so EN
-                caps at 5xl (≈3 lines at the lg column width). */}
-            <span className={isAr ? "xl:text-6xl" : undefined}>
-              {t("landing.heroTitle1")}{" "}
-              {/* Accent phrase: static two-tone gradient (.gradient-text —
-                  paint-only, glyph shaping intact, theme-adaptive via
-                  color-mix). The panning sheen animation was removed with
-                  the hero's ambient loops (ISSUE-089). */}
-              <span className="gradient-text">{t("landing.heroTitle2")}</span>
-            </span>
+            {t("landing.heroTitle1")}{" "}
+            {/* Accent phrase: static two-tone gradient (.gradient-text —
+                paint-only, glyph shaping intact, theme-adaptive via
+                color-mix). The panning sheen animation was removed with
+                the hero's ambient loops (ISSUE-089). */}
+            <span className="gradient-text">{t("landing.heroTitle2")}</span>
           </h1>
 
           <p
             className={cn(
-              "animate-in-up mx-auto mt-4 max-w-xl text-lg text-muted-foreground lg:mx-0",
+              "animate-in-up mx-auto mt-4 max-w-xl text-base text-muted-foreground lg:mx-0",
               isAr ? "leading-loose" : "leading-relaxed",
             )}
             style={{ animationDelay: "0.16s" }}
@@ -175,7 +177,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
         </div>
       </div>
 
-      {/* Hairline fade that hands off to the TrustStrip (symmetric, so the
+      {/* Hairline fade that hands off to the proof band (symmetric, so the
           same line reads identically in RTL and LTR). */}
       <div
         aria-hidden

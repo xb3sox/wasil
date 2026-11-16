@@ -19,11 +19,17 @@ const FEATURES: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
 
 // Decorative sample heights (of a 72-unit viewBox) for the 7-day bar chart.
 const CHART_BARS = [30, 42, 36, 52, 44, 62, 50];
-const CHART_FILLS = ["fill-chart-1", "fill-chart-2", "fill-chart-3", "fill-chart-4", "fill-chart-5"];
+
+// Show-tile surface for the two "show, don't tell" tiles (analytics +
+// bilingual demo): the rare .feature-ring decoration (DESIGN-DECISIONS §1.1 —
+// hero-adjacent showcase tiles only; 2 of 6 tiles here keeps it rare). The
+// utility paints its own 1px transparent border + card fill via `background`,
+// so TILE_SURFACE's `border bg-card` pair must NOT be layered on top of it.
+const SHOW_TILE = "h-full rounded-2xl feature-ring";
 
 // Sample outcome stat chip for the featured analytics tile. Each chip carries
-// the honesty micro-caption (landing.sampleCaption) so the illustrative
-// figures never read as measured results (WAVE-F).
+// the honesty caption (landing.sampleCaption) so the illustrative figures
+// never read as measured results (honesty law, UX-RESEARCH §2).
 function MetricChip({
   value,
   delta,
@@ -47,8 +53,10 @@ function MetricChip({
           {delta}
         </span>
       </div>
-      <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
-      <p className="text-3xs text-muted-foreground/70">{caption}</p>
+      <p className="mt-0.5 text-xs font-medium">{label}</p>
+      {/* Legibility fix (UX-RESEARCH §6.6): was text-3xs — honesty captions
+          must be readable at text-xs text-muted-foreground. */}
+      <p className="text-xs text-muted-foreground">{caption}</p>
     </div>
   );
 }
@@ -56,34 +64,50 @@ function MetricChip({
 export function Features() {
   const { t, lang } = useI18n();
   return (
-    <section id="features" tabIndex={-1} className="scroll-mt-24 py-16 md:py-24 focus-visible:outline-none">
-      <div className="mx-auto max-w-7xl px-4">
+    <section
+      id="features"
+      tabIndex={-1}
+      className="scroll-mt-24 border-t border-border/60 py-20 md:py-28 focus-visible:outline-none"
+    >
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <SectionHead
           eyebrow={t("landing.featuresEyebrow")}
           title={t("landing.featuresTitle")}
           sub={t("landing.featuresSub")}
         />
-        {/* Bento: analytics (2-col) + chat tiles lead; the wide compact slots
-            keep every lg row gap-free. md:col-span-2 on tile A also covers lg
-            and avoids a sparse-grid hole at md. */}
-        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        {/* Bento v2 (DESIGN-DECISIONS §2 #3): ONE wide show tile — the analytics
+            mock (md:col-span-2) — leads, the bilingual demo tile sits beside it,
+            and the four standard tiles alternate 2/1 spans so every lg row stays
+            gap-free. The mixed spans break the uniform card-grid monotony
+            (UX-RESEARCH §6.1) without inventing new section shapes. */}
+        <div className="mt-12 grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
           <Reveal className="md:col-span-2">
-            <article className={cn(TILE_SURFACE, "bg-gradient-to-b from-primary/5 to-transparent p-6")}>
+            <article className={cn(SHOW_TILE, "p-6")}>
               <IconTile icon={BarChart3} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature6Title")}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature6Desc")}</p>
               {/* Bars grow bottom-up, left→right in both directions (SVG is
                   never mirrored); the caption stays logical via text-end. */}
-              <div className="mt-5 rounded-xl border bg-muted/30 p-4">
+              <div className="mt-5 rounded-xl border border-border/70 bg-muted/30 p-4">
                 <span className="sr-only">
                   {`${t("landing.metricConvos")}: ${fmtNumber(128, lang)} · ${t("landing.metricLeads")}: ${fmtNumber(34, lang)} · ${t("landing.metricAppts")}: ${fmtNumber(12, lang)} · ${t("landing.chartLast7")} · ${t("landing.chartSampleNote")}`}
                 </span>
                 <svg viewBox="0 0 280 72" className="h-20 w-full" aria-hidden="true" focusable="false">
+                  <defs>
+                    {/* Brand-token gradient (no new hue): primary fades downward
+                        into the panel. Default objectBoundingBox units give every
+                        bar its own full-height ramp. */}
+                    <linearGradient id="features-bar-grad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="color-mix(in oklch, var(--primary) 80%, transparent)" />
+                      <stop offset="100%" stopColor="color-mix(in oklch, var(--primary) 10%, transparent)" />
+                    </linearGradient>
+                  </defs>
                   {/* One-shot entrance: each bar rises bottom-up (transform-box:
                       fill-box scopes the transform to the rect's own box —
                       required inside SVG; transform-origin bottom pins the
-                      grow direction). Staggered delays; the global
-                      reduced-motion blanket disables the animation. */}
+                      grow direction). Staggered ≤90ms; the global reduced-motion
+                      blanket disables the animation. Softer corners + gradient
+                      replace the old flat multi-color fills (W2 bento v2). */}
                   {CHART_BARS.map((h, i) => (
                     <g
                       key={i}
@@ -99,14 +123,14 @@ export function Features() {
                         y={72 - h}
                         width={24}
                         height={h}
-                        rx={3}
-                        className={CHART_FILLS[i % CHART_FILLS.length]}
+                        rx={6}
+                        fill="url(#features-bar-grad)"
                       />
                     </g>
                   ))}
                   <polyline
                     points={CHART_BARS.map((h, i) => `${i * 40 + 20},${72 - h}`).join(" ")}
-                    className="stroke-foreground/50"
+                    className="stroke-primary/70"
                     strokeWidth={2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -124,15 +148,14 @@ export function Features() {
               </div>
             </article>
           </Reveal>
-          <Reveal className="md:col-span-2 lg:col-span-1" delay={0.07}>
-            <article className={cn(TILE_SURFACE, "bg-gradient-to-b from-primary/5 to-transparent p-6")}>
+          <Reveal delay={0.07}>
+            <article className={cn(SHOW_TILE, "p-6")}>
               <IconTile icon={Languages} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature1Title")}</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature1Desc")}</p>
               {/* Self-contained demo exchange: customer bubble at inline-start,
                   agent reply pushed to inline-end via ms-auto. */}
-              {/* Bubble corners match the hero chat mock (rounded-es/ee-md,
-                  WAVE-F). */}
+              {/* Bubble corners match the hero chat mock (rounded-es/ee-md). */}
               <div className="mt-5 flex flex-col gap-2.5">
                 <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
                   {t("landing.bentoArQ")}
@@ -140,14 +163,30 @@ export function Features() {
                 <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
                   {t("landing.bentoArReply")}
                 </p>
+                {/* "Agent is composing" beat under the reply — mirrors the hero
+                    mock's TypingBubble. Reuses the shared .typing-dot loop
+                    (globals.css, already disabled under prefers-reduced-motion);
+                    nth-child delays need the dots as direct siblings.
+                    aria-hidden: nothing to announce. */}
+                <div
+                  aria-hidden="true"
+                  className="ms-auto flex items-center gap-1.5 rounded-2xl rounded-ee-md bg-primary/10 px-3.5 py-2.5"
+                >
+                  <span className="typing-dot size-1.5 rounded-full bg-primary/70" />
+                  <span className="typing-dot size-1.5 rounded-full bg-primary/70" />
+                  <span className="typing-dot size-1.5 rounded-full bg-primary/70" />
+                </div>
               </div>
             </article>
           </Reveal>
+          {/* Standard tiles: static by law (ISSUE-089) — no card-hover lift on
+              non-clickable content. The first and last tiles span 2 columns so
+              the lg rows pair 2+1 / 1+2 (and md fills its final row). */}
           {FEATURES.slice(1, 5).map((f, i) => (
             <Reveal
               key={f.titleKey}
               delay={(i % 3) * 0.07}
-              className={cn(i === 0 || i === 3 ? "lg:col-span-2" : undefined)}
+              className={cn(i === 0 && "lg:col-span-2", i === 3 && "md:col-span-2")}
             >
               <article className={cn(TILE_SURFACE, "p-6")}>
                 <IconTile icon={f.icon} />
