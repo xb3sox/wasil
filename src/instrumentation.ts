@@ -39,6 +39,10 @@ export async function register(): Promise<void> {
       const Sentry = await import("@sentry/nextjs");
       Sentry.init({
         dsn: process.env.SENTRY_DSN,
+        // ISSUE-019 req 2: release = git sha via SENTRY_RELEASE, set at boot
+        // (documented in .env.example); matches the client init and the CI
+        // sourcemap upload so events group on the exact deployed artifact.
+        release: process.env.SENTRY_RELEASE,
         environment: process.env.NODE_ENV ?? "development",
         tracesSampleRate: 0.1,
       });

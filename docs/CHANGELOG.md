@@ -1,3 +1,23 @@
+## [ISSUE-019] — 2026-11-16 — Sentry release tagging + CI sourcemaps + alert policy (wiring complete, drill documented)
+
+- **Release tagging**: `SENTRY_RELEASE` (git sha) added to the server
+  `Sentry.init`; `NEXT_PUBLIC_SENTRY_RELEASE` added to BOTH client
+  boundaries (`error.tsx` + `global-error.tsx`) — one sha across server,
+  client, and the CI upload, consistent with ISSUE-005's image sha tags.
+- **CI**: "Upload Sentry source maps" step in the verify job after Build
+  (`bunx @sentry/cli sourcemaps upload --release <sha> .next/static`);
+  strictly additive — no `SENTRY_AUTH_TOKEN` secret → skip + exit 0
+  (tokenless builds unchanged). `SENTRY_ORG`/`SENTRY_PROJECT`/
+  `SENTRY_AUTH_TOKEN` documented as GitHub repo secrets in `.env.example`.
+- **docs/observability/sentry.md**: wired-surface table (server init, client
+  lazy init, conditional CSP gates at next.config.ts + csp.ts, lifecycle
+  untouched per D33), source-map strategy, release contract, starting alert
+  policy (error-rate spike w/ 7-day median, low-noise new-issue gate, p95
+  on money routes, release health) + test-event/CSP drill.
+- **Honesty**: no DSN in sandbox → drill + upload recorded as
+  implemented-not-verified; CSP byte-identical gate verified structurally
+  only. lint 0E/20W · tsc clean · ci.yml YAML OK.
+
 ## [ISSUE-034] — 2026-11-16 — Container hardening + env-gated lifecycle policy (ADR D33)
 
 - **ADR D33**: signal/crash policy env-gated, not global — containers

@@ -61,7 +61,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
     if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
     import("@sentry/nextjs")
       .then((Sentry) => {
-        Sentry.init({ dsn: process.env.NEXT_PUBLIC_SENTRY_DSN });
+        Sentry.init({ dsn: process.env.NEXT_PUBLIC_SENTRY_DSN, release: process.env.NEXT_PUBLIC_SENTRY_RELEASE });
         Sentry.captureException(error);
       })
       .catch(() => {});

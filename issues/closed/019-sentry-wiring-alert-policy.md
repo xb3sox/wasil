@@ -4,6 +4,7 @@ id: "ISSUE-019"
 labels: ["epic:observability", "agent-ready", "production-grade", "priority:medium"]
 depends_on: ["ISSUE-018"]
 assignees: []
+github: ""
 milestone: "v1.0-readiness"
 ---
 
@@ -98,3 +99,58 @@ rg -n "sourcemaps|AUTH_TOKEN" .github/workflows/ci.yml   # upload step present, 
   was compiled from, not the deploy-time sha, if they can diverge — document the choice.
 - Related: ISSUE-018 (requestId → Sentry fingerprint/tag), ISSUE-005 (release tags),
   ISSUE-004 (CI build job hosts the upload), ISSUE-009 (CSP owner).
+
+---
+
+## Steps executed (2026-11-16 close)
+1. `SENTRY_RELEASE` (git sha via env) added to the server `Sentry.init`
+   (`instrumentation.ts`), and `NEXT_PUBLIC_SENTRY_RELEASE` added to BOTH
+   client init sites (`error.tsx` + `global-error.tsx` — the spec named
+   error.tsx; global-error has the same lazy-init pattern and would
+   otherwise group under a different release) (req 2).
+2. `.env.example` documents `SENTRY_RELEASE`, the client twin, and the
+   CI-only secrets block (`SENTRY_AUTH_TOKEN` / `SENTRY_ORG` /
+   `SENTRY_PROJECT` — marked GitHub-repo-secrets, never runtime env).
+3. ci.yml "Upload Sentry source maps" step in the verify job after Build:
+   `bunx @sentry/cli sourcemaps upload --release ${{ github.sha }}
+   .next/static`; strictly additive — no `SENTRY_AUTH_TOKEN` secret →
+   skip line + exit 0, tokenless builds unchanged (req 1; coordinated as a
+   single edit with ISSUE-004's restructure).
+4. `docs/observability/sentry.md` created: wired-surface table, source-map
+   strategy, release-tagging contract (sha everywhere, cross-ref ISSUE-005
+   image tags), starting alert policy (error-rate spike w/ 7-day median,
+   low-noise new-issue gate, p95 latency on money routes, release health)
+   with rationale + landing channel + owner placeholder, and the §5
+   test-event drill incl. the CSP byte-identical check (reqs 3–5).
+5. CSP gate verified untouched and conditional at BOTH sites
+   (`next.config.ts` + `src/lib/csp.ts`) — byte-identical when the public
+   DSN is absent (verify-not-rework honored).
+
+## Evidence
+- Self-verification greps all green (recorded verbatim in the doc's
+  self-verification section); `git rev-parse --short HEAD` = the release
+  sha source of truth (d1e0332 at close).
+- `bun run lint` 0E/20W · `tsc --noEmit` clean · ci.yml js-yaml parse OK.
+- DSN-dependent claims are NOT made: no DSN in the sandbox → §5 drill never
+  executed; sourcemap upload never executed; both recorded as
+  implemented-not-verified residuals for the ISSUE-036 gate / first
+  DSN-equipped deploy.
+
+## Done when
+- [x] sentry.md with source-map strategy, release tagging, alert
+      thresholds + rationale + owners, test-event drill
+- [x] release value wired server + client (both boundaries), env docs
+- [x] CI sourcemap step present, secret-gated, tokenless no-op
+- [x] CSP gate verified conditional/byte-identical (not reworked)
+- [ ] E2E test-event proof with a real DSN — **left unchecked honestly**;
+      drill documented in the doc, first post-DSN step
+
+## Verification
+- Greps + lint/typecheck + YAML parse (above). Live: first DSN-equipped
+  deploy pastes §5 drill outputs; first secret-configured CI run pastes the
+  upload step output.
+
+## Honest residual
+- Alert thresholds are starting values (documented rationale) — tuned with
+  real signal after the first month; drill + upload evidence pending a
+  real DSN/runner, flagged for ISSUE-036.

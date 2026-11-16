@@ -68,6 +68,24 @@ jobs:
       - name: Perf budgets (first-load JS)
         run: bun run perf:budget
 
+      # ISSUE-019 req 1: source-map upload, CI-only and strictly additive —
+      # tokenless builds (no SENTRY_AUTH_TOKEN secret) no-op cleanly here.
+      # Release = git sha (req 2), consistent with SENTRY_RELEASE at boot.
+      - name: Upload Sentry source maps
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+          SENTRY_RELEASE: ${{ github.sha }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN not configured — skipping sourcemap upload (tokenless build stays clean)."
+            exit 0
+          fi
+          bunx --yes @sentry/cli sourcemaps upload \
+            --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$SENTRY_RELEASE" \
+            .next/static
+
       # ISSUE-004 req 5: the standalone artifact is downloadable on every run.
       - name: Upload standalone artifact
         uses: actions/upload-artifact@v4
