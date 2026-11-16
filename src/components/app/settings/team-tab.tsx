@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -404,65 +405,70 @@ export function TeamTab() {
         ) : !teamQ.data?.invites.length ? (
           <EmptyState compact icon={UserPlus} title={t("st.noInvites")} />
         ) : (
-          <ul className="divide-y">
+          /* Pending-invite rows ride the kit Item slots (ISSUE-101 B1):
+             ItemMedia = avatar, ItemContent = email/role/expiry, ItemActions
+             = revoke. Same content and behaviors as the previous <li> grid. */
+          <ItemGroup className="divide-y">
             {teamQ.data.invites.map((inv) => {
               return (
-              <li key={inv.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="flex min-w-0 items-center gap-3">
+              <Item key={inv.id} size="sm" className="gap-3 rounded-none px-0 py-2.5">
+                <ItemMedia>
                   <Avatar name={inv.email} size={32} />
-                  <div className="min-w-0">
-                    <div dir="ltr" className="truncate text-sm text-start">{inv.email}</div>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      {t(ROLE_LABEL[inv.role])}
-                      {inv.expired ? (
-                        <Badge variant="outline" className="px-1.5 py-0 text-3xs text-muted-foreground">
-                          {t("st.expired")}
-                        </Badge>
-                      ) : null}
-                    </div>
-                    {inv.expiresAt ? (
-                      <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                        {t("st.inviteExpiresOn", { date: fmtDate(inv.expiresAt, lang) })}
-                      </div>
+                </ItemMedia>
+                <ItemContent className="min-w-0 flex-1 gap-0.5">
+                  <ItemTitle className="block w-full truncate font-normal" dir="ltr">{inv.email}</ItemTitle>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {t(ROLE_LABEL[inv.role])}
+                    {inv.expired ? (
+                      <Badge variant="outline" className="px-1.5 py-0 text-3xs text-muted-foreground">
+                        {t("st.expired")}
+                      </Badge>
                     ) : null}
                   </div>
-                </div>
+                  {inv.expiresAt ? (
+                    <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                      {t("st.inviteExpiresOn", { date: fmtDate(inv.expiresAt, lang) })}
+                    </div>
+                  ) : null}
+                </ItemContent>
                 {isAdmin ? (
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-muted-foreground hover:text-destructive"
-                        disabled={revoke.isPending}
-                      >
-                        <X className="size-3.5" aria-hidden />
-                        {t("st.revoke")}
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>{t("settingsfix.revokeTitle")}</AlertDialogTitle>
-                        <AlertDialogDescription>{t("settingsfix.revokeDesc")}</AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                        <AlertDialogAction
-                          className={destructiveDialogAction}
+                  <ItemActions>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground hover:text-destructive"
                           disabled={revoke.isPending}
-                          onClick={() => revoke.mutate(inv.id)}
                         >
-                          {revoke.isPending ? <Spinner /> : null}
-                          {t("common.confirm")}
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                          <X className="size-3.5" aria-hidden />
+                          {t("st.revoke")}
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>{t("settingsfix.revokeTitle")}</AlertDialogTitle>
+                          <AlertDialogDescription>{t("settingsfix.revokeDesc")}</AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                          <AlertDialogAction
+                            className={destructiveDialogAction}
+                            disabled={revoke.isPending}
+                            onClick={() => revoke.mutate(inv.id)}
+                          >
+                            {revoke.isPending ? <Spinner /> : null}
+                            {t("common.confirm")}
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </ItemActions>
                 ) : null}
-              </li>
+              </Item>
               );
             })}
-          </ul>
+          </ItemGroup>
         )}
       </SectionCard>
     </div>

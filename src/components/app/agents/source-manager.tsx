@@ -19,13 +19,14 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { EmptyState, destructiveDialogAction, Spinner, ErrRetry, SearchField } from "@/components/shared/ui-bits";
+import { EmptyState, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { AddSourceDialog, type AddKind } from "./source-add-dialog";
 import { SourcePreviewSheet } from "./source-preview-sheet";
 import { SourceTable } from "./source-table";
 import {
   BookOpen, CircleAlert, Link as LinkIcon,
-  FileType2, MessageSquareQuote, Plus, Search,
+  FileType2, MessageSquareQuote, Plus, Search, X,
 } from "lucide-react";
 
 export type SourceStatusFilter = "ALL" | "READY" | "PROCESSING" | "FAILED";
@@ -271,12 +272,29 @@ export function SourceManager({
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
-        <SearchField
-          value={search}
-          onChange={setSearch}
-          placeholder={t("agents.smSearchPh")}
-          className="min-w-0 flex-1 sm:max-w-xs"
-        />
+        {/* Search — kit InputGroup (ISSUE-101 B1): addon icon + clear chip. */}
+        <InputGroup className="min-w-0 flex-1 sm:max-w-xs">
+          <InputGroupAddon align="inline-start">
+            <Search aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t("agents.smSearchPh")}
+            aria-label={t("agents.smSearchPh")}
+          />
+          {search ? (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                size="icon-xs"
+                onClick={() => setSearch("")}
+                aria-label={t("inboxfix.clearSearch")}
+              >
+                <X aria-hidden />
+              </InputGroupButton>
+            </InputGroupAddon>
+          ) : null}
+        </InputGroup>
         {showAgentFilter ? (
           <Select value={agentFilter} onValueChange={setAgentFilter}>
             <SelectTrigger className="min-w-44 max-w-56" aria-label={t("agents.smAgent")}>

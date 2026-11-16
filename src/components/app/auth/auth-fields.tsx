@@ -8,6 +8,12 @@
 import { useI18n } from "@/lib/i18n";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Mail, Lock, Eye, EyeOff } from "lucide-react";
 
@@ -55,11 +61,15 @@ export function AuthFields({
         {mode !== "reset" && (
           <Field data-invalid={errorField === "email"}>
             <FieldLabel htmlFor="auth-email">{t("auth.email")}</FieldLabel>
-            {/* dir="ltr" wrapper: the email content is LTR, so the leading
-                Mail icon and its inline-start padding resolve in LTR terms. */}
-            <div className="relative" dir="ltr">
-              <Mail className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input
+            {/* Kit InputGroup (ISSUE-101 B1): the Mail icon rides the leading
+                addon instead of a hand-placed absolute span. dir="ltr" on the
+                group: the email content is LTR, so the addon and its inline-start
+                padding resolve in LTR terms even under the RTL page. */}
+            <InputGroup dir="ltr">
+              <InputGroupAddon align="inline-start">
+                <Mail aria-hidden />
+              </InputGroupAddon>
+              <InputGroupInput
                 id="auth-email"
                 type="email"
                 required
@@ -67,14 +77,14 @@ export function AuthFields({
                 autoComplete="email"
                 spellCheck={false}
                 autoCapitalize="none"
-                className="ps-10 text-start"
+                className="text-start"
                 value={form.email}
                 onChange={(e) => onFormChange({ ...form, email: e.target.value })}
                 placeholder="name@company.sa"
                 aria-invalid={errorField === "email" ? true : undefined}
                 aria-describedby={error && errorField === "email" ? "auth-email-error" : undefined}
               />
-            </div>
+            </InputGroup>
             {error && errorField === "email" ? (
               <FieldError id="auth-email-error">{error}</FieldError>
             ) : null}
@@ -97,37 +107,42 @@ export function AuthFields({
                 </button>
               )}
             </div>
-            {/* dir="ltr" on the wrapper: the input inside is LTR, so the eye
-                button's `end-*` and the input's `pe-*` must resolve against the
-                same direction — under page RTL they used to disagree (padding
-                reserved on the right, button rendered at the left, overlapping
-                the typed password). */}
-            <div className="relative" dir="ltr">
-              <Lock className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input
+            {/* Kit InputGroup (ISSUE-101 B1): Lock addon + trailing eye toggle.
+                dir="ltr" on the group: the input inside is LTR, so the addon and
+                the eye button resolve against the same direction — under page
+                RTL they used to disagree (padding reserved on the right, button
+                rendered at the left, overlapping the typed password).
+                min-h-11 on mobile keeps the 44px touch target for the toggle. */}
+            <InputGroup dir="ltr" className="min-h-11 sm:h-9">
+              <InputGroupAddon align="inline-start">
+                <Lock aria-hidden />
+              </InputGroupAddon>
+              <InputGroupInput
                 id="auth-password"
                 type={showPw ? "text" : "password"}
                 required
                 dir="ltr"
                 autoComplete={mode === "signin" ? "current-password" : "new-password"}
                 minLength={mode === "signin" ? undefined : 8}
-                className="text-start ps-10 pe-10"
+                className="h-full text-start"
                 value={form.password}
                 onChange={(e) => onFormChange({ ...form, password: e.target.value })}
                 placeholder="••••••••"
                 aria-invalid={errorField === "password" ? true : undefined}
                 aria-describedby={error && errorField === "password" ? "auth-password-error" : undefined}
               />
-              <button
-                type="button"
-                onClick={onToggleShowPw}
-                className="absolute end-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                aria-label={t("auth.togglePassword")}
-                aria-pressed={showPw}
-              >
-                {showPw ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-              </button>
-            </div>
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  size="icon-xs"
+                  className="size-11 sm:size-8"
+                  onClick={onToggleShowPw}
+                  aria-label={t("auth.togglePassword")}
+                  aria-pressed={showPw}
+                >
+                  {showPw ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
             {/* State the rule BEFORE the error — signup/reset enforce min 8 at
                 submit; the hint prevents the round-trip. */}
             {mode !== "signin" && (

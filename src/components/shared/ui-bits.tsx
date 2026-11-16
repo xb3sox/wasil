@@ -30,10 +30,11 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner as SpinnerPrimitive } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Input } from "@/components/ui/input";
+import { ChartContainer } from "@/components/ui/chart";
+import { Area, AreaChart } from "recharts";
 import { useI18n } from "@/lib/i18n";
 import type { AgentPurpose } from "@/lib/types";
-import { AlertTriangle, CalendarDays, Headphones, Inbox, RotateCcw, Search, Sparkles, TrendingUp, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarDays, Headphones, Inbox, RotateCcw, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
@@ -65,8 +66,10 @@ export function Spinner({ className }: { className?: string }) {
 
 /** ── Shared control families (ISSUE-059) ─────────────────────────────────
  *  One component per previously-diverged family: FilterChips (was 3 chip
- *  grammars + 1 documented Select variant), IconChip (was 4 sizes),
- *  SearchField (was 5 geometries). */
+ *  grammars + 1 documented Select variant), IconChip (was 4 sizes).
+ *  SearchField was retired by ISSUE-101 B1: every search box now composes
+ *  the kit InputGroup primitives directly (addon icon + clear chip), so the
+ *  geometry is owned by the kit itself instead of a wrapper here. */
 
 export type FilterChipOption<V extends string> = { value: V; label: string };
 
@@ -149,55 +152,6 @@ export function IconChip({
   );
 }
 
-/** Search input — ONE geometry (DS-09): start icon + ps-9, clear chip
- *  (size-6 rounded-full end-1.5) that returns focus to the input. */
-export function SearchField({
-  value,
-  onChange,
-  placeholder,
-  label,
-  clearLabel,
-  className,
-  inputClassName,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-  label?: string;
-  clearLabel?: string;
-  className?: string;
-  inputClassName?: string;
-}) {
-  const { t } = useI18n();
-  const ref = React.useRef<HTMLInputElement>(null);
-  return (
-    <div className={cn("relative", className)}>
-      <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-      <Input
-        ref={ref}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        aria-label={label ?? placeholder}
-        className={cn("ps-9", value ? "pe-9" : undefined, inputClassName)}
-      />
-      {value ? (
-        <button
-          type="button"
-          onClick={() => {
-            onChange("");
-            ref.current?.focus();
-          }}
-          aria-label={clearLabel ?? t("inboxfix.clearSearch")}
-          className="absolute end-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <X className="size-3.5" aria-hidden />
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 /** Conversation status → dot color, shared by overview + inbox (was duplicated with drift).
  *  Derived from STATUS_VARIANT semantics: default→primary, destructive→destructive (+pulse),
  *  warning→warning, secondary/outline-resolved→muted. */
@@ -263,6 +217,7 @@ export function StatCard({
   icon: Icon,
   loading,
   tone = "default",
+  spark,
 }: {
   label: string;
   value: React.ReactNode;
@@ -270,7 +225,15 @@ export function StatCard({
   icon?: LucideIcon;
   loading?: boolean;
   tone?: "default" | "primary" | "warning" | "success";
+  /** Optional mini trend line (ISSUE-101 B3): kit ChartContainer + AreaChart,
+   *  axes off, dir pinned ltr (charts read left→old→new in both locales).
+   *  Only pass a REAL per-day series from the analytics payload — cards
+   *  without series data stay spark-free, no invented trends. */
+  spark?: { label: string; color?: string; data: { v: number }[] };
 }) {
+  // useId carries colons — sanitize before embedding in an SVG url(#id).
+  const gradientId = React.useId().replace(/:/g, "");
+  const showSpark = !loading && !!spark && spark.data.length > 1;
   return (
     <Card className="card-hover gap-1 rounded-xl px-4 py-4 shadow-none">
       {/* CardHeader is a CSS grid — the old `flex-row justify-between` classes
@@ -296,6 +259,33 @@ export function StatCard({
           <div className="text-2xl font-bold tabular-nums">{value}</div>
         )}
         {hint ? <CardDescription className="mt-1 text-xs">{hint}</CardDescription> : null}
+        {showSpark && spark ? (
+          /* Decorative trend — the KPI value above carries the meaning, so
+              the whole sparkline is aria-hidden. */
+          <div dir="ltr" aria-hidden className="mt-2">
+            <ChartContainer
+              config={{ v: { label: spark.label, color: spark.color ?? "var(--chart-1)" } }}
+              className="aspect-auto h-10 w-full"
+            >
+              <AreaChart data={spark.data} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
+                <defs>
+                  <linearGradient id={`spark-${gradientId}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--color-v)" stopOpacity={0.3} />
+                    <stop offset="100%" stopColor="var(--color-v)" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <Area
+                  type="monotone"
+                  dataKey="v"
+                  name={spark.label}
+                  stroke="var(--color-v)"
+                  strokeWidth={1.5}
+                  fill={`url(#spark-${gradientId})`}
+                />
+              </AreaChart>
+            </ChartContainer>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

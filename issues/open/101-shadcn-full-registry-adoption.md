@@ -414,3 +414,52 @@ edge); use the shadcn **data table** for the tables.
   E2E EN: 6 steps → draft agent created ("Created 1m ago" card) — after the
   TooltipProvider fix the view no longer crashes; AR dark-mode wizard renders.
   Console clean after fix (0 errors). Screenshots /tmp/fu2-*.png.
+
+---
+
+## Progress note — 2026-11-16, regression re-land (orchestrator + Task R-1)
+
+The platform snapshot-restore at `6b8dd37` silently dropped most of the B1/B3/B3b
+work recorded above (fresh greps at wave start: input-group **0** app imports,
+Item **1** file, ChartContainer 2 files, data-table **2** files). This wave
+re-landed batches **B1 + B1-followup + B3 + B3b** (B4–B7 remain open):
+
+- **B1**: InputGroup (search addon + clear) on 7 surfaces — agents, source-manager,
+  auth password toggle (aria-pressed), contacts, help, inbox, leads. Item rows on
+  5 views — inbox list pane (ContextMenuTrigger asChild + forwarded
+  `data-slot="item"` — outer Radix Slot's data-slot wins the merge, without the
+  forward the row root masked the Item anatomy; fixed 2026-11-16), notifications
+  bell, integrations tab, team tab, wizard publish step.
+- **B1f**: logical ps/pe paddings in input-group; webkit search-cancel hidden;
+  platform audit log on kit Table primitives.
+- **B3**: `src/lib/chart-config.ts` (CHART_TOKENS var(--chart-1..5), no blue/indigo);
+  ChartContainer adoption — overview 4 instances (flow area, channels donut,
+  StatCard sparklines), analytics 6 (growth line, leads donut + legend, radial
+  gauge, top-agents bar, sparklines); 0 raw Recharts chrome in app views.
+- **B3b**: DataTable on 8 tables / 8 files — billing, platform tenants, settings
+  audit + security sessions, analytics agents, knowledge source-table,
+  leads-table, appointments; single shared implementation; one global
+  TooltipProvider in app-shell; notifications popover verified not broken.
+- i18n: re-added `common.clear` (AR مسح / EN Clear) — lost in the same restore;
+  key-checker 0 real missing keys.
+
+**DoD evidence (re-land)** — `bun run lint` → **0 errors / 21 warnings** (all
+pre-existing) · `bun run typecheck` → exit 0 · `bun run test` → **36 files /
+349 passed / 2 todo / 1 file skipped (knowledge-upload, pre-existing)** · 0
+failures; no test files touched by the wave. Browser E2E (agent-browser, demo
+owner session, post-re-land): overview `data-chart`=4; analytics `data-chart`=6
+with donut/line/bar/radial/sparklines rendering AR-RTL (tokens, no blue/indigo);
+inbox search shows addon+clear, typed query → clear button empties and restores
+11 rows (`data-slot=item` count 11 after the fix); context menu opens on rows;
+settings security tab DataTable 5 session rows; audit tab DataTable +
+FilterChips + sortable headers AR and EN; EN-LTR verified (lang=en dir=ltr);
+dark mode toggle verified at 390px; **no horizontal overflow at 390px**
+(scrollWidth 390 = clientWidth 390); zero source console errors (only transient
+Turbopack HMR ChunkLoadErrors during rebuilds, resolved by reload). Screenshots:
+`audit/wave-r-analytics-ar.png`, `audit/wave-r-analytics-ar-charts3.png`,
+`audit/wave-r-inbox-search.png`, `audit/wave-r-settings-audit-tab2.png`,
+`audit/wave-r-settings-audit-en.png`, `audit/wave-r-settings-mobile390-dark2.png`.
+
+**Remaining:** B4 (Breadcrumb/HoverCard/Popover), B5 (sidebar migration), B6
+(power UX: ContextMenu — inbox done; Resizable/Combobox/ButtonGroup), B7
+(copy audit + toast coverage). B5 requires an ADR per the plan if adopted.

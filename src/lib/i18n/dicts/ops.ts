@@ -87,6 +87,7 @@ export const ops = {
       seriesLeads: "عملاء محتملون",
       chartLeadsStatus: "العملاء المحتملون حسب الحالة",
       count: "العدد",
+      chartTopAgents: "الوكلاء الأكثر نشاطًا",
       // Agents table
       agentsTitle: "أداء الوكلاء",
       colAgent: "الوكيل",
@@ -431,6 +432,7 @@ export const ops = {
       seriesLeads: "Leads",
       chartLeadsStatus: "Leads by status",
       count: "Count",
+      chartTopAgents: "Most active agents",
       agentsTitle: "Agent performance",
       colAgent: "Agent",
       colConversations: "Conversations",

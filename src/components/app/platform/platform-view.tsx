@@ -21,6 +21,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from "@/components/ui/table";
+import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
@@ -305,38 +308,55 @@ export function PlatformView() {
             ) : !overview.data.recentAudit.length ? (
               <EmptyState compact title={t("pl.auditEmpty")} />
             ) : (
-              <ul className="scroll-slim max-h-96 divide-y overflow-y-auto">
-                {overview.data.recentAudit.map((row) => {
-                  const actor = row.actorRef
-                    ? row.actorRef === user?.email
-                      ? t("pl.you")
-                      : row.actorRef
-                    : null;
-                  return (
-                    <li key={row.id} className="flex items-center justify-between gap-3 py-2.5">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        {/* Human-readable action label; unknown codes keep
-                            the raw LTR badge rather than breaking. */}
-                        <Badge variant="outline" dir="ltr" className="shrink-0 font-medium">
-                          {auditActionLabel(row.action, t)}
-                        </Badge>
-                        <div className="min-w-0">
-                          <div className="truncate text-sm" dir="auto">{row.orgName ?? "—"}</div>
-                          {actor ? (
-                            <div className="truncate text-xs text-muted-foreground" dir="auto">{actor}</div>
-                          ) : null}
-                        </div>
-                      </div>
-                      <span
-                        className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                        title={fmtDateTime(row.createdAt, lang)}
-                      >
-                        {fmtRelative(row.createdAt, lang)}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+              /* Kit Table primitives (ISSUE-101 B1 follow-up): the audit feed
+                  was a bare <ul> — the Table kit gives it a real header row,
+                  sticky scroll and consistent column rhythm like the other
+                  platform tables. Emails/badges pin dir=ltr; relative time
+                  carries the full datetime as its title. */
+              <div className="scroll-slim max-h-96 overflow-y-auto">
+                <Table>
+                  <TableHeader className="sticky top-0 z-10 bg-card">
+                    <TableRow>
+                      <TableHead>{t("pl.colAction")}</TableHead>
+                      <TableHead>{t("pl.colOrg")}</TableHead>
+                      <TableHead className="hidden md:table-cell">{t("pl.colActor")}</TableHead>
+                      <TableHead className="text-end">{t("pl.colTime")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {overview.data.recentAudit.map((row) => {
+                      const actor = row.actorRef
+                        ? row.actorRef === user?.email
+                          ? t("pl.you")
+                          : row.actorRef
+                        : null;
+                      return (
+                        <TableRow key={row.id}>
+                          <TableCell>
+                            {/* Human-readable action label; unknown codes keep
+                                the raw LTR badge rather than breaking. */}
+                            <Badge variant="outline" dir="ltr" className="font-medium">
+                              {auditActionLabel(row.action, t)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="max-w-40 truncate text-sm" dir="auto">
+                            {row.orgName ?? "—"}
+                          </TableCell>
+                          <TableCell className="hidden max-w-44 truncate text-xs text-muted-foreground md:table-cell" dir="auto">
+                            {actor ?? "—"}
+                          </TableCell>
+                          <TableCell
+                            className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground"
+                            title={fmtDateTime(row.createdAt, lang)}
+                          >
+                            {fmtRelative(row.createdAt, lang)}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </SectionCard>
         </>

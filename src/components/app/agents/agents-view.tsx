@@ -16,11 +16,12 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry, FilterChips, SearchField, IconChip, STATUS_DOT } from "@/components/shared/ui-bits";
+import { PageHeader, StatusBadge, EmptyState, PURPOSE_ICON, destructiveDialogAction, Spinner, ErrRetry, FilterChips, IconChip, STATUS_DOT } from "@/components/shared/ui-bits";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { AgentWizard } from "@/components/app/agents/agent-wizard";
 import {
   Archive, Bot, Copy, Ellipsis, Pause,
-  Pencil, Play, Plus, Rocket, SearchX, Sparkles, Trash2,
+  Pencil, Play, Plus, Rocket, Search, SearchX, Sparkles, Trash2, X,
 } from "lucide-react";
 
 type StatusFilter = "ALL" | AgentStatus;
@@ -143,12 +144,29 @@ export function AgentsView() {
           options={FILTERS.map((f) => ({ value: f, label: t(f === "ALL" ? "agents.filterAll" : `agents.filter${f}`) }))}
           label={t("common.status")}
         />
-        <SearchField
-          value={search}
-          onChange={setSearch}
-          placeholder={t("agents.searchPh")}
-          className="lg:w-72"
-        />
+        {/* Search — kit InputGroup (ISSUE-101 B1): addon icon + clear chip. */}
+        <InputGroup className="lg:w-72">
+          <InputGroupAddon align="inline-start">
+            <Search aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t("agents.searchPh")}
+            aria-label={t("agents.searchPh")}
+          />
+          {search ? (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                size="icon-xs"
+                onClick={() => setSearch("")}
+                aria-label={t("inboxfix.clearSearch")}
+              >
+                <X aria-hidden />
+              </InputGroupButton>
+            </InputGroupAddon>
+          ) : null}
+        </InputGroup>
       </div>
 
       {/* Filtered count — live region so SR users hear the result of filtering. */}

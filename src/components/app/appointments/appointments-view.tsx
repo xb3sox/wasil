@@ -10,9 +10,9 @@ import { pluralAr, useI18n } from "@/lib/i18n";
 import { fmtDate, fmtNumber, fmtPreferredTime, fmtRelative } from "@/lib/format";
 import type { AppointmentDTO, AppointmentStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import type { ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -21,9 +21,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
+import { DataTable } from "@/components/shared/data-table";
 import { toast } from "sonner";
 import { EmptyState, PageHeader, Spinner, StatusBadge, destructiveDialogAction, ErrRetry, FilterChips } from "@/components/shared/ui-bits";
 import {
@@ -83,24 +81,6 @@ function ActionIcon({ status, className }: { status: AppointmentStatus; classNam
  *  and the details sheet so the format can never drift between them. */
 function slotText(a: AppointmentDTO, lang: string): string {
   return `${fmtDate(a.preferredDate, lang)} · ${fmtPreferredTime(a.preferredTime, lang)}`;
-}
-
-/** Shared header cells — one source for the skeleton and the data table so
- *  column labels/hiding stay in sync (was duplicated with drift). */
-function ApptHeaderCells({ showActionsLabel }: { showActionsLabel: boolean }) {
-  const { t } = useI18n();
-  return (
-    <>
-      <TableHead>{t("biz.appointments.colCustomer")}</TableHead>
-      <TableHead>{t("biz.appointments.colService")}</TableHead>
-      <TableHead className="hidden md:table-cell">{t("biz.appointments.colSlot")}</TableHead>
-      <TableHead>{t("biz.appointments.colStatus")}</TableHead>
-      <TableHead className="hidden md:table-cell">{t("biz.appointments.colCreated")}</TableHead>
-      <TableHead className="w-20 text-end">
-        {showActionsLabel ? t("biz.appointments.colActions") : null}
-      </TableHead>
-    </>
-  );
 }
 
 export function AppointmentsView() {
@@ -182,6 +162,150 @@ export function AppointmentsView() {
     else updateMut.mutate({ id: appt.id, status });
   };
 
+  // Appointment columns — shared DataTable contract (ISSUE-101 B3b). Same
+  // columns/labels/hiding as the previous kit Table (ApptHeaderCells).
+  const apptColumns = React.useMemo<ColumnDef<AppointmentDTO, unknown>[]>(
+    () => [
+      {
+        accessorFn: (a) => a.contactName || "",
+        id: "customer",
+        meta: { label: t("biz.appointments.colCustomer") },
+        header: () => t("biz.appointments.colCustomer"),
+        cell: ({ row }) => {
+          const a = row.original;
+          const name = a.contactName || "—";
+          return (
+            /* Keyboard access to the details sheet: a real button
+                (Enter/Space) with the shared focus ring; the row click stays
+                for pointer users. */
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSheetAppt(a);
+              }}
+              className="flex flex-col items-start gap-0.5 rounded-md text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              aria-label={`${t("biz.appointments.colCustomer")}: ${name}`}
+            >
+              <span className="font-medium" dir="auto">{name}</span>
+              {/* Mobile slot visibility — the slot column is hidden below md,
+                  so the formatted slot rides as a second line under the name. */}
+              <span className="text-xs text-muted-foreground tabular-nums md:hidden">
+                {slotText(a, lang)}
+              </span>
+            </button>
+          );
+        },
+      },
+      {
+        accessorKey: "service",
+        meta: { label: t("biz.appointments.colService") },
+        header: () => t("biz.appointments.colService"),
+        enableSorting: false,
+        cell: ({ getValue }) => (
+          <span className="line-clamp-1 max-w-[240px]" dir="auto">{String(getValue())}</span>
+        ),
+      },
+      {
+        accessorFn: (a) => slotText(a, lang),
+        id: "slot",
+        meta: { label: t("biz.appointments.colSlot"), th: "hidden md:table-cell", td: "hidden md:table-cell" },
+        header: () => t("biz.appointments.colSlot"),
+        enableSorting: false,
+        cell: ({ row }) => (
+          <>
+            <span className="block text-sm tabular-nums">{slotText(row.original, lang)}</span>
+            <span className="block text-xs text-muted-foreground">
+              {t("biz.appointments.riyadhTz")}
+            </span>
+          </>
+        ),
+      },
+      {
+        accessorKey: "status",
+        meta: { label: t("biz.appointments.colStatus") },
+        header: () => t("biz.appointments.colStatus"),
+        enableSorting: false,
+        cell: ({ getValue }) => <StatusBadge status={String(getValue())} />,
+      },
+      {
+        accessorKey: "createdAt",
+        meta: { label: t("biz.appointments.colCreated"), th: "hidden md:table-cell", td: "hidden md:table-cell whitespace-nowrap text-sm text-muted-foreground tabular-nums" },
+        header: () => t("biz.appointments.colCreated"),
+        cell: ({ getValue }) => fmtRelative(String(getValue()), lang),
+      },
+      {
+        id: "__actions",
+        meta: { th: "text-end" },
+        header: () => t("biz.appointments.colActions"),
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => {
+          const a = row.original;
+          const transitions = actionsFor(a.status);
+          return (
+            <div
+              className="flex items-center justify-end gap-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Jump to the source conversation — same deep-link the leads
+                  sheet uses: navigate("inbox", { conversationId }). */}
+              {a.conversationId ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 text-muted-foreground hover:text-primary sm:size-9"
+                  aria-label={t("biz.leads.openConversation")}
+                  title={t("biz.leads.openConversation")}
+                  onClick={() => openConversation(a.conversationId as string)}
+                >
+                  <MessageSquare className="size-4 flip-rtl" aria-hidden />
+                </Button>
+              ) : null}
+              {canAgent && transitions.length > 0 ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-11 sm:size-9"
+                      aria-label={`${t("biz.appointments.viewAria")} — ${a.service}`}
+                    >
+                      <Ellipsis className="size-4" aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    {transitions.map((s, i) => (
+                      <React.Fragment key={s}>
+                        {i === transitions.length - 1 && s !== "COMPLETED" && (
+                          <DropdownMenuSeparator />
+                        )}
+                        <DropdownMenuItem
+                          onClick={() => runTransition(a, s)}
+                          disabled={updateMut.isPending}
+                          className={cn(
+                            TERMINAL.includes(s) && "text-destructive focus:text-destructive",
+                          )}
+                        >
+                          <ActionIcon status={s} />
+                          {transitionLabel(s, t)}
+                        </DropdownMenuItem>
+                      </React.Fragment>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : !a.conversationId ? (
+                <span className="text-muted-foreground">—</span>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mutations/handlers are stable per render
+    [t, lang, canAgent, updateMut.isPending],
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -232,45 +356,7 @@ export function AppointmentsView() {
         label={t("common.status")}
       />
 
-      {apptsQ.isLoading ? (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <ApptHeaderCells showActionsLabel={false} />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {Array.from({ length: 5 }).map((_, i) => (
-                <TableRow key={i}>
-                  <TableCell>
-                    <div className="flex flex-col gap-1.5">
-                      <Skeleton className="h-3.5 w-28" />
-                      {/* Mobile slot second line — same shape as the data rows. */}
-                      <Skeleton className="h-3 w-40 md:hidden" />
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Skeleton className="h-3.5 w-36" />
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">
-                    <Skeleton className="h-3.5 w-32" />
-                  </TableCell>
-                  <TableCell>
-                    <Skeleton className="h-5 w-16 rounded-full" />
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">
-                    <Skeleton className="h-3.5 w-16" />
-                  </TableCell>
-                  <TableCell>
-                    <Skeleton className="size-8 rounded-md" />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      ) : apptsQ.isError ? (
+      {apptsQ.isError ? (
         // DS-03 rule: query-level failure renders the shared ErrRetry.
         <ErrRetry onRetry={() => apptsQ.refetch()} errorMessage={errorMessage(apptsQ.error)} />
       ) : appts.length === 0 ? (
@@ -290,121 +376,20 @@ export function AppointmentsView() {
         )
       ) : (
         <>
-          <div className="overflow-hidden rounded-xl border bg-card">
-            <div className="scroll-slim overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <ApptHeaderCells showActionsLabel />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {appts.map((a: AppointmentDTO) => {
-                    const transitions = actionsFor(a.status);
-                    const name = a.contactName || "—";
-                    return (
-                      <TableRow
-                        key={a.id}
-                        className="cursor-pointer hover:bg-accent/50"
-                        onClick={() => setSheetAppt(a)}
-                      >
-                        <TableCell>
-                          {/* Keyboard access to the details sheet: a real button
-                              (Enter/Space) with the shared focus ring; the row
-                              click stays for pointer users. */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSheetAppt(a);
-                            }}
-                            className="flex flex-col items-start gap-0.5 rounded-md text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                            aria-label={`${t("biz.appointments.colCustomer")}: ${name}`}
-                          >
-                            <span className="font-medium" dir="auto">{name}</span>
-                            {/* Mobile slot visibility — the slot column is hidden
-                                below md, so the formatted slot rides as a second
-                                line under the customer name. */}
-                            <span className="text-xs text-muted-foreground tabular-nums md:hidden">
-                              {slotText(a, lang)}
-                            </span>
-                          </button>
-                        </TableCell>
-                        <TableCell>
-                          <span className="line-clamp-1 max-w-[240px]" dir="auto">{a.service}</span>
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell">
-                          <span className="block text-sm tabular-nums">{slotText(a, lang)}</span>
-                          <span className="block text-xs text-muted-foreground">
-                            {t("biz.appointments.riyadhTz")}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge status={a.status} />
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell text-sm text-muted-foreground tabular-nums">
-                          {fmtRelative(a.createdAt, lang)}
-                        </TableCell>
-                        <TableCell className="text-end">
-                          <div className="flex items-center justify-end gap-1">
-                            {/* Jump to the source conversation — same deep-link the
-                                leads sheet uses: navigate("inbox", { conversationId }). */}
-                            {a.conversationId ? (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="size-11 text-muted-foreground hover:text-primary sm:size-9"
-                                aria-label={t("biz.leads.openConversation")}
-                                title={t("biz.leads.openConversation")}
-                                onClick={() => openConversation(a.conversationId as string)}
-                              >
-                                <MessageSquare className="size-4 flip-rtl" aria-hidden />
-                              </Button>
-                            ) : null}
-                            {canAgent && transitions.length > 0 ? (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="size-11 sm:size-9"
-                                    aria-label={`${t("biz.appointments.viewAria")} — ${a.service}`}
-                                  >
-                                    <Ellipsis className="size-4" aria-hidden />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-44">
-                                  {transitions.map((s, i) => (
-                                    <React.Fragment key={s}>
-                                      {i === transitions.length - 1 && s !== "COMPLETED" && (
-                                        <DropdownMenuSeparator />
-                                      )}
-                                      <DropdownMenuItem
-                                        onClick={() => runTransition(a, s)}
-                                        disabled={updateMut.isPending}
-                                        className={cn(
-                                          TERMINAL.includes(s) && "text-destructive focus:text-destructive",
-                                        )}
-                                      >
-                                        <ActionIcon status={s} />
-                                        {transitionLabel(s, t)}
-                                      </DropdownMenuItem>
-                                    </React.Fragment>
-                                  ))}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            ) : !a.conversationId ? (
-                              <span className="text-muted-foreground">—</span>
-                            ) : null}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
+          {/* Shared DataTable (ISSUE-101 B3b) — row click opens the details
+              sheet; interactive cells (conversation jump + transition menu)
+              stop propagation inside their own wrappers. */}
+          <DataTable
+            columns={apptColumns}
+            data={appts}
+            emptyTitle={t("biz.appointments.empty")}
+            emptyIcon={CalendarDays}
+            pageSize={0}
+            onRowClick={setSheetAppt}
+            rowClassName="cursor-pointer"
+            bodyClassName="rounded-xl bg-card"
+            caption={t("biz.appointments.title")}
+          />
           {/* Load-more — bare ghost button, no Pagination wrapper, no bordered
               footer (matches contacts/leads). */}
           {apptsQ.hasNextPage ? (

@@ -17,7 +17,6 @@ import {
   ErrRetry,
   LoadingBlock,
   PageHeader,
-  SearchField,
   SectionCard,
   Spinner,
   StatCard,
@@ -25,6 +24,7 @@ import {
 } from "@/components/shared/ui-bits";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
@@ -33,7 +33,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  CalendarClock, Inbox, Mail, MessagesSquare, Phone, Search, UserPlus, Users,
+  CalendarClock, Inbox, Mail, MessagesSquare, Phone, Search, UserPlus, Users, X,
 } from "lucide-react";
 
 /** Channel type → i18n key — reuses the inbox channel labels (Task 2-b owns no channel copy).
@@ -150,14 +150,32 @@ export function ContactsView() {
         ) : null}
       </div>
 
-      {/* Search — shared SearchField (one control geometry; clear chip + refocus built in). */}
-      <SearchField
-        value={q}
-        onChange={setQ}
-        placeholder={t("contacts.searchPh")}
-        className="max-w-sm"
-        inputClassName="min-h-11 sm:min-h-9"
-      />
+      {/* Search — kit InputGroup (ISSUE-101 B1); the 44px mobile group height
+          is preserved via min-h-11 + a h-full input (clear chip refocuses the
+          query only — focus stays on the field). */}
+      <InputGroup className="max-w-sm min-h-11 sm:h-9">
+        <InputGroupAddon align="inline-start">
+          <Search aria-hidden />
+        </InputGroupAddon>
+        <InputGroupInput
+          className="h-full"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t("contacts.searchPh")}
+          aria-label={t("contacts.searchPh")}
+        />
+        {q ? (
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton
+              size="icon-xs"
+              onClick={() => setQ("")}
+              aria-label={t("inboxfix.clearSearch")}
+            >
+              <X aria-hidden />
+            </InputGroupButton>
+          </InputGroupAddon>
+        ) : null}
+      </InputGroup>
 
       {/* Table */}
       {contactsQ.isLoading ? (

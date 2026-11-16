@@ -5,6 +5,7 @@
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { EmptyState } from "@/components/shared/ui-bits";
@@ -79,7 +80,10 @@ export function NotificationsBell({
                 )}
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 max-w-[calc(100dvw-1.5rem)] p-0">
+            {/* overflow-hidden clips the row tints to the panel radius (the
+                unread bg used to paint past the popover's rounded corners on
+                narrow viewports); max-w guard keeps the panel in-viewport. */}
+            <PopoverContent align="end" className="w-80 max-w-[calc(100dvw-1.5rem)] overflow-hidden rounded-md p-0">
               <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
                 <span className="text-sm font-semibold">{t("notif.title")}</span>
                 {unreadCount > 0 && (
@@ -94,7 +98,7 @@ export function NotificationsBell({
                   </Button>
                 )}
               </div>
-              <div className="scroll-slim max-h-96 overflow-y-auto">
+              <div className="scroll-slim max-h-96 overflow-y-auto rounded-b-md">
                 {isLoading ? (
                   /* Shaped skeletons mirror the real row: icon chip + title
                      line + body lines — no snap when data resolves. */
@@ -123,37 +127,59 @@ export function NotificationsBell({
                 ) : !notifications.length ? (
                   <EmptyState compact icon={Bell} title={t("notif.empty")} className="py-6" />
                 ) : (
-                  <ul>
+                  // Notification rows ride the kit Item slots (ISSUE-101 B1):
+                  // ItemMedia = tinted icon chip, ItemContent = title/body/time.
+                  // asChild keeps the real row <button> (click-to-open +
+                  // mark-read) and the focus ring comes from the kit.
+                  <ItemGroup className="gap-0">
                     {notifications.map((n) => {
                       const NotifIcon = NOTIF_ICON[n.type];
                       return (
-                        <li key={n.id}>
-                          <button
-                            type="button"
-                            onClick={() => void onOpenNotification(n)}
-                            className={cn(
-                              "flex w-full items-start gap-2.5 px-3 py-2.5 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50",
-                              !n.read && "bg-muted/40",
-                            )}
-                          >
-                            <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg", NOTIF_ICON_CLS[n.type])}>
+                        <Item
+                          key={n.id}
+                          asChild
+                          size="sm"
+                          className={cn(
+                            "w-full cursor-pointer rounded-none px-3 py-2.5 text-start",
+                            !n.read && "bg-muted/40",
+                          )}
+                        >
+                          <button type="button" onClick={() => void onOpenNotification(n)}>
+                            <ItemMedia
+                              className={cn(
+                                "mt-0.5 size-7 rounded-lg",
+                                NOTIF_ICON_CLS[n.type],
+                              )}
+                            >
                               <NotifIcon className="size-4" aria-hidden />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className={cn("block truncate text-xs text-foreground", n.read ? "font-medium" : "font-semibold")} dir="auto">
+                            </ItemMedia>
+                            <ItemContent className="min-w-0 flex-1 gap-0">
+                              <ItemTitle
+                                className={cn(
+                                  "block w-full truncate text-xs",
+                                  n.read ? "font-medium" : "font-semibold",
+                                )}
+                                dir="auto"
+                              >
                                 {n.title}
-                              </span>
+                              </ItemTitle>
                               {n.body ? (
-                                <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground" dir="auto">{n.body}</span>
+                                <ItemDescription className="mt-0.5 line-clamp-2 text-xs" dir="auto">
+                                  {n.body}
+                                </ItemDescription>
                               ) : null}
-                              <span className="mt-1 block text-2xs text-muted-foreground">{fmtRelative(n.createdAt, lang)}</span>
-                            </span>
-                            {!n.read && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />}
+                              <span className="mt-1 block text-2xs text-muted-foreground">
+                                {fmtRelative(n.createdAt, lang)}
+                              </span>
+                            </ItemContent>
+                            {!n.read && (
+                              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+                            )}
                           </button>
-                        </li>
+                        </Item>
                       );
                     })}
-                  </ul>
+                  </ItemGroup>
                 )}
               </div>
             </PopoverContent>

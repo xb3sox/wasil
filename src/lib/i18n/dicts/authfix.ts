@@ -53,6 +53,11 @@ export const authfix = {
       resetDone: "تم تحديث كلمة المرور — سجّل الدخول الآن",
       sessTitle: "الأجهزة المسجّل دخولها",
       sessDesc: "الأجهزة التي تستخدم حسابك حاليًا — أنهِ أي جلسة لا تعرفها.",
+      // DataTable column headers + empty state (ISSUE-101 B3b sessions table).
+      sessDevice: "الجهاز",
+      sessAddedCol: "تاريخ الإضافة",
+      sessExpiresCol: "تنتهي في",
+      sessEmpty: "لا توجد أجهزة أخرى مسجّلة",
       sessCurrent: "هذا الجهاز",
       sessRevoke: "إنهاء الجلسة",
       sessRevoked: "تم إنهاء الجلسة",
@@ -113,6 +118,11 @@ export const authfix = {
       resetDone: "Password updated — sign in now",
       sessTitle: "Signed-in devices",
       sessDesc: "Devices currently signed in to your account — end any session you don't recognize.",
+      // DataTable column headers + empty state (ISSUE-101 B3b sessions table).
+      sessDevice: "Device",
+      sessAddedCol: "Added",
+      sessExpiresCol: "Expires",
+      sessEmpty: "No other signed-in devices",
       sessCurrent: "This device",
       sessRevoke: "Revoke session",
       sessRevoked: "Session revoked",

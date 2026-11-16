@@ -1,13 +1,14 @@
 "use client";
 import * as React from "react";
 import {
-  Bot, Code2, CreditCard, LifeBuoy, Plug, Rocket, SearchX, ShieldCheck, Users,
+  Bot, Code2, CreditCard, LifeBuoy, Plug, Rocket, Search, SearchX, ShieldCheck, Users, X,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { EmptyState, IconChip, PageHeader, SearchField } from "@/components/shared/ui-bits";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { EmptyState, IconChip, PageHeader } from "@/components/shared/ui-bits";
 import { HELP_CATEGORIES } from "@/components/app/help/help-faq";
 import { cn } from "@/lib/utils";
 
@@ -135,16 +136,30 @@ export function HelpView() {
     <div className="mx-auto max-w-3xl">
       <PageHeader title={c.title} subtitle={c.sub} />
 
-      {/* 1 — Search first: filters every answer as you type (shared SearchField,
+      {/* 1 — Search first: filters every answer as you type (kit InputGroup,
           default geometry — no per-view h-11/rounded-xl override). */}
-      <SearchField
-        value={query}
-        onChange={setQuery}
-        placeholder={c.searchPh}
-        label={c.searchLabel}
-        clearLabel={c.clear}
-        className="mt-5"
-      />
+      <InputGroup className="mt-5">
+        <InputGroupAddon align="inline-start">
+          <Search aria-hidden />
+        </InputGroupAddon>
+        <InputGroupInput
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={c.searchPh}
+          aria-label={c.searchLabel}
+        />
+        {query ? (
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton
+              size="icon-xs"
+              onClick={() => setQuery("")}
+              aria-label={c.clear}
+            >
+              <X aria-hidden />
+            </InputGroupButton>
+          </InputGroupAddon>
+        ) : null}
+      </InputGroup>
 
       {/* 3 — Contextual quick actions: help that acts, not just explains. */}
       {!searching && (

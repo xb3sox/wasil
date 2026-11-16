@@ -1,9 +1,19 @@
 "use client";
 // Analytics — period chips + custom range, KPI grid, growth & leads charts, agents table, usage panel.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import {
+  Bar, BarChart, CartesianGrid, Cell, Label, Line, LineChart, Pie, PieChart,
+  PolarAngleAxis, RadialBar, RadialBarChart, XAxis, YAxis,
+} from "recharts";
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
 // Subpath imports (PERF-6): the barrel pulls every date-fns locale into the
 // analytics chunk; two locale subpaths keep it to the two actually used.
 // date-fns v4 exports each locale as a NAMED export from the dashed subpath.
@@ -14,7 +24,8 @@ import {
   Bot, CalendarDays, CheckCircle2, Coins, Download, MessageSquare, MessagesSquare,
   Target, ThumbsDown, ThumbsUp, UserPlus, Users,
 } from "lucide-react";
-import type { AnalyticsRange } from "@/lib/types";
+import type { AnalyticsRange, AnalyticsOverview } from "@/lib/types";
+import { buildChartConfig, perEntryConfig, chartToken } from "@/lib/chart-config";
 import {
   api,
   downloadCsv,
@@ -24,15 +35,19 @@ import { pluralAr, useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, StatCard, UsageMeter } from "@/components/shared/ui-bits";
+import { DataTable } from "@/components/shared/data-table";
+import type { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+
+/** Agent-performance row type (same shape the API ships) for the DataTable. */
+type AgentPerf = AnalyticsOverview["agents"][number];
 
 const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
 
@@ -102,22 +117,101 @@ export function AnalyticsView() {
     conversations: p.conversations,
     leads: p.leads,
   }));
-  const leadsStatus = (data?.leadsByStatus ?? []).map((s) => ({
+  // KPI sparkline series (ISSUE-101 B3) — the REAL per-day payloads reshaped
+  // for the tiny AreaChart; rates/cost/appointments stay spark-free.
+  const convSpark = (data?.series ?? []).map((p) => ({ v: p.conversations }));
+  const leadsSpark = (data?.series ?? []).map((p) => ({ v: p.leads }));
+  // Leads-by-status donut — per-status fills from the shared token palette;
+  // config keys stay status codes (stable CSS var names), labels resolve
+  // localized through the config (tooltip + legend both read it).
+  const leadStatusData = (data?.leadsByStatus ?? []).map((s, i) => ({
+    key: s.status,
     label: t(`status.${s.status}`),
     count: s.count,
+    fill: chartToken(i),
   }));
+  const leadsDonutConfig = perEntryConfig(
+    leadStatusData.map(({ key, label, fill }) => ({ key, label, color: fill })),
+  );
+  const totalLeads = leadStatusData.reduce((n, s) => n + s.count, 0);
+  // Radial gauge — resolution rate (null-safe: empty ring + "—").
+  const resolutionRate = totals?.resolutionRate ?? null;
+  const radialConfig = {
+    rate: { label: t("an.resolutionRate"), color: "var(--chart-2)" },
+  } satisfies ChartConfig;
+  // Most-active agents — top 5 by conversations (existing payload only).
+  const topAgents = (data?.agents ?? [])
+    .slice()
+    .sort((a, b) => b.conversations - a.conversations)
+    .slice(0, 5)
+    .map((a) => ({ name: a.name, conversations: a.conversations }));
+  const topAgentsConfig = buildChartConfig([
+    { key: "conversations", label: t("an.colConversations"), color: "var(--chart-1)" },
+  ]);
   const usage = data?.usage;
 
+  // Agent-performance columns (ISSUE-101 B3b DataTable contract): numeric
+  // columns are sortable + end-aligned via column meta; the coverage bar
+  // keeps its Progress cell. Same columns/labels as the previous kit Table.
+  const agentColumns = useMemo<ColumnDef<AgentPerf, unknown>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        id: "agent",
+        meta: { label: t("an.colAgent") },
+        header: () => t("an.colAgent"),
+        cell: ({ row }) => (
+          <span className="font-medium" dir="auto">{row.original.name}</span>
+        ),
+      },
+      {
+        accessorKey: "conversations",
+        meta: { label: t("an.colConversations"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colConversations"),
+        cell: ({ getValue }) => fmtNumber(Number(getValue()), lang),
+      },
+      {
+        accessorKey: "messages",
+        meta: { label: t("an.colMessages"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colMessages"),
+        cell: ({ getValue }) => fmtNumber(Number(getValue()), lang),
+      },
+      {
+        accessorKey: "escalationRate",
+        meta: { label: t("an.colEscalation"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colEscalation"),
+        cell: ({ getValue }) => percent(Number(getValue())),
+      },
+      {
+        accessorKey: "leadRate",
+        meta: { label: t("an.colLeadRate"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colLeadRate"),
+        cell: ({ getValue }) => percent(Number(getValue())),
+      },
+      {
+        id: "coverage",
+        accessorFn: (a) => a.coverage,
+        meta: { label: t("an.colCoverage"), th: "text-end", td: "text-end" },
+        header: () => t("an.colCoverage"),
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-2">
+            <Progress value={Math.min(100, row.original.coverage * 100)} className="h-1.5 w-16" aria-label={t("an.colCoverage")} />
+            <span className="w-10 text-end text-xs tabular-nums text-muted-foreground">{percent(row.original.coverage)}</span>
+          </div>
+        ),
+      },
+    ],
+    [t, lang],
+  );
+
   // shadcn chart configs — labels follow the UI language, colors resolve via
-  // ChartStyle-injected `--color-<key>` tokens (visual parity with the old
-  // hardcoded `--chart-*` strokes).
-  const growthConfig = {
-    conversations: { label: t("an.seriesConversations"), color: "var(--chart-1)" },
-    leads: { label: t("an.seriesLeads"), color: "var(--chart-3)" },
-  } satisfies ChartConfig;
-  const leadsConfig = {
-    count: { label: t("an.count"), color: "var(--chart-2)" },
-  } satisfies ChartConfig;
+  // ChartStyle-injected `--color-<key>` tokens; palettes come from the shared
+  // chart-config tokens (ISSUE-101 B3).
+  const growthConfig = buildChartConfig([
+    { key: "conversations", label: t("an.seriesConversations"), color: "var(--chart-1)" },
+    { key: "leads", label: t("an.seriesLeads"), color: "var(--chart-3)" },
+  ]);
   // Tooltip direction follows the UI language (was hardcoded RTL originally).
   const tipDir = { direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" };
 
@@ -211,7 +305,14 @@ export function AnalyticsView() {
         {/* Hints state only what route.ts actually counts: conversations are
             created-in-range; the message count covers VISITOR+AI senders
             (staff replies excluded) — no invented claims (WASIL honesty). */}
-        <StatCard label={t("an.kpiConversations")} hint={t("an.kpiConversationsHint")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading && !data} />
+        <StatCard
+          label={t("an.kpiConversations")}
+          hint={t("an.kpiConversationsHint")}
+          value={fmtNumber(totals?.conversations ?? 0, lang)}
+          icon={MessageSquare}
+          loading={analytics.isLoading && !data}
+          spark={{ label: t("an.seriesConversations"), color: "var(--chart-1)", data: convSpark }}
+        />
         <StatCard label={t("an.kpiMessages")} hint={t("an.kpiMessagesHint")} value={fmtNumber(totals?.messages ?? 0, lang)} icon={MessagesSquare} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiAiHandled")} value={fmtNumber(totals?.aiHandled ?? 0, lang)} icon={Bot} loading={analytics.isLoading && !data} />
         <StatCard label={t("an.kpiEscalations")} value={fmtNumber(totals?.escalations ?? 0, lang)} icon={Users} loading={analytics.isLoading && !data} />
@@ -222,7 +323,13 @@ export function AnalyticsView() {
           icon={Target}
           loading={analytics.isLoading && !data}
         />
-        <StatCard label={t("an.kpiLeads")} value={fmtNumber(totals?.leads ?? 0, lang)} icon={UserPlus} loading={analytics.isLoading && !data} />
+        <StatCard
+          label={t("an.kpiLeads")}
+          value={fmtNumber(totals?.leads ?? 0, lang)}
+          icon={UserPlus}
+          loading={analytics.isLoading && !data}
+          spark={{ label: t("an.seriesLeads"), color: "var(--chart-3)", data: leadsSpark }}
+        />
         <StatCard label={t("an.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading && !data} />
         <StatCard
           label={t("an.kpiUsage")}
@@ -349,17 +456,107 @@ export function AnalyticsView() {
         <SectionCard title={t("an.chartLeadsStatus")}>
           {analytics.isLoading && !data ? (
             <Skeleton className="h-[260px] w-full rounded-lg" />
-          ) : leadsStatus.every((s) => s.count === 0) ? (
+          ) : leadStatusData.every((s) => s.count === 0) ? (
             <EmptyState title={t("an.chartLeadsStatus")} description={t("an.noLeads")} />
           ) : (
+            /* Donut (ISSUE-101 B3): PieChart inside the kit ChartContainer,
+                per-status token fills, kit legend, total centered via the
+                recharts Label pattern. Sector names ride the status-code key
+                (stable CSS var names) — the localized label resolves through
+                the chart config for tooltip + legend. */
             <div dir="ltr">
-              <ChartContainer config={leadsConfig} className="h-[260px] w-full">
-                <BarChart data={leadsStatus} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
-                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={false} interval={0} />
-                  <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
-                  <ChartTooltip cursor={{ fill: "var(--muted)" }} wrapperStyle={tipDir} content={<ChartTooltipContent />} />
-                  <Bar dataKey="count" fill="var(--color-count)" radius={[6, 6, 0, 0]} maxBarSize={48} />
+              <ChartContainer config={leadsDonutConfig} className="aspect-auto h-[260px] w-full">
+                <PieChart>
+                  <ChartTooltip cursor={false} wrapperStyle={tipDir} content={<ChartTooltipContent hideLabel />} />
+                  <Pie data={leadStatusData} dataKey="count" nameKey="key" innerRadius={62} outerRadius={96} paddingAngle={3} strokeWidth={0} cornerRadius={6}>
+                    {leadStatusData.map((s) => (
+                      <Cell key={s.key} fill={s.fill} aria-label={s.label} />
+                    ))}
+                    <Label
+                      content={({ viewBox }) => {
+                        if (viewBox && "cx" in viewBox && "cy" in viewBox) {
+                          return (
+                            <text x={viewBox.cx} y={viewBox.cy} textAnchor="middle" dominantBaseline="middle">
+                              <tspan x={viewBox.cx} y={viewBox.cy} className="fill-foreground text-2xl font-bold tabular-nums">
+                                {fmtNumber(totalLeads, lang)}
+                              </tspan>
+                              <tspan x={viewBox.cx} y={(viewBox.cy || 0) + 22} className="fill-muted-foreground text-xs">
+                                {t("an.count")}
+                              </tspan>
+                            </text>
+                          );
+                        }
+                        return null;
+                      }}
+                    />
+                  </Pie>
+                  <ChartLegend content={<ChartLegendContent nameKey="key" />} className="flex-wrap gap-x-4 gap-y-1" />
+                </PieChart>
+              </ChartContainer>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+
+      {/* Radial resolution gauge + most-active agents (ISSUE-101 B3 — both
+          consume the EXISTING overview payload; no new endpoints). */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SectionCard title={t("an.resolutionRate")}>
+          {analytics.isLoading && !data ? (
+            <Skeleton className="h-[220px] w-full rounded-lg" />
+          ) : (
+            /* Goal ring: the kit styles the RadialBar background track via
+                `[&_.recharts-radial-bar-background-sector]`. The centered
+                readout is null-safe ("—" when no conversations in range). */
+            <div dir="ltr" className="relative">
+              <ChartContainer config={radialConfig} className="aspect-auto h-[220px] w-full">
+                <RadialBarChart
+                  data={[{ key: "rate", value: resolutionRate ?? 0 }]}
+                  startAngle={90}
+                  endAngle={-270}
+                  innerRadius={64}
+                  outerRadius={100}
+                >
+                  <PolarAngleAxis type="number" domain={[0, 100]} tick={false} tickLine={false} axisLine={false} />
+                  <RadialBar dataKey="value" fill="var(--color-rate)" background cornerRadius={999} strokeWidth={0} />
+                </RadialBarChart>
+              </ChartContainer>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-3xl font-bold tabular-nums">
+                  {resolutionRate == null ? "—" : `${fmtNumber(Math.round(resolutionRate), lang)}%`}
+                </span>
+                <span className="mt-1 text-xs text-muted-foreground">{t("an.resolutionRate")}</span>
+              </div>
+            </div>
+          )}
+        </SectionCard>
+
+        <SectionCard title={t("an.chartTopAgents")}>
+          {analytics.isLoading && !data ? (
+            <Skeleton className="h-[220px] w-full rounded-lg" />
+          ) : !data?.agents.length ? (
+            // Named zero state — one empty-state grammar across chart cards.
+            <EmptyState compact title={t("an.noAgents")} />
+          ) : (
+            /* Horizontal bar — top 5 by conversations. Name ticks truncate
+                (Arabic names render correctly in both directions); single
+                series reads its fill from the shared token via the config. */
+            <div dir="ltr">
+              <ChartContainer config={topAgentsConfig} className="aspect-auto h-[220px] w-full">
+                <BarChart data={topAgents} layout="vertical" margin={{ top: 4, right: 16, bottom: 0, left: 0 }}>
+                  <CartesianGrid horizontal={false} stroke="var(--border)" strokeDasharray="3 3" />
+                  <XAxis type="number" tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={96}
+                    tick={TICK}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(n: string) => (n.length > 12 ? `${n.slice(0, 11)}…` : n)}
+                  />
+                  <ChartTooltip cursor={{ fill: "var(--muted)" }} wrapperStyle={tipDir} content={<ChartTooltipContent hideLabel />} />
+                  <Bar dataKey="conversations" fill="var(--color-conversations)" radius={6} maxBarSize={24} />
                 </BarChart>
               </ChartContainer>
             </div>
@@ -367,50 +564,22 @@ export function AnalyticsView() {
         </SectionCard>
       </div>
 
-      {/* Agents table */}
+      {/* Agents table — shared DataTable (ISSUE-101 B3b): sortable numeric
+          columns (end-aligned via column meta), kit skeleton rows, sticky
+          header + capped scroll; loading/error/empty stay view-owned above. */}
       <SectionCard title={t("an.agentsTitle")} contentClassName="p-0">
-        {analytics.isLoading && !data ? (
-          <div className="flex flex-col gap-3 p-4">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-9 w-full" />
-            ))}
-          </div>
-        ) : !data?.agents.length ? (
-          // Named zero state — one empty-state grammar across chart cards.
-          <EmptyState title={t("an.noAgents")} compact />
-        ) : (
-          <div className="scroll-slim overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("an.colAgent")}</TableHead>
-                  <TableHead className="text-end">{t("an.colConversations")}</TableHead>
-                  <TableHead className="text-end">{t("an.colMessages")}</TableHead>
-                  <TableHead className="text-end">{t("an.colEscalation")}</TableHead>
-                  <TableHead className="text-end">{t("an.colLeadRate")}</TableHead>
-                  <TableHead className="text-end">{t("an.colCoverage")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.agents.map((a) => (
-                  <TableRow key={a.id}>
-                    <TableCell className="font-medium">{a.name}</TableCell>
-                    <TableCell className="text-end tabular-nums">{fmtNumber(a.conversations, lang)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{fmtNumber(a.messages, lang)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{percent(a.escalationRate)}</TableCell>
-                    <TableCell className="text-end tabular-nums">{percent(a.leadRate)}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-2">
-                        <Progress value={Math.min(100, a.coverage * 100)} className="h-1.5 w-16" aria-label={t("an.colCoverage")} />
-                        <span className="w-10 text-end text-xs tabular-nums text-muted-foreground">{percent(a.coverage)}</span>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
+        <DataTable
+          className="p-4"
+          columns={agentColumns}
+          data={data?.agents ?? []}
+          loading={analytics.isLoading && !data}
+          emptyTitle={t("an.noAgents")}
+          emptyIcon={Bot}
+          pageSize={0}
+          stickyHeader
+          bodyClassName="max-h-96 overflow-y-auto"
+          caption={t("an.agentsTitle")}
+        />
       </SectionCard>
 
       {/* Usage panel — the whole card is gated so lesser roles never see an

@@ -23,6 +23,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -282,30 +283,35 @@ export function IntegrationsTab() {
           ) : !keysQ.data?.keys.length ? (
             <EmptyState compact icon={KeyRound} title={t("integrations.noKeys")} />
           ) : (
-            <ul className="divide-y">
+            /* API-key rows ride the kit Item slots (ISSUE-101 B1):
+               ItemContent = name/prefix/meta, ItemActions = status + revoke.
+               The revoked row keeps its dimmed opacity treatment. */
+            <ItemGroup className="divide-y">
               {keysQ.data.keys.map((k) => {
                 const revoked = !!k.revokedAt;
                 return (
-                  // 3-col grid on sm+: identity / status / actions (stacks on
-                  // mobile — grid-cols-1 wraps naturally).
-                  <li key={k.id} className={cn(
-                    "grid grid-cols-1 gap-2 py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4",
-                    revoked && "opacity-60",
-                  )}>
-                    <div className="min-w-0">
-                      <span className="block truncate text-sm font-medium" dir="auto">{k.name}</span>
-                      <div dir="ltr" className="mt-0.5 text-start font-mono text-xs text-muted-foreground">
+                  <Item
+                    key={k.id}
+                    size="sm"
+                    className={cn(
+                      "rounded-none px-0 py-3 first:pt-0 last:pb-0",
+                      revoked && "opacity-60",
+                    )}
+                  >
+                    <ItemContent className="min-w-0 gap-0.5">
+                      <ItemTitle className="block w-full" dir="auto">{k.name}</ItemTitle>
+                      <div dir="ltr" className="text-start font-mono text-xs text-muted-foreground">
                         {k.prefix}
                         {/* mask dots are decorative */}
                         <span aria-hidden>••••••••</span>
                       </div>
-                      <div className="mt-0.5 text-xs text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {fmtDate(k.createdAt, lang)}
                         {" · "}
                         {k.lastUsedAt ? `${t("integrations.lastUsed")} ${fmtRelative(k.lastUsedAt, lang)}` : t("integrations.neverUsed")}
                       </div>
-                    </div>
-                    <div className="flex items-center">
+                    </ItemContent>
+                    <ItemActions>
                       {revoked ? (
                         <Badge variant="outline" className="text-muted-foreground">
                           {t("integrations.revoked")}
@@ -313,8 +319,6 @@ export function IntegrationsTab() {
                       ) : (
                         <Badge variant="success">{t("integrations.active")}</Badge>
                       )}
-                    </div>
-                    <div className="flex items-center sm:justify-end">
                       {!revoked ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
@@ -346,11 +350,11 @@ export function IntegrationsTab() {
                           </AlertDialogContent>
                         </AlertDialog>
                       ) : null}
-                    </div>
-                  </li>
+                    </ItemActions>
+                  </Item>
                 );
               })}
-            </ul>
+            </ItemGroup>
           )}
         </div>
       </SectionCard>

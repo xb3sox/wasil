@@ -39,6 +39,11 @@ export const platform = {
       setPlan: "تغيير الخطة",
       audit: "سجل العمليات الأخير",
       auditEmpty: "لا أحداث بعد",
+      // Audit table column headers (ISSUE-101 B1 follow-up: the ul feed became a kit Table).
+      colAction: "الإجراء",
+      colOrg: "المساحة",
+      colActor: "المنفّذ",
+      colTime: "الوقت",
       auditSetPlan: "تحديث خطة",
       auditSuspend: "تعليق مساحة",
       auditUnsuspend: "إلغاء التعليق",
@@ -85,6 +90,11 @@ export const platform = {
       setPlan: "Change plan",
       audit: "Recent activity",
       auditEmpty: "No events yet",
+      // Audit table column headers (ISSUE-101 B1 follow-up: the ul feed became a kit Table).
+      colAction: "Action",
+      colOrg: "Workspace",
+      colActor: "Actor",
+      colTime: "Time",
       auditSetPlan: "Plan change",
       auditSuspend: "Suspend workspace",
       auditUnsuspend: "Unsuspend workspace",

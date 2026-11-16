@@ -21,11 +21,11 @@ function TooltipProvider({
 function Tooltip({
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return (
-    <TooltipProvider>
-      <TooltipPrimitive.Root data-slot="tooltip" {...props} />
-    </TooltipProvider>
-  )
+  // NOTE (ISSUE-101 B3b): the app mounts ONE global <TooltipProvider> in
+  // app-shell.tsx — this Tooltip no longer bundles a provider per instance.
+  // Every Tooltip usage in the app lives under the shell (views + mission
+  // widget); kit Sidebar carries its own provider for the icon rail.
+  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
 }
 
 function TooltipTrigger({

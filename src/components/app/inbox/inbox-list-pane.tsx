@@ -9,13 +9,20 @@ import { useI18n } from "@/lib/i18n";
 import { fmtRelative } from "@/lib/format";
 import type { ConversationDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, MessageSquare } from "lucide-react";
+import { AlertTriangle, MessageSquare, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Avatar, EmptyState, ErrRetry, SearchField, Spinner, STATUS_DOT } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, ErrRetry, Spinner, STATUS_DOT } from "@/components/shared/ui-bits";
 import {
   ChannelIcon, STATUS_FILTERS, channelLabelKey, contactTitle,
   type ChannelFilter, type StatusFilter,
@@ -77,8 +84,32 @@ export function InboxListPane({
       aria-label={t("nav.inbox")}
     >
       <div className="flex flex-col gap-2 border-b p-3">
-        {/* Shared SearchField (ISSUE-059) — one geometry, clear refocuses. */}
-        <SearchField value={q} onChange={setQ} placeholder={t("inbox.searchPh")} />
+        {/* Search — kit InputGroup (ISSUE-101 B1): the leading addon owns the
+            icon, the trailing addon the clear action, and the kit owns the
+            geometry (logical ps/pe paddings inside) so the box mirrors
+            perfectly in RTL and LTR. */}
+        <InputGroup>
+          <InputGroupAddon align="inline-start">
+            <Search aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("inbox.searchPh")}
+            aria-label={t("inbox.searchPh")}
+          />
+          {q ? (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                size="icon-xs"
+                onClick={() => setQ("")}
+                aria-label={t("inboxfix.clearSearch")}
+              >
+                <X aria-hidden />
+              </InputGroupButton>
+            </InputGroupAddon>
+          ) : null}
+        </InputGroup>
         <div className="grid grid-cols-2 gap-2">
           <Select value={statusF} onValueChange={(v) => setStatusF(v as StatusFilter)}>
             <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterStatus")}>
@@ -156,60 +187,75 @@ export function InboxListPane({
                     long-press); the primary click, aria-current and focus
                     behavior of the row button are untouched. */}
                 <ContextMenu>
-                  <ContextMenuTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(c.id)}
-                      aria-current={selectedId === c.id ? "true" : undefined}
+                  {/* Row anatomy rides the kit Item slots (ISSUE-101 B1):
+                      ItemMedia = avatar, ItemContent = title/meta/preview.
+                      asChild keeps the real <button> (row click + aria-current
+                      + focus ring) and the ContextMenuTrigger wiring above. */}
+                  {/* data-slot="item" forwarded through the trigger: the outer
+                      Radix Slot's data-slot wins the merge, so without this the
+                      row root would advertise "context-menu-trigger" and mask
+                      the kit Item anatomy (ISSUE-101 B1 slot contract). */}
+                  <ContextMenuTrigger asChild data-slot="item">
+                    <Item
+                      asChild
+                      size="sm"
                       className={cn(
-                        "flex w-full items-center gap-2.5 rounded-lg p-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                        "w-full cursor-pointer gap-2.5 rounded-lg p-2 text-start",
                         selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
                       )}
                     >
-                      {/* Seed by conversation id: demo visitors all share the
-                          display name "زائر — مساعد المتجر", so name-hashing
-                          collapsed every row to one identical hue — id-seeding
-                          gives each row a distinct, stable palette color. */}
-                      <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} seed={c.id} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline gap-2">
-                          <span className="truncate text-sm font-semibold" dir="auto">
-                            {contactTitle(c, t("inbox.guest"))}
-                          </span>
-                          <span className="ms-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-                            {fmtRelative(c.lastMessageAt, lang)}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                          {/* WAVE-D a11y: the color dot stays visual-only; a hidden
-                              status text span carries the state to SR users (and
-                              color-blind users get the AlertTriangle icon). */}
-                          <span
-                            className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")}
-                            aria-hidden
-                          />
-                          <span className="sr-only">{t(`status.${c.status}`)}</span>
-                          <ChannelIcon channel={c.channel} />
-                          {c.agentName ? (
-                            <span className="truncate">{c.agentName}</span>
-                          ) : (
-                            <span className="truncate">{t(channelLabelKey(c.channel))}</span>
-                          )}
-                          {c.status === "ESCALATED" && (
-                            <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
-                          )}
-                        </div>
-                        {/* Third line: latest-message preview (DTO field verified in
-                            ConversationDTO.lastMessagePreview) — skipped when empty.
-                            Markdown markers are stripped: the preview is plain text,
-                            so **bold** fences would read as literal asterisks. */}
-                        {c.lastMessagePreview ? (
-                          <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground" dir="auto">
-                            {stripPreview(c.lastMessagePreview)}
+                      <button
+                        type="button"
+                        onClick={() => onSelect(c.id)}
+                        aria-current={selectedId === c.id ? "true" : undefined}
+                      >
+                        {/* Seed by conversation id: demo visitors all share the
+                            display name "زائر — مساعد المتجر", so name-hashing
+                            collapsed every row to one identical hue — id-seeding
+                            gives each row a distinct, stable palette color. */}
+                        <ItemMedia>
+                          <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} seed={c.id} />
+                        </ItemMedia>
+                        <ItemContent className="min-w-0 flex-1 gap-0.5">
+                          <ItemTitle className="w-full">
+                            <span className="truncate text-sm font-semibold" dir="auto">
+                              {contactTitle(c, t("inbox.guest"))}
+                            </span>
+                            <span className="ms-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                              {fmtRelative(c.lastMessageAt, lang)}
+                            </span>
+                          </ItemTitle>
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            {/* WAVE-D a11y: the color dot stays visual-only; a hidden
+                                status text span carries the state to SR users (and
+                                color-blind users get the AlertTriangle icon). */}
+                            <span
+                              className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")}
+                              aria-hidden
+                            />
+                            <span className="sr-only">{t(`status.${c.status}`)}</span>
+                            <ChannelIcon channel={c.channel} />
+                            {c.agentName ? (
+                              <span className="truncate">{c.agentName}</span>
+                            ) : (
+                              <span className="truncate">{t(channelLabelKey(c.channel))}</span>
+                            )}
+                            {c.status === "ESCALATED" && (
+                              <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
+                            )}
                           </div>
-                        ) : null}
-                      </div>
-                    </button>
+                          {/* Third line: latest-message preview (DTO field verified in
+                              ConversationDTO.lastMessagePreview) — skipped when empty.
+                              Markdown markers are stripped: the preview is plain text,
+                              so **bold** fences would read as literal asterisks. */}
+                          {c.lastMessagePreview ? (
+                            <ItemDescription className="line-clamp-1 text-xs" dir="auto">
+                              {stripPreview(c.lastMessagePreview)}
+                            </ItemDescription>
+                          ) : null}
+                        </ItemContent>
+                      </button>
+                    </Item>
                   </ContextMenuTrigger>
                   <ContextMenuContent>
                     {/* Same handler as the row click; icon + key mirror the

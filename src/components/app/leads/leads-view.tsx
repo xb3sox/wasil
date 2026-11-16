@@ -26,8 +26,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { destructiveDialogAction, EmptyState, PageHeader, Spinner, ErrRetry, FilterChips, SearchField } from "@/components/shared/ui-bits";
-import { Download, Plus, UserPlus } from "lucide-react";
+import { destructiveDialogAction, EmptyState, PageHeader, Spinner, ErrRetry, FilterChips } from "@/components/shared/ui-bits";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Download, Plus, Search, UserPlus, X } from "lucide-react";
 import { LEAD_STATUSES } from "./leads-shared";
 import { LeadsTable, LeadsTableSkeleton } from "./leads-table";
 import { LeadSheetBody } from "./lead-details-sheet";
@@ -178,14 +179,32 @@ export function LeadsView() {
         }
       />
 
-      {/* Filters — shared SearchField + FilterChips (ISSUE-059). */}
+      {/* Filters — kit InputGroup search + FilterChips (ISSUE-059/101). */}
       <div className="flex flex-col gap-3">
-        <SearchField
-          value={q}
-          onChange={setQ}
-          placeholder={t("biz.leads.searchPh")}
-          className="max-w-sm"
-        />
+        {/* Search — kit InputGroup: leading addon icon + trailing clear; the
+            kit's logical paddings mirror the box in RTL automatically. */}
+        <InputGroup className="max-w-sm">
+          <InputGroupAddon align="inline-start">
+            <Search aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("biz.leads.searchPh")}
+            aria-label={t("biz.leads.searchPh")}
+          />
+          {q ? (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                size="icon-xs"
+                onClick={() => setQ("")}
+                aria-label={t("inboxfix.clearSearch")}
+              >
+                <X aria-hidden />
+              </InputGroupButton>
+            </InputGroupAddon>
+          ) : null}
+        </InputGroup>
         <FilterChips
           value={statusF}
           onValueChange={setStatusF}

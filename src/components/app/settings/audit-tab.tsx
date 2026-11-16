@@ -4,13 +4,14 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
+import type { ColumnDef } from "@tanstack/react-table";
+import type { AuditDTO } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtDateTime } from "@/lib/format";
 import { EmptyState, FilterChips, SectionCard, ErrRetry } from "@/components/shared/ui-bits";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTable } from "@/components/shared/data-table";
 
 function auditLabel(action: string, t: (k: string) => string): string {
   const label = t(`st.audit.${action}`);
@@ -41,6 +42,57 @@ export function AuditTab() {
     return actionF === "ALL" ? data : data.filter((a) => a.action === actionF);
   }, [auditQ.data, actionF]);
 
+  // Audit columns — shared DataTable contract (ISSUE-101 B3b). The action
+  // chips ride the DataTable toolbar; actor/ref stay LTR-pinned emails/ids.
+  const auditColumns = useMemo<ColumnDef<AuditDTO, unknown>[]>(
+    () => [
+      {
+        accessorKey: "action",
+        id: "event",
+        meta: { label: t("st.colEvent") },
+        header: () => t("st.colEvent"),
+        cell: ({ row }) => (
+          <span className="text-sm font-medium">{auditLabel(row.original.action, t)}</span>
+        ),
+      },
+      {
+        accessorKey: "actorRef",
+        id: "actor",
+        meta: { label: t("st.colActor") },
+        header: () => t("st.colActor"),
+        cell: ({ row }) => (
+          // actorRef is an email — pin LTR so Arabic local parts don't scramble
+          <span className="block max-w-40 truncate text-sm text-muted-foreground" title={row.original.actorRef || undefined} dir="auto">
+            {row.original.actorRef ? <span dir="ltr">{row.original.actorRef}</span> : t("st.actorSystem")}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "resourceRef",
+        id: "ref",
+        meta: { label: t("st.colRef") },
+        header: () => t("st.colRef"),
+        cell: ({ row }) => (
+          <span
+            dir="ltr"
+            className="block max-w-44 truncate text-xs tabular-nums text-muted-foreground"
+            title={row.original.resourceRef || undefined}
+          >
+            {row.original.resourceRef ? truncate(row.original.resourceRef) : "—"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "occurredAt",
+        id: "time",
+        meta: { label: t("st.colTime"), th: "text-end", td: "whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground" },
+        header: () => t("st.colTime"),
+        cell: ({ getValue }) => fmtDateTime(String(getValue()), lang),
+      },
+    ],
+    [t, lang],
+  );
+
   if (!isAdmin) {
     return (
       <SectionCard title={t("st.tabAudit")}>
@@ -54,36 +106,23 @@ export function AuditTab() {
 
   return (
     <SectionCard title={t("st.tabAudit")} contentClassName="p-0">
-      {auditQ.isLoading ? (
-        // Table-shaped skeleton — same columns as the data table.
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("st.colEvent")}</TableHead>
-              <TableHead>{t("st.colActor")}</TableHead>
-              <TableHead>{t("st.colRef")}</TableHead>
-              <TableHead className="text-end">{t("st.colTime")}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {Array.from({ length: 6 }).map((_, i) => (
-              <TableRow key={i}>
-                <TableCell><Skeleton className="h-3.5 w-28" /></TableCell>
-                <TableCell><Skeleton className="h-3.5 w-36" /></TableCell>
-                <TableCell><Skeleton className="h-3.5 w-24" /></TableCell>
-                <TableCell><Skeleton className="h-3.5 w-20" /></TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      ) : auditQ.isError ? (
+      {auditQ.isError ? (
         // DS-03 rule: query-level failure renders the shared ErrRetry.
-        <ErrRetry onRetry={() => auditQ.refetch()} errorMessage={errorMessage(auditQ.error)} />
-      ) : !auditQ.data?.length ? (
-        <EmptyState compact title={t("st.emptyAudit")} />
+        <div className="p-4">
+          <ErrRetry onRetry={() => auditQ.refetch()} errorMessage={errorMessage(auditQ.error)} />
+        </div>
+      ) : !auditQ.isLoading && !auditQ.data?.length ? (
+        <div className="p-4">
+          <EmptyState compact title={t("st.emptyAudit")} />
+        </div>
       ) : (
-        <>
-          <div className="border-b px-4 py-3">
+        <DataTable
+          className="p-4"
+          columns={auditColumns}
+          data={rows}
+          loading={auditQ.isLoading}
+          emptyTitle={t("st.emptyAudit")}
+          toolbar={
             <FilterChips
               value={actionF}
               onValueChange={setActionF}
@@ -93,43 +132,16 @@ export function AuditTab() {
               ]}
               label={t("st.colEvent")}
             />
-          </div>
-          <div className="scroll-slim max-h-96 overflow-y-auto">
-            <Table>
-              <TableHeader className="sticky top-0 bg-card">
-                <TableRow>
-                  <TableHead>{t("st.colEvent")}</TableHead>
-                  <TableHead>{t("st.colActor")}</TableHead>
-                  <TableHead>{t("st.colRef")}</TableHead>
-                  <TableHead className="text-end">{t("st.colTime")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((a) => (
-                  <TableRow key={a.id}>
-                    <TableCell className="text-sm font-medium">{auditLabel(a.action, t)}</TableCell>
-                    <TableCell className="max-w-40 truncate text-sm text-muted-foreground" title={a.actorRef || undefined}>
-                      {/* actorRef is an email — pin LTR so Arabic local parts don't scramble */}
-                      {a.actorRef ? <span dir="ltr">{a.actorRef}</span> : t("st.actorSystem")}
-                    </TableCell>
-                    <TableCell
-                      dir="ltr"
-                      className="max-w-44 truncate text-xs tabular-nums text-muted-foreground"
-                      title={a.resourceRef || undefined}
-                    >
-                      {a.resourceRef ? truncate(a.resourceRef) : "—"}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground">
-                      {fmtDateTime(a.occurredAt, lang)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-          {/* Cap disclosure — the API serves the latest 100 events only. */}
-          <p className="border-t px-4 py-2 text-xs text-muted-foreground">{t("settingsfix.auditCap")}</p>
-        </>
+          }
+          pageSize={0}
+          stickyHeader
+          bodyClassName="max-h-96 overflow-y-auto"
+          caption={t("st.tabAudit")}
+          footerNote={
+            /* Cap disclosure — the API serves the latest 100 events only. */
+            <p className="border-t px-4 py-2 text-xs text-muted-foreground">{t("settingsfix.auditCap")}</p>
+          }
+        />
       )}
     </SectionCard>
   );

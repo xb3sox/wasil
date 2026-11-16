@@ -12,7 +12,9 @@ import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import type { ColumnDef } from "@tanstack/react-table";
 import { SectionCard, destructiveDialogAction, Spinner, ErrRetry } from "@/components/shared/ui-bits";
+import { DataTable } from "@/components/shared/data-table";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -25,7 +27,6 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 
 // Local hook — both 2FA dialogs must reset their transient state on EVERY
@@ -77,6 +78,81 @@ export function SecurityTab() {
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
   const sessions = sessionsQ.data?.sessions ?? [];
+
+  // Signed-in devices — shared DataTable (ISSUE-101 B3b). The current device
+  // keeps its "no revoke" guard: revoking it here would sign the user out
+  // mid-session, so its action cell renders nothing.
+  const sessionColumns = React.useMemo<ColumnDef<(typeof sessions)[number], unknown>[]>(
+    () => [
+      {
+        accessorKey: "device",
+        id: "device",
+        meta: { label: t("authfix.sessDevice") },
+        header: () => t("authfix.sessDevice"),
+        cell: ({ row }) => (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium" dir="auto">
+              {row.original.device || t("authfix.sessUnknownDevice")}
+            </span>
+            {row.original.current ? <Badge variant="soft">{t("authfix.sessCurrent")}</Badge> : null}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "createdAt",
+        meta: { label: t("authfix.sessAddedCol"), th: "hidden lg:table-cell", td: "hidden whitespace-nowrap text-xs tabular-nums text-muted-foreground lg:table-cell" },
+        header: () => t("authfix.sessAddedCol"),
+        cell: ({ getValue }) => fmtDateTime(String(getValue()), lang),
+      },
+      {
+        accessorKey: "expiresAt",
+        meta: { label: t("authfix.sessExpiresCol"), th: "hidden lg:table-cell", td: "hidden whitespace-nowrap text-xs tabular-nums text-muted-foreground lg:table-cell" },
+        header: () => t("authfix.sessExpiresCol"),
+        cell: ({ getValue }) => fmtDateTime(String(getValue()), lang),
+      },
+      {
+        id: "__actions",
+        meta: { th: "text-end" },
+        header: () => null,
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) =>
+          row.original.current ? null : (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
+                  aria-label={t("authfix.sessRevoke")}
+                  disabled={revokeM.isPending && revokeM.variables === row.original.id}
+                >
+                  <Trash2 className="size-4" aria-hidden />
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{t("authfix.sessRevokeConfirmTitle")}</AlertDialogTitle>
+                  <AlertDialogDescription>{t("authfix.sessRevokeConfirmBody")}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                  <AlertDialogAction
+                    className={destructiveDialogAction}
+                    disabled={revokeM.isPending}
+                    onClick={() => revokeM.mutate(row.original.id)}
+                  >
+                    {revokeM.isPending ? <Spinner /> : null}
+                    {t("authfix.sessRevoke")}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          ),
+      },
+    ],
+    [t, lang, revokeM, revokeM.isPending, revokeM.variables],
+  );
 
   // Per-dialog close+reset handlers (see useResetOnClose above).
   const closeSetup = useResetOnClose(setSetupOpen, () => {
@@ -296,73 +372,26 @@ export function SecurityTab() {
         </div>
       </SectionCard>
 
-      {/* Signed-in devices (ISSUE-046): list + revoke sessions. The current
-          device's row carries no revoke affordance — revoking it here would
-          sign the user out mid-session; logout lives in the shell menu. */}
+      {/* Signed-in devices (ISSUE-046): list + revoke sessions via the shared
+          DataTable (ISSUE-101 B3b). The current device's row carries no revoke
+          affordance — revoking it here would sign the user out mid-session;
+          logout lives in the shell menu. */}
       <SectionCard title={t("authfix.sessTitle")} subtitle={t("authfix.sessDesc")} className="lg:col-span-2">
-        {sessionsQ.isLoading ? (
-          <div className="flex flex-col gap-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-10 w-full" />
-            ))}
-          </div>
-        ) : sessionsQ.isError ? (
+        {sessionsQ.isError ? (
           // DS-03 rule: query-level failure renders the shared ErrRetry.
           <ErrRetry onRetry={() => sessionsQ.refetch()} errorMessage={errorMessage(sessionsQ.error)} />
-        ) : sessions.length ? (
-          <div className={cn("flex flex-col gap-3", sessions.length > 6 && "scroll-slim max-h-96 overflow-y-auto pe-1")}>
-            {sessions.map((s) => (
-              <div key={s.id} className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <MonitorSmartphone className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-medium">{s.device || t("authfix.sessUnknownDevice")}</span>
-                      {s.current ? <Badge variant="soft">{t("authfix.sessCurrent")}</Badge> : null}
-                    </div>
-                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                      {t("authfix.sessAdded", { date: fmtDateTime(s.createdAt, lang) })}
-                      {" · "}
-                      {t("authfix.sessExpires", { date: fmtDateTime(s.expiresAt, lang) })}
-                    </p>
-                  </div>
-                </div>
-                {s.current ? null : (
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-11 shrink-0 text-muted-foreground hover:text-destructive sm:size-9"
-                        aria-label={t("authfix.sessRevoke")}
-                        disabled={revokeM.isPending && revokeM.variables === s.id}
-                      >
-                        <Trash2 className="size-4" aria-hidden />
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>{t("authfix.sessRevokeConfirmTitle")}</AlertDialogTitle>
-                        <AlertDialogDescription>{t("authfix.sessRevokeConfirmBody")}</AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                        <AlertDialogAction
-                          className={destructiveDialogAction}
-                          disabled={revokeM.isPending}
-                          onClick={() => revokeM.mutate(s.id)}
-                        >
-                          {revokeM.isPending ? <Spinner /> : null}
-                          {t("authfix.sessRevoke")}
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : null}
+        ) : (
+          <DataTable
+            columns={sessionColumns}
+            data={sessions}
+            loading={sessionsQ.isLoading}
+            emptyTitle={t("authfix.sessEmpty")}
+            emptyIcon={MonitorSmartphone}
+            pageSize={0}
+            bodyClassName={cn(sessions.length > 6 && "max-h-96 overflow-y-auto")}
+            caption={t("authfix.sessTitle")}
+          />
+        )}
       </SectionCard>
 
       {/* 2FA enable dialog */}

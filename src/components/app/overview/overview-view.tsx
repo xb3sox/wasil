@@ -11,6 +11,7 @@ import {
   Inbox, MessageSquare, Sparkles, Target, UserPlus, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { chartToken } from "@/lib/chart-config";
 import { api, errorMessage } from "@/lib/api";
 import { useApp, can, type View } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
@@ -26,10 +27,9 @@ import { toast } from "sonner";
 import { MIN_ROLE_BY_VIEW } from "@/components/app/shell/nav-config";
 
 // Chart series config (shadcn chart kit) — labels follow the UI language and
-// colors resolve via ChartStyle-injected `--color-<key>` tokens, the same
-// grammar analytics-view standardized on (kills the hand-rolled tooltip).
+// colors resolve via ChartStyle-injected `--color-<key>` tokens; the palette
+// itself comes from the shared chart-config tokens (ISSUE-101 B3).
 const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
-const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
 
 const CHANNEL_KEYS = ["WIDGET", "WHATSAPP", "WHATSAPP_SIM", "PLAYGROUND"] as const;
 
@@ -135,13 +135,17 @@ export function OverviewView() {
     conversations: p.conversations,
     messages: p.messages,
   }));
+  // KPI sparkline series (ISSUE-101 B3) — the REAL per-day payloads, reshaped
+  // for the tiny AreaChart; rates/cost/appointments stay spark-free.
+  const convSpark = (analytics.data?.series ?? []).map((p) => ({ v: p.conversations }));
+  const leadsSpark = (analytics.data?.series ?? []).map((p) => ({ v: p.leads }));
   const channelData = useMemo(() => {
     const byChannel = analytics.data?.byChannel ?? [];
     return CHANNEL_KEYS.map((key, i) => ({
       key,
       label: t(CHANNEL_LABEL[key]),
       value: byChannel.find((c) => c.channel === key)?.count ?? 0,
-      fill: CHART_COLORS[i % CHART_COLORS.length],
+      fill: chartToken(i),
     })).filter((d) => d.value > 0 || byChannel.length === 0);
   }, [analytics.data, t]);
 
@@ -296,8 +300,20 @@ export function OverviewView() {
               non-admin roles see 5, so xl drops to 5 columns and never leaves
               a ragged empty cell. */}
           <div className={can(activeRole, "ADMIN") ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" : "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"}>
-            <StatCard label={t("ov.kpiConversations")} value={fmtNumber(totals?.conversations ?? 0, lang)} icon={MessageSquare} loading={analytics.isLoading} />
-            <StatCard label={t("ov.kpiLeads")} value={fmtNumber(totals?.leads ?? 0, lang)} icon={Users} loading={analytics.isLoading} />
+            <StatCard
+              label={t("ov.kpiConversations")}
+              value={fmtNumber(totals?.conversations ?? 0, lang)}
+              icon={MessageSquare}
+              loading={analytics.isLoading}
+              spark={{ label: t("ov.seriesConversations"), color: "var(--chart-1)", data: convSpark }}
+            />
+            <StatCard
+              label={t("ov.kpiLeads")}
+              value={fmtNumber(totals?.leads ?? 0, lang)}
+              icon={Users}
+              loading={analytics.isLoading}
+              spark={{ label: t("an.seriesLeads"), color: "var(--chart-3)", data: leadsSpark }}
+            />
             <StatCard label={t("ov.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading} />
             <StatCard
               label={t("ov.kpiEscalation")}

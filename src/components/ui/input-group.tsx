@@ -140,6 +140,11 @@ function InputGroupInput({
       data-slot="input-group-control"
       className={cn(
         "flex-1 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent",
+        // Search inputs: the native webkit clear (✕) collides with a kit
+        // clear button in the trailing addon and shifts spacing (B1
+        // follow-up) — hide it here so every InputGroup search box owns
+        // its clear affordance.
+        "[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden",
         className
       )}
       {...props}

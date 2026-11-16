@@ -7,6 +7,9 @@ import { pluralAr, useI18n } from "@/lib/i18n";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import {
+  TooltipProvider,
+} from "@/components/ui/tooltip";
+import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -253,6 +256,10 @@ export function AppShell() {
       style={{ "--sidebar-width": "15rem" } as React.CSSProperties}
       className="h-dvh overflow-hidden bg-background"
     >
+      {/* ONE global TooltipProvider (ISSUE-101 B3b): the kit Tooltip no longer
+          bundles a provider per instance, so every tooltip in every view
+          (plus the mission widget) shares this context + its timing. */}
+      <TooltipProvider delayDuration={0}>
       {/* Skip link — first focusable element, visible only on focus. */}
       <a
         href="#main-scroll"
@@ -408,6 +415,7 @@ export function AppShell() {
       {/* Mission Control floating widget — session-wide, floats over every
           console view (z-40, below dialogs). Owns the side panel + query. */}
       <MissionWidget />
+      </TooltipProvider>
     </SidebarProvider>
   );
 }
