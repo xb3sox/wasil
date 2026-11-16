@@ -1,3 +1,54 @@
+## [ISSUE-104] — 2026-11-16 — Public website redesign: research-first spine, proof band, showcase, anchor nav
+
+- **Research** (`UX-RESEARCH.md`): 2 parallel read-only audits (marketing
+  surface inventory; product-fact mining) with file:line citations + a web
+  competitor/convention scan (Wati / Chatbase / Botpress; 2025–26 SaaS
+  landing playbooks). Facts vs assumptions strictly separated; personas
+  constructed from demo seed + RBAC and labeled as such; must-not-overclaim
+  matrix recorded (WhatsApp sandbox ISSUE-030, Stripe-ready ISSUE-027,
+  ZATCA ISSUE-028, PDPL ISSUE-029, illustrative-testimonial disclosure,
+  no fabricated traction stats).
+- **Design** (`DESIGN-DECISIONS.md`): direction "Grounded Premium" — amplify
+  the teal/paper brand (Stripe/Linear/Vercel/Supabase as references, not
+  templates); new section spine (convention-backed journey); page-level
+  ambient-motion budget codified (hero chat demo = the page's one loop;
+  marquee = pausable ticker at 48s; aurora = FinalCta-only).
+- **Section spine**: Hero → **ProofBand** (merged FactsBand + TrustStrip —
+  kills the documented hero-adjacent redundancy; 4 StatTiles + persona
+  marquee with pause control + disclosure) → Features bento v2
+  (feature-ring show tiles, brand-token gradient chart, honest sample
+  captions at text-xs) → HowItWorks (GlyphStep rail + mid-page conversion
+  strip — the funnel-leak fix) → Solutions (real agent-templates badges,
+  conversation-card bubbles) → **Showcase** (absorbs Capabilities; channel
+  rows with the WhatsApp sandbox disclosure verbatim, security chips,
+  Stripe-ready billing, static RTL-mirrored widget/WhatsApp/API mock with
+  honest endpoint shapes) → Comparison (rhythm harmonized py-20/max-w-6xl)
+  → Pricing (segmented toggle; honest annual note unconditional) → FAQ
+  (Help Center secondary CTA) → FinalCta (display scale) → Footer
+  (anchor columns, TILE mini-CTA).
+- **Navigation**: header + footer nav are now real `<a href="#…">` anchors —
+  plain clicks keep smooth scroll + explicit focus handoff (verified
+  `document.activeElement.id === "pricing"` live), middle/cmd-click
+  deep-links natively; scroll-spy, hide-on-scroll, progress hairline,
+  height compress all preserved.
+- **SEO hygiene**: app-router `robots.ts`/`sitemap.ts` honoring
+  `NEXT_PUBLIC_SITE_URL` (wasil.ai fallback) — static `public/robots.txt` +
+  `public/sitemap.xml` retired; crawl rules + 4 canonical URLs unchanged.
+- **Shared foundation**: 13 new dict keys (AR+EN, parity-tested), StatTile /
+  GlyphStep / SectionHead `align="start"` primitives in sections/shared.tsx,
+  `.feature-ring` gradient-border utility (brand-token color-mix).
+- **Retired**: `facts-band.tsx`, `trust-strip.tsx`, `capabilities.tsx`
+  (superseded by ProofBand / Showcase).
+- **Verify**: lint 0 errors / 20 warnings · typecheck 0 · tests **362 passed
+  / 2 todo** · i18n parity + seo-jsonld pins green · tracker:verify PASS ·
+  commit 333323a through the pre-commit hook · stamp advanced via
+  `mission:reconcile --with-tests`.
+- **Browser E2E** (agent-browser): AR-RTL light + EN-LTR dark × 1440/390 —
+  every section captured and reviewed; FAQ accordion interaction; anchor
+  click → scroll + focus handoff; 390px `scrollWidth` NO-OVERFLOW; WhatsApp
+  sandbox language rendered verbatim; zero app-level console errors
+  (transient RSC fallbacks during a watchdog restart window only).
+
 ## [ISSUE-103] — 2026-11-16 — Preset radix-nova adoption: shadcn apply bJMSkkrY + invariant reconciliation
 
 - **Preset applied**: `bunx --bun shadcn@latest apply --preset bJMSkkrY --yes`
