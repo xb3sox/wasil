@@ -24,6 +24,7 @@
     "typecheck": "tsc --noEmit",
     "verify": "bun run lint && bun run typecheck && bun run test",
     "i18n:check": "bun scripts/i18n-check.ts",
+    "perf:budget": "bun scripts/perf-budget.ts",
     "mission:reconcile": "bun scripts/mission-reconcile.ts",
     "tracker:verify": "bun scripts/verify-tracker-index.ts",
     "registry:build": "bun registry/build.ts"

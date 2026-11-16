@@ -4,6 +4,7 @@ id: "ISSUE-024"
 labels: ["epic:product-quality", "agent-ready", "production-grade", "priority:medium"]
 depends_on: []
 assignees: []
+github: ""
 milestone: "v1.0-readiness"
 ---
 
@@ -95,3 +96,76 @@ rg -n "no-page-custom-font" eslint.config.mjs src/app/layout.tsx   # warning sti
   (`demo@wasil.ai`, D10) in the lab procedure and record that step.
 - Related: ISSUE-004 (CI build/browser jobs host the checks), ISSUE-035 (next/font,
   next/image, tailwind fix), ISSUE-025 (widget loader size), DECISIONS D2.
+
+---
+
+## Steps executed (2026-11-16 close)
+1. **Toolchain reality check**: the spec assumed a per-route "First Load JS"
+   table / `app-build-manifest.json`. Next 16.1.3 (Turbopack) emits NEITHER —
+   the build table has no size columns and no per-route client manifest
+   exists in `.next`. Honest pivot recorded in the baseline doc: the gate
+   measures the artifacts directly instead of a per-route table.
+2. **A real production build was run for the baseline** (dev server + watchdog
+   stopped first per D18b; watchdog 1156 + next dev 15062/15076 killed, build
+   alone, dev restarted after): `bun run build` with
+   `DATABASE_URL=file:./baseline-build.db DEMO_MODE=false`. Build exit 0,
+   standalone artifact produced — the sandbox now serves production
+   standalone again (serve-production.sh artifact path).
+3. `scripts/perf-budget.ts` (bun-only, no deps): gzip-measures
+   (a) the **shared root floor** — `build-manifest.json` rootMainFiles +
+   polyfillFiles (client JS every app-router route pays), and (b) the
+   **total client JS tree** — every `.js` under `.next/static/chunks/`
+   (any route's regression trips the gate), prints the heaviest chunks for
+   debuggability, exits 1 on breach or missing artifacts.
+4. `perf-budgets.json` — single editable source, recorded baseline
+   2026-11-16: shared root 159.0 KB gz → ceiling **190 KB** (+19.5%);
+   total client 1033.3 KB gz → ceiling **1150 KB** (+11.3%); rationale per
+   row in `docs/perf-baseline.md`.
+5. `docs/perf-baseline.md` — recorded baseline with method + environment
+   (build flags, Bun/Next versions, gzip metric, D18b dev-stop procedure),
+   the per-route-limitation honesty note, budget table with headroom,
+   **lab-metrics procedure written but no invented LCP/INP/CLS numbers**
+   (none exist in this environment), image/font audit (3 raw `<img>`, 0
+   next/image; Google Fonts link render-blocking → ISSUE-035 handoffs),
+   and the rule that budget-moving PRs update the doc in the same commit.
+6. CI wiring: verify job gains `bun run perf:budget` after Build (one
+   workflow edit — coordinated with the ISSUE-004 restructure, no double
+   edit). package.json gains `perf:budget`.
+7. Negative tests on the REAL build artifacts: lowered
+   `sharedRootBudgetKB` 190 → 100 → **exit 1**; restored → exit 0;
+   `git diff` clean. Missing-manifest failure mode exits 1 with guidance.
+8. Post-close smoke: dev restarted → `:3000` 200, `/api/health` db up,
+   browser render 11 sections / no console errors / no overflow.
+
+## Evidence
+- Baseline build: exit 0 (70 static pages generated); artifacts re-measured
+  by the gate: `159.0 KB / 190 KB` ✓ and `1033.3 KB / 1150 KB` ✓ → exit 0.
+- Negative test pasted: shared ceiling lowered to 100 → gate output
+  "✗ BREACH shared root floor 159.0 KB / 100 KB" → exit 1; restored → exit 0.
+- `bun run lint` 0E/20W · `tsc --noEmit` clean · config JSON.parse OK.
+- CI job-green/red paste: not available (no runner here) — the gate's
+  local green/red runs above are the executable evidence; the CI step is
+  the same script on fresh CI artifacts.
+
+## Done when
+- [x] Baseline recorded in docs/perf-baseline.md (method + environment;
+      LCP/INP/CLS procedure documented, numbers honestly pending — none
+      fabricated)
+- [x] Budgets config + checker script exist; red-on-lowered-budget proven
+      (negative test on real artifacts); CI job wired after Build
+- [x] Image/font audit notes recorded; ISSUE-035 handoffs listed
+- [x] Budget-moving PRs must update docs/perf-baseline.md (rule stated in
+      the doc AND in the gate's breach message)
+- [x] `bun run lint` 0 errors · `bun run typecheck` exit 0 · no component
+      code churned (script + config + docs only)
+
+## Verification
+- `bun run perf:budget` (green, real artifacts) · negative-test run (red) ·
+  `bun run lint && bun run typecheck` · post-restart render smoke.
+
+## Honest residual
+- Per-route first-load JS attribution does not exist on Turbopack today;
+  the two aggregate ceilings are the gate until Next restores a per-route
+  manifest (extend the script then — never bypass).
+- Lab LCP/INP/CLS budgets not yet in perf-budgets.json (no lab run yet);
+  procedure + indicative spec values recorded in the baseline doc.

@@ -1,3 +1,27 @@
+## [ISSUE-024] — 2026-11-16 — Performance budgets in CI (artifact-measured, Next 16 Turbopack reality)
+
+- **Toolchain honesty**: the spec's per-route First Load JS source does not
+  exist on Next 16 Turbopack (no size columns in the build table, no
+  app-build-manifest.json). Gate pivoted to measuring artifacts directly;
+  per-route attribution documented as an honest limitation in
+  docs/perf-baseline.md.
+- **Real baseline build** (dev+watchdog stopped per D18b, build alone, dev
+  restarted on the fresh standalone afterwards): shared root floor 159.0 KB
+  gz (rootMainFiles+polyfill), total client tree 1033.3 KB gz (45 chunks).
+- **scripts/perf-budget.ts** + **perf-budgets.json**: gzip gate with ceilings
+  190 KB (shared root) / 1150 KB (total client) + rationale; heaviest-chunk
+  printout; exit 1 on breach/missing artifacts. Negative test on real
+  artifacts: ceiling lowered → exit 1, restored → exit 0.
+- **CI**: `bun run perf:budget` step in the verify job after Build;
+  `perf:budget` added to package.json.
+- **docs/perf-baseline.md**: method + environment contract, budget table
+  with headroom rationale, lab-metrics procedure written (LCP/INP/CLS
+  numbers honestly pending — none invented), image/font audit with
+  ISSUE-035 handoffs, budget-move rule enforced in the breach message.
+- **Evidence**: lint 0E/20W · tsc clean · green/red gate runs pasted in the
+  issue · post-restart smoke: :3000 200, /api/health db up, 11 sections,
+  zero console errors.
+
 ## [ISSUE-005] — 2026-11-16 — Release flow: tag-driven GHCR publishing + release changelog + bump discipline
 
 - **release.yml** created: tag push `v*.*.*` only; Buildx build (local load,
