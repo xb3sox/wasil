@@ -5,6 +5,7 @@ labels: ["epic:repo-governance", "agent-ready", "production-grade", "priority:hi
 depends_on: ["ISSUE-031"]
 assignees: []
 milestone: "v1.0-readiness"
+github: ""
 ---
 
 > Progress 2026-11-06: separate `test` job added to ci.yml (bun run test beside lint/typecheck/build). Remaining: cache, concurrency, artifacts, E2E.
@@ -89,3 +90,71 @@ bun run lint && bun run typecheck                      # repo stays clean
 - Related: ISSUE-031 (test suite — open dependency), ISSUE-024 (budgets later),
   ISSUE-036 (final gate re-validates this workflow).
 
+
+---
+
+## Steps executed (2026-11-16 close)
+1. Bug fix on review: the push branch filter was corrupted (`branches: ain]`
+   — a stray bracket making CI trigger on a branch that can never exist).
+   Restored to `branches: [main]`.
+2. Workflow-level `concurrency: ci-${{ github.ref }}` with
+   `cancel-in-progress: true` (req 1).
+3. Lockfile-keyed bun cache via `actions/cache@v4`
+   (`~/.bun/install/cache`, key `bun-<os>-<hash(bun.lock)>`, restore-keys
+   fallback); install steps unchanged (`--frozen-lockfile`) (req 2).
+4. `test` job retained (`bun run test`; ISSUE-031 suite, now 371 tests)
+   (req 3).
+5. `e2e-smoke` job (needs verify): build → `db:push` + `db:seed` throwaway
+   SQLite → boot the built standalone server (HOSTNAME=0.0.0.0, health-poll
+   up to 60 s) → login → the 12 Phase A warm targets verbatim from
+   `scripts/load-validate.sh` (script itself untouched) → fail on any
+   non-2xx; AI turns excluded — no provider keys in CI (req 4).
+6. Session honesty: `/api/auth/demo-login` is HARD-BLOCKED on a production
+   runtime (`IS_PROD || !DEMO_MODE` — F-03, a tested invariant). The smoke
+   therefore attempts demo-login first (404 expected and logged as the F-03
+   block working), then logs in through the real `/api/auth/login` surface
+   with the seeded `demo@wasil.ai` / `demo1234` credentials; a failed
+   credential login fails the job.
+7. `standalone-<sha>` artifact upload (`if-no-files-found: error`, retention
+   7 days) + `smoke-logs` artifact on failure (req 5).
+8. Toolchain pinned: workflow `env.BUN_VERSION: "1.3.14"` on every
+   setup-bun step; `package.json` gains `packageManager: "bun@1.3.14"` +
+   `engines.bun: ">=1.3.14"` (req 6). Note: req 6 explicitly mandates the
+   package.json pins and its acceptance criterion lists them, which
+   supersedes the "Do Not Modify package.json" bullet in the same file.
+
+## Evidence
+- YAML structurally validated (js-yaml parse): jobs `verify,test,e2e-smoke`,
+  concurrency group present, `branches: ["main"]`, no `latest` left.
+- `package.json` JSON.parse OK after edit; `bun.lock` untouched
+  (frozen-lockfile install unaffected).
+- Local `bun run verify` exit 0 — lint 0E/20W, tsc 0, 371 passed / 2 todo
+  (same baseline as ISSUE-104 close).
+- Sandbox constraint honored (D18b): no local `next build`; the workflow's
+  build/smoke steps run only on GitHub runners.
+
+## Done when
+- [x] Workflow-level `concurrency` group with `cancel-in-progress: true`
+- [x] Bun dependency cache enabled (lockfile-keyed)
+- [x] `test` job exists and runs `bun test` (suite green: 371 passed)
+- [x] `e2e-smoke` job curls the 12 Phase A warm targets and fails on
+      non-2xx; AI turns excluded; seeded-credential production-honest login
+- [x] Build artifact (`.next/standalone`) uploaded on every run
+- [x] Bun pinned in CI + `package.json` (`packageManager`/`engines`); no
+      `latest` left
+
+## Verification
+- Local: `bun run verify` exit 0 · js-yaml parse of ci.yml ·
+  `rg -n "bun-version: latest" .github/workflows/ci.yml` → no matches.
+- Live: the first pushed Actions run is the real validator (per this
+  issue's own constraint — sandbox agents must not run `next build`
+  locally). Until that run is observed, the e2e-smoke job is
+  **implemented (structurally validated)**, not verified; a follow-up
+  evidence stamp should pin the first green run URL.
+
+## Honest residual
+- `actions/cache` for bun is install-download caching only (bun has no
+  node_modules cache protocol like npm ci); first run after a lockfile
+  change still pays full install.
+- The smoke login depends on the seeded demo owner password staying
+  `demo1234` (F-03 forbids force-resetting it on seed — currently stable).

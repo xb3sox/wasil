@@ -5,6 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+# ISSUE-004: rapid pushes to the same ref cancel superseded runs instead of
+# piling up queued runner minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Toolchain pin (ISSUE-004 req 6): mirrored in package.json
+# (packageManager + engines.bun). Never float on `latest`.
+env:
+  BUN_VERSION: "1.3.14"
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -13,13 +24,29 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: ${{ env.BUN_VERSION }}
+
+      # ISSUE-004 req 2: lockfile-keyed bun download cache; the install step
+      # itself stays untouched (--frozen-lockfile).
+      - name: Cache bun installs
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Prisma generate
         run: bun run db:generate
+
+      # ISSUE-022: AR/EN dict parity — a missing key is an error, not a
+      # silent Arabic fallback (D11). Ban-list warnings are non-failing here
+      # (--strict reserved for a later hardening pass).
+      - name: i18n AR/EN parity
+        run: bun run i18n:check
 
       - name: Lint
         run: bun run lint
@@ -34,6 +61,15 @@ jobs:
           # Keep CI honest: no demo data, no auth secret needed at build time.
           DEMO_MODE: "false"
 
+      # ISSUE-004 req 5: the standalone artifact is downloadable on every run.
+      - name: Upload standalone artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ github.sha }}
+          path: .next/standalone
+          retention-days: 7
+          if-no-files-found: error
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -41,7 +77,15 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Cache bun installs
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -52,3 +96,118 @@ jobs:
       # globalSetup creates a throwaway SQLite DB (prisma db push) and removes it on teardown.
       - name: Test
         run: bun run test
+
+  # ISSUE-004 req 4: boot the built server and prove every Phase A warm
+  # target answers 2xx (lint+types green has shipped 500s before). Mirrors
+  # scripts/load-validate.sh's route list verbatim (the script itself is
+  # never edited). AI turns are excluded — no provider keys in CI (D18b).
+  #
+  # Session note: /api/auth/demo-login is HARD-BLOCKED in production
+  # (route guard `IS_PROD || !DEMO_MODE` — F-03, and that block is itself a
+  # tested invariant we will not circumvent). The smoke therefore logs in
+  # with the seeded demo credentials via the real /api/auth/login surface,
+  # falling back to demo-login only when it is reachable (non-prod runtime).
+  e2e-smoke:
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Cache bun installs
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Prisma generate
+        run: bun run db:generate
+
+      - name: Build
+        run: bun run build
+        env:
+          DATABASE_URL: file:./smoke.db
+          DEMO_MODE: "false"
+
+      # Throwaway SQLite for the smoke run (schema + demo users, incl. the
+      # public-demo widget agent and demo@wasil.ai/demo1234).
+      - name: Prepare smoke database
+        run: |
+          bun run db:push
+          bun run db:seed
+        env:
+          DATABASE_URL: file:${{ github.workspace }}/smoke.db
+
+      - name: Boot built server
+        run: |
+          cd .next/standalone
+          DATABASE_URL="file:${{ github.workspace }}/smoke.db" \
+          DEMO_MODE="false" \
+          HOSTNAME=0.0.0.0 \
+          PORT=3000 \
+          nohup bun server.js > "${{ github.workspace }}/smoke-server.log" 2>&1 &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 http://localhost:3000/api/health || true)
+            if [ "$code" = "200" ]; then echo "server healthy after ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::server never became healthy"
+          tail -50 "${{ github.workspace }}/smoke-server.log"
+          exit 1
+
+      - name: Smoke Phase A (login + 12 warm targets)
+        run: |
+          set -eu
+          JAR=smoke-cookies.txt
+          BASE=http://localhost:3000
+
+          # 1) demo-login first (matches load-validate.sh); expected 404 on a
+          #    production runtime — that is the F-03 block working, not a bug.
+          login_code=$(curl -s -c "$JAR" -X POST "$BASE/api/auth/demo-login" \
+            -H 'Content-Type: application/json' -d '{}' -o login1.json -w "%{http_code}")
+          echo "demo-login -> $login_code (404 expected on prod runtime)"
+
+          # 2) real credential login (seeded demo@wasil.ai / demo1234) — the
+          #    production-honest session path; must succeed or the smoke fails.
+          cred_code=$(curl -s -c "$JAR" -b "$JAR" -X POST "$BASE/api/auth/login" \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"demo@wasil.ai","password":"demo1234"}' \
+            -o login2.json -w "%{http_code}")
+          echo "credential login -> $cred_code"
+          if [ "$cred_code" != "200" ]; then
+            echo "::error::credential login failed"
+            cat login2.json
+            tail -30 smoke-server.log || true
+            exit 1
+          fi
+
+          # 3) Phase A warm targets — load-validate.sh list, verbatim.
+          fail=0
+          for r in "/api/auth/me" "/api/org/memberships" "/api/notifications" "/api/conversations" \
+                   "/api/usage/summary" "/api/onboarding" "/api/analytics/overview?range=7d" \
+                   "/api/config" "/api/health" "/" "/chat/public-demo" "/help"; do
+            c=$(curl -s -b "$JAR" -o /dev/null -w "%{http_code}" --max-time 60 "$BASE$r")
+            echo "  $r -> $c"
+            case "$c" in 2*) ;; *) fail=$((fail+1)); echo "::error::non-2xx on $r (got $c)";; esac
+          done
+          echo "Phase A done: $fail failures"
+          [ "$fail" = "0" ] || exit 1
+
+      - name: Upload smoke logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs-${{ github.sha }}
+          path: |
+            smoke-server.log
+            smoke-cookies.txt
+          retention-days: 7
+          if-no-files-found: ignore
