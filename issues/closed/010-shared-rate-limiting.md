@@ -103,3 +103,51 @@ scripts/load-validate.sh   # if the hot path changed
   headers when TRUST_PROXY=false.
 - Related: ISSUE-017 (audit consumes this outcome — depends on it), ISSUE-013/014 touch
   `src/lib/server/*` in the same wave — coordinate on `config.ts`.
+
+---
+
+## Closure — 2026-11-16 (orchestrator + Task T-1 re-certification)
+
+Unified store selection landed and re-certified:
+
+1. **One source of truth**: `ratelimit-async.ts` reads `REDIS_URL` from the zod
+   schema export (`./config`) — `rg "process.env.REDIS_URL" src/` → **0 matches**
+   outside `config.ts`'s whole-env `safeParse`. The ONE shared in-memory sliding
+   window (`memoryRateLimit`: bounded Map, MAX_BUCKETS 5000, opportunistic sweep)
+   lives in the async file; `ratelimit.ts` keeps its sync public signature
+   (20+ call sites untouched) and delegates; `rateLimitAsync` is a genuine
+   re-export. Sync-path design decision: stays in-memory even with REDIS_URL set
+   (Redis fixed-window INCR requires async; forcing 20 sync call sites async or
+   sync-over-Redis would change latency/failure semantics — documented in D31,
+   flipping later is mechanical).
+2. **Key registry single-source**: 36-row table in the `ratelimit-async.ts`
+   docstring (prefix | limit | identity | hits/window | entry) — all issue-listed
+   prefixes + 4 found by grep (`suggest:` `summarize:` `sessrev:` `sesslist:`),
+   every number derived from the actual call site; `verify:` dual-use documented
+   (userId vs IP identities never collide).
+3. **TRUST_PROXY degradation** (F-05 clientIp "local" shared bucket) byte-identical.
+4. **`.env.example`** REDIS_URL note states the final behavior.
+5. **D31** recorded in DECISIONS.md.
+
+**DoD evidence (exact commands)**
+- `bun run lint` → **0 errors / 20 warnings** (none from touched files) ·
+  `bun run typecheck` → exit 0 · `bun run test` → **38 files / 362 passed /
+  2 todo / 0 failures** (+8 pins in `tests/unit/ratelimit-store.test.ts`:
+  re-export identity, config-driven selection — sync never touches Redis even
+  when set, memory 429 + window recovery, Redis stub leg (`rl:` INCR, TTL
+  re-arm, singleton), dead-Redis fallback + breaker, sweep cap + live-bucket
+  survival, F-05 model).
+- Live 429 proof (post-restart, current source): 15× `POST /api/auth/login {}` →
+  **10× 400 admitted (body zod rejects before the credential check) + 5× 429** —
+  exact configured limit, hard stop after.
+- `scripts/load-validate.sh` → full pass: Phase A 0 failures, Phase B 0 failures
+  (4/4 real AI turns 200), Phase C 9 samples/8 min, verdict
+  `VALIDATION COMPLETE: A_fail=0 B_fail=0`.
+- **Redis leg: UNVERIFIED (honest)** — no redis-server/redis-cli binary in the
+  sandbox; installing violates the no-new-deps law. Adapter is pinned via the
+  node-redis stub; D31 records the blocker + the pre-deploy smoke recipe
+  (`REDIS_URL=redis://… ` + `redis-cli --scan --pattern 'rl:*'`).
+
+Known residuals (report-only, documented): `verify:` dual-use safe by identity;
+with REDIS_URL set a cluster's sync limiters stay per-instance (D31 trade-off);
+sweep window-mix edge pinned by test; `config.REDIS_URL` binds at boot.

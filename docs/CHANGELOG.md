@@ -1,3 +1,26 @@
+## [ISSUE-010] — 2026-11-16 — Rate limiting unified: config-driven store selection, 36-row key registry
+
+- **One source of truth**: `REDIS_URL` is consumed exclusively through the
+  zod-validated `config` export (the direct `process.env` read in
+  `ratelimit-async.ts` is gone; grep proof: 0 matches outside the schema).
+  The single shared in-memory sliding window (bounded Map, MAX_BUCKETS 5000,
+  opportunistic sweep) lives in `ratelimit-async.ts`; `ratelimit.ts` keeps its
+  sync public signature for 20+ call sites and delegates. Sync pair
+  deliberately stays in-memory even with REDIS_URL set (Redis fixed-window
+  INCR needs async; documented in D31, flip is mechanical later).
+- **Key registry single-source**: 36-row table (prefix | limit | identity |
+  hits/window | entry) in the module docstring — every limiter prefix in the
+  codebase including 4 found by grep; numbers derived from actual call sites.
+- **TRUST_PROXY** degradation (F-05 clientIp "local" bucket) byte-identical.
+- **Tests**: 8 new unit pins (`tests/unit/ratelimit-store.test.ts`) —
+  re-export identity, config-driven selection (sync never touches Redis even
+  when set), memory 429 + window recovery, Redis stub leg (`rl:` INCR, TTL
+  re-arm), dead-Redis fallback + 30s breaker, sweep cap, F-05 model.
+- **Verify**: lint 0 errors / 20 warnings · typecheck 0 · tests **362 passed
+  / 2 todo** · live 429 proof (10 admitted → hard 429s) · `load-validate.sh`
+  full pass (`A_fail=0 B_fail=0`) · Redis live leg honestly UNVERIFIED (no
+  binary in sandbox — blocker + pre-deploy smoke recipe in D31).
+
 ## [ISSUE-013] — 2026-11-16 — Auth hardening: cookie-only dashboard auth, revocation on demotion, threat model
 
 - **Bearer fallback removed (D30)**: the `Authorization: Bearer` acceptance

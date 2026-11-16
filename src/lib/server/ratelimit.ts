@@ -1,27 +1,35 @@
 import "server-only";
 import { TRUST_PROXY } from "./config";
+import { memoryRateLimit } from "./ratelimit-async";
 
-// In-memory sliding-window rate limiter (single-node sandbox; swap for Redis in prod clusters).
-const buckets = new Map<string, number[]>();
-
+/**
+ * Sync rate-limit facade (ISSUE-010 unified pair).
+ *
+ * This module exports the two limiter entry points by convention:
+ * - `rateLimit(key, limit, windowMs)` — SYNC, in-memory sliding window. 20+
+ *   call sites use it with a synchronous signature; it delegates to the ONE
+ *   shared memory store in ./ratelimit-async (same bounded Map, same 5000-key
+ *   ceiling, same sweep — no duplicate implementation).
+ * - `rateLimitAsync` — re-exported from ./ratelimit-async (Redis fixed window
+ *   with memory fallback + 30s breaker, selected via config.REDIS_URL).
+ *
+ * WHY THE SYNC PATH NEVER TOUCHES REDIS (D31): a Redis fixed window requires
+ * an INCR round-trip (async I/O); forcing that onto 20+ sync call sites would
+ * change every signature, and sync-over-Redis tricks would alter the latency
+ * and failure posture of hot paths. With REDIS_URL configured, async limiters
+ * become cluster-shared while sync limiters stay per-instance — the documented
+ * incremental trade-off, not a silent divergence. Both files read REDIS_URL
+ * from ./config ONLY.
+ *
+ * KEY REGISTRY: the single-source table (every limiter prefix, identity,
+ * limit/window) lives in the ./ratelimit-async module docstring — add new
+ * limiters there.
+ */
 export function rateLimit(key: string, limit: number, windowMs: number): { ok: boolean; retryAfterSec: number } {
-  const now = Date.now();
-  const arr = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
-  if (arr.length >= limit) {
-    const retryAfterSec = Math.ceil((windowMs - (now - arr[0])) / 1000);
-    buckets.set(key, arr);
-    return { ok: false, retryAfterSec };
-  }
-  arr.push(now);
-  buckets.set(key, arr);
-  if (buckets.size > 5000) {
-    // opportunistic cleanup
-    for (const [k, v] of buckets) {
-      if (v.every((t) => now - t > windowMs)) buckets.delete(k);
-    }
-  }
-  return { ok: true, retryAfterSec: 0 };
+  return memoryRateLimit(key, limit, windowMs);
 }
+
+export { rateLimitAsync } from "./ratelimit-async";
 
 export function clientIp(req: Request): string {
   // PROXY TRUST MODEL (F-05): x-real-ip / x-forwarded-for are trusted because
