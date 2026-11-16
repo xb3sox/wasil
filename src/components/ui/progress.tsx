@@ -1,9 +1,8 @@
 "use client"
 
 import * as React from "react"
-import * as ProgressPrimitive from "@radix-ui/react-progress"
-
 import { cn } from "@/lib/utils"
+import { Progress as ProgressPrimitive } from "radix-ui"
 
 function Progress({
   className,
@@ -24,7 +23,10 @@ function Progress({
       {...props}
     >
       {/* Width-based fill anchored to the inline-start edge — direction-safe
-          in RTL without translateX tricks. */}
+          in RTL without translateX tricks. Preset radix-nova's stock fill uses
+          translateX(-N%), which slides the bar the wrong way in RTL — the
+          project RTL law wins (logical utilities, no physical-direction
+          tricks), so the width-based fill is restored on the nova base. */}
       <ProgressPrimitive.Indicator
         data-slot="progress-indicator"
         className={cn("bg-primary h-full transition-all", indicatorClassName)}

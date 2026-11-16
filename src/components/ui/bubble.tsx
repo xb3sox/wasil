@@ -90,6 +90,7 @@ const bubbleReactionsVariants = cva(
         bottom: "bottom-0 translate-y-3/4",
       },
       align: {
+        // start/end (not left/right): reaction chips mirror to the reading edge in RTL.
         start: "start-3",
         end: "end-3",
       },

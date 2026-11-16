@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* Preset radix-nova (shadcn 4.x) base: nova keyframes/tokens for the updated
+   kit components. Brand palette + font chain below remain project-owned. */
+@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -66,6 +69,14 @@
      deleted) was wrongly assumed to provide it. Heights come from Radix. */
   --animate-accordion-up: accordion-up 0.2s ease-out;
   --animate-accordion-down: accordion-down 0.2s ease-out;
+  /* Preset radix-nova scale extensions: the kit's larger-surface radii
+     (empty states, cards, sheets) reference these; derived from --radius so
+     they track the brand 0.75rem base rather than a second magic number. */
+  --radius-3xl: calc(var(--radius) * 1.6);
+  --radius-4xl: calc(var(--radius) * 2);
+  /* Heading family token (nova kit references --font-heading): the brand
+     stack IS the heading face — Plex Arabic primary, Inter latin fallback. */
+  --font-heading: var(--font-wasil);
 
   @keyframes accordion-up {
     from {

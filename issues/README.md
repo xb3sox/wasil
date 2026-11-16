@@ -22,7 +22,8 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-103`.** (`ISSUE-102` = mission stamp exemption + route
+- **Next free ID: `ISSUE-104`.** (`ISSUE-103` = preset radix-nova adoption +
+  invariant reconciliation; `ISSUE-102` = mission stamp exemption + route
   tests; `ISSUE-101` = the registry-adoption plan re-filed from
   059 during ISSUE-100.) Check the master index below + `rg -i "keyword" issues/`
   before filing — no duplicates.
@@ -84,6 +85,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
+| ISSUE-103 | in-progress | 103-preset-nova-adoption.md | Preset radix-nova adoption (`shadcn apply bJMSkkrY`) + invariant reconciliation — nova is the new kit base; brand palette/font chain/RTL law/i18n re-landed (utils+layout+globals foundation, badge/alert/progress/spinner/select API re-landing, chart/calendar/sidebar/message-scroller/restored-from-HEAD, 3-agent RTL sweep incl. CommandDialog cmdk-Root crash fix), recharts 2/day-picker 9 pinned, cn pkg dropped, components.json rtl:true | EP9 | high | ISSUE-101 |
 | ISSUE-102 | closed | 102-mission-stamp-exemption-route-tests.md | Mission Control hardening wave: D28 bookkeeping exemption now covers `audit/` QA evidence screenshots (screenshot-only commit 3390ed2 no longer triggers a false verification-stamp drift banner; any `src/`/`tests/`/config change still does — pure `isBookkeepingOnly` predicate case-pinned) + `GET /api/mission` route contract pinned by tests/integration/mission-route.test.ts (9 tests: 401 auth gate isolated from CSRF, 200 full snapshot shape incl. 4 independent dimensions + D28 release-law equality end-to-end, `no-store`, 15s TTL cache, missing-state honest 500, stale-cache fallback 200) + doc drift reconciled (README ADR line D1–D19→D1–D28, DECISIONS index extended D20–D28, traceability-matrix D27/D28 postdate note, standing verification table refreshed 139→349). Audit-claim correction recorded: "ission] log prefix" verified FALSE against tree. Evidence: verify exit 0 (36 files / 349 passed / 2 todo), lint 0E/20W, tracker:verify green, stamp advanced via reconcile --with-tests | EP1 | high | ISSUE-099 |
 | ISSUE-100 | closed | 100-tracker-hygiene.md | Tracker hygiene executed: 33 stale folder duplicates deleted (30 open + 3 in-progress; every closed twin reality-verified against code before deletion), ISSUE-059 collision resolved (adoption plan re-filed as ISSUE-101 + redirect stub in closed/), ISSUE-046 drift fixed (single closed row; the 6b8dd37-era record's lastSeenAt claims proven never-landed and corrected in-file with the accurate 07b1b07 record), 2 false closures re-opened per tracker protocol (022: CI step unmet; 035: fonts never landed + tailwind.config.ts resurrected by 6b8dd37), 8 index rows flipped open→closed against code reality (007/009/017/020/023/025/026/033), reconcile guard extended to flag ANY issue number spanning >1 folder, index re-verified line-by-line vs folders. Bookkeeping-only (D28 exemption — no code changes) | EP1 | medium | ISSUE-098 |
 | ISSUE-101 | open | 101-shadcn-full-registry-adoption.md | shadcn/ui full-registry adoption plan of record — re-filed from ISSUE-059 to resolve the ID collision (content unchanged; redirect stub in closed/) | EP9 | high | ISSUE-044, ISSUE-053, ISSUE-055 |
