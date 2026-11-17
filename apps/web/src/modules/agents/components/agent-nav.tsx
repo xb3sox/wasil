@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
@@ -12,15 +13,19 @@ import { toast } from "@workspace/ui-web/toast";
 import { pathsConfig } from "~/config/paths";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
-interface AgentDetailResponse {
-  agent: {
-    id: string;
-    name: string;
-    slug: string;
-    status: string;
-    currentReleaseId: string | null;
-  };
-}
+const agentDetailSchema = z.object({
+  agent: z.object({
+    id: z.string(),
+    name: z.string(),
+    slug: z.string(),
+    status: z.string(),
+    currentReleaseId: z.string().nullable(),
+  }),
+});
+
+const apiErrorSchema = z.object({
+  message: z.string().optional(),
+});
 
 export function AgentNav({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
@@ -38,7 +43,7 @@ export function AgentNav({ agentId }: { agentId: string }) {
         credentials: "include",
       });
       if (!res.ok) throw new Error("Failed to load agent");
-      return (await res.json()) as AgentDetailResponse;
+      return agentDetailSchema.parse(await res.json());
     },
   });
 
@@ -54,18 +59,23 @@ export function AgentNav({ agentId }: { agentId: string }) {
         },
       );
       if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as {
-          message?: string;
-        } | null;
-        throw new Error(err?.message ?? `Publish failed (${res.status})`);
+        const parsedErr = apiErrorSchema.safeParse(
+          await res.json().catch(() => null),
+        );
+        throw new Error(
+          parsedErr.success && parsedErr.data.message
+            ? parsedErr.data.message
+            : `Publish failed (${res.status})`,
+        );
       }
       return res.json();
     },
     onSuccess: async () => {
-      toast.add({ title: "Release published", type: "success" });
-      await queryClient.invalidateQueries({
-        queryKey: ["agent", orgId, agentId],
-      });
+      toast.add({ title: t("agents.releasePublished"), type: "success" });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["agent", orgId, agentId] }),
+        queryClient.invalidateQueries({ queryKey: ["agents", orgId] }),
+      ]);
     },
     onError: (error: Error) => {
       toast.add({ title: error.message, type: "error" });
@@ -98,7 +108,7 @@ export function AgentNav({ agentId }: { agentId: string }) {
             </Badge>
           )}
         </div>
-        <nav aria-label="Agent sections" className="flex flex-wrap gap-2">
+        <nav aria-label={t("agents.navLabel")} className="flex flex-wrap gap-2">
           {links.map((item) => {
             const active = pathname.endsWith(item.href);
             return (

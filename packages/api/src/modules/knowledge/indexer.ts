@@ -1,4 +1,6 @@
-import { and, eq, ne, sql } from "@workspace/db";
+import * as z from "zod";
+
+import { and, asc, eq, ne, sql } from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
@@ -6,8 +8,8 @@ import { getSignedUrl } from "@workspace/storage/server";
 
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
-import { UnpdfDocumentParser } from "./parser";
-import { PgVectorStoreAdapter } from "./vector-store";
+import { createUnpdfDocumentParser } from "./parser";
+import { createPgVectorStore } from "./vector-store";
 
 import type {
   IDocumentParser,
@@ -16,6 +18,13 @@ import type {
 } from "../core/contracts";
 
 const MAX_ATTEMPTS = 3;
+
+const claimedJobRowSchema = z.object({
+  id: z.string(),
+  workspace_id: z.string(),
+  source_id: z.string(),
+  attempts: z.number(),
+});
 
 export interface IndexerDependencies {
   parser?: IDocumentParser;
@@ -42,9 +51,9 @@ export async function processSourceIngestion(
   deps: IndexerDependencies = {},
 ): Promise<IngestionOutcome> {
   const workspaceId = assertWorkspaceId(input.workspaceId);
-  const parser = deps.parser ?? new UnpdfDocumentParser();
+  const parser = deps.parser ?? createUnpdfDocumentParser();
   const embedder = deps.embedder ?? createDefaultEmbeddingProvider();
-  const vectorStore = deps.vectorStore ?? new PgVectorStoreAdapter();
+  const vectorStore = deps.vectorStore ?? createPgVectorStore();
 
   const [source] = await db
     .select()
@@ -114,35 +123,82 @@ export async function processSourceIngestion(
       .limit(1);
 
     if (duplicate) {
-      await db
-        .update(dataSource)
-        .set({
-          status: "ready",
-          contentHash: parsed.contentHash,
-          totalChunks: duplicate.totalChunks,
-          totalTokens: duplicate.totalTokens,
-          lastSyncedAt: new Date(),
-        })
-        .where(eq(dataSource.id, source.id));
+      const clonedCount = await db.transaction(async (tx) => {
+        const existingChunks = await tx
+          .select()
+          .from(documentChunk)
+          .where(
+            and(
+              eq(documentChunk.workspaceId, workspaceId),
+              eq(documentChunk.sourceId, duplicate.id),
+            ),
+          )
+          .orderBy(asc(documentChunk.chunkIndex));
 
-      if (input.jobId) {
-        await db
-          .update(ingestionJob)
-          .set({ status: "completed", completedAt: new Date() })
-          .where(eq(ingestionJob.id, input.jobId));
-      }
+        await tx
+          .delete(documentChunk)
+          .where(
+            and(
+              eq(documentChunk.workspaceId, workspaceId),
+              eq(documentChunk.sourceId, source.id),
+            ),
+          );
+
+        if (existingChunks.length > 0) {
+          await tx.insert(documentChunk).values(
+            existingChunks.map((chunk) => ({
+              sourceId: source.id,
+              workspaceId,
+              agentId: source.agentId,
+              chunkIndex: chunk.chunkIndex,
+              content: chunk.content,
+              tokenCount: chunk.tokenCount,
+              pageNumber: chunk.pageNumber,
+              heading: chunk.heading,
+              embedding: chunk.embedding,
+            })),
+          );
+        }
+
+        await tx
+          .update(dataSource)
+          .set({
+            status: "ready",
+            contentHash: parsed.contentHash,
+            embeddingModel: duplicate.embeddingModel,
+            embeddingDimensions: duplicate.embeddingDimensions,
+            totalChunks: existingChunks.length,
+            totalTokens: duplicate.totalTokens,
+            lastSyncedAt: new Date(),
+          })
+          .where(eq(dataSource.id, source.id));
+
+        if (input.jobId) {
+          await tx
+            .update(ingestionJob)
+            .set({ status: "completed", completedAt: new Date() })
+            .where(eq(ingestionJob.id, input.jobId));
+        }
+
+        return existingChunks.length;
+      });
 
       logger.info(
-        { workspaceId, sourceId: source.id, duplicateOf: duplicate.id },
-        "Skipped duplicate content ingestion",
+        {
+          workspaceId,
+          sourceId: source.id,
+          duplicateOf: duplicate.id,
+          clonedChunks: clonedCount,
+        },
+        "Reused existing embeddings for duplicate content ingestion",
       );
 
       return {
         sourceId: source.id,
         status: "ready",
         deduplicated: true,
-        totalChunks: 0,
-        totalTokens: 0,
+        totalChunks: clonedCount,
+        totalTokens: duplicate.totalTokens,
       };
     }
 
@@ -234,43 +290,51 @@ async function markFailed(
   jobId: string | undefined,
   errorMessage: string,
 ) {
+  if (jobId) {
+    const [job] = await db
+      .select({ attempts: ingestionJob.attempts })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, jobId))
+      .limit(1);
+
+    const canRetry = job !== undefined && job.attempts < MAX_ATTEMPTS;
+
+    await db
+      .update(ingestionJob)
+      .set({
+        status: canRetry ? "queued" : "failed",
+        errorMessage,
+        completedAt: canRetry ? null : new Date(),
+      })
+      .where(eq(ingestionJob.id, jobId));
+
+    await db
+      .update(dataSource)
+      .set({ status: canRetry ? "pending" : "failed" })
+      .where(eq(dataSource.id, sourceId));
+    return;
+  }
+
   await db
     .update(dataSource)
     .set({ status: "failed" })
     .where(eq(dataSource.id, sourceId));
-
-  if (jobId) {
-    await db
-      .update(ingestionJob)
-      .set({
-        status: "failed",
-        errorMessage,
-        completedAt: new Date(),
-      })
-      .where(eq(ingestionJob.id, jobId));
-  }
-}
-
-interface ClaimedJobRow {
-  id: string;
-  workspace_id: string;
-  source_id: string;
-  attempts: number;
 }
 
 export async function claimAndProcessNextJob(
   deps: IndexerDependencies = {},
 ): Promise<IngestionOutcome | null> {
   const claimed = await db.transaction(async (tx) => {
-    const rows = (await tx.execute(sql`
+    const rawRows = await tx.execute(sql`
       SELECT id, workspace_id, source_id, attempts
       FROM ingestion_job
       WHERE status = 'queued' AND attempts < ${MAX_ATTEMPTS}
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
-    `)) as unknown as ClaimedJobRow[];
+    `);
 
+    const rows = z.array(claimedJobRowSchema).parse(rawRows);
     const job = rows[0];
     if (!job) return null;
 

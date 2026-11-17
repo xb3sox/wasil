@@ -100,6 +100,25 @@
     "chunkStats": "{{chunks}} fragmentos · {{tokens}} tokens",
     "strictToggle": "Umbral estricto (0.75)",
     "strictHint": "Actívalo para verificar el rechazo ante coincidencias débiles.",
-    "playgroundEmpty": "Haz una pregunta para probar citas verificadas o rechazo fuera de dominio."
+    "playgroundEmpty": "Haz una pregunta para probar citas verificadas o rechazo fuera de dominio.",
+    "agentCreated": "Agente creado",
+    "releasePublished": "Versión publicada",
+    "uploadReady": "PDF indexado y listo para búsqueda",
+    "sourceDeleted": "Fuente eliminada",
+    "fileTooLarge": "El PDF supera el límite de 25 MB.",
+    "invalidPdf": "Solo se admiten archivos PDF.",
+    "retryIndex": "Reintentar indexación",
+    "navLabel": "Secciones del agente",
+    "deleteSourceLabel": "Eliminar {{name}}",
+    "messageLabel": "Mensaje del playground",
+    "messagePlaceholder": "Haz una pregunta a tu agente...",
+    "sendMessage": "Enviar mensaje",
+    "citationsHeading": "Citas verificadas",
+    "newConversation": "Nueva conversación",
+    "overviewTitle": "Configuración del agente",
+    "overviewDescription": "Versión activa y ajustes de prompt para {{slug}}.",
+    "modelLabel": "Modelo",
+    "temperatureLabel": "Temperatura",
+    "refusalPhraseLabel": "Frase de rechazo"
   }
 }

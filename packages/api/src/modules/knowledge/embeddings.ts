@@ -20,49 +20,43 @@ const DEFAULT_MODEL = "text-embedding-3-small";
 const DEFAULT_DIMENSIONS = 1536;
 const EMBED_TIMEOUT_MS = 10_000;
 
-export class OpenAIEmbeddingAdapter implements IEmbeddingProvider {
-  private readonly modelName: string;
-  private readonly dimensions: number;
+export function createOpenAIEmbeddingProvider(
+  modelName = DEFAULT_MODEL,
+  dimensions = DEFAULT_DIMENSIONS,
+): IEmbeddingProvider {
+  return {
+    getDimensions: () => dimensions,
+    async generateEmbeddings(
+      input: GenerateEmbeddingInput,
+    ): Promise<GenerateEmbeddingOutput> {
+      const parsed = generateEmbeddingInputSchema.parse(input);
+      assertWorkspaceId(parsed.workspaceId);
 
-  constructor(modelName = DEFAULT_MODEL, dimensions = DEFAULT_DIMENSIONS) {
-    this.modelName = modelName;
-    this.dimensions = dimensions;
-  }
+      const model = parsed.model ?? modelName;
 
-  getDimensions(): number {
-    return this.dimensions;
-  }
+      try {
+        const result = await embedMany({
+          model: openai.embedding(model),
+          values: parsed.texts,
+          abortSignal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
+        });
 
-  async generateEmbeddings(
-    input: GenerateEmbeddingInput,
-  ): Promise<GenerateEmbeddingOutput> {
-    const parsed = generateEmbeddingInputSchema.parse(input);
-    assertWorkspaceId(parsed.workspaceId);
-
-    const model = parsed.model ?? this.modelName;
-
-    try {
-      const result = await embedMany({
-        model: openai.embedding(model),
-        values: parsed.texts,
-        abortSignal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
-      });
-
-      const totalTokens = result.usage?.tokens ?? 0;
-      return {
-        model,
-        totalTokens,
-        embeddings: result.embeddings.map((embedding, idx) => ({
-          embedding,
-          tokenCount: estimateTokens(parsed.texts[idx] ?? ""),
-        })),
-      };
-    } catch (error) {
-      throw new EmbeddingProviderError(
-        error instanceof Error ? error.message : "Embedding request failed",
-      );
-    }
-  }
+        const totalTokens = result.usage?.tokens ?? 0;
+        return {
+          model,
+          totalTokens,
+          embeddings: result.embeddings.map((embedding, idx) => ({
+            embedding,
+            tokenCount: estimateTokens(parsed.texts[idx] ?? ""),
+          })),
+        };
+      } catch (error) {
+        throw new EmbeddingProviderError(
+          error instanceof Error ? error.message : "Embedding request failed",
+        );
+      }
+    },
+  };
 }
 
 /**
@@ -101,56 +95,51 @@ const STOP_WORDS = new Set([
   "with",
 ]);
 
-export class DeterministicEmbeddingAdapter implements IEmbeddingProvider {
-  private readonly dimensions: number;
+export function createDeterministicEmbeddingProvider(
+  dimensions = DEFAULT_DIMENSIONS,
+): IEmbeddingProvider {
+  return {
+    getDimensions: () => dimensions,
+    async generateEmbeddings(
+      input: GenerateEmbeddingInput,
+    ): Promise<GenerateEmbeddingOutput> {
+      const parsed = generateEmbeddingInputSchema.parse(input);
+      assertWorkspaceId(parsed.workspaceId);
 
-  constructor(dimensions = DEFAULT_DIMENSIONS) {
-    this.dimensions = dimensions;
-  }
+      let totalTokens = 0;
+      const embeddings = parsed.texts.map((text) => {
+        const vec = Array.from({ length: dimensions }, () => 0);
+        const tokens = text
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, " ")
+          .split(/\s+/)
+          .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 
-  getDimensions(): number {
-    return this.dimensions;
-  }
+        for (const token of tokens) {
+          const hash = createHash("sha256").update(token).digest();
+          const idx = hash.readUInt16BE(0) % dimensions;
+          vec[idx] = (vec[idx] ?? 0) + 1;
+        }
 
-  async generateEmbeddings(
-    input: GenerateEmbeddingInput,
-  ): Promise<GenerateEmbeddingOutput> {
-    const parsed = generateEmbeddingInputSchema.parse(input);
-    assertWorkspaceId(parsed.workspaceId);
+        const norm = Math.sqrt(vec.reduce((sum, v) => sum + v * v, 0)) || 1;
+        const normalized = vec.map((v) => v / norm);
+        const tokenCount = estimateTokens(text);
+        totalTokens += tokenCount;
+        return { embedding: normalized, tokenCount };
+      });
 
-    let totalTokens = 0;
-    const embeddings = parsed.texts.map((text) => {
-      const vec = Array.from({ length: this.dimensions }, () => 0);
-      const tokens = text
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, " ")
-        .split(/\s+/)
-        .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
-
-      for (const token of tokens) {
-        const hash = createHash("sha256").update(token).digest();
-        const idx = hash.readUInt16BE(0) % this.dimensions;
-        vec[idx] = (vec[idx] ?? 0) + 1;
-      }
-
-      const norm = Math.sqrt(vec.reduce((sum, v) => sum + v * v, 0)) || 1;
-      const normalized = vec.map((v) => v / norm);
-      const tokenCount = estimateTokens(text);
-      totalTokens += tokenCount;
-      return { embedding: normalized, tokenCount };
-    });
-
-    return {
-      model: "deterministic-test-1536",
-      totalTokens,
-      embeddings,
-    };
-  }
+      return {
+        model: "deterministic-test-1536",
+        totalTokens,
+        embeddings,
+      };
+    },
+  };
 }
 
 export function createDefaultEmbeddingProvider(): IEmbeddingProvider {
   if (env.OPENAI_API_KEY) {
-    return new OpenAIEmbeddingAdapter();
+    return createOpenAIEmbeddingProvider();
   }
-  return new DeterministicEmbeddingAdapter();
+  return createDeterministicEmbeddingProvider();
 }

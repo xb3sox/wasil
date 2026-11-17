@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
@@ -24,15 +25,23 @@ import { toast } from "@workspace/ui-web/toast";
 import { pathsConfig } from "~/config/paths";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
-interface AgentRecord {
-  id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  status: string;
-  currentReleaseId: string | null;
-  createdAt: string;
-}
+const agentRecordSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  description: z.string().nullable(),
+  status: z.string(),
+  currentReleaseId: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+const agentsListSchema = z.object({
+  agents: z.array(agentRecordSchema),
+});
+
+const apiErrorSchema = z.object({
+  message: z.string().optional(),
+});
 
 function toSlug(value: string): string {
   return value
@@ -64,7 +73,7 @@ export function AgentsView() {
         credentials: "include",
       });
       if (!res.ok) throw new Error(`Failed to load agents (${res.status})`);
-      return (await res.json()) as { agents: AgentRecord[] };
+      return agentsListSchema.parse(await res.json());
     },
   });
 
@@ -81,15 +90,19 @@ export function AgentsView() {
         }),
       });
       if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as {
-          message?: string;
-        } | null;
-        throw new Error(err?.message ?? `Create failed (${res.status})`);
+        const parsedErr = apiErrorSchema.safeParse(
+          await res.json().catch(() => null),
+        );
+        throw new Error(
+          parsedErr.success && parsedErr.data.message
+            ? parsedErr.data.message
+            : `Create failed (${res.status})`,
+        );
       }
       return res.json();
     },
     onSuccess: async () => {
-      toast.add({ title: "Agent created", type: "success" });
+      toast.add({ title: t("agents.agentCreated"), type: "success" });
       setName("");
       setSlug("");
       await queryClient.invalidateQueries({ queryKey: ["agents", orgId] });

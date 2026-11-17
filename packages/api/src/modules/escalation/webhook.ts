@@ -9,9 +9,10 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
 
+import { env } from "../../env";
 import { localize } from "../../middleware";
 import { onError } from "../../utils/on-error";
-import { ChatwootEscalationAdapter } from "./chatwoot-adapter";
+import { createChatwootEscalationAdapter } from "./chatwoot-adapter";
 
 const chatwootPayloadSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
@@ -27,8 +28,8 @@ const chatwootPayloadSchema = z.object({
 });
 
 export function createEscalationRouter(webhookSecret?: string) {
-  const adapter = new ChatwootEscalationAdapter({
-    webhookSecret: webhookSecret ?? process.env.CHATWOOT_WEBHOOK_SECRET ?? "",
+  const adapter = createChatwootEscalationAdapter({
+    webhookSecret: webhookSecret ?? env.CHATWOOT_WEBHOOK_SECRET ?? "",
     liveSyncEnabled: false,
   });
 
@@ -47,7 +48,17 @@ export function createEscalationRouter(webhookSecret?: string) {
         });
       }
 
-      const parsed = chatwootPayloadSchema.safeParse(JSON.parse(rawBody));
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(rawBody);
+      } catch {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "escalation.invalid_payload",
+          message: "Malformed Chatwoot webhook JSON",
+        });
+      }
+
+      const parsed = chatwootPayloadSchema.safeParse(rawJson);
       if (!parsed.success) {
         throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
           code: "escalation.invalid_payload",
@@ -71,29 +82,28 @@ export function createEscalationRouter(webhookSecret?: string) {
         return c.json({ ignored: true, reason: "unmapped_conversation" }, 202);
       }
 
-      const [existingDelivery] = await db
-        .select({ id: webhookDelivery.id })
-        .from(webhookDelivery)
-        .where(
-          and(
-            eq(webhookDelivery.provider, "chatwoot"),
-            eq(webhookDelivery.deliveryId, data.id),
-          ),
-        )
-        .limit(1);
+      const payloadHash = createHash("sha256").update(rawBody).digest("hex");
+      const [inserted] = await db
+        .insert(webhookDelivery)
+        .values({
+          workspaceId: mapping.workspaceId,
+          provider: "chatwoot",
+          deliveryId: data.id,
+          status: "processed",
+          payloadHash,
+        })
+        .onConflictDoNothing({
+          target: [
+            webhookDelivery.workspaceId,
+            webhookDelivery.provider,
+            webhookDelivery.deliveryId,
+          ],
+        })
+        .returning({ id: webhookDelivery.id });
 
-      if (existingDelivery) {
+      if (!inserted) {
         return c.json({ deduplicated: true, deliveryId: data.id }, 200);
       }
-
-      const payloadHash = createHash("sha256").update(rawBody).digest("hex");
-      await db.insert(webhookDelivery).values({
-        workspaceId: mapping.workspaceId,
-        provider: "chatwoot",
-        deliveryId: data.id,
-        status: "processed",
-        payloadHash,
-      });
 
       logger.info(
         {

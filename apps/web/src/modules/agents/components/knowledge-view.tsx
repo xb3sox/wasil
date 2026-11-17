@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
 import { Badge } from "@workspace/ui-web/badge";
@@ -21,15 +22,31 @@ import { toast } from "@workspace/ui-web/toast";
 
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
-interface SourceRecord {
-  id: string;
-  name: string;
-  type: string;
-  status: string;
-  totalChunks: number;
-  totalTokens: number;
-  createdAt: string;
-}
+const MAX_PDF_BYTES = 25 * 1024 * 1024;
+
+const sourceRecordSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+  status: z.string(),
+  totalChunks: z.number(),
+  totalTokens: z.number(),
+  createdAt: z.string(),
+});
+
+const sourcesListSchema = z.object({
+  sources: z.array(sourceRecordSchema),
+});
+
+const uploadUrlResponseSchema = z.object({
+  sourceId: z.string(),
+  uploadUrl: z.string().url(),
+});
+
+const apiErrorSchema = z.object({
+  message: z.string().optional(),
+  errorMessage: z.string().optional(),
+});
 
 export function KnowledgeView({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
@@ -47,12 +64,55 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
         { credentials: "include" },
       );
       if (!res.ok) throw new Error(`Failed to load sources (${res.status})`);
-      return (await res.json()) as { sources: SourceRecord[] };
+      return sourcesListSchema.parse(await res.json());
+    },
+  });
+
+  const reprocessMutation = useMutation({
+    mutationFn: async (sourceId: string) => {
+      const res = await fetch(
+        `/api/organizations/${orgId}/agents/${agentId}/sources/${sourceId}/process`,
+        {
+          method: "POST",
+          credentials: "include",
+        },
+      );
+      if (!res.ok) {
+        const err = apiErrorSchema.safeParse(
+          await res.json().catch(() => null),
+        );
+        throw new Error(
+          err.success
+            ? (err.data.errorMessage ?? err.data.message ?? "Processing failed")
+            : "Processing failed",
+        );
+      }
+      return res.json();
+    },
+    onSuccess: async () => {
+      toast.add({ title: t("agents.uploadReady"), type: "success" });
+      await queryClient.invalidateQueries({
+        queryKey: ["sources", orgId, agentId],
+      });
+    },
+    onError: (error: Error) => {
+      toast.add({ title: error.message, type: "error" });
     },
   });
 
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
+      if (file.size > MAX_PDF_BYTES) {
+        throw new Error(t("agents.fileTooLarge"));
+      }
+      if (
+        file.type &&
+        file.type !== "application/pdf" &&
+        !file.name.toLowerCase().endsWith(".pdf")
+      ) {
+        throw new Error(t("agents.invalidPdf"));
+      }
+
       const initRes = await fetch(
         `/api/organizations/${orgId}/agents/${agentId}/sources/upload-url`,
         {
@@ -67,16 +127,19 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
         },
       );
       if (!initRes.ok) {
-        const err = (await initRes.json().catch(() => null)) as {
-          message?: string;
-        } | null;
-        throw new Error(err?.message ?? "Failed to initiate upload");
+        const err = apiErrorSchema.safeParse(
+          await initRes.json().catch(() => null),
+        );
+        throw new Error(
+          err.success && err.data.message
+            ? err.data.message
+            : "Failed to initiate upload",
+        );
       }
 
-      const { sourceId, uploadUrl } = (await initRes.json()) as {
-        sourceId: string;
-        uploadUrl: string;
-      };
+      const { sourceId, uploadUrl } = uploadUrlResponseSchema.parse(
+        await initRes.json(),
+      );
 
       const putRes = await fetch(uploadUrl, {
         method: "PUT",
@@ -98,25 +161,29 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
         },
       );
       if (!procRes.ok) {
-        const err = (await procRes.json().catch(() => null)) as {
-          errorMessage?: string;
-        } | null;
-        throw new Error(err?.errorMessage ?? "PDF processing failed");
+        const err = apiErrorSchema.safeParse(
+          await procRes.json().catch(() => null),
+        );
+        throw new Error(
+          err.success && err.data.errorMessage
+            ? err.data.errorMessage
+            : "PDF processing failed",
+        );
       }
       return procRes.json();
     },
     onSuccess: async () => {
-      toast.add({
-        title: "PDF indexed and ready for retrieval",
-        type: "success",
-      });
+      toast.add({ title: t("agents.uploadReady"), type: "success" });
       setSelectedFile(null);
       await queryClient.invalidateQueries({
         queryKey: ["sources", orgId, agentId],
       });
     },
-    onError: (error: Error) => {
+    onError: async (error: Error) => {
       toast.add({ title: error.message, type: "error" });
+      await queryClient.invalidateQueries({
+        queryKey: ["sources", orgId, agentId],
+      });
     },
   });
 
@@ -129,10 +196,13 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
       if (!res.ok) throw new Error("Failed to delete source");
     },
     onSuccess: async () => {
-      toast.add({ title: "Source deleted", type: "success" });
+      toast.add({ title: t("agents.sourceDeleted"), type: "success" });
       await queryClient.invalidateQueries({
         queryKey: ["sources", orgId, agentId],
       });
+    },
+    onError: (error: Error) => {
+      toast.add({ title: error.message, type: "error" });
     },
   });
 
@@ -230,15 +300,29 @@ export function KnowledgeView({ agentId }: { agentId: string }) {
                     })}
                   </p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Delete ${src.name}`}
-                  disabled={deleteMutation.isPending}
-                  onClick={() => deleteMutation.mutate(src.id)}
-                >
-                  <Icons.Trash className="size-4" />
-                </Button>
+                <div className="flex items-center gap-2">
+                  {(src.status === "failed" || src.status === "pending") && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={reprocessMutation.isPending}
+                      onClick={() => reprocessMutation.mutate(src.id)}
+                    >
+                      {t("agents.retryIndex")}
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("agents.deleteSourceLabel", {
+                      name: src.name,
+                    })}
+                    disabled={deleteMutation.isPending}
+                    onClick={() => deleteMutation.mutate(src.id)}
+                  >
+                    <Icons.Trash className="size-4" />
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ))}

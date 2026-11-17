@@ -20,7 +20,7 @@ import { appRouter } from "../../../index";
 import { calculateModelCostUsd } from "../../chat/model-gateway";
 import { processSourceIngestion } from "../../knowledge/indexer";
 import { retrieveWorkspaceChunks } from "../../retrieval/retrieval-service";
-import { scrubPii } from "../adapters/trace-adapter";
+import { scrubPii, scrubRecord } from "../adapters/trace-adapter";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -466,6 +466,17 @@ describe("P1-04..10: Knowledge Ingestion, pgvector Retrieval, Streaming Chat, Re
     expect(scrubbed).toContain("[REDACTED_EMAIL]");
     expect(scrubbed).toContain("[REDACTED_PHONE]");
     expect(scrubbed).toContain("[REDACTED_TOKEN]");
+
+    const scrubbedObj = scrubRecord({
+      messages: [
+        {
+          role: "user",
+          content: "Email me at alice@example.com or 1700000000000",
+        },
+      ],
+    });
+    expect(JSON.stringify(scrubbedObj)).not.toContain("alice@example.com");
+    expect(JSON.stringify(scrubbedObj)).toContain("1700000000000");
 
     expect(calculateModelCostUsd("gpt-4o-mini", 1000, 500)).toBe(0.00045);
   });

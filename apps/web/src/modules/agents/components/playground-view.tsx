@@ -2,12 +2,20 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Streamdown } from "streamdown";
+import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
+import { Badge } from "@workspace/ui-web/badge";
 import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
 import { Button } from "@workspace/ui-web/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
 import {
   InputGroup,
@@ -30,29 +38,152 @@ import { Switch } from "@workspace/ui-web/switch";
 
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
+
+const messageSourceSchema = z.object({
+  id: z.string(),
+  citationIndex: z.number(),
+  quotedContent: z.string(),
+  similarityScore: z.number(),
+  sourceName: z.string().nullable(),
+  pageNumber: z.number().nullable(),
+});
+
+const conversationDetailSchema = z.object({
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      senderType: z.enum(["visitor", "agent", "human"]),
+      content: z.string(),
+      sources: z.array(messageSourceSchema).optional(),
+    }),
+  ),
+});
+
+type CitationSource = z.infer<typeof messageSourceSchema>;
 
 export function PlaygroundView({ agentId }: { agentId: string }) {
   const { t } = useTranslation("dashboard");
   const { activeOrganization } = useActiveOrganization();
   const orgId = activeOrganization?.id ?? "";
+  const storageKey = `relluma:playground:${orgId}:${agentId}`;
+
   const [input, setInput] = useState("");
   const [strictGrounding, setStrictGrounding] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [sourcesList, setSourcesList] = useState<CitationSource[]>([]);
+  const [selectedCitation, setSelectedCitation] =
+    useState<CitationSource | null>(null);
 
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport({
-        api: `/api/organizations/${orgId}/agents/${agentId}/chat/stream`,
-        body: {
-          minScoreThreshold: strictGrounding ? 0.75 : 0.15,
-        },
-      }),
-    [orgId, agentId, strictGrounding],
+  const fetchConversationDetails = useCallback(
+    async (convId: string): Promise<UIMessage[]> => {
+      if (!orgId) return [];
+      const res = await fetch(
+        `/api/organizations/${orgId}/agents/${agentId}/chat/conversations/${convId}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) return [];
+      const parsed = conversationDetailSchema.safeParse(await res.json());
+      if (!parsed.success) return [];
+
+      const collected: CitationSource[] = [];
+      const uiMsgs: UIMessage[] = parsed.data.messages.map((m) => {
+        if (m.sources && m.sources.length > 0) {
+          collected.push(...m.sources);
+        }
+        return {
+          id: m.id,
+          role: m.senderType === "visitor" ? "user" : "assistant",
+          parts: [{ type: "text", text: m.content }],
+        };
+      });
+      setSourcesList(collected);
+      setSelectedCitation((prev) => prev ?? collected[0] ?? null);
+      return uiMsgs;
+    },
+    [orgId, agentId],
   );
 
-  const { messages, sendMessage, status, error, regenerate } = useChat({
-    transport,
-  });
+  const transport = useMemo(() => {
+    const customFetch: typeof fetch = async (url, init) => {
+      const currentConvId =
+        conversationId ??
+        (typeof window !== "undefined"
+          ? window.sessionStorage.getItem(storageKey)
+          : null);
+      let nextInit = init;
+      if (init?.body && typeof init.body === "string" && currentConvId) {
+        try {
+          const parsedBody = z
+            .record(z.string(), z.unknown())
+            .parse(JSON.parse(init.body));
+          nextInit = {
+            ...init,
+            body: JSON.stringify({
+              ...parsedBody,
+              conversationId: currentConvId,
+            }),
+          };
+        } catch {
+          nextInit = init;
+        }
+      }
+      const res = await fetch(url, nextInit);
+      const headerConvId = res.headers.get("X-Conversation-Id");
+      if (headerConvId) {
+        setConversationId(headerConvId);
+        if (typeof window !== "undefined") {
+          window.sessionStorage.setItem(storageKey, headerConvId);
+        }
+      }
+      return res;
+    };
+
+    return new DefaultChatTransport({
+      api: `/api/organizations/${orgId}/agents/${agentId}/chat/stream`,
+      fetch: customFetch,
+      body: {
+        minScoreThreshold: strictGrounding ? 0.75 : 0.15,
+      },
+    });
+  }, [orgId, agentId, strictGrounding, storageKey, conversationId]);
+
+  const { messages, setMessages, sendMessage, status, error, regenerate } =
+    useChat({
+      transport,
+      onFinish: () => {
+        const activeConvId =
+          conversationId ??
+          (typeof window !== "undefined"
+            ? window.sessionStorage.getItem(storageKey)
+            : null);
+        if (activeConvId) {
+          void fetchConversationDetails(activeConvId);
+        }
+      },
+    });
+
+  useEffect(() => {
+    if (!orgId || typeof window === "undefined") return;
+    const saved = window.sessionStorage.getItem(storageKey);
+    if (!saved) return;
+
+    let cancelled = false;
+    async function hydrate() {
+      const hydrated = await fetchConversationDetails(saved!);
+      if (cancelled) return;
+      setConversationId(saved);
+      if (hydrated.length > 0) {
+        setMessages(hydrated);
+      }
+    }
+    void hydrate();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, storageKey, fetchConversationDetails, setMessages]);
 
   if (!orgId) {
     return <Skeleton className="h-96 w-full" />;
@@ -70,6 +201,16 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
     setInput("");
   };
 
+  const resetConversation = () => {
+    setConversationId(null);
+    setMessages([]);
+    setSourcesList([]);
+    setSelectedCitation(null);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(storageKey);
+    }
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -79,7 +220,7 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
 
   return (
     <div className="mx-auto flex h-[calc(100svh-14rem)] w-full max-w-3xl flex-col gap-4">
-      <div className="flex items-center justify-between rounded-lg border px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2">
         <div className="flex flex-col">
           <Label htmlFor="strict-grounding-toggle" className="font-medium">
             {t("agents.strictToggle")}
@@ -88,11 +229,23 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
             {t("agents.strictHint")}
           </span>
         </div>
-        <Switch
-          id="strict-grounding-toggle"
-          checked={strictGrounding}
-          onCheckedChange={setStrictGrounding}
-        />
+        <div className="flex items-center gap-3">
+          {conversationId && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={resetConversation}
+            >
+              {t("agents.newConversation")}
+            </Button>
+          )}
+          <Switch
+            id="strict-grounding-toggle"
+            checked={strictGrounding}
+            onCheckedChange={setStrictGrounding}
+          />
+        </div>
       </div>
 
       {error && (
@@ -155,17 +308,54 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
         </MessageScroller>
       </MessageScrollerProvider>
 
+      {sourcesList.length > 0 && (
+        <Card>
+          <CardHeader className="py-3">
+            <CardTitle className="text-sm font-medium">
+              {t("agents.citationsHeading")}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2 pb-3">
+            <div className="flex flex-wrap gap-2">
+              {sourcesList.map((src) => (
+                <Button
+                  key={src.id}
+                  type="button"
+                  size="sm"
+                  variant={
+                    selectedCitation?.id === src.id ? "default" : "outline"
+                  }
+                  onClick={() => setSelectedCitation(src)}
+                >
+                  {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
+                  {src.pageNumber ? (
+                    <Badge variant="secondary" className="ml-1">
+                      {`p.${src.pageNumber}`}
+                    </Badge>
+                  ) : null}
+                </Button>
+              ))}
+            </div>
+            {selectedCitation && (
+              <blockquote className="bg-muted text-muted-foreground rounded border-l-2 p-2 text-xs">
+                {selectedCitation.quotedContent}
+              </blockquote>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <InputGroup>
         <InputGroupTextarea
-          aria-label="Playground message"
-          placeholder="Ask your agent a question..."
+          aria-label={t("agents.messageLabel")}
+          placeholder={t("agents.messagePlaceholder")}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
         />
         <InputGroupAddon align="inline-end">
           <InputGroupButton
-            aria-label="Send message"
+            aria-label={t("agents.sendMessage")}
             variant="default"
             size="icon-sm"
             disabled={!input.trim() || isLoading}

@@ -17,7 +17,7 @@ import {
   validate,
 } from "../../middleware";
 import { processSourceIngestion } from "./indexer";
-import { PgVectorStoreAdapter } from "./vector-store";
+import { createPgVectorStore } from "./vector-store";
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_SOURCES_PER_AGENT = 50;
@@ -234,7 +234,7 @@ export const knowledgeRouter = new Hono()
         });
       }
 
-      const vectorStore = new PgVectorStoreAdapter();
+      const vectorStore = createPgVectorStore();
       await vectorStore.deleteBySource(workspaceId, source.id);
 
       if (source.storagePath) {

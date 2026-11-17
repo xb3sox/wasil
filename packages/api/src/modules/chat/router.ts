@@ -1,13 +1,15 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
-import { and, desc, eq } from "@workspace/db";
+import { and, desc, eq, inArray } from "@workspace/db";
 import {
   agent,
   agentRelease,
   agentVersion,
   aiCostEvent,
   conversation,
+  dataSource,
+  documentChunk,
   message,
   messageSource,
 } from "@workspace/db/schema";
@@ -16,7 +18,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
 import { enforceAuth, enforceMembership, validate } from "../../middleware";
-import { ConsoleTraceAdapter } from "../core/adapters/trace-adapter";
+import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import {
   createDefaultModelGateway,
@@ -24,22 +26,27 @@ import {
   rewriteMultiTurnQuery,
 } from "./model-gateway";
 import { buildGroundedSystemPrompt } from "./prompt-builder";
-import { DEFAULT_REFUSAL_PHRASE, GroundingRefusalGuard } from "./refusal-guard";
+import {
+  createGroundingRefusalGuard,
+  DEFAULT_REFUSAL_PHRASE,
+} from "./refusal-guard";
+
+import type { TraceSpanInput } from "../core/contracts";
 
 const messagePartSchema = z.object({
-  type: z.string(),
-  text: z.string().optional(),
+  type: z.string().max(64),
+  text: z.string().max(8000).optional(),
 });
 
 const incomingMessageSchema = z.object({
   role: z.enum(["user", "assistant", "system"]),
-  content: z.string().optional(),
-  parts: z.array(messagePartSchema).optional(),
+  content: z.string().max(8000).optional(),
+  parts: z.array(messagePartSchema).max(20).optional(),
 });
 
 const chatStreamRequestSchema = z.object({
-  conversationId: z.string().optional(),
-  messages: z.array(incomingMessageSchema).min(1),
+  conversationId: z.string().min(1).max(128).optional(),
+  messages: z.array(incomingMessageSchema).min(1).max(50),
   minScoreThreshold: z.number().min(0).max(1).optional(),
 });
 
@@ -67,6 +74,13 @@ export function extractCitedIndices(text: string, maxIndex: number): number[] {
     match = regex.exec(text);
   }
   return Array.from(seen).sort((a, b) => a - b);
+}
+
+function dispatchSpanNonBlocking(
+  traceProvider: ReturnType<typeof createTraceProvider>,
+  span: TraceSpanInput,
+): void {
+  void traceProvider.recordSpan(span).catch(() => undefined);
 }
 
 export const chatRouter = new Hono()
@@ -132,7 +146,57 @@ export const chatRouter = new Hono()
         .where(eq(message.conversationId, conv.id))
         .orderBy(message.createdAt);
 
-      return c.json({ conversation: conv, messages: msgs });
+      const messageIds = msgs.map((m) => m.id);
+      const sourcesByMessageId = new Map<
+        string,
+        Array<{
+          id: string;
+          citationIndex: number;
+          quotedContent: string;
+          similarityScore: number;
+          sourceName: string | null;
+          pageNumber: number | null;
+        }>
+      >();
+
+      if (messageIds.length > 0) {
+        const sourceRows = await db
+          .select({
+            id: messageSource.id,
+            messageId: messageSource.messageId,
+            citationIndex: messageSource.citationIndex,
+            quotedContent: messageSource.quotedContent,
+            similarityScore: messageSource.similarityScore,
+            sourceName: dataSource.name,
+            pageNumber: documentChunk.pageNumber,
+          })
+          .from(messageSource)
+          .leftJoin(documentChunk, eq(documentChunk.id, messageSource.chunkId))
+          .leftJoin(dataSource, eq(dataSource.id, documentChunk.sourceId))
+          .where(inArray(messageSource.messageId, messageIds));
+
+        for (const row of sourceRows) {
+          const list = sourcesByMessageId.get(row.messageId) ?? [];
+          list.push({
+            id: row.id,
+            citationIndex: row.citationIndex,
+            quotedContent: row.quotedContent,
+            similarityScore: row.similarityScore,
+            sourceName: row.sourceName,
+            pageNumber: row.pageNumber,
+          });
+          sourcesByMessageId.set(row.messageId, list);
+        }
+      }
+
+      const enrichedMessages = msgs.map((m) => ({
+        ...m,
+        sources: (sourcesByMessageId.get(m.id) ?? []).sort(
+          (a, b) => a.citationIndex - b.citationIndex,
+        ),
+      }));
+
+      return c.json({ conversation: conv, messages: enrichedMessages });
     },
   )
   .post(
@@ -213,19 +277,42 @@ export const chatRouter = new Hono()
             m.role === "user" || m.role === "assistant",
         );
 
-      const convId = body.conversationId || generateId();
-      const [existingConv] = await db
-        .select({ id: conversation.id })
-        .from(conversation)
-        .where(
-          and(
-            eq(conversation.id, convId),
-            eq(conversation.workspaceId, workspaceId),
-          ),
-        )
-        .limit(1);
+      let convId: string;
+      if (body.conversationId) {
+        const [existingConv] = await db
+          .select({
+            id: conversation.id,
+            workspaceId: conversation.workspaceId,
+            agentId: conversation.agentId,
+          })
+          .from(conversation)
+          .where(eq(conversation.id, body.conversationId))
+          .limit(1);
 
-      if (!existingConv) {
+        if (
+          existingConv &&
+          (existingConv.workspaceId !== workspaceId ||
+            existingConv.agentId !== foundAgent.id)
+        ) {
+          throw new HttpException(HttpStatusCode.NOT_FOUND, {
+            code: "error.not_found",
+            message: "Conversation not found",
+          });
+        }
+
+        if (!existingConv) {
+          await db.insert(conversation).values({
+            id: body.conversationId,
+            workspaceId,
+            agentId: foundAgent.id,
+            visitorId: userId,
+            channel: "playground",
+            status: "active",
+          });
+        }
+        convId = body.conversationId;
+      } else {
+        convId = generateId();
         await db.insert(conversation).values({
           id: convId,
           workspaceId,
@@ -257,10 +344,10 @@ export const chatRouter = new Hono()
         scoreThreshold: body.minScoreThreshold,
       });
 
-      const traceProvider = new ConsoleTraceAdapter();
+      const traceProvider = createTraceProvider();
       const traceId = `tr_${generateId()}`;
 
-      await traceProvider.recordSpan({
+      dispatchSpanNonBlocking(traceProvider, {
         workspaceId,
         traceId,
         spanName: "vector.retrieve",
@@ -273,11 +360,12 @@ export const chatRouter = new Hono()
         durationMs: retrieval.retrievalMs,
       });
 
-      const refusalGuard = new GroundingRefusalGuard();
+      const refusalGuard = createGroundingRefusalGuard();
       const refusalPhrase =
         activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
       const refusal = refusalGuard.evaluate({
         query: latestUserMessage.content,
+        history: priorHistory,
         chunks: retrieval.chunks,
         refusalPhrase,
         minDenseScore: body.minScoreThreshold,
@@ -294,14 +382,27 @@ export const chatRouter = new Hono()
               isRefusal: true,
               latencyMs: Date.now() - start,
             });
-            await traceProvider.recordSpan({
+            const totalDurationMs = Date.now() - start;
+            dispatchSpanNonBlocking(traceProvider, {
               workspaceId,
               traceId,
               spanName: "guardrail.evaluate",
               agentId: foundAgent.id,
               input: { query: latestUserMessage.content },
               output: { refused: true, reason: refusal.reason },
-              durationMs: Date.now() - start,
+              durationMs: totalDurationMs,
+            });
+            dispatchSpanNonBlocking(traceProvider, {
+              workspaceId,
+              traceId,
+              spanName: "chat.request",
+              agentId: foundAgent.id,
+              input: {
+                conversationId: convId,
+                query: latestUserMessage.content,
+              },
+              output: { refused: true },
+              durationMs: totalDurationMs,
             });
           },
         );
@@ -339,25 +440,27 @@ export const chatRouter = new Hono()
           completionTokens,
           durationMs,
         }) => {
+          const normalizedText = text.trim();
+          const isModelRefusal = normalizedText === refusalPhrase.trim();
+          const cited = isModelRefusal
+            ? []
+            : extractCitedIndices(text, retrieval.chunks.length);
+
           const [savedMsg] = await db
             .insert(message)
             .values({
               conversationId: convId,
               senderType: "agent",
               content: text,
-              isRefusal: false,
+              isRefusal: isModelRefusal,
               promptTokens,
               completionTokens,
               latencyMs: durationMs,
             })
             .returning({ id: message.id });
 
-          const cited = extractCitedIndices(text, retrieval.chunks.length);
-          const sourceIndices =
-            cited.length > 0 ? cited : retrieval.chunks.length > 0 ? [1] : [];
-
-          if (savedMsg && sourceIndices.length > 0) {
-            const sourceRows = sourceIndices
+          if (savedMsg && cited.length > 0) {
+            const sourceRows = cited
               .map((citationIdx) => {
                 const chunk = retrieval.chunks[citationIdx - 1];
                 if (!chunk) return null;
@@ -391,7 +494,7 @@ export const chatRouter = new Hono()
             estimatedCostUsd: estimatedCostUsd.toFixed(6),
           });
 
-          await traceProvider.recordSpan({
+          dispatchSpanNonBlocking(traceProvider, {
             workspaceId,
             traceId,
             spanName: "model.generate",
@@ -399,8 +502,26 @@ export const chatRouter = new Hono()
             model: modelName,
             tokenCount: { prompt: promptTokens, completion: completionTokens },
             input: { query: latestUserMessage.content },
-            output: { citedIndices: sourceIndices, estimatedCostUsd },
+            output: { citedIndices: cited, estimatedCostUsd },
             durationMs,
+          });
+          dispatchSpanNonBlocking(traceProvider, {
+            workspaceId,
+            traceId,
+            spanName: "chat.request",
+            agentId: foundAgent.id,
+            model: modelName,
+            tokenCount: { prompt: promptTokens, completion: completionTokens },
+            input: {
+              conversationId: convId,
+              query: latestUserMessage.content,
+            },
+            output: {
+              refused: isModelRefusal,
+              citedIndices: cited,
+              estimatedCostUsd,
+            },
+            durationMs: Date.now() - start,
           });
         },
       });

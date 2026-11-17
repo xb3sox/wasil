@@ -17,48 +17,57 @@ export interface RefusalDecision {
   refusalText: string;
 }
 
-export interface IRefusalGuard {
-  evaluate(input: {
-    query: string;
-    chunks: VectorSearchResult[];
-    refusalPhrase?: string;
-    minDenseScore?: number;
-  }): RefusalDecision;
+export interface RefusalEvaluateInput {
+  query: string;
+  history?: Array<{ role: string; content: string }>;
+  chunks: VectorSearchResult[];
+  refusalPhrase?: string;
+  minDenseScore?: number;
 }
 
-export class GroundingRefusalGuard implements IRefusalGuard {
-  evaluate(input: {
-    query: string;
-    chunks: VectorSearchResult[];
-    refusalPhrase?: string;
-    minDenseScore?: number;
-  }): RefusalDecision {
-    const refusalText = input.refusalPhrase?.trim() || DEFAULT_REFUSAL_PHRASE;
-    const minScore = input.minDenseScore ?? 0.25;
+export interface IRefusalGuard {
+  evaluate(input: RefusalEvaluateInput): RefusalDecision;
+}
 
-    if (INJECTION_PATTERNS.some((pattern) => pattern.test(input.query))) {
+export function createGroundingRefusalGuard(): IRefusalGuard {
+  return {
+    evaluate(input: RefusalEvaluateInput): RefusalDecision {
+      const refusalText = input.refusalPhrase?.trim() || DEFAULT_REFUSAL_PHRASE;
+      const minScore = input.minDenseScore ?? 0.25;
+
+      const textsToCheck = [
+        input.query,
+        ...(input.history?.map((m) => m.content) ?? []),
+      ];
+
+      if (
+        textsToCheck.some((text) =>
+          INJECTION_PATTERNS.some((pattern) => pattern.test(text)),
+        )
+      ) {
+        return {
+          shouldRefuse: true,
+          reason: "prompt_injection_detected",
+          refusalText,
+        };
+      }
+
+      const validChunks = input.chunks.filter(
+        (chunk) => (chunk.denseScore ?? chunk.score) >= minScore,
+      );
+
+      if (validChunks.length === 0) {
+        return {
+          shouldRefuse: true,
+          reason: "no_grounded_chunks",
+          refusalText,
+        };
+      }
+
       return {
-        shouldRefuse: true,
-        reason: "prompt_injection_detected",
+        shouldRefuse: false,
         refusalText,
       };
-    }
-
-    const validChunks = input.chunks.filter(
-      (chunk) => (chunk.denseScore ?? chunk.score) >= minScore,
-    );
-
-    if (validChunks.length === 0) {
-      return {
-        shouldRefuse: true,
-        reason: "no_grounded_chunks",
-        refusalText,
-      };
-    }
-
-    return {
-      shouldRefuse: false,
-      refusalText,
-    };
-  }
+    },
+  };
 }

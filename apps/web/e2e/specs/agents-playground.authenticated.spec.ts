@@ -25,58 +25,73 @@ function createMinimalPdfBytes(text: string): Buffer {
   return Buffer.from(body, "ascii");
 }
 
-test("operator creates agent, indexes PDF, and verifies grounded answer + refusal in Playground", async ({
+test("operator creates agent, indexes PDF, and verifies grounded citations + refusal in Playground", async ({
   page,
 }) => {
   const runId = Date.now().toString(36);
   const orgSlug = `e2e-ws-${runId}`;
+  let createdOrgId: string | undefined;
 
-  await page.goto("/en/dashboard");
-  const createOrgRes = await page.request.post(
-    "/api/auth/organization/create",
-    {
-      data: { name: `E2E Workspace ${runId}`, slug: orgSlug },
-    },
-  );
-  expect(createOrgRes.ok()).toBe(true);
+  try {
+    await page.goto("/en/dashboard");
+    const createOrgRes = await page.request.post(
+      "/api/auth/organization/create",
+      {
+        data: { name: `E2E Workspace ${runId}`, slug: orgSlug },
+      },
+    );
+    expect(createOrgRes.ok()).toBe(true);
+    const createdOrgJson = (await createOrgRes.json()) as { id?: string };
+    createdOrgId = createdOrgJson.id;
 
-  await page.goto(`/en/dashboard/${orgSlug}/agents`);
-  await page.getByLabel("Agent Name").fill("E2E Support Bot");
-  await page.getByLabel("Slug").fill(`e2e-bot-${runId}`);
-  await page.getByRole("button", { name: "Create Agent" }).click();
+    await page.goto(`/en/dashboard/${orgSlug}/agents`);
+    await page.getByLabel("Agent Name").fill("E2E Support Bot");
+    await page.getByLabel("Slug").fill(`e2e-bot-${runId}`);
+    await page.getByRole("button", { name: "Create Agent" }).click();
 
-  await expect(page.getByText("E2E Support Bot")).toBeVisible();
+    await expect(page.getByText("E2E Support Bot")).toBeVisible();
 
-  await page.getByRole("link", { name: "Knowledge" }).first().click();
-  await expect(page.getByText("Upload Knowledge PDF")).toBeVisible();
+    await page.getByRole("link", { name: "Knowledge" }).first().click();
+    await expect(page.getByText("Upload Knowledge PDF")).toBeVisible();
 
-  const pdfBuffer = createMinimalPdfBytes(
-    "Annual plan refund policy: full refund within 30 days of purchase.",
-  );
-  await page.locator("#pdf-upload").setInputFiles({
-    name: "refund-policy.pdf",
-    mimeType: "application/pdf",
-    buffer: pdfBuffer,
-  });
+    const pdfBuffer = createMinimalPdfBytes(
+      "Annual plan refund policy: full refund within 30 days of purchase.",
+    );
+    await page.locator("#pdf-upload").setInputFiles({
+      name: "refund-policy.pdf",
+      mimeType: "application/pdf",
+      buffer: pdfBuffer,
+    });
 
-  await page.getByRole("button", { name: "Upload & Index" }).click();
-  await expect(page.getByText("ready")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Upload & Index" }).click();
+    await expect(page.getByText("ready")).toBeVisible({ timeout: 20_000 });
 
-  await page.getByRole("link", { name: "Playground" }).first().click();
-  await page
-    .getByLabel("Playground message")
-    .fill("What is the annual refund policy?");
-  await page.getByRole("button", { name: "Send message" }).click();
+    await page.getByRole("link", { name: "Playground" }).first().click();
+    const textbox = page.getByLabel("Playground message");
+    await textbox.fill("What is the annual refund policy?");
+    await textbox.press("Enter");
 
-  await expect(page.getByText(/30 days/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/30 days/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Verified Citations")).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByRole("button", { name: /\[1\]/ }).click();
+    await expect(page.locator("blockquote")).toContainText("30 days");
 
-  await page.getByLabel("Strict Grounding Threshold (0.75)").click();
-  await page
-    .getByLabel("Playground message")
-    .fill("Who won the 2022 World Cup?");
-  await page.getByRole("button", { name: "Send message" }).click();
+    await page.getByLabel("Strict Grounding Threshold (0.75)").click();
+    await textbox.fill("Who won the 2022 World Cup?");
+    await textbox.press("Enter");
 
-  await expect(
-    page.getByText(/I could not verify that from the available sources\./),
-  ).toBeVisible({ timeout: 20_000 });
+    await expect(
+      page.getByText(/I could not verify that from the available sources\./),
+    ).toBeVisible({ timeout: 20_000 });
+  } finally {
+    if (createdOrgId) {
+      await page.request
+        .post("/api/auth/organization/delete", {
+          data: { organizationId: createdOrgId },
+        })
+        .catch(() => undefined);
+    }
+  }
 });

@@ -100,6 +100,25 @@
     "chunkStats": "{{chunks}} chunks · {{tokens}} tokens",
     "strictToggle": "Strict Grounding Threshold (0.75)",
     "strictHint": "Toggle on to verify refusal behavior on weak matches.",
-    "playgroundEmpty": "Ask a question to test grounded citations or out-of-domain refusal."
+    "playgroundEmpty": "Ask a question to test grounded citations or out-of-domain refusal.",
+    "agentCreated": "Agent created",
+    "releasePublished": "Release published",
+    "uploadReady": "PDF indexed and ready for retrieval",
+    "sourceDeleted": "Source deleted",
+    "fileTooLarge": "PDF exceeds the 25 MB limit.",
+    "invalidPdf": "Only PDF files are supported.",
+    "retryIndex": "Retry Indexing",
+    "navLabel": "Agent sections",
+    "deleteSourceLabel": "Delete {{name}}",
+    "messageLabel": "Playground message",
+    "messagePlaceholder": "Ask your agent a question...",
+    "sendMessage": "Send message",
+    "citationsHeading": "Verified Citations",
+    "newConversation": "New conversation",
+    "overviewTitle": "Agent Configuration",
+    "overviewDescription": "Active release and prompt settings for {{slug}}.",
+    "modelLabel": "Model",
+    "temperatureLabel": "Temperature",
+    "refusalPhraseLabel": "Refusal Phrase"
   }
 }

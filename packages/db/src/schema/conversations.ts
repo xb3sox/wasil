@@ -146,6 +146,7 @@ export const webhookDelivery = pgTable(
   },
   (t) => [
     uniqueIndex("webhook_delivery_provider_id_idx").on(
+      t.workspaceId,
       t.provider,
       t.deliveryId,
     ),

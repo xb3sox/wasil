@@ -127,6 +127,13 @@
       "when": 1794955618337,
       "tag": "0017_perpetual_titanium_man",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1794957276887,
+      "tag": "0018_flashy_gideon",
+      "breakpoints": true
     }
   ]
 }

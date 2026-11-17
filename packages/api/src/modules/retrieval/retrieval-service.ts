@@ -1,6 +1,6 @@
 import { assertWorkspaceId, rerankInputSchema } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
-import { PgVectorStoreAdapter } from "../knowledge/vector-store";
+import { createPgVectorStore } from "../knowledge/vector-store";
 
 import type {
   IEmbeddingProvider,
@@ -14,21 +14,23 @@ import type {
 export const DEFAULT_RETRIEVAL_LIMIT = 5;
 export const DEFAULT_CALIBRATED_THRESHOLD = 0.25;
 
-export class PassThroughReranker implements IReranker {
-  async rerank(input: RerankInput): Promise<RerankedResult[]> {
-    const parsed = rerankInputSchema.parse(input);
-    assertWorkspaceId(parsed.workspaceId);
+export function createPassThroughReranker(): IReranker {
+  return {
+    async rerank(input: RerankInput): Promise<RerankedResult[]> {
+      const parsed = rerankInputSchema.parse(input);
+      assertWorkspaceId(parsed.workspaceId);
 
-    return parsed.candidates
-      .filter((c) => c.initialScore >= 0)
-      .sort((a, b) => b.initialScore - a.initialScore)
-      .slice(0, parsed.topN)
-      .map((c) => ({
-        chunkId: c.chunkId,
-        relevanceScore: c.initialScore,
-        content: c.content,
-      }));
-  }
+      return parsed.candidates
+        .filter((c) => c.initialScore >= 0)
+        .sort((a, b) => b.initialScore - a.initialScore)
+        .slice(0, parsed.topN)
+        .map((c) => ({
+          chunkId: c.chunkId,
+          relevanceScore: c.initialScore,
+          content: c.content,
+        }));
+    },
+  };
 }
 
 export interface RetrievalOutput {
@@ -54,8 +56,8 @@ export async function retrieveWorkspaceChunks(
   const start = Date.now();
   const workspaceId = assertWorkspaceId(input.workspaceId);
   const embedder = deps.embedder ?? createDefaultEmbeddingProvider();
-  const vectorStore = deps.vectorStore ?? new PgVectorStoreAdapter();
-  const reranker = deps.reranker ?? new PassThroughReranker();
+  const vectorStore = deps.vectorStore ?? createPgVectorStore();
+  const reranker = deps.reranker ?? createPassThroughReranker();
 
   const limit = input.limit ?? DEFAULT_RETRIEVAL_LIMIT;
   const scoreThreshold = input.scoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD;

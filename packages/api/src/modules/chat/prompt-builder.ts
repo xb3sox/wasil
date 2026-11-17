@@ -1,5 +1,16 @@
 import type { VectorSearchResult } from "../core/contracts";
 
+function escapeXmlText(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function escapeXmlAttr(value: string): string {
+  return escapeXmlText(value).replaceAll('"', "&quot;");
+}
+
 export function buildGroundedSystemPrompt(input: {
   baseInstructions: string;
   refusalPhrase: string;
@@ -9,14 +20,14 @@ export function buildGroundedSystemPrompt(input: {
     .map((chunk, idx) => {
       const n = idx + 1;
       const metaParts = [
-        `id="${chunk.chunkId}"`,
-        chunk.sourceName ? `source="${chunk.sourceName}"` : null,
+        `id="${escapeXmlAttr(chunk.chunkId)}"`,
+        chunk.sourceName ? `source="${escapeXmlAttr(chunk.sourceName)}"` : null,
         chunk.pageNumber ? `page="${chunk.pageNumber}"` : null,
       ]
         .filter(Boolean)
         .join(" ");
 
-      return `<source index="${n}" ${metaParts}>\n${chunk.content}\n</source>`;
+      return `<source index="${n}" ${metaParts}>\n${escapeXmlText(chunk.content)}\n</source>`;
     })
     .join("\n\n");
 
