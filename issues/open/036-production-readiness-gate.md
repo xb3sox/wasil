@@ -18,6 +18,11 @@ WhatsApp, legal sign-offs) may legitimately keep the gate red, and that outcome
 must be visible, not hidden. Runs last (wave 5).
 
 ## Current State & Identified Gap
+- 2026-11-17: gate artifact `docs/readiness-checklist.md` created — verdict
+  **NO-GO** (BLK-1 platform deploy hop critical; PSP/ZATCA/PDPL/WhatsApp live,
+  Postgres staging, object storage blocked externally; CI observation +
+  container-level verification unknowable in sandbox). Every
+  sandbox-resolvable item is green with linked evidence.
 - No readiness checklist or gate exists; readiness claims live scattered across
   TASKS.md/CHANGELOG.md prose. DECISIONS.md (D1-D19) holds the ADR log that the
   gate cross-checks. Verified verification stack available to the gate:
@@ -77,13 +82,22 @@ grep -n "D1[0-9]\|D[1-9]" DECISIONS.md | tail -5   # ADR log current
 ```
 
 ## Acceptance Criteria
-- [ ] `docs/readiness-checklist.md` exists with all 10 sections and evidence
-      links or explicit red status per item.
+- [x] `docs/readiness-checklist.md` exists with all 10 sections and evidence
+      links or explicit red status per item. (2026-11-17: all 10 sections;
+      verdict NO-GO with named blockers — honest red outcome.)
 - [ ] CI run (ISSUE-004) green incl. build on the gating commit.
-- [ ] `bun test` + load-validate green with output pasted.
-- [ ] External-blocker table filled for 027-030 (blocked/ready + reason).
-- [ ] README links the checklist; this issue's status = gate verdict (go or
+      *Not verifiable in sandbox (no remote/gh, D18b) — first GitHub Actions
+      run is the validator; checklist §1 records this explicitly.*
+- [x] `bun test` + load-validate green with output pasted.
+      *verify exit 0 (371 passed / 2 todo) pasted in checklist §2 + EV-15-2;
+      load-validate last green 1.35–1.57GB (D18a, EV-17-1) + perf:budget
+      159.0/190 + 1083.7/1150 (EV-17-2/EV-21-1).*
+- [x] External-blocker table filled for 027-030 (blocked/ready + reason).
+      *Checklist §8 — all blocked, exact prerequisites named, plus 014/015/094.*
+- [x] README links the checklist; this issue's status = gate verdict (go or
       no-go with named blockers) — stated honestly, not aspirationally.
+      *README §Production deployment links it; verdict: **NO-GO** — BLK-1
+      critical + six external prerequisites + GATE-07 live-DSN drill.*
 
 ## Context & Hints for AI Agents
 - This issue's PR is the gate report itself: paste every verification output

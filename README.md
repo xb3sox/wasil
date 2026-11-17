@@ -72,6 +72,10 @@ Recommended: `REDIS_URL` (only for multi-instance rate limiting), `CRON_SECRET`,
 
 Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
 
+**Go/no-go:** before any deploy, re-run the readiness gate —
+`docs/readiness-checklist.md` (ISSUE-036; machine state: `mission/state.json`
+via `/api/mission`).
+
 ## Sandbox dev-ops (self-healing watchdog)
 The 4GB sandbox kernel OOM-kills the dev server when memory grows past ~1.85GB, so two measured caps defend it (full rationale, tuning evidence and incident log: `docs/decisions/DECISIONS.md` D18/D18a/D18b):
 1. **Root cause** — `next.config.ts` caps Turbopack caches at 512MB; the dev script caps the V8 heap at 768MB (`NODE_OPTIONS=--max-old-space-size=768`).

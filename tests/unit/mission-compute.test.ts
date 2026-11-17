@@ -368,8 +368,10 @@ describe("baseline snapshot (mission/state.json)", () => {
 
   it("computes the audited dimensions exactly", () => {
     // Baseline audited values — pinned so drift is impossible to miss.
-    // Mandatory gates: 01,02,03,04,08 pass; 05,07,09 unverified; 06,11 fail → 5/10.
-    expect(snap.summary.readiness.percent).toBe(50); // 5/10 mandatory gates pass
+    // Mandatory gates: 01,02,03,04,05,08 pass; 07,09 unverified; 06,11 fail → 6/10.
+    // (GATE-05 promoted 2026-11-17: ISSUE-024 budgets measured from build
+    // artifacts — 159.0/190KB shared, 1083.7/1150KB client — see EV-21-1.)
+    expect(snap.summary.readiness.percent).toBe(60); // 6/10 mandatory gates pass
     expect(snap.readyForRelease).toBe(false);
     expect(snap.summary.blockers.total).toBe(7);
     expect(snap.summary.blockers.blocksProduction).toBe(4);

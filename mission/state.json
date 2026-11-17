@@ -671,10 +671,11 @@
           "tasks": [
             {
               "id": "MS-15-T1",
-              "title": "35-file suite (300 tests) incl. security pins",
+              "title": "38-file suite (371 tests) incl. security pins",
               "status": "done",
               "evidenceIds": [
-                "EV-15-1"
+                "EV-15-1",
+                "EV-15-2"
               ]
             }
           ],
@@ -688,6 +689,15 @@
               "result": "pass",
               "at": "2026-11-15T20:08:32.000Z",
               "commit": "87c677e",
+              "environment": "sandbox",
+              "ref": "tests/"
+            },
+            {
+              "id": "EV-15-2",
+              "what": "bun run verify exit 0 after preset bJMSkkrY re-apply + re-merge and hero fixes: Test Files 38 passed | 1 skipped, Tests 371 passed | 2 todo (373)",
+              "result": "pass",
+              "at": "2026-11-16T23:51:43.000Z",
+              "commit": "24b4723",
               "environment": "sandbox",
               "ref": "tests/"
             }
@@ -762,6 +772,15 @@
               "at": "2026-11-15T20:00:00.000Z",
               "environment": "sandbox",
               "ref": "scripts/load-validate.sh"
+            },
+            {
+              "id": "EV-17-2",
+              "what": "perf:budget gate green from fresh build artifacts: shared root 159.0/190KB, total client tree 1083.7/1150KB gzip (preset re-apply added ~50KB, within budget)",
+              "result": "pass",
+              "at": "2026-11-17T00:26:00.000Z",
+              "commit": "24b4723",
+              "environment": "sandbox",
+              "ref": "docs/perf-baseline.md"
             }
           ],
           "remainingWork": [
@@ -948,7 +967,7 @@
         {
           "id": "MS-21",
           "objective": "Performance budgets (route-level, bundle, response time SLOs) measured and enforced",
-          "status": "not-started",
+          "status": "in-progress",
           "owner": "agent",
           "acceptanceCriteria": [
             "Budgets defined per route",
@@ -957,21 +976,31 @@
           "tasks": [
             {
               "id": "MS-21-T1",
-              "title": "Define budgets + measurement",
-              "status": "not-started",
-              "evidenceIds": []
+              "title": "Define budgets + measurement (perf-budgets.json + scripts/perf-budget.ts, CI verify job gate)",
+              "status": "done",
+              "evidenceIds": [
+                "EV-21-1"
+              ]
             }
           ],
           "dependsOn": [
             "MS-17"
           ],
-          "evidence": [],
+          "evidence": [
+            {
+              "id": "EV-21-1",
+              "what": "ISSUE-024 closed: perf:budget gate green from build artifacts — shared root 159.0/190KB, client 1083.7/1150KB gzip; budgets enforced in CI verify job after build",
+              "result": "pass",
+              "at": "2026-11-17T00:26:00.000Z",
+              "commit": "24b4723",
+              "environment": "sandbox",
+              "ref": "docs/perf-baseline.md"
+            }
+          ],
           "remainingWork": [
-            "Whole milestone (ISSUE-024); sandbox cannot run build-based bundle analysis"
+            "Route-level budget granularity (global shared-root + client-tree gates live)"
           ],
-          "blockerIds": [
-            "BLK-4"
-          ],
+          "blockerIds": [],
           "issue": "ISSUE-024"
         }
       ]
@@ -1530,9 +1559,10 @@
       "name": "Test coverage & results (regression suite green)",
       "mandatory": true,
       "status": "pass",
-      "notes": "34 files | 300 passed | 2 todo (2026-11-15)",
+      "notes": "38 files | 371 passed | 2 todo (2026-11-16, incl. preset re-apply + hero fixes)",
       "evidenceIds": [
-        "EV-15-1"
+        "EV-15-1",
+        "EV-15-2"
       ]
     },
     {
@@ -1549,10 +1579,12 @@
       "id": "GATE-05",
       "name": "Performance requirements measured",
       "mandatory": true,
-      "status": "unverified",
-      "notes": "Load-validate harness exists + thresholds defined; formal budgets never measured (ISSUE-024)",
+      "status": "pass",
+      "notes": "Budgets measured from build artifacts: shared 159.0/190KB, client 1083.7/1150KB gzip (ISSUE-024 gate); load-validate last green 1.35–1.57GB anon (D18a)",
       "evidenceIds": [
-        "EV-17-1"
+        "EV-17-1",
+        "EV-17-2",
+        "EV-21-1"
       ]
     },
     {
@@ -1570,7 +1602,7 @@
       "name": "Monitoring & alerting operational",
       "mandatory": true,
       "status": "unverified",
-      "notes": "Logger + health probe verified; Sentry policy undecided, uptime probe blocked by deploy (ISSUE-019/020)",
+      "notes": "Logger + health probe verified; Sentry wired server+client with SENTRY_RELEASE, alert policy + uptime contract docs (ISSUE-019); live-DSN test-event drill pending",
       "evidenceIds": [
         "EV-28-1"
       ]
