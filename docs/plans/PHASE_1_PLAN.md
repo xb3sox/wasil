@@ -3,7 +3,7 @@
 **Version:** 2.0.0-draft  
 **Date:** 2026-11-05  
 **Milestone:** Phase 1 (Secure Grounded Vertical Slice)  
-**Status:** Pending Phase 0 Extension Approval (`HUMAN-REVIEW-REQUIRED`)  
+**Status:** Ready for Phase 1 (M0 Readiness Approved 2026-11-17)  
 **Objective:** Deliver an end-to-end, secure, grounded agent conversational vertical slice leveraging TurboStarter Core foundations and local development services without external infrastructure bloat.
 
 ---
@@ -256,23 +256,23 @@ flowchart TD
 
 ---
 
-### Issue 11: Implement Playground Chat UI and Basic Website Widget
+### Issue 11: Implement Playground Chat UI
 
-- **Objective & User Value:** Provide both a pre-publication testing Playground in the operator dashboard and an accessible embeddable website widget that streams answers, displays citations, and adheres to WCAG 2.2 AA.
+- **Objective & User Value:** Provide a pre-publication testing Playground in the operator dashboard that streams answers, displays citations, and adheres to WCAG 2.2 AA.
 - **Dependencies:** Issues 8 and 9.
-- **Scope:** Minimal Dashboard Playground view (`apps/web/src/app/[locale]/dashboard/[organization]/agents/[id]/playground`) for operator testing. (Public embeddable website widget and its abuse/rate-limit controls are scoped to Phase 2).
-- **Exclusions:** Lead forms and thumbs-up feedback (Phase 2).
+- **Scope:** Minimal Dashboard Playground view (`apps/web/src/app/[locale]/dashboard/[organization]/agents/[agentId]/playground`) for operator testing. (Public embeddable website widget and its abuse/rate-limit controls are scoped to Phase 2).
+- **Exclusions:** Public widget (`widget.js`), lead forms, and thumbs-up feedback (Phase 2).
 - **Existing Reused:** `@workspace/ui-web` styling tokens and chat primitives (`bubble`, `message-scroller`).
-- **Expected Files:** `apps/web/src/app/[locale]/dashboard/(user)/agents/[id]/playground/page.tsx`, `apps/web/public/embed/widget.js`, `apps/web/src/modules/widget/widget-container.tsx`.
-- **Interfaces & Contracts:** Public Widget API (`POST /api/widget/chat`).
-- **Data Impact:** Creates visitor/playground session in `conversation`.
-- **Authorization & Tenancy:** Origin header verified against `allowed_domain` table for widget; dashboard requires active session.
-- **Security & Privacy:** Shadow DOM prevents host CSS pollution; zero secrets exposed to browser.
-- **Failure & Recovery:** Persists conversation ID locally; on disconnect, reloads stored history and offers retry of the last turn (resumable SSE via `Last-Event-ID` deferred to Phase 2 unless trivially supported by the existing AI SDK transport — UNVERIFIED).
-- **Tests:** Playwright host-page integration test checking async load, keyboard focus trapping, and contrast.
+- **Expected Files:** `apps/web/src/app/[locale]/dashboard/[organization]/agents/[agentId]/playground/page.tsx`.
+- **Interfaces & Contracts:** `POST /api/chat/stream`.
+- **Data Impact:** Creates playground session in `conversation`.
+- **Authorization & Tenancy:** Dashboard requires active session + `enforceMembership`.
+- **Security & Privacy:** Zero secrets exposed to browser.
+- **Failure & Recovery:** Persists conversation ID locally; on disconnect, reloads stored history and offers retry of the last turn.
+- **Tests:** Playwright Playground integration test checking streaming, citation drawer, and keyboard navigation.
 - **Observability:** Browser console error suppression and network timeout tracking.
-- **Rollback:** Remove widget script bundle and playground page.
-- **Definition of Done:** Operator tests agent in Playground, and widget embeds on plain HTML host page, opens via keyboard, streams answer, and displays citations.
+- **Rollback:** Remove playground page.
+- **Definition of Done:** Operator tests agent in Playground, streams answer, and views clickable citations.
 - **Required Approval:** Routine local work.
 
 ---

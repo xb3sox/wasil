@@ -166,7 +166,8 @@ Indexed atomic text slice used for retrieval grounding.
 | `token_count`  | `integer`   | NOT NULL                                | Token size of chunk                |
 | `page_number`  | `integer`   | Nullable                                | Source page number (for PDFs/docs) |
 | `heading`      | `text`      | Nullable                                | Nearest parent section heading     |
-| `vector_id`    | `text`      | NOT NULL                                | Reference ID in Qdrant collection  |
+| `embedding`    | `vector(1536)` | NOT NULL                             | Dense embedding (`pgvector`)       |
+| `fts`          | `tsvector`  | Generated / Indexed                     | Postgres full-text search vector   |
 | `created_at`   | `timestamp` | NOT NULL, DEFAULT `now()`               | Creation timestamp                 |
 
 _Indexes:_

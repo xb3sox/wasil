@@ -58,8 +58,8 @@ TurboStarter Core uses PostgreSQL 18. Neither `pgvector` nor an external vector 
 
 ## Decision & Recommendation
 
-Adopt **Option B/C**: Build Qdrant adapter as primary retrieval engine behind `IVectorStore`, with hard mandatory tenant payload filtering.
+Use **`pgvector/pgvector:pg18` + PostgreSQL Full-Text Search (`tsvector` + RRF)** behind `IVectorStore` for MVP to keep transactional deletes, backups, and operations in a single database. Revisit Qdrant only when vector scale or latency benchmarks justify a separate service.
 
 ## Required Approval
 
-Human review required prior to Phase 1 implementation.
+Approved (2026-11-17).

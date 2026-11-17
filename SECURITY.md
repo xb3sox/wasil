@@ -138,5 +138,5 @@ All incoming webhooks (Stripe, Chatwoot, custom integrations) require:
 | Role | Agents & Releases | Knowledge Sources | Playground & Conversations | Billing & Members |
 |---|---|---|---|---|
 | `owner` | Full (create, edit, publish, delete) | Full | Full | Full |
-| `admin` | Create, edit, publish | Create, edit, delete | Full | Read-only |
+| `admin` | Create, edit (publish: Owner only) | Create, edit, delete | Full | Read-only |
 | `member` | Read-only | Read-only | Test Playground, view threads | None |
