@@ -134,6 +134,13 @@
       "when": 1794957276887,
       "tag": "0018_flashy_gideon",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1794958039035,
+      "tag": "0019_restore_fts_gin_index",
+      "breakpoints": true
     }
   ]
 }
