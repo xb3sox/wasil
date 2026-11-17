@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (Subject to Phase 0 Human Review)
+Accepted (2026-11-17 — MVP uses `pgvector/pgvector:pg18` + Postgres FTS behind `IVectorStore`; Qdrant deferred to scale)
 
 ## Context & Purpose
 

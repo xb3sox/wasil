@@ -2,7 +2,7 @@ name: turbostarter
 
 services:
   db:
-    image: postgres:18-alpine
+    image: pgvector/pgvector:pg18
     restart: always
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-turbostarter}
@@ -48,5 +48,19 @@ services:
       timeout: 5s
       retries: 5
 
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-turbostarter}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-turbostarter123}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
 volumes:
   postgres_data:
+  minio_data:

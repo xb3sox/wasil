@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (Subject to Phase 0 Human Review)
+Accepted (2026-11-17)
 
 ## Context & Purpose
 
