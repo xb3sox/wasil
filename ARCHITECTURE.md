@@ -19,17 +19,17 @@
 
 ## 2. Selected Architecture & Primary Component Decisions
 
-| System Area          | Selected Component                                              | Rejected Alternatives                        | Justification                                                                                                                                         |
-| :------------------- | :-------------------------------------------------------------- | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **SaaS Foundation**  | TurboStarter Core                                               | Custom build, third-party BaaS               | Battle-tested Better Auth, RBAC, multi-provider billing, S3 storage, and accessible UI already verified in repo.                                      |
-| **API Framework**    | Hono 4 (`packages/api`)                                         | Express, Fastify, NestJS                     | High performance, native edge/node support, RPC typing, existing Hono router structure.                                                               |
-| **Transactional DB** | PostgreSQL 18 + Drizzle ORM                                     | Prisma, TypeORM, MongoDB                     | Native in TurboStarter Core; type-safe SQL, fast migrations, strong ACID guarantees.                                                                  |
-| **Vector Storage**   | **`pgvector` (`pgvector/pgvector:pg18`) + Postgres FTS** behind `IVectorStore` (Qdrant deferred) | Pinecone, Milvus, Weaviate | Single-DB ACID deletes and backups for MVP; hybrid dense + `tsvector` RRF; Qdrant behind `IVectorStore` when scale requires. |
-| **Document Parser**  | **Pure-TS Parser (Phase 1) ➔ Containerized Docling (Phase 2)**  | In-process Python bindings, Unstructured API | In-process Python violates container boundaries; Docling container provides state-of-the-art table/reading order extraction behind `IDocumentParser`. |
-| **Model Gateway**    | Vercel AI SDK (`ai`)                                            | LiteLLM container, raw provider SDKs         | Already installed in monorepo; standardizes streaming, tool calling, and multi-provider fallbacks with zero extra infrastructure.                     |
-| **Human Escalation** | **Chatwoot Community Edition** via REST/Webhooks                | Custom live chat desk, Intercom closed API   | MIT-licensed open-core helpdesk; seamless bidirectional handover without maintaining custom chat agent apps.                                          |
-| **AI Observability** | **Langfuse** via OpenTelemetry                                  | Custom DB logging, proprietary SaaS          | Open-core MIT license, purpose-built for LLM tracing, prompt versioning, and cost tracking with PII redaction.                                        |
-| **Tool Execution**   | **Controlled MCP (Approved & Permissioned Only)**               | Unconstrained tool agents, arbitrary plugins | Strict permission boundaries, admin approval gates, typed Zod schemas, and sandboxed execution.                                                        |
+| System Area          | Selected Component                                                                               | Rejected Alternatives                        | Justification                                                                                                                                         |
+| :------------------- | :----------------------------------------------------------------------------------------------- | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SaaS Foundation**  | TurboStarter Core                                                                                | Custom build, third-party BaaS               | Battle-tested Better Auth, RBAC, multi-provider billing, S3 storage, and accessible UI already verified in repo.                                      |
+| **API Framework**    | Hono 4 (`packages/api`)                                                                          | Express, Fastify, NestJS                     | High performance, native edge/node support, RPC typing, existing Hono router structure.                                                               |
+| **Transactional DB** | PostgreSQL 18 + Drizzle ORM                                                                      | Prisma, TypeORM, MongoDB                     | Native in TurboStarter Core; type-safe SQL, fast migrations, strong ACID guarantees.                                                                  |
+| **Vector Storage**   | **`pgvector` (`pgvector/pgvector:pg18`) + Postgres FTS** behind `IVectorStore` (Qdrant deferred) | Pinecone, Milvus, Weaviate                   | Single-DB ACID deletes and backups for MVP; hybrid dense + `tsvector` RRF; Qdrant behind `IVectorStore` when scale requires.                          |
+| **Document Parser**  | **Pure-TS Parser (Phase 1) ➔ Containerized Docling (Phase 2)**                                   | In-process Python bindings, Unstructured API | In-process Python violates container boundaries; Docling container provides state-of-the-art table/reading order extraction behind `IDocumentParser`. |
+| **Model Gateway**    | Vercel AI SDK (`ai`)                                                                             | LiteLLM container, raw provider SDKs         | Already installed in monorepo; standardizes streaming, tool calling, and multi-provider fallbacks with zero extra infrastructure.                     |
+| **Human Escalation** | **Chatwoot Community Edition** via REST/Webhooks                                                 | Custom live chat desk, Intercom closed API   | MIT-licensed open-core helpdesk; seamless bidirectional handover without maintaining custom chat agent apps.                                          |
+| **AI Observability** | **Langfuse** via OpenTelemetry                                                                   | Custom DB logging, proprietary SaaS          | Open-core MIT license, purpose-built for LLM tracing, prompt versioning, and cost tracking with PII redaction.                                        |
+| **Tool Execution**   | **Controlled MCP (Approved & Permissioned Only)**                                                | Unconstrained tool agents, arbitrary plugins | Strict permission boundaries, admin approval gates, typed Zod schemas, and sandboxed execution.                                                       |
 
 ---
 
@@ -199,6 +199,7 @@ flowchart LR
 ```
 
 ### OTEL Semantic Conventions for AI
+
 - `gen_ai.system`: Provider (`openai`, `anthropic`, `google`).
 - `gen_ai.request.model`: Model identifier (e.g. `gpt-4o-mini`).
 - `gen_ai.usage.input_tokens`: Prompt token count.
@@ -208,7 +209,7 @@ flowchart LR
 - `db.vector.retrieval_ms`: Duration of hybrid search.
 - `db.vector.matches_count`: Number of chunks above threshold.
 - `error.type` & `error.message`: Standardized error telemetry.
-- **Privacy Standard:** PII masking (regex scrubbing for emails, phone numbers, credit card numbers) is performed *before* exporting telemetry to external collectors.
+- **Privacy Standard:** PII masking (regex scrubbing for emails, phone numbers, credit card numbers) is performed _before_ exporting telemetry to external collectors.
 
 ---
 
@@ -245,11 +246,12 @@ To maximize answer faithfulness while controlling latency and cost, Relluma esta
 The following advanced architectures are intentionally deferred until real operational benchmarks prove standard hybrid retrieval is insufficient:
 
 1. **Agentic RAG (Iterative Multi-Turn Search Loops):**
-   - *Deferred Reason:* High, unpredictable latency (5–15 seconds), potential infinite tool-call loops, high token expenditure, and low user tolerance in public customer support widgets.
+   - _Deferred Reason:_ High, unpredictable latency (5–15 seconds), potential infinite tool-call loops, high token expenditure, and low user tolerance in public customer support widgets.
 2. **GraphRAG (Knowledge Graphs & Entity-Relation Extraction):**
-   - *Deferred Reason:* Enormous ingestion compute overhead (up to 20x cost increase for LLM entity extraction), complex graph maintenance, and marginal benefits for structured/unstructured customer support PDFs.
+   - _Deferred Reason:_ Enormous ingestion compute overhead (up to 20x cost increase for LLM entity extraction), complex graph maintenance, and marginal benefits for structured/unstructured customer support PDFs.
 3. **Agent-to-Agent (A2A Multi-Agent Orchestration):**
-   - *Deferred Reason:* Cascading failure modes, untraceable errors, non-deterministic handoffs, and operational fragility. A single grounded agent backed by deterministic tools and human escalation provides superior reliability and auditability.
+   - _Deferred Reason:_ Cascading failure modes, untraceable errors, non-deterministic handoffs, and operational fragility. A single grounded agent backed by deterministic tools and human escalation provides superior reliability and auditability.
+
 - **Activation Gate:** These architectures will be reconsidered only if the RAG Triad evaluation suite reveals systematic multi-hop reasoning failures on approved enterprise datasets that cannot be resolved by hybrid retrieval, re-ranking, and context-aware chunking.
 
 ---

@@ -135,12 +135,12 @@ The following capabilities are deferred to post-MVP phases (Phase 2–4):
 
 ## 6. Success Metrics & Quality Targets
 
-| Metric Category                | Target Value                                              | Verification Method                         |
-| :----------------------------- | :-------------------------------------------------------- | :------------------------------------------ |
-| **Grounding Precision**        | >= 95% of factual statements backed by cited chunks       | Automated RAG evaluation benchmark          |
-| **Hallucination Rate**         | < 2% unsupported assertions                               | Adversarial test suite                      |
-| **Refusal Accuracy**           | 100% polite refusal on out-of-domain / ungrounded queries | Synthetic test fixtures                     |
-| **Widget Loader Size**         | < 20 KB gzipped                                           | Production bundle size check                |
+| Metric Category                | Target Value                                                | Verification Method                         |
+| :----------------------------- | :---------------------------------------------------------- | :------------------------------------------ |
+| **Grounding Precision**        | >= 95% of factual statements backed by cited chunks         | Automated RAG evaluation benchmark          |
+| **Hallucination Rate**         | < 2% unsupported assertions                                 | Adversarial test suite                      |
+| **Refusal Accuracy**           | 100% polite refusal on out-of-domain / ungrounded queries   | Synthetic test fixtures                     |
+| **Widget Loader Size**         | < 20 KB gzipped                                             | Production bundle size check                |
 | **Time to First Token (TTFT)** | < 800ms (p95), warm connection (aligned with QUALITY_GATES) | Synthetic benchmark test                    |
-| **Accessibility Standard**     | WCAG 2.2 AA conformance                                   | Automated axe scan + keyboard audit         |
-| **Tenant Isolation**           | 0 cross-workspace leakage incidents                       | Automated negative authorization test suite |
+| **Accessibility Standard**     | WCAG 2.2 AA conformance                                     | Automated axe scan + keyboard audit         |
+| **Tenant Isolation**           | 0 cross-workspace leakage incidents                         | Automated negative authorization test suite |

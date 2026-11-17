@@ -323,20 +323,21 @@ flowchart TD
 
 Before declaring Phase 1 complete and initiating staging deployment, the implementation must pass all 5 measurable quality gates defined in [`docs/QUALITY_GATES.md`](file:///d:/Projects/Development/Projects/relluma/docs/QUALITY_GATES.md):
 
-| Category | Metric / Gate | Required Threshold | Verification Method |
-| :--- | :--- | :--- | :--- |
-| **Security** | Cross-Tenant Data Bleed | Exactly **0** leaks | Negative auth DB integration test suite |
-| **Citation** | Citation Validity | Exactly **100%** chunk-verified IDs | JSON schema & citation ID validator |
-| **Citation** | Refusal Precision | Calibrated on golden set (≥ 50 Q) | Evaluation dataset with out-of-domain questions |
-| **Latency** | Time to First Token (TTFT) | < **800ms** (p95, warm local) | Synthetic streaming benchmark |
-| **Latency** | Hybrid Retrieval Latency | < **150ms** (p95) | Vector query timer telemetry |
-| **Reliability** | Ingestion Failure Rate | < **1.0%** | Local PDF fixture test suite |
+| Category        | Metric / Gate              | Required Threshold                  | Verification Method                             |
+| :-------------- | :------------------------- | :---------------------------------- | :---------------------------------------------- |
+| **Security**    | Cross-Tenant Data Bleed    | Exactly **0** leaks                 | Negative auth DB integration test suite         |
+| **Citation**    | Citation Validity          | Exactly **100%** chunk-verified IDs | JSON schema & citation ID validator             |
+| **Citation**    | Refusal Precision          | Calibrated on golden set (≥ 50 Q)   | Evaluation dataset with out-of-domain questions |
+| **Latency**     | Time to First Token (TTFT) | < **800ms** (p95, warm local)       | Synthetic streaming benchmark                   |
+| **Latency**     | Hybrid Retrieval Latency   | < **150ms** (p95)                   | Vector query timer telemetry                    |
+| **Reliability** | Ingestion Failure Rate     | < **1.0%**                          | Local PDF fixture test suite                    |
 
 ---
 
 ## 5. Explicitly Deferred Capabilities
 
 The following features and complex architectures are formally out of scope for Phase 1 and deferred until empirical benchmarks justify their inclusion:
+
 - **Agentic RAG (Autonomous Multi-Turn Search Loops):** Deferred until standard hybrid retrieval is empirically proven insufficient on complex multi-hop benchmark datasets.
 - **GraphRAG (Knowledge Graph & Entity Extraction):** Deferred due to extreme ingestion compute/token overhead; evaluated only if cross-document relationship queries fail benchmarks.
 - **Agent-to-Agent (A2A Multi-Agent Teams):** Deferred to prevent cascading failure loops, untraceable latency, and debugging opacity; single grounded agent + MCP tools is sufficient.

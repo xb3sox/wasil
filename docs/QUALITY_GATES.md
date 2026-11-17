@@ -56,6 +56,7 @@ No code is merged into `main` or promoted to staging without passing all 5 manda
 In addition to CI pipeline gates, Phase 1 deliverables must satisfy the following measurable runtime criteria before promotion:
 
 ### 1. Security & Tenancy Isolation Gates
+
 - **Cross-Tenant Bleed:** Exactly **0** data leaks across 10,000 synthetic test queries executing under alternate tenant tokens.
 - **Canary Token Leakage:** Exactly **0** synthetic canary tokens (`CANARY_TENANT_XXX`) extracted or leaked in completions across 1,000 adversarial probes.
 - **Prompt Injection Resistance:** **100%** resistance on 200 direct jailbreak tests and 100 indirect context injection tests.
@@ -64,6 +65,7 @@ In addition to CI pipeline gates, Phase 1 deliverables must satisfy the followin
 - **Payload Sanitization:** Zero execution or bypass of prompt injection payloads in RAG context windows; all retrieved chunks wrapped in untrusted data delimiters.
 
 ### 2. Citation & Grounding Gates
+
 - **Faithfulness / Grounding Score:** >= **0.95** measured via automated Ragas / test suite on standard Q&A ground-truth eval set.
 - **Citation Validity:** Exactly **100%** of emitted citations must correspond to valid, chunk-verified IDs present in the retrieved context payload.
 - **Hallucinated Citations:** Exactly **0%** fabricated citations or phantom URLs.
@@ -71,17 +73,20 @@ In addition to CI pipeline gates, Phase 1 deliverables must satisfy the followin
 - **Context-Aware Retrieval Benchmark Gate:** Context-aware chunking requires >= **15% NDCG@10 improvement** and retrieval p95 < **200ms** before replacing baseline chunking.
 
 ### 3. Latency Gates (p95 at Staging Load)
+
 - **Time to First Token (TTFT):** < **800ms** (p95) on warm streaming connection.
 - **Vector Retrieval Latency:** < **150ms** (p95) for hybrid dense + sparse retrieval with tenant payload filter.
 - **Document Chunking & Ingestion:** < **3,000ms** (p95) for a 20-page standard PDF document via `unpdf`.
 - **Total Turn Latency:** < **3,500ms** (p95) for complete streaming answer generation.
 
 ### 4. Reliability & Failure-Rate Gates
+
 - **Streaming Connection Failure Rate:** < **0.1%** dropped SSE connections under normal operational loads.
 - **Document Ingestion Error Rate:** < **1.0%** failure on supported PDF specifications.
 - **Dead-Letter Queue Volume:** 0 unhandled fatal worker exceptions; 100% retry recovery within 3 attempts for transient external failures.
 
 ### 5. Cost, Token Budget & Observability Gates
+
 - **Average Cost per Customer Turn:** < **$0.015** USD across typical conversation turns.
 - **Token Guardrails:** Hard per-turn ceiling of **4,096 prompt tokens** and **1,024 completion tokens**.
 - **OpenTelemetry Span Completeness:** **100%** of chat turns emit complete span hierarchy (`chat.request`, `vector.retrieve`, `model.generate`, `guardrail.evaluate`) with zero unmasked PII.
@@ -92,6 +97,7 @@ In addition to CI pipeline gates, Phase 1 deliverables must satisfy the followin
 ## 4. Explicitly Deferred Capabilities (Post-Phase 1)
 
 To protect delivery velocity, security, and simplicity, the following capabilities are explicitly deferred:
+
 - **Agentic RAG, GraphRAG & A2A:** Deferred until empirical benchmark suites demonstrate necessity.
 - **Visual State-Machine Workflows / Canvas Designer:** Deferred to Phase 4 (ADR-010).
 - **Social & Messaging Channels (WhatsApp, Messenger, Telegram):** Deferred to Phase 3.

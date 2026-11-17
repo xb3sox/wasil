@@ -84,13 +84,13 @@ graph TD
 
 To evaluate chunking performance prior to default adoption, an automated benchmark evaluates retrieval effectiveness on a 500-question evaluation set (built from approved, non-customer fixture documents; baselines are measured, not assumed):
 
-| Dimension / Metric | Baseline Chunking (Fixed 512t) | Context-Aware Chunking (Context-Prepended) | Acceptance Gate for Switch |
-| :--- | :--- | :--- | :--- |
-| **NDCG@10** | Measured baseline (TBD) | Measures ranking quality of top-10 chunks | >= **15% relative improvement** |
-| **Recall@5** | Measured baseline (TBD) | Measures inclusion of gold-standard chunks | >= **10% relative improvement** |
-| **Faithfulness Score** | Measured baseline (TBD) | Evaluated via Ragas against gold answers | >= **0.95 absolute score** |
-| **Retrieval Latency (p95)**| < 120ms | Includes context-augmented query match | < **200ms** (hard ceiling) |
-| **Ingestion Cost & Time** | Standard token count | Embedding parent summaries + chunks | <= **2x baseline cost** |
+| Dimension / Metric          | Baseline Chunking (Fixed 512t) | Context-Aware Chunking (Context-Prepended) | Acceptance Gate for Switch      |
+| :-------------------------- | :----------------------------- | :----------------------------------------- | :------------------------------ |
+| **NDCG@10**                 | Measured baseline (TBD)        | Measures ranking quality of top-10 chunks  | >= **15% relative improvement** |
+| **Recall@5**                | Measured baseline (TBD)        | Measures inclusion of gold-standard chunks | >= **10% relative improvement** |
+| **Faithfulness Score**      | Measured baseline (TBD)        | Evaluated via Ragas against gold answers   | >= **0.95 absolute score**      |
+| **Retrieval Latency (p95)** | < 120ms                        | Includes context-augmented query match     | < **200ms** (hard ceiling)      |
+| **Ingestion Cost & Time**   | Standard token count           | Embedding parent summaries + chunks        | <= **2x baseline cost**         |
 
 ### 2.5 Adversarial Security & Penetration Suite (`packages/api/src/test/security-adversarial.test.ts`)
 
@@ -159,7 +159,6 @@ If an automated check or test fails:
    - Record exact commands and terminal output.
    - Document attempted fixes and root cause diagnosis.
    - Halt for human review.
-
 
 ---
 

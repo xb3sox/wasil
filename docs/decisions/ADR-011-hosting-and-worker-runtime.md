@@ -1,10 +1,13 @@
 # ADR-011: Hosting Target & Background Worker Runtime
 
 ## Status
+
 Accepted (2026-11-17)
 
 ## Decision
+
 Run MVP on a **single Docker host** (VPS / Coolify / Fly):
+
 - **Web + API:** Next.js 16 + Hono API container (no serverless SSE timeout).
 - **Database + Vector:** `pgvector/pgvector:pg18` (transactional relational + vector + FTS).
 - **Object Storage:** S3-compatible (MinIO locally, S3/R2 in staging/prod).

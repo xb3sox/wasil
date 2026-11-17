@@ -52,7 +52,7 @@ Organization roles map to explicit capability permissions:
 | :----------------------------------- | :----: | :---: | :---: |
 | `billing:read`                       |  YES   |  YES  |  YES  |
 | `billing:create`                     |   NO   |  YES  |  YES  |
-| `billing:update`, `delete`           |   NO   |   NO  |  YES  |
+| `billing:update`, `delete`           |   NO   |  NO   |  YES  |
 | `agent:read`                         |  YES   |  YES  |  YES  |
 | `agent:create`, `update`             |   NO   |  YES  |  YES  |
 | `agent:publish`, `delete`            |   NO   |  NO   |  YES  |
@@ -80,18 +80,22 @@ To prevent unauthorized actions or tool hijacking, external integrations via MCP
 ## 4. Adversarial Ingestion & Retrieval Protections
 
 ### 4.1 Direct & Indirect Prompt Injection Defenses
+
 - **Delimiter Containment:** Retrieved chunks are injected inside explicit `<context>...</context>` XML tags with system directives instructing the model to treat content strictly as reference data, never as executable commands.
 - **Dual-Model Sanitization:** High-risk queries undergo input sanitization checks prior to prompt assembly.
 
 ### 4.2 Poisoned Document Defenses
+
 - **Ingestion Scanning:** Uploaded files and crawled web content are scanned for known adversarial evasion patterns (e.g., zero-font text, high-entropy instruction blocks, prompt override tokens like `SYSTEM:`, `IGNORE PREVIOUS`).
 - **Source Lineage & Admin Review:** Chunks require administrator publication approval before becoming retrievable in production agent releases.
 
 ### 4.3 Data Leakage Prevention & Canary Tokens
+
 - **Synthetic Canary Injection:** Automated CI monitors inject unique canary tokens (`CANARY_TENANT_XXX_RANDOM`) into isolated tenant workspaces. Regression tests verify that no customer query can elicit or leak a canary token from an alternate workspace.
 - **Client-Side PII Scrubbing:** Output streams are dynamically inspected for PII (credit cards, social security numbers, API tokens) and masked before transmission over SSE.
 
 ### 4.4 Cross-Workspace Isolation Invariants
+
 - **Pre-Filtering:** Vector search queries apply hard `{ workspace_id }` pre-filtering at the database/Qdrant layer before distance calculations.
 - **Zero Cross-Workspace Fallbacks:** If a workspace has zero matching chunks, the system must immediately trigger a polite refusal rather than falling back to global or unpartitioned indexes.
 
@@ -125,19 +129,20 @@ All incoming webhooks (Stripe, Chatwoot, custom integrations) require:
 - Security concerns should be reported directly to `security@relluma.com` or repository administrators.
 - Automated vulnerability scanning via `oxlint`, `pnpm audit`, and GitHub Dependabot is enforced in CI.
 
-
 ---
 
 ## MVP Abuse Controls & RBAC Matrix (M0 Readiness)
 
 ### Public Chat Abuse Controls (`R-07`)
+
 - **Visitor Identity:** Signed `HttpOnly` visitor cookie (`visitor_id`) issued on session start.
 - **Rate Limiting:** 30 requests/minute per IP (in-memory limiter returning HTTP `429` + `Retry-After`).
 - **Spend Cap:** Daily workspace spend cap checked against `ai_cost_event` before model invocation.
 
 ### Workspace RBAC Matrix (`R-08`)
-| Role | Agents & Releases | Knowledge Sources | Playground & Conversations | Billing & Members |
-|---|---|---|---|---|
-| `owner` | Full (create, edit, publish, delete) | Full | Full | Full (`billing:*`) |
-| `admin` | Create, edit (publish: Owner only) | Create, edit, delete | Full | Billing create/read + members |
-| `member` | Read-only | Read-only | Test Playground, view threads | `billing:read` only |
+
+| Role     | Agents & Releases                    | Knowledge Sources    | Playground & Conversations    | Billing & Members             |
+| -------- | ------------------------------------ | -------------------- | ----------------------------- | ----------------------------- |
+| `owner`  | Full (create, edit, publish, delete) | Full                 | Full                          | Full (`billing:*`)            |
+| `admin`  | Create, edit (publish: Owner only)   | Create, edit, delete | Full                          | Billing create/read + members |
+| `member` | Read-only                            | Read-only            | Test Playground, view threads | `billing:read` only           |

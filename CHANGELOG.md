@@ -8,11 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
 - **Planning extension (docs only):** context-aware retrieval benchmark, adversarial security suite (injection, poisoned docs, cross-workspace, canary leakage), OpenTelemetry span spec, permission-gated MCP boundary, deferral of Agentic RAG / GraphRAG / A2A.
 - Full-product gap analysis (`docs/reports/COMPLETE_PRODUCT_GAP_ANALYSIS.md`) and proposed landing/marketing plan (`docs/LANDING_PAGE_AND_MARKETING.md`).
 - `DATA_MODEL.md` (proposed): `unresolved_inquiry` table; `agent.branding`, `agent.suggested_prompts`; `data_source` embedding/sync columns; lead indexes.
 
 ### Changed
+
 - Removed unverified compliance/certification claims from marketing plan; pricing marked provisional.
 - TTFT target aligned to 800ms p95 in `PRD.md`; default model `gpt-4o-mini` to fit per-turn cost gate; "Phase 5" replaced with "Unscheduled (post-Phase 4)".
 - Phase 1 Issues 6/8/11: vector purge on re-index, multi-turn query rewrite with latency budget, widget reconnect behavior.

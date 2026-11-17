@@ -11,13 +11,13 @@
 
 Relluma positions itself as a **Customer AI Operations Platform**, differentiating sharply from generic wrappers and brittle chatbots.
 
-| Level | Messaging Copy | Core Objective |
-| :--- | :--- | :--- |
-| **Headline (Hero)** | **Every conversation, resolved.** | Immediate statement of business outcome. |
-| **Subheadline** | Build, ground, test, and operate AI agents that answer from verified knowledge, cite every assertion, and escalate smoothly to human teams. | Clarifies category, grounding principle, and safety controls. |
-| **Primary CTA** | **Test in Sandbox — Free** (No credit card required) | Low-friction product-led activation. |
-| **Secondary CTA** | **Watch 2-Min Guided Tour** | Educates visual and enterprise buyers. |
-| **Trust Subtitle** | Grounded in your documents. Answers cite their sources. (Privacy/compliance wording only after legal review — UNVERIFIED.) | Alleviates enterprise compliance anxiety upfront. |
+| Level               | Messaging Copy                                                                                                                              | Core Objective                                                |
+| :------------------ | :------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------ |
+| **Headline (Hero)** | **Every conversation, resolved.**                                                                                                           | Immediate statement of business outcome.                      |
+| **Subheadline**     | Build, ground, test, and operate AI agents that answer from verified knowledge, cite every assertion, and escalate smoothly to human teams. | Clarifies category, grounding principle, and safety controls. |
+| **Primary CTA**     | **Test in Sandbox — Free** (No credit card required)                                                                                        | Low-friction product-led activation.                          |
+| **Secondary CTA**   | **Watch 2-Min Guided Tour**                                                                                                                 | Educates visual and enterprise buyers.                        |
+| **Trust Subtitle**  | Grounded in your documents. Answers cite their sources. (Privacy/compliance wording only after legal review — UNVERIFIED.)                  | Alleviates enterprise compliance anxiety upfront.             |
 
 ---
 
@@ -68,9 +68,9 @@ The marketing homepage (`apps/web/src/app/[locale]/(marketing)/page.tsx`) uses a
 Instead of a static mockup image, the hero embeds a functional, client-side demo (`apps/web/src/modules/marketing/ai-demo.tsx`):
 
 1. **Preset Question Buttons:**
-   - *"What is your refund window?"*
-   - *"How do I escalate to a live agent?"*
-   - *"What is your pricing?"*
+   - _"What is your refund window?"_
+   - _"How do I escalate to a live agent?"_
+   - _"What is your pricing?"_
 2. **Interactive Stream:**
    - Streams grounded text token-by-token.
    - Highlights clickable inline citations (`[1]`, `[2]`).
@@ -96,12 +96,12 @@ Extends `@workspace/ui-web` using the brand palette in [`docs/BRAND.md`](file://
 
 Defined in `apps/web/src/app/[locale]/(marketing)/pricing/page.tsx`:
 
-| Tier | Price / Month | Message Quota | Storage / Sources | Key Capabilities & Limits |
-| :--- | :--- | :--- | :--- | :--- |
-| **Free Sandbox** | **$0** (Free forever) | 100 messages/mo | 1 agent, 10MB PDF | Dashboard playground, basic widget, "Powered by Relluma" badge. |
-| **Starter** | **$29** / mo | 2,000 messages/mo | 2 agents, 50MB storage | Website widget, domain allowlisting, lead capture forms. |
-| **Pro** | **$99** / mo | 10,000 messages/mo | 5 agents, 250MB storage | **Chatwoot live escalation**, whitelabeling (remove badge), analytics. |
-| **Enterprise** | **Custom** | 50,000+ messages/mo | Unlimited agents & GBs | Dedicated Qdrant partition, custom SLAs, SAML SSO, Saudi PDPL audit logs. |
+| Tier             | Price / Month         | Message Quota       | Storage / Sources       | Key Capabilities & Limits                                                 |
+| :--------------- | :-------------------- | :------------------ | :---------------------- | :------------------------------------------------------------------------ |
+| **Free Sandbox** | **$0** (Free forever) | 100 messages/mo     | 1 agent, 10MB PDF       | Dashboard playground, basic widget, "Powered by Relluma" badge.           |
+| **Starter**      | **$29** / mo          | 2,000 messages/mo   | 2 agents, 50MB storage  | Website widget, domain allowlisting, lead capture forms.                  |
+| **Pro**          | **$99** / mo          | 10,000 messages/mo  | 5 agents, 250MB storage | **Chatwoot live escalation**, whitelabeling (remove badge), analytics.    |
+| **Enterprise**   | **Custom**            | 50,000+ messages/mo | Unlimited agents & GBs  | Dedicated Qdrant partition, custom SLAs, SAML SSO, Saudi PDPL audit logs. |
 
 ---
 
@@ -129,7 +129,8 @@ B2B buyers reject generative AI unless safety is verifiable. The marketing site 
 ## 8. Marketing-to-Product Activation Hook
 
 To maximize conversion rate from visitor to active tenant:
+
 1. Visitor types test question in landing page hero sandbox.
 2. System displays grounded answer + citation.
-3. Call-to-action pops inside the sandbox: *"Want this on your website? Connect your PDF and embed in 60 seconds."*
+3. Call-to-action pops inside the sandbox: _"Want this on your website? Connect your PDF and embed in 60 seconds."_
 4. One-click Google / GitHub OAuth immediately opens the dashboard with the demo agent pre-staged in the user's workspace.

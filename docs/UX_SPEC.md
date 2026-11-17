@@ -23,6 +23,7 @@ dashboard/[organization]/
 ## 2. Core Flows & Required States
 
 Every screen must implement four explicit states:
+
 1. **Empty:** Clear explanation + primary CTA (e.g., "Upload your first PDF" in Knowledge; "Create your first agent" in Agents).
 2. **Loading:** Skeleton matching layout; streaming token indicator in Playground/Widget.
 3. **Error:** Actionable message + retry (e.g., ingestion failure reason on `data_source`; 429 rate-limit notice in Widget).

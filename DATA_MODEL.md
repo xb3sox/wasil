@@ -34,6 +34,7 @@ organization (TurboStarter)
 ```
 
 ### Tenancy Invariants & Query Joins
+
 1. `workspace_id` is **never nullable** on primary tenant entities (`agent`, `data_source`, `conversation`, `lead`, `audit_event`, `ai_cost_event`).
 2. Normalized child entities (`message`, `feedback`, `message_source`, `agent_version`, `agent_release`, `allowed_domain`, `ingestion_job`) enforce tenancy through their parent foreign key with `onDelete: "cascade"`. Application repositories MUST join the parent table (e.g. `innerJoin(conversation).where(eq(conversation.workspaceId, activeWorkspaceId))`) to enforce tenant boundaries before reading or mutating child rows.
 3. Every database query in application code filters on `eq(table.workspaceId, activeWorkspaceId)`.
@@ -72,19 +73,19 @@ _Indexes:_
 
 Immutable snapshot of agent configuration.
 
-| Column           | Type        | Constraints                      | Description                                |
-| :--------------- | :---------- | :------------------------------- | :----------------------------------------- |
-| `id`             | `text`      | Primary Key                      | Unique version ID (`agv_...`)              |
-| `agent_id`       | `text`      | NOT NULL, REFERENCES `agent(id)` | Parent agent                               |
-| `version_number` | `integer`   | NOT NULL                         | Incremental version (1, 2, 3...)           |
-| `system_prompt`  | `text`      | NOT NULL                         | Core system instructions                   |
-| `model_provider` | `text`      | NOT NULL, DEFAULT `'openai'`     | Provider (`openai`, `anthropic`, `google`) |
-| `model_name`     | `text`      | NOT NULL, DEFAULT `'gpt-4o-mini'`| Model identifier                           |
-| `temperature`    | `real`      | NOT NULL, DEFAULT `0.2`          | Generation temperature                     |
-| `max_tokens`     | `integer`   | NOT NULL, DEFAULT `1000`         | Output token ceiling                       |
-| `refusal_phrase` | `text`      | NOT NULL                         | Refusal message when ungrounded            |
-| `created_by`     | `text`      | NOT NULL, REFERENCES `user(id)`  | Operator author                            |
-| `created_at`     | `timestamp` | NOT NULL, DEFAULT `now()`        | Version timestamp                          |
+| Column           | Type        | Constraints                       | Description                                |
+| :--------------- | :---------- | :-------------------------------- | :----------------------------------------- |
+| `id`             | `text`      | Primary Key                       | Unique version ID (`agv_...`)              |
+| `agent_id`       | `text`      | NOT NULL, REFERENCES `agent(id)`  | Parent agent                               |
+| `version_number` | `integer`   | NOT NULL                          | Incremental version (1, 2, 3...)           |
+| `system_prompt`  | `text`      | NOT NULL                          | Core system instructions                   |
+| `model_provider` | `text`      | NOT NULL, DEFAULT `'openai'`      | Provider (`openai`, `anthropic`, `google`) |
+| `model_name`     | `text`      | NOT NULL, DEFAULT `'gpt-4o-mini'` | Model identifier                           |
+| `temperature`    | `real`      | NOT NULL, DEFAULT `0.2`           | Generation temperature                     |
+| `max_tokens`     | `integer`   | NOT NULL, DEFAULT `1000`          | Output token ceiling                       |
+| `refusal_phrase` | `text`      | NOT NULL                          | Refusal message when ungrounded            |
+| `created_by`     | `text`      | NOT NULL, REFERENCES `user(id)`   | Operator author                            |
+| `created_at`     | `timestamp` | NOT NULL, DEFAULT `now()`         | Version timestamp                          |
 
 _Indexes:_
 
@@ -126,25 +127,25 @@ _Indexes:_
 
 Logical knowledge source container.
 
-| Column         | Type        | Constraints                             | Description                                    |
-| :------------- | :---------- | :-------------------------------------- | :--------------------------------------------- |
-| `id`           | `text`      | Primary Key                             | Unique source ID (`src_...`)                   |
-| `workspace_id` | `text`      | NOT NULL, REFERENCES `organization(id)` | Tenant boundary                                |
-| `agent_id`     | `text`      | NOT NULL, REFERENCES `agent(id)`        | Owning agent                                   |
-| `type`         | `text`      | NOT NULL                                | Enum: `file`, `url`, `text`, `qa`              |
-| `name`         | `text`      | NOT NULL                                | Display name / filename / URL                  |
-| `status`       | `text`      | NOT NULL, DEFAULT `'pending'`           | Enum: `pending`, `indexing`, `ready`, `failed` |
-| `storage_path` | `text`      | Nullable                                | S3 object key                                  |
-| `content_hash`         | `text`      | NOT NULL                                | SHA-256 hash for deduplication                 |
-| `embedding_model`      | `text`      | NOT NULL, DEFAULT `'text-embedding-3-small'` | Embedding model identifier              |
-| `embedding_dimensions` | `integer`   | NOT NULL, DEFAULT `1536`                | Vector dimension size                          |
-| `total_tokens`         | `integer`   | DEFAULT `0`                             | Estimated token count                          |
-| `total_chunks`         | `integer`   | DEFAULT `0`                             | Number of chunks produced                      |
-| `last_synced_at`       | `timestamp` | Nullable                                | Timestamp of last sync/crawl                   |
-| `sync_schedule`        | `text`      | Nullable                                | Recurrence cron/interval (e.g. `'daily'`)      |
-| `metadata`             | `jsonb`     | Nullable                                | Format-specific properties                     |
-| `created_at`   | `timestamp` | NOT NULL, DEFAULT `now()`               | Creation timestamp                             |
-| `updated_at`   | `timestamp` | NOT NULL, `$onUpdate(() => new Date())` | Last update timestamp                          |
+| Column                 | Type        | Constraints                                  | Description                                    |
+| :--------------------- | :---------- | :------------------------------------------- | :--------------------------------------------- |
+| `id`                   | `text`      | Primary Key                                  | Unique source ID (`src_...`)                   |
+| `workspace_id`         | `text`      | NOT NULL, REFERENCES `organization(id)`      | Tenant boundary                                |
+| `agent_id`             | `text`      | NOT NULL, REFERENCES `agent(id)`             | Owning agent                                   |
+| `type`                 | `text`      | NOT NULL                                     | Enum: `file`, `url`, `text`, `qa`              |
+| `name`                 | `text`      | NOT NULL                                     | Display name / filename / URL                  |
+| `status`               | `text`      | NOT NULL, DEFAULT `'pending'`                | Enum: `pending`, `indexing`, `ready`, `failed` |
+| `storage_path`         | `text`      | Nullable                                     | S3 object key                                  |
+| `content_hash`         | `text`      | NOT NULL                                     | SHA-256 hash for deduplication                 |
+| `embedding_model`      | `text`      | NOT NULL, DEFAULT `'text-embedding-3-small'` | Embedding model identifier                     |
+| `embedding_dimensions` | `integer`   | NOT NULL, DEFAULT `1536`                     | Vector dimension size                          |
+| `total_tokens`         | `integer`   | DEFAULT `0`                                  | Estimated token count                          |
+| `total_chunks`         | `integer`   | DEFAULT `0`                                  | Number of chunks produced                      |
+| `last_synced_at`       | `timestamp` | Nullable                                     | Timestamp of last sync/crawl                   |
+| `sync_schedule`        | `text`      | Nullable                                     | Recurrence cron/interval (e.g. `'daily'`)      |
+| `metadata`             | `jsonb`     | Nullable                                     | Format-specific properties                     |
+| `created_at`           | `timestamp` | NOT NULL, DEFAULT `now()`                    | Creation timestamp                             |
+| `updated_at`           | `timestamp` | NOT NULL, `$onUpdate(() => new Date())`      | Last update timestamp                          |
 
 _Indexes:_
 
@@ -155,20 +156,20 @@ _Indexes:_
 
 Indexed atomic text slice used for retrieval grounding.
 
-| Column         | Type        | Constraints                             | Description                        |
-| :------------- | :---------- | :-------------------------------------- | :--------------------------------- |
-| `id`           | `text`      | Primary Key                             | Unique chunk ID (`chk_...`)        |
-| `source_id`    | `text`      | NOT NULL, REFERENCES `data_source(id)`  | Parent source                      |
-| `workspace_id` | `text`      | NOT NULL, REFERENCES `organization(id)` | Tenant boundary                    |
-| `agent_id`     | `text`      | NOT NULL, REFERENCES `agent(id)`        | Owning agent                       |
-| `chunk_index`  | `integer`   | NOT NULL                                | Sequential chunk order             |
-| `content`      | `text`      | NOT NULL                                | Extracted text content             |
-| `token_count`  | `integer`   | NOT NULL                                | Token size of chunk                |
-| `page_number`  | `integer`   | Nullable                                | Source page number (for PDFs/docs) |
-| `heading`      | `text`      | Nullable                                | Nearest parent section heading     |
-| `embedding`    | `vector(1536)` | NOT NULL                             | Dense embedding (`pgvector`)       |
-| `fts`          | `tsvector`  | Generated / Indexed                     | Postgres full-text search vector   |
-| `created_at`   | `timestamp` | NOT NULL, DEFAULT `now()`               | Creation timestamp                 |
+| Column         | Type           | Constraints                             | Description                        |
+| :------------- | :------------- | :-------------------------------------- | :--------------------------------- |
+| `id`           | `text`         | Primary Key                             | Unique chunk ID (`chk_...`)        |
+| `source_id`    | `text`         | NOT NULL, REFERENCES `data_source(id)`  | Parent source                      |
+| `workspace_id` | `text`         | NOT NULL, REFERENCES `organization(id)` | Tenant boundary                    |
+| `agent_id`     | `text`         | NOT NULL, REFERENCES `agent(id)`        | Owning agent                       |
+| `chunk_index`  | `integer`      | NOT NULL                                | Sequential chunk order             |
+| `content`      | `text`         | NOT NULL                                | Extracted text content             |
+| `token_count`  | `integer`      | NOT NULL                                | Token size of chunk                |
+| `page_number`  | `integer`      | Nullable                                | Source page number (for PDFs/docs) |
+| `heading`      | `text`         | Nullable                                | Nearest parent section heading     |
+| `embedding`    | `vector(1536)` | NOT NULL                                | Dense embedding (`pgvector`)       |
+| `fts`          | `tsvector`     | Generated / Indexed                     | Postgres full-text search vector   |
+| `created_at`   | `timestamp`    | NOT NULL, DEFAULT `now()`               | Creation timestamp                 |
 
 _Indexes:_
 
@@ -247,14 +248,14 @@ _Indexes:_
 
 Citations backing an agent message.
 
-| Column             | Type      | Constraints                               | Description                   |
-| :----------------- | :-------- | :---------------------------------------- | :---------------------------- |
-| `id`               | `text`    | Primary Key                               | Unique ID                     |
-| `message_id`       | `text`    | NOT NULL, REFERENCES `message(id)`        | Parent message                |
+| Column             | Type      | Constraints                                                        | Description                        |
+| :----------------- | :-------- | :----------------------------------------------------------------- | :--------------------------------- |
+| `id`               | `text`    | Primary Key                                                        | Unique ID                          |
+| `message_id`       | `text`    | NOT NULL, REFERENCES `message(id)`                                 | Parent message                     |
 | `chunk_id`         | `text`    | Nullable, REFERENCES `document_chunk(id)` (`onDelete: "set null"`) | Cited chunk (nullable on re-index) |
-| `quoted_content`   | `text`    | NOT NULL                                  | Snapshot of cited excerpt     |
-| `similarity_score` | `real`    | NOT NULL                                  | Relevance score (0.00 - 1.00) |
-| `citation_index`   | `integer` | NOT NULL                                  | Position index `[1]`, `[2]`   |
+| `quoted_content`   | `text`    | NOT NULL                                                           | Snapshot of cited excerpt          |
+| `similarity_score` | `real`    | NOT NULL                                                           | Relevance score (0.00 - 1.00)      |
+| `citation_index`   | `integer` | NOT NULL                                                           | Position index `[1]`, `[2]`        |
 
 _Indexes:_
 
@@ -301,18 +302,18 @@ _Indexes:_
 
 Triage queue for customer questions that failed grounding or triggered refusals.
 
-| Column           | Type        | Constraints                             | Description                                      |
-| :--------------- | :---------- | :-------------------------------------- | :----------------------------------------------- |
-| `id`             | `text`      | Primary Key                             | Inquiry ID (`unr_...`)                           |
-| `workspace_id`   | `text`      | NOT NULL, REFERENCES `organization(id)` | Tenant boundary                                  |
-| `agent_id`       | `text`      | NOT NULL, REFERENCES `agent(id)`        | Target agent                                     |
-| `conversation_id`| `text`      | NOT NULL, REFERENCES `conversation(id)` | Originating conversation                         |
-| `question`       | `text`      | NOT NULL                                | Unresolved customer prompt                       |
-| `status`         | `text`      | NOT NULL, DEFAULT `'new'`               | Enum: `new`, `added_to_kb`, `ignored`            |
-| `frequency`      | `integer`   | NOT NULL, DEFAULT `1`                   | Repeated query counter                           |
-| `resolved_by`    | `text`      | Nullable, REFERENCES `user(id)`         | Operator who triaged query                       |
-| `created_at`     | `timestamp` | NOT NULL, DEFAULT `now()`               | Creation timestamp                               |
-| `updated_at`     | `timestamp` | NOT NULL, `$onUpdate(() => new Date())` | Last occurrence timestamp                        |
+| Column            | Type        | Constraints                             | Description                           |
+| :---------------- | :---------- | :-------------------------------------- | :------------------------------------ |
+| `id`              | `text`      | Primary Key                             | Inquiry ID (`unr_...`)                |
+| `workspace_id`    | `text`      | NOT NULL, REFERENCES `organization(id)` | Tenant boundary                       |
+| `agent_id`        | `text`      | NOT NULL, REFERENCES `agent(id)`        | Target agent                          |
+| `conversation_id` | `text`      | NOT NULL, REFERENCES `conversation(id)` | Originating conversation              |
+| `question`        | `text`      | NOT NULL                                | Unresolved customer prompt            |
+| `status`          | `text`      | NOT NULL, DEFAULT `'new'`               | Enum: `new`, `added_to_kb`, `ignored` |
+| `frequency`       | `integer`   | NOT NULL, DEFAULT `1`                   | Repeated query counter                |
+| `resolved_by`     | `text`      | Nullable, REFERENCES `user(id)`         | Operator who triaged query            |
+| `created_at`      | `timestamp` | NOT NULL, DEFAULT `now()`               | Creation timestamp                    |
+| `updated_at`      | `timestamp` | NOT NULL, `$onUpdate(() => new Date())` | Last occurrence timestamp             |
 
 _Indexes:_
 
@@ -327,19 +328,19 @@ _Indexes:_
 
 Tamper-evident audit log for privileged operations.
 
-| Column          | Type        | Constraints                             | Description                                          |
-| :-------------- | :---------- | :-------------------------------------- | :--------------------------------------------------- |
-| `id`            | `text`      | Primary Key                             | Event ID (`aud_...`)                                 |
-| `workspace_id`  | `text`      | NOT NULL, REFERENCES `organization(id)` | Tenant boundary                                      |
-| `actor_type`    | `text`      | NOT NULL, DEFAULT `'user'`              | Enum: `user`, `system`, `webhook`                    |
-| `actor_id`      | `text`      | Nullable, REFERENCES `user(id)` (`onDelete: "set null"`) | Operator performing action (null for system) |
-| `action`        | `text`      | NOT NULL                                | E.g. `agent.publish`, `source.delete`, `role.change` |
-| `resource_type` | `text`      | NOT NULL                                | E.g. `agent`, `data_source`, `api_key`               |
-| `resource_id`   | `text`      | NOT NULL                                | Target resource identifier                           |
-| `ip_address`    | `text`      | Nullable                                | Client IP                                            |
-| `user_agent`    | `text`      | Nullable                                | Client User Agent                                    |
-| `diff`          | `jsonb`     | Nullable                                | Before/after state snapshot                          |
-| `created_at`    | `timestamp` | NOT NULL, DEFAULT `now()`               | Event timestamp                                      |
+| Column          | Type        | Constraints                                              | Description                                          |
+| :-------------- | :---------- | :------------------------------------------------------- | :--------------------------------------------------- |
+| `id`            | `text`      | Primary Key                                              | Event ID (`aud_...`)                                 |
+| `workspace_id`  | `text`      | NOT NULL, REFERENCES `organization(id)`                  | Tenant boundary                                      |
+| `actor_type`    | `text`      | NOT NULL, DEFAULT `'user'`                               | Enum: `user`, `system`, `webhook`                    |
+| `actor_id`      | `text`      | Nullable, REFERENCES `user(id)` (`onDelete: "set null"`) | Operator performing action (null for system)         |
+| `action`        | `text`      | NOT NULL                                                 | E.g. `agent.publish`, `source.delete`, `role.change` |
+| `resource_type` | `text`      | NOT NULL                                                 | E.g. `agent`, `data_source`, `api_key`               |
+| `resource_id`   | `text`      | NOT NULL                                                 | Target resource identifier                           |
+| `ip_address`    | `text`      | Nullable                                                 | Client IP                                            |
+| `user_agent`    | `text`      | Nullable                                                 | Client User Agent                                    |
+| `diff`          | `jsonb`     | Nullable                                                 | Before/after state snapshot                          |
+| `created_at`    | `timestamp` | NOT NULL, DEFAULT `now()`                                | Event timestamp                                      |
 
 _Indexes:_
 
@@ -365,7 +366,6 @@ _Indexes:_
 
 - `index("ai_cost_event_workspace_created_idx").on(table.workspaceId, table.createdAt)`
 - `index("ai_cost_event_agent_idx").on(table.agentId)`
-
 
 ---
 

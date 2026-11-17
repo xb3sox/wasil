@@ -50,7 +50,7 @@ gantt
   - `ISSUE-6`: Idempotent Vector Indexing (`IEmbeddingProvider` + `IVectorStore`).
   - `ISSUE-7`: Workspace-Scoped Retrieval (Mandatory `{ workspace_id }` pre-filter) & Context-Aware Retrieval Benchmarking Harness.
   - `ISSUE-8`: Grounded Streaming Answers & Citation Extraction (Vercel AI SDK).
-  - `ISSUE-9`: Unsupported-Answer Refusal Protocol (*"I could not verify that..."*).
+  - `ISSUE-9`: Unsupported-Answer Refusal Protocol (_"I could not verify that..."_).
   - `ISSUE-10`: OpenTelemetry Tracing Pipeline (Retrieval, Model Calls, Latency, Errors, Tokens, Cost via Langfuse).
   - `ISSUE-11`: Playground Chat UI and Basic Website Widget (`widget.js` + Shadow DOM).
   - `ISSUE-12`: Adversarial Security & Isolation Suite (Prompt Injection, Poisoned Documents, Cross-Workspace Leaks, Canary Tokens).
@@ -97,14 +97,14 @@ gantt
 
 The following complex AI architectures are formally deferred until real-world empirical benchmarks prove they are strictly necessary:
 
-| Architecture | Current Status | Deferral Justification | Benchmark Gate for Reconsideration |
-| :--- | :--- | :--- | :--- |
-| **Agentic RAG** (Iterative re-query loops) | **DEFERRED** | Multi-second latency (5–15s), high token cost, and unpredictable loop failures in customer support widgets. | Reconsidered if complex multi-step reasoning queries fail at > 20% rate on Ragas benchmarks under hybrid retrieval. |
-| **GraphRAG** (Knowledge Graphs & Entity Extraction) | **DEFERRED** | Extreme ingestion overhead (~15-20x LLM extraction cost) and fragile graph synchronization for standard business documents. | Reconsidered if cross-document relationship queries fail NDCG@10 threshold (< 0.60) after context-aware chunking. |
-| **Agent-to-Agent (A2A Multi-Agent Teams)** | **DEFERRED** | Cascading failure risk, untraceable errors, non-deterministic handoffs, and debugging opacity. | Reconsidered only for enterprise cross-department ticket triage after single-agent + MCP reaches verified production maturity. |
-| **Visual Conversation Graph Designer** | **DEFERRED** | Adds UI/state complexity prematurely; linear grounded RAG covers 95% of customer support journeys. | Scheduled for Phase 4 (LangGraph integration). |
-| **Social Channels (WhatsApp, Messenger)** | **DEFERRED** | Focuses Phase 1 on website widget and core retrieval stability. | Scheduled for Phase 3/4. |
-| **Voice & Telephony (Twilio / WebRTC)** | **DEFERRED** | Requires low-latency speech pipelines; deferred until text accuracy is hardened. | Unscheduled (post-Phase 4). |
+| Architecture                                        | Current Status | Deferral Justification                                                                                                      | Benchmark Gate for Reconsideration                                                                                             |
+| :-------------------------------------------------- | :------------- | :-------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| **Agentic RAG** (Iterative re-query loops)          | **DEFERRED**   | Multi-second latency (5–15s), high token cost, and unpredictable loop failures in customer support widgets.                 | Reconsidered if complex multi-step reasoning queries fail at > 20% rate on Ragas benchmarks under hybrid retrieval.            |
+| **GraphRAG** (Knowledge Graphs & Entity Extraction) | **DEFERRED**   | Extreme ingestion overhead (~15-20x LLM extraction cost) and fragile graph synchronization for standard business documents. | Reconsidered if cross-document relationship queries fail NDCG@10 threshold (< 0.60) after context-aware chunking.              |
+| **Agent-to-Agent (A2A Multi-Agent Teams)**          | **DEFERRED**   | Cascading failure risk, untraceable errors, non-deterministic handoffs, and debugging opacity.                              | Reconsidered only for enterprise cross-department ticket triage after single-agent + MCP reaches verified production maturity. |
+| **Visual Conversation Graph Designer**              | **DEFERRED**   | Adds UI/state complexity prematurely; linear grounded RAG covers 95% of customer support journeys.                          | Scheduled for Phase 4 (LangGraph integration).                                                                                 |
+| **Social Channels (WhatsApp, Messenger)**           | **DEFERRED**   | Focuses Phase 1 on website widget and core retrieval stability.                                                             | Scheduled for Phase 3/4.                                                                                                       |
+| **Voice & Telephony (Twilio / WebRTC)**             | **DEFERRED**   | Requires low-latency speech pipelines; deferred until text accuracy is hardened.                                            | Unscheduled (post-Phase 4).                                                                                                    |
 
 ---
 
