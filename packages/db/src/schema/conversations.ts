@@ -1,0 +1,202 @@
+import { relations } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+import { generateId } from "@workspace/shared/utils";
+
+import {
+  createInsertSchema,
+  createSelectSchema,
+  createUpdateSchema,
+} from "../lib/zod";
+import { agent } from "./agents";
+import { organization } from "./auth";
+import { documentChunk } from "./knowledge";
+
+import type * as z from "zod";
+
+export const conversationStatusEnum = pgEnum("conversation_status", [
+  "active",
+  "escalated",
+  "closed",
+]);
+
+export const conversationChannelEnum = pgEnum("conversation_channel", [
+  "playground",
+  "widget",
+  "hosted",
+  "api",
+]);
+
+export const messageSenderTypeEnum = pgEnum("message_sender_type", [
+  "visitor",
+  "agent",
+  "human",
+]);
+
+export const conversation = pgTable(
+  "conversation",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    visitorId: text().notNull(),
+    status: conversationStatusEnum().notNull().default("active"),
+    channel: conversationChannelEnum().notNull().default("playground"),
+    leadCaptured: boolean().notNull().default(false),
+    escalatedTo: text(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index("conversation_workspace_agent_idx").on(t.workspaceId, t.agentId),
+    index("conversation_visitor_idx").on(t.visitorId),
+  ],
+);
+
+export const message = pgTable(
+  "message",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    conversationId: text()
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    senderType: messageSenderTypeEnum().notNull(),
+    content: text().notNull(),
+    isRefusal: boolean().notNull().default(false),
+    promptTokens: integer().notNull().default(0),
+    completionTokens: integer().notNull().default(0),
+    latencyMs: integer(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    index("message_conversation_idx").on(t.conversationId),
+    index("message_created_at_idx").on(t.createdAt),
+  ],
+);
+
+export const messageSource = pgTable(
+  "message_source",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    messageId: text()
+      .notNull()
+      .references(() => message.id, { onDelete: "cascade" }),
+    chunkId: text().references(() => documentChunk.id, {
+      onDelete: "set null",
+    }),
+    quotedContent: text().notNull(),
+    similarityScore: real().notNull(),
+    citationIndex: integer().notNull(),
+  },
+  (t) => [
+    index("message_source_message_idx").on(t.messageId),
+    index("message_source_chunk_idx").on(t.chunkId),
+  ],
+);
+
+export const chatwootMapping = pgTable(
+  "chatwoot_mapping",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    conversationId: text()
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    chatwootAccountId: text().notNull(),
+    chatwootInboxId: text().notNull(),
+    chatwootConversationId: text().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    index("chatwoot_mapping_workspace_idx").on(t.workspaceId),
+    uniqueIndex("chatwoot_mapping_conversation_idx").on(t.conversationId),
+  ],
+);
+
+export const webhookDelivery = pgTable(
+  "webhook_delivery",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    provider: text().notNull(),
+    deliveryId: text().notNull(),
+    status: text().notNull().default("processed"),
+    payloadHash: text().notNull(),
+    receivedAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("webhook_delivery_provider_id_idx").on(
+      t.provider,
+      t.deliveryId,
+    ),
+    index("webhook_delivery_workspace_idx").on(t.workspaceId),
+  ],
+);
+
+export const conversationRelations = relations(
+  conversation,
+  ({ many, one }) => ({
+    workspace: one(organization, {
+      fields: [conversation.workspaceId],
+      references: [organization.id],
+    }),
+    agent: one(agent, {
+      fields: [conversation.agentId],
+      references: [agent.id],
+    }),
+    messages: many(message),
+  }),
+);
+
+export const messageRelations = relations(message, ({ many, one }) => ({
+  conversation: one(conversation, {
+    fields: [message.conversationId],
+    references: [conversation.id],
+  }),
+  sources: many(messageSource),
+}));
+
+export const messageSourceRelations = relations(messageSource, ({ one }) => ({
+  message: one(message, {
+    fields: [messageSource.messageId],
+    references: [message.id],
+  }),
+  chunk: one(documentChunk, {
+    fields: [messageSource.chunkId],
+    references: [documentChunk.id],
+  }),
+}));
+
+export const insertConversationSchema = createInsertSchema(conversation);
+export const selectConversationSchema = createSelectSchema(conversation);
+export const updateConversationSchema = createUpdateSchema(conversation);
+
+export const insertMessageSchema = createInsertSchema(message);
+export const selectMessageSchema = createSelectSchema(message);
+
+export const insertMessageSourceSchema = createInsertSchema(messageSource);
+export const selectMessageSourceSchema = createSelectSchema(messageSource);
+
+export type SelectConversation = z.infer<typeof selectConversationSchema>;
+export type SelectMessage = z.infer<typeof selectMessageSchema>;
+export type SelectMessageSource = z.infer<typeof selectMessageSourceSchema>;

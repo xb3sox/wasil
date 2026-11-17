@@ -120,6 +120,13 @@
       "when": 1794954728438,
       "tag": "0016_tearful_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794955618337,
+      "tag": "0017_perpetual_titanium_man",
+      "breakpoints": true
     }
   ]
 }

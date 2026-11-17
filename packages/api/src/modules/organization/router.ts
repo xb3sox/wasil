@@ -27,6 +27,7 @@ import {
   validate,
 } from "../../middleware";
 import { getInvitationsInputSchema, getMembersInputSchema } from "../../schema";
+import { agentsRouter } from "../agents/router";
 import { generateSlug } from "./queries/generate-slug";
 import { getInvitations } from "./queries/invitations";
 import { getMembers } from "./queries/members";
@@ -155,4 +156,5 @@ export const organizationRouter = new Hono()
           userId: c.var.user.id,
         }),
       }),
-  );
+  )
+  .route("/:id/agents", agentsRouter);
