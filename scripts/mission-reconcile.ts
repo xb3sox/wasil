@@ -178,7 +178,9 @@ if (changed) {
   ];
   if (WITH_TESTS && run) {
     const out = `${run.stdout.toString()} ${run.stderr.toString()}`;
-    const passed = /(\d+)\s+passed/.exec(out);
+    // "Test Files  38 passed" precedes "Tests  371 passed" — anchor on the
+    // Tests line so the point records TEST counts, not file counts.
+    const passed = /Tests\s+(\d+)\s+passed/.exec(out) ?? /(\d+)\s+passed/.exec(out);
     const todo = /(\d+)\s+todo/.exec(out);
     if (passed) {
       point[0].testsPassed = Number(passed[1]);
