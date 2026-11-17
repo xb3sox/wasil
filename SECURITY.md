@@ -51,7 +51,8 @@ Organization roles map to explicit capability permissions:
 | Permission Statement                 | Member | Admin | Owner |
 | :----------------------------------- | :----: | :---: | :---: |
 | `billing:read`                       |  YES   |  YES  |  YES  |
-| `billing:create`, `update`, `delete` |   NO   |  YES  |  YES  |
+| `billing:create`                     |   NO   |  YES  |  YES  |
+| `billing:update`, `delete`           |   NO   |   NO  |  YES  |
 | `agent:read`                         |  YES   |  YES  |  YES  |
 | `agent:create`, `update`             |   NO   |  YES  |  YES  |
 | `agent:publish`, `delete`            |   NO   |  NO   |  YES  |
@@ -137,6 +138,6 @@ All incoming webhooks (Stripe, Chatwoot, custom integrations) require:
 ### Workspace RBAC Matrix (`R-08`)
 | Role | Agents & Releases | Knowledge Sources | Playground & Conversations | Billing & Members |
 |---|---|---|---|---|
-| `owner` | Full (create, edit, publish, delete) | Full | Full | Full |
-| `admin` | Create, edit (publish: Owner only) | Create, edit, delete | Full | Read-only |
-| `member` | Read-only | Read-only | Test Playground, view threads | None |
+| `owner` | Full (create, edit, publish, delete) | Full | Full | Full (`billing:*`) |
+| `admin` | Create, edit (publish: Owner only) | Create, edit, delete | Full | Billing create/read + members |
+| `member` | Read-only | Read-only | Test Playground, view threads | `billing:read` only |

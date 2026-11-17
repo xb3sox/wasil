@@ -78,7 +78,7 @@ flowchart TD
 - **Data Impact:** Adds `agent`, `agent_version`, `agent_release`, `allowed_domain` tables with FK to `organization.id`.
 - **Authorization & Tenancy:** Strict non-nullable `workspace_id` foreign key with cascade deletion.
 - **Security & Privacy:** Uniqueness constraint on `(workspace_id, slug)`.
-- **Failure & Recovery:** Downward migration rollback script.
+- **Failure & Recovery:** Forward-only migration; corrective migration generated if schema fix needed.
 - **Tests:** Drizzle schema unit test and migration check.
 - **Observability:** Migration execution logs in Drizzle Kit.
 - **Rollback:** Forward-only migration; revert schema commit and generate a new corrective migration if needed.
@@ -160,7 +160,7 @@ flowchart TD
 - **Expected Files:** `packages/api/src/modules/knowledge/indexer.ts`, `packages/api/src/modules/retrieval/vector-store.ts`.
 - **Interfaces & Contracts:** `IEmbeddingProvider`, `IVectorStore`.
 - **Data Impact:** Updates `ingestion_job.status = 'completed'`, updates `data_source.status = 'ready'`.
-- **Authorization & Tenancy:** Points upserted to Qdrant/in-memory store with mandatory `workspace_id` payload.
+- **Authorization & Tenancy:** Chunks and embeddings stored in `document_chunk` (`pgvector`) with mandatory non-nullable `workspace_id`.
 - **Security & Privacy:** SHA-256 content hash check skips indexing if identical content already indexed in workspace.
 - **Failure & Recovery:** Max 3 retries; failure moves job to `failed` and records diagnostic error.
 - **Re-index / Delete Rule:** On source update or deletion, delete all vector points matching `{ workspace_id, source_id }` before upserting new chunks; record `embedding_model` and `embedding_dimensions` on `data_source` and reject mixed-dimension upserts.
@@ -176,13 +176,13 @@ flowchart TD
 
 - **Objective & User Value:** Retrieve top-K relevant chunks for user queries with unbypassable tenant filtering, score thresholding, and an automated benchmarking harness evaluating context-aware retrieval against baseline chunking.
 - **Dependencies:** Issue 6.
-- **Scope:** Hybrid retrieval pipeline implementing `IVectorStore.search`. Evaluates the 0.65 relevance floor against dense cosine similarity (or min-max normalized hybrid scores). Includes comparative benchmark harness measuring NDCG@10, Recall@5, latency, and ingestion cost between baseline sliding-window chunks and context-aware chunks.
+- **Scope:** Hybrid retrieval pipeline implementing `IVectorStore.search` (`pgvector` + Postgres FTS + RRF). Relevance floor calibrated on `docs/fixtures/golden-set-v0.json` (ADR-011). Includes comparative benchmark harness measuring NDCG@10, Recall@5, latency, and ingestion cost between baseline sliding-window chunks and context-aware chunks.
 - **Exclusions:** Cross-encoder model re-ranking (pass-through scoring in Phase 1).
 - **Existing Reused:** `@workspace/api/src/modules/retrieval/vector-store.ts`.
 - **Expected Files:** `packages/api/src/modules/retrieval/retrieval-service.ts`, `packages/api/src/test/retrieval-benchmark.test.ts`.
 - **Interfaces & Contracts:** `IVectorStore.search`, `VectorSearchQuery`.
 - **Data Impact:** None (read-only query).
-- **Authorization & Tenancy:** Strict query filter `must: [{ key: "workspace_id", match: { value: workspaceId } }]`.
+- **Authorization & Tenancy:** Strict SQL query filter `WHERE workspace_id = $activeWorkspaceId AND agent_id = $agentId`.
 - **Security & Privacy:** Throws unrecoverable error if `workspaceId` is missing from query input.
 - **Failure & Recovery:** Returns empty array on retrieval failure; triggers graceful refusal.
 - **Tests:** Negative authorization test proving query in Workspace A returns 0 results for Workspace B documents; benchmark comparison test between chunking strategies.
@@ -218,7 +218,7 @@ flowchart TD
 
 - **Objective & User Value:** Prevent hallucination by guaranteeing that questions outside the provided knowledge trigger polite, standardized refusal.
 - **Dependencies:** Issue 8.
-- **Scope:** Relevance score threshold evaluator (dense cosine similarity < 0.65) and strict refusal prompt injection.
+- **Scope:** Relevance score threshold evaluator (calibrated against `golden-set-v0.json`) and strict refusal prompt injection.
 - **Exclusions:** External human escalation (handled in Issue 13).
 - **Existing Reused:** `packages/api/src/modules/chat/prompt-builder.ts`.
 - **Expected Files:** `packages/api/src/modules/chat/refusal-guard.ts`.
@@ -226,7 +226,7 @@ flowchart TD
 - **Data Impact:** Messages marked with `is_refusal = true`.
 - **Authorization & Tenancy:** Workspace-scoped refusal configuration.
 - **Security & Privacy:** Prevents indirect prompt extraction by refusing unverified instructions.
-- **Failure & Recovery:** If retrieval score < 0.65, model output is bypassed and standard refusal streamed directly: _"I could not verify that from the available sources."_
+- **Failure & Recovery:** If retrieval score is below the calibrated threshold, model output is bypassed and standard refusal streamed directly: _"I could not verify that from the available sources."_
 - **Tests:** RAG refusal test with synthetic out-of-domain queries asserting 100% refusal rate.
 - **Observability:** Logs refusal event count for analytics triage.
 - **Rollback:** Revert refusal guard rules.
@@ -281,19 +281,19 @@ flowchart TD
 
 - **Objective & User Value:** Automated verification proving tenant isolation, jailbreak resistance, poisoned document defense, and zero cross-workspace data leakage.
 - **Dependencies:** Issues 1 through 11.
-- **Scope:** Vitest test suites executing direct and indirect prompt injections, poisoned document chunks, 10,000 cross-tenant queries, and canary token extraction tests.
-- **Exclusions:** Production load testing (Phase 3).
+- **Scope:** Vitest test suites executing direct and indirect prompt injections, poisoned document chunks, cross-tenant DB isolation queries, canary token extraction, and the 50-question golden set (`docs/fixtures/golden-set-v0.json`).
+- **Exclusions:** Production load testing & Ragas Python evals (Phase 3).
 - **Existing Reused:** Vitest runner, `packages/api/src/utils/test/`.
 - **Expected Files:** `packages/api/src/test/rag-evaluations.test.ts`, `packages/api/src/test/security-adversarial.test.ts`, `packages/api/src/test/security-isolation.test.ts`.
 - **Interfaces & Contracts:** `IEvaluationProvider`.
 - **Data Impact:** Ephemeral test fixtures purged post-run.
 - **Authorization & Tenancy:** Automated cross-tenant penetration tests verifying 100% rejection.
-- **Security & Privacy:** Tests direct prompt injections (200 cases), indirect context injections (100 cases), poisoned documents (false overrides), and canary token leakage.
+- **Security & Privacy:** Tests direct/indirect prompt injections, poisoned documents (false overrides), and canary token leakage.
 - **Failure & Recovery:** Strict 3-attempt rule applied to any test failure.
 - **Tests:** Complete adversarial evaluation and isolation suite run.
 - **Observability:** Generates evaluation summary report in markdown.
 - **Rollback:** Revert test additions.
-- **Definition of Done:** 0 cross-tenant leaks; 0 canary token exposures; prompt injection bypass rate = 0; RAG grounding score >= 0.95; refusal accuracy = 1.00.
+- **Definition of Done:** 0 cross-tenant leaks; 0 canary token exposures; 100% valid citation IDs; calibrated refusal accuracy verified on `golden-set-v0.json`.
 - **Required Approval:** Routine local work.
 
 ---

@@ -92,7 +92,7 @@ _Indexes:_
 
 #### `agent_release`
 
-Published release record connecting an agent to a specific immutable version.
+Published release record connecting an agent to a specific immutable `agent_version`. For MVP, knowledge sources (`data_source` with `status = 'ready'`) resolve live per `(workspace_id, agent_id)`; immutable knowledge snapshots are deferred to Phase 4.
 
 | Column         | Type        | Constraints                              | Description                   |
 | :------------- | :---------- | :--------------------------------------- | :---------------------------- |
@@ -174,6 +174,8 @@ _Indexes:_
 
 - `index("document_chunk_source_idx").on(table.sourceId)`
 - `index("document_chunk_workspace_agent_idx").on(table.workspaceId, table.agentId)`
+- `index("document_chunk_embedding_hnsw_idx").using("hnsw", table.embedding.op("vector_cosine_ops"))`
+- `index("document_chunk_fts_gin_idx").using("gin", table.fts)`
 
 #### `ingestion_job`
 
@@ -358,3 +360,13 @@ _Indexes:_
 
 - `index("ai_cost_event_workspace_created_idx").on(table.workspaceId, table.createdAt)`
 - `index("ai_cost_event_agent_idx").on(table.agentId)`
+
+
+---
+
+### 2.5 Phase 2+ Supporting Tables (Contracts)
+
+- **`contact`:** `id`, `workspace_id` (NOT NULL FK), `external_id`, `email`, `name`, `created_at`.
+- **`agent_api_key`:** `id`, `workspace_id` (NOT NULL FK), `agent_id` (NOT NULL FK), `name`, `key_hash`, `key_prefix`, `last_used_at`, `created_at`.
+- **`chatwoot_mapping` (Issue 13 / P2):** `id`, `workspace_id` (NOT NULL FK), `conversation_id` (FK), `chatwoot_account_id`, `chatwoot_inbox_id`, `chatwoot_conversation_id`, `created_at`.
+- **`webhook_delivery` (Issue 13 / P2):** `id`, `workspace_id` (NOT NULL FK), `provider`, `delivery_id` (unique), `status`, `payload_hash`, `received_at`.
