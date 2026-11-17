@@ -26,7 +26,7 @@
 import { readdirSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { MissionState, type MissionState as MissionStateT } from "../src/lib/mission/schema";
-import { demoteOnRegression } from "../src/lib/mission/compute";
+import { computeSnapshot, demoteOnRegression } from "../src/lib/mission/compute";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const STATE_PATH = path.join(ROOT, "mission/state.json");
@@ -67,6 +67,14 @@ for (const area of state.areas) {
   for (const m of area.milestones) if (m.issue) referencedIssues.add(m.issue);
 }
 for (const b of state.blockers) if (b.issue) referencedIssues.add(b.issue);
+for (const r of state.risks ?? []) if (r.issue) referencedIssues.add(r.issue);
+// Agent registry assignments may carry ISSUE-NNN refs — same truth rule.
+const ISSUE_REF = /ISSUE-\d{3}/g;
+for (const a of state.agents ?? []) {
+  for (const asn of a.assignments) {
+    for (const m of asn.matchAll(ISSUE_REF)) referencedIssues.add(m[0]);
+  }
+}
 
 for (const id of referencedIssues) {
   const folders = trackerIndex.get(id);
@@ -107,12 +115,14 @@ for (const area of state.areas) {
 // 4 — optional regression pass → verified-claim demotion loop + stamp advance
 let demoted: string[] = [];
 let stampAdvanced = false;
+let run: ReturnType<typeof Bun.spawnSync> | undefined;
 if (WITH_TESTS) {
   console.log("[mission] running regression suite (--with-tests)…");
   // Bun.spawnSync (not the $ shell tag — its quiet/noThrow chain API does not
   // compose the way the old code assumed, which crashed the regression pass).
-  const run = Bun.spawnSync(["bun", "run", "test"], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-  if (run.exitCode !== 0) {
+  const run2 = Bun.spawnSync(["bun", "run", "test"], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+  run = run2;
+  if (run2.exitCode !== 0) {
     const reason = "bun run test failed during reconcile";
     const r = demoteOnRegression(state, reason, now());
     state = r.state;
@@ -151,6 +161,31 @@ if (changed) {
   state.product.updatedBy = "mission-reconcile";
   state.history.push(...history);
   if (state.history.length > 200) state.history = state.history.slice(-200);
+  // Trend telemetry (ISSUE-105): every write-back records the four dimensions
+  // computed from the POST-change state — the next reconcile diffs against it.
+  // Pure compute, honest values; test tallies recorded only when parseable.
+  const snap = computeSnapshot(state, new Date());
+  const point: NonNullable<MissionStateT["metrics"]> = [
+    {
+      at: now(),
+      ...(gitHead ? { commit: gitHead } : {}),
+      delivery: snap.summary.delivery.percent,
+      verification: snap.summary.verification.percent,
+      readiness: snap.summary.readiness.percent,
+      evidenceConfidence: snap.summary.evidenceConfidence.percent,
+      blockersOpen: snap.summary.blockers.total,
+    },
+  ];
+  if (WITH_TESTS && run) {
+    const out = `${run.stdout.toString()} ${run.stderr.toString()}`;
+    const passed = /(\d+)\s+passed/.exec(out);
+    const todo = /(\d+)\s+todo/.exec(out);
+    if (passed) {
+      point[0].testsPassed = Number(passed[1]);
+      point[0].testsTotal = Number(passed[1]) + (todo ? Number(todo[1]) : 0);
+    }
+  }
+  state.metrics = [...(state.metrics ?? []), ...point].slice(-60);
   const tmp = `${STATE_PATH}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(tmp, STATE_PATH);

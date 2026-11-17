@@ -1,4 +1,4 @@
-# Production Readiness Checklist — Wasil AI (وصيل AI)
+# Production Readiness Checklist — Wasil AI (واصل AI)
 
 > **Gate artifact for ISSUE-036.** Aggregates and links the verification evidence
 > of every upstream issue; renders the go/no-go verdict. Deliberately explicit:

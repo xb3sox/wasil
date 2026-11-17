@@ -42,3 +42,30 @@ export const EV_ENV_KEY: Record<string, string> = {
   production: "mission.evidence.envProduction",
   local: "mission.evidence.envLocal",
 };
+
+// ── Risks + agent registry (ISSUE-105) ───────────────────────────────────────
+/** Risk impact → severity dot (mirrors the blocker criticality tones). */
+export const RISK_IMPACT_DOT: Record<string, string> = {
+  critical: "bg-destructive",
+  high: "bg-warning",
+  medium: "bg-primary",
+  low: "bg-muted-foreground/40",
+};
+
+/** Risk status → Badge variant ("materialized" reads as an active blocker). */
+export const RISK_STATUS_VARIANT: Record<
+  string,
+  "destructive" | "warning" | "secondary" | "outline"
+> = {
+  materialized: "destructive",
+  monitoring: "warning",
+  open: "outline",
+  closed: "secondary",
+};
+
+/** Agent registry status → STATUS_DOT convention. */
+export const AGENT_DOT_CLS: Record<string, string> = {
+  active: "bg-success",
+  idle: "bg-muted-foreground/40",
+  unavailable: "bg-destructive",
+};

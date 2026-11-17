@@ -4,12 +4,15 @@ import type {
   DimensionScore,
   Evidence,
   Gate,
+  MetricPoint,
   Milestone,
   MilestoneStatus,
   MissionSnapshot,
   MissionState,
   NextAction,
   RankedBlocker,
+  RankedRisk,
+  Risk,
   StatusCounts,
 } from "./schema";
 
@@ -163,6 +166,53 @@ export function rankBlockers(blockers: Blocker[]): RankedBlocker[] {
       score: CRITICALITY_WEIGHT[b.criticality] + (b.blocksProduction ? PRODUCTION_BLOCK_BONUS : 0) - b.dependsOn.length * 2,
     }))
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+}
+
+// Risk ranking (ISSUE-105, spec §8): transparent probability × impact with an
+// explicit materialized bonus (it already happened — act on it) and a smaller
+// production-exposure bonus. Closed risks never render. Deterministic tiebreak
+// by id, same law as blockers.
+const RISK_PROBABILITY_WEIGHT: Record<Risk["probability"], number> = { low: 5, medium: 20, high: 40 };
+const RISK_IMPACT_WEIGHT: Record<Risk["impact"], number> = { low: 5, medium: 20, high: 50, critical: 100 };
+const RISK_EXPOSURE_BONUS = 15;
+const RISK_MATERIALIZED_BONUS = 30;
+
+export function rankRisks(risks: Risk[]): RankedRisk[] {
+  return risks
+    .filter((r) => r.status !== "closed")
+    .map((r) => ({
+      ...r,
+      score:
+        RISK_PROBABILITY_WEIGHT[r.probability] +
+        RISK_IMPACT_WEIGHT[r.impact] +
+        (r.productionExposure ? RISK_EXPOSURE_BONUS : 0) +
+        (r.status === "materialized" ? RISK_MATERIALIZED_BONUS : 0),
+    }))
+    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+}
+
+/**
+ * Trend view (ISSUE-105, spec §14): chronological points (capped) + delta of
+ * the current dimensions vs the LAST RECORDED point. The current values are
+ * intentionally NOT part of the point list — they belong to this snapshot only;
+ * the reconcile writer records them for the NEXT comparison.
+ */
+export function computeTrend(
+  metrics: MetricPoint[] | undefined,
+  current: { delivery: number; verification: number; readiness: number; evidenceConfidence: number },
+): MissionSnapshot["trend"] {
+  const chronological = [...(metrics ?? [])].sort((a, b) => a.at.localeCompare(b.at));
+  const points = chronological.slice(-24);
+  const last = chronological[chronological.length - 1];
+  const delta = last
+    ? {
+        delivery: current.delivery - last.delivery,
+        verification: current.verification - last.verification,
+        readiness: current.readiness - last.readiness,
+        evidenceConfidence: current.evidenceConfidence - last.evidenceConfidence,
+      }
+    : null;
+  return { points, delta };
 }
 
 /**
@@ -335,10 +385,31 @@ export function computeSnapshot(state: MissionState, now: Date = new Date(), opt
     },
     nextAction: pickNextAction(state, blockers, { headCommit }),
     blockers,
+    risks: rankRisks(state.risks ?? []),
+    riskSummary: riskTallyOf(state.risks ?? []),
+    agents: state.agents ?? [],
+    trend: computeTrend(state.metrics, {
+      delivery: delivery.percent,
+      verification: verification.percent,
+      readiness: readiness.score.percent,
+      evidenceConfidence: evidence.score.percent,
+    }),
     areas,
     gates: state.gates,
     history: [...state.history].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20),
   };
+}
+
+/** Risk tally over ALL recorded risks (closed included in total, excluded from ranked view). */
+function riskTallyOf(risks: Risk[]): MissionSnapshot["riskSummary"] {
+  const tally = { total: risks.length, open: 0, monitoring: 0, materialized: 0, productionExposure: 0 };
+  for (const r of risks) {
+    if (r.status === "open") tally.open += 1;
+    else if (r.status === "monitoring") tally.monitoring += 1;
+    else if (r.status === "materialized") tally.materialized += 1;
+    if (r.status !== "closed" && r.productionExposure) tally.productionExposure += 1;
+  }
+  return tally;
 }
 
 /**

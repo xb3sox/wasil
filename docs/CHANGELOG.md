@@ -1,3 +1,55 @@
+## [ISSUE-105] — 2026-11-17 — Mission Control v2: risks, agent registry, trend telemetry, live surfaces (+ ⌘K crash fix, ADR D35)
+
+- **Stage-0 audit first** (3 read-only Explore agents, per the spec's own law): the
+  D27/D28 Mission Control was verified COMPLETE end-to-end (widget, panel, compute
+  engine, reconcile, stamp law; zero broken imports, zero TODOs, typecheck clean,
+  371 tests green) — verdict honest NO-GO at 60% readiness. Four spec gaps identified:
+  §8 risks conflated with blockers, §9 no agent registry, §14 no trend telemetry,
+  §10 no live refresh + no cross-surface discoverability.
+- **Additive schema (state.json version stays 1):** `risks[]` (11-category enum,
+  probability × impact scoring + production-exposure + materialized bonuses, closed
+  excluded), `agents[]` (human/automation/agent/platform, first-class `unavailable`),
+  `metrics[]` (one point per reconcile write-back: 4 dimensions + blockersOpen +
+  parseable test tallies, cap 60). All optional arrays — pinned baseline tests pass
+  unchanged. Pure `rankRisks`/`computeTrend` in compute.ts; snapshot carries
+  `risks/riskSummary/agents/trend`; reconcile cross-checks risk `issue` refs and
+  ISSUE-NNN inside agent assignments.
+- **Factual seeds only:** RSK-1…RSK-6 (SQLite/WAL scale, missing migrations baseline,
+  unproven CI mission workflow, DEMO_MODE boot-path exposure, live-webhook retry
+  storms, legacy docs/issues archive — each traceable to readiness §8 + ISSUE-014/
+  004/027/030, none duplicating a blocker) + AG-1…AG-5 (Product Owner human,
+  mission-reconcile, vitest suite, ci-mission honestly `unavailable` — no runner,
+  sandbox platform watchdog).
+- **UI:** panel gains Risks section (impact-ranked, mitigation cards, exposure chips)
+  after Blockers and Agents & execution section before Activity; per-dimension pure-SVG
+  sparklines (≥2 points) + signed delta chips ("since last verification" — captures
+  un-reconciled drift like evidence aging); widget gains desktop production-readiness
+  chip + 60s refetchInterval + focus refetch; panel open-state lifted to the zustand
+  store so ⌘K palette opens Mission Control (session-level `missionOpen`).
+- **Pre-existing bug fixed (user mandate: "fix all bugs that prevent the app from
+  working"):** ⌘K palette crashed the ENTIRE console since the D34 preset re-apply
+  (6b7c06e) — the new kit `CommandDialog` dropped the `<Command>` root wrapper, and
+  command-palette.tsx (built against the old API, ISSUE-059-B2) rendered
+  CommandInput/List bare → cmdk `useCommandState` threw `TypeError: reading
+  'subscribe'` → page-level error boundary. Reproduced on the shipped artifact,
+  root-caused in the minified bundle (CommandSeparator `a6` → hoisted `ii`
+  useCommandState with no store context), fixed consumer-side per the kit contract
+  (palette self-hosts `<Command>` root — same pattern as source-manager's Combobox,
+  which was already correct). Re-verified: palette open → Open Mission Control →
+  panel → close cycles with ZERO console/page errors. Merge-marker comment added for
+  the next kit refresh.
+- **Hygiene:** DECISIONS.md ADR index extended D29–D35 (was stale at D28 — audit
+  finding), AGENTS.md ADR ranges D1–D25→D1–D35, readiness-checklist brand typo
+  (وصيل→واصل), tracker next-free-ID 106.
+- **Evidence:** `bun run verify` exit 0 — 38 files / **371 passed / 2 todo** (baseline
+  parity), lint 0E/20W, tsc clean; `i18n:check` 1399 AR = 1399 EN; browser E2E on the
+  :3000 production artifact — AR/light desktop panel (overview + next action + 4
+  dimensions + blockers + risks + agents + gates + roadmap + activity), EN + dark
+  localized, mobile 390px no horizontal overflow (scrollWidth 390), screenshots
+  audit/mission-105-{panel-ar,panel-en-dark,palette-open,mobile-panel}.png. Stamp
+  advanced via `mission:reconcile --with-tests` (green suite) + first trend metric
+  point recorded.
+
 ## [ISSUE-036] — 2026-11-17 — Production readiness gate artifact (verdict NO-GO, honest red)
 
 - **`docs/readiness-checklist.md`** created: all 10 ISSUE-036 sections with

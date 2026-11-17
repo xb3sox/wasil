@@ -9,11 +9,13 @@ import {
   Bot,
   Languages,
   Moon,
+  Radar,
   Search,
   Sun,
 } from "lucide-react";
 // Search stays imported: the topbar trigger below still uses it.
 import {
+  Command,
   CommandDialog,
   CommandEmpty,
   CommandGroup,
@@ -36,6 +38,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const user = useApp((s) => s.user);
   const navigate = useApp((s) => s.navigate);
   const setAgentWizardOpen = useApp((s) => s.setAgentWizardOpen);
+  const setMissionOpen = useApp((s) => s.setMissionOpen);
   const { resolvedTheme, setTheme } = useTheme();
 
   // Global shortcut lives in app-shell; this palette only renders the dialog.
@@ -59,9 +62,17 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       description={t("cmd.placeholder")}
       className="sm:max-w-lg"
     >
-      {/* dir lives on <html> — cmdk renders fine in RTL; the input mirrors automatically. */}
-      <CommandInput placeholder={t("cmd.placeholder")} />
-      <CommandList className="scroll-slim">
+      {/* D34 kit contract: the new CommandDialog no longer wraps children in
+          the cmdk <Command> root (the preset dropped `<Command>{children}`
+          from the wrapper — consumers self-host it, like source-manager's
+          Combobox does). Without the root, useCommandState crashes on open
+          with "reading 'subscribe'" — the whole ⌘K surface died silently
+          after the preset re-apply. Root restored HERE (consumer side, per
+          the kit-structure-wins policy, D34/D35). */}
+      <Command>
+        {/* dir lives on <html> — cmdk renders fine in RTL; the input mirrors automatically. */}
+        <CommandInput placeholder={t("cmd.placeholder")} />
+        <CommandList className="scroll-slim">
         <CommandEmpty>{t("cmd.empty")}</CommandEmpty>
 
         {/* Quick actions. Language + theme are SESSION-level controls, not
@@ -80,6 +91,13 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               </span>
             </CommandItem>
           )}
+          <CommandItem
+            value={`action ${t("cmd.openMission")} mission control status roadmap blockers risks`}
+            onSelect={() => run(() => setMissionOpen(true))}
+          >
+            <Radar aria-hidden />
+            <span className="flex-1">{t("cmd.openMission")}</span>
+          </CommandItem>
           <CommandItem
             value={`action ${t("a11y.switchLang")} language ${lang}`}
             onSelect={() => run(() => setLang(lang === "ar" ? "en" : "ar"))}
@@ -115,11 +133,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             </CommandGroup>
           );
         })}
-      </CommandList>
+        </CommandList>
+      </Command>
 
-      {/* Footer hints — kit Kbd; pure decoration but mirrors OS convention.
-          (The redundant Search-icon + placeholder echo was dropped — the
-          input already carries it; hints stay for the OS convention.) */}
+      {/* Footer hints — kit Kbd; pure decoration but mirrors OS convention. (The redundant Search-icon + placeholder echo was dropped — the input already carries it; hints stay for the OS convention.) Non-interactive decoration, intentionally OUTSIDE the cmdk root. */}
       <div className={cn("flex items-center justify-end gap-2 border-t px-3 py-2 text-2xs text-muted-foreground")}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-hidden>
           <span className="flex items-center gap-1">

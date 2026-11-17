@@ -28,7 +28,7 @@ import {
   CheckCircle2, Circle, CircleAlert, CircleDashed, HelpCircle, Inbox, Minus, XCircle,
   type LucideIcon,
 } from "lucide-react";
-import { EV_ENV_KEY, EV_RESULT_KEY, MS_VARIANT, STATUS_DOT_CLS } from "./status";
+import { EV_ENV_KEY, EV_RESULT_KEY, MS_VARIANT, STATUS_DOT_CLS, AGENT_DOT_CLS, RISK_IMPACT_DOT, RISK_STATUS_VARIANT } from "./status";
 
 // ───────────────────────── vocabulary maps (semantic tokens only) ─────────────────────────
 
@@ -56,6 +56,54 @@ const CRIT_KEY: Record<"critical" | "high" | "medium" | "low", string> = {
   high: "mission.blocker.criticalityHigh",
   medium: "mission.blocker.criticalityMedium",
   low: "mission.blocker.criticalityLow",
+};
+
+// ── risk + agent vocab (ISSUE-105) — enum → i18n key, explicit (no string math)
+const RISK_CAT_KEY: Record<string, string> = {
+  architectural: "mission.risk.catArchitectural",
+  "technical-debt": "mission.risk.catTechnicalDebt",
+  security: "mission.risk.catSecurity",
+  "third-party": "mission.risk.catThirdParty",
+  "data-migration": "mission.risk.catDataMigration",
+  "breaking-change": "mission.risk.catBreakingChange",
+  infrastructure: "mission.risk.catInfrastructure",
+  performance: "mission.risk.catPerformance",
+  cost: "mission.risk.catCost",
+  operational: "mission.risk.catOperational",
+  legal: "mission.risk.catLegal",
+};
+
+const RISK_PROB_KEY: Record<string, string> = {
+  low: "mission.risk.probLow",
+  medium: "mission.risk.probMedium",
+  high: "mission.risk.probHigh",
+};
+
+const RISK_IMPACT_KEY: Record<string, string> = {
+  low: "mission.risk.impactLow",
+  medium: "mission.risk.impactMedium",
+  high: "mission.risk.impactHigh",
+  critical: "mission.risk.impactCritical",
+};
+
+const RISK_STATUS_KEY: Record<string, string> = {
+  open: "mission.risk.statusOpen",
+  monitoring: "mission.risk.statusMonitoring",
+  materialized: "mission.risk.statusMaterialized",
+  closed: "mission.risk.statusClosed",
+};
+
+const AGENT_KIND_KEY: Record<string, string> = {
+  human: "mission.agent.kindHuman",
+  automation: "mission.agent.kindAutomation",
+  agent: "mission.agent.kindAgent",
+  platform: "mission.agent.kindPlatform",
+};
+
+const AGENT_STATUS_KEY: Record<string, string> = {
+  active: "mission.agent.statusActive",
+  idle: "mission.agent.statusIdle",
+  unavailable: "mission.agent.statusUnavailable",
 };
 
 /** Next-action severity → start-bar tone (border-s color utilities have no
@@ -144,6 +192,41 @@ function DetailList({ label, children }: { label: string; children: React.ReactN
 
 // ───────────────────────── section 3 — four dimensions ─────────────────────────
 
+/**
+ * Micro-trend sparkline (ISSUE-105, spec §14) — 0–100 series over the last
+ * reconcile points. Pure SVG, no chart library (bundle law); hidden until
+ * two points exist so a baseline never draws a fake flat line.
+ */
+function Sparkline({ values }: { values: number[] }) {
+  if (values.length < 2) return null;
+  const w = 64;
+  const h = 16;
+  const step = w / (values.length - 1);
+  const pts = values
+    .map((v, i) => `${(i * step).toFixed(1)},${(h - (Math.max(0, Math.min(100, v)) / 100) * h).toFixed(1)}`)
+    .join(" ");
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-4 w-16 shrink-0 text-muted-foreground" aria-hidden preserveAspectRatio="none">
+      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+/** Signed delta vs the last recorded verification point; null = no baseline yet. */
+function DeltaChip({ delta }: { delta: number | null }) {
+  const { t, lang } = useI18n();
+  if (delta === null || delta === 0) return null;
+  const n = new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(Math.abs(delta));
+  const tone = delta > 0 ? "text-success" : "text-destructive";
+  const sign = delta > 0 ? "+" : "\u2212";
+  return (
+    <span className={cn("shrink-0 text-[10px] font-semibold tabular-nums", tone)}>
+      {sign}{n}
+      <span className="sr-only"> {t("mission.trend.sinceLast")}</span>
+    </span>
+  );
+}
+
 function DimensionRow({
   label,
   score,
@@ -207,6 +290,63 @@ function BlockerRow({ b }: { b: MissionSnapshot["blockers"][number] }) {
                   <span className="shrink-0 tabular-nums">{fmtRelative(h.at, lang)}</span>
                   <span>
                     {t(`mission.blockerStatus.${h.from}`)} → {t(`mission.blockerStatus.${h.to}`)}
+                  </span>
+                  {h.by ? <span dir="auto" className="truncate">{h.by}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </DetailList>
+        ) : null}
+      </AccordionContent>
+    </AccordionItem>
+  );
+}
+
+// ───────────────────────── section 4b — risks (ISSUE-105) ─────────────────────
+
+function RiskRow({ r }: { r: MissionSnapshot["risks"][number] }) {
+  const { t, lang } = useI18n();
+  return (
+    <AccordionItem value={r.id}>
+      <AccordionTrigger className="items-start gap-2 py-2.5 text-start hover:no-underline">
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex items-center gap-2">
+            <StatusDot cls={RISK_IMPACT_DOT[r.impact]} label={t(RISK_IMPACT_KEY[r.impact] ?? r.impact)} />
+            <span dir="auto" className="truncate text-sm font-medium">{r.title}</span>
+          </span>
+          <span className="flex flex-wrap items-center gap-1.5 ps-4">
+            <Badge variant={RISK_STATUS_VARIANT[r.status] ?? "outline"} className="text-[10px]">
+              {t(RISK_STATUS_KEY[r.status] ?? r.status)}
+            </Badge>
+            <span className="text-[10px] text-muted-foreground">{t(RISK_CAT_KEY[r.category] ?? r.category)}</span>
+          </span>
+        </span>
+      </AccordionTrigger>
+      <AccordionContent className="flex flex-col gap-2.5 ps-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant="outline" className="text-[10px]">
+            {t("mission.risk.probability")}: {t(RISK_PROB_KEY[r.probability] ?? r.probability)}
+          </Badge>
+          <Badge variant="outline" className="text-[10px]">
+            {t("mission.risk.impact")}: {t(RISK_IMPACT_KEY[r.impact] ?? r.impact)}
+          </Badge>
+          {r.productionExposure ? (
+            <Badge variant="destructive" className="text-[10px]">{t("mission.risk.exposure")}</Badge>
+          ) : null}
+          {r.issue ? <Badge variant="outline" className="font-mono text-[10px]">{r.issue}</Badge> : null}
+        </div>
+        <div className="rounded-lg bg-muted/50 p-2.5">
+          <div className="text-xs font-medium">{t("mission.risk.mitigation")}</div>
+          <p dir="auto" className="mt-1 text-xs leading-relaxed text-muted-foreground">{r.mitigation}</p>
+        </div>
+        {r.history.length > 0 ? (
+          <DetailList label={t("mission.blocker.history")}>
+            <ul className="flex flex-col gap-1">
+              {r.history.map((h, i) => (
+                <li key={i} className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                  <span className="shrink-0 tabular-nums">{fmtRelative(h.at, lang)}</span>
+                  <span>
+                    {t(RISK_STATUS_KEY[h.from] ?? h.from)} → {t(RISK_STATUS_KEY[h.to] ?? h.to)}
                   </span>
                   {h.by ? <span dir="auto" className="truncate">{h.by}</span> : null}
                 </li>
@@ -553,23 +693,59 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                   </section>
                 ) : null}
 
-                {/* 3 — Four dimensions (never merged into one). */}
+                {/* 3 — Four dimensions (never merged into one) + per-dimension
+                    micro-trend (ISSUE-105): sparkline over reconcile points,
+                    signed delta vs the last recorded verification. */}
                 <SectionCard title={t("mission.section.dimensions")}>
                   <div className="flex flex-col gap-3">
-                    <DimensionRow label={t("mission.section.delivery")} score={snap.summary.delivery} />
-                    <DimensionRow label={t("mission.section.verification")} score={snap.summary.verification} />
+                    <DimensionRow
+                      label={t("mission.section.delivery")}
+                      score={snap.summary.delivery}
+                      chip={
+                        <>
+                          <Sparkline values={snap.trend.points.map((p) => p.delivery)} />
+                          <DeltaChip delta={snap.trend.delta?.delivery ?? null} />
+                        </>
+                      }
+                    />
+                    <DimensionRow
+                      label={t("mission.section.verification")}
+                      score={snap.summary.verification}
+                      chip={
+                        <>
+                          <Sparkline values={snap.trend.points.map((p) => p.verification)} />
+                          <DeltaChip delta={snap.trend.delta?.verification ?? null} />
+                        </>
+                      }
+                    />
                     <DimensionRow
                       label={t("mission.section.readiness")}
                       score={snap.summary.readiness}
                       chip={
-                        snap.readyForRelease ? (
-                          <Badge variant="success" className="shrink-0 px-1.5 py-0 text-[10px]">
-                            {t("mission.section.readyForRelease")}
-                          </Badge>
-                        ) : undefined
+                        <>
+                          {snap.readyForRelease ? (
+                            <Badge variant="success" className="shrink-0 px-1.5 py-0 text-[10px]">
+                              {t("mission.section.readyForRelease")}
+                            </Badge>
+                          ) : null}
+                          <Sparkline values={snap.trend.points.map((p) => p.readiness)} />
+                          <DeltaChip delta={snap.trend.delta?.readiness ?? null} />
+                        </>
                       }
                     />
-                    <DimensionRow label={t("mission.section.evidenceConfidence")} score={snap.summary.evidenceConfidence} />
+                    <DimensionRow
+                      label={t("mission.section.evidenceConfidence")}
+                      score={snap.summary.evidenceConfidence}
+                      chip={
+                        <>
+                          <Sparkline values={snap.trend.points.map((p) => p.evidenceConfidence)} />
+                          <DeltaChip delta={snap.trend.delta?.evidenceConfidence ?? null} />
+                        </>
+                      }
+                    />
+                    {snap.trend.points.length === 1 ? (
+                      <p className="text-[10px] text-muted-foreground">{t("mission.trend.baseline")}</p>
+                    ) : null}
                   </div>
                 </SectionCard>
 
@@ -588,6 +764,32 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                       </div>
                       <Accordion type="single" collapsible>
                         {snap.blockers.map((b) => <BlockerRow key={b.id} b={b} />)}
+                      </Accordion>
+                    </div>
+                  </SectionCard>
+                ) : null}
+
+                {/* 4b — Risks (ISSUE-105, spec §8): potential harm + mitigation,
+                    ranked by probability × impact — separate from blockers. */}
+                {snap.risks.length > 0 ? (
+                  <SectionCard title={t("mission.section.risks")}>
+                    <div className="flex flex-col gap-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {snap.riskSummary.materialized > 0 ? (
+                          <Badge variant="destructive">{t("mission.risk.statusMaterialized")} {n(snap.riskSummary.materialized)}</Badge>
+                        ) : null}
+                        {snap.riskSummary.monitoring > 0 ? (
+                          <Badge variant="warning">{t("mission.risk.statusMonitoring")} {n(snap.riskSummary.monitoring)}</Badge>
+                        ) : null}
+                        {snap.riskSummary.open > 0 ? (
+                          <Badge variant="outline">{t("mission.risk.statusOpen")} {n(snap.riskSummary.open)}</Badge>
+                        ) : null}
+                        {snap.riskSummary.productionExposure > 0 ? (
+                          <Badge variant="destructive">{t("mission.risk.exposure")} {n(snap.riskSummary.productionExposure)}</Badge>
+                        ) : null}
+                      </div>
+                      <Accordion type="single" collapsible>
+                        {snap.risks.map((r) => <RiskRow key={r.id} r={r} />)}
                       </Accordion>
                     </div>
                   </SectionCard>
@@ -627,7 +829,41 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                   )}
                 </SectionCard>
 
-                {/* 7 — Recent activity (latest 10). */}
+                {/* 7b — Agent registry (ISSUE-105, spec §9): the accountable WHO —
+                    humans, automations, platform. `unavailable` renders honestly. */}
+                {snap.agents.length > 0 ? (
+                  <SectionCard title={t("mission.section.agents")}>
+                    <ul className="flex flex-col gap-2.5">
+                      {snap.agents.map((a) => (
+                        <li key={a.id} className="flex flex-col gap-1 rounded-lg bg-muted/40 p-2.5">
+                          <div className="flex items-center gap-2">
+                            <StatusDot cls={AGENT_DOT_CLS[a.status] ?? "bg-muted-foreground/40"} label={t(AGENT_STATUS_KEY[a.status] ?? a.status)} />
+                            <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-medium">{a.name}</span>
+                            <Badge variant="outline" className="shrink-0 text-[10px]">{t(AGENT_KIND_KEY[a.kind] ?? a.kind)}</Badge>
+                          </div>
+                          {a.capabilities.length > 0 ? (
+                            <p dir="auto" className="text-[11px] leading-relaxed text-muted-foreground">{a.capabilities.join(" · ")}</p>
+                          ) : null}
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+                            {a.assignments.length > 0 ? (
+                              <span>
+                                {t("mission.agent.assignments")}: <span className="font-mono">{a.assignments.join(", ")}</span>
+                              </span>
+                            ) : null}
+                            <span>
+                              {a.lastActiveAt
+                                ? `${t("mission.agent.lastActive")}: ${fmtRelative(a.lastActiveAt, lang)}`
+                                : t("mission.agent.noActivity")}
+                            </span>
+                            {a.ref ? <span className="truncate font-mono">{a.ref}</span> : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </SectionCard>
+                ) : null}
+
+                {/* 8 — Recent activity (latest 10). */}
                 <SectionCard title={t("mission.section.activity")}>
                   {snap.history.length === 0 ? (
                     <p className="text-xs text-muted-foreground">{t("mission.activity.noActivity")}</p>

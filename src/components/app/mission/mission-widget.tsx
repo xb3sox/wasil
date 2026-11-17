@@ -11,21 +11,29 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getMissionSnapshot } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ChevronUp, RotateCcw } from "lucide-react";
+import { ChevronUp, RotateCcw, ShieldCheck } from "lucide-react";
 import { MissionPanel } from "./mission-panel";
 import { STATUS_DOT_CLS } from "./status";
 
 export function MissionWidget() {
   const { t, lang } = useI18n();
-  const [panelOpen, setPanelOpen] = React.useState(false);
+  // Panel open-state is session-level (ISSUE-105) so the ⌘K palette can raise
+  // it; the widget remains the sole renderer of the panel.
+  const panelOpen = useApp((s) => s.missionOpen);
+  const setPanelOpen = useApp((s) => s.setMissionOpen);
 
   const q = useQuery({
     queryKey: ["mission"],
     queryFn: getMissionSnapshot,
     staleTime: 60_000,
+    // Live-ish state (task spec §10): reconcile-driven changes land within a
+    // minute without a remount; focus refetch catches laptop wakeups.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 
@@ -101,6 +109,16 @@ export function MissionWidget() {
                   <span className="font-semibold">{fmt(snap.summary.verification.percent)}%</span>{" "}
                   <span className="text-[10px] text-muted-foreground">{t("mission.widget.verified")}</span>
                   <span className="sr-only">{t("mission.section.verification")}</span>
+                </span>
+                {/* Production readiness — the spec's widget answer set (§3-A)
+                    includes it; desktop-only so mobile stays uncluttered. */}
+                <span
+                  className="hidden shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:flex"
+                  title={t("mission.section.readiness")}
+                >
+                  <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
+                  <span className="font-medium text-foreground">{fmt(snap.summary.readiness.percent)}%</span>
+                  <span className="sr-only">{t("mission.section.readiness")}</span>
                 </span>
                 {snap.nextAction ? (
                   // Current activity — the next-best action, truncated; full

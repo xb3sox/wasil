@@ -94,6 +94,10 @@ interface AppState {
   // boundary (palette lives in app-shell, the wizard's local state in
   // agents-view), so agents-view consumes + clears it on mount/update.
   agentWizardOpen: boolean;
+  // Mission Control panel open-state is SESSION-level (ISSUE-105): the ⌘K
+  // palette must be able to raise the panel that the floating widget owns,
+  // so the state crosses the same view boundary the wizard flag does.
+  missionOpen: boolean;
   setUser: (u: AuthUser | null) => void;
   setActiveOrg: (org: OrgDTO | null, role: Role | null) => void;
   navigate: (view: View, opts?: { agentId?: string; conversationId?: string }) => void;
@@ -105,6 +109,7 @@ interface AppState {
   setSidebarMobileOpen: (open: boolean) => void;
   setOrgSelectorOpen: (open: boolean) => void;
   setAgentWizardOpen: (open: boolean) => void;
+  setMissionOpen: (open: boolean) => void;
 }
 
 export const useApp = create<AppState>((set, get) => ({
@@ -120,6 +125,7 @@ export const useApp = create<AppState>((set, get) => ({
   settingsDirty: false,
   agentDirty: false,
   agentWizardOpen: false,
+  missionOpen: false,
   setUser: (user) => set({ user }),
   setActiveOrg: (activeOrg, activeRole) => set({ activeOrg, activeRole }),
   applyNavigation: (view, opts) =>
@@ -181,6 +187,7 @@ export const useApp = create<AppState>((set, get) => ({
   setSidebarMobileOpen: (sidebarMobileOpen) => set({ sidebarMobileOpen }),
   setOrgSelectorOpen: (orgSelectorOpen) => set({ orgSelectorOpen }),
   setAgentWizardOpen: (agentWizardOpen) => set({ agentWizardOpen }),
+  setMissionOpen: (missionOpen) => set({ missionOpen }),
 }));
 
 /** Permission helpers shared by all modules. */

@@ -139,6 +139,91 @@ export type HistoryEvent = z.infer<typeof HistoryEvent>;
  * by law (constitution §4); the record makes the sign-off machine-checkable:
  * `readyForRelease` stays false without an approved `release` subject entry.
  */
+// ── Risk registry (task spec §8 — potential, NOT yet blocking) ──────────────
+// A blocker is present harm; a risk is a credible future harm with a mitigation.
+// The two vocabularies are deliberately separate — materializing a risk is an
+// explicit transition (status → materialized), never a silent blocker clone.
+export const RISK_CATEGORIES = [
+  "architectural",
+  "technical-debt",
+  "security",
+  "third-party",
+  "data-migration",
+  "breaking-change",
+  "infrastructure",
+  "performance",
+  "cost",
+  "operational",
+  "legal",
+] as const;
+export const RiskCategory = z.enum(RISK_CATEGORIES);
+export type RiskCategory = z.infer<typeof RiskCategory>;
+
+export const RISK_STATUSES = ["open", "monitoring", "materialized", "closed"] as const;
+export const RiskStatus = z.enum(RISK_STATUSES);
+export type RiskStatus = z.infer<typeof RiskStatus>;
+
+export const Risk = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  category: RiskCategory,
+  probability: z.enum(["low", "medium", "high"]),
+  impact: z.enum(["low", "medium", "high", "critical"]),
+  /** If materialized this is expected to become a production blocker. */
+  productionExposure: z.boolean().default(false),
+  owner: z.enum(["platform", "user", "agent", "human"]),
+  /** Concrete mitigation currently in place or planned — risks without one are findings. */
+  mitigation: z.string().min(1),
+  status: RiskStatus.default("open"),
+  issue: z.string().optional(),
+  history: z
+    .array(
+      z.object({
+        at: z.string().min(8),
+        from: RiskStatus,
+        to: RiskStatus,
+        by: z.string().optional(),
+        note: z.string().optional(),
+      }),
+    )
+    .default([]),
+});
+export type Risk = z.infer<typeof Risk>;
+
+// ── Agent registry (task spec §9 — WHO executes, accountable) ────────────────
+// Factual roster of the actors that touch mission state: humans, automations
+// (scripts/CI), autonomous agents, and platform infrastructure. `unavailable`
+// is a first-class status (e.g. a CI workflow with no runner) — absence of a
+// working actor is information, never hidden.
+export const AgentEntry = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  kind: z.enum(["human", "automation", "agent", "platform"]),
+  status: z.enum(["active", "idle", "unavailable"]).default("active"),
+  capabilities: z.array(z.string()).default([]),
+  /** Current ownership: milestone ids (MS-NN), blockers (BLK-N), gates (GATE-NN). */
+  assignments: z.array(z.string()).default([]),
+  lastActiveAt: z.string().optional(),
+  ref: z.string().optional(),
+});
+export type AgentEntry = z.infer<typeof AgentEntry>;
+
+// ── Trend telemetry (task spec §14 — dimension history over time) ────────────
+// One point per reconcile write-back (deterministic compute, no client math).
+// Capped by the reconcile writer; UI renders deltas + sparklines from these.
+export const MetricPoint = z.object({
+  at: z.string().min(8),
+  commit: z.string().optional(),
+  delivery: z.number().min(0).max(100),
+  verification: z.number().min(0).max(100),
+  readiness: z.number().min(0).max(100),
+  evidenceConfidence: z.number().min(0).max(100),
+  blockersOpen: z.number().int().min(0).default(0),
+  testsPassed: z.number().int().min(0).optional(),
+  testsTotal: z.number().int().min(0).optional(),
+});
+export type MetricPoint = z.infer<typeof MetricPoint>;
+
 export const Approval = z.object({
   id: z.string().min(1),
   subject: z.enum(["release", "gate", "breaking-change", "security"]),
@@ -170,6 +255,12 @@ export const MissionState = z.object({
   gates: z.array(Gate).default([]),
   approvals: z.array(Approval).default([]),
   history: z.array(HistoryEvent).default([]),
+  // ISSUE-105 extensions — OPTIONAL so every pre-existing state.json (and the
+  // pinned baseline test) keeps validating unchanged; the reconcile writer
+  // populates metrics, the registry/risks are seeded in-repo.
+  risks: z.array(Risk).optional(),
+  agents: z.array(AgentEntry).optional(),
+  metrics: z.array(MetricPoint).optional(),
 });
 export type MissionState = z.infer<typeof MissionState>;
 
@@ -192,6 +283,22 @@ export interface StatusCounts {
 
 export interface RankedBlocker extends Blocker {
   score: number;
+}
+
+export interface RankedRisk extends Risk {
+  score: number;
+}
+
+export interface TrendView {
+  /** Chronological (oldest → newest), capped — sparkline + delta source. */
+  points: MetricPoint[];
+  /** Current dimension minus the last recorded point (null before 2nd reconcile). */
+  delta: {
+    delivery: number;
+    verification: number;
+    readiness: number;
+    evidenceConfidence: number;
+  } | null;
 }
 
 export interface MilestoneView extends Milestone {
@@ -255,6 +362,12 @@ export interface MissionSnapshot {
   };
   nextAction: NextAction | null;
   blockers: RankedBlocker[];
+  /** Non-closed risks, impact-ranked (spec §8). */
+  risks: RankedRisk[];
+  riskSummary: { total: number; open: number; monitoring: number; materialized: number; productionExposure: number };
+  /** Agent registry — the accountable WHO for assignments (spec §9). */
+  agents: AgentEntry[];
+  trend: TrendView;
   areas: AreaView[];
   gates: Gate[];
   history: HistoryEvent[];

@@ -1753,5 +1753,170 @@
       "event": "Verification stamp advanced to bf49a8f (full suite green)",
       "ref": "D28"
     }
+  ],
+  "risks": [
+    {
+      "id": "RSK-1",
+      "title": "Single-node SQLite + WAL caps concurrent write throughput and horizontal scale",
+      "category": "architectural",
+      "probability": "medium",
+      "impact": "high",
+      "productionExposure": true,
+      "owner": "platform",
+      "mitigation": "Postgres migration path (ISSUE-014) once staging exists; WAL checkpointing discipline (scripts/db-checkpoint.ts) and busy_timeout=5000 keep single-node writes safe meanwhile",
+      "status": "open",
+      "issue": "ISSUE-014",
+      "history": []
+    },
+    {
+      "id": "RSK-2",
+      "title": "No prisma/migrations baseline — schema changes rely on db push, so sandbox and production artifacts can drift",
+      "category": "data-migration",
+      "probability": "medium",
+      "impact": "high",
+      "productionExposure": true,
+      "owner": "agent",
+      "mitigation": "ISSUE-014 establishes the migrations baseline + staging Postgres before any production data migration is attempted",
+      "status": "open",
+      "issue": "ISSUE-014",
+      "history": []
+    },
+    {
+      "id": "RSK-3",
+      "title": "CI mission workflow (.github/workflows/mission.yml scheduled reconcile) has never executed — verification automation unproven until a runner exists",
+      "category": "operational",
+      "probability": "high",
+      "impact": "medium",
+      "productionExposure": false,
+      "owner": "platform",
+      "mitigation": "BLK-4: attach a runner or run the scheduled reconcile externally; until then reconcile runs on-agent only and CI observability stays explicitly unknowable (readiness checklist §1)",
+      "status": "open",
+      "issue": "ISSUE-004",
+      "history": []
+    },
+    {
+      "id": "RSK-4",
+      "title": "Demo-mode seeding shares the production boot path — a misconfigured DEMO_MODE could seed demo tenancy into a real deployment",
+      "category": "security",
+      "probability": "low",
+      "impact": "high",
+      "productionExposure": true,
+      "owner": "agent",
+      "mitigation": "DEMO_MODE is zod-gated in server config; demo orgs are flagged isDemo and seeded idempotently (D10); assertProductionConfig fails fast on contradictory prod settings",
+      "status": "open",
+      "history": []
+    },
+    {
+      "id": "RSK-5",
+      "title": "Stripe/WhatsApp webhook handlers are fail-closed but unproven against live provider retry storms (credentials absent in sandbox)",
+      "category": "third-party",
+      "probability": "medium",
+      "impact": "medium",
+      "productionExposure": false,
+      "owner": "user",
+      "mitigation": "HMAC/replay-guard suites (webhook-replay, whatsapp-replay) + failCount auto-disable at 20 already cover the contract; ISSUE-027/ISSUE-030 credentials then validate live behavior",
+      "status": "open",
+      "issue": "ISSUE-027",
+      "history": []
+    },
+    {
+      "id": "RSK-6",
+      "title": "Legacy docs/issues archive (001–039) mirrors the live tracker and can mislead audits into stale conclusions",
+      "category": "technical-debt",
+      "probability": "low",
+      "impact": "low",
+      "productionExposure": false,
+      "owner": "agent",
+      "mitigation": "docs/issues is frozen history; reconcile reads issues/ only and flags cross-folder duplication (ISSUE-100)",
+      "status": "open",
+      "history": []
+    }
+  ],
+  "agents": [
+    {
+      "id": "AG-1",
+      "name": "Product Owner (human)",
+      "kind": "human",
+      "status": "active",
+      "capabilities": [
+        "human release approvals (constitution §4)",
+        "external credentials (PSP / WhatsApp)",
+        "legal sign-off (PDPL / ZATCA)"
+      ],
+      "assignments": [
+        "MS-31",
+        "MS-19",
+        "BLK-2",
+        "BLK-3"
+      ],
+      "ref": "docs/constitution.md §4"
+    },
+    {
+      "id": "AG-2",
+      "name": "mission-reconcile",
+      "kind": "automation",
+      "status": "active",
+      "capabilities": [
+        "state schema validation",
+        "tracker cross-check (ISSUE-100)",
+        "evidence commit lineage",
+        "D28 verification-stamp law",
+        "trend telemetry append (ISSUE-105)"
+      ],
+      "assignments": [
+        "GATE-03",
+        "MS-30"
+      ],
+      "ref": "scripts/mission-reconcile.ts",
+      "lastActiveAt": "2026-11-17T00:31:43.768Z"
+    },
+    {
+      "id": "AG-3",
+      "name": "Regression suite (vitest)",
+      "kind": "automation",
+      "status": "active",
+      "capabilities": [
+        "39 test files (unit + integration)",
+        "throwaway SQLite isolation",
+        "regression demotion trigger"
+      ],
+      "assignments": [
+        "GATE-03",
+        "MS-15"
+      ],
+      "ref": "tests/",
+      "lastActiveAt": "2026-11-17T00:31:43.768Z"
+    },
+    {
+      "id": "AG-4",
+      "name": "ci-mission (GitHub Actions)",
+      "kind": "automation",
+      "status": "unavailable",
+      "capabilities": [
+        "scheduled reconcile Mon/Thu 06:00",
+        "manual dispatch"
+      ],
+      "assignments": [
+        "GATE-03"
+      ],
+      "ref": ".github/workflows/mission.yml"
+    },
+    {
+      "id": "AG-5",
+      "name": "Sandbox platform (watchdog + publish pipeline)",
+      "kind": "platform",
+      "status": "active",
+      "capabilities": [
+        ":3000 production artifact serving",
+        "memory guard (D18)",
+        "publish coordination + WAL checkpoint"
+      ],
+      "assignments": [
+        "MS-24",
+        "BLK-1"
+      ],
+      "ref": "scripts/dev-watchdog.sh",
+      "lastActiveAt": "2026-11-17T00:51:10.000Z"
+    }
   ]
 }

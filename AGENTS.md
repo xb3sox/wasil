@@ -30,7 +30,7 @@ product scope → `docs/TASKS.md` · what changed → `docs/CHANGELOG.md` · wor
 
 Conflicts resolve by precedence: (1) sandbox/platform/security laws (D18–D23, guard
 matrix, CSP) → (2) explicit user requirements & approvals → (3) project invariants
-(`issues/README.md` invariants, ADRs D1–D25) → (4) `docs/constitution.md` articles →
+(`issues/README.md` invariants, ADRs D1–D35) → (4) `docs/constitution.md` articles →
 (5) scoped instructions (this file's sections, issue scopes) → (6) general agent
 preferences. Never silently weaken security, user requirements, or working
 functionality — `[[ESCALATE]]` unresolved conflicts. Approval gates (build, destructive
@@ -140,7 +140,7 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 | Need | File |
 |---|---|
 | Human setup & quick start | `README.md` · `CONTRIBUTING.md` |
-| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D25, indexed) |
+| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D35, indexed) |
 | Product scope / milestones | `docs/TASKS.md` |
 | Changelog / status | `docs/CHANGELOG.md` |
 | Roadmap, waves, agent contract | `issues/README.md` |
