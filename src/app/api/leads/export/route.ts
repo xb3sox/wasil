@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { handleApiError, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
@@ -35,14 +36,20 @@ function csvField(value: string | number | null | undefined): string {
 // GET /api/leads/export → CSV of the active org's leads (attachment download).
 // Org scope always comes from the server-side session (requireAuth), never
 // from a client-supplied parameter — same guard as the leads list route.
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
     // Same abuse ceiling as /api/data/export — CSV dumps must not be hammerable.
     const rl = rateLimit(`csv-leads:${ctx.orgId}`, 5, 60 * 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات التصدير — حاول بعد ساعة", 429);
+    // ISSUE-107: the client sends its current status filter — honor it (same
+    // enum-bounded pattern as the leads list route) instead of implying a
+    // filtered export and then dumping the whole org. The free-text q search
+    // stays a full-dump hint (documented on the client).
+    const statusRaw = req.nextUrl.searchParams.get("status");
+    const status = statusRaw && ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"].includes(statusRaw) ? statusRaw : undefined;
     const rows = await db.lead.findMany({
-      where: { orgId: ctx.orgId },
+      where: { orgId: ctx.orgId, ...(status ? { status } : {}) },
       orderBy: { createdAt: "asc" },
       take: EXPORT_LIMIT,
       select: {

@@ -165,7 +165,7 @@ function ReleaseCheckRow({ ok, label }: { ok: boolean; label: string }) {
     <div className={cn("flex items-center gap-2 text-xs", ok ? "text-success" : "text-destructive")}>
       <Icon className="size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0 flex-1">{label}</span>
-      <span aria-hidden className="shrink-0 text-[10px]">{ok ? "✓" : "✕"}</span>
+      <span aria-hidden className="shrink-0 text-3xs">{ok ? "✓" : "✕"}</span>
     </div>
   );
 }
@@ -184,7 +184,7 @@ function StatusDot({ cls, label }: { cls: string; label: string }) {
 function DetailList({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <div className="text-[11px] font-semibold text-muted-foreground">{label}</div>
+      <div className="text-2xs font-semibold text-muted-foreground">{label}</div>
       <div className="mt-1.5">{children}</div>
     </div>
   );
@@ -220,7 +220,7 @@ function DeltaChip({ delta }: { delta: number | null }) {
   const tone = delta > 0 ? "text-success" : "text-destructive";
   const sign = delta > 0 ? "+" : "\u2212";
   return (
-    <span className={cn("shrink-0 text-[10px] font-semibold tabular-nums", tone)}>
+    <span className={cn("shrink-0 text-3xs font-semibold tabular-nums", tone)}>
       {sign}{n}
       <span className="sr-only"> {t("mission.trend.sinceLast")}</span>
     </span>
@@ -270,13 +270,13 @@ function BlockerRow({ b }: { b: MissionSnapshot["blockers"][number] }) {
       </AccordionTrigger>
       <AccordionContent className="flex flex-col gap-2.5 ps-4">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="outline" className="text-3xs">
             {t("mission.blocker.owner")}: {t(`mission.blocker.owner${b.owner.charAt(0).toUpperCase()}${b.owner.slice(1)}`)}
           </Badge>
           {b.blocksProduction ? (
-            <Badge variant="destructive" className="text-[10px]">{t("mission.blocker.blocksProduction")}</Badge>
+            <Badge variant="destructive" className="text-3xs">{t("mission.blocker.blocksProduction")}</Badge>
           ) : null}
-          {b.issue ? <Badge variant="outline" className="font-mono text-[10px]">{b.issue}</Badge> : null}
+          {b.issue ? <Badge variant="outline" className="font-mono text-3xs">{b.issue}</Badge> : null}
         </div>
         <div className="rounded-lg bg-muted/50 p-2.5">
           <div className="text-xs font-medium">{t("mission.blocker.resolution")}</div>
@@ -286,7 +286,7 @@ function BlockerRow({ b }: { b: MissionSnapshot["blockers"][number] }) {
           <DetailList label={t("mission.blocker.history")}>
             <ul className="flex flex-col gap-1">
               {b.history.map((h, i) => (
-                <li key={i} className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                <li key={i} className="flex flex-wrap items-center gap-x-2 text-2xs text-muted-foreground">
                   <span className="shrink-0 tabular-nums">{fmtRelative(h.at, lang)}</span>
                   <span>
                     {t(`mission.blockerStatus.${h.from}`)} → {t(`mission.blockerStatus.${h.to}`)}
@@ -315,25 +315,25 @@ function RiskRow({ r }: { r: MissionSnapshot["risks"][number] }) {
             <span dir="auto" className="truncate text-sm font-medium">{r.title}</span>
           </span>
           <span className="flex flex-wrap items-center gap-1.5 ps-4">
-            <Badge variant={RISK_STATUS_VARIANT[r.status] ?? "outline"} className="text-[10px]">
+            <Badge variant={RISK_STATUS_VARIANT[r.status] ?? "outline"} className="text-3xs">
               {t(RISK_STATUS_KEY[r.status] ?? r.status)}
             </Badge>
-            <span className="text-[10px] text-muted-foreground">{t(RISK_CAT_KEY[r.category] ?? r.category)}</span>
+            <span className="text-3xs text-muted-foreground">{t(RISK_CAT_KEY[r.category] ?? r.category)}</span>
           </span>
         </span>
       </AccordionTrigger>
       <AccordionContent className="flex flex-col gap-2.5 ps-4">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="outline" className="text-3xs">
             {t("mission.risk.probability")}: {t(RISK_PROB_KEY[r.probability] ?? r.probability)}
           </Badge>
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="outline" className="text-3xs">
             {t("mission.risk.impact")}: {t(RISK_IMPACT_KEY[r.impact] ?? r.impact)}
           </Badge>
           {r.productionExposure ? (
-            <Badge variant="destructive" className="text-[10px]">{t("mission.risk.exposure")}</Badge>
+            <Badge variant="destructive" className="text-3xs">{t("mission.risk.exposure")}</Badge>
           ) : null}
-          {r.issue ? <Badge variant="outline" className="font-mono text-[10px]">{r.issue}</Badge> : null}
+          {r.issue ? <Badge variant="outline" className="font-mono text-3xs">{r.issue}</Badge> : null}
         </div>
         <div className="rounded-lg bg-muted/50 p-2.5">
           <div className="text-xs font-medium">{t("mission.risk.mitigation")}</div>
@@ -343,7 +343,7 @@ function RiskRow({ r }: { r: MissionSnapshot["risks"][number] }) {
           <DetailList label={t("mission.blocker.history")}>
             <ul className="flex flex-col gap-1">
               {r.history.map((h, i) => (
-                <li key={i} className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                <li key={i} className="flex flex-wrap items-center gap-x-2 text-2xs text-muted-foreground">
                   <span className="shrink-0 tabular-nums">{fmtRelative(h.at, lang)}</span>
                   <span>
                     {t(RISK_STATUS_KEY[h.from] ?? h.from)} → {t(RISK_STATUS_KEY[h.to] ?? h.to)}
@@ -402,7 +402,7 @@ function GateRow({ gate }: { gate: MissionSnapshot["gates"][number] }) {
 function MsStatusBadge({ status }: { status: MilestoneStatus }) {
   const { t } = useI18n();
   return (
-    <Badge variant={MS_VARIANT[status]} className={cn("text-[10px]", status === "n-a" && "opacity-60")}>
+    <Badge variant={MS_VARIANT[status]} className={cn("text-3xs", status === "n-a" && "opacity-60")}>
       {t(MS_KEY[status])}
     </Badge>
   );
@@ -438,7 +438,7 @@ function MilestoneDetail({ m }: { m: MilestoneView }) {
                   <Icon className={cn("mt-0.5 size-3.5 shrink-0", meta.cls)} aria-hidden />
                   <span className="sr-only">{t(meta.key)}</span>
                   <span dir="auto" className="min-w-0 flex-1 leading-relaxed">{task.title}</span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">{t(meta.key)}</span>
+                  <span className="shrink-0 text-3xs text-muted-foreground">{t(meta.key)}</span>
                 </li>
               );
             })}
@@ -450,7 +450,7 @@ function MilestoneDetail({ m }: { m: MilestoneView }) {
         <DetailList label={t("mission.milestone.dependsOn")}>
           <div className="flex flex-wrap gap-1">
             {m.dependsOn.map((id) => (
-              <span key={id} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{id}</span>
+              <span key={id} className="rounded bg-muted px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">{id}</span>
             ))}
           </div>
         </DetailList>
@@ -470,7 +470,7 @@ function MilestoneDetail({ m }: { m: MilestoneView }) {
                   <span className="sr-only">{t(EV_RESULT_KEY[ev.result] ?? ev.result)}</span>
                   <div className="min-w-0 flex-1">
                     <div dir="auto" className="leading-relaxed">{ev.what}</div>
-                    <div className="mt-0.5 flex flex-wrap gap-x-2 text-[10px] text-muted-foreground">
+                    <div className="mt-0.5 flex flex-wrap gap-x-2 text-3xs text-muted-foreground">
                       <span>{fmtRelative(ev.at, lang)}</span>
                       {ev.commit ? <span className="font-mono">{ev.commit.slice(0, 7)}</span> : null}
                       <span>{t(EV_ENV_KEY[ev.environment] ?? ev.environment)}</span>
@@ -506,16 +506,16 @@ function MilestoneRow({ m }: { m: MilestoneView }) {
           <span className="flex flex-wrap items-center gap-1.5">
             <MsStatusBadge status={m.status} />
             {m.evidence.length > 0 ? (
-              <Badge variant="outline" className="text-[10px]">
+              <Badge variant="outline" className="text-3xs">
                 {t("mission.milestone.evidence")} {n(m.evidence.length)}
               </Badge>
             ) : null}
             {m.blockerIds.length > 0 ? (
-              <Badge variant="destructive" className="text-[10px]">
+              <Badge variant="destructive" className="text-3xs">
                 {t("mission.section.blockers")} {n(m.blockerIds.length)}
               </Badge>
             ) : null}
-            {m.issue ? <span className="font-mono text-[10px] text-muted-foreground">{m.issue}</span> : null}
+            {m.issue ? <span className="font-mono text-3xs text-muted-foreground">{m.issue}</span> : null}
           </span>
         </span>
       </AccordionTrigger>
@@ -536,10 +536,10 @@ function AreaRow({ area }: { area: MissionSnapshot["areas"][number] }) {
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{useDataTitle(area.id, area.title)}</span>
-            {!area.applies ? <Badge variant="secondary" className="shrink-0 text-[10px]">{t("mission.status.na")}</Badge> : null}
+            {!area.applies ? <Badge variant="secondary" className="shrink-0 text-3xs">{t("mission.status.na")}</Badge> : null}
           </span>
           {miniCounts.length > 0 ? (
-            <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+            <span className="flex flex-wrap items-center gap-x-1.5 text-2xs text-muted-foreground">
               {miniCounts.map((c, i) => (
                 <React.Fragment key={c.k}>
                   {i > 0 ? <span aria-hidden>·</span> : null}
@@ -617,7 +617,7 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                   {t("mission.activity.updated", { time: fmtRelative(snap.product.updatedAt, lang) })}
                 </span>
                 {snap.product.commit ? (
-                  <Badge variant="outline" className="max-w-32 truncate font-mono text-[10px]">{snap.product.commit}</Badge>
+                  <Badge variant="outline" className="max-w-32 truncate font-mono text-3xs">{snap.product.commit}</Badge>
                 ) : null}
               </div>
             ) : null}
@@ -644,7 +644,7 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                         <Badge
                           key={c.k}
                           variant={COUNT_VARIANT[c.k]}
-                          className={cn("text-[10px]", c.k === "na" && "opacity-60")}
+                          className={cn("text-3xs", c.k === "na" && "opacity-60")}
                         >
                           {t(c.key)} {n(snap.summary.counts[c.k])}
                         </Badge>
@@ -653,12 +653,12 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                     {snap.summary.evidence.stale > 0 || snap.summary.evidence.missing > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
                         {snap.summary.evidence.stale > 0 ? (
-                          <Badge variant="warning" className="text-[10px]">
+                          <Badge variant="warning" className="text-3xs">
                             {t("mission.overview.staleEvidence")} {n(snap.summary.evidence.stale)}
                           </Badge>
                         ) : null}
                         {snap.summary.evidence.missing > 0 ? (
-                          <Badge variant="outline" className="text-[10px]">
+                          <Badge variant="outline" className="text-3xs">
                             {t("mission.overview.missingEvidence")} {n(snap.summary.evidence.missing)}
                           </Badge>
                         ) : null}
@@ -681,13 +681,13 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                   <section aria-label={t("mission.section.nextAction")} className="relative overflow-hidden rounded-xl border bg-card p-4">
                     <span aria-hidden className={cn("absolute inset-y-0 start-0 w-1", SEV_BAR[snap.nextAction.severity])} />
                     <div className="flex flex-col gap-1.5 ps-2.5">
-                      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground rtl:tracking-normal">
+                      <div className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground rtl:tracking-normal">
                         {t("mission.section.nextAction")}
                       </div>
                       <p dir="auto" className="text-sm font-semibold leading-snug">{snap.nextAction.title}</p>
                       <p dir="auto" className="text-xs leading-relaxed text-muted-foreground">{snap.nextAction.why}</p>
                       {snap.nextAction.ref ? (
-                        <span className="font-mono text-[10px] text-muted-foreground">{snap.nextAction.ref}</span>
+                        <span className="font-mono text-3xs text-muted-foreground">{snap.nextAction.ref}</span>
                       ) : null}
                     </div>
                   </section>
@@ -724,7 +724,7 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                       chip={
                         <>
                           {snap.readyForRelease ? (
-                            <Badge variant="success" className="shrink-0 px-1.5 py-0 text-[10px]">
+                            <Badge variant="success" className="shrink-0 px-1.5 py-0 text-3xs">
                               {t("mission.section.readyForRelease")}
                             </Badge>
                           ) : null}
@@ -744,7 +744,7 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                       }
                     />
                     {snap.trend.points.length === 1 ? (
-                      <p className="text-[10px] text-muted-foreground">{t("mission.trend.baseline")}</p>
+                      <p className="text-3xs text-muted-foreground">{t("mission.trend.baseline")}</p>
                     ) : null}
                   </div>
                 </SectionCard>
@@ -804,7 +804,7 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                     <ReleaseCheckRow ok={snap.releaseChecks.noOpenProductionBlockers} label={t("mission.release.checkBlockers")} />
                     <ReleaseCheckRow ok={snap.releaseChecks.releaseApproved} label={t("mission.release.checkApproval")} />
                     {snap.releaseApproval ? (
-                      <p dir="auto" className="text-[10px] text-muted-foreground">
+                      <p dir="auto" className="text-3xs text-muted-foreground">
                         {t("mission.release.approvedBy", { by: snap.releaseApproval.by, time: fmtRelative(snap.releaseApproval.at, lang) })}
                       </p>
                     ) : null}
@@ -839,12 +839,12 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                           <div className="flex items-center gap-2">
                             <StatusDot cls={AGENT_DOT_CLS[a.status] ?? "bg-muted-foreground/40"} label={t(AGENT_STATUS_KEY[a.status] ?? a.status)} />
                             <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-medium">{a.name}</span>
-                            <Badge variant="outline" className="shrink-0 text-[10px]">{t(AGENT_KIND_KEY[a.kind] ?? a.kind)}</Badge>
+                            <Badge variant="outline" className="shrink-0 text-3xs">{t(AGENT_KIND_KEY[a.kind] ?? a.kind)}</Badge>
                           </div>
                           {a.capabilities.length > 0 ? (
-                            <p dir="auto" className="text-[11px] leading-relaxed text-muted-foreground">{a.capabilities.join(" · ")}</p>
+                            <p dir="auto" className="text-2xs leading-relaxed text-muted-foreground">{a.capabilities.join(" · ")}</p>
                           ) : null}
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-3xs text-muted-foreground">
                             {a.assignments.length > 0 ? (
                               <span>
                                 {t("mission.agent.assignments")}: <span className="font-mono">{a.assignments.join(", ")}</span>
@@ -876,7 +876,7 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                             <span className="shrink-0 tabular-nums text-muted-foreground">{fmtRelative(h.at, lang)}</span>
                             <span dir="auto" className="min-w-0 flex-1 leading-relaxed">{h.event}</span>
                           </div>
-                          {h.ref ? <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">{h.ref}</span> : null}
+                          {h.ref ? <span className="mt-0.5 block truncate font-mono text-3xs text-muted-foreground">{h.ref}</span> : null}
                         </li>
                       ))}
                     </ol>

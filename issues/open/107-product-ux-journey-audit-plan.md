@@ -1,0 +1,123 @@
+---
+name: "Product & UX/UI full-journey audit — fixes shipped, consolidation done, phased improvement plan (FOR APPROVAL)"
+id: "ISSUE-107"
+labels: ["epic:ux", "epic:repo-governance", "agent-ready", "production-grade", "priority:high"]
+depends_on: []
+assignees: ["agent", "human"]
+milestone: "v1.0-readiness"
+github: ""
+---
+
+# ISSUE-107 — Product & UX/UI full-journey review: audit → fixes → consolidation → improvement plan
+
+> **Status: OPEN — the Phase 2/3 roadmap below is SUBMITTED FOR USER APPROVAL.**
+> Phase 0 (audit), Phase 1 (fixes + consolidation) are DONE in this cycle with
+> evidence; Phases 2–3 start only after approval (constitution §4: approval matrix).
+
+## 1. Audit method & scope (Phase 0 — DONE)
+
+Three read-only Explore agents ran in parallel (2026-11-17, HEAD `1c86e32`) plus a
+lead browser pass:
+
+| Agent | Scope | Headline verdict |
+|---|---|---|
+| 1-a Journey/Product | landing → auth → onboarding → wizard → channels → chat → all 13 console views → help/legal | Strong single-screen discipline; defects concentrated in **cross-surface contracts** (invites, role-gated settings, help content, marketing claims) |
+| 1-b UX/UI systems | 58 ui/* + 27 views + 18 marketing + shared + charts + skeletons + dark mode | Laws held: RTL 0 violations, color 0 violations, motion confined to marketing, kit discipline OK, dark mode token-complete; 1 motion-law drift + 2 touch-target misses + 1 token-scale gap |
+| 1-c Docs consolidation | every md at root/docs/issues/agent-ctx + tooling refs | 249 tracked md; ~65 in misleading/dead namespaces; zero tooling reads the movable paths |
+
+Browser pass: landing, auth, console golden path, Mission Control, at 1440/390,
+AR/EN, light/dark — zero console/page errors. Two audit claims were **disproved by
+compiled-CSS inspection** and recorded as false positives (see §3).
+
+## 2. Findings → resolutions (Phase 1 — DONE, evidence below)
+
+Every HIGH/MEDIUM finding, resolved this cycle (AR+EN dicts in lockstep; parity
+1613=1613; suite 371 passed / 2 todo parity; tracker:verify PASS):
+
+| # | Finding | Resolution |
+|---|---|---|
+| A1 | Team invites unreachable for existing users (register 409s; /login dropped ?invite=) | **POST /api/team/accept** (email-bound, hash-at-rest SEC-1, plan-cap defense, idempotent, audited `team.accept`) + one-click accept card on /login?invite= for signed-in users |
+| A2 | Settings ADMIN-gated → per-user password/2FA/sessions unreachable for 3 roles | New all-roles **Account view** (`?view=account`, user-menu entry) mounting the requireUser() SecurityTab; Settings keeps it for admins |
+| A3 | Landing promised file upload (3 string pairs × AR/EN) | Reworded to links/Q&A/text — upload lands with ISSUE-015; honesty law restored |
+| A4 | Help FAQ stale: "5-step wizard", fictional WABA/verify-token UI | Corrected to 6 real steps + actual phone+displayName form; stale 16-article corpus (help-content.ts, wrong pins, zero importers) deleted; help-faq.ts is the single source |
+| A5 | Onboarding: gated steps render silent dead rows; "publish widget" step lies | "Requires admin" hint; step relabeled to real semantics (publish agent); knowledge step de-claims files |
+| A6 | Appointments: empty-state flash before data | DataTable loading skeleton branch |
+| A7 | Inbox: single "no matching" state for truly-empty AND filtered | Split: fresh inbox copy vs filtered-empty with clear-filters action |
+| A8 | Create-org screen traps no-org users | Sign-out escape added |
+| A9 | Agent "Channels" tab vs sidebar "Channels" (widget-only vs WhatsApp) | Tab renamed "الويدجت/Widget" (dict-only); publish toast points to WhatsApp |
+| A10 | i18n-check checked 16 modules incl. a dead dict, missing 3 runtime dicts | DICT_SOURCES byte-equal to index.tsx (18); dead dicts/help.ts deleted |
+| A11 | Wizard false "unsaved edits" dialog after create persisted | touchedRef reset on successful create |
+| A12 | BUSINESS: landing says sales-only, app self-serves | Landing card discloses the in-app self-serve path |
+| A13 | Leads export silently ignored its status filter | Route honors the enum-bounded status param |
+| A14 | proof-band `ask-image:` / `w-in(` "corruption" | **False positive** — compiled CSS proves `in(a,b)`→`min(a,b)` and arbitrary-property normalization emit valid mask-image/min rules; no change (evidence: `.next` built CSS rules quoted in the session log) |
+| A15 | aurora-drift = second ambient loop vs ISSUE-082 | Retired to static glows; keyframes removed |
+| A16 | mission-panel 36 ad-hoc text-[10px]/[11px] | Swapped to declared --text-3xs/--text-2xs tokens |
+| A17 | Theme toggle 40px + mark-all-read 32px (<44px touch) | size-11 sm:size-9 / min-h-11 sm:h-8 |
+| A18 | Signup "Business name" vs console "Workspace" terminology | Bridge copy: "Business name (shown as your workspace)" |
+| A19 | Viewer on empty account told to "create your first agent" | Role-aware viewer copy |
+| A20 | help-view one-off spacing | Normalized to the p-4/p-6 · gap-4/gap-6 grammar |
+
+**Consolidation (DONE, closes RSK-6):** legacy `docs/issues/` mirror (drifted 30/32)
+→ `docs/archive/2026-11-17-backlog-mirror-001-039/` + tombstone README; 21 agent-ctx
+records → `docs/archive/agent-ctx-2026-11/` (6 byte-identical deleted); dead root
+`PROGRESS.md` archived; docs/TASKS.md stale 139-test line, constitution "D1–D25",
+multi-instance-audit "ISSUE-010 (open)" all corrected; RSK-6 closed in
+mission/state.json with history event. Active doc surface ≈ halved; tracker +
+reconcile tooling verified untouched.
+
+## 3. Improvement plan — Phase 2 (quick wins, ~1 cycle, propose APPROVE)
+
+Mechanical, zero-risk, each independently verifiable:
+
+1. **Extract `TableSkeleton` shared primitive** from `LeadsTableSkeleton` + the
+   contacts/channels inline copies (same grammar, 3 implementations) —
+   `src/components/shared/ui-bits.tsx`.
+2. **Unify marketing container grammar** — export `SECTION_WRAP` from
+   `sections/shared.tsx`; swap 9 hand-rolled `mx-auto w-full max-w-6xl px-4 sm:px-6`.
+3. **loading.tsx bilingual sr-only labels** → tiny shared server-safe label map
+   (same pattern as not-found.tsx).
+4. **Per-step help links on the onboarding checklist** — add ids to help-faq.ts
+   categories/questions + render a quiet "Help" anchor per step row (delivers the
+   ISSUE-026 promised behavior on the current corpus).
+5. **CI lint guards** locking the audited-clean state: `no-restricted-syntax` for
+   physical padding utilities (`pl-\d`/`pr-\d`/…), `text-[10px]`/`text-[11px]`,
+   `framer-motion` imports outside `components/marketing` — with explicit allowlist
+   for Radix `data-[side]` hits; must land with lint 0 errors.
+6. **brand-mark.tsx hex pins** — comment tying `#0A7F7F/#055B5B/#076F6F` to the
+   `--primary` light-mode family (prevents palette drift).
+7. **Publish deep-link polish** — wizard success toast navigates to the new agent's
+   Channels/Widget tab; publish step gains a "connect WhatsApp" secondary action.
+
+## 4. Improvement plan — Phase 3 (features & deeper work, propose APPROVE or re-scope)
+
+1. **Onboarding truth upgrade** — split `publishWidget` into `publishAgent` +
+   `embedWidget` (embed signal needs a real data source: widget config existence or
+   embed-ping; design decision required), and deep-link `testAgent` Start to the
+   first draft agent's Playground tab (onboarding API returns agentId).
+2. **Help corpus v2** — restore the ISSUE-026 search-synonyms idea on top of the
+   now-trustworthy help-faq.ts (syn field + haystack join + ranking), keep both
+   surfaces in lockstep via a parity pin test (extends i18n-parity pattern).
+3. **Invite email for existing accounts** — template variant "you already have an
+   account → accept with this email" linking /login?invite= (mailer templates live
+   in `src/lib/server/email.ts`).
+4. **Pricing path ADR** — decide sales-led vs self-serve for BUSINESS once live PSP
+   lands (ISSUE-027); mirror the decision across landing + billing + this issue.
+5. **i18n terminology unification** — one glossary for workspace/business/brand
+   nouns across all 18 dicts (currently bridged, not unified).
+6. **A11y R2 sweep** — axe-core run over all views + focus-trap audit of the 4
+   sheets; feeds docs/a11y-audit.md R2 section.
+7. **Test-pin debt (explicitly deferred per sandbox no-test-code instruction):**
+   invite-accept route pins (success/expired/wrong-email/cap/already-member),
+   account-view gating pin, export-status pin — first items for the next test window.
+
+## 5. Verification evidence (this cycle)
+
+- `bun run verify` exit 0 — **371 passed / 2 todo** (parity with baseline), lint
+  0 errors / 20 pre-existing warnings, `tsc --noEmit` clean.
+- `bun run i18n:check` → OK, **1613 = 1613** keys, now over the complete runtime set.
+- `bun run tracker:verify` → PASS; `mission/state.json` RSK-6 → closed (history event).
+- Browser E2E (production artifact, agent-browser): fresh session → landing (AR/EN,
+  light/dark) → demo login → console golden path → user-menu Account view renders
+  SecurityTab for all roles → /login?invite= accept card (idle/busy/done states) →
+  onboarding hints → inbox filtered-empty action → appointments skeleton → MC panel
+  unchanged. Zero page errors; screenshots in `audit/`.

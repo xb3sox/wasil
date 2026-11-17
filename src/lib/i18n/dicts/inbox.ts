@@ -17,6 +17,13 @@ export const inbox = {
       guest: "زائر",
       empty: "لا محادثات مطابقة",
       emptyHint: "جرّب تغيير عوامل التصفية أو البحث بكلمات أخرى",
+      // Honest split (ISSUE-107): filtered-empty keeps the "matching" copy and
+      // gains a clear action; truly-empty (fresh inbox) gets its own copy.
+      emptyFresh: "لا محادثات بعد",
+      emptyFreshHint: "عندما يبدأ وكيلك بمحادثة العملاء ستظهر محادثاتهم هنا",
+      emptyFiltered: "لا نتائج مع عوامل التصفية الحالية",
+      emptyFilteredHint: "المحادثات موجودة لكنها لا تطابق عوامل التصفية أو البحث الحالية",
+      clearFilters: "مسح عوامل التصفية",
       selectChat: "اختر محادثة للعرض",
       selectChatHint: "تظهر رسائل المحادثة وتفاصيلها هنا بعد الاختيار من القائمة",
       backToList: "رجوع إلى القائمة",
@@ -151,6 +158,13 @@ export const inbox = {
       guest: "Visitor",
       empty: "No matching conversations",
       emptyHint: "Try changing the filters or searching with different keywords",
+      // Honest split (ISSUE-107): filtered-empty keeps the "matching" copy and
+      // gains a clear action; truly-empty (fresh inbox) gets its own copy.
+      emptyFresh: "No conversations yet",
+      emptyFreshHint: "When your agent starts talking to customers, their conversations will appear here",
+      emptyFiltered: "No results with the current filters",
+      emptyFilteredHint: "Conversations exist but don't match the current filters or search",
+      clearFilters: "Clear filters",
       selectChat: "Select a conversation",
       selectChatHint: "Conversation messages and details appear here once you pick one from the list",
       backToList: "Back to list",

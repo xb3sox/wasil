@@ -75,7 +75,7 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 - [x] Automated regression suite (ISSUE-031): vitest, green via `bun run test`
 
 ## Verification (executed)
-- `bun run test` → 139 passed, 2 todo (vitest regression suite, ISSUE-031)
+- `bun run test` → 371 passed, 2 todo (vitest regression suite, ISSUE-031; refreshed 2026-11-17 — original run recorded 139)
 - `bunx tsc --noEmit` → 0 errors (project code)
 - `bun run lint` → 0 errors (1 benign warning: Google Fonts link in App Router layout)
 - API E2E (curl, rounds 1–10): auth/demo-login/me, agents CRUD, knowledge, conversations + handoff, leads, appointments, analytics, usage, billing, channels + WhatsApp simulate, audit, onboarding → all 200 with correct tenant scoping

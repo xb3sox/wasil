@@ -161,6 +161,9 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
       }
       const a = await api.agents.create(personaBody());
       setCreated(a);
+      // Persisted — no longer "unsaved edits" (ISSUE-107): closing the wizard
+      // at Preview/Publish must not offer a false discard dialog.
+      touchedRef.current = false;
       qc.invalidateQueries({ queryKey: ["agents"] });
       await createSources(a);
       return a;

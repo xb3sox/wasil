@@ -49,6 +49,10 @@ export const MIN_ROLE_BY_VIEW: Record<View, NavItem["minRole"]> = (() => {
   const map = {} as Record<View, NavItem["minRole"]>;
   for (const n of NAV) map[n.view] = n.minRole;
   map["agent-detail"] = "AGENT_MANAGER";
+  // Account (ISSUE-107): per-user credentials view — the security endpoints
+  // are requireUser(), so EVERY role can manage their own password/2FA/sessions.
+  // Deliberately not in NAV (not a workspace surface): reached via the user menu.
+  map["account"] = "VIEWER";
   return map;
 })();
 

@@ -169,9 +169,34 @@ export function InboxListPane({
             />
           </div>
         ) : list.length === 0 ? (
-          <div className="p-3">
-            <EmptyState title={t("inbox.empty")} description={t("inbox.emptyHint")} />
-          </div>
+          statusF !== "ALL" || channelF !== "ALL" || q.trim() ? (
+            // Filtered empty (ISSUE-107): name the cause and offer the escape —
+            // leads/contacts/appointments already differentiate; inbox didn't.
+            <div className="p-3">
+              <EmptyState
+                title={t("inbox.emptyFiltered")}
+                description={t("inbox.emptyFilteredHint")}
+                action={(
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setStatusF("ALL");
+                      setChannelF("ALL");
+                      setQ("");
+                    }}
+                  >
+                    {t("inbox.clearFilters")}
+                  </Button>
+                )}
+              />
+            </div>
+          ) : (
+            // Truly empty — fresh inbox, nothing exists yet.
+            <div className="p-3">
+              <EmptyState title={t("inbox.emptyFresh")} description={t("inbox.emptyFreshHint")} />
+            </div>
+          )
         ) : (
           <ul className="flex flex-col gap-0.5 p-2">
             {list.map((c) => (

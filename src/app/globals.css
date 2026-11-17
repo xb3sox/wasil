@@ -346,28 +346,10 @@
   }
 }
 
-/* ── Aurora band (FinalCta decorations) — appended, existing rules untouched ── */
-@layer utilities {
-  .aurora-drift {
-    animation: aurora-drift 10s ease-in-out infinite alternate;
-  }
-  @keyframes aurora-drift {
-    from {
-      opacity: 0.5;
-      transform: scale(0.9);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1.1);
-    }
-  }
-  /* Same reduced-motion guard pattern as the block above. */
-  @media (prefers-reduced-motion: reduce) {
-    .aurora-drift {
-      animation: none !important;
-    }
-  }
-}
+/* ── Aurora band: RETIRED (ISSUE-107) — the aurora-drift infinite loop was a
+   second ambient motion moment on the landing page, against ISSUE-082's law
+   ("hero owns the single ambient moment"). The blobs remain as static
+   bg-primary/15 + bg-accent/25 glows in final-cta.tsx; keyframes removed. ── */
 
 /* ── Shimmer button (vendored @magicui/shimmer-button, ISSUE-085) ────────────
    Keyframes for the --animate-* theme tokens above; see that block for the

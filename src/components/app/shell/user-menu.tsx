@@ -10,12 +10,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { LogOut } from "lucide-react";
+import { LogOut, UserCog } from "lucide-react";
 
 export function UserMenu() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const user = useApp((s) => s.user);
+  const navigate = useApp((s) => s.navigate);
   return (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -65,7 +66,18 @@ export function UserMenu() {
                 </div>
               </DropdownMenuLabel>
               {/* Account actions only: app navigation (Help, Settings) lives in
-                  the sidebar — duplicating links here desyncs the two surfaces. */}
+                  the sidebar — duplicating links here desyncs the two surfaces.
+                  The ONE exception (ISSUE-107): the per-user Account view — it
+                  belongs to the identity, not the workspace, and the sidebar
+                  has no entry for it (Settings is ADMIN-gated). */}
+              <DropdownMenuItem
+                onSelect={() => {
+                  navigate("account");
+                }}
+              >
+                <UserCog className="size-4" aria-hidden />
+                {t("auth.accountSettings")}
+              </DropdownMenuItem>
               {/* Destructive actions always sit below a separator. */}
               <DropdownMenuSeparator />
               <DropdownMenuItem

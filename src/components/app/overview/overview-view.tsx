@@ -232,7 +232,11 @@ export function OverviewView() {
                       </Button>
                     ) : step.done ? (
                       <span className="text-xs text-success">{t("ov.done")}</span>
-                    ) : null}
+                    ) : (
+                      // Role-gated step (ISSUE-107): say WHY there is no Start
+                      // button instead of a silent dead row.
+                      <span className="max-w-44 text-end text-xs text-muted-foreground">{t("ov.stepRequiresAdmin")}</span>
+                    )}
                   </li>
                 );
               })}
@@ -250,7 +254,7 @@ export function OverviewView() {
         <EmptyState
           icon={Sparkles}
           title={t("ov.heroTitle")}
-          description={t("ov.heroDesc")}
+          description={can(activeRole, "AGENT_MANAGER") ? t("ov.heroDesc") : t("ov.heroDescViewer")}
           action={
             // can() is monotonic — AGENT_MANAGER already covers ADMIN+OWNER.
             can(activeRole, "AGENT_MANAGER") ? (

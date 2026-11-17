@@ -11,7 +11,7 @@ N instances run today.
 
 | # | State item | Location (file:line) | Per-instance? | Impact at N>1 | Resolution |
 |---|------------|----------------------|---------------|---------------|------------|
-| 1 | Sync rate-limit windows | `src/lib/server/ratelimit.ts:5` (`buckets` Map) | Yes — sliding-window Map | Each instance counts its own window → effective limit ×N (a 10/min key allows 10 per instance) | **Owned by ISSUE-010** (open): Redis fixed-window backend exists (`ratelimit-async.ts`); 010 moves hot routes onto it |
+| 1 | Sync rate-limit windows | `src/lib/server/ratelimit.ts:5` (`buckets` Map) | Yes — sliding-window Map | Each instance counts its own window → effective limit ×N (a 10/min key allows 10 per instance) | **Owned by ISSUE-010** (CLOSED 2026-11-16 — 5a7213f unified store, D31; history preserved): Redis fixed-window backend exists (`ratelimit-async.ts`); 010 moved hot routes onto it |
 | 2 | Redis client + its circuit breaker | `src/lib/server/ratelimit-async.ts:72` (`clientPromise`), `:73` (`unhealthyUntil`) | Yes — one client/breaker per process | While Redis is down each instance falls back to its own memory window (limit ×N, same as row 1) and re-probes independently (duplicate reconnects, benign) | **Owned by ISSUE-010**; the per-instance breaker itself is accepted (fail-open, never wrong results) |
 | 3 | Per-conversation turn mutex | `src/lib/server/chat-engine.ts:79-106` (`turnLocks` Map, promise-chain mutex) | Yes — serializes turns within one process only | Two instances run concurrent turns on the same thread: interleaved/out-of-order replies, double handling-state flips, both turns bill (quota still bounded by the D16 reservation). Visitor message ordering is not corrupted (each insert is atomic) — the visible damage is reply interleave + duplicate AI replies | **Documented single-instance constraint.** A correct cross-instance lease needs a DB claim column (`turnClaimUntil` conditional-`updateMany` claim/release — the conditional-update pattern already exists in-engine at `chat-engine.ts:665`). Trigger to revisit: before any N>1 rollout, land the lease with ISSUE-014's schema work (D22 row 3) |
 | 4 | AI provider circuit breaker | `src/lib/server/ai-provider.ts:105-138` (`breaker` object) | Yes | Each instance opens/closes independently → up to N−1 redundant half-open probes per open window (extra probe traffic during an outage). Never wrong results, no state divergence | **Accepted constraint (documented)** — fail-fast semantics are per-process by design; worst case is duplicate probes |
@@ -23,7 +23,7 @@ N instances run today.
 | 10 | Memoized stateless clients | `src/lib/server/ai-provider.ts:98` (ZAI), `src/lib/server/billing.ts:13` (Stripe), `src/app/api/auth/login/route.ts:23` (dummy bcrypt hash) | Yes — lazy singletons | None: clients are stateless; the login memo is a constant hash for timing parity | **Non-item** |
 | 11 | Build/FS caches | `.next` dev Turbopack cache (dev-only); standalone prod serves its own built artifact | Yes — per-node | None: each instance runs the same immutable artifact; the dev cache is a dev-only concern | **Non-item** (dev-only; D18 covers the dev-server memory law) |
 
-Bucket check (issue requirement): rows 1–2 = owned by ISSUE-010 (open, named);
+Bucket check (issue requirement): rows 1–2 = owned by ISSUE-010 (closed 2026-11-16, D31);
 row 3 = documented constraint (this issue); rows 4, 6 = documented
 constraints/requirements (this issue); rows 5, 7–11 = verified safe / non-items.
 No "unknown" cells.

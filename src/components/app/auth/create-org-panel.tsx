@@ -89,6 +89,22 @@ export function CreateOrgPanel() {
         {busy && <Spinner />}
         {t("auth.createOrg")}
       </Button>
+      {/* Escape hatch (ISSUE-107): a signed-in user without an org (expired or
+          mistyped invite) was trapped on this screen — sign out like /login
+          allows switching accounts. */}
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            await api.auth.logout();
+          } finally {
+            window.location.href = "/login";
+          }
+        }}
+        className="mx-auto mt-1 min-h-11 px-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
+      >
+        {t("auth.signOut")}
+      </button>
     </form>
   );
 }

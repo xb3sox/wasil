@@ -41,8 +41,11 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 }}
               />
               <div className="grid-pattern absolute inset-0 opacity-30" />
-              <div className="aurora-drift absolute -start-24 -top-28 size-80 rounded-full bg-primary/15 blur-3xl" />
-              <div className="aurora-drift absolute -bottom-28 -end-24 size-80 rounded-full bg-accent/25 blur-3xl [animation-delay:-5s]" />
+              {/* Static glows (ISSUE-107): the aurora-drift infinite loop was
+                  a second ambient motion moment against ISSUE-082's law — the
+                  blobs stay, the motion goes (reduced-motion safe by default). */}
+              <div className="absolute -start-24 -top-28 size-80 rounded-full bg-primary/15 blur-3xl" />
+              <div className="absolute -bottom-28 -end-24 size-80 rounded-full bg-accent/25 blur-3xl" />
             </div>
             <div className="relative z-10">
               {/* Display step up on md+; tracking-tight pairs with

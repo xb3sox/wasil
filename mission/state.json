@@ -1845,9 +1845,17 @@
       "impact": "low",
       "productionExposure": false,
       "owner": "agent",
-      "mitigation": "docs/issues is frozen history; reconcile reads issues/ only and flags cross-folder duplication (ISSUE-100)",
-      "status": "open",
-      "history": []
+      "mitigation": "RESOLVED (ISSUE-107): mirror moved out of the active namespace to docs/archive/2026-11-17-backlog-mirror-001-039/ with a tombstone README pointing at the live tracker; agent-ctx dumps archived alongside. reconcile reads issues/ only.",
+      "status": "closed",
+      "history": [
+        {
+          "at": "2026-11-17T15:30:00.000Z",
+          "from": "open",
+          "to": "closed",
+          "by": "agent",
+          "note": "ISSUE-107 docs consolidation retired the misleading legacy mirror namespace."
+        }
+      ]
     }
   ],
   "agents": [

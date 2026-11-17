@@ -1,3 +1,52 @@
+## [ISSUE-107] — 2026-11-17 — Product & UX/UI full-journey audit: fixes shipped + consolidation + improvement plan (for approval)
+
+- **Three read-only audit agents** (journey/pages, UX/UI systems, docs consolidation) + a
+  lead browser pass. Verdicts: design laws overwhelmingly held (RTL 0 violations, color
+  0 violations, kit discipline OK, dark mode token-complete) — the real defects were
+  cross-surface contracts, honesty copy drift, and scattered materials.
+- **Honesty fixes:** landing no longer claims file upload (feature3Desc/faqA2/trial-quote
+  AR+EN — no multipart exists; file upload lands with ISSUE-015); onboarding
+  "Publish the website widget" relabeled to its real semantics (publish your first
+  agent); knowledge step mentions links/text not files; BUSINESS pricing card now
+  discloses the in-app self-serve path; leads export honors its status filter
+  (was silently a full-org dump); help FAQ wizard answer corrected (5→6 steps) and
+  WhatsApp answer aligned with the actual phone+displayName form.
+- **Journey fixes:** team invites now work for EXISTING accounts — POST /api/team/accept
+  (email-bound, hash-at-rest, plan-cap defense, idempotent, audited as team.accept) +
+  one-click accept card on /login?invite= for signed-in users (the token used to be
+  silently dropped); new all-roles Account view (user menu → Account settings) exposing
+  the requireUser() security endpoints (password/2FA/sessions) that the ADMIN-gated
+  Settings hid from SUPPORT_AGENT/AGENT_MANAGER/VIEWER; onboarding checklist says WHY
+  a gated step has no Start button; viewer-empty hero no longer instructs an action the
+  role cannot take; create-org trap gains a sign-out escape; appointments got its
+  loading skeleton (empty-state flash killed); inbox splits filtered-empty (with a
+  clear-filters action) from truly-empty; wizard no longer offers a false discard
+  dialog after the draft is persisted; publish toast points to WhatsApp.
+- **UI-system fixes:** mission-panel's 36 ad-hoc text-[10px]/[11px] → the declared
+  --text-3xs/--text-2xs tokens; theme toggle + notifications mark-all-read brought to
+  the 44px touch-target convention; aurora-drift infinite loop retired (static glows —
+  ISSUE-082 law: hero owns the single ambient moment); help-view spacing normalized to
+  the p-4/p-6 · gap-4/gap-6 grammar. Audit false-positives recorded: `in(...)` and
+  `ask-image:` classes compile to valid min()/mask-image CSS (verified in built CSS) —
+  no regression there.
+- **Tooling truth:** scripts/i18n-check.ts DICT_SOURCES now byte-equal to index.tsx
+  (was checking a dead `help` dict and missing chatfix/mission/uifix); dead
+  src/lib/help-content.ts (stale corpus, wrong "file upload landed" pins, zero
+  importers) + dead src/lib/i18n/dicts/help.ts deleted; help-faq.ts remains the single
+  accurate FAQ source.
+- **Docs consolidation (closes RSK-6):** legacy mirror docs/issues (001–039, drifted
+  30/32) moved to docs/archive/2026-11-17-backlog-mirror-001-039/ with a tombstone
+  README; 21 agent-ctx work records archived to docs/archive/agent-ctx-2026-11/ (6
+  byte-identical duplicates deleted); dead root PROGRESS.md (138-tests-era claims)
+  archived; docs/TASKS.md verification line, constitution ADR range (D1–D35), and
+  multi-instance-audit ISSUE-010 closure annotated. Tooling verified unaffected
+  (verify-tracker-index / mission-reconcile read none of the moved paths).
+- **Evidence:** verify exit 0 — 371 passed / 2 todo parity; i18n-check 1613=1613
+  (both locales, now over the complete runtime dict set); tracker:verify PASS;
+  RSK-6 closed in mission/state.json with history event; browser E2E follows this
+  entry (build + agent-browser sweep AR/EN × 1440/390, incl. the new Account view and
+  invite accept card).
+
 ## [ISSUE-105] — 2026-11-17 — Mission Control v2: risks, agent registry, trend telemetry, live surfaces (+ ⌘K crash fix, ADR D35)
 
 - **Stage-0 audit first** (3 read-only Explore agents, per the spec's own law): the

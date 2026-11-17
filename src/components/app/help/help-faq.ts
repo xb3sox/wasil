@@ -17,7 +17,7 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
       faqs: [
         {
           q: "كيف أنشئ أول وكيل؟",
-          a: "«الوكلاء» ← «إنشاء وكيل»، أكمل معالج الإعداد من 5 خطوات (الاسم، اللغة، التخصص، قواعد الرد، القنوات)، ثم اضغط «نشر» ليصبح متاحًا للزوار.",
+          a: "«الوكلاء» ← «إنشاء وكيل»، أكمل معالج الإعداد من 6 خطوات (معلومات النشاط، الغرض، المعرفة، الشخصية والنبرة، المعاينة، النشر)، ثم اضغط «نشر» ليصبح متاحًا للزوار.",
         },
         {
           q: "كيف أضيف معرفة للوكيل؟",
@@ -40,7 +40,7 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
         },
         {
           q: "كيف أربط واتساب؟",
-          a: "«القنوات» ← واتساب: أدخل معرّف الهاتف ومعرّف WABA من Meta Cloud API، ثم أضف في Meta رابط الويب هوك https://نطاقك/api/webhooks/whatsapp ورمز التحقق الظاهر في صفحة القنوات.",
+          a: "«القنوات» ← واتساب: أدخل رقم الهاتف بالصيغة الدولية واسم العرض (اختياري)، ثم اضغط «ربط». للربط الحقيقي عبر Meta Cloud API يُضبط رابط الويب هوك https://نطاقك/api/webhooks/whatsapp ورمز التحقق من متغيرات البيئة عند النشر — التفاصيل في دليل CONTRIBUTING.",
         },
       ],
     },
@@ -96,7 +96,7 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
       faqs: [
         {
           q: "How do I create my first agent?",
-          a: "Agents → Create agent: complete the 5-step wizard (name, language, focus, reply rules, channels), then press Publish to go live.",
+          a: "Agents → Create agent: complete the 6-step wizard (business info, purpose, knowledge, persona & tone, preview, publish), then press Publish to go live.",
         },
         {
           q: "How do I add knowledge to my agent?",
@@ -119,7 +119,7 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
         },
         {
           q: "How do I connect WhatsApp?",
-          a: "Channels → WhatsApp: enter your Phone Number ID and WABA ID from Meta Cloud API, then in Meta add the webhook URL https://your-domain/api/webhooks/whatsapp with the verify token from the Channels page.",
+          a: "Channels → WhatsApp: enter the phone number in international format and an optional display name, then press Connect. For the real Meta Cloud API integration the webhook URL https://your-domain/api/webhooks/whatsapp and the verify token are configured via environment variables at deploy time — see CONTRIBUTING for details.",
         },
       ],
     },

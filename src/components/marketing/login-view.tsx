@@ -4,10 +4,11 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, MailCheck } from "lucide-react";
+import { toast } from "sonner";
 import { AuthPanel, type AuthDeepLink } from "@/components/app/auth-panel";
 import { BrandMark } from "@/components/shared/brand-mark";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { currentYear } from "./sections/shared";
 
@@ -23,18 +24,37 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
   const router = useRouter();
 
   // A signed-in visitor has no business on /login — send them to the app.
-  // The me query is cheap and cached; while it loads we render the form
-  // (no spinner wall — if the session turns out to exist, the redirect
-  // fires immediately after).
+  // EXCEPT when they arrived with an invite token (ISSUE-107): the common
+  // multi-tenant case is an invitee who ALREADY has an account, and the old
+  // behavior dropped the token on the floor (silent redirect). They now get
+  // an accept card instead.
   const { data: me } = useQuery({
     queryKey: ["me"],
     queryFn: () => api.auth.me(),
     staleTime: 60_000,
   });
   const signedIn = Boolean(me?.user);
+  const inviteToken = deepLink.invite;
+  const [acceptState, setAcceptState] = React.useState<"idle" | "busy" | "done">("idle");
+  const [acceptError, setAcceptError] = React.useState<string | null>(null);
   React.useEffect(() => {
-    if (signedIn) router.replace("/");
-  }, [signedIn, router]);
+    if (signedIn && !inviteToken) router.replace("/");
+  }, [signedIn, inviteToken, router]);
+
+  const acceptInvite = async () => {
+    if (!inviteToken || acceptState === "busy") return;
+    setAcceptState("busy");
+    setAcceptError(null);
+    try {
+      const res = await api.team.accept(inviteToken);
+      setAcceptState("done");
+      toast.success(t("auth.inviteAccepted"), { description: res.orgName || undefined });
+      setTimeout(() => router.replace("/"), 900);
+    } catch (err) {
+      setAcceptState("idle");
+      setAcceptError(errorMessage(err));
+    }
+  };
 
   // Trust bullets mirror the hero's promise — same strings, no new copy.
   const trustKeys = ["landing.trustReady", "landing.trustBilingual", "landing.trustHandoff"] as const;
@@ -77,7 +97,39 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
               container, no overscroll chaining, nothing to clip. */}
           <div className="w-full max-w-md">
             <div className="rounded-2xl border bg-card p-8 shadow-lg shadow-primary/10 ring-1 ring-border/60">
-              <AuthPanel deepLink={deepLink} />
+              {signedIn && inviteToken ? (
+                // Signed-in invitee (ISSUE-107): accept with one click — the
+                // token is consumed server-side with the same email-binding
+                // rule as registration (a forwarded token cannot grant access).
+                <div className="flex flex-col items-center gap-4 text-center">
+                  <span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <MailCheck className="size-6" aria-hidden />
+                  </span>
+                  <div>
+                    <h2 className="text-lg font-bold tracking-tight rtl:tracking-normal">{t("auth.inviteTitle")}</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {t("auth.inviteSignedInAs")} <span dir="ltr" className="font-medium text-foreground">{me?.user?.email}</span>
+                    </p>
+                  </div>
+                  {acceptError ? (
+                    <p className="text-sm text-destructive" role="alert">{acceptError}</p>
+                  ) : null}
+                  {acceptState === "done" ? (
+                    <p className="text-sm font-medium text-success" role="status">{t("auth.inviteAccepted")}</p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void acceptInvite()}
+                      disabled={acceptState === "busy"}
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60 sm:min-h-10"
+                    >
+                      {t("auth.inviteAcceptCta")}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <AuthPanel deepLink={deepLink} />
+              )}
               {/* Legal micro-links — the terms/privacy entry points sat one
                   click deeper than every other marketing surface; a quiet row
                   under the submit area fixes reach without adding noise. */}

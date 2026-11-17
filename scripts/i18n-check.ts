@@ -25,15 +25,20 @@ import { datafix } from "../src/lib/i18n/dicts/datafix";
 import { inboxfix } from "../src/lib/i18n/dicts/inboxfix";
 import { authfix } from "../src/lib/i18n/dicts/authfix";
 import { platform } from "../src/lib/i18n/dicts/platform";
-import { help } from "../src/lib/i18n/dicts/help";
+import { chatfix } from "../src/lib/i18n/dicts/chatfix";
+import { mission } from "../src/lib/i18n/dicts/mission";
+import { uifix } from "../src/lib/i18n/dicts/uifix";
 
 type Dict = Record<string, unknown>;
 type Lang = "ar" | "en";
 
 // Keep in lockstep with index.tsx DICT_SOURCES — a new dict module not added
 // here gives false confidence, hence the count assert below.
-const DICT_SOURCES = [core, marketing, agents, inbox, ops, crawler, wactions, sharepage, exports, shellfix, settingsfix, datafix, inboxfix, authfix, platform, help];
-const EXPECTED_MODULE_COUNT = 16;
+// ISSUE-107: this list had drifted (checked a dead `help` module and missed
+// chatfix/mission/uifix, so the CI gate could pass while runtime keys were
+// unchecked). Now byte-equal to index.tsx's merge list.
+const DICT_SOURCES = [core, marketing, agents, inbox, ops, crawler, wactions, sharepage, exports, shellfix, settingsfix, datafix, inboxfix, authfix, platform, chatfix, mission, uifix];
+const EXPECTED_MODULE_COUNT = 18;
 
 function deepMerge(target: Dict, src: Dict): Dict {
   const out: Dict = { ...target };

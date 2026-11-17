@@ -104,11 +104,20 @@ export const core = {
       signIn: "تسجيل الدخول",
       signUp: "إنشاء حساب",
       signOut: "تسجيل الخروج",
+      // Account view (ISSUE-107): per-user credentials for every role.
+      accountSettings: "إعدادات الحساب",
+      accountSettingsDesc: "كلمة المرور، التحقق بخطوتين، والجلسات النشطة لحسابك",
+      // Invite acceptance for signed-in users (ISSUE-107) — registration used
+      // to be the only consumer of an invite token.
+      inviteTitle: "لديك دعوة انضمام لفريق",
+      inviteSignedInAs: "أنت مسجّل الدخول بحساب:",
+      inviteAcceptCta: "قبول الدعوة والانضمام",
+      inviteAccepted: "تم قبول الدعوة — أهلًا بك في الفريق",
       email: "البريد الإلكتروني",
       password: "كلمة المرور",
       name: "الاسم الكامل",
       namePh: "سارة العتيبي",
-      orgName: "اسم النشاط التجاري",
+      orgName: "اسم النشاط التجاري (سيظهر كمساحة عملك)",
       signInTitle: "أهلًا بعودتك",
       signUpTitle: "ابدأ تجربتك المجانية",
       signInSub: "سجّل دخولك لإدارة وكلائك الأذكياء",
@@ -386,11 +395,20 @@ export const core = {
       signIn: "Sign in",
       signUp: "Create account",
       signOut: "Sign out",
+      // Account view (ISSUE-107): per-user credentials for every role.
+      accountSettings: "Account settings",
+      accountSettingsDesc: "Your password, two-factor authentication, and active sessions",
+      // Invite acceptance for signed-in users (ISSUE-107) — registration used
+      // to be the only consumer of an invite token.
+      inviteTitle: "You've been invited to a team",
+      inviteSignedInAs: "You are signed in as:",
+      inviteAcceptCta: "Accept invite and join",
+      inviteAccepted: "Invite accepted — welcome to the team",
       email: "Email",
       password: "Password",
       name: "Full name",
       namePh: "Sara Alotaibi",
-      orgName: "Business name",
+      orgName: "Business name (shown as your workspace)",
       signInTitle: "Welcome back",
       signUpTitle: "Start your free trial",
       signInSub: "Sign in to manage your AI agents",

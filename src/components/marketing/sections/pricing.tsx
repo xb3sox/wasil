@@ -190,12 +190,19 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                         BUSINESS routes to the real sales mailbox instead of
                         the signup form — the label must not lie. */}
                     {key === "BUSINESS" ? (
-                      <a
-                        href="mailto:sales@wasil.ai"
-                        className={buttonVariants({ variant: "outline", className: "mt-6 h-11 w-full rounded-full font-bold" })}
-                      >
-                        {ctaLabel}
-                      </a>
+                      <>
+                        <a
+                          href="mailto:sales@wasil.ai"
+                          className={buttonVariants({ variant: "outline", className: "mt-6 h-11 w-full rounded-full font-bold" })}
+                        >
+                          {ctaLabel}
+                        </a>
+                        {/* Honesty bridge (ISSUE-107): BUSINESS is ALSO self-serve
+                            in-app (billing view) — a customer who upgrades inside
+                            the app never contacts sales; the landing card must not
+                            imply sales is the only path. */}
+                        <p className="mt-2 text-center text-xs text-muted-foreground">{t("landing.pricingSelfServe")}</p>
+                      </>
                     ) : (
                       <Button
                         variant={popular ? "default" : "outline"}

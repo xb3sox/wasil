@@ -218,7 +218,7 @@ export function HelpView() {
           )}
         </section>
       ) : (
-        <div className="mt-6 flex flex-col gap-5">
+        <div className="mt-6 flex flex-col gap-6">
           {categories.map((cat) => (
             <section key={cat.id} aria-label={cat.title}>
               <div className="mb-2 flex items-center gap-2 px-1">
@@ -246,7 +246,7 @@ export function HelpView() {
       )}
 
       {/* 4 — Human escalation, always reachable at the end of the page. */}
-      <section className={cn("mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border bg-primary/5 p-4 sm:p-5")}>
+      <section className={cn("mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border bg-primary/5 p-4 sm:p-6")}>
         <IconChip icon={LifeBuoy} size="lg" className="rounded-xl" />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold">{c.contact}</div>

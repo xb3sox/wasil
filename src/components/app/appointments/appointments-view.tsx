@@ -359,6 +359,18 @@ export function AppointmentsView() {
       {apptsQ.isError ? (
         // DS-03 rule: query-level failure renders the shared ErrRetry.
         <ErrRetry onRetry={() => apptsQ.refetch()} errorMessage={errorMessage(apptsQ.error)} />
+      ) : apptsQ.isLoading ? (
+        // Loading skeleton (ISSUE-107) — without it the "no appointments yet"
+        // empty state flashed on first paint before the page resolved.
+        <DataTable
+          columns={apptColumns}
+          data={[]}
+          loading
+          emptyTitle={t("biz.appointments.empty")}
+          emptyIcon={CalendarDays}
+          pageSize={0}
+          caption={t("biz.appointments.title")}
+        />
       ) : appts.length === 0 ? (
         filter !== "ALL" ? (
           // Filtered empty — the onboarding state would lie about why it's empty.

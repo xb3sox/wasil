@@ -92,7 +92,7 @@ export function NotificationsBell({
                     variant="ghost"
                     size="sm"
                     onClick={() => void onMarkAllRead()}
-                    className="h-8 px-2 text-xs font-medium text-primary hover:text-primary"
+                    className="min-h-11 px-2 text-xs font-medium text-primary hover:text-primary sm:h-8 sm:min-h-8"
                   >
                     {t("notif.markAllRead")}
                   </Button>

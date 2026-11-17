@@ -67,6 +67,10 @@ const SettingsView = dynamic(() => import("../settings/settings-view").then((m) 
   ssr: false,
   loading: () => <LocalizedPageSpinner />,
 });
+const AccountView = dynamic(() => import("../settings/account-view").then((m) => m.AccountView), {
+  ssr: false,
+  loading: () => <LocalizedPageSpinner />,
+});
 const HelpView = dynamic(() => import("../help/help-view").then((m) => m.HelpView), {
   ssr: false,
   loading: () => <LocalizedPageSpinner />,
@@ -108,6 +112,7 @@ export function ViewHost({
         {view === "channels" && <ChannelsView />}
         {view === "billing" && <BillingView />}
         {view === "settings" && <SettingsView />}
+        {view === "account" && <AccountView />}
         {view === "platform" && <PlatformView />}
         {view === "help" && <HelpView />}
       </div>

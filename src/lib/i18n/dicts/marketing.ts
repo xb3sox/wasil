@@ -96,7 +96,7 @@ export const marketing = {
       feature2Title: "نتائج أعمال لا مجرد محادثات",
       feature2Desc: "يقيس العملاء المحتملين والمواعيد والحلول — تعرف ماذا أنجز وكيلك.",
       feature3Title: "إنشاء بدون كود",
-      feature3Desc: "صف نشاطك، أضف ملفاتك أو موقعك — وانتهى.",
+      feature3Desc: "صف نشاطك، أضف روابط صفحاتك أو أسئلة وأجوبة أو نصًا مباشرًا — وانتهى.",
       feature4Title: "إجراءات بضوابط آمنة",
       feature4Desc: "يجمع البيانات ويستقبل المواعيد ضمن صلاحيات تحددها أنت — لا أكثر.",
       feature5Title: "تعاون إنسان + ذكاء",
@@ -242,6 +242,7 @@ export const marketing = {
       pricingNote:
         "الأسعار شهريًا. تُعرض ضريبة القيمة المضافة عند الدفع. الدفع يتطلب مزود مدفوعات سعودي (قريبًا).",
       pricingEnterprise: "الخطة المؤسسية بتسعير مخصص.",
+      pricingSelfServe: "متاحة أيضًا ذاتيًا من صفحة الاشتراك داخل التطبيق",
       pricingEnterpriseCta: "تواصل معنا",
 
       // ── FAQ ────────────────────────────────────────────────────────
@@ -250,7 +251,7 @@ export const marketing = {
         "يفهم الفصحى والعربية الشائعة ويرد بلغة العميل — وجرّبه في ساحة التجربة لترتفع دقته.",
       faqQ2: "كيف يتعلم الوكيل عن أعمالي؟",
       faqA2:
-        "ارفع ملفاتك أو دله على موقعك أو أضف أسئلة وأجوبة — يجيب من قاعدة معرفتك فقط ولا يخترع.",
+        "أضف روابط صفحاتك أو دله على موقعك أو أسئلة وأجوبة — يجيب من قاعدة معرفتك فقط ولا يخترع.",
       faqQ3: "هل يستطيع موظف بشري تولي المحادثة؟",
       faqA3: "نعم — التسليم فوري، تتوقف الردود الآلية أثناء تدخل الموظف وتستأنف متى شئت.",
       faqQ4: "كيف تُحسب التكلفة؟",
@@ -258,6 +259,9 @@ export const marketing = {
       faqQ5: "هل بياناتي آمنة؟",
       faqA5:
         "عزل كامل لبيانات كل عميل، صلاحيات دقيقة، وسجل تدقيق — بمعايير أمان السوق السعودي.",
+      faqQ6: "ماذا تشمل التجربة المجانية؟",
+      faqA6:
+        "‏14 يومًا بوكلائين و100 رسالة شهريًا و5 مصادر معرفة — وعند انتهائها تتوقف الرسائل مؤقتًا حتى تختار خطة، وبياناتك لا تُفقد.",
 
       // ── Final CTA ──────────────────────────────────────────────────
       finalTitle: "جاهز تخدم عملائك أسرع؟",
@@ -386,7 +390,7 @@ export const marketing = {
         "Tracks leads, appointments, and resolutions — you know exactly what your agent achieved.",
       feature3Title: "No-code setup",
       feature3Desc:
-        "Describe your business, add files or your website — done.",
+        "Describe your business, add page links, Q&A pairs, or direct text — done.",
       feature4Title: "Actions with safe guardrails",
       feature4Desc:
         "Collects data and takes appointments within permissions you set — nothing more.",
@@ -529,6 +533,7 @@ export const marketing = {
       pricingNote:
         "Prices are monthly. VAT is shown at checkout. Payments require a Saudi payment provider (coming soon).",
       pricingEnterprise: "Enterprise plan with custom pricing.",
+      pricingSelfServe: "Also self-serve from the Billing page inside the app",
       pricingEnterpriseCta: "Talk to us",
 
       // ── FAQ ────────────────────────────────────────────────────────
@@ -537,7 +542,7 @@ export const marketing = {
         "It understands formal and common spoken Arabic and replies in your customer's language — test it in the playground to sharpen accuracy.",
       faqQ2: "How does the agent learn about my business?",
       faqA2:
-        "Upload files, point it to your website, or add Q&A pairs — it answers only from your knowledge base and never invents.",
+        "Add your website links, Q&A pairs, or paste text — it answers only from your knowledge base and never invents.",
       faqQ3: "Can a human employee take over the conversation?",
       faqA3:
         "Yes — handoff is instant, automated replies pause while the employee is engaged and resume anytime.",
@@ -546,6 +551,9 @@ export const marketing = {
       faqQ5: "Is my data safe?",
       faqA5:
         "Full data isolation per customer, fine-grained permissions, and an audit log — built to Saudi-market security standards.",
+      faqQ6: "What does the free trial include?",
+      faqA6:
+        "14 days with two agents, 100 messages per month, and 5 knowledge sources. When it ends, messages pause until you pick a plan — your data is never lost.",
 
       // ── Final CTA ──────────────────────────────────────────────────
       finalTitle: "Ready to serve your customers faster?",
@@ -637,8 +645,8 @@ export const TRUST_QUOTES: TrustQuote[] = [
   },
   {
     quote: {
-      ar: "أسئلة الشحن المتكررة كانت تستهلك وقت فريقنا — الآن الوكيل يجيب من ملفاتنا ويحول الحالات الخاصة فورًا.",
-      en: "Repetitive shipping questions used to eat our team's time — the agent now answers from our own files and escalates special cases instantly.",
+      ar: "أسئلة الشحن المتكررة كانت تستهلك وقت فريقنا — الآن الوكيل يجيب من معرفتنا ويحول الحالات الخاصة فورًا.",
+      en: "Repetitive shipping questions used to eat our team's time — the agent now answers from our own knowledge base and escalates special cases instantly.",
     },
     name: { ar: "فهد الدوسري", en: "Fahad Al-Dosari" },
     role: { ar: "منسق شحن", en: "Logistics coordinator" },

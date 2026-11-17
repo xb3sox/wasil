@@ -97,7 +97,8 @@ export function AppShell() {
   // view — agent-detail maps to the agents nav item, matching the sidebar's
   // active-state rule in sidebar-nav.
   const currentLabelKey =
-    NAV.find((n) => n.view === view || (view === "agent-detail" && n.view === "agents"))?.labelKey ?? "nav.overview";
+    NAV.find((n) => n.view === view || (view === "agent-detail" && n.view === "agents"))?.labelKey ??
+    (view === "account" ? "auth.accountSettings" : "nav.overview");
   const notifQ = useQuery({
     queryKey: ["notifications"],
     queryFn: () => api.notifications.list(),
@@ -438,7 +439,7 @@ export function AppShell() {
                 English
               </Button>
             </ButtonGroup>
-            <Button variant="ghost" size="icon" className="size-10" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
+            <Button variant="ghost" size="icon" className="size-11 sm:size-9" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label={t("a11y.toggleTheme")} title={t("a11y.toggleTheme")}>
               {/* CSS-swapped icons render both states server-side — no mounted
                   guard needed, no hydration mismatch, no icon flash. Click uses
                   resolvedTheme so "system" flips correctly too. */}

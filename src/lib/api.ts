@@ -303,6 +303,8 @@ export const api = {
     // POST returns the raw token exactly once (hash-at-rest, SEC-1); the team
     // list DTOs carry only a display prefix.
     invite: (email: string, role: string) => post<{ invite: InviteDTO & { token: string } }>("/api/team/invite", { email, role }),
+    // ISSUE-107: signed-in invitee accepts their own pending invite (email-bound).
+    accept: (token: string) => post<{ ok: boolean; orgName: string; role: string; alreadyMember: boolean }>("/api/team/accept", { token }),
     setRole: (membershipId: string, role: string) => patch<{ ok: true }>("/api/team/role", { membershipId, role }),
     transferOwnership: (membershipId: string) => post<{ ok: true }>("/api/team/transfer-ownership", { membershipId }),
     remove: (membershipId: string) => del<{ ok: true }>(`/api/team/${membershipId}`),
