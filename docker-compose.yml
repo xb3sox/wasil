@@ -49,11 +49,10 @@ services:
       retries: 5
 
   s3:
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs:1.0.6
     restart: unless-stopped
     environment:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-turbostarter}
-      RUSTFS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-turbostarter123}
       RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-turbostarter123}
     ports:
       - "9000:9000"
@@ -61,7 +60,7 @@ services:
     volumes:
       - s3_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "nc -z 127.0.0.1 9000 || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5

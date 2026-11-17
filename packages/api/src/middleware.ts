@@ -99,15 +99,22 @@ export const enforceOrganizationPermission = ({
       user: User;
     };
   }>(async (c, next) => {
-    const hasPermission = await auth.api.hasPermission({
-      body: {
-        organizationId,
-        permissions,
-      },
-      headers: c.req.raw.headers,
-    });
+    try {
+      const hasPermission = await auth.api.hasPermission({
+        body: {
+          organizationId,
+          permissions,
+        },
+        headers: c.req.raw.headers,
+      });
 
-    if (!hasPermission.success) {
+      if (!hasPermission.success) {
+        throw new HttpException(HttpStatusCode.FORBIDDEN, {
+          code: "error.forbidden",
+        });
+      }
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(HttpStatusCode.FORBIDDEN, {
         code: "error.forbidden",
       });

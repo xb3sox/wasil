@@ -1,5 +1,5 @@
-import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
 import { eq, inArray } from "@workspace/db";
@@ -11,21 +11,24 @@ import {
   storagePathSchema,
 } from "@workspace/storage/server";
 
-import { localize } from "../../../middleware";
-import { onError } from "../../../utils/on-error";
-import { authRouter } from "../../auth/router";
-import { organizationRouter } from "../../organization/router";
-
-const appRouter = new Hono()
-  .basePath("/api")
-  .use(localize)
-  .route("/auth", authRouter)
-  .route("/organizations", organizationRouter)
-  .onError(onError);
+import { appRouter } from "../../../index";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
+
+const orgResponseSchema = z.object({
+  organization: z.object({ id: z.string() }),
+});
+
+const uploadResponseSchema = z.object({
+  uploadUrl: z.string().url(),
+  path: z.string(),
+});
+
+const deleteResponseSchema = z.object({
+  url: z.string().url(),
+});
 
 interface TestUser {
   id: string;
@@ -120,11 +123,10 @@ describe("P1-01: Tenancy, Authorization, and Storage Boundaries", () => {
 
   afterAll(async () => {
     for (const path of uploadedPaths) {
-      try {
-        const { url } = await getDeleteUrl({ path });
-        await fetch(url, { method: "DELETE" });
-      } catch {
-        // Ignore cleanup failures for already-removed objects.
+      const { url } = await getDeleteUrl({ path });
+      const res = await fetch(url, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) {
+        throw new Error(`Failed S3 cleanup for ${path}: ${res.status}`);
       }
     }
 
@@ -138,7 +140,7 @@ describe("P1-01: Tenancy, Authorization, and Storage Boundaries", () => {
     }
   }, 30_000);
 
-  it("rejects unauthenticated requests with 401", async () => {
+  it("rejects unauthenticated requests with 401 and untrusted CSRF origins with 403", async () => {
     const getRes = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgAId}`,
     );
@@ -159,7 +161,21 @@ describe("P1-01: Tenancy, Authorization, and Storage Boundaries", () => {
       },
     );
     expect(postRes.status).toBe(401);
-  });
+
+    const csrfRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgAId}/logo`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          origin: "https://evil.example",
+          cookie: ownerA.cookie,
+        },
+        body: "contentType=image/png&contentLength=16",
+      },
+    );
+    expect(csrfRes.status).toBe(403);
+  }, 15_000);
 
   it("rejects cross-organization read and mutation with 403", async () => {
     const crossRead = await appRouter.request(
@@ -185,7 +201,7 @@ describe("P1-01: Tenancy, Authorization, and Storage Boundaries", () => {
         }),
       },
     );
-    expect([401, 403]).toContain(crossMutate.status);
+    expect(crossMutate.status).toBe(403);
 
     const ownRead = await appRouter.request(
       `${ORIGIN}/api/organizations/${orgAId}`,
@@ -194,9 +210,9 @@ describe("P1-01: Tenancy, Authorization, and Storage Boundaries", () => {
       },
     );
     expect(ownRead.status).toBe(200);
-    const body = (await ownRead.json()) as { organization: { id: string } };
+    const body = orgResponseSchema.parse(await ownRead.json());
     expect(body.organization.id).toBe(orgAId);
-  });
+  }, 15_000);
 
   it("enforces organization RBAC role boundaries (member cannot update org)", async () => {
     const memberRead = await appRouter.request(
@@ -223,12 +239,30 @@ describe("P1-01: Tenancy, Authorization, and Storage Boundaries", () => {
       },
     );
     expect(memberUpdate.status).toBe(403);
-  });
+  }, 15_000);
 
-  it("rejects path traversal and verifies tenant-prefixed S3 presigned upload/read", async () => {
+  it("enforces path traversal, cross-tenant delete, and signed S3 upload/read contracts", async () => {
     expect(storagePathSchema.safeParse("../secret.pdf").success).toBe(false);
     expect(storagePathSchema.safeParse("/etc/passwd").success).toBe(false);
     expect(storagePathSchema.safeParse("a\\b.pdf").success).toBe(false);
+
+    const traversalDelete = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgAId}/logo?path=${encodeURIComponent("../secret.png")}`,
+      {
+        method: "DELETE",
+        headers: { origin: ORIGIN, cookie: ownerA.cookie },
+      },
+    );
+    expect(traversalDelete.status).toBe(422);
+
+    const crossTenantDelete = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgAId}/logo?path=${encodeURIComponent(`avatars/${orgBId}/fake.png`)}`,
+      {
+        method: "DELETE",
+        headers: { origin: ORIGIN, cookie: ownerA.cookie },
+      },
+    );
+    expect(crossTenantDelete.status).toBe(403);
 
     const payload = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const res = await appRouter.request(
@@ -248,12 +282,19 @@ describe("P1-01: Tenancy, Authorization, and Storage Boundaries", () => {
     );
 
     expect(res.status).toBe(200);
-    const { uploadUrl, path } = (await res.json()) as {
-      uploadUrl: string;
-      path: string;
-    };
+    const { uploadUrl, path } = uploadResponseSchema.parse(await res.json());
     expect(path.startsWith(`avatars/${orgAId}/`)).toBe(true);
     uploadedPaths.push(path);
+
+    const mismatchedPut = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        "content-type": "text/plain",
+        "content-length": String(payload.byteLength),
+      },
+      body: payload,
+    });
+    expect(mismatchedPut.ok).toBe(false);
 
     const putRes = await fetch(uploadUrl, {
       method: "PUT",
@@ -269,6 +310,16 @@ describe("P1-01: Tenancy, Authorization, and Storage Boundaries", () => {
     const getRes = await fetch(signedGetUrl);
     expect(getRes.status).toBe(200);
     const downloaded = new Uint8Array(await getRes.arrayBuffer());
-    expect(Array.from(downloaded)).toEqual(Array.from(payload));
-  });
+    expect(downloaded).toEqual(payload);
+
+    const ownDelete = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgAId}/logo?path=${encodeURIComponent(path)}`,
+      {
+        method: "DELETE",
+        headers: { origin: ORIGIN, cookie: ownerA.cookie },
+      },
+    );
+    expect(ownDelete.status).toBe(200);
+    deleteResponseSchema.parse(await ownDelete.json());
+  }, 15_000);
 });

@@ -27,6 +27,7 @@
       "dependsOn": ["@workspace/db#db:setup"]
     },
     "test": {
+      "cache": false,
       "outputs": ["coverage.json"]
     },
     "test:e2e": {
@@ -51,7 +52,14 @@
       "cache": false
     }
   },
-  "globalEnv": ["DATABASE_URL", "PRODUCT_NAME", "URL", "DEFAULT_LOCALE"],
+  "globalEnv": [
+    "DATABASE_URL",
+    "PRODUCT_NAME",
+    "URL",
+    "DEFAULT_LOCALE",
+    "NEXT_PUBLIC_POSTHOG_KEY",
+    "NEXT_PUBLIC_POSTHOG_HOST"
+  ],
   "globalPassThroughEnv": [
     "NODE_ENV",
     "SKIP_ENV_VALIDATION",
@@ -71,8 +79,6 @@
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
     "REVENUECAT_API_KEY",
-    "REVENUECAT_WEBHOOK_SECRET",
-    "NEXT_PUBLIC_POSTHOG_KEY",
-    "NEXT_PUBLIC_POSTHOG_HOST"
+    "REVENUECAT_WEBHOOK_SECRET"
   ]
 }
