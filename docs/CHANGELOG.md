@@ -1,3 +1,23 @@
+## [ISSUE-036] — 2026-11-17 — Production readiness gate artifact (verdict NO-GO, honest red)
+
+- **`docs/readiness-checklist.md`** created: all 10 ISSUE-036 sections with
+  evidence links or explicit red status — CI observation (unknowable in
+  sandbox, no remote/gh), suite green (371), load-validate last-green +
+  DEMO_MODE re-run recipe, security stack (D30/CSP/secrets), backups drill,
+  runbooks, API contracts, external-blocker table (027/028/029/030/014/015/
+  094 — all blocked, exact prerequisites named), ADR log D1–D34, strictness +
+  container implemented-not-verified.
+- **Verdict: NO-GO** — per the issue's own law ("a false go is a failure"):
+  BLK-1 platform deploy hop (critical) + six external prerequisites +
+  GATE-07 live-DSN drill. Every sandbox-resolvable item is green.
+- **Mission state refresh** (same pass): GATE-05 unverified→pass —
+  `perf:budget` measured from fresh build artifacts (shared root 159.0/190KB,
+  client tree 1083.7/1150KB gzip — preset re-apply added ~50KB, within
+  budget; EV-17-2/EV-21-1, MS-21 T1 done); GATE-03 note → 38 files / 371
+  passed (EV-15-2 @ `24b4723`); GATE-07 note → Sentry-wired refresh.
+  Pinned baseline updated: readiness 50→60 (6/10 mandatory gates).
+  Stamp advanced to `bf49a8f` via `reconcile --with-tests` (green).
+
 ## [ISSUE-019] — 2026-11-16 — Sentry release tagging + CI sourcemaps + alert policy (wiring complete, drill documented)
 
 - **Release tagging**: `SENTRY_RELEASE` (git sha) added to the server
