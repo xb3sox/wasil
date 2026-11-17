@@ -38,5 +38,14 @@ jobs:
       - name: 🛻 Lint
         run: node --run lint -- --format=github
 
+      - name: 🐘 Start services
+        uses: ./tooling/github/docker
+
+      - name: 📋 Setup environment & DB
+        run: |
+          cp .env.example .env
+          pnpm with-env pnpm --filter @workspace/db db:migrate
+          pnpm with-env node -e "import('@aws-sdk/client-s3').then(async ({S3Client,CreateBucketCommand})=>{ const c=new S3Client({forcePathStyle:true,region:process.env.S3_REGION,endpoint:process.env.S3_ENDPOINT,credentials:{accessKeyId:process.env.S3_ACCESS_KEY_ID,secretAccessKey:process.env.S3_SECRET_ACCESS_KEY}}); try{ await c.send(new CreateBucketCommand({Bucket:process.env.S3_BUCKET})); }catch(e){ if(e.name!=='BucketAlreadyOwnedByYou'&&e.name!=='BucketAlreadyExists') throw e; } })"
+
       - name: 🧪 Test
-        run: node --run test
+        run: pnpm with-env node --run test

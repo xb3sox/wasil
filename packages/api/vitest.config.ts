@@ -1,3 +1,14 @@
+import { defineConfig, mergeConfig } from "vitest/config";
+
 import baseConfig from "@workspace/vitest-config/base";
 
-export default baseConfig;
+export default mergeConfig(
+  baseConfig,
+  defineConfig({
+    oxc: {
+      jsx: {
+        runtime: "automatic",
+      },
+    },
+  }),
+);

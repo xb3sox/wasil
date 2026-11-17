@@ -48,35 +48,24 @@ services:
       timeout: 5s
       retries: 5
 
-  minio:
-    image: minio/minio:latest
+  s3:
+    image: rustfs/rustfs:latest
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-turbostarter}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-turbostarter123}
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-turbostarter}
+      RUSTFS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-turbostarter123}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-turbostarter123}
     ports:
       - "9000:9000"
       - "9001:9001"
     volumes:
-      - minio_data:/data
+      - s3_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9000 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 $${S3_ACCESS_KEY_ID:-turbostarter} $${S3_SECRET_ACCESS_KEY:-turbostarter123};
-      mc mb --ignore-existing local/$${S3_BUCKET:-relluma-local};
-      exit 0;
-      "
 
 volumes:
   postgres_data:
-  minio_data:
+  s3_data:
