@@ -14,15 +14,20 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
   SidebarHeader,
   SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { toast } from "sonner";
 import { BrandMark } from "@/components/shared/brand-mark";
 import type { MembershipDTO, NotificationDTO } from "@/lib/types";
-import { Moon, Sun } from "lucide-react";
+import { Moon, Radar, Sun } from "lucide-react";
 import { planOf } from "@/lib/plans";
 import { fmtNumber } from "@/lib/format";
 import { NAV, MIN_ROLE_BY_VIEW, isPlatformGated } from "./shell/nav-config";
@@ -54,6 +59,10 @@ export function AppShell() {
   const deepConversationId = useApp((s) => s.conversationId);
   const deepAgentId = useApp((s) => s.agentId);
   const navigate = useApp((s) => s.navigate);
+  // Mission Control sheet (session-level flag; the widget owns the panel,
+  // the sidebar/topbar entries raise the same flag — ISSUE-105 discoverability).
+  const missionOpen = useApp((s) => s.missionOpen);
+  const setMissionOpen = useApp((s) => s.setMissionOpen);
   const setSidebarOpen = useApp((s) => s.setSidebarOpen);
   const setSidebarMobileOpen = useApp((s) => s.setSidebarMobileOpen);
   const setActiveOrg = useApp((s) => s.setActiveOrg);
@@ -307,6 +316,33 @@ export function AppShell() {
             onNavigate={navigate}
             unreadEscalations={unreadEscalations}
           />
+          {/* Mission Control entry — a labeled, native-looking sidebar item that
+              raises the session sheet. Deliberately OUTSIDE the NAV table: Mission
+              Control is a session panel, not a routed View, so the NAV single-source
+              contract and the View deep-link gate (D32) stay untouched. Tooltip
+              mirrors the nav's physical-side rule (AR rail pops left). */}
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    onClick={() => setMissionOpen(true)}
+                    isActive={missionOpen}
+                    aria-haspopup="dialog"
+                    aria-expanded={missionOpen}
+                    tooltip={{
+                      children: t("nav.mission"),
+                      side: lang === "ar" ? "left" : "right",
+                    }}
+                    className="h-11 sm:h-10"
+                  >
+                    <Radar aria-hidden />
+                    <span>{t("nav.mission")}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
         </SidebarContent>
 
         <SidebarFooter>
@@ -362,6 +398,21 @@ export function AppShell() {
             <div className="flex-1" />
 
             {/* Topbar controls — one icon-button size (size-10) across the row. */}
+            {/* Mission Control topbar entry — labeled where space allows,
+                icon-only on narrow mobile; raises the same session flag as
+                the sidebar entry, ⌘K palette item and floating pill. */}
+            <Button
+              variant="ghost"
+              onClick={() => setMissionOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={missionOpen}
+              title={t("nav.mission")}
+              className="h-10 gap-2 px-2 text-sm sm:px-3"
+            >
+              <Radar className="size-4.5" aria-hidden />
+              <span className="hidden md:inline">{t("nav.mission")}</span>
+              <span className="md:hidden sr-only">{t("nav.mission")}</span>
+            </Button>
             <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
             {/* ISSUE-101 B6 (B6b): the single Languages toggle hid which
                 languages exist; a pressed-state group shows both endonyms at
