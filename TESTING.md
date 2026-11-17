@@ -159,3 +159,11 @@ If an automated check or test fails:
    - Record exact commands and terminal output.
    - Document attempted fixes and root cause diagnosis.
    - Halt for human review.
+
+
+---
+
+## M0 Test Foundation (`R-10`)
+
+1. **Tenant Isolation DB Integration Test:** Spins up real PostgreSQL (`pgvector/pgvector:pg18`), creates Workspace A and Workspace B fixtures, and asserts 0 cross-tenant reads/mutations across agents, sources, chunks, and conversations.
+2. **Golden Set v0:** A 50-question JSON fixture (answerable + out-of-domain questions) used to calibrate the refusal threshold and verify citation IDs before Phase 1 exit.

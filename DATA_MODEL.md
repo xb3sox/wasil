@@ -229,6 +229,7 @@ Individual turn in a conversation.
 | `conversation_id`   | `text`      | NOT NULL, REFERENCES `conversation(id)` | Parent conversation               |
 | `sender_type`       | `text`      | NOT NULL                                | Enum: `visitor`, `agent`, `human` |
 | `content`           | `text`      | NOT NULL                                | Message text (Markdown supported) |
+| `is_refusal`        | `boolean`   | NOT NULL, DEFAULT `false`               | True when refusal guard triggered |
 | `prompt_tokens`     | `integer`   | DEFAULT `0`                             | Tokens consumed in prompt         |
 | `completion_tokens` | `integer`   | DEFAULT `0`                             | Tokens generated in completion    |
 | `latency_ms`        | `integer`   | Nullable                                | Response generation time          |
@@ -247,7 +248,8 @@ Citations backing an agent message.
 | :----------------- | :-------- | :---------------------------------------- | :---------------------------- |
 | `id`               | `text`    | Primary Key                               | Unique ID                     |
 | `message_id`       | `text`    | NOT NULL, REFERENCES `message(id)`        | Parent message                |
-| `chunk_id`         | `text`    | NOT NULL, REFERENCES `document_chunk(id)` | Cited chunk                   |
+| `chunk_id`         | `text`    | Nullable, REFERENCES `document_chunk(id)` (`onDelete: "set null"`) | Cited chunk (nullable on re-index) |
+| `quoted_content`   | `text`    | NOT NULL                                  | Snapshot of cited excerpt     |
 | `similarity_score` | `real`    | NOT NULL                                  | Relevance score (0.00 - 1.00) |
 | `citation_index`   | `integer` | NOT NULL                                  | Position index `[1]`, `[2]`   |
 
@@ -326,7 +328,8 @@ Tamper-evident audit log for privileged operations.
 | :-------------- | :---------- | :-------------------------------------- | :--------------------------------------------------- |
 | `id`            | `text`      | Primary Key                             | Event ID (`aud_...`)                                 |
 | `workspace_id`  | `text`      | NOT NULL, REFERENCES `organization(id)` | Tenant boundary                                      |
-| `actor_id`      | `text`      | NOT NULL, REFERENCES `user(id)`         | Operator performing action                           |
+| `actor_type`    | `text`      | NOT NULL, DEFAULT `'user'`              | Enum: `user`, `system`, `webhook`                    |
+| `actor_id`      | `text`      | Nullable, REFERENCES `user(id)` (`onDelete: "set null"`) | Operator performing action (null for system) |
 | `action`        | `text`      | NOT NULL                                | E.g. `agent.publish`, `source.delete`, `role.change` |
 | `resource_type` | `text`      | NOT NULL                                | E.g. `agent`, `data_source`, `api_key`               |
 | `resource_id`   | `text`      | NOT NULL                                | Target resource identifier                           |

@@ -123,3 +123,20 @@ All incoming webhooks (Stripe, Chatwoot, custom integrations) require:
 
 - Security concerns should be reported directly to `security@relluma.com` or repository administrators.
 - Automated vulnerability scanning via `oxlint`, `pnpm audit`, and GitHub Dependabot is enforced in CI.
+
+
+---
+
+## MVP Abuse Controls & RBAC Matrix (M0 Readiness)
+
+### Public Chat Abuse Controls (`R-07`)
+- **Visitor Identity:** Signed `HttpOnly` visitor cookie (`visitor_id`) issued on session start.
+- **Rate Limiting:** 30 requests/minute per IP (in-memory limiter returning HTTP `429` + `Retry-After`).
+- **Spend Cap:** Daily workspace spend cap checked against `ai_cost_event` before model invocation.
+
+### Workspace RBAC Matrix (`R-08`)
+| Role | Agents & Releases | Knowledge Sources | Playground & Conversations | Billing & Members |
+|---|---|---|---|---|
+| `owner` | Full (create, edit, publish, delete) | Full | Full | Full |
+| `admin` | Create, edit, publish | Create, edit, delete | Full | Read-only |
+| `member` | Read-only | Read-only | Test Playground, view threads | None |
