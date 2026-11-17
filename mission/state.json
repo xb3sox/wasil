@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-17T00:31:43.768Z",
+    "updatedAt": "2026-11-17T01:25:43.067Z",
     "updatedBy": "mission-reconcile",
-    "commit": "bf49a8f"
+    "commit": "9f8fa61"
   },
   "settings": {
     "staleDays": 45
@@ -1752,6 +1752,12 @@
       "actor": "mission-reconcile",
       "event": "Verification stamp advanced to bf49a8f (full suite green)",
       "ref": "D28"
+    },
+    {
+      "at": "2026-11-17T01:25:43.067Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to 9f8fa61 (full suite green)",
+      "ref": "D28"
     }
   ],
   "risks": [
@@ -1867,8 +1873,8 @@
         "GATE-03",
         "MS-30"
       ],
-      "ref": "scripts/mission-reconcile.ts",
-      "lastActiveAt": "2026-11-17T00:31:43.768Z"
+      "lastActiveAt": "2026-11-17T00:31:43.768Z",
+      "ref": "scripts/mission-reconcile.ts"
     },
     {
       "id": "AG-3",
@@ -1884,8 +1890,8 @@
         "GATE-03",
         "MS-15"
       ],
-      "ref": "tests/",
-      "lastActiveAt": "2026-11-17T00:31:43.768Z"
+      "lastActiveAt": "2026-11-17T00:31:43.768Z",
+      "ref": "tests/"
     },
     {
       "id": "AG-4",
@@ -1915,8 +1921,21 @@
         "MS-24",
         "BLK-1"
       ],
-      "ref": "scripts/dev-watchdog.sh",
-      "lastActiveAt": "2026-11-17T00:51:10.000Z"
+      "lastActiveAt": "2026-11-17T00:51:10.000Z",
+      "ref": "scripts/dev-watchdog.sh"
+    }
+  ],
+  "metrics": [
+    {
+      "at": "2026-11-17T01:25:43.070Z",
+      "commit": "9f8fa61",
+      "delivery": 76,
+      "verification": 83,
+      "readiness": 60,
+      "evidenceConfidence": 81,
+      "blockersOpen": 7,
+      "testsPassed": 38,
+      "testsTotal": 40
     }
   ]
 }
