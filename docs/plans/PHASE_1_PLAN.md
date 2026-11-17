@@ -37,7 +37,7 @@ flowchart TD
     I7 --> I8["Issue 8: Grounded Streaming & Citations"]
     I8 --> I9["Issue 9: Unsupported-Answer Refusal"]
     I8 --> I10["Issue 10: Conversation, Cost & Trace Recording"]
-    I9 --> I11["Issue 11: Basic Accessible Website Widget"]
+    I9 --> I11["Issue 11: Playground Chat UI"]
     I10 --> I11
     I11 --> I12["Issue 12: Isolation & RAG Evaluations"]
     I12 --> I13["Issue 13: Chatwoot Escalation Preparation"]
@@ -70,7 +70,7 @@ flowchart TD
 
 - **Objective & User Value:** Establish the database schema for agents, versions, releases, and allowed domains, allowing operators to create and version AI agents.
 - **Dependencies:** Issue 1.
-- **Scope:** Create Drizzle schema in `@workspace/db` and generate database migration.
+- **Scope:** Create Drizzle schema in `@workspace/db` (including `CREATE EXTENSION IF NOT EXISTS vector;` in migration), add `agent` and `knowledge` RBAC statements in `packages/auth/src/rbac/{permissions,roles}.ts`, and generate database migration.
 - **Exclusions:** No frontend UI; no document ingestion.
 - **Existing Reused:** Drizzle ORM, `generateId` from `@workspace/shared/utils`, `organization` table.
 - **Expected Files:** `packages/db/src/schema/agents.ts`, `packages/db/src/schema/index.ts`, new migration file.
@@ -118,11 +118,11 @@ flowchart TD
 - **Expected Files:** `packages/api/src/modules/knowledge/router.ts`, `packages/db/src/schema/knowledge.ts`.
 - **Interfaces & Contracts:** `POST /api/knowledge/sources/upload-url`.
 - **Data Impact:** Inserts `data_source` with status `pending`.
-- **Authorization & Tenancy:** Enforces `knowledge:create` permission and validates workspace storage quota.
+- **Authorization & Tenancy:** Enforces `knowledge:create` permission and MVP file ceiling (25MB/file, 50 sources/agent; billing tier quotas in P2-17).
 - **Security & Privacy:** Magic number verification, 25MB ceiling, S3 key scoped to `${workspace_id}/sources/...`.
 - **Failure & Recovery:** Deletes orphaned S3 object if database transaction fails.
 - **Tests:** Integration test uploading mock PDF to local MinIO/S3 and asserting presigned URL structure.
-- **Observability:** Audit event `source.upload_initiated` logged.
+- **Observability:** Structured Pino log `source.upload_initiated` (DB `audit_event` persisted starting Issue 10).
 - **Rollback:** Remove endpoint and table additions.
 - **Definition of Done:** Operator receives valid presigned URL and successfully puts file into S3 bucket under verified tenant prefix.
 - **Required Approval:** Routine local work.

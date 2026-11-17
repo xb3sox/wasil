@@ -1,6 +1,6 @@
 # Relluma — UX/UI Specification & Screen Inventory
 
-**Status:** Draft for Phase 0 Readiness  
+**Status:** Approved for Phase 1 (2026-11-17)  
 **Route Root:** `apps/web/src/app/[locale]/dashboard/[organization]/`
 
 ## 1. Information Architecture

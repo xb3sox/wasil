@@ -341,6 +341,11 @@ Tamper-evident audit log for privileged operations.
 | `diff`          | `jsonb`     | Nullable                                | Before/after state snapshot                          |
 | `created_at`    | `timestamp` | NOT NULL, DEFAULT `now()`               | Event timestamp                                      |
 
+_Indexes:_
+
+- `index("audit_event_workspace_created_idx").on(table.workspaceId, table.createdAt)`
+- `index("audit_event_resource_idx").on(table.workspaceId, table.resourceType, table.resourceId)`
+
 #### `ai_cost_event`
 
 Fine-grained token and operational cost ledger.
