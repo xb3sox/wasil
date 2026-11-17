@@ -12,7 +12,7 @@
 1. **Extend, Never Rebuild:** Build directly on TurboStarter Core foundations (`@workspace/auth`, `@workspace/db`, `@workspace/billing`, `@workspace/storage`, `@workspace/ui-web`). Never create parallel foundational engines.
 2. **Modular Monolith First:** Maintain domain logic within the TypeScript monorepo packages (`packages/api/src/modules/`) before introducing microservices.
 3. **Strict Port & Adapter Boundaries:** Every external dependency (LLM model provider, vector database, document parser, human helpdesk, AI tracing) interacts strictly through a product-owned TypeScript interface defined in [`docs/CONTRACTS.md`](file:///d:/Projects/Development/Projects/relluma/docs/CONTRACTS.md).
-4. **Defense-in-Depth Tenant Isolation:** Tenant ownership (`workspace_id`) is verified at every layer: HTTP session middleware, domain repositories, storage paths, vector payloads, and PostgreSQL Row-Level Security.
+4. **Defense-in-Depth Tenant Isolation:** Tenant ownership (`workspace_id`) is verified at every layer: HTTP session middleware (`enforceMembership` on `/:id`), mandatory scoped-repository helpers, storage paths, and vector payloads. PostgreSQL Row-Level Security (RLS) is deferred to Phase 4.
 5. **Asynchronous Heavy Processing:** Any operation taking > 3 seconds (document parsing, website crawling, bulk indexing) executes as an idempotent background job.
 
 ---

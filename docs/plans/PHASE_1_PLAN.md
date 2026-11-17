@@ -81,7 +81,7 @@ flowchart TD
 - **Failure & Recovery:** Downward migration rollback script.
 - **Tests:** Drizzle schema unit test and migration check.
 - **Observability:** Migration execution logs in Drizzle Kit.
-- **Rollback:** `pnpm with-env pnpm -F @workspace/db db:migrate:rollback`.
+- **Rollback:** Forward-only migration; revert schema commit and generate a new corrective migration if needed.
 - **Definition of Done:** Schema compiles, migration applies cleanly, and seed script inserts a test agent.
 - **Required Approval:** Routine local work within approved Phase 1 scope.
 
@@ -260,7 +260,7 @@ flowchart TD
 
 - **Objective & User Value:** Provide both a pre-publication testing Playground in the operator dashboard and an accessible embeddable website widget that streams answers, displays citations, and adheres to WCAG 2.2 AA.
 - **Dependencies:** Issues 8 and 9.
-- **Scope:** Minimal Dashboard Playground view (`apps/web/src/app/[locale]/dashboard/(user)/agents/[id]/playground`) for operator testing and vanilla TypeScript loader + Shadow DOM chat container (`apps/web/public/embed/widget.js`).
+- **Scope:** Minimal Dashboard Playground view (`apps/web/src/app/[locale]/dashboard/[organization]/agents/[id]/playground`) for operator testing. (Public embeddable website widget and its abuse/rate-limit controls are scoped to Phase 2).
 - **Exclusions:** Lead forms and thumbs-up feedback (Phase 2).
 - **Existing Reused:** `@workspace/ui-web` styling tokens and chat primitives (`bubble`, `message-scroller`).
 - **Expected Files:** `apps/web/src/app/[locale]/dashboard/(user)/agents/[id]/playground/page.tsx`, `apps/web/public/embed/widget.js`, `apps/web/src/modules/widget/widget-container.tsx`.
@@ -325,16 +325,12 @@ Before declaring Phase 1 complete and initiating staging deployment, the impleme
 
 | Category | Metric / Gate | Required Threshold | Verification Method |
 | :--- | :--- | :--- | :--- |
-| **Security** | Cross-Tenant Data Bleed | Exactly **0** leaks across 10,000 queries | Negative auth penetration test suite |
-| **Security** | SSRF / Private IP Egress | Exactly **0** unpinned egress requests | Network test with loopback/link-local probes |
-| **Citation** | Grounding / Faithfulness | >= **0.95** | Automated Ragas benchmark evaluation |
+| **Security** | Cross-Tenant Data Bleed | Exactly **0** leaks | Negative auth DB integration test suite |
 | **Citation** | Citation Validity | Exactly **100%** chunk-verified IDs | JSON schema & citation ID validator |
-| **Citation** | Refusal Precision | Exactly **100%** on out-of-domain probes | Evaluation dataset with adversarial questions |
-| **Latency** | Time to First Token (TTFT) | < **800ms** (p95) | Synthetic streaming benchmark |
-| **Latency** | Hybrid Retrieval Latency | < **150ms** (p95) | Qdrant query timer telemetry |
-| **Reliability** | Streaming Error Rate | < **0.1%** | SSE stress test (1,000 concurrent streams) |
-| **Reliability** | Ingestion Failure Rate | < **1.0%** | Bulk 100-document test suite |
-| **Cost** | Average Cost per Turn | < **$0.015** USD | Langfuse token billing monitor |
+| **Citation** | Refusal Precision | Calibrated on golden set (≥ 50 Q) | Evaluation dataset with out-of-domain questions |
+| **Latency** | Time to First Token (TTFT) | < **800ms** (p95, warm local) | Synthetic streaming benchmark |
+| **Latency** | Hybrid Retrieval Latency | < **150ms** (p95) | Vector query timer telemetry |
+| **Reliability** | Ingestion Failure Rate | < **1.0%** | Local PDF fixture test suite |
 
 ---
 

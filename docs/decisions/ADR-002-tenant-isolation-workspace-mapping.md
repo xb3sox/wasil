@@ -28,7 +28,7 @@ TurboStarter Core defines an `organization` entity (`packages/db/src/schema/auth
 3. **Option C: Unified Tenancy Mapping (Recommended).**
    - Direct 1:1 mapping: Product "Workspace" is stored in TurboStarter's `organization` table.
    - Every tenant-owned table (`agent`, `knowledge_source`, `document`, `conversation`, `api_key`, `audit_log`) contains a non-nullable `workspace_id` referencing `organization.id` with `onDelete: "cascade"`.
-   - Server-side enforcement in Hono middleware + repository query scopes + PostgreSQL Row-Level Security (RLS) as defense-in-depth.
+   - Server-side enforcement in Hono middleware (`enforceMembership` on `/:id`) + mandatory scoped-repository query helpers. PostgreSQL Row-Level Security (RLS) is deferred to Phase 4.
 
 ## Security Invariants
 
