@@ -71,3 +71,6 @@ dist/
 
 # content collections
 .content-collections
+
+# CodeGraph index
+.codegraph/

@@ -1,0 +1,54 @@
+name: Relluma vertical slice
+description: Issue-sized, approval-gated work item for Relluma
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope / Exclusions
+    validations:
+      required: true
+  - type: input
+    id: depends
+    attributes:
+      label: Depends on (issue IDs)
+  - type: textarea
+    id: security
+    attributes:
+      label: Tenancy & security notes
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria (measurable)
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests
+    validations:
+      required: true
+  - type: textarea
+    id: rollback
+    attributes:
+      label: Rollback
+  - type: dropdown
+    id: approval
+    attributes:
+      label: Approval required
+      options:
+        - Routine local work
+        - Human review (security)
+        - Human review (infra / deployment)
+        - Human review (legal / pricing / privacy)
+        - Go / no-go decision
+    validations:
+      required: true

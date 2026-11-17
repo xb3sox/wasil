@@ -1,0 +1,97 @@
+# Relluma — Deployment & Environment Specification
+
+**Version:** 1.0.0-draft  
+**Date:** 2026-11-05  
+**Target Environments:** Local Development, Staging (Docker / Cloud), Production  
+**Status:** Approved for Phase 0 Review
+
+---
+
+## 1. Environment Topology & Infrastructure Architecture
+
+```mermaid
+flowchart LR
+    subgraph StagingEnv ["Staging Environment (AWS / Docker / Cloud)"]
+        ALB["Application Load Balancer"] --> Web["Next.js Web / Hono API Service"]
+        Web --> Postgres[("PostgreSQL 18 DB")]
+        Web --> Qdrant[("Qdrant Vector DB")]
+        Web --> S3[("S3 Storage / Cloudflare R2")]
+        Web --> Docling["Docling Parsing Container"]
+        Web --> Chatwoot["Chatwoot CE Instance"]
+    end
+```
+
+---
+
+## 2. Environment Variables & Secret Configuration
+
+The repository requires the following variables defined in `.env` (derived from `.env.example` and module env schemas):
+
+### 2.1 Core Foundations
+
+```env
+NODE_ENV="production" # or "development"
+PRODUCT_NAME="Relluma"
+URL="https://app.staging.relluma.com"
+DEFAULT_LOCALE="en"
+
+# Database & Cache
+DATABASE_URL="postgresql://user:password@db-host:5432/relluma"
+
+# Better Auth
+BETTER_AUTH_SECRET="<32-byte-random-secret>"
+BETTER_AUTH_URL="https://app.staging.relluma.com"
+```
+
+### 2.2 Storage & S3
+
+```env
+STORAGE_PROVIDER="s3"
+S3_ACCESS_KEY_ID="<key>"
+S3_SECRET_ACCESS_KEY="<secret>"
+S3_BUCKET_NAME="relluma-staging-assets"
+S3_REGION="us-east-1"
+S3_ENDPOINT="" # blank for AWS, or Cloudflare R2 / MinIO endpoint
+```
+
+### 2.3 AI & Vector Storage
+
+```env
+# Vector Engine
+VECTOR_STORE_PROVIDER="qdrant" # "qdrant" or "pgvector"
+QDRANT_URL="http://qdrant:6333"
+QDRANT_API_KEY="<secret>"
+
+# Model Gateway Providers
+OPENAI_API_KEY="sk-..."
+ANTHROPIC_API_KEY="sk-ant-..."
+GOOGLE_GENERATIVE_AI_API_KEY="AIza..."
+
+# Document Parsing Service
+DOCLING_SERVICE_URL="http://docling:5001"
+```
+
+### 2.4 External Helpdesk (Chatwoot)
+
+```env
+CHATWOOT_BASE_URL="https://support.staging.relluma.com"
+CHATWOOT_API_ACCESS_TOKEN="<token>"
+CHATWOOT_ACCOUNT_ID="1"
+CHATWOOT_WEBHOOK_SECRET="<secret>"
+```
+
+---
+
+## 3. Staging Deployment Procedure
+
+1. **Database Migration:**
+   ```bash
+   pnpm with-env pnpm --filter @workspace/db db:migrate
+   ```
+2. **Docker Compose Staging Stack Setup:**
+   Run full container stack:
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d
+   ```
+3. **Health Check Verification:**
+   Verify endpoint `/api/status` returns HTTP 200 with all subsystems healthy.

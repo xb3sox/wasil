@@ -1,0 +1,65 @@
+# Relluma — Privacy, Data Classification & Retention Policy
+
+**Version:** 1.0.0-draft  
+**Date:** 2026-11-05  
+**Frameworks:** GDPR, Saudi Personal Data Protection Law (PDPL) Readiness  
+**Status:** Approved for Phase 0 Review
+
+---
+
+> [!NOTE]
+> **Legal Readiness Notice**  
+> This document establishes internal technical architectures for data privacy, isolation, retention, and deletion. Formal legal compliance certification (GDPR, Saudi PDPL, SOC 2, HIPAA) requires external legal counsel and certified audit review.
+
+---
+
+## 1. Data Classification Scheme
+
+| Sensitivity Level  | Data Categories                                          | Storage Location      | Encryption at Rest          | Retention Default                       |
+| :----------------- | :------------------------------------------------------- | :-------------------- | :-------------------------- | :-------------------------------------- |
+| **Public**         | Marketing copy, public documentation, widget bundle      | CDN / S3 Public       | Standard AES-256            | Indefinite                              |
+| **Internal**       | Agent configurations, source metadata, model metrics     | PostgreSQL            | AWS KMS / AES-256           | Lifetime of tenant                      |
+| **Confidential**   | Uploaded documents, chunk text, vector embeddings        | S3 / Qdrant           | AES-256 / SSE-S3            | Tenant configurable (default: 365 days) |
+| **Personal / PII** | Visitor IP, email, names, phone numbers, chat logs       | PostgreSQL / Chatwoot | Field-level / DB Encryption | 90 days default                         |
+| **Restricted**     | External API credentials, webhook secrets, auth passkeys | PostgreSQL            | Sealed Vault / AES-256-GCM  | Active duration                         |
+
+---
+
+## 2. Personal Data Inventory & Lawful Processing
+
+| Data Element             | Role                  | Lawful Basis (GDPR / PDPL)    | Purpose                                          |
+| :----------------------- | :-------------------- | :---------------------------- | :----------------------------------------------- |
+| **Visitor Email & Name** | Contact / Lead        | Consent / Contract Execution  | Providing customer support, follow-up resolution |
+| **Visitor IP Address**   | Security Identifier   | Legitimate Interest           | Rate limiting, abuse prevention, fraud defense   |
+| **Chat Transcripts**     | Customer Conversation | Legitimate Interest / Consent | Answering inquiries, training agent grounding    |
+| **Operator Credentials** | Admin Identity        | Contractual Obligation        | Workspace access control and authentication      |
+
+---
+
+## 3. Data Subject Rights & Lifecycle Management
+
+### 3.1 Right to Erasure / Deletion Protocol
+
+When a tenant or visitor requests account or data deletion:
+
+1. **Transactional Data:** Cascade delete triggered via `DELETE FROM organization WHERE id = :workspace_id`.
+2. **Storage Files:** S3 prefix `${workspace_id}/` deleted via batch S3 delete API.
+3. **Vector Embeddings:** Qdrant collection points matching filter `{"workspace_id": :workspace_id}` deleted synchronously.
+4. **Chatwoot Mirror:** External contacts and conversations associated with the workspace purged via Chatwoot API.
+5. **Confirmation:** Cryptographic deletion receipt issued recording timestamp and purged record counts.
+
+### 3.2 Right to Data Portability / Export
+
+- Workspace administrators can request an asynchronous export (`POST /api/workspaces/:id/export`).
+- Generates an encrypted ZIP package containing all raw sources, agent configurations, and JSON-formatted chat histories delivered via a 24-hour expiring presigned S3 link.
+
+---
+
+## 4. Model Provider & Subprocessor Data Governance
+
+- **Zero Data Training Policy:** Enterprise model provider agreements (OpenAI, Anthropic, Google Cloud Vertex) configured with explicit zero-data-retention and zero-model-training guarantees.
+- **Subprocessor Directory:**
+  - AI Providers: OpenAI / Anthropic / Google Cloud
+  - Storage: AWS S3 / Cloudflare R2
+  - Helpdesk: Chatwoot (Self-hosted or Cloud)
+  - Payment Gateways: Stripe / Polar / Lemon Squeezy
