@@ -1,0 +1,210 @@
+import { relations } from "drizzle-orm";
+import {
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+import { generateId } from "@workspace/shared/utils";
+
+import {
+  createInsertSchema,
+  createSelectSchema,
+  createUpdateSchema,
+} from "../lib/zod";
+import { organization, user } from "./auth";
+
+import type * as z from "zod";
+
+export interface AgentBranding {
+  primaryColor?: string;
+  avatarUrl?: string;
+  position?: "bottom-right" | "bottom-left";
+  showPoweredBy?: boolean;
+}
+
+export const agentStatusEnum = pgEnum("agent_status", [
+  "draft",
+  "active",
+  "paused",
+  "archived",
+]);
+
+export const modelProviderEnum = pgEnum("model_provider", [
+  "openai",
+  "anthropic",
+  "google",
+]);
+
+export const agent = pgTable(
+  "agent",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    slug: text().notNull(),
+    description: text(),
+    status: agentStatusEnum().notNull().default("draft"),
+    currentReleaseId: text(),
+    branding: jsonb().$type<AgentBranding>(),
+    suggestedPrompts: jsonb().$type<string[]>(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("agent_workspace_slug_idx").on(t.workspaceId, t.slug),
+    index("agent_workspace_status_idx").on(t.workspaceId, t.status),
+  ],
+);
+
+export const agentVersion = pgTable(
+  "agent_version",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    versionNumber: integer().notNull(),
+    systemPrompt: text().notNull(),
+    modelProvider: modelProviderEnum().notNull().default("openai"),
+    modelName: text().notNull().default("gpt-4o-mini"),
+    temperature: real().notNull().default(0.2),
+    maxTokens: integer().notNull().default(1000),
+    refusalPhrase: text().notNull(),
+    createdBy: text()
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("agent_version_number_idx").on(t.agentId, t.versionNumber),
+  ],
+);
+
+export const agentRelease = pgTable(
+  "agent_release",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    versionId: text()
+      .notNull()
+      .references(() => agentVersion.id, { onDelete: "cascade" }),
+    publishedBy: text()
+      .notNull()
+      .references(() => user.id),
+    changelog: text(),
+    publishedAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [index("agent_release_agent_idx").on(t.agentId)],
+);
+
+export const allowedDomain = pgTable(
+  "allowed_domain",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    domain: text().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("allowed_domain_agent_domain_idx").on(t.agentId, t.domain),
+  ],
+);
+
+export const agentRelations = relations(agent, ({ many, one }) => ({
+  workspace: one(organization, {
+    fields: [agent.workspaceId],
+    references: [organization.id],
+  }),
+  versions: many(agentVersion),
+  releases: many(agentRelease),
+  allowedDomains: many(allowedDomain),
+}));
+
+export const agentVersionRelations = relations(
+  agentVersion,
+  ({ many, one }) => ({
+    agent: one(agent, {
+      fields: [agentVersion.agentId],
+      references: [agent.id],
+    }),
+    author: one(user, {
+      fields: [agentVersion.createdBy],
+      references: [user.id],
+    }),
+    releases: many(agentRelease),
+  }),
+);
+
+export const agentReleaseRelations = relations(agentRelease, ({ one }) => ({
+  agent: one(agent, {
+    fields: [agentRelease.agentId],
+    references: [agent.id],
+  }),
+  version: one(agentVersion, {
+    fields: [agentRelease.versionId],
+    references: [agentVersion.id],
+  }),
+  publisher: one(user, {
+    fields: [agentRelease.publishedBy],
+    references: [user.id],
+  }),
+}));
+
+export const allowedDomainRelations = relations(allowedDomain, ({ one }) => ({
+  agent: one(agent, {
+    fields: [allowedDomain.agentId],
+    references: [agent.id],
+  }),
+}));
+
+export const insertAgentSchema = createInsertSchema(agent);
+export const selectAgentSchema = createSelectSchema(agent);
+export const updateAgentSchema = createUpdateSchema(agent);
+
+export const insertAgentVersionSchema = createInsertSchema(agentVersion);
+export const selectAgentVersionSchema = createSelectSchema(agentVersion);
+export const updateAgentVersionSchema = createUpdateSchema(agentVersion);
+
+export const insertAgentReleaseSchema = createInsertSchema(agentRelease);
+export const selectAgentReleaseSchema = createSelectSchema(agentRelease);
+export const updateAgentReleaseSchema = createUpdateSchema(agentRelease);
+
+export const insertAllowedDomainSchema = createInsertSchema(allowedDomain);
+export const selectAllowedDomainSchema = createSelectSchema(allowedDomain);
+export const updateAllowedDomainSchema = createUpdateSchema(allowedDomain);
+
+export type SelectAgent = z.infer<typeof selectAgentSchema>;
+export type InsertAgent = z.infer<typeof insertAgentSchema>;
+export type UpdateAgent = z.infer<typeof updateAgentSchema>;
+
+export type SelectAgentVersion = z.infer<typeof selectAgentVersionSchema>;
+export type InsertAgentVersion = z.infer<typeof insertAgentVersionSchema>;
+export type UpdateAgentVersion = z.infer<typeof updateAgentVersionSchema>;
+
+export type SelectAgentRelease = z.infer<typeof selectAgentReleaseSchema>;
+export type InsertAgentRelease = z.infer<typeof insertAgentReleaseSchema>;
+export type UpdateAgentRelease = z.infer<typeof updateAgentReleaseSchema>;
+
+export type SelectAllowedDomain = z.infer<typeof selectAllowedDomainSchema>;
+export type InsertAllowedDomain = z.infer<typeof insertAllowedDomainSchema>;
+export type UpdateAllowedDomain = z.infer<typeof updateAllowedDomainSchema>;
+
+export type IAgent = SelectAgent;
+export type IAgentVersion = SelectAgentVersion;
+export type IAgentRelease = SelectAgentRelease;
+export type IAllowedDomain = SelectAllowedDomain;
