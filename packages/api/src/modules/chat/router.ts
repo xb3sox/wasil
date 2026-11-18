@@ -19,7 +19,10 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 
 import { enforceAuth, enforceMembership, validate } from "../../middleware";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
-import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
+import {
+  DEFAULT_CALIBRATED_THRESHOLD,
+  retrieveWorkspaceChunks,
+} from "../retrieval/retrieval-service";
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
@@ -337,11 +340,16 @@ export const chatRouter = new Hono()
             })
           : latestUserMessage.content;
 
+      const calibratedThreshold = Math.max(
+        body.minScoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD,
+        DEFAULT_CALIBRATED_THRESHOLD,
+      );
+
       const retrieval = await retrieveWorkspaceChunks({
         workspaceId,
         agentId: foundAgent.id,
         query: retrievalQuery,
-        scoreThreshold: body.minScoreThreshold,
+        scoreThreshold: calibratedThreshold,
       });
 
       const traceProvider = createTraceProvider();
@@ -368,7 +376,7 @@ export const chatRouter = new Hono()
         history: priorHistory,
         chunks: retrieval.chunks,
         refusalPhrase,
-        minDenseScore: body.minScoreThreshold,
+        minDenseScore: calibratedThreshold,
       });
 
       if (refusal.shouldRefuse) {
@@ -421,6 +429,8 @@ export const chatRouter = new Hono()
 
       const modelName = activeVersion?.modelName ?? "gpt-4o-mini";
       const gateway = createDefaultModelGateway();
+      const generationRequestedAt = Date.now();
+      let ttftMs: number | undefined;
 
       const streamOutput = await gateway.streamText({
         workspaceId,
@@ -502,7 +512,11 @@ export const chatRouter = new Hono()
             model: modelName,
             tokenCount: { prompt: promptTokens, completion: completionTokens },
             input: { query: latestUserMessage.content },
-            output: { citedIndices: cited, estimatedCostUsd },
+            output: {
+              citedIndices: cited,
+              estimatedCostUsd,
+              ttftMs: ttftMs ?? Date.now() - start,
+            },
             durationMs,
           });
           dispatchSpanNonBlocking(traceProvider, {
@@ -520,11 +534,14 @@ export const chatRouter = new Hono()
               refused: isModelRefusal,
               citedIndices: cited,
               estimatedCostUsd,
+              ttftMs: ttftMs ?? Date.now() - start,
             },
             durationMs: Date.now() - start,
           });
         },
       });
+
+      ttftMs = Date.now() - generationRequestedAt;
 
       const response = streamOutput.toUIMessageStreamResponse();
       response.headers.set("X-Conversation-Id", convId);

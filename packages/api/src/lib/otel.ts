@@ -26,12 +26,24 @@ function parseOtlpHeaders(raw?: string): Record<string, string> | undefined {
   return Object.keys(headers).length > 0 ? headers : undefined;
 }
 
+function normalizeOtlpTracesUrl(raw: string): string {
+  const url = new URL(raw);
+  if (
+    url.pathname === "" ||
+    url.pathname === "/" ||
+    !url.pathname.endsWith("/v1/traces")
+  ) {
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/v1/traces`;
+  }
+  return url.toString();
+}
+
 export function getOtelTracer(): Tracer {
   if (!initializedProvider) {
     const spanProcessors: SpanProcessor[] = [];
     if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
       const exporter = new OTLPTraceExporter({
-        url: env.OTEL_EXPORTER_OTLP_ENDPOINT,
+        url: normalizeOtlpTracesUrl(env.OTEL_EXPORTER_OTLP_ENDPOINT),
         headers: parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS),
       });
       spanProcessors.push(new BatchSpanProcessor(exporter));

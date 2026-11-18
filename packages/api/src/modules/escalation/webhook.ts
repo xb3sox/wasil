@@ -3,7 +3,11 @@ import { createHash } from "node:crypto";
 import * as z from "zod";
 
 import { and, eq } from "@workspace/db";
-import { chatwootMapping, webhookDelivery } from "@workspace/db/schema";
+import {
+  auditEvent,
+  chatwootMapping,
+  webhookDelivery,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -20,6 +24,11 @@ const chatwootPayloadSchema = z.object({
   account: z.object({
     id: z.union([z.string(), z.number()]).transform(String),
   }),
+  inbox: z
+    .object({
+      id: z.union([z.string(), z.number()]).transform(String),
+    })
+    .optional(),
   conversation: z.object({
     id: z.union([z.string(), z.number()]).transform(String),
   }),
@@ -78,7 +87,10 @@ export function createEscalationRouter(webhookSecret?: string) {
         )
         .limit(1);
 
-      if (!mapping) {
+      if (
+        !mapping ||
+        (data.inbox?.id && data.inbox.id !== mapping.chatwootInboxId)
+      ) {
         return c.json({ ignored: true, reason: "unmapped_conversation" }, 202);
       }
 
@@ -104,6 +116,15 @@ export function createEscalationRouter(webhookSecret?: string) {
       if (!inserted) {
         return c.json({ deduplicated: true, deliveryId: data.id }, 200);
       }
+
+      await db.insert(auditEvent).values({
+        workspaceId: mapping.workspaceId,
+        actorType: "webhook",
+        action: "escalation.webhook_received",
+        resourceType: "webhook_delivery",
+        resourceId: inserted.id,
+        diff: { deliveryId: data.id, event: data.event },
+      });
 
       logger.info(
         {

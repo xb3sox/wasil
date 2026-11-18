@@ -9,7 +9,6 @@ import { getSignedUrl } from "@workspace/storage/server";
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
-import { createPgVectorStore } from "./vector-store";
 
 import type {
   IDocumentParser,
@@ -47,13 +46,14 @@ export async function processSourceIngestion(
     sourceId: string;
     jobId?: string;
     fileBuffer?: Buffer;
+    retryOnFailure?: boolean;
   },
   deps: IndexerDependencies = {},
 ): Promise<IngestionOutcome> {
   const workspaceId = assertWorkspaceId(input.workspaceId);
   const parser = deps.parser ?? createUnpdfDocumentParser();
   const embedder = deps.embedder ?? createDefaultEmbeddingProvider();
-  const vectorStore = deps.vectorStore ?? createPgVectorStore();
+  const retryOnFailure = input.retryOnFailure ?? false;
 
   const [source] = await db
     .select()
@@ -73,7 +73,7 @@ export async function processSourceIngestion(
   const expectedDims = embedder.getDimensions();
   if (source.embeddingDimensions !== expectedDims) {
     const errMsg = `Embedding dimension mismatch: expected ${source.embeddingDimensions}, got ${expectedDims}`;
-    await markFailed(source.id, input.jobId, errMsg);
+    await markFailed(source.id, input.jobId, errMsg, retryOnFailure);
     return {
       sourceId: source.id,
       status: "failed",
@@ -202,9 +202,6 @@ export async function processSourceIngestion(
       };
     }
 
-    // Re-index rule: purge any previous chunks/vectors for this source before inserting new ones.
-    await vectorStore.deleteBySource(workspaceId, source.id);
-
     if (parsed.chunks.length === 0) {
       throw new Error("No extractable text found in document");
     }
@@ -228,30 +225,44 @@ export async function processSourceIngestion(
       embedding: embeddingOutput.embeddings[idx]?.embedding ?? [],
     }));
 
-    const inserted = await db
-      .insert(documentChunk)
-      .values(chunkRows)
-      .returning({ id: documentChunk.id });
+    // Re-index rule: replace previous chunks atomically only after new embeddings succeed.
+    const inserted = await db.transaction(async (tx) => {
+      await tx
+        .delete(documentChunk)
+        .where(
+          and(
+            eq(documentChunk.workspaceId, workspaceId),
+            eq(documentChunk.sourceId, source.id),
+          ),
+        );
 
-    await db
-      .update(dataSource)
-      .set({
-        status: "ready",
-        contentHash: parsed.contentHash,
-        embeddingModel: embeddingOutput.model,
-        embeddingDimensions: expectedDims,
-        totalChunks: inserted.length,
-        totalTokens: embeddingOutput.totalTokens,
-        lastSyncedAt: new Date(),
-      })
-      .where(eq(dataSource.id, source.id));
+      const created = await tx
+        .insert(documentChunk)
+        .values(chunkRows)
+        .returning({ id: documentChunk.id });
 
-    if (input.jobId) {
-      await db
-        .update(ingestionJob)
-        .set({ status: "completed", completedAt: new Date() })
-        .where(eq(ingestionJob.id, input.jobId));
-    }
+      await tx
+        .update(dataSource)
+        .set({
+          status: "ready",
+          contentHash: parsed.contentHash,
+          embeddingModel: embeddingOutput.model,
+          embeddingDimensions: expectedDims,
+          totalChunks: created.length,
+          totalTokens: embeddingOutput.totalTokens,
+          lastSyncedAt: new Date(),
+        })
+        .where(eq(dataSource.id, source.id));
+
+      if (input.jobId) {
+        await tx
+          .update(ingestionJob)
+          .set({ status: "completed", completedAt: new Date() })
+          .where(eq(ingestionJob.id, input.jobId));
+      }
+
+      return created;
+    });
 
     logger.info(
       {
@@ -273,7 +284,7 @@ export async function processSourceIngestion(
   } catch (error) {
     const errMsg =
       error instanceof Error ? error.message : "Source ingestion failed";
-    await markFailed(source.id, input.jobId, errMsg);
+    await markFailed(source.id, input.jobId, errMsg, retryOnFailure);
     return {
       sourceId: source.id,
       status: "failed",
@@ -289,6 +300,7 @@ async function markFailed(
   sourceId: string,
   jobId: string | undefined,
   errorMessage: string,
+  retryOnFailure = false,
 ) {
   if (jobId) {
     const [job] = await db
@@ -297,7 +309,8 @@ async function markFailed(
       .where(eq(ingestionJob.id, jobId))
       .limit(1);
 
-    const canRetry = job !== undefined && job.attempts < MAX_ATTEMPTS;
+    const canRetry =
+      retryOnFailure && job !== undefined && job.attempts < MAX_ATTEMPTS;
 
     await db
       .update(ingestionJob)
@@ -357,6 +370,7 @@ export async function claimAndProcessNextJob(
       workspaceId: claimed.workspace_id,
       sourceId: claimed.source_id,
       jobId: claimed.id,
+      retryOnFailure: true,
     },
     deps,
   );

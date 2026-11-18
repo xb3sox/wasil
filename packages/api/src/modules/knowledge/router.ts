@@ -178,13 +178,22 @@ export const knowledgeRouter = new Hono()
         });
       }
 
+      if (source.status === "indexing") {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "knowledge.already_indexing",
+          message: "Source is already indexing",
+        });
+      }
+
       const [job] = await db
         .insert(ingestionJob)
         .values({
           workspaceId,
           sourceId: source.id,
           idempotencyKey: `${source.id}:${source.contentHash}`,
-          status: "queued",
+          status: "processing",
+          attempts: 1,
+          startedAt: new Date(),
         })
         .returning();
 
@@ -192,6 +201,7 @@ export const knowledgeRouter = new Hono()
         workspaceId,
         sourceId: source.id,
         jobId: job?.id,
+        retryOnFailure: false,
       });
 
       return c.json(

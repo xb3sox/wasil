@@ -5,9 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
-import { eq, inArray } from "@workspace/db";
+import { and, eq, inArray } from "@workspace/db";
 import {
   agent,
+  auditEvent,
   chatwootMapping,
   conversation,
   dataSource,
@@ -306,5 +307,32 @@ describe("P1-12 & P1-13: Adversarial Security, Golden Set Refusal & Chatwoot Web
       z.object({ deduplicated: z.boolean() }).parse(await duplicate.json())
         .deduplicated,
     ).toBe(true);
+
+    // Audit event recorded for accepted webhook
+    const webhookAudits = await db
+      .select()
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgId),
+          eq(auditEvent.action, "escalation.webhook_received"),
+        ),
+      );
+    expect(webhookAudits.length).toBeGreaterThanOrEqual(1);
+
+    // Mounted appRouter CSRF check must not block server-to-server Chatwoot webhooks lacking Origin header
+    const mountedWebhookRes = await appRouter.request(
+      `${ORIGIN}/api/escalation/webhooks/chatwoot`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-chatwoot-signature": "sha256=deadbeef",
+          "x-chatwoot-timestamp": nowSec,
+        },
+        body: payload,
+      },
+    );
+    expect(mountedWebhookRes.status).toBe(401);
   }, 15_000);
 });

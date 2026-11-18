@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import * as z from "zod";
 
 function createMinimalPdfBytes(text: string): Buffer {
   const safeText = text.replace(/[()\\]/g, " ");
@@ -41,7 +42,9 @@ test("operator creates agent, indexes PDF, and verifies grounded citations + ref
       },
     );
     expect(createOrgRes.ok()).toBe(true);
-    const createdOrgJson = (await createOrgRes.json()) as { id?: string };
+    const createdOrgJson = z
+      .object({ id: z.string().optional() })
+      .parse(await createOrgRes.json());
     createdOrgId = createdOrgJson.id;
 
     await page.goto(`/en/dashboard/${orgSlug}/agents`);

@@ -142,7 +142,10 @@ export function createPgVectorStore(): WorkspaceVectorStore {
         FROM dense_candidates d
         FULL OUTER JOIN fts_candidates f ON f.id = d.id
         WHERE COALESCE(d.dense_score, f.dense_score) >= ${parsed.scoreThreshold}
-          OR f.fts_rank IS NOT NULL
+          OR (
+            f.fts_rank IS NOT NULL
+            AND COALESCE(d.dense_score, f.dense_score) >= ${Math.max(parsed.scoreThreshold * 0.5, 0.1)}
+          )
         ORDER BY rrf_score DESC, dense_score DESC
         LIMIT ${parsed.limit}
       `);

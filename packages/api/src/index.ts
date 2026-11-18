@@ -27,7 +27,8 @@ const appRouter = new Hono()
   .use(
     some(
       (c: Context) =>
-        !!c.req.header("x-client-platform")?.startsWith(Platform.MOBILE),
+        !!c.req.header("x-client-platform")?.startsWith(Platform.MOBILE) ||
+        c.req.path.startsWith("/api/escalation/webhooks/"),
       csrf({
         origin: (origin, c) =>
           [...auth.options.trustedOrigins, new URL(c.req.url).origin].some(

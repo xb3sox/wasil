@@ -72,7 +72,7 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
   const [input, setInput] = useState("");
   const [strictGrounding, setStrictGrounding] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const [sourcesList, setSourcesList] = useState<CitationSource[]>([]);
+  const [turnSources, setTurnSources] = useState<CitationSource[][]>([]);
   const [selectedCitation, setSelectedCitation] =
     useState<CitationSource | null>(null);
 
@@ -87,10 +87,10 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
       const parsed = conversationDetailSchema.safeParse(await res.json());
       if (!parsed.success) return [];
 
-      const collected: CitationSource[] = [];
+      const byAssistantTurn: CitationSource[][] = [];
       const uiMsgs: UIMessage[] = parsed.data.messages.map((m) => {
-        if (m.sources && m.sources.length > 0) {
-          collected.push(...m.sources);
+        if (m.senderType !== "visitor") {
+          byAssistantTurn.push(m.sources ?? []);
         }
         return {
           id: m.id,
@@ -98,8 +98,10 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
           parts: [{ type: "text", text: m.content }],
         };
       });
-      setSourcesList(collected);
-      setSelectedCitation((prev) => prev ?? collected[0] ?? null);
+      setTurnSources(byAssistantTurn);
+      const latestTurnSources =
+        [...byAssistantTurn].reverse().find((list) => list.length > 0) ?? [];
+      setSelectedCitation((prev) => prev ?? latestTurnSources[0] ?? null);
       return uiMsgs;
     },
     [orgId, agentId],
@@ -144,7 +146,7 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
       api: `/api/organizations/${orgId}/agents/${agentId}/chat/stream`,
       fetch: customFetch,
       body: {
-        minScoreThreshold: strictGrounding ? 0.75 : 0.15,
+        minScoreThreshold: strictGrounding ? 0.75 : 0.25,
       },
     });
   }, [orgId, agentId, strictGrounding, storageKey, conversationId]);
@@ -204,7 +206,7 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
   const resetConversation = () => {
     setConversationId(null);
     setMessages([]);
-    setSourcesList([]);
+    setTurnSources([]);
     setSelectedCitation(null);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(storageKey);
@@ -270,8 +272,17 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
                   <p>{t("agents.playgroundEmpty")}</p>
                 </div>
               ) : (
-                messagesToDisplay.map((msg) => {
+                messagesToDisplay.map((msg, msgIdx) => {
                   const isUser = msg.role === "user";
+                  const assistantTurnIndex = isUser
+                    ? -1
+                    : messagesToDisplay
+                        .slice(0, msgIdx + 1)
+                        .filter((m) => m.role !== "user").length - 1;
+                  const msgSources =
+                    assistantTurnIndex >= 0
+                      ? (turnSources[assistantTurnIndex] ?? [])
+                      : [];
                   const text = msg.parts
                     .filter((part) => part.type === "text")
                     .map((part) => part.text)
@@ -296,6 +307,30 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
                               )}
                             </BubbleContent>
                           </Bubble>
+                          {!isUser && msgSources.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {msgSources.map((src) => (
+                                <Button
+                                  key={src.id}
+                                  type="button"
+                                  size="sm"
+                                  variant={
+                                    selectedCitation?.id === src.id
+                                      ? "default"
+                                      : "outline"
+                                  }
+                                  onClick={() => setSelectedCitation(src)}
+                                >
+                                  {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
+                                  {src.pageNumber ? (
+                                    <Badge variant="secondary" className="ml-1">
+                                      {`p.${src.pageNumber}`}
+                                    </Badge>
+                                  ) : null}
+                                </Button>
+                              ))}
+                            </div>
+                          )}
                         </MessageContent>
                       </Message>
                     </MessageScrollerItem>
@@ -308,7 +343,7 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
         </MessageScroller>
       </MessageScrollerProvider>
 
-      {sourcesList.length > 0 && (
+      {selectedCitation && (
         <Card>
           <CardHeader className="py-3">
             <CardTitle className="text-sm font-medium">
@@ -316,31 +351,9 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2 pb-3">
-            <div className="flex flex-wrap gap-2">
-              {sourcesList.map((src) => (
-                <Button
-                  key={src.id}
-                  type="button"
-                  size="sm"
-                  variant={
-                    selectedCitation?.id === src.id ? "default" : "outline"
-                  }
-                  onClick={() => setSelectedCitation(src)}
-                >
-                  {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
-                  {src.pageNumber ? (
-                    <Badge variant="secondary" className="ml-1">
-                      {`p.${src.pageNumber}`}
-                    </Badge>
-                  ) : null}
-                </Button>
-              ))}
-            </div>
-            {selectedCitation && (
-              <blockquote className="bg-muted text-muted-foreground rounded border-l-2 p-2 text-xs">
-                {selectedCitation.quotedContent}
-              </blockquote>
-            )}
+            <blockquote className="bg-muted text-muted-foreground rounded border-l-2 p-2 text-xs">
+              {selectedCitation.quotedContent}
+            </blockquote>
           </CardContent>
         </Card>
       )}

@@ -62,6 +62,9 @@ export function createTraceProvider(): ITraceProvider {
           : undefined,
       };
 
+      const dbSystem =
+        scrubbed.spanName === "vector.retrieve" ? "pgvector" : undefined;
+
       emitOtelSpan({
         name: scrubbed.spanName,
         durationMs: scrubbed.durationMs,
@@ -73,7 +76,7 @@ export function createTraceProvider(): ITraceProvider {
           "gen_ai.request.model": scrubbed.model ?? "",
           "gen_ai.usage.input_tokens": scrubbed.tokenCount?.prompt ?? 0,
           "gen_ai.usage.output_tokens": scrubbed.tokenCount?.completion ?? 0,
-          "db.system": "pgvector",
+          ...(dbSystem ? { "db.system": dbSystem } : {}),
         },
       });
 
@@ -83,7 +86,7 @@ export function createTraceProvider(): ITraceProvider {
           "gen_ai.request.model": scrubbed.model,
           "gen_ai.usage.input_tokens": scrubbed.tokenCount?.prompt,
           "gen_ai.usage.output_tokens": scrubbed.tokenCount?.completion,
-          "db.system": "pgvector",
+          ...(dbSystem ? { "db.system": dbSystem } : {}),
           spanName: scrubbed.spanName,
           traceId: scrubbed.traceId,
           workspaceId: scrubbed.workspaceId,
