@@ -29,10 +29,11 @@ export const marketing = {
       heroTitle1: "وظّف موظفًا ذكيًا يخدم عملاءك 24/7",
       heroTitle2: "بالعربية فصيحًا وبسعودي لبق",
       heroSub:
-        "يرد على عملائك من قاعدة معرفتك، يجمع العملاء المحتملين، يستقبل طلبات المواعيد، ويسلّم لموظفك عند الحاجة — على موقعك وواتساب.",
+        "يرد على عملائك من قاعدة معرفتك، يجمع العملاء المحتملين، يستقبل طلبات المواعيد، ويسلّم لموظفك عند الحاجة — على موقعك، وواتساب في وضع التجربة.",
       ctaStart: "ابدأ مجانًا",
       ctaDemo: "جرّب الوكيل",
-      trustReady: "جاهز خلال 5 دقائق",
+      // 5-minute claim scoped to the website-agent workflow (honesty law).
+      trustReady: "على موقعك خلال 5 دقائق",
       trustBilingual: "عربي + إنجليزي",
       trustHandoff: "تسليم فوري لموظف بشري",
       trustNoCode: "بدون كود",
@@ -56,7 +57,8 @@ export const marketing = {
       chatA1: "شحن الرياض 25 ر.س ويصل خلال 2-3 أيام عمل، والتوصيل مجاني للطلبات فوق 200 ر.س.",
       chatQ2: "حلو، أبغى أطلب 3 قطع لمكتبي",
       chatA2: "تمام! سجّلنا طلبك كعميل محتمل — يتواصل معك مندوبنا اليوم لتأكيد التفاصيل.",
-      floatWhatsapp: "واتساب متصل",
+      // WhatsApp is sandboxed until Meta approval — never claim "connected".
+      floatWhatsapp: "واتساب · وضع التجربة",
       // U+200E (LRM) keeps "+1" a single LTR run: without it the bare sign
       // detaches and renders as "1+" next to the Arabic text.
       floatLead: "عميل محتمل جديد \u200E+1",
@@ -69,7 +71,7 @@ export const marketing = {
 
       // ── Facts band (product capabilities — not traction claims) ────
       fact1Value: "5 دقائق",
-      fact1Label: "لإطلاق وكيلك الذكي",
+      fact1Label: "لإطلاق وكيلك على موقعك",
       fact2Value: "24/7",
       fact2Label: "رد فوري على عملائك",
       fact3Value: "عربي + إنجليزي",
@@ -197,7 +199,7 @@ export const marketing = {
       cmpRow5Wasil: "جرّب وكيلًا حقيقيًا على هذه الصفحة قبل التسجيل",
       cmpRow5Others: "العرض خلف نموذج تسجيل أو اجتماع",
       cmpRow6Label: "الإعداد",
-      cmpRow6Wasil: "5 دقائق، بدون كود ولا اجتماعات",
+      cmpRow6Wasil: "5 دقائق لوكيل الموقع، بدون كود ولا اجتماعات",
       cmpRow6Others: "التنفيذ يحتاج اجتماعات إعداد أو مستشارًا",
       // Real column header for the capability list (the first header cell used
       // to repeat the first row's label — WAVE-F).
@@ -283,12 +285,12 @@ export const marketing = {
 
       // ── Final CTA ──────────────────────────────────────────────────
       finalTitle: "جاهز تخدم عملائك أسرع؟",
-      finalSub: "أنشئ وكيلك اليوم — خلال 5 دقائق يكون على موقعك وواتساب.",
+      finalSub: "أنشئ وكيلك اليوم — خلال 5 دقائق يكون على موقعك.",
       finalCta: "ابدأ مجانًا الآن",
 
       // ── Footer ─────────────────────────────────────────────────────
       footerTagline:
-        "منصة سعودية: وكيل يخدم عملاءك بالعربية والإنجليزية — على موقعك وواتساب.",
+        "منصة سعودية: وكيل يخدم عملاءك بالعربية والإنجليزية — على موقعك، وواتساب في وضع التجربة.",
       footerProduct: "المنتج",
       footerResources: "الموارد",
       footerPrivacy: "الخصوصية",
@@ -328,7 +330,7 @@ export const marketing = {
       // drifted (brand ×2, plural/singular mismatch).
       metaTitle: "واصل AI | موظف ذكي يخدم عملاءك 24/7",
       metaDescription:
-        "منصة سعودية أولًا لإنشاء وكلاء أذكياء يردون على عملائك بالعربية والإنجليزية، يجمعون العملاء المحتملين، ويحجزون المواعيد — عبر موقعك وواتساب.",
+        "منصة سعودية أولًا لإنشاء وكلاء أذكياء يردون على عملائك بالعربية والإنجليزية، يجمعون العملاء المحتملين، ويحجزون المواعيد — عبر موقعك، مع واتساب في وضع التجربة.",
       metaPrivacyTitle: "سياسة الخصوصية — واصل AI",
       metaPrivacyDesc: "كيف تجمع واصل AI بياناتك وتستخدمها وتحميها — مسودة قيد المراجعة القانونية.",
       metaTermsTitle: "الشروط والأحكام — واصل AI",
@@ -359,10 +361,11 @@ export const marketing = {
       heroTitle1: "Hire an AI employee that serves customers 24/7",
       heroTitle2: "in fluent Saudi Arabic",
       heroSub:
-        "Answers from your knowledge base, captures leads, takes appointment requests, and hands over to your team when needed — on your website and WhatsApp.",
+        "Answers from your knowledge base, captures leads, takes appointment requests, and hands over to your team when needed — on your website, with WhatsApp in sandbox.",
       ctaStart: "Start free",
       ctaDemo: "Try the agent",
-      trustReady: "Ready in 5 minutes",
+      // 5-minute claim scoped to the website-agent workflow (honesty law).
+      trustReady: "On your site in 5 minutes",
       trustBilingual: "Arabic + English",
       trustHandoff: "Instant human handoff",
       trustNoCode: "No code",
@@ -383,7 +386,8 @@ export const marketing = {
       chatA1: "Shipping to Riyadh is SAR 25 and arrives in 2–3 business days — free delivery on orders over SAR 200.",
       chatQ2: "Nice, I'd like to order 3 pieces for my office",
       chatA2: "Done! I've logged your request as a lead — our rep will contact you today to confirm the details.",
-      floatWhatsapp: "WhatsApp connected",
+      // WhatsApp is sandboxed until Meta approval — never claim "connected".
+      floatWhatsapp: "WhatsApp · sandbox",
       floatLead: "New lead +1",
       chatAria: "Demo conversation showing how a Wasil agent serves customers",
 
@@ -394,7 +398,7 @@ export const marketing = {
 
       // ── Facts band ─────────────────────────────────────────────────
       fact1Value: "5 minutes",
-      fact1Label: "to launch your agent",
+      fact1Label: "to launch your website agent",
       fact2Value: "24/7",
       fact2Label: "instant customer replies",
       fact3Value: "AR/EN",
@@ -522,7 +526,7 @@ export const marketing = {
       cmpRow5Wasil: "Try a real agent on this page — before any signup",
       cmpRow5Others: "Demos sit behind a signup form or sales call",
       cmpRow6Label: "Setup",
-      cmpRow6Wasil: "5 minutes, no code, no setup calls",
+      cmpRow6Wasil: "5 minutes for the website agent — no code, no setup calls",
       cmpRow6Others: "Rollouts need setup calls or a consultant",
       // Real column header for the capability list — see the AR twin above.
       cmpCapabilityHeader: "Capability",
@@ -601,12 +605,12 @@ export const marketing = {
 
       // ── Final CTA ──────────────────────────────────────────────────
       finalTitle: "Ready to serve your customers faster?",
-      finalSub: "Create your agent today — live on your website and WhatsApp within 5 minutes.",
+      finalSub: "Create your agent today — live on your website within 5 minutes.",
       finalCta: "Start free now",
 
       // ── Footer ─────────────────────────────────────────────────────
       footerTagline:
-        "A Saudi platform: an AI agent serving your customers in Arabic and English — on your website and WhatsApp.",
+        "A Saudi platform: an AI agent serving your customers in Arabic and English — on your website, with WhatsApp in sandbox.",
       footerProduct: "Product",
       footerResources: "Resources",
       footerPrivacy: "Privacy",
@@ -643,7 +647,7 @@ export const marketing = {
       // ── SERP/share metadata — see the AR twin above (A1-19/A1-23). ──
       metaTitle: "Wasil AI — Hire an AI employee that serves your customers 24/7",
       metaDescription:
-        "Answers your customers from your own knowledge, captures leads, books appointments, and hands over to your team — on your website and WhatsApp.",
+        "Answers your customers from your own knowledge, captures leads, books appointments, and hands over to your team — on your website, with WhatsApp in sandbox.",
       metaPrivacyTitle: "Privacy Policy — Wasil AI",
       metaPrivacyDesc: "How Wasil AI collects, uses, and protects your data — draft pending legal review.",
       metaTermsTitle: "Terms of Service — Wasil AI",

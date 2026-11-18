@@ -226,7 +226,9 @@ export function HeroChat() {
         <div className="flex items-center gap-2 border-b bg-primary/10 px-3 py-2">
           <MessageCircle className="size-3.5 shrink-0 text-primary" />
           <p className="truncate text-xs font-bold">{t("landing.floatWhatsapp")}</p>
-          <span className="ms-auto size-1.5 shrink-0 rounded-full bg-success" />
+          {/* Sandbox channel — a muted pulse dot, NOT the success green that
+              read as "connected" (honesty law: WhatsApp awaits Meta approval). */}
+          <span className="ms-auto size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
         </div>
         <div className="flex flex-col gap-1.5 p-3 pb-9">
           <p className="w-fit max-w-[80%] rounded-xl rounded-es-sm bg-muted px-2.5 py-1.5 text-xs leading-relaxed">
