@@ -32,7 +32,9 @@ import { MIN_ROLE_BY_VIEW } from "@/components/app/shell/nav-config";
 // itself comes from the shared chart-config tokens (ISSUE-101 B3).
 const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
 
-const CHANNEL_KEYS = ["WIDGET", "WHATSAPP", "WHATSAPP_SIM", "PLAYGROUND"] as const;
+// ISSUE-110 phase 1: PLAYGROUND is excluded from live analytics — the donut
+// offers only live channels (a playground slice would always render 0).
+const CHANNEL_KEYS = ["WIDGET", "WHATSAPP", "WHATSAPP_SIM"] as const;
 
 const STEP_TARGET: Record<string, View> = {
   createAgent: "agents",
@@ -59,7 +61,6 @@ const CHANNEL_LABEL: Record<string, string> = {
   WIDGET: "ov.channelWidget",
   WHATSAPP: "ov.channelWhatsapp",
   WHATSAPP_SIM: "ov.channelWhatsappSim",
-  PLAYGROUND: "ov.channelPlayground",
 };
 
 export function OverviewView() {

@@ -32,10 +32,11 @@ function csvField(value: string | number | null | undefined): string {
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
-// GET /api/conversations/export → CSV of the active org's conversations
-// (attachment download). Org scope always comes from the server-side session
-// (requireAuth), never from a client-supplied parameter — same guard as the
-// conversations list route.
+// GET /api/conversations/export → CSV of the active org's LIVE conversations
+// (attachment download). PLAYGROUND threads are internal tests and never
+// exported (ISSUE-110 phase 1). Org scope always comes from the server-side
+// session (requireAuth), never from a client-supplied parameter — same guard
+// as the conversations list route.
 export async function GET() {
   try {
     const ctx = await requireAuth("AGENT_MANAGER");
@@ -43,7 +44,7 @@ export async function GET() {
     const rl = rateLimit(`csv-convs:${ctx.orgId}`, 5, 60 * 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات التصدير — حاول بعد ساعة", 429);
     const rows = await db.conversation.findMany({
-      where: { orgId: ctx.orgId },
+      where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" } },
       orderBy: { createdAt: "asc" },
       take: EXPORT_LIMIT,
       select: {

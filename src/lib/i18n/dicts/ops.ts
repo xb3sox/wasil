@@ -48,7 +48,6 @@ export const ops = {
       channelWidget: "الموقع",
       channelWhatsapp: "واتساب",
       channelWhatsappSim: "واتساب (تجربة)",
-      channelPlayground: "تجربة",
       // Recent conversations
       recent: "أحدث المحادثات",
       viewInbox: "عرض الصندوق",
@@ -400,7 +399,6 @@ export const ops = {
       channelWidget: "Website",
       channelWhatsapp: "WhatsApp",
       channelWhatsappSim: "WhatsApp sandbox",
-      channelPlayground: "Playground",
       recent: "Recent conversations",
       viewInbox: "View inbox",
       openInbox: "Open inbox",

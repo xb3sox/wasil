@@ -5,7 +5,7 @@ import { handleApiError, parseBody, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { getOrgAgent } from "@/lib/server/agent-utils";
 import { runChatTurn, sseStream } from "@/lib/server/chat-engine";
-import { assertMessageQuota } from "@/lib/server/usage";
+import { sandboxAccessViolation } from "@/lib/server/usage";
 import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -23,7 +23,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const rl = rateLimit(`pg:${ctx.userId}`, 30, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من الرسائل — انتظر دقيقة ثم أعد", 429);
     const { message, conversationId } = await parseBody(req, schema);
-    await assertMessageQuota(ctx.orgId);
+    // Route-level pre-check for a clean HTTP error before the stream starts:
+    // suspension + trial still gate internal testing (sandboxAccessViolation),
+    // but the BILLABLE quota never does — playground turns consume nothing
+    // (ISSUE-110 phase 1 isolation; the engine re-checks defense-in-depth).
+    const sandboxViolation = await sandboxAccessViolation(ctx.orgId);
+    if (sandboxViolation) throw new HttpError(API_ERROR_CODES.QUOTA, sandboxViolation.message, 403);
 
     // Bind the supplied conversation to THIS agent (same rule as the widget
     // route): a playground session started with agent A must never be

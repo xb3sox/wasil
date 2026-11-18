@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { retrieve, citationsOf } from "./rag";
 import { runAgentTurn, parseDirectives, detectLanguage, ESCALATION_REASONS, type StreamEvent } from "./ai";
-import { estimateCost, chatQuotaViolation, type Entitlements } from "./usage";
+import { estimateCost, chatQuotaViolation, sandboxAccessViolation, type Entitlements } from "./usage";
 import { hashToken } from "./auth";
 import { audit, AUDIT_ACTIONS } from "./audit";
 import { createNotifications, emitWebhooks } from "./integrations";
@@ -87,10 +87,22 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     return;
   }
 
+  // ── Sandbox isolation (ISSUE-110 phase 1) ──
+  // PLAYGROUND turns are internal testing: conversations + messages persist
+  // (onboarding "testAgent" and the panel's thread continuity depend on them),
+  // but every LIVE side effect is suppressed — no billing rows, no quota
+  // consumption, no analytics events, no custom-action outbound HTTP, no
+  // leads/appointments/escalations/notifications/webhooks.
+  const isSandbox = channel === "PLAYGROUND";
+
   // Quota enforcement for every entry point (defense-in-depth — routes also
   // pre-check for clean HTTP 429s before the SSE stream starts). Runs before
   // any billable work: no conversation, no visitor message, no usage row.
-  const quota = await chatQuotaViolation(orgId, agentId, params.precomputedEntitlements);
+  // Sandbox turns keep ONLY the suspension + trial gates (a suspended or
+  // expired workspace tests nothing) — billable caps never apply.
+  const quota = isSandbox
+    ? await sandboxAccessViolation(orgId)
+    : await chatQuotaViolation(orgId, agentId, params.precomputedEntitlements);
   if (quota) {
     yield { type: "error", code: "QUOTA_EXCEEDED", message: quota.message };
     return;
@@ -104,12 +116,16 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
   // overshoot shrinks to the check→reserve window (ms). On success the row is
   // settled with the actual token counts; on failure it is released (failed
   // turns never billed here). A process crash leaves ≤1 conservative unit.
-  const reservation = await db.usageRecord.create({
-    data: { orgId, agentId, operation: "CHAT", billableUnits: 1 },
-  });
+  // SANDBOX: playground turns skip the reservation entirely — the billing
+  // ledger stays clean of test rows (no quota consumption, nothing to settle).
+  const reservation = isSandbox
+    ? null
+    : await db.usageRecord.create({
+        data: { orgId, agentId, operation: "CHAT", billableUnits: 1 },
+      });
   let settled = false;
   const settleReservation = async (actual?: { inputTokens: number; outputTokens: number }) => {
-    if (settled) return;
+    if (settled || !reservation) return;
     settled = true;
     try {
       if (actual) {
@@ -236,11 +252,16 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     // Fired for THIS turn, before generation, so results can steer the reply.
     // Entirely best-effort: runCustomActions itself never throws, and this
     // belt-and-suspenders catch guarantees the chat continues even if it did.
+    // SANDBOX: a playground test must never fire the org's configured webhook
+    // endpoints (real outbound HTTP with real payloads) — custom actions only
+    // run on live channels.
     let actionSystemMessage: string | null = null;
-    try {
-      actionSystemMessage = await runCustomActions(agentDto.actions, message);
-    } catch (e) {
-      logError("[chat-engine] custom action execution error", { err: e });
+    if (!isSandbox) {
+      try {
+        actionSystemMessage = await runCustomActions(agentDto.actions, message);
+      } catch (e) {
+        logError("[chat-engine] custom action execution error", { err: e });
+      }
     }
 
     // Turn-scoped injection: the "[ACTION RESULTS]" note is appended as the
@@ -360,12 +381,15 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     // stays 1 — reserved before generation; the finally below releases it on
     // any failure path that never reaches this line).
     await settleReservation({ inputTokens: usage.inputTokens, outputTokens: usage.outputTokens });
-    if (aiMsgId) {
+    if (aiMsgId && !isSandbox) {
       await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "message_sent", entityRef: aiMsgId } });
     }
 
     // ── Deterministic business actions (audited) ──
-    if (lead && actions.captureLead) {
+    // SANDBOX: suppressed entirely — a test turn must not create CRM rows,
+    // flip thread state, notify staff or fire webhooks. The directives are
+    // still parsed + scrubbed above so the panel sees identical text.
+    if (lead && actions.captureLead && !isSandbox) {
       // One lead per conversation — the model may re-emit [[LEAD]] on later turns.
       const existingLead = await db.lead.findFirst({ where: { conversationId: conversation.id } });
       if (!existingLead) {
@@ -406,7 +430,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       }
     }
 
-    if (appointment && actions.appointmentBooking && validAppointmentSlot(appointment.date, appointment.time)) {
+    if (appointment && actions.appointmentBooking && validAppointmentSlot(appointment.date, appointment.time) && !isSandbox) {
       const contact = conversation.contactId
         ? null
         : await db.contact.create({ data: { orgId, channel, visitorId: params.visitorId ?? null } });
@@ -428,7 +452,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       yield { type: "action", action: "appointment_created" };
     }
 
-    if (escalate) {
+    if (escalate && !isSandbox) {
       // Conditional transition — a human who took over mid-turn must never be
       // clobbered back to ESCALATED by an in-flight machine reply.
       const reasonKey =

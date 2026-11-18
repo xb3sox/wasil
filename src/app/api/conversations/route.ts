@@ -34,11 +34,21 @@ export async function GET(req: NextRequest) {
     if (!parsed.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "معايير تصفية غير صالحة", 400);
     const { status, channel, agentId, q, offset } = parsed.data;
 
+    // ISSUE-110 phase 1: PLAYGROUND threads are internal tests — the live
+    // inbox excludes them unless the caller EXPLICITLY asks for the channel.
+    // (The playground panel keeps its own in-memory transcript; onboarding
+    // counts playground rows directly, not through this list.)
+    const channelWhere = channel
+      ? channel === "WHATSAPP"
+        ? { channel: { in: ["WHATSAPP", "WHATSAPP_SIM"] } }
+        : { channel }
+      : { channel: { not: "PLAYGROUND" } };
+
     const rows = await db.conversation.findMany({
       where: {
         orgId: ctx.orgId,
         ...(status ? { status } : {}),
-        ...(channel === "WHATSAPP" ? { channel: { in: ["WHATSAPP", "WHATSAPP_SIM"] } } : channel ? { channel } : {}),
+        ...channelWhere,
         ...(agentId ? { agentId } : {}),
         ...(q
           ? {

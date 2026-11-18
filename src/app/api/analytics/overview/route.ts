@@ -75,13 +75,15 @@ export async function GET(req: NextRequest) {
     const { start, end, key } = rangeToDates(sp.get("range") ?? "7d", sp.get("from") ?? undefined, sp.get("to") ?? undefined);
 
     const [convs, messages, aiHandled, escalations, resolved, leads, appointments, usageAgg, resolvedInRange] = await Promise.all([
-      db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } } }),
-      db.message.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, senderType: { in: ["VISITOR", "AI"] } } }),
-      db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, status: { in: ["AI_HANDLING", "RESOLVED", "WAITING", "OPEN"] }, handlingMode: "AI" } }),
+      // ISSUE-110 phase 1: every live metric excludes PLAYGROUND threads —
+      // they are internal tests, not customer traffic.
+      db.conversation.count({ where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end } } }),
+      db.message.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, senderType: { in: ["VISITOR", "AI"] }, conversation: { channel: { not: "PLAYGROUND" } } } }),
+      db.conversation.count({ where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end }, status: { in: ["AI_HANDLING", "RESOLVED", "WAITING", "OPEN"] }, handlingMode: "AI" } }),
       db.analyticsEvent.count({ where: { orgId: ctx.orgId, eventType: "escalated", occurredAt: { gte: start, lte: end } } }),
-      db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, status: "RESOLVED" } }),
-      db.lead.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } } }),
-      db.appointmentRequest.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } } }),
+      db.conversation.count({ where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end }, status: "RESOLVED" } }),
+      db.lead.count({ where: { orgId: ctx.orgId, source: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end } } }),
+      db.appointmentRequest.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, conversation: { channel: { not: "PLAYGROUND" } } } }),
       db.usageRecord.aggregate({
         where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } },
         _sum: { inputTokens: true, outputTokens: true, providerCost: true, billableUnits: true },
@@ -89,7 +91,7 @@ export async function GET(req: NextRequest) {
       // Resolution-rate numerator: RESOLVED threads whose lastMessageAt (the
       // schema has no resolvedAt column; final activity is the closest cheap
       // proxy for the resolution moment) falls in the range.
-      db.conversation.count({ where: { orgId: ctx.orgId, status: "RESOLVED", lastMessageAt: { gte: start, lte: end } } }),
+      db.conversation.count({ where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, status: "RESOLVED", lastMessageAt: { gte: start, lte: end } } }),
     ]);
 
     // Resolution rate = resolved-in-range ÷ created-in-range × 100, one decimal
@@ -105,18 +107,23 @@ export async function GET(req: NextRequest) {
     // riyadhDayKey (+03:00, no DST) exactly — probe-verified against the dev DB.
     // Bucket semantics are unchanged: a day appears iff ANY series has a row,
     // other series zero-filled (same as the old ensure() fold).
+    // NOTE: the JOIN queries alias the table (`m`, `l`) — their bucket
+    // expression must QUALIFY "createdAt" or SQLite rejects it as ambiguous.
     const DAY_BUCKET_EXPR = `strftime('%Y-%m-%d', "createdAt" / 1000, 'unixepoch', '+3 hours')`;
+    const bucketOf = (col: string) => `strftime('%Y-%m-%d', ${col} / 1000, 'unixepoch', '+3 hours')`;
     const [convBuckets, msgBuckets, leadBuckets] = await Promise.all([
       db.$queryRawUnsafe<{ day: string; n: number }[]>(
-        `SELECT ${DAY_BUCKET_EXPR} AS day, COUNT(*) AS n FROM "Conversation" WHERE "orgId" = ? AND "createdAt" >= ? AND "createdAt" <= ? GROUP BY day`,
+        `SELECT ${DAY_BUCKET_EXPR} AS day, COUNT(*) AS n FROM "Conversation" WHERE "orgId" = ? AND "channel" != 'PLAYGROUND' AND "createdAt" >= ? AND "createdAt" <= ? GROUP BY day`,
         ctx.orgId, start, end,
       ),
       db.$queryRawUnsafe<{ day: string; n: number }[]>(
-        `SELECT ${DAY_BUCKET_EXPR} AS day, COUNT(*) AS n FROM "Message" WHERE "orgId" = ? AND "createdAt" >= ? AND "createdAt" <= ? AND "senderType" IN ('VISITOR','AI') GROUP BY day`,
+        `SELECT ${bucketOf('m."createdAt"')} AS day, COUNT(*) AS n FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId" WHERE m."orgId" = ? AND c."channel" != 'PLAYGROUND' AND m."senderType" IN ('VISITOR','AI') AND m."createdAt" >= ? AND m."createdAt" <= ? GROUP BY day`,
         ctx.orgId, start, end,
       ),
       db.$queryRawUnsafe<{ day: string; n: number }[]>(
-        `SELECT ${DAY_BUCKET_EXPR} AS day, COUNT(*) AS n FROM "Lead" WHERE "orgId" = ? AND "createdAt" >= ? AND "createdAt" <= ? GROUP BY day`,
+        // Single-table scan with the source filter (mirrors the creation
+        // channel) — a JOIN would drop leads whose conversation was deleted.
+        `SELECT ${bucketOf('"createdAt"')} AS day, COUNT(*) AS n FROM "Lead" WHERE "orgId" = ? AND "source" != 'PLAYGROUND' AND "createdAt" >= ? AND "createdAt" <= ? GROUP BY day`,
         ctx.orgId, start, end,
       ),
     ]);
@@ -145,14 +152,14 @@ export async function GET(req: NextRequest) {
 
     const channelGroups = await db.conversation.groupBy({
       by: ["channel"],
-      where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } },
+      where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end } },
       _count: { _all: true },
     });
     const byChannel = channelGroups.map((g) => ({ channel: g.channel, count: g._count._all }));
 
     const leadStatus = await db.lead.groupBy({
       by: ["status"],
-      where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } },
+      where: { orgId: ctx.orgId, source: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end } },
       _count: { _all: true },
     });
     const leadsByStatus = leadStatus.map((g) => ({ status: g.status, count: g._count._all }));
@@ -169,11 +176,11 @@ export async function GET(req: NextRequest) {
     const [convByAgent, msgByAgent, escByAgent, leadByAgent, srcByAgentStatus] = await Promise.all([
       db.conversation.groupBy({
         by: ["agentId"],
-        where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end } },
+        where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end } },
         _count: { _all: true },
       }),
       db.$queryRawUnsafe<{ agent: string | null; n: number }[]>(
-        `SELECT c."agentId" AS agent, COUNT(*) AS n FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId" WHERE m."orgId" = ? AND m."senderType" IN ('VISITOR','AI') AND m."createdAt" >= ? AND m."createdAt" <= ? GROUP BY c."agentId"`,
+        `SELECT c."agentId" AS agent, COUNT(*) AS n FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId" WHERE m."orgId" = ? AND c."channel" != 'PLAYGROUND' AND m."senderType" IN ('VISITOR','AI') AND m."createdAt" >= ? AND m."createdAt" <= ? GROUP BY c."agentId"`,
         ctx.orgId, start, end,
       ),
       db.analyticsEvent.groupBy({
@@ -182,7 +189,7 @@ export async function GET(req: NextRequest) {
         _count: { _all: true },
       }),
       db.$queryRawUnsafe<{ agent: string | null; n: number }[]>(
-        `SELECT c."agentId" AS agent, COUNT(*) AS n FROM "Lead" l JOIN "Conversation" c ON c."id" = l."conversationId" WHERE l."orgId" = ? AND l."createdAt" >= ? AND l."createdAt" <= ? GROUP BY c."agentId"`,
+        `SELECT c."agentId" AS agent, COUNT(*) AS n FROM "Lead" l JOIN "Conversation" c ON c."id" = l."conversationId" WHERE l."orgId" = ? AND c."channel" != 'PLAYGROUND' AND l."createdAt" >= ? AND l."createdAt" <= ? GROUP BY c."agentId"`,
         ctx.orgId, start, end,
       ),
       db.knowledgeSource.groupBy({
@@ -254,8 +261,8 @@ export async function GET(req: NextRequest) {
     // ratings on messages created in range, the closest available proxy for
     // the rating event's time.
     const [csatUp, csatDown] = await Promise.all([
-      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", rating: "UP", createdAt: { gte: start, lte: end } } }),
-      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", rating: "DOWN", createdAt: { gte: start, lte: end } } }),
+      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", rating: "UP", createdAt: { gte: start, lte: end }, conversation: { channel: { not: "PLAYGROUND" } } } }),
+      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", rating: "DOWN", createdAt: { gte: start, lte: end }, conversation: { channel: { not: "PLAYGROUND" } } } }),
     ]);
     const csatTotal = csatUp + csatDown;
     const csat = {
@@ -270,7 +277,7 @@ export async function GET(req: NextRequest) {
     // table scan used to load EVERY visitor message's content into memory on
     // a 30d window for a token-frequency summary.
     const visitorMsgs = await db.message.findMany({
-      where: { orgId: ctx.orgId, senderType: "VISITOR", createdAt: { gte: start, lte: end } },
+      where: { orgId: ctx.orgId, senderType: "VISITOR", createdAt: { gte: start, lte: end }, conversation: { channel: { not: "PLAYGROUND" } } },
       select: { content: true },
       orderBy: { createdAt: "desc" },
       take: 500,
@@ -279,8 +286,8 @@ export async function GET(req: NextRequest) {
 
     // ── Unanswered: conversations created in range that a human must still own ──
     const [escalatedNow, unresolvedNow] = await Promise.all([
-      db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, status: "ESCALATED" } }),
-      db.conversation.count({ where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, status: { not: "RESOLVED" } } }),
+      db.conversation.count({ where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end }, status: "ESCALATED" } }),
+      db.conversation.count({ where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, createdAt: { gte: start, lte: end }, status: { not: "RESOLVED" } } }),
     ]);
     const unanswered = { escalations: escalatedNow, unresolved: unresolvedNow };
 
