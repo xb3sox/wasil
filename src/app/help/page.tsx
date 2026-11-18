@@ -5,6 +5,7 @@ import { BrandMark } from "@/components/shared/brand-mark";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { HELP_CATEGORIES } from "@/components/app/help/help-faq";
+import { marketing } from "@/lib/i18n/dicts/marketing";
 
 /**
  * Public help center (server-rendered, bilingual via the wasil_lang cookie —
@@ -69,11 +70,26 @@ const SEARCH_SCRIPT = `(function () {
   });
 })();`;
 
-// Without this export /help inherited the landing hero title in SERPs.
-export const metadata: Metadata = {
-  title: "مركز المساعدة — واصل AI | Help Center — Wasil AI",
-  description: "أجوبة سريعة عن أكثر الأسئلة شيوعًا حول واصل AI. Quick answers to the most common questions about Wasil AI.",
-};
+// Cookie-aware per-route metadata (ISSUE-109 A3-01/02/04): /help previously
+// exported only a title — the root layout's canonical "/" and og:url/og:title
+// (the landing's) leaked through Next's shallow merge, telling crawlers this
+// page is a duplicate of the homepage while sitemap.ts listed it for indexing.
+// Now: own canonical, own og card, own description, per locale.
+export async function generateMetadata(): Promise<Metadata> {
+  const saved = (await cookies()).get("wasil_lang")?.value;
+  const lang: "ar" | "en" = saved === "en" ? "en" : "ar";
+  const m = marketing[lang].landing;
+  return {
+    title: m.metaHelpTitle,
+    description: m.metaHelpDesc,
+    alternates: { canonical: "/help" },
+    openGraph: {
+      title: m.metaHelpTitle,
+      description: m.metaHelpDesc,
+      url: "/help",
+    },
+  };
+}
 
 export default async function HelpPage() {
   const saved = (await cookies()).get("wasil_lang")?.value;

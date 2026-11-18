@@ -1,40 +1,29 @@
 "use client";
 import * as React from "react";
-import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { DirectionProvider } from "@radix-ui/react-direction";
 import { ThemeProvider } from "next-themes";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { CloseLabelContext } from "@/components/ui/close-label";
-import { api, setUnauthorizedHandler, setActiveOrgClientId } from "@/lib/api";
-import { useApp } from "@/lib/store";
-import { AppShell } from "@/components/app/app-shell";
-import { CreateOrgPanel } from "@/components/app/auth-panel";
-import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
 import { Toaster } from "@/components/ui/sonner";
-import { BrandMark } from "@/components/shared/brand-mark";
 import { Landing } from "@/components/marketing/landing";
-import { AlertTriangle, RefreshCw } from "lucide-react";
-import { Spinner } from "@/components/ui/spinner";
+import { FullScreenLoader } from "@/components/app/full-screen-loader";
 
-function FullScreenLoader({ label }: { label?: string }) {
-  const { t } = useI18n(); // F-18: loading must be announced to assistive tech
-  return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background">
-      {/* Real platform logo (was a hand-rolled Sparkles chip — ISSUE-048). */}
-      <span className="animate-pulse">
-        <BrandMark size={48} rounded="rounded-2xl" />
-      </span>
-      {label ? (
-        <p className="text-sm text-muted-foreground">{label}</p>
-      ) : (
-        <div role="status" className="flex items-center justify-center">
-          <span className="sr-only">{t("common.loading")}</span>
-          <Spinner className="text-muted-foreground" />
-        </div>
-      )}
-    </div>
-  );
-}
+// The dashboard gate is code-split off the "/" entry (ISSUE-109 A3-12):
+// statically importing AppGate here pulled the entire app tree (AppShell,
+// recharts, markdown, table views — ~500KB+ gzip) into the landing's first
+// load for every signed-out visitor and crawler. ssr:false is safe because
+// AppGate's first paint was ALWAYS the FullScreenLoader (its ["me"] query
+// resolves client-side) — the signed-in experience is byte-identical, and
+// the loading fallback below is the very same component. The signed-out
+// render is supplied as the `fallback` prop (the landing) so the
+// stale-cookie degradation path keeps working.
+const AppGate = dynamic(() => import("@/components/app/app-gate").then((m) => m.AppGate), {
+  ssr: false,
+  loading: () => <FullScreenLoader />,
+});
 
 /** Bridges the i18n locale into the stock dialog/sheet sr-only close label. */
 function CloseLabelBridge({ children }: { children: React.ReactNode }) {
@@ -42,15 +31,10 @@ function CloseLabelBridge({ children }: { children: React.ReactNode }) {
   return <CloseLabelContext.Provider value={t("common.close")}>{children}</CloseLabelContext.Provider>;
 }
 
-// Landing is statically imported (NOT next/dynamic ssr:false): the signed-out
-// path now routes through LandingGate, which must SERVER-RENDER the landing
-// so crawlers index the full marketing content — the previous loader-first
-// SPA served an empty shell to bots (ISSUE-070). A dynamic ssr:false import
-// would drop the landing from SSR again; ssr:true would paint its loading
-// fallback on the client before the chunk arrives, conflicting with the
-// SSR'd markup (hydration mismatch). Cost: the marketing chunk joins the
-// "/" bundle for everyone — signed-out visitors downloaded it right after
-// hydration anyway; signed-in users pay one extra chunk on first load.
+// Landing stays statically imported (NOT next/dynamic ssr:false): the
+// signed-out path routes through LandingGate, which must SERVER-RENDER the
+// landing so crawlers index the full marketing content — the previous
+// loader-first SPA served an empty shell to bots (ISSUE-070).
 
 /**
  * Toasts live INSIDE the theme + i18n providers (QA-03): sonner reads only
@@ -71,81 +55,6 @@ function LocalizedToaster() {
 function RadixDirectionBridge({ children }: { children: React.ReactNode }) {
   const { dir } = useI18n();
   return <DirectionProvider dir={dir}>{children}</DirectionProvider>;
-}
-
-function AppGate() {
-  const { t } = useI18n();
-  const qc = useQueryClient();
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["me"],
-    queryFn: () => api.auth.me(),
-    staleTime: 60_000,
-  });
-  // Selector form: subscribing to the whole store re-rendered the gate (and
-  // everything under it) on ANY state change — sidebar toggles, nav, etc.
-  const user = useApp((s) => s.user);
-  const activeOrg = useApp((s) => s.activeOrg);
-  const setUser = useApp((s) => s.setUser);
-  const setActiveOrg = useApp((s) => s.setActiveOrg);
-
-  // A mid-session 401 drops the token inside api.request — reset the cached
-  // session here so the UI actually returns to the signed-out state.
-  React.useEffect(() => {
-    setUnauthorizedHandler(() => {
-      qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
-      useApp.getState().setUser(null);
-      useApp.getState().setActiveOrg(null, null);
-    });
-    return () => setUnauthorizedHandler(null);
-  }, [qc]);
-
-  React.useEffect(() => {
-    if (!data) return;
-    setUser(data.user);
-    const m = data.memberships?.find((x) => x.org.id === data.activeOrgId) ?? data.memberships?.[0];
-    setActiveOrgClientId(data.activeOrgId ?? null);
-    setActiveOrg(m?.org ?? null, m?.role ?? null);
-    // A signed-out state must not keep the previous session's ?view=… in the
-    // URL — the next login would otherwise boot-restore into that view
-    // instead of Overview (stale cross-session deep link). Deep-link tokens
-    // (?reset / ?invite / ?verified) are PRESERVED — the auth panel consumes
-    // them on mount and cleans them up itself.
-    if (!data.user && typeof window !== "undefined" && window.location.search) {
-      try {
-        const sp = new URLSearchParams(window.location.search);
-        if (sp.get("reset") || sp.get("invite") || sp.get("verified")) return;
-        window.history.replaceState(null, "", window.location.pathname);
-      } catch {
-        /* non-blocking cosmetic */
-      }
-    }
-  }, [data, setUser, setActiveOrg]);
-
-  if (isLoading) return <FullScreenLoader />;
-  if (isError)
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
-        <div className="w-full max-w-sm rounded-xl border bg-card p-6 text-center">
-          <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
-            <AlertTriangle className="size-6" aria-hidden />
-          </span>
-          <h2 className="mt-4 text-lg font-bold">{t("me.errorTitle")}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{t("me.errorDesc")}</p>
-          <Button className="mt-4" onClick={() => void refetch()}>
-            <RefreshCw className="size-4" aria-hidden />
-            {t("common.retry")}
-          </Button>
-        </div>
-      </div>
-    );
-  if (!user) return <LandingWithDemo />;
-  if (!activeOrg)
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
-        <CreateOrgPanel />
-      </div>
-    );
-  return <AppShell />;
 }
 
 function PublicDemoWidget() {
@@ -234,7 +143,10 @@ function LandingGate() {
   React.useEffect(() => {
     if (data?.user) setPromoted(true);
   }, [data]);
-  if (promoted) return <AppGate />;
+  // The dynamic AppGate carries the landing as its signed-out fallback: if
+  // the session vanishes mid-visit (401 sweep), the gate degrades straight
+  // back to the marketing page instead of a blank null.
+  if (promoted) return <AppGate fallback={<LandingWithDemo />} />;
   return <LandingWithDemo />;
 }
 
@@ -294,7 +206,9 @@ export function AppProviders({
 export default function AppRoot({ initialLang }: { initialLang: "ar" | "en" }) {
   return (
     <AppProviders initialLang={initialLang}>
-      <AppGate />
+      {/* Stale/invalid session cookie: the gate's me query resolves signed-out
+          and the landing takes over — identical to the pre-split behavior. */}
+      <AppGate fallback={<LandingWithDemo />} />
     </AppProviders>
   );
 }

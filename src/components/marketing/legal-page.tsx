@@ -91,7 +91,7 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
         {/* Body is the PRIMARY reading surface — foreground/80, not the muted
             secondary tone (long-form text at muted contrast was the audit's
             top reading-experience finding). Muted stays for metadata. */}
-        <article className="min-w-0 flex-1 space-y-4 text-[15px] leading-loose text-foreground/80">
+        <article className="min-w-0 flex-1 space-y-4 text-base leading-loose text-foreground/80">
           {parsed.map((p, i) =>
             p.isH2 ? (
               <h2 key={i} id={p.id} className="scroll-mt-24 text-lg font-bold text-foreground">

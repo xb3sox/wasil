@@ -6,7 +6,7 @@ import { BarChart3, Languages, ShieldCheck, Target, TrendingUp, Users, Wand2, ty
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { fmtNumber } from "@/lib/format";
-import { IconTile, Reveal, SectionHead, TILE_SURFACE } from "./shared";
+import { IconTile, Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 
 const FEATURES: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
   { icon: Languages, titleKey: "landing.feature1Title", descKey: "landing.feature1Desc" },
@@ -67,25 +67,28 @@ export function Features() {
     <section
       id="features"
       tabIndex={-1}
-      className="scroll-mt-24 border-t border-border/60 py-20 md:py-28 focus-visible:outline-none"
+      className="scroll-mt-24 py-20 md:py-28"
     >
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+      <div className={SECTION_WRAP}>
         <SectionHead
           eyebrow={t("landing.featuresEyebrow")}
           title={t("landing.featuresTitle")}
           sub={t("landing.featuresSub")}
         />
-        {/* Bento v2 (DESIGN-DECISIONS §2 #3): ONE wide show tile — the analytics
-            mock (md:col-span-2) — leads, the bilingual demo tile sits beside it,
-            and the four standard tiles alternate 2/1 spans so every lg row stays
-            gap-free. The mixed spans break the uniform card-grid monotony
-            (UX-RESEARCH §6.1) without inventing new section shapes. */}
+        {/* Bento v3 (ISSUE-108, message-driven order): the wide show tile is
+            feature2 — BUSINESS OUTCOMES — with the analytics mock, because
+            "what it achieves" leads over "what it is"; the Arabic-intelligence
+            demo tile (the core differentiator) sits beside it. The four
+            standard tiles (no-code, guardrails, teamwork, transparency)
+            alternate 2/1 spans so every lg row stays gap-free. The mixed
+            spans break the uniform card-grid monotony (UX-RESEARCH §6.1)
+            without inventing new section shapes. */}
         <div className="mt-12 grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
           <Reveal className="md:col-span-2">
             <article className={cn(SHOW_TILE, "p-6")}>
-              <IconTile icon={BarChart3} />
-              <h3 className="mt-4 text-lg font-bold">{t("landing.feature6Title")}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature6Desc")}</p>
+              <IconTile icon={Target} />
+              <h3 className="mt-4 text-lg font-bold">{t("landing.feature2Title")}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature2Desc")}</p>
               {/* Bars grow bottom-up, left→right in both directions (SVG is
                   never mirrored); the caption stays logical via text-end. */}
               <div className="mt-5 rounded-xl border border-border/70 bg-muted/30 p-4">
@@ -163,26 +166,29 @@ export function Features() {
                 <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
                   {t("landing.bentoArReply")}
                 </p>
-                {/* "Agent is composing" beat under the reply — mirrors the hero
-                    mock's TypingBubble. Reuses the shared .typing-dot loop
-                    (globals.css, already disabled under prefers-reduced-motion);
-                    nth-child delays need the dots as direct siblings.
+                {/* "Agent is composing" beat under the reply — echoes the hero
+                    mock's TypingBubble shape but is STATIC (one-ambient-motion
+                    law, A1-07: the hero chat demo is the page's only allowed
+                    loop). Resting opacities (40/70/100) give the dots a quiet
+                    rhythm with zero animation.
                     aria-hidden: nothing to announce. */}
                 <div
                   aria-hidden="true"
                   className="ms-auto flex items-center gap-1.5 rounded-2xl rounded-ee-md bg-primary/10 px-3.5 py-2.5"
                 >
-                  <span className="typing-dot size-1.5 rounded-full bg-primary/70" />
-                  <span className="typing-dot size-1.5 rounded-full bg-primary/70" />
-                  <span className="typing-dot size-1.5 rounded-full bg-primary/70" />
+                  <span className="size-1.5 rounded-full bg-primary/70 opacity-40" />
+                  <span className="size-1.5 rounded-full bg-primary/70 opacity-70" />
+                  <span className="size-1.5 rounded-full bg-primary/70 opacity-100" />
                 </div>
               </div>
             </article>
           </Reveal>
           {/* Standard tiles: static by law (ISSUE-089) — no card-hover lift on
               non-clickable content. The first and last tiles span 2 columns so
-              the lg rows pair 2+1 / 1+2 (and md fills its final row). */}
-          {FEATURES.slice(1, 5).map((f, i) => (
+              the lg rows pair 2+1 / 1+2 (and md fills its final row).
+              slice(2) = no-code, guardrails, teamwork, transparency — the
+              outcome and Arabic tiles above already took the show slots. */}
+          {FEATURES.slice(2).map((f, i) => (
             <Reveal
               key={f.titleKey}
               delay={(i % 3) * 0.07}

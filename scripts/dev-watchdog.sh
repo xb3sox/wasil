@@ -42,7 +42,12 @@
 
 LOG=/home/z/my-project/dev-watchdog.log
 PROJECT=/home/z/my-project
-URL=http://localhost:3000/
+# No trailing slash: prewarm joins "$URL$p" with p="/" — "http://localhost:3000/"
+# + "/" produced "//", and a raw GET // request line makes Next's SSR runtime
+# throw "TypeError: Invalid URL (input '//', base 'http://n')" into dev.log on
+# every restart+prewarm cycle (reproduced 2026-11-18; the request itself is
+# still answered with a correct 308 → /, only the log noise was wrong).
+URL=http://localhost:3000
 STANDALONE=$PROJECT/.next/standalone/server.js
 # Prod idles ~300MB; 1GB catches leaks with a wide margin. Legacy dev keeps
 # the D18 calibration (kernel kill observed at anon 1.848GB).

@@ -39,6 +39,9 @@ export const marketing = {
       trustPricing: "أسعار بالريال بلا مفاجآت",
       // Maps to the real TRIAL plan (priceSAR 0) — no invented offer.
       trustTrial: "تجربة مجانية",
+      // Structurally true (A1-14): the signup form has no card fields and
+      // billing is sandbox-only — the strongest verifiable trial trust chip.
+      trustNoCard: "بدون بطاقة ائتمانية",
 
       // ── Hero chat mock ─────────────────────────────────────────────
       chatAgentName: "وكيل واصل",
@@ -46,7 +49,6 @@ export const marketing = {
       chatAiChip: "وكيل ذكي",
       chatCite: "سياسة الشحن",
       chatLeadBadge: "عميل محتمل جديد",
-      chatTyping: "يكتب الآن…",
       chatInputPh: "اكتب رسالتك…",
       chatQ1: "كم سعر شحن الرياض؟",
       // ASCII hyphen in "2-3" (not en-dash): a bare en-dash between digits in an
@@ -58,16 +60,21 @@ export const marketing = {
       // U+200E (LRM) keeps "+1" a single LTR run: without it the bare sign
       // detaches and renders as "1+" next to the Arabic text.
       floatLead: "عميل محتمل جديد \u200E+1",
-      floatAppt: "موعد مطلوب",
       chatAria: "محادثة تجريبية توضح كيف يخدم وكيل واصل عملاءك",
+
+      // ── Hero echo layers (WhatsApp thread + console toast) ────────
+      heroEchoWaQ: "وصلني تأكيد الطلب؟",
+      heroEchoWaA: "أكيد! طلبك رقم 1042 قيد التجهيز — يوصلك غدًا.",
+      heroEchoToast: "موعد جديد — غدًا 4:30 م",
 
       // ── Facts band (product capabilities — not traction claims) ────
       fact1Value: "5 دقائق",
       fact1Label: "لإطلاق وكيلك الذكي",
       fact2Value: "24/7",
       fact2Label: "رد فوري على عملائك",
-      fact3Value: "عربي/إنجليزي",
-      fact3Label: "بلغة عميلك يرد",
+      fact3Value: "عربي + إنجليزي",
+      // Native VSO word order (A1-06) — was an EN calque ("بلغة عميلك يرد").
+      fact3Label: "يرد بلغة عميلك",
       fact4Value: "1 نقرة",
       fact4Label: "تسليم لموظف بشري",
 
@@ -78,10 +85,10 @@ export const marketing = {
         "للسوق السعودي من اليوم الأول: عربية أصيلة، إجراءات آمنة، وقياس واضح لما يحققه وكيلك.",
       howEyebrow: "كيف يعمل",
       howTitle: "من الصفر إلى وكيل يعمل — في أربع خطوات",
-      howSub: "لا تحتاج مبرمجًا ولا وقتًا طويلًا. جهّز وكيلك اليوم وواجّه عملاءك الليلة.",
+      howSub: "لا تحتاج مبرمجًا ولا وقتًا طويلًا. جهّز وكيلك اليوم ليستقبل عملاءك الليلة.",
       solutionsEyebrow: "الحلول",
       solutionsTitle: "وكيل واحد يخدم مجالك",
-      solutionsSub: "أمثلة حقيقية لكيفية عمل واصل في أنشطة سعودية مختلفة.",
+      solutionsSub: "أمثلة عملية لكيفية خدمة واصل لأنشطة سعودية مختلفة.",
       pricingEyebrow: "الأسعار",
       pricingTitle: "خطط واضحة تنمو مع نشاطك",
       pricingSub: "ابدأ مجانًا وارتقِ عندما يكبر نشاطك — بدون رسوم مخفية.",
@@ -94,7 +101,7 @@ export const marketing = {
       feature1Desc:
         "فصحى واضحة ولمسة سعودية، ودعم كامل للاتجاه من اليمين لليسار والتبديل بين اللغتين.",
       feature2Title: "نتائج أعمال لا مجرد محادثات",
-      feature2Desc: "يقيس العملاء المحتملين والمواعيد والحلول — تعرف ماذا أنجز وكيلك.",
+      feature2Desc: "كل محادثة تنتهي بنتيجة قابلة للقياس — عميل محتمل أو موعد أو حل.",
       feature3Title: "إنشاء بدون كود",
       feature3Desc: "صف نشاطك، أضف روابط صفحاتك أو أسئلة وأجوبة أو نصًا مباشرًا — وانتهى.",
       feature4Title: "إجراءات بضوابط آمنة",
@@ -131,6 +138,17 @@ export const marketing = {
       // mid-page ask between hero and comparison — UX-RESEARCH funnel fix).
       howCtaLine: "كل هذا بدون كود — وبدون اجتماعات تهيئة.",
 
+      // ── How-it-works product mock (wizard + playground) ──────────
+      howMockBadge: "معالج إنشاء الوكيل",
+      howMockStep: "الخطوة 3 من 4 — التجربة",
+      howMockNameLabel: "اسم النشاط",
+      howMockNameValue: "متجر الريف للتجهيزات",
+      howMockGoalLabel: "هدف الوكيل",
+      howMockGoalValue: "الرد على العملاء وجدولة الطلبات",
+      howMockPubState: "جاهز للنشر",
+      howMockPlayQ: "وش سياسة الاسترجاع؟",
+      howMockPlayA: "استرجاع خلال 14 يوم بغلافه الأصلي — أشرح لك الخطوات؟",
+
       // ── Solutions ──────────────────────────────────────────────────
       solEcomTitle: "التجارة الإلكترونية",
       solEcomDesc: "الرد على أسئلة الشحن والإرجاع والمنتجات + التقاط الطلبات.",
@@ -144,7 +162,7 @@ export const marketing = {
       // ASCII hyphen in "2-3": a bare en-dash between digits breaks the RTL number run.
       solEcomQ: "القميص متوفر بمقاس L؟ وكم مدة التوصيل؟",
       solEcomA: "متوفر! التوصيل 2-3 أيام و25 ر.س — تحب أكمّل طلبك؟",
-      solRealtorQ: "أبغى فيلا 4 غرف في الياسمين، ميزانيتي 2 مليون",
+      solRealtorQ: "أبغى فيلا 4 غرف في الياسمين، ميزانيتي مليونين",
       solRealtorA: "عندنا 3 فلل مطابقة — أرتّب لك معاينة بكرة بعد العصر؟",
       solProQ: "كم سعر استشارة تأسيس شركات؟",
       solProA: "300 ر.س للساعة — أحجز لك مع المستشار الثلاثاء 10 صباحًا؟",
@@ -160,54 +178,46 @@ export const marketing = {
       // ── Comparison vs global platforms (category-level, honest) ────
       cmpEyebrow: "المقارنة",
       cmpTitle: "واصل مقابل المنصات العالمية",
-      cmpSub:
-        "المنصات العالمية قوية، لكنها لم تُبن للسوق السعودي أولًا — واصل نعم. المقارنة عامة، مستندة لما تعلنه تلك المنصات على مواقعها الرسمية.",
+      cmpSub: "مقارنة عامة مستندة لما تعلنه المنصات العالمية على مواقعها — واصل بُني للسعودية أولًا.",
       cmpColWasil: "واصل",
       cmpColOthers: "منصات عالمية شائعة",
       cmpRow1Label: "اللغة",
-      cmpRow1Wasil: "عربي أولًا: يرد بالسعودي اللبق، وواجهة RTL أصلية بالكامل",
-      cmpRow1Others: "العربية غالبًا طبقة ترجمة عامة ضمن قائمة لغات",
+      cmpRow1Wasil: "عربي أولًا بلهجة سعودية لبقة — واجهة RTL أصلية",
+      cmpRow1Others: "العربية طبقة ترجمة عامة ضمن قائمة لغات",
       cmpRow2Label: "التسعير",
-      cmpRow2Wasil: "اشتراك شهري واضح بالريال — بلا نظام رصيد ولا رسوم مخفية",
-      cmpRow2Others: "رصيد بالدولار مع شحن تلقائي ورسوم إضافية (علامة تجارية، تخزين…)",
+      cmpRow2Wasil: "اشتراك شهري واضح بالريال — بلا رسوم مخفية",
+      cmpRow2Others: "رصيد بالدولار مع شحن تلقائي ورسوم إضافية",
       cmpRow3Label: "القنوات",
-      cmpRow3Wasil: "موقعك + واتساب من اليوم الأول",
-      cmpRow3Others: "قنوات إضافية تُفتح بمستويات أعلى أو رسوم إضافية",
+      cmpRow3Wasil: "موقعك من اليوم الأول، وواتساب بربط موجّه (وضع تجريبي حاليًا)",
+      cmpRow3Others: "قنوات إضافية تُفتح بمستويات أعلى أو برسوم",
       cmpRow4Label: "فريقك مع الذكاء",
-      cmpRow4Wasil: "صندوق وارد مشترك: الذكاء والبشر في نفس المحادثة بتسليم فوري",
-      cmpRow4Others: "الصندوق المشترك غالبًا مقفول في الخطط المتوسطة والعلوية",
+      cmpRow4Wasil: "صندوق وارد مشترك: الذكاء والبشر بتسليم فوري",
+      cmpRow4Others: "الصندوق المشترك مقفول في الخطط المتوسطة والعلوية",
       cmpRow5Label: "التجربة قبل الاشتراك",
-      cmpRow5Wasil: "جرّب وكيلًا حقيقيًا الآن على هذه الصفحة — قبل أي تسجيل",
-      cmpRow5Others: "العرض التجريبي غالبًا خلف نموذج تسجيل أو اجتماع",
+      cmpRow5Wasil: "جرّب وكيلًا حقيقيًا على هذه الصفحة قبل التسجيل",
+      cmpRow5Others: "العرض خلف نموذج تسجيل أو اجتماع",
       cmpRow6Label: "الإعداد",
-      cmpRow6Wasil: "5 دقائق، بدون كود، وبلا اجتماعات تهيئة",
-      cmpRow6Others: "التنفيذ غالبًا يحتاج اجتماعات إعداد أو مستشارًا",
+      cmpRow6Wasil: "5 دقائق، بدون كود ولا اجتماعات",
+      cmpRow6Others: "التنفيذ يحتاج اجتماعات إعداد أو مستشارًا",
       // Real column header for the capability list (the first header cell used
       // to repeat the first row's label — WAVE-F).
       cmpCapabilityHeader: "القدرة",
-      // Summary strip under the table — rendered from the actual row count.
-      cmpSummary: "{count} من {count} قدرات مضمّنة في واصل",
+      // Summary strip under the table — honest close instead of the hollow
+      // n-of-n stat (A1-27: every vendor table is n-of-n for itself).
+      cmpSummary: "كل ما سبق متحقق في واصل اليوم — جرّبه بنفسك قبل التسجيل.",
+      // Varied late-funnel CTA (A1-28) — the page said "ابدأ مجانًا" 5×.
+      cmpCta: "جرّب واصل مجانًا",
 
-      // ── Capabilities band (verified platform facts) ───────────────
-      capChannelsTitle: "قنوات وقدرات تعمل اليوم",
-      capChannelsSub: "كل ما يلي مدمج في المنتج — لا قوائم انتظار ولا وعد مستقبلي.",
+      // ── Capabilities (verified platform facts — used by Showcase) ─
       capWidget: "ويدجت الموقع",
-      capWhatsapp: "واتساب Cloud API",
       capApi: "API عام + Webhooks",
       capAppts: "طلبات المواعيد",
-      capActions: "إجراءات API مخصصة",
       capHandoff: "تسليم بشري فوري",
       capSecurityTitle: "أمان بمستوى المؤسسات",
-      capSecuritySub: "أساسيات تحمي بيانات نشاطك وبيانات عملائك.",
       capIsolation: "عزل كامل لبيانات كل نشاط",
       capRoles: "أدوار وصلاحيات دقيقة",
       capAudit: "سجل تدقيق",
       cap2fa: "تحقق بخطوتين (2FA)",
-      // Capabilities section heading — the band previously jumped straight to
-      // the two card h3s with no h2 in the document outline.
-      capsEyebrow: "المنصة",
-      capsTitle: "قنوات وأمان جاهزان من اليوم الأول",
-      capsSub: "قنوات تواصل مع عملائك، حماية بيانات نشاطك، وضوابط فريقك — كلها مفعّلة افتراضيًا في كل خطة.",
 
       // ── Showcase / integrations (absorbs the capabilities band) ────
       showEyebrow: "التكاملات والقنوات",
@@ -219,24 +229,32 @@ export const marketing = {
       showRow2Title: "واتساب جاهز للربط",
       showRow2Desc: "ربط موجّه عبر WhatsApp Business API — يعمل حاليًا في وضع التجربة حتى اكتمال اعتماد ميتا.",
       showRow3Desc: "مفاتيح API وويب هوك للأحداث: عميل محتمل جديد، تسليم لموظف، موعد جديد.",
-      showBilling: "فوترة جاهزة عبر Stripe",
+      // Payments status (A1-03): ONE canonical sentence — must not disagree
+      // with pricingNote ("الدفع يتطلب مزود مدفوعات سعودي (قريبًا)").
+      showBilling: "فوترة عبر Stripe — الدفع الفعلي قريبًا",
+
+      // ── Showcase mock samples (unique — never reused elsewhere) ──
+      showWaQ: "متى يوصل الطلب رقم 1042؟",
+      showWaA: "قيد التجهيز — يوصلك غدًا.",
+      showWidgetQ: "تقبلون مدى؟",
+      showWidgetA: "نعم — مدى وآبل باي وتحويل بنكي. أكمل طلبك؟",
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "مجانًا",
       // fmtSAR already renders the currency ("449 ر.س") — the unit adds only the cadence.
       priceUnit: "/ شهريًا",
-      priceUnitYear: "/ سنويًا",
       popularBadge: "الأكثر اختيارًا",
       pricingCta: "ابدأ الآن",
       // Per-plan CTA labels (WAVE-F): TRIAL opens the free plan; BUSINESS is
       // the sales path.
       planCtaTrial: "ابدأ مجانًا",
       planCtaSales: "تواصل مع المبيعات",
-      // Billing-cadence toggle — presentational; checkout stays monthly today.
-      billingMonthly: "شهري",
-      billingAnnual: "سنوي",
-      annualNote: "دفع سنوي — شهران مجانًا",
-      annualCheckoutNote: "الدفع حاليًا شهري عند الاشتراك — السعر السنوي المعروض يوفّر شهرين.",
+      // Static annual line (A1-04): the billing-cadence toggle was
+      // presentational-only (re-priced the cards while CTAs still subscribed
+      // monthly) — a control that visibly changes prices but changes nothing
+      // real reads as a dark pattern. The honest annual offer stays visible;
+      // the contact path is the enterprise mailto (pricingEnterpriseCta).
+      annualLine: "الخطة السنوية: شهران مجانًا",
       // First feature row on paid tiers (GROWTH/BUSINESS).
       planEscalation: "كل ما في {plan}، بالإضافة إلى:",
       pricingNote:
@@ -248,7 +266,7 @@ export const marketing = {
       // ── FAQ ────────────────────────────────────────────────────────
       faqQ1: "هل يفهم اللهجة السعودية؟",
       faqA1:
-        "يفهم الفصحى والعربية الشائعة ويرد بلغة العميل — وجرّبه في ساحة التجربة لترتفع دقته.",
+        "يفهم الفصحى والعربية الشائعة ويرد بلغة العميل — جرّبه في ساحة التجربة لتتأكد من دقته.",
       faqQ2: "كيف يتعلم الوكيل عن أعمالي؟",
       faqA2:
         "أضف روابط صفحاتك أو دله على موقعك أو أسئلة وأجوبة — يجيب من قاعدة معرفتك فقط ولا يخترع.",
@@ -280,14 +298,16 @@ export const marketing = {
       footerTop: "العودة للأعلى",
       // Real contact used by the pricing enterprise mailto — reused verbatim.
       footerContact: "تواصل معنا",
+      // Fresh closing line for the footer CTA tile (was an echo of
+      // finalTitle — copy duplication flagged in the ISSUE-108 audit).
+      footerCtaLine: "جرّب واصل مع عملائك اليوم.",
 
-      // ── TrustStrip (testimonials heading) ─────────────────────────
-      trustTitle: "ماذا يقول أصحاب الأعمال عن واصل؟",
-      trustAria: "آراء العملاء",
+      // ── Testimonials (mid-page proof) ─────────────────────────────
+      testiEyebrow: "آراء",
+      testiTitle: "كيف يخدم الوكيل أعمالًا مثل عملك",
+      testiSub: "كيف يخدم الوكيل أنشطة مشابهة — من المتجر إلى العيادة.",
+      // Disclosure for the illustrative persona quotes (honesty law).
       trustNote: "أمثلة توضيحية لأعمال مماثلة تستخدم وكلاء محادثة.",
-      // Marquee pause control (keyboard/AT pause — WCAG 2.2.2).
-      trustPause: "إيقاف حركة الاقتباسات",
-      trustPlay: "تشغيل حركة الاقتباسات",
 
       // ── Legal dialogs (explicit DRAFT) ─────────────────────────────
       legalDraftBadge: "مسودة للمراجعة القانونية",
@@ -301,6 +321,20 @@ export const marketing = {
       legalTermsTitle: "الشروط والأحكام",
       legalTermsBody:
         "هذه مسودة أولية تُعرض للمراجعة القانونية قبل النشر النهائي. توفّر واصل AI منصة لإنشاء وكلاء محادثة أذكياء يخدمون عملاءك، وتبقى مسؤولية دقة إجابات الوكيل ومحتوى مصادر المعرفة على النشاط المشترك. تُحدد حدود الاستخدام والاشتراكات في صفحة الأسعار، ويحق للمنصة إيقاف الحسابات المخالفة. ستُستكمل بنود الاسترجاع والإلغاء وحل النزاعات بعد إقرار النسخة النهائية.",
+
+      // ── SERP/share metadata (layout.tsx + secondary pages) ────────
+      // Single source of truth (A1-19/A1-23): layout.tsx imports these
+      // instead of hand-mirroring the hero copy — the mirror had already
+      // drifted (brand ×2, plural/singular mismatch).
+      metaTitle: "واصل AI | موظف ذكي يخدم عملاءك 24/7",
+      metaDescription:
+        "منصة سعودية أولًا لإنشاء وكلاء أذكياء يردون على عملائك بالعربية والإنجليزية، يجمعون العملاء المحتملين، ويحجزون المواعيد — عبر موقعك وواتساب.",
+      metaPrivacyTitle: "سياسة الخصوصية — واصل AI",
+      metaPrivacyDesc: "كيف تجمع واصل AI بياناتك وتستخدمها وتحميها — مسودة قيد المراجعة القانونية.",
+      metaTermsTitle: "الشروط والأحكام — واصل AI",
+      metaTermsDesc: "شروط استخدام منصة واصل AI وحدود الخدمة — مسودة قيد المراجعة القانونية.",
+      metaHelpTitle: "مركز المساعدة — واصل AI",
+      metaHelpDesc: "دليل استخدام واصل: إنشاء الوكلاء، مصادر المعرفة، القنوات، والفوترة.",
     },
   },
   en: {
@@ -335,6 +369,8 @@ export const marketing = {
       trustPricing: "Transparent SAR pricing",
       // Maps to the real TRIAL plan (priceSAR 0) — no invented offer.
       trustTrial: "Free trial",
+      // Structurally true (A1-14) — see the AR twin above.
+      trustNoCard: "No credit card required",
 
       // ── Hero chat mock ─────────────────────────────────────────────
       chatAgentName: "Wasil Agent",
@@ -342,7 +378,6 @@ export const marketing = {
       chatAiChip: "AI agent",
       chatCite: "Shipping policy",
       chatLeadBadge: "New lead captured",
-      chatTyping: "Typing…",
       chatInputPh: "Type a message…",
       chatQ1: "How much is shipping to Riyadh?",
       chatA1: "Shipping to Riyadh is SAR 25 and arrives in 2–3 business days — free delivery on orders over SAR 200.",
@@ -350,8 +385,12 @@ export const marketing = {
       chatA2: "Done! I've logged your request as a lead — our rep will contact you today to confirm the details.",
       floatWhatsapp: "WhatsApp connected",
       floatLead: "New lead +1",
-      floatAppt: "Appointment requested",
       chatAria: "Demo conversation showing how a Wasil agent serves customers",
+
+      // ── Hero echo layers (WhatsApp thread + console toast) ────────
+      heroEchoWaQ: "Did my order go through?",
+      heroEchoWaA: "Yes! Order 1042 is being prepared — it arrives tomorrow.",
+      heroEchoToast: "New appointment — tomorrow 4:30 PM",
 
       // ── Facts band ─────────────────────────────────────────────────
       fact1Value: "5 minutes",
@@ -373,7 +412,7 @@ export const marketing = {
       howSub: "No developer, no long setup. Prepare your agent today and let it greet your customers tonight.",
       solutionsEyebrow: "Solutions",
       solutionsTitle: "One agent that serves your industry",
-      solutionsSub: "Real examples of how Wasil works for different Saudi businesses.",
+      solutionsSub: "Practical examples of how Wasil serves different Saudi businesses.",
       pricingEyebrow: "Pricing",
       pricingTitle: "Clear plans that grow with your business",
       pricingSub: "Start free and upgrade as you grow — no hidden fees.",
@@ -386,8 +425,7 @@ export const marketing = {
       feature1Desc:
         "Clear formal Arabic with a warm Saudi tone, full right-to-left support, and Arabic/English switching.",
       feature2Title: "Business outcomes, not just conversations",
-      feature2Desc:
-        "Tracks leads, appointments, and resolutions — you know exactly what your agent achieved.",
+      feature2Desc: "Every conversation ends in a measurable outcome — a lead, an appointment, or a resolution.",
       feature3Title: "No-code setup",
       feature3Desc:
         "Describe your business, add page links, Q&A pairs, or direct text — done.",
@@ -410,7 +448,7 @@ export const marketing = {
       metricLeads: "Leads captured",
       metricAppts: "Appointment requests",
       bentoArQ: "Do you deliver to Dammam? How long does an order take?",
-      bentoArReply: "We deliver to Dammam in 2-3 business days — shipping is SAR 25. Want me to log your order?",
+      bentoArReply: "We deliver to Dammam in 2–3 business days — shipping is SAR 25. Want me to log your order?",
 
       // ── How it works ───────────────────────────────────────────────
       howStep1Title: "Create your agent",
@@ -426,6 +464,17 @@ export const marketing = {
       // mid-page ask between hero and comparison — UX-RESEARCH funnel fix).
       howCtaLine: "All of this without code — and without setup meetings.",
 
+      // ── How-it-works product mock (wizard + playground) ──────────
+      howMockBadge: "Agent builder",
+      howMockStep: "Step 3 of 4 — testing",
+      howMockNameLabel: "Business name",
+      howMockNameValue: "Al Reef Supplies Store",
+      howMockGoalLabel: "Agent goal",
+      howMockGoalValue: "Answer customers and schedule orders",
+      howMockPubState: "Ready to publish",
+      howMockPlayQ: "What's your return policy?",
+      howMockPlayA: "Returns within 14 days in original packaging — want me to walk you through it?",
+
       // ── Solutions ──────────────────────────────────────────────────
       solEcomTitle: "E-commerce",
       solEcomDesc: "Answers shipping, returns, and product questions + captures orders.",
@@ -437,7 +486,7 @@ export const marketing = {
       solApptDesc: "Clinics, salons, and training centers — appointment requests land with your team to organize.",
       // Mini chat scenarios shown inside each solution card.
       solEcomQ: "Is the shirt available in size L? How long is delivery?",
-      solEcomA: "Yes! Delivery in 2-3 days for SAR 25 — shall I complete your order?",
+      solEcomA: "Yes! Delivery in 2–3 days for SAR 25 — shall I complete your order?",
       solRealtorQ: "I want a 4-bedroom villa in Al Yasmin, budget SAR 2M",
       solRealtorA: "We have 3 matching villas — shall I arrange a viewing tomorrow afternoon?",
       solProQ: "How much is a company formation consultation?",
@@ -454,52 +503,44 @@ export const marketing = {
       // ── Comparison vs global platforms (category-level, honest) ────
       cmpEyebrow: "The comparison",
       cmpTitle: "Wasil vs global platforms",
-      cmpSub:
-        "Global platforms are strong — but none was built Saudi-first. Wasil was, from day one. Comparison is category-level, based on what those platforms publish on their own sites.",
+      cmpSub: "A category-level comparison based on what global platforms publish on their own sites — Wasil was built Saudi-first.",
       cmpColWasil: "Wasil",
       cmpColOthers: "Typical global platforms",
       cmpRow1Label: "Language",
-      cmpRow1Wasil: "Arabic-first: replies in warm Saudi dialect, native RTL UI end to end",
-      cmpRow1Others: "Arabic is often a generic translation layer inside a language list",
+      cmpRow1Wasil: "Arabic-first with a warm Saudi tone — native RTL UI",
+      cmpRow1Others: "Arabic is a generic translation layer in a language list",
       cmpRow2Label: "Pricing",
-      cmpRow2Wasil: "Flat monthly subscription in SAR — no credit meters, no hidden fees",
-      cmpRow2Others: "USD credits with auto-recharge and add-on fees (branding, storage…)",
+      cmpRow2Wasil: "Flat monthly SAR subscription — no hidden fees",
+      cmpRow2Others: "USD credits with auto-recharge and add-on fees",
       cmpRow3Label: "Channels",
-      cmpRow3Wasil: "Your website + WhatsApp from day one",
-      cmpRow3Others: "Extra channels unlocked on higher tiers or paid add-ons",
+      cmpRow3Wasil: "Your website from day one + guided WhatsApp setup (sandbox today)",
+      cmpRow3Others: "Extra channels gated to higher tiers or add-ons",
       cmpRow4Label: "Your team + AI",
-      cmpRow4Wasil: "Shared inbox: AI and humans in the same conversation with instant handoff",
-      cmpRow4Others: "The shared inbox is often gated to mid and top tiers",
+      cmpRow4Wasil: "Shared inbox: AI and humans, instant handoff",
+      cmpRow4Others: "Shared inbox gated to mid and top tiers",
       cmpRow5Label: "Try before paying",
-      cmpRow5Wasil: "Chat with a real agent on this page right now — before any signup",
-      cmpRow5Others: "The demo usually sits behind a signup form or a sales call",
+      cmpRow5Wasil: "Try a real agent on this page — before any signup",
+      cmpRow5Others: "Demos sit behind a signup form or sales call",
       cmpRow6Label: "Setup",
-      cmpRow6Wasil: "5 minutes, no code, no onboarding calls",
-      cmpRow6Others: "Rollouts often need setup calls or a consultant",
+      cmpRow6Wasil: "5 minutes, no code, no setup calls",
+      cmpRow6Others: "Rollouts need setup calls or a consultant",
       // Real column header for the capability list — see the AR twin above.
       cmpCapabilityHeader: "Capability",
-      cmpSummary: "{count} of {count} capabilities included",
+      // Summary strip — honest close, see the AR twin above (A1-27).
+      cmpSummary: "Every capability above ships in Wasil today — try it before you sign up.",
+      // Varied late-funnel CTA (A1-28) — see the AR twin above.
+      cmpCta: "Try Wasil free",
 
-      // ── Capabilities band (verified platform facts) ───────────────
-      capChannelsTitle: "Channels and capabilities that work today",
-      capChannelsSub: "Everything below ships in the product — no waitlists, no future promises.",
+      // ── Capabilities (verified platform facts — used by Showcase) ─
       capWidget: "Website widget",
-      capWhatsapp: "WhatsApp Cloud API",
       capApi: "Public API + Webhooks",
       capAppts: "Appointment requests",
-      capActions: "Custom API actions",
       capHandoff: "Instant human handoff",
       capSecurityTitle: "Enterprise-grade security",
-      capSecuritySub: "Fundamentals that protect your business data and your customers' data.",
       capIsolation: "Full per-business data isolation",
       capRoles: "Roles and fine-grained permissions",
       capAudit: "Audit log",
       cap2fa: "Two-factor authentication (2FA)",
-      // Capabilities section heading — the band previously jumped straight to
-      // the two card h3s with no h2 in the document outline.
-      capsEyebrow: "Platform",
-      capsTitle: "Channels and security, ready from day one",
-      capsSub: "Customer channels, business data protection, and team controls — enabled by default on every plan.",
 
       // ── Showcase / integrations (absorbs the capabilities band) ────
       showEyebrow: "Channels & integrations",
@@ -511,23 +552,26 @@ export const marketing = {
       showRow2Title: "WhatsApp-ready connection",
       showRow2Desc: "Guided setup via the WhatsApp Business API — currently in sandbox mode until Meta approval completes.",
       showRow3Desc: "API keys and webhooks for events: new lead, human escalation, new appointment.",
-      showBilling: "Stripe-ready billing",
+      // Payments status (A1-03) — must agree with pricingNote; see the AR twin.
+      showBilling: "Billing on Stripe — live payments coming soon",
+
+      // ── Showcase mock samples (unique — never reused elsewhere) ──
+      showWaQ: "When does order 1042 arrive?",
+      showWaA: "It's being prepared — arriving tomorrow.",
+      showWidgetQ: "Do you accept mada?",
+      showWidgetA: "Yes — mada, Apple Pay, and bank transfer. Shall I complete your order?",
 
       // ── Pricing ────────────────────────────────────────────────────
       priceFree: "Free",
       // fmtSAR already renders the currency ("SAR 449") — the unit adds only the cadence.
       priceUnit: "/ month",
-      priceUnitYear: "/ year",
       popularBadge: "Most popular",
       pricingCta: "Get started",
       // Per-plan CTA labels — see the AR twin above.
       planCtaTrial: "Start free",
       planCtaSales: "Contact sales",
-      // Billing-cadence toggle — presentational; checkout stays monthly today.
-      billingMonthly: "Monthly",
-      billingAnnual: "Annual",
-      annualNote: "Annual — 2 months free",
-      annualCheckoutNote: "Checkout is billed monthly today — the annual figure shown saves 2 months.",
+      // Static annual line (A1-04) — see the AR twin above.
+      annualLine: "Annual plan: 2 months free",
       // First feature row on paid tiers (GROWTH/BUSINESS).
       planEscalation: "Everything in {plan}, plus:",
       pricingNote:
@@ -572,14 +616,17 @@ export const marketing = {
       footerTop: "Back to top",
       // Real contact used by the pricing enterprise mailto — reused verbatim.
       footerContact: "Contact us",
+      // Fresh closing line for the footer CTA tile — see the AR twin above.
+      footerCtaLine: "Try Wasil with your customers today.",
 
-      // ── TrustStrip (testimonials heading) ─────────────────────────
-      trustTitle: "What business owners say about Wasil",
-      trustAria: "Customer testimonials",
-      trustNote: "Illustrative examples from businesses like those we serve.",
-      // Marquee pause control — see the AR twin above.
-      trustPause: "Pause quote motion",
-      trustPlay: "Play quote motion",
+      // ── Testimonials (mid-page proof) ─────────────────────────────
+      testiEyebrow: "Voices",
+      testiTitle: "How the agent serves businesses like yours",
+      testiSub: "How the agent serves similar businesses — from stores to clinics.",
+      // Disclosure for the illustrative persona quotes (honesty law) — mirrors
+      // the AR twin's claim-free phrasing (A1-05: "on Wasil"/"we serve"
+      // asserted a customer base the page cannot back).
+      trustNote: "Illustrative examples of similar businesses using AI chat agents.",
 
       // ── Legal dialogs (explicit DRAFT) ─────────────────────────────
       legalDraftBadge: "Draft — pending legal review",
@@ -592,6 +639,17 @@ export const marketing = {
       legalTermsTitle: "Terms of Service",
       legalTermsBody:
         "This is an initial draft shown for legal review before final publication. Wasil AI provides a platform for creating AI conversation agents that serve your customers; responsibility for the agent's answer accuracy and knowledge content remains with the subscribing business. Usage limits and subscriptions are defined on the pricing page, and the platform may suspend violating accounts. Refund, cancellation, and dispute clauses will be completed once the final version is approved.",
+
+      // ── SERP/share metadata — see the AR twin above (A1-19/A1-23). ──
+      metaTitle: "Wasil AI — Hire an AI employee that serves your customers 24/7",
+      metaDescription:
+        "Answers your customers from your own knowledge, captures leads, books appointments, and hands over to your team — on your website and WhatsApp.",
+      metaPrivacyTitle: "Privacy Policy — Wasil AI",
+      metaPrivacyDesc: "How Wasil AI collects, uses, and protects your data — draft pending legal review.",
+      metaTermsTitle: "Terms of Service — Wasil AI",
+      metaTermsDesc: "Terms of using the Wasil AI platform and service limits — draft pending legal review.",
+      metaHelpTitle: "Help Center — Wasil AI",
+      metaHelpDesc: "Guide to using Wasil: agents, knowledge sources, channels, and billing.",
     },
   },
 } as const;
@@ -660,3 +718,17 @@ export const TRUST_QUOTES: TrustQuote[] = [
     role: { ar: "مديرة مكتب استشارات", en: "Consulting office manager" },
   },
 ];
+
+// ── Shared FAQ key list ───────────────────────────────────────────────
+// The FAQ pairs the landing renders (sections/faq.tsx) AND the FAQPage
+// JSON-LD mirrors (lib/server/seo.ts) — one exported list so the schema can
+// never drift from the rendered accordion (ISSUE-109: both files used to
+// hand-maintain their own copy of this list).
+export const FAQ_KEYS = [
+  { q: "faqQ1", a: "faqA1" },
+  { q: "faqQ2", a: "faqA2" },
+  { q: "faqQ3", a: "faqA3" },
+  { q: "faqQ4", a: "faqA4" },
+  { q: "faqQ5", a: "faqA5" },
+  { q: "faqQ6", a: "faqA6" },
+] as const;

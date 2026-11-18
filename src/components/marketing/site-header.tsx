@@ -23,7 +23,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { useI18n } from "@/lib/i18n";
-import { scrollToSection } from "./sections/shared";
+import { prefersReducedMotion, scrollToSection } from "./sections/shared";
 
 // Single source of truth for the landing anchors — the footer maps its
 // product column from this export too (WAVE-F: the two lists used to drift).
@@ -46,13 +46,6 @@ export const NAV_ITEMS = [
  */
 export function isPlainLeftClick(e: React.MouseEvent<HTMLAnchorElement>): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) {
@@ -181,7 +174,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
       {/* Header compresses one step once scrolled (h-16 → h-14, WAVE-F). */}
       <div
         className={cn(
-          "mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 transition-[height] duration-300",
+          "mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 transition-[height] duration-300 sm:px-6",
           scrolled ? "h-14" : "h-16",
         )}
       >
@@ -195,7 +188,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           <span className="text-lg font-bold tracking-tight rtl:tracking-normal">{t("brand")}</span>
         </button>
 
-        <nav aria-label={t("landing.a11yMainNav")} className="hidden items-center gap-1 md:flex">
+        <nav aria-label={t("landing.a11yMainNav")} className="hidden items-center gap-1 lg:flex">
           {NAV_ITEMS.map((item) => {
             const active = activeId === item.id;
             return (
@@ -215,7 +208,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                 }}
                 aria-current={active ? "location" : undefined}
                 className={cn(
-                  "relative rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  "relative whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                   active ? "text-foreground" : "text-muted-foreground",
                 )}
               >
@@ -246,10 +239,13 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           >
             {mounted ? themeIcons : themePlaceholder}
           </Button>
+          {/* A1-09/A2-05: the bare sm ghost measured 28px tall — 44px touch
+              target on mobile, sm:h-9 (36px) matching the theme toggle's
+              desktop scale. */}
           <Button
             variant="ghost"
             size="sm"
-            className="font-bold"
+            className="h-11 px-3 font-bold sm:h-9"
             aria-label={t("landing.a11yLang")}
             onClick={() => setLang(lang === "ar" ? "en" : "ar")}
           >
@@ -277,8 +273,10 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                 variant="ghost"
                 size="icon"
                 // R3 (FE-2): the hamburger missed the touch-target sweep —
-                // 44px on mobile, desktop scale preserved, hidden ≥md.
-                className="size-11 sm:size-9 md:hidden"
+                // 44px on mobile, desktop scale preserved, hidden ≥lg (in
+                // lockstep with the desktop nav — A1-01: at md the row
+                // clipped the "Start free" CTA at 768px).
+                className="size-11 sm:size-9 lg:hidden"
                 aria-label={t("landing.a11yMainNav")}
               >
                 <Menu className="size-5" aria-hidden />

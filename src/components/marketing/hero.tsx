@@ -1,7 +1,6 @@
 "use client";
 // Landing hero — headline, CTAs, trust chips, and the animated chat mock.
 
-import * as React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, MessageCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -9,16 +8,20 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { HeroChat } from "./hero-chat";
+import { openDemoWidget } from "./sections/shared";
 
-// Proof chips under the CTAs — W1 condenses five pills to three (DESIGN-
+// Proof chips under the CTAs — W1 condensed five pills to three (DESIGN-
 // DECISIONS §2 row 1): the offer (real TRIAL plan, priceSAR 0), the mechanism
-// (no-code builder), the differentiator (transparent SAR pricing). The
-// capability chips (WhatsApp/appointments) are gone — the merged proof band
-// directly below now owns the capability facts, killing the duplicate
+// (no-code builder), the differentiator (transparent SAR pricing). A1-14
+// added the 4th chip — trustNoCard (no card fields on the signup form,
+// sandbox-only billing): the strongest verifiable trial objection closer.
+// The capability chips (WhatsApp/appointments) are gone — the merged proof
+// band directly below now owns the capability facts, killing the duplicate
 // adjacency documented in UX-RESEARCH §6.3 (O2: bilingual claim appeared 4×
 // in one scroll). Dict keys stay untouched.
 const TRUST_KEYS = [
   "landing.trustTrial",
+  "landing.trustNoCard",
   "landing.trustNoCode",
   "landing.trustPricing",
 ] as const;
@@ -27,15 +30,6 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
   const reduce = useReducedMotion();
-
-  // Demo-widget launcher — mirrored by FinalCta's secondary CTA (WAVE-F):
-  // same public window bridge, same auth fallback when the widget hasn't
-  // booted.
-  const openDemoWidget = React.useCallback(() => {
-    const w = window as unknown as { WasilWidget?: { open?: () => void } };
-    if (w.WasilWidget?.open) w.WasilWidget.open();
-    else onAuth();
-  }, [onAuth]);
 
   return (
     <section id="top" className="relative scroll-mt-24 overflow-hidden">
@@ -66,13 +60,18 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
       />
       {/* Blur blobs live in a clipped containment layer so they can never
           bleed past the hero onto the proof band — one overflow boundary
-          instead of relying on the section's own paint order. */}
+          instead of relying on the section's own paint order. ISSUE-108: a
+          third ground-level blob deepens the teal mesh (gradient-craft
+          backdrop v2 — token colors only, still theme-adaptive). */}
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl" />
         <div className="absolute top-40 end-[5%] size-72 rounded-full bg-accent/40 blur-3xl" />
+        <div className="absolute -bottom-24 start-[30%] size-80 rounded-full bg-primary/[0.07] blur-3xl" />
       </div>
 
-      <div className="relative mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 px-4 pb-14 pt-10 md:pb-20 md:pt-16 lg:grid-cols-2">
+      {/* ISSUE-108 D36b: the hero joins the page-wide 6xl content spine
+          (was 7xl — the only section wider than every other; equal-edges law). */}
+      <div className="relative mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-12 px-4 pb-12 pt-10 sm:px-6 md:pb-14 md:pt-14 lg:grid-cols-2">
         <div className="text-center lg:text-start">
           {/* Live-status pill (pattern from the registry conversion heroes):
               solid success dot. The animate-ping loop was dropped with the
@@ -138,13 +137,16 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             {/* "Try the agent" opens the embedded public demo widget that
                 floats on this page — it used to open the auth dialog instead,
                 which was both surprising (wrong target) and redundant (the
-                widget was right there). Falls back to auth if the widget
-                hasn't booted (blocked script, slow network). */}
+                widget was right there). Uses the shared launcher from
+                sections/shared (the final CTA's secondary button mirrors
+                this one, WAVE-F); falls back to the SIGN-UP form if the
+                widget hasn't booted (blocked script, slow network) — a try
+                intent must not dead-end on the sign-in form. */}
             <Button
               size="lg"
               variant="outline"
               className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm"
-              onClick={openDemoWidget}
+              onClick={() => openDemoWidget(onAuth)}
             >
               <MessageCircle aria-hidden />
               {t("landing.ctaDemo")}

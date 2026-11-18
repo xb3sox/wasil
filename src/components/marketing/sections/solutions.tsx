@@ -6,7 +6,7 @@ import { Briefcase, Building2, CalendarCheck, ShoppingCart, type LucideIcon } fr
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { IconTile, Reveal, SectionHead, TILE_SURFACE } from "./shared";
+import { IconTile, Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 
 const SOLUTIONS: {
   icon: LucideIcon;
@@ -32,19 +32,22 @@ export function Solutions() {
     <section
       id="solutions"
       tabIndex={-1}
-      className="scroll-mt-24 border-t border-border/60 py-20 md:py-28 focus-visible:outline-none"
+      className="scroll-mt-24 border-t border-border/60 py-20 md:py-28"
     >
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+      <div className={SECTION_WRAP}>
         <SectionHead
           eyebrow={t("landing.solutionsEyebrow")}
           title={t("landing.solutionsTitle")}
           sub={t("landing.solutionsSub")}
         />
-        {/* sm pairs / xl quads — four-up at lg squeezed the Q/A exchange into
-            ~250px columns; two-up reads, xl restores the density (WAVE-F).
-            The pair floor now starts at sm (was md) with the wider max-w-6xl
-            grid, so phones get the readable 2-up earlier. */}
-        <div className="mt-12 grid gap-4 sm:grid-cols-2 md:gap-6 xl:grid-cols-4">
+        {/* ISSUE-108: pairs at every ≥sm breakpoint (was 4-up at xl) — the
+            4-across row squeezed the Q/A exchanges into ~250px columns and
+            made four identical tall cards read as one template (R2 audit:
+            "most monotonous grammar on the page"). The 2×2 gives every
+            vertical's unique scenario room to breathe; the showcase section
+            below no longer repeats the e-commerce sample, so each pair now
+            appears exactly once on the page. */}
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 md:gap-6">
           {SOLUTIONS.map((s, i) => (
             <Reveal key={s.titleKey} delay={i * 0.06} className="h-full">
               <article className={cn(TILE_SURFACE, "flex flex-col p-6")}>
@@ -68,7 +71,7 @@ export function Solutions() {
                     like everyone else (ISSUE-089 audit). Mixed-direction
                     strings carry their own bidi marks in the dicts. */}
                 <div className="mt-auto flex flex-col gap-2 pt-5">
-                  <p className="w-fit max-w-[85%] rounded-2xl rounded-ss-sm bg-muted px-3 py-2 text-sm leading-relaxed">
+                  <p className="w-fit max-w-[85%] rounded-2xl rounded-ss-sm border bg-card px-3 py-2 text-sm leading-relaxed shadow-sm">
                     {t(s.qKey)}
                   </p>
                   <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-se-sm border border-primary/20 bg-primary/10 px-3 py-2 text-sm leading-relaxed text-foreground">

@@ -34,7 +34,8 @@ import {
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
 import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
-import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, StatCard, UsageMeter } from "@/components/shared/ui-bits";
+import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, UsageMeter } from "@/components/shared/ui-bits";
+import { StatCard } from "@/components/shared/stat-card";
 import { DataTable } from "@/components/shared/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";

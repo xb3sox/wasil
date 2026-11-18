@@ -140,15 +140,17 @@ export function HeroChat() {
   const reduce = useReducedMotion();
   const animate = !reduce;
 
-  // visible=1: the opener (SCRIPT[0]) is on screen at FIRST PAINT. Starting
-  // at 0 left a blank bubble area for THINK_MS + TYPING_MS before the opener
-  // appeared — the card read as broken/empty on load. The progressive
-  // cadence (typing → next line) therefore starts from line 2.
-  const [visible, setVisible] = React.useState(1);
+  // visible=2: the opener exchange (SCRIPT[0..1] — customer question + AI
+  // answer) is on screen at FIRST PAINT, and the loop restarts back on 2.
+  // Starting at 1 left one lonely bubble bottom-anchored in a ~340px feed
+  // for THINK_MS + TYPING_MS — the card read as broken/empty on load (VLM
+  // review, ISSUE-108). The progressive cadence (typing → next line)
+  // therefore starts from line 3.
+  const [visible, setVisible] = React.useState(2);
   const [typing, setTyping] = React.useState<Side | null>(null);
   // Loop-restart state machine: hold → fade the last exchange (~300ms) →
-  // restart on line 1 (never empty). Reduced-motion users take the static
-  // script path and never enter this state (WAVE-F).
+  // restart on the opener exchange (never empty). Reduced-motion users take
+  // the static script path and never enter this state (WAVE-F).
   const [exiting, setExiting] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -168,10 +170,11 @@ export function HeroChat() {
         return () => clearTimeout(timer);
       }
       // Fading — clear once the opacity transition has run its course.
-      // Restart on line 1, never 0: a 0 reset would repaint the blank-card
-      // state mid-loop (same bug as the first paint, see useState above).
+      // Restart on the opener EXCHANGE (line 2), never 0: a 0 reset would
+      // repaint the blank-card state mid-loop (same bug as the first
+      // paint, see useState above).
       const timer = setTimeout(() => {
-        setVisible(1);
+        setVisible(2);
         setExiting(false);
       }, LOOP_FADE_MS);
       return () => clearTimeout(timer);
@@ -201,52 +204,45 @@ export function HeroChat() {
   const shown = SCRIPT.slice(0, visible);
 
   return (
-    <div className="relative mx-auto w-full max-w-md px-3 py-4 lg:max-w-lg">
-      {/* Ambient glow + offset card echoes (decorative depth stack). Absolute
-          siblings painted BEFORE the card in DOM order, so the mock sits on
-          top without z-index games; rotations mirror via the rtl: variant. */}
+    <div className="relative mx-auto w-full max-w-md lg:max-w-lg">
+      {/* Ambient glow behind the whole stack (decorative). */}
       <div
         aria-hidden
-        className="absolute -inset-x-2 top-10 bottom-0 rounded-[2.5rem] bg-primary/10 blur-2xl"
+        className="absolute -inset-x-2 top-16 bottom-4 rounded-[2.5rem] bg-primary/10 blur-2xl"
       />
+      {/* Echo 1 — WhatsApp thread, in flow ABOVE the main card (ISSUE-108
+          D36a, showcase layering geometry after two VLM rounds: absolute
+          same-footprint echoes were invisible; absolute peeking corners
+          read accidental). The overlap is deliberate and content-safe: the
+          main card's -mt-8 rise only ever covers this card's reserved
+          bottom padding (pb-9), so the channel header and both bubbles
+          stay fully legible. Rotations mirror via the rtl: variant;
+          aria-hidden: decorative depth — the role="img" chat mock carries
+          the a11y story. */}
       <div
         aria-hidden
-        className="absolute inset-x-3 top-4 bottom-4 -rotate-1 translate-y-3.5 rounded-2xl border bg-card/60 rtl:rotate-1"
-      />
-      <div
-        aria-hidden
-        className="absolute inset-x-3 top-4 bottom-4 rotate-1 translate-y-2 rounded-2xl border bg-card/85 rtl:-rotate-1"
-      />
+        className="relative z-0 w-[88%] -rotate-2 overflow-hidden rounded-2xl border bg-card/70 shadow-md rtl:rotate-2"
+      >
+        <div className="flex items-center gap-2 border-b bg-primary/10 px-3 py-2">
+          <MessageCircle className="size-3.5 shrink-0 text-primary" />
+          <p className="truncate text-xs font-bold">{t("landing.floatWhatsapp")}</p>
+          <span className="ms-auto size-1.5 shrink-0 rounded-full bg-success" />
+        </div>
+        <div className="flex flex-col gap-1.5 p-3 pb-9">
+          <p className="w-fit max-w-[80%] rounded-xl rounded-es-sm bg-muted px-2.5 py-1.5 text-xs leading-relaxed">
+            {t("landing.heroEchoWaQ")}
+          </p>
+          <p className="ms-auto w-fit max-w-[80%] rounded-xl rounded-ee-sm bg-primary/15 px-2.5 py-1.5 text-xs leading-relaxed">
+            {t("landing.heroEchoWaA")}
+          </p>
+        </div>
+      </div>
 
-      {/* Floating channel badges — insets keep them inside this padded wrapper
-          (the abs-pos containing block is the padding box), so they overlap
-          the card edge without ever leaving the wrapper at 390px widths. */}
-      <FloatBadge
-        icon={MessageCircle}
-        label={t("landing.floatWhatsapp")}
-        className="-top-4 end-2 hidden sm:flex"
-        delay={0.5}
-        animate={animate}
-      />
-      <FloatBadge
-        icon={UserPlus}
-        label={t("landing.floatLead")}
-        className="top-1/4 start-0 hidden lg:flex"
-        delay={1.1}
-        animate={animate}
-      />
-      <FloatBadge
-        icon={CalendarCheck}
-        label={t("landing.floatAppt")}
-        className="-bottom-4 start-4 hidden sm:flex"
-        delay={1.7}
-        animate={animate}
-      />
-
+      {/* Main chat card — rises over the WhatsApp echo's reserved band. */}
       <div
         aria-label={t("landing.chatAria")}
         role="img"
-        className="relative overflow-hidden rounded-2xl border bg-card shadow-2xl"
+        className="relative z-10 -mt-8 overflow-hidden rounded-2xl border bg-card shadow-2xl"
       >
         {/* Chat header */}
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-3">
@@ -270,7 +266,7 @@ export function HeroChat() {
         {/* Messages */}
         <div
           ref={scrollRef}
-          className="scroll-slim flex h-[min(340px,42dvh)] flex-col gap-2.5 overflow-y-auto p-4 transition-opacity duration-300 sm:h-[min(360px,44dvh)]"
+          className="scroll-slim flex h-[min(296px,42dvh)] flex-col gap-2.5 overflow-y-auto px-4 pt-4 pb-5 transition-opacity duration-300 sm:h-[min(320px,44dvh)]"
           style={{ opacity: exiting ? 0 : undefined }}
         >
           {/* Bottom-anchored like a real chat feed: the mt-auto spacer eats the
@@ -328,6 +324,49 @@ export function HeroChat() {
             <span className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
               <SendHorizontal className="size-4 flip-rtl" />
             </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Floating outcome badge — ONE remains (new-lead capture, lg only):
+          the WhatsApp and appointment badges retired with the echo redesign
+          (their content now lives in the echo cards — no duplicated
+          semantics stacked on one card). Anchored at the main card's UPPER
+          end band — the feed is bottom-anchored, so above the first bubble
+          the end edge is clear copy (VLM round 3: the mid-card anchor sat on
+          the AI bubble's text). */}
+      <FloatBadge
+        icon={UserPlus}
+        label={t("landing.floatLead")}
+        className="top-[22%] end-[-8px] hidden lg:flex"
+        delay={1.1}
+        animate={animate}
+      />
+
+      {/* Echo 2 — operator console, in flow BELOW the main card, offset to
+          the end edge: the -mt-3 rise covers only the composer's own p-3
+          bottom padding (the send pill stays clear), so the card reads as a
+          deliberate foreground layer. Content: status header, the real
+          webhook event-stream line, and the appointment toast — the
+          agent's outcomes landing in the console. */}
+      <div
+        aria-hidden
+        className="relative z-20 -mt-3 ms-auto w-[72%] rotate-2 overflow-hidden rounded-2xl border bg-card/85 shadow-lg rtl:-rotate-2"
+      >
+        <div className="flex items-center gap-2 border-b bg-muted/50 px-3 py-2">
+          <span className="size-2 shrink-0 rounded-full bg-success" />
+          <p className="truncate text-xs font-bold">{t("landing.chatAgentName")}</p>
+        </div>
+        <div className="flex flex-col gap-2 p-3">
+          {/* Real event-stream line (the same shipped webhook event the
+              showcase API fragment shows — lead.created; no invented
+              events). Mono + dir=ltr: code is direction-neutral. */}
+          <p dir="ltr" className="font-mono text-2xs leading-relaxed text-muted-foreground">
+            webhook: lead.created · 200 OK
+          </p>
+          <div className="flex items-center gap-2 rounded-xl border border-success/25 bg-success/10 px-3 py-2.5">
+            <CalendarCheck className="size-4 shrink-0 text-success" />
+            <p className="text-xs font-semibold">{t("landing.heroEchoToast")}</p>
           </div>
         </div>
       </div>

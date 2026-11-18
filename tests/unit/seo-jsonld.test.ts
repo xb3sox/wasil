@@ -46,7 +46,7 @@ describe("landing JSON-LD", () => {
     ]);
   });
 
-  it("SoftwareApplication offers mirror PLANS — SAR prices, no Enterprise", () => {
+  it("SoftwareApplication offers mirror the PAID PLANS — SAR prices, no Enterprise, no zero-price trial", () => {
     const doc = parse(buildLandingJsonLd("en"));
     const app = node(doc, "SoftwareApplication");
     const offers = app.offers as Array<{
@@ -55,10 +55,12 @@ describe("landing JSON-LD", () => {
       price: number;
       priceCurrency: string;
     }>;
-    expect(offers).toHaveLength(4);
-    expect(offers.every((o) => o["@type"] === "Offer" && o.priceCurrency === "SAR")).toBe(true);
+    // ISSUE-109 A1-23: TRIAL (priceSAR 0) was dropped from offers — a 0-price
+    // Offer advertises "Free" rich treatment for a SaaS with a paid ladder.
+    // The free trial stays fully explained on the page (FAQ Q6).
+    expect(offers).toHaveLength(3);
+    expect(offers.every((o) => o["@type"] === "Offer" && o.priceCurrency === "SAR" && o.price > 0)).toBe(true);
     expect(offers.map((o) => o.price)).toEqual([
-      PLANS.TRIAL.priceSAR,
       PLANS.STARTER.priceSAR,
       PLANS.GROWTH.priceSAR,
       PLANS.BUSINESS.priceSAR,
@@ -76,9 +78,11 @@ describe("landing JSON-LD", () => {
       name: string;
       acceptedAnswer: { "@type": string; text: string };
     }>;
-    expect(questions).toHaveLength(5);
+    expect(questions).toHaveLength(6);
     expect(questions[0]!.name).toBe(marketing.ar.landing.faqQ1);
     expect(questions[0]!.acceptedAnswer.text).toBe(marketing.ar.landing.faqA1);
+    expect(questions[5]!.name).toBe(marketing.ar.landing.faqQ6);
+    expect(questions[5]!.acceptedAnswer.text).toBe(marketing.ar.landing.faqA6);
     expect(
       questions.every((q) => q["@type"] === "Question" && q.acceptedAnswer["@type"] === "Answer"),
     ).toBe(true);
@@ -87,8 +91,19 @@ describe("landing JSON-LD", () => {
   it("FAQPage questions mirror the rendered EN marketing dict", () => {
     const doc = parse(buildLandingJsonLd("en"));
     const faq = node(doc, "FAQPage");
-    const questions = faq.mainEntity as Array<{ name: string }>;
-    expect(questions[4]!.name).toBe(marketing.en.landing.faqQ5);
+    const questions = faq.mainEntity as Array<{
+      name: string;
+      acceptedAnswer: { text: string };
+    }>;
+    // ISSUE-109 A3-05: all six EN pairs pinned (was Q5/Q6 names only — an EN
+    // answer drift wouldn't have tripped CI).
+    const en = marketing.en.landing;
+    expect(questions).toHaveLength(6);
+    for (let i = 0; i < 6; i++) {
+      const q = questions[i]!;
+      expect(q.name).toBe(en[`faqQ${i + 1}` as keyof typeof en]);
+      expect(q.acceptedAnswer.text).toBe(en[`faqA${i + 1}` as keyof typeof en]);
+    }
   });
 
   it("falls back to the brand domain when NEXT_PUBLIC_SITE_URL is unset", () => {

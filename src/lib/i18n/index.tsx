@@ -1,5 +1,6 @@
 "use client";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { core } from "./dicts/core";
 import { marketing } from "./dicts/marketing";
 import { agents } from "./dicts/agents";
@@ -99,13 +100,19 @@ const Ctx = createContext<I18nCtx | null>(null);
 const STRONG_DIR_RE = /\p{L}/u;
 
 export function I18nProvider({ children, initialLang = "ar" }: { children: React.ReactNode; initialLang?: Lang }) {
+  const router = useRouter();
   // The server resolves the language from the wasil_lang cookie (page.tsx +
   // layout.tsx) so SSR already renders the right strings and direction —
   // no RTL flash, no post-hydration flip for saved-EN visitors.
   const [lang, setLangState] = useState<Lang>(initialLang);
 
-  // Legacy migration: versions before the cookie stored the choice in
-  // localStorage only. Adopt it once, then persist to the cookie for SSR.
+  // Cookie-first reconciliation (ISSUE-109 A2-01): the legacy migration used
+  // to adopt localStorage whenever it disagreed with the server's cookie —
+  // which, on any cookie/LS divergence (cleared cookies, externally set
+  // cookie, old tab), flipped the hydrated body to the LS locale while the
+  // SSR'd <title>/meta stayed on the cookie locale: a mixed-language page.
+  // Now: a present cookie is authoritative (LS is re-synced to it); LS is
+  // only adopted when the cookie is ABSENT (the actual legacy case).
   const migrated = React.useRef(false);
   useEffect(() => {
     if (migrated.current) return;
@@ -116,18 +123,35 @@ export function I18nProvider({ children, initialLang = "ar" }: { children: React
     } catch {
       /* private mode */
     }
-    if ((saved === "ar" || saved === "en") && saved !== initialLang) {
-      const id = window.setTimeout(() => {
-        setLangState(saved as Lang);
-        try {
-          document.cookie = `wasil_lang=${saved}; path=/; max-age=31536000; samesite=lax`;
-        } catch {
-          /* ignore */
-        }
-      }, 0);
-      return () => window.clearTimeout(id);
+    if (saved !== "ar" && saved !== "en") return;
+    const hasCookie = document.cookie
+      .split(";")
+      .some((c) => c.trim().startsWith("wasil_lang="));
+    if (saved === initialLang) return;
+    if (hasCookie) {
+      // Cookie present and authoritative — re-sync the stale LS copy so it
+      // can never resurface as a conflicting preference later.
+      try {
+        window.localStorage.setItem("wasil_lang", initialLang);
+      } catch {
+        /* ignore */
+      }
+      return;
     }
-  }, [initialLang]);
+    // Legacy adoption (no cookie yet): take the LS choice, persist it to the
+    // cookie for future SSR, and refresh so server-rendered metadata
+    // (<title>, og:*) follows the newly adopted locale.
+    const id = window.setTimeout(() => {
+      setLangState(saved as Lang);
+      try {
+        document.cookie = `wasil_lang=${saved}; path=/; max-age=31536000; samesite=lax`;
+      } catch {
+        /* ignore */
+      }
+      router.refresh();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [initialLang, router]);
 
   useEffect(() => {
     const dir = lang === "ar" ? "rtl" : "ltr";
@@ -135,19 +159,26 @@ export function I18nProvider({ children, initialLang = "ar" }: { children: React
     document.documentElement.dir = dir;
   }, [lang]);
 
-  const setLang = useCallback((l: Lang) => {
-    setLangState(l);
-    try {
-      localStorage.setItem("wasil_lang", l);
-    } catch {
-      /* private mode */
-    }
-    try {
-      document.cookie = `wasil_lang=${l}; path=/; max-age=31536000; samesite=lax`;
-    } catch {
-      /* ignore */
-    }
-  }, []);
+  const setLang = useCallback(
+    (l: Lang) => {
+      setLangState(l);
+      try {
+        localStorage.setItem("wasil_lang", l);
+      } catch {
+        /* private mode */
+      }
+      try {
+        document.cookie = `wasil_lang=${l}; path=/; max-age=31536000; samesite=lax`;
+      } catch {
+        /* ignore */
+      }
+      // Server metadata follows the locale (ISSUE-109 A2-02): <title>,
+      // og:* and friends are server-rendered from the cookie — without a
+      // refresh the tab kept the previous language's title after a toggle.
+      router.refresh();
+    },
+    [router],
+  );
 
   const t = useCallback(
     (key: string, vars?: Record<string, string | number>) => {

@@ -2,7 +2,6 @@
 
 /* ── Pricing ─────────────────────────────────────────────────────── */
 
-import * as React from "react";
 import { Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -10,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { fmtSAR } from "@/lib/format";
 import { PLANS } from "@/lib/plans";
-import { Reveal, SectionHead, TILE_SURFACE } from "./shared";
+import { Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 
 const PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;
 
@@ -21,85 +20,35 @@ const ESCALATION_FROM: Partial<Record<(typeof PLAN_KEYS)[number], (typeof PLAN_K
   BUSINESS: "GROWTH",
 };
 
-type Billing = "monthly" | "annual";
-
 export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
-  // PRESENTATIONAL only: annual re-prices the card display (price × 10 = 12
-  // months for the price of 10); the CTAs still subscribe the monthly plan —
-  // the honest checkout note under the toggle says exactly that (WASIL
-  // honesty rule: no fabricated capability).
-  const [billing, setBilling] = React.useState<Billing>("monthly");
-  const annual = billing === "annual";
 
   return (
     <section
       id="pricing"
       tabIndex={-1}
-      className="scroll-mt-24 bg-muted/40 py-20 focus-visible:outline-none md:py-28"
+      className="scroll-mt-24 border-t border-border/60 py-20 md:py-28"
     >
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+      {/* ISSUE-108 band rhythm: paper here (comparison above is muted, FAQ
+          below is muted — strict alternation page-wide). */}
+      <div className={SECTION_WRAP}>
         <SectionHead
           eyebrow={t("landing.pricingEyebrow")}
           title={t("landing.pricingTitle")}
           sub={t("landing.pricingSub")}
         />
-        {/* Billing cadence — segmented control on a muted track. aria-pressed
-            exposes the selection to AT; the pressed style mirrors the page's
-            primary pill. Presentational price display — see the checkout
-            note below. */}
-        <Reveal className="mt-10 flex flex-col items-center gap-2.5">
-          <div
-            role="group"
-            aria-label={t("landing.pricingEyebrow")}
-            className="inline-flex items-center rounded-full bg-muted p-1"
+        {/* Annual offer — static (ISSUE-109 A1-04): the billing-cadence toggle
+            was presentational-only (re-priced the cards while CTAs subscribed
+            monthly); the honest annual offer now reads as a line + contact path
+            instead of a control that implies a checkout that doesn't exist. */}
+        <Reveal className="mt-10 flex flex-col items-center gap-2">
+          <p className="text-sm font-semibold text-foreground">{t("landing.annualLine")}</p>
+          <a
+            href="mailto:sales@wasil.ai"
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline sm:min-h-0"
           >
-            <Button
-              type="button"
-              variant="ghost"
-              aria-pressed={billing === "monthly"}
-              onClick={() => setBilling("monthly")}
-              className={cn(
-                "h-8 rounded-full px-4 text-sm font-semibold",
-                billing === "monthly"
-                  ? // dark:hover override pairs with the ghost variant's own
-                    // dark:hover:bg-muted so the pressed pill never flips to
-                    // the track color on hover.
-                    "bg-primary text-primary-foreground shadow-sm hover:bg-primary/80 hover:text-primary-foreground dark:hover:bg-primary/80"
-                  : "text-muted-foreground",
-              )}
-            >
-              {t("landing.billingMonthly")}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              aria-pressed={billing === "annual"}
-              onClick={() => setBilling("annual")}
-              className={cn(
-                "h-8 rounded-full px-4 text-sm font-semibold",
-                billing === "annual"
-                  ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/80 hover:text-primary-foreground dark:hover:bg-primary/80"
-                  : "text-muted-foreground",
-              )}
-            >
-              {t("landing.billingAnnual")}
-            </Button>
-          </div>
-          {annual ? (
-            <p className="text-xs font-bold text-primary">{t("landing.annualNote")}</p>
-          ) : null}
-          {/* Honest checkout note — ALWAYS visible, not gated behind the
-              annual toggle: the monthly-only billing reality must be legible
-              at rest (honesty law), text-xs minimum. */}
-          <p
-            className={cn(
-              "max-w-md text-center text-xs text-muted-foreground",
-              lang === "ar" ? "leading-loose" : "leading-relaxed",
-            )}
-          >
-            {t("landing.annualCheckoutNote")}
-          </p>
+            {t("landing.pricingEnterpriseCta")}
+          </a>
         </Reveal>
         {/* pt-3.5: headroom for the popular badge (absolute -top-3.5) so the
             adjacent card tops stay visually aligned (WAVE-F audit). The row
@@ -148,9 +97,7 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                         it answers to (ISSUE-089 audit). tracking-tight pairs
                         with rtl:tracking-normal per the type-scale law; the
                         row wraps instead of clipping the widest figure
-                        ("SAR 9,990" in the xl 4-col grid). Annual selection
-                        re-prices to priceSAR × 10 (2 months free), labeled
-                        per year. */}
+                        ("SAR 9,990" in the xl 4-col grid). */}
                     <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5">
                       {plan.priceSAR === 0 ? (
                         <span className="text-4xl font-bold tracking-tight whitespace-nowrap md:text-5xl rtl:tracking-normal">
@@ -159,10 +106,10 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                       ) : (
                         <>
                           <span className="text-4xl font-bold tracking-tight tabular-nums whitespace-nowrap md:text-5xl rtl:tracking-normal">
-                            {fmtSAR(annual ? plan.priceSAR * 10 : plan.priceSAR, lang)}
+                            {fmtSAR(plan.priceSAR, lang)}
                           </span>
                           <span className="text-sm font-medium text-muted-foreground">
-                            {annual ? t("landing.priceUnitYear") : t("landing.priceUnit")}
+                            {t("landing.priceUnit")}
                           </span>
                         </>
                       )}
@@ -187,30 +134,42 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                         rounded-full (hero/final/comparison); the pricing
                         buttons were the last rounded-md holdouts. h-11: card
                         scale between the h-12 hero row and h-8 header.
-                        BUSINESS routes to the real sales mailbox instead of
-                        the signup form — the label must not lie. */}
+                        ISSUE-108: the CTA cluster is pinned with mt-auto so
+                        buttons align across cards regardless of feature-list
+                        length (VLM full-page scan). BUSINESS routes to the
+                        real sales mailbox instead of the signup form — the
+                        label must not lie. */}
                     {key === "BUSINESS" ? (
-                      <>
-                        <a
-                          href="mailto:sales@wasil.ai"
-                          className={buttonVariants({ variant: "outline", className: "mt-6 h-11 w-full rounded-full font-bold" })}
-                        >
-                          {ctaLabel}
-                        </a>
+                      <div className="mt-auto pt-6">
                         {/* Honesty bridge (ISSUE-107): BUSINESS is ALSO self-serve
                             in-app (billing view) — a customer who upgrades inside
                             the app never contacts sales; the landing card must not
-                            imply sales is the only path. */}
-                        <p className="mt-2 text-center text-xs text-muted-foreground">{t("landing.pricingSelfServe")}</p>
-                      </>
+                            imply sales is the only path. Sits ABOVE the button so
+                            all four CTAs bottom-align on one row (ISSUE-108). */}
+                        <p className="mb-2 text-center text-xs text-muted-foreground">{t("landing.pricingSelfServe")}</p>
+                        <a
+                          href="mailto:sales@wasil.ai"
+                          className={buttonVariants({ variant: "outline", className: "h-11 w-full rounded-full font-bold" })}
+                        >
+                          {ctaLabel}
+                        </a>
+                      </div>
                     ) : (
-                      <Button
-                        variant={popular ? "default" : "outline"}
-                        className="mt-6 h-11 w-full rounded-full font-bold"
-                        onClick={() => onAuth("signup")}
-                      >
-                        {ctaLabel}
-                      </Button>
+                      <div className="mt-auto pt-6">
+                        <Button
+                          variant={popular ? "default" : "outline"}
+                          className="h-11 w-full rounded-full font-bold"
+                          onClick={() => onAuth("signup")}
+                        >
+                          {ctaLabel}
+                        </Button>
+                        {/* A1-14: the trial's no-card objection answered at the
+                            CTA itself, not a footnote elsewhere. TRIAL only —
+                            the paid tiers take a card. */}
+                        {key === "TRIAL" ? (
+                          <p className="mt-2 text-center text-xs text-muted-foreground">{t("landing.trustNoCard")}</p>
+                        ) : null}
+                      </div>
                     )}
                   </article>
                 </div>

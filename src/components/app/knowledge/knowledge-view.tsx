@@ -13,7 +13,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { RefreshCcwDot } from "lucide-react";
-import { EmptyState, ErrRetry, FilterChips, PageHeader, Spinner, StatCard } from "@/components/shared/ui-bits";
+import { EmptyState, ErrRetry, FilterChips, PageHeader, Spinner } from "@/components/shared/ui-bits";
+import { StatCard } from "@/components/shared/stat-card";
 import { SourceManager, type SourceStatusFilter } from "@/components/app/agents/source-manager";
 import type { AddKind } from "@/components/app/agents/source-add-dialog";
 import {

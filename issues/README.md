@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-108`.** (`ISSUE-107` = product/UX full-journey audit + fixes + consolidation + improvement plan (OPEN — Phases 2–3 await approval); `ISSUE-106` = Mission Control discoverability — sidebar+topbar entries; `ISSUE-105` = Mission Control v2 — risks/agents/trend
+- **Next free ID: `ISSUE-110`.** (`ISSUE-109` = full website audit, gap analysis & fix — world-class quality pass (CLOSED — verified: 46 findings fixed, verify 371/2, entry JS −48%); `ISSUE-108` = landing page visual redesign — competitor-informed structure/visuals (CLOSED — verified); `ISSUE-107` = product/UX full-journey audit + fixes + consolidation + improvement plan (OPEN — Phases 2–3 await approval); `ISSUE-106` = Mission Control discoverability — sidebar+topbar entries; `ISSUE-105` = Mission Control v2 — risks/agents/trend
   + ⌘K crash fix; `ISSUE-104` = public website redesign;
   `ISSUE-103` = preset radix-nova adoption + invariant reconciliation; `ISSUE-102` = mission stamp exemption + route
   tests; `ISSUE-101` = the registry-adoption plan re-filed from

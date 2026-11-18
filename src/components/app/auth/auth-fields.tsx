@@ -127,7 +127,6 @@ export function AuthFields({
                 className="h-full text-start"
                 value={form.password}
                 onChange={(e) => onFormChange({ ...form, password: e.target.value })}
-                placeholder="••••••••"
                 aria-invalid={errorField === "password" ? true : undefined}
                 aria-describedby={error && errorField === "password" ? "auth-password-error" : undefined}
               />

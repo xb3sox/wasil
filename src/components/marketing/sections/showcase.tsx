@@ -20,10 +20,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { IconTile, Reveal, SectionHead, TILE_SURFACE } from "./shared";
+import { IconTile, Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 
 // Channel rows — row titles reuse the capability dict keys (capWidget/capApi)
 // absorbed from the capabilities band; row 2's description is the pinned
@@ -44,17 +43,18 @@ const SECURITY_CHIPS = [
   "landing.cap2fa",
 ] as const;
 
-export function Showcase({ onAuth }: { onAuth?: (intent?: "signup") => void }) {
+export function Showcase() {
   const { t } = useI18n();
   return (
     <section
       id="showcase"
       tabIndex={-1}
-      className="scroll-mt-24 border-t border-border/60 py-20 focus-visible:outline-none md:py-28"
+      className="scroll-mt-24 bg-muted/40 py-20 md:py-28"
     >
-      {/* Paper zone — no band bg here; the proof band owns the contrast
-          rhythm (DESIGN-DECISIONS §1.1). */}
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+      {/* ISSUE-108 band rhythm: muted here, paper testimonials next, muted
+          comparison, paper pricing — the strict alternation holds page-wide
+          (the old paper→paper→paper stretch was the longest flat run). */}
+      <div className={SECTION_WRAP}>
         <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-14">
           {/* Copy column — editorial head reads from the inline-start edge. */}
           <div>
@@ -100,17 +100,9 @@ export function Showcase({ onAuth }: { onAuth?: (intent?: "signup") => void }) {
                   </Badge>
                 </div>
               </div>
-              {/* Soft CTA — mid-page conversion access; the onAuth handler is
-                  the landing's single router-based auth entry (same spine as
-                  comparison/pricing). Visible on every breakpoint. */}
-              <div className="mt-8">
-                <Button
-                  className="h-11 rounded-full px-7 text-sm font-semibold shadow-lg shadow-primary/25 hover:-translate-y-px hover:shadow-xl hover:shadow-primary/30"
-                  onClick={() => onAuth?.("signup")}
-                >
-                  {t("landing.ctaStart")}
-                </Button>
-              </div>
+              {/* ISSUE-108: the soft CTA is gone — the how-it-works strip and
+                  pricing own the mid-page asks; this section now just shows
+                  (CTA budget: ~9 surfaces → 6). */}
             </Reveal>
           </div>
 
@@ -127,9 +119,12 @@ export function Showcase({ onAuth }: { onAuth?: (intent?: "signup") => void }) {
               className="absolute -inset-x-2 top-8 bottom-6 rounded-[2.5rem] bg-primary/10 blur-2xl"
             />
 
-            {/* Back layer — WhatsApp thread card. Bubbles are sample lines
-                (solEcomQ/solEcomA); the sampleCaption chip keeps the
-                illustrative-data disclosure visible (text-xs, honesty law). */}
+            {/* Back layer — WhatsApp thread card. Bubbles are the section's
+                OWN sample pair (showWaQ/A — an order-status thread), not the
+                e-commerce pair from Solutions (ISSUE-108 dedupe: every sample
+                conversation appears exactly once per page); the sampleCaption
+                chip keeps the illustrative-data disclosure visible (text-xs,
+                honesty law). */}
             <div className={cn(TILE_SURFACE, "relative z-0 w-[92%] -rotate-1 shadow-sm rtl:rotate-1")}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/70 px-4 py-3">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -143,11 +138,11 @@ export function Showcase({ onAuth }: { onAuth?: (intent?: "signup") => void }) {
               {/* pb-10 reserves the overlap band (front card rises -mt-8) so
                   the widget card only ever covers card padding, never text. */}
               <div className="flex flex-col gap-2 p-4 pb-10">
-                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-sm leading-relaxed">
-                  {t("landing.solEcomQ")}
+                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
+                  {t("landing.showWaQ")}
                 </p>
                 <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary/10 px-3.5 py-2 text-sm leading-relaxed">
-                  {t("landing.solEcomA")}
+                  {t("landing.showWaA")}
                 </p>
               </div>
             </div>
@@ -155,8 +150,10 @@ export function Showcase({ onAuth }: { onAuth?: (intent?: "signup") => void }) {
             {/* Front layer — website widget card. feature-ring is the one
                 rare decoration (hero-adjacent showcase tiles only); it
                 paints its own card surface, so no bg-card here. The demo
-                exchange is the Arabic product sample (bentoArQ/bentoArReply)
-                with the citation chip grammar from hero-chat. */}
+                exchange is the section's OWN pair (showWidgetQ/A — a mada
+                payment question, uniquely Saudi), NOT the features bento's
+                Dammam sample (ISSUE-108 dedupe), keeping the citation chip
+                grammar from hero-chat. */}
             <div className="feature-ring relative z-10 -mt-8 ms-auto w-[88%] rotate-1 rounded-2xl shadow-xl rtl:-rotate-1">
               <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3">
                 {/* Solid dot — no pulse; the page's ambient budget is spent
@@ -166,10 +163,10 @@ export function Showcase({ onAuth }: { onAuth?: (intent?: "signup") => void }) {
               </div>
               <div className="flex flex-col gap-2.5 p-4">
                 <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
-                  {t("landing.bentoArQ")}
+                  {t("landing.showWidgetQ")}
                 </p>
                 <div className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground shadow-sm">
-                  {t("landing.bentoArReply")}
+                  {t("landing.showWidgetA")}
                   <span className="mt-2 flex w-fit items-center gap-1 rounded-md bg-accent px-2 py-1 text-2xs font-semibold text-accent-foreground">
                     <BookOpen className="size-3" aria-hidden />
                     {t("landing.chatCite")}
@@ -205,7 +202,7 @@ export function Showcase({ onAuth }: { onAuth?: (intent?: "signup") => void }) {
                 code is direction-neutral inside RTL copy. No secrets/values. */}
             <div
               dir="ltr"
-              className="relative z-20 mt-4 w-[76%] rounded-xl border bg-muted/60 p-3 font-mono text-2xs leading-relaxed shadow-md"
+              className="relative z-20 mt-4 w-[76%] rounded-xl border bg-muted/60 p-3 font-mono text-xs leading-relaxed shadow-md"
             >
               <p className="font-semibold text-foreground">POST /api/v1/messages</p>
               <p className="text-muted-foreground">Authorization: Bearer wasil_…</p>

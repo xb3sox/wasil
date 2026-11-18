@@ -10,7 +10,7 @@
 // falling back to the brand domain.
 
 import { PLANS } from "@/lib/plans";
-import { marketing } from "@/lib/i18n/dicts/marketing";
+import { marketing, FAQ_KEYS } from "@/lib/i18n/dicts/marketing";
 
 function siteUrl(): string {
   // Read at call time (not module scope) so tests can pin the fallback and
@@ -18,21 +18,20 @@ function siteUrl(): string {
   return process.env.NEXT_PUBLIC_SITE_URL ?? "https://wasil.ai";
 }
 
-// Mirror of the FAQ accordion on the landing page (sections/faq.tsx) —
-// both render from the marketing dict, so FAQPage schema always matches the
-// visible content.
-const FAQ_KEYS = [
-  { q: "faqQ1", a: "faqA1" },
-  { q: "faqQ2", a: "faqA2" },
-  { q: "faqQ3", a: "faqA3" },
-  { q: "faqQ4", a: "faqA4" },
-  { q: "faqQ5", a: "faqA5" },
-] as const;
+// The FAQ list is shared with the rendered accordion (sections/faq.tsx) via
+// the FAQ_KEYS export from the marketing dict (ISSUE-109 A1-19: both files
+// used to hand-maintain their own copy) — both render from the same source,
+// so FAQPage schema always matches the visible content. ISSUE-108: Q6 (free
+// trial) joined the rendered accordion long ago but was missing here — the
+// schema now carries the full six.
+// (FAQ_KEYS lives at the bottom of dicts/marketing.ts, next to TRUST_QUOTES.)
 
-// The plans the landing renders (sections/pricing.tsx). ENTERPRISE is
+// The PAID plans the landing renders (sections/pricing.tsx). ENTERPRISE is
 // deliberately excluded — "by quotation" is not a schema.org Offer with a
-// price, and a 0-price offer would be a lie.
-const OFFER_PLAN_KEYS = ["TRIAL", "STARTER", "GROWTH", "BUSINESS"] as const;
+// price. TRIAL is excluded too (ISSUE-109 A1-23): a 0-price Offer advertises
+// the product as free in rich results — misrepresenting a SaaS with a paid
+// ladder. The free trial stays fully explained on the page (FAQ Q6).
+const OFFER_PLAN_KEYS = ["STARTER", "GROWTH", "BUSINESS"] as const;
 
 export function buildLandingJsonLd(lang: "ar" | "en"): string {
   const landing = marketing[lang].landing;

@@ -14,8 +14,9 @@ import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf } from "@/lib/plans";
 import { fmtDate, fmtDateTime, fmtNumber, fmtRelative } from "@/lib/format";
 import {
-  EmptyState, PageHeader, SectionCard, Spinner, StatCard, destructiveDialogAction, ErrRetry,
+  EmptyState, PageHeader, SectionCard, Spinner, destructiveDialogAction, ErrRetry,
 } from "@/components/shared/ui-bits";
+import { StatCard } from "@/components/shared/stat-card";
 import { DataTable } from "@/components/shared/data-table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";

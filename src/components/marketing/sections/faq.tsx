@@ -7,60 +7,49 @@ import { LifeBuoy } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
-import { Reveal, SectionHead } from "./shared";
+import { FAQ_KEYS } from "@/lib/i18n/dicts/marketing";
+import { Reveal, SECTION_WRAP, SectionHead } from "./shared";
 
-const FAQ_KEYS = [
-  { q: "landing.faqQ1", a: "landing.faqA1" },
-  { q: "landing.faqQ2", a: "landing.faqA2" },
-  { q: "landing.faqQ3", a: "landing.faqA3" },
-  { q: "landing.faqQ4", a: "landing.faqA4" },
-  { q: "landing.faqQ5", a: "landing.faqA5" },
-  { q: "landing.faqQ6", a: "landing.faqA6" },
-] as const;
+// ISSUE-109 A1-19: the FAQ pairs come from the shared FAQ_KEYS export in the
+// marketing dict (suffix keys — prefixed with "landing." at render time), so
+// the rendered accordion and the FAQPage JSON-LD (lib/server/seo.ts) can
+// never drift apart. The dict is a pure data module — safe to import from a
+// client component (already in the client bundle via the i18n engine).
 
 export function Faq() {
   const { t } = useI18n();
-  // Two independent accordions side by side (3 + 2) — CSS columns/journal
-  // layout breaks Radix accordion item borders, and one tall single column
-  // wasted half the viewport on lg. type="multiple" (WAVE-F): with two
-  // separate single-open groups, opening Q4 silently closed a neighbour;
-  // multiple lets users compare answers across the two columns.
-  const columns = [FAQ_KEYS.slice(0, 3), FAQ_KEYS.slice(3)];
+  // ISSUE-108: one centered accordion (was two 3+3 columns) — Q&A reads
+  // top-to-bottom in one scan line under the pricing section it serves
+  // (R1: FAQ directly beneath pricing absorbs objections where they arise;
+  // a single narrow column is the cleanest FAQ pattern). type="multiple"
+  // stays: users can compare answers while scrolled (WAVE-F).
   return (
     <section
       id="faq"
       tabIndex={-1}
-      className="scroll-mt-24 border-t border-border/60 py-20 focus-visible:outline-none md:py-28"
+      className="scroll-mt-24 bg-muted/40 py-20 md:py-28"
     >
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+      <div className={SECTION_WRAP}>
         {/* faqSub moved out of the head: it is the escape-hatch line, so it
             lives directly above the /help CTA it introduces. */}
         <SectionHead eyebrow={t("landing.faqEyebrow")} title={t("landing.faqTitle")} />
-        <Reveal className="mx-auto mt-10 max-w-5xl">
-          <div className="grid items-start gap-5 lg:grid-cols-2">
-            {columns.map((col, c) => (
-              <Accordion
-                key={c}
-                type="multiple"
-                className="rounded-2xl border bg-card px-5"
-              >
-                {col.map((item) => (
-                  <AccordionItem key={item.q} value={item.q}>
-                    {/* text-sm: the only off-token font size on the page
-                        (text-[15px]) — normalized to the type scale. The kit
-                        chevron carries ms-auto (inline-end), so it rides the
-                        correct edge in RTL and rotates via aria-expanded. */}
-                    <AccordionTrigger className="rounded-lg text-start text-sm font-semibold transition-colors hover:bg-accent/50 hover:no-underline">
-                      {t(item.q)}
-                    </AccordionTrigger>
-                    <AccordionContent className="text-sm leading-loose text-muted-foreground">
-                      {t(item.a)}
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
+        <Reveal className="mx-auto mt-10 max-w-3xl">
+          <Accordion type="multiple" className="rounded-2xl border bg-card px-5">
+            {FAQ_KEYS.map((item) => (
+              <AccordionItem key={item.q} value={item.q}>
+                {/* text-base (A1-26): the questions are the scanning surface
+                    — they lead the text-sm answers on the type scale. The kit
+                    chevron carries ms-auto (inline-end), so it rides the
+                    correct edge in RTL and rotates via aria-expanded. */}
+                <AccordionTrigger className="rounded-lg text-start text-base font-semibold transition-colors hover:bg-accent/50 hover:no-underline">
+                  {t(`landing.${item.q}`)}
+                </AccordionTrigger>
+                <AccordionContent className="text-sm leading-loose text-muted-foreground">
+                  {t(`landing.${item.a}`)}
+                </AccordionContent>
+              </AccordionItem>
             ))}
-          </div>
+          </Accordion>
         </Reveal>
         {/* Escape hatch to the Help Center — the FAQ answers 5 questions; the
             route page carries the full categorized set. Promoted from a bare

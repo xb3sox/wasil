@@ -81,7 +81,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
             <button
               type="button"
               onClick={() => setLang(lang === "ar" ? "en" : "ar")}
-              aria-label={t("a11y.switchLang")}
+              aria-label={t("landing.a11yLang")}
               className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               {t("landing.langBtn")}
@@ -174,7 +174,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
         <footer className="text-center text-xs text-muted-foreground">
           {/* suppressHydrationWarning: the year can roll over between SSR and
               hydration on Dec 31 (QA-21). */}
-          <span dir={dir === "rtl" ? "rtl" : "ltr"} suppressHydrationWarning>© {currentYear()} Wasil AI</span>
+          <span dir={dir === "rtl" ? "rtl" : "ltr"} suppressHydrationWarning>© {currentYear()} {t("brand")}</span>
         </footer>
       </div>
 
@@ -195,7 +195,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
             <BrandMark size={40} rounded="rounded-lg" className="shadow-sm" />
           </span>
           <div className="leading-tight">
-            <p className="text-base font-bold">Wasil AI</p>
+            <p className="text-base font-bold">{t("brand")}</p>
             <p className="text-sm text-primary-foreground/90">{t("landing.heroBadge")}</p>
           </div>
         </div>
@@ -222,7 +222,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
           </ul>
         </div>
 
-        <p className="relative text-xs text-primary-foreground/70">{t("landing.trustNoCode")}</p>
+        <p className="relative text-xs text-primary-foreground/85">{t("landing.trustNoCode")}</p>
       </aside>
     </div>
   );

@@ -306,30 +306,23 @@
       opacity: 1;
     }
   }
-  /* Marquee (vendored @magicui/marquee) — physical translateX loop; RTL
-     consumers pass reverse so the ticker reads in the inline direction. */
-  .animate-marquee {
-    animation: marquee var(--duration, 40s) infinite linear;
-  }
-  @keyframes marquee {
-    from {
-      transform: translateX(0);
-    }
-    to {
-      transform: translateX(calc(-100% - var(--gap, 1rem)));
-    }
-  }
+  /* Marquee — RETIRED (ISSUE-109 A1-18): the marquee component was replaced
+     by the static testimonial grid in ISSUE-108 and had zero importers; the
+     keyframes + reduced-motion entry below were deleted with it. */
   /* Headline accent (hero) — static two-tone teal gradient on clipped text.
      background-clip:text preserves Arabic glyph shaping (paint-only) and the
-     mix keeps both themes legible (light primary 0.49L → ≈0.72L peak, dark
-     0.72L → 0.85L). Formerly .gradient-pan with a 7s pan loop — the pan was
-     removed when the hero converged to ONE ambient moment (the scripted chat
-     demo; ISSUE-089). */
+     mix keeps both themes legible. ISSUE-109 A3-07: the midstop used to mix
+     55% white — an oklch L of ~0.72 that measured 2.33:1 on the 0.984L paper
+     (below the 3:1 large-text AA floor; pixel audit found ~10% of the phrase
+     under 3:1). 72% primary caps the peak at ~0.63L ≈ 3.3:1 in light mode
+     while dark stays >10:1. Formerly .gradient-pan with a 7s pan loop — the
+     pan was removed when the hero converged to ONE ambient moment (the
+     scripted chat demo; ISSUE-089). */
   .gradient-text {
     background-image: linear-gradient(
       to right,
       var(--primary),
-      color-mix(in oklch, var(--primary) 55%, white),
+      color-mix(in oklch, var(--primary) 72%, white),
       var(--primary)
     );
     background-clip: text;
@@ -339,8 +332,7 @@
   @media (prefers-reduced-motion: reduce) {
     .animate-in-up,
     .typing-dot,
-    .animate-pulse,
-    .animate-marquee {
+    .animate-pulse {
       animation: none !important;
     }
   }
@@ -406,4 +398,50 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ── Forced-colors (Windows High Contrast) guards (ISSUE-109 A1-11) ────────
+   `color: transparent` + `background-clip: text` is the canonical way to
+   make headline text disappear under forced-colors (backgrounds are dropped,
+   the transparent text color stays). Re-map the H1 accent to the system
+   canvas text so the brand promise survives HC mode (WCAG 1.4.1 class). */
+@media (forced-colors: active) {
+  .gradient-text {
+    color: CanvasText;
+    background-image: none;
+  }
+}
+
+/* ── Print/PDF reveal override (ISSUE-109 A2-03) ───────────────────────────
+   Below-fold sections start at opacity:0 and reveal on scroll (Reveal,
+   framer-motion inline styles) — print/save-as-PDF captured blank bands.
+   Inline styles beat normal declarations, so the override needs !important. */
+@media print {
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* ── Programmatic section focus ring (ISSUE-109 A1-25) ────────────────────
+   scrollToSection() moves focus to the target section (tabIndex={-1}) —
+   keyboard/SR users previously got zero confirmation of where the jump
+   landed because every section carried focus-visible:outline-none (a rule
+   written for #main's giant-frame problem). Sections now show a quiet inset
+   ring; #main keeps its own outline-none (it is not a <section>). */
+main section:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--primary) 45%, transparent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+/* ── Latin-first font stack for the EN locale (ISSUE-109 A2-09) ────────────
+   The brand stack leads with IBM Plex Sans Arabic (the AR-first face); in
+   the EN locale that left Latin headlines rendering Plex's Latin glyphs
+   while the imported Inter never took over. English pages lead with Inter;
+   Plex stays the fallback so any Arabic run (e.g. the عربي toggle) still
+   renders with full shaping. */
+html[lang="en"] {
+  --font-wasil: var(--font-inter), var(--font-plex-sans-arabic), ui-sans-serif,
+    system-ui, -apple-system, "Segoe UI", sans-serif;
 }

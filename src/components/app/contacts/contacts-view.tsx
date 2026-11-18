@@ -19,9 +19,9 @@ import {
   PageHeader,
   SectionCard,
   Spinner,
-  StatCard,
   StatusBadge,
 } from "@/components/shared/ui-bits";
+import { StatCard } from "@/components/shared/stat-card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { currentYear, scrollToSection, TILE_SURFACE } from "./shared";
+import { currentYear, prefersReducedMotion, scrollToSection, SECTION_WRAP, TILE_SURFACE } from "./shared";
 // Single anchor source — imported from site-header (exported there, WAVE-F)
 // so the header nav and the footer product column can never drift apart.
 // isPlainLeftClick keeps the two navigations behaviorally identical: plain
@@ -20,14 +20,13 @@ export function SiteFooter() {
   const { t } = useI18n();
   const year = currentYear();
   const toTop = () => {
-    const reduce =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+    // Shared reduced-motion probe (A1-20) — was an inline matchMedia copy
+    // duplicating the export in ./shared.
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
   };
   return (
     <footer className="border-t border-border/60 bg-muted/30">
-      <div className="mx-auto max-w-7xl px-4 py-12">
+      <div className={cn(SECTION_WRAP, "py-12")}>
         <div className="grid gap-8 md:grid-cols-[1.4fr_1fr_1fr] md:gap-12">
           <div>
             <p className="flex items-center gap-2.5 text-lg font-bold">
@@ -61,7 +60,9 @@ export function SiteFooter() {
               {NAV_ITEMS.map((a) => (
                 <li key={a.id}>
                   {/* Real hash anchors (O5) — same plain/modified-click split
-                      as the header nav. */}
+                      as the header nav. py-1 (A3-11): the text-sm links are
+                      ~20px tall — vertical padding gives touch targets
+                      breathing room (applies to every footer column). */}
                   <a
                     href={`#${a.id}`}
                     onClick={(e) => {
@@ -69,7 +70,7 @@ export function SiteFooter() {
                       e.preventDefault();
                       scrollToSection(a.id);
                     }}
-                    className="inline-flex items-center gap-1 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="inline-flex items-center gap-1 rounded-sm py-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   >
                     {t(a.key)}
                   </a>
@@ -83,7 +84,7 @@ export function SiteFooter() {
               <li>
                 <Link
                   href="/legal/privacy"
-                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="rounded-sm py-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerPrivacy")}
                 </Link>
@@ -91,7 +92,7 @@ export function SiteFooter() {
               <li>
                 <Link
                   href="/legal/terms"
-                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="rounded-sm py-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerTerms")}
                 </Link>
@@ -99,7 +100,7 @@ export function SiteFooter() {
               <li>
                 <Link
                   href="/help"
-                  className="rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="rounded-sm py-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerHelp")}
                 </Link>
@@ -110,16 +111,20 @@ export function SiteFooter() {
         {/* Mini-CTA row — the last surface on the page closed with legal links
             only; one quiet conversion line gives the scroll a destination.
             TILE_SURFACE keeps the tile grammar (rounded-2xl border bg-card)
-            with the primary tint layered on top. */}
+            with the primary tint layered on top. ISSUE-108: the line is its
+            OWN copy (footerCtaLine) — it used to echo finalTitle verbatim
+            (the page's only duplicated headline; R2 audit). */}
         <div
           className={cn(
             TILE_SURFACE,
             "mt-10 flex flex-col items-start justify-between gap-4 border-primary/20 bg-primary/5 px-5 py-4 sm:flex-row sm:items-center",
           )}
         >
-          <p className="text-sm font-bold">{t("landing.finalTitle")}</p>
+          <p className="text-sm font-bold">{t("landing.footerCtaLine")}</p>
           <Button size="sm" className="h-11 rounded-full px-5 font-bold sm:h-9" asChild>
-            <a href="/login?mode=signup">{t("landing.ctaStart")}</a>
+            {/* A1-12: client-side Link — no full-page reload on the page's
+                highest-intent click. */}
+            <Link href="/login?mode=signup">{t("landing.ctaStart")}</Link>
           </Button>
         </div>
         {/* shadcn Separator — was a border-t on the row container. */}

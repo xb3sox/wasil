@@ -7,21 +7,13 @@ import { Button } from "@/components/ui/button";
 import { ShimmerButton } from "@/components/ui/shimmer-button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { Reveal } from "./shared";
+import { openDemoWidget, Reveal, SECTION_WRAP } from "./shared";
 
 export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
-  // Same public demo-widget launcher the hero's "Try the agent" uses
-  // (window.WasilWidget), with the same auth fallback when the widget hasn't
-  // booted (WAVE-F: the final panel's secondary CTA mirrors the hero).
-  const openDemoWidget = () => {
-    const w = window as unknown as { WasilWidget?: { open?: () => void } };
-    if (w.WasilWidget?.open) w.WasilWidget.open();
-    else onAuth();
-  };
   return (
     <section className="border-t border-border/60 py-20 md:py-28">
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+      <div className={SECTION_WRAP}>
         <Reveal>
           <div className="relative rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-20">
             {/* Aurora decorations — grid overlay + drifting glow blobs at
@@ -74,11 +66,14 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                   {/* No size class — ShimmerButton auto-sizes svg icons like the kit Button. */}
                   <ArrowRight className="flip-rtl" aria-hidden />
                 </ShimmerButton>
+                {/* Same shared demo-widget launcher as the hero's "Try the
+                    agent" (sections/shared — WAVE-F mirror); falls back to
+                    the SIGN-UP path when the widget hasn't booted. */}
                 <Button
                   size="lg"
                   variant="outline"
                   className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm hover:bg-card"
-                  onClick={openDemoWidget}
+                  onClick={() => openDemoWidget(onAuth)}
                 >
                   <MessageCircle aria-hidden />
                   {t("landing.ctaDemo")}

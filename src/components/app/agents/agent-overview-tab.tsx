@@ -4,7 +4,8 @@ import { useI18n } from "@/lib/i18n";
 import { fmtNumber, percent } from "@/lib/format";
 import type { AgentDTO } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
-import { SectionCard, StatCard } from "@/components/shared/ui-bits";
+import { SectionCard } from "@/components/shared/ui-bits";
+import { StatCard } from "@/components/shared/stat-card";
 import { Progress } from "@/components/ui/progress";
 import {
   CalendarDays, MessageCircle, MessagesSquare, UserPlus, UserRoundCog,
