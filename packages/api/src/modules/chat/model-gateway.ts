@@ -69,6 +69,7 @@ export function createVercelModelGateway(): IModelGateway {
       const donePromise = new Promise<void>((resolve) => {
         resolveDone = resolve;
       });
+      let firstChunkMs: number | undefined;
 
       const result = streamText({
         model: openai(parsed.model),
@@ -77,6 +78,11 @@ export function createVercelModelGateway(): IModelGateway {
         temperature: parsed.temperature,
         maxOutputTokens: parsed.maxTokens,
         abortSignal: input.abortSignal,
+        onChunk: () => {
+          if (firstChunkMs === undefined) {
+            firstChunkMs = Math.max(1, Date.now() - start);
+          }
+        },
         onFinish: async ({ text, usage }) => {
           const promptTokens = usage.inputTokens ?? 0;
           const completionTokens = usage.outputTokens ?? 0;
@@ -97,6 +103,7 @@ export function createVercelModelGateway(): IModelGateway {
               promptTokens,
               completionTokens,
               durationMs,
+              ttftMs: firstChunkMs ?? durationMs,
             });
           }
           resolveDone();
@@ -173,6 +180,7 @@ export function createDeterministicModelGateway(): IModelGateway {
         execute: async ({ writer }) => {
           const id = `txt_${crypto.randomUUID().slice(0, 8)}`;
           writer.write({ type: "text-start", id });
+          const ttftMs = Math.max(1, Date.now() - start);
           writer.write({ type: "text-delta", id, delta: answerText });
           writer.write({ type: "text-end", id });
           if (input.onFinish) {
@@ -181,6 +189,7 @@ export function createDeterministicModelGateway(): IModelGateway {
               promptTokens,
               completionTokens,
               durationMs,
+              ttftMs,
             });
           }
         },

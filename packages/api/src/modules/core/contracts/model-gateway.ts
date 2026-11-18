@@ -36,6 +36,7 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
     promptTokens: number;
     completionTokens: number;
     durationMs: number;
+    ttftMs: number;
   }) => Promise<void>;
 }
 

@@ -429,8 +429,6 @@ export const chatRouter = new Hono()
 
       const modelName = activeVersion?.modelName ?? "gpt-4o-mini";
       const gateway = createDefaultModelGateway();
-      const generationRequestedAt = Date.now();
-      let ttftMs: number | undefined;
 
       const streamOutput = await gateway.streamText({
         workspaceId,
@@ -449,6 +447,7 @@ export const chatRouter = new Hono()
           promptTokens,
           completionTokens,
           durationMs,
+          ttftMs,
         }) => {
           const normalizedText = text.trim();
           const isModelRefusal = normalizedText === refusalPhrase.trim();
@@ -515,7 +514,7 @@ export const chatRouter = new Hono()
             output: {
               citedIndices: cited,
               estimatedCostUsd,
-              ttftMs: ttftMs ?? Date.now() - start,
+              ttftMs,
             },
             durationMs,
           });
@@ -534,14 +533,12 @@ export const chatRouter = new Hono()
               refused: isModelRefusal,
               citedIndices: cited,
               estimatedCostUsd,
-              ttftMs: ttftMs ?? Date.now() - start,
+              ttftMs,
             },
             durationMs: Date.now() - start,
           });
         },
       });
-
-      ttftMs = Date.now() - generationRequestedAt;
 
       const response = streamOutput.toUIMessageStreamResponse();
       response.headers.set("X-Conversation-Id", convId);
