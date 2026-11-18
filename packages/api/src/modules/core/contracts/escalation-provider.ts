@@ -26,6 +26,13 @@ export const escalationHandoffOutputSchema = z.object({
   externalConversationId: z.string().min(1),
   inboxId: z.string().min(1),
   status: z.enum(["assigned", "queued"]),
+  onlineAgents: z.number().int().nonnegative().optional(),
+  available: z.boolean().optional(),
+});
+
+export const escalationAvailabilitySchema = z.object({
+  available: z.boolean(),
+  onlineAgents: z.number().int().nonnegative(),
 });
 
 export type EscalationCustomer = z.infer<typeof escalationCustomerSchema>;
@@ -35,8 +42,12 @@ export type EscalationHandoffInput = z.infer<
 export type EscalationHandoffOutput = z.infer<
   typeof escalationHandoffOutputSchema
 >;
+export type EscalationAvailability = z.infer<
+  typeof escalationAvailabilitySchema
+>;
 
 export interface IEscalationProvider {
+  checkAvailability(workspaceId: string): Promise<EscalationAvailability>;
   createHandoff(
     input: EscalationHandoffInput,
   ): Promise<EscalationHandoffOutput>;

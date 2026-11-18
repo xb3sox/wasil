@@ -1,0 +1,642 @@
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Streamdown } from "streamdown";
+import * as z from "zod";
+
+import { useTranslation } from "@workspace/i18n";
+import { Badge } from "@workspace/ui-web/badge";
+import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
+import { Button } from "@workspace/ui-web/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@workspace/ui-web/card";
+import { Icons } from "@workspace/ui-web/icons";
+import { Input } from "@workspace/ui-web/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from "@workspace/ui-web/input-group";
+import { Message, MessageContent } from "@workspace/ui-web/message";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@workspace/ui-web/message-scroller";
+import { Skeleton } from "@workspace/ui-web/skeleton";
+
+import type { UIMessage } from "ai";
+import type { KeyboardEvent } from "react";
+
+const messageSourceSchema = z.object({
+  id: z.string(),
+  citationIndex: z.number(),
+  quotedContent: z.string(),
+  similarityScore: z.number(),
+  sourceName: z.string().nullable(),
+  pageNumber: z.number().nullable(),
+});
+
+const conversationMessagesSchema = z.object({
+  status: z.enum(["active", "escalated", "closed"]).optional(),
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      senderType: z.enum(["visitor", "agent", "human"]),
+      content: z.string(),
+      sources: z.array(messageSourceSchema).optional(),
+    }),
+  ),
+});
+
+const hostedAgentResponseSchema = z.object({
+  agent: z.object({
+    id: z.string(),
+    name: z.string(),
+    slug: z.string(),
+    description: z.string().nullable().optional(),
+    branding: z
+      .object({
+        primaryColor: z.string().optional(),
+        avatarUrl: z.string().optional(),
+        position: z.enum(["bottom-right", "bottom-left"]).optional(),
+        showPoweredBy: z.boolean().optional(),
+      })
+      .optional(),
+    suggestedPrompts: z.array(z.string()).optional(),
+  }),
+});
+
+type HostedAgent = z.infer<typeof hostedAgentResponseSchema>["agent"];
+type CitationSource = z.infer<typeof messageSourceSchema>;
+
+function resolvePrimaryColor(color?: string): string {
+  return color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#2563eb";
+}
+
+function getOrCreateVisitorId(visitorStorageKey: string): string {
+  if (typeof window === "undefined") return "vis_hosted";
+  const existing = window.sessionStorage.getItem(visitorStorageKey);
+  if (existing) return existing;
+  const created = `vis_${window.crypto.randomUUID().replaceAll("-", "")}`;
+  window.sessionStorage.setItem(visitorStorageKey, created);
+  return created;
+}
+
+function HostedChatSession({ agent }: { agent: HostedAgent }) {
+  const { t } = useTranslation("dashboard");
+  const storageKey = `relluma:hosted:${agent.id}`;
+  const tokenStorageKey = `relluma:hosted:tok:${agent.id}`;
+  const visitorStorageKey = `relluma:hosted:vis:${agent.id}`;
+  const accentColor = resolvePrimaryColor(agent.branding?.primaryColor);
+
+  const [input, setInput] = useState("");
+  const [visitorEmail, setVisitorEmail] = useState("");
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [visitorToken, setVisitorToken] = useState<string | null>(null);
+  const [isEscalated, setIsEscalated] = useState(false);
+  const [isEscalating, setIsEscalating] = useState(false);
+  const [escalateError, setEscalateError] = useState<string | null>(null);
+  const [turnSources, setTurnSources] = useState<CitationSource[][]>([]);
+  const [selectedCitation, setSelectedCitation] =
+    useState<CitationSource | null>(null);
+
+  const clearSession = useCallback(() => {
+    setConversationId(null);
+    setVisitorToken(null);
+    setIsEscalated(false);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(storageKey);
+      window.sessionStorage.removeItem(tokenStorageKey);
+    }
+  }, [storageKey, tokenStorageKey]);
+
+  const fetchHistory = useCallback(
+    async (convId: string, token: string): Promise<UIMessage[]> => {
+      const res = await fetch(
+        `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
+        {
+          headers: { "X-Visitor-Token": token },
+        },
+      );
+      if (res.status === 401 || res.status === 404) {
+        clearSession();
+        return [];
+      }
+      if (!res.ok) return [];
+      const parsed = conversationMessagesSchema.safeParse(await res.json());
+      if (!parsed.success) return [];
+
+      setIsEscalated(parsed.data.status === "escalated");
+
+      const byAssistantTurn: CitationSource[][] = [];
+      const uiMsgs: UIMessage[] = parsed.data.messages.map((m) => {
+        if (m.senderType !== "visitor") {
+          byAssistantTurn.push(m.sources ?? []);
+        }
+        return {
+          id: m.id,
+          role: m.senderType === "visitor" ? "user" : "assistant",
+          parts: [{ type: "text", text: m.content }],
+        };
+      });
+
+      setTurnSources(byAssistantTurn);
+      const latestTurnSources =
+        [...byAssistantTurn].reverse().find((list) => list.length > 0) ?? [];
+      setSelectedCitation((prev) => prev ?? latestTurnSources[0] ?? null);
+      return uiMsgs;
+    },
+    [agent.id, clearSession],
+  );
+
+  const transport = useMemo(() => {
+    const customFetch: typeof fetch = async (url, init) => {
+      const currentConvId =
+        typeof window !== "undefined"
+          ? window.sessionStorage.getItem(storageKey)
+          : null;
+      const currentToken =
+        typeof window !== "undefined"
+          ? window.sessionStorage.getItem(tokenStorageKey)
+          : null;
+
+      const nextHeaders = new Headers(init?.headers);
+      if (currentToken) {
+        nextHeaders.set("X-Visitor-Token", currentToken);
+      }
+
+      let nextInit: RequestInit = {
+        ...init,
+        headers: nextHeaders,
+      };
+      if (init?.body && typeof init.body === "string") {
+        try {
+          const parsedBody = z
+            .record(z.string(), z.unknown())
+            .parse(JSON.parse(init.body));
+          nextInit = {
+            ...nextInit,
+            body: JSON.stringify({
+              ...parsedBody,
+              conversationId: currentConvId ?? undefined,
+              visitorId: getOrCreateVisitorId(visitorStorageKey),
+              channel: "hosted",
+            }),
+          };
+        } catch {
+          nextInit = { ...init, headers: nextHeaders };
+        }
+      }
+
+      const res = await fetch(url, nextInit);
+      const headerConvId = res.headers.get("X-Conversation-Id");
+      const headerToken = res.headers.get("X-Visitor-Token");
+      if (headerConvId) {
+        setConversationId(headerConvId);
+        if (typeof window !== "undefined") {
+          window.sessionStorage.setItem(storageKey, headerConvId);
+        }
+      }
+      if (headerToken) {
+        setVisitorToken(headerToken);
+        if (typeof window !== "undefined") {
+          window.sessionStorage.setItem(tokenStorageKey, headerToken);
+        }
+      }
+      if (res.headers.get("X-Escalated") === "true") {
+        setIsEscalated(true);
+      }
+      return res;
+    };
+
+    return new DefaultChatTransport({
+      api: `/api/widget/${encodeURIComponent(agent.id)}/chat/stream`,
+      fetch: customFetch,
+      body: {
+        channel: "hosted",
+      },
+    });
+  }, [agent.id, storageKey, tokenStorageKey, visitorStorageKey]);
+
+  const { messages, setMessages, sendMessage, status, error, regenerate } =
+    useChat({
+      transport,
+      onFinish: async () => {
+        const activeConvId =
+          typeof window !== "undefined"
+            ? window.sessionStorage.getItem(storageKey)
+            : null;
+        const activeToken =
+          typeof window !== "undefined"
+            ? window.sessionStorage.getItem(tokenStorageKey)
+            : null;
+        if (activeConvId && activeToken) {
+          const hydrated = await fetchHistory(activeConvId, activeToken);
+          if (hydrated.length > 0) {
+            setMessages(hydrated);
+          }
+        }
+      },
+    });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const savedConv = window.sessionStorage.getItem(storageKey);
+    const savedToken = window.sessionStorage.getItem(tokenStorageKey);
+    if (!savedConv || !savedToken) return;
+
+    let cancelled = false;
+    async function hydrate(convId: string, token: string) {
+      const hydrated = await fetchHistory(convId, token);
+      if (cancelled) return;
+      if (hydrated.length > 0) {
+        setConversationId(convId);
+        setVisitorToken(token);
+        setMessages(hydrated);
+      }
+    }
+    void hydrate(savedConv, savedToken);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [storageKey, tokenStorageKey, fetchHistory, setMessages]);
+
+  useEffect(() => {
+    if (!isEscalated || !conversationId || !visitorToken) return;
+    const convId = conversationId;
+    const token = visitorToken;
+    async function poll() {
+      const hydrated = await fetchHistory(convId, token);
+      if (hydrated.length > 0) {
+        setMessages(hydrated);
+      }
+    }
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 4000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isEscalated, conversationId, visitorToken, fetchHistory, setMessages]);
+
+  const messagesToDisplay = messages.filter((m) =>
+    ["assistant", "user"].includes(m.role),
+  );
+  const isLoading = ["submitted", "streaming"].includes(status);
+
+  const submit = (text: string) => {
+    const value = text.trim();
+    if (!value || isLoading) return;
+    void sendMessage({ text: value });
+    setInput("");
+  };
+
+  const handleEscalate = async () => {
+    if (!conversationId || !visitorToken || isEscalating) return;
+    setIsEscalating(true);
+    setEscalateError(null);
+    try {
+      const res = await fetch(
+        `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(conversationId)}/escalate`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "X-Visitor-Token": visitorToken,
+          },
+          body: JSON.stringify({
+            reason: "user_request",
+            visitorEmail: visitorEmail.trim() || undefined,
+          }),
+        },
+      );
+      if (!res.ok) {
+        setEscalateError(t("agents.escalateError"));
+        return;
+      }
+      setIsEscalated(true);
+      const hydrated = await fetchHistory(conversationId, visitorToken);
+      if (hydrated.length > 0) {
+        setMessages(hydrated);
+      }
+    } catch {
+      setEscalateError(t("agents.escalateError"));
+    } finally {
+      setIsEscalating(false);
+    }
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      submit(input);
+    }
+  };
+
+  const prompts = agent.suggestedPrompts ?? [];
+
+  return (
+    <div className="mx-auto flex h-[calc(100svh-4rem)] w-full max-w-3xl flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="size-3 rounded-full"
+            style={{ backgroundColor: accentColor }}
+          />
+          <div>
+            <h1 className="text-base font-semibold">{agent.name}</h1>
+            {agent.description ? (
+              <p className="text-muted-foreground text-xs">
+                {agent.description}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        {conversationId && visitorToken && !isEscalated ? (
+          <div className="flex items-center gap-2">
+            <Input
+              type="email"
+              aria-label="Email"
+              placeholder="Email (optional)"
+              className="h-8 w-44 text-xs"
+              value={visitorEmail}
+              onChange={(e) => setVisitorEmail(e.target.value)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isEscalating}
+              onClick={() => void handleEscalate()}
+            >
+              <Icons.LifeBuoy className="mr-1.5 size-4" />
+              {isEscalating ? t("agents.escalating") : t("agents.talkToHuman")}
+            </Button>
+          </div>
+        ) : null}
+      </header>
+
+      {isEscalated && (
+        <div
+          role="status"
+          className="bg-muted text-muted-foreground rounded-lg border px-4 py-2 text-xs"
+        >
+          {t("agents.escalatedBanner")}
+        </div>
+      )}
+
+      {escalateError && (
+        <div
+          role="alert"
+          className="border-destructive/50 bg-destructive/10 text-destructive rounded-lg border px-4 py-2 text-xs"
+        >
+          {escalateError}
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="border-destructive/50 bg-destructive/10 text-destructive flex items-center justify-between rounded-lg border px-4 py-2 text-sm"
+        >
+          <span>{error.message}</span>
+          <Button variant="outline" size="sm" onClick={() => void regenerate()}>
+            {t("agents.retry")}
+          </Button>
+        </div>
+      )}
+
+      <MessageScrollerProvider autoScroll>
+        <MessageScroller>
+          <MessageScrollerViewport>
+            <MessageScrollerContent className="gap-4 py-2">
+              {messagesToDisplay.length === 0 && !isLoading ? (
+                <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-4 py-12 text-center text-sm">
+                  <Icons.MessageCircle className="size-8 opacity-60" />
+                  <p>{t("agents.hostedEmpty")}</p>
+                  {prompts.length > 0 ? (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {prompts.map((promptText) => (
+                        <Button
+                          key={promptText}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => submit(promptText)}
+                        >
+                          {promptText}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                messagesToDisplay.map((msg, msgIdx) => {
+                  const isUser = msg.role === "user";
+                  const assistantTurnIndex = isUser
+                    ? -1
+                    : messagesToDisplay
+                        .slice(0, msgIdx + 1)
+                        .filter((m) => m.role !== "user").length - 1;
+                  const msgSources =
+                    assistantTurnIndex >= 0
+                      ? (turnSources[assistantTurnIndex] ?? [])
+                      : [];
+                  const text = msg.parts
+                    .filter((part) => part.type === "text")
+                    .map((part) => part.text)
+                    .join("");
+
+                  return (
+                    <MessageScrollerItem
+                      key={msg.id}
+                      messageId={msg.id}
+                      scrollAnchor={isUser}
+                    >
+                      <Message align={isUser ? "end" : "start"}>
+                        <MessageContent>
+                          <Bubble variant={isUser ? "muted" : "ghost"}>
+                            <BubbleContent>
+                              {isUser ? (
+                                text
+                              ) : (
+                                <div className="typeset typeset-chat">
+                                  <Streamdown>{text}</Streamdown>
+                                </div>
+                              )}
+                            </BubbleContent>
+                          </Bubble>
+                          {!isUser && msgSources.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {msgSources.map((src) => (
+                                <Button
+                                  key={src.id}
+                                  type="button"
+                                  size="sm"
+                                  aria-pressed={selectedCitation?.id === src.id}
+                                  variant={
+                                    selectedCitation?.id === src.id
+                                      ? "default"
+                                      : "outline"
+                                  }
+                                  onClick={() => setSelectedCitation(src)}
+                                >
+                                  {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
+                                  {src.pageNumber ? (
+                                    <Badge variant="secondary" className="ml-1">
+                                      {`p.${src.pageNumber}`}
+                                    </Badge>
+                                  ) : null}
+                                </Button>
+                              ))}
+                            </div>
+                          )}
+                        </MessageContent>
+                      </Message>
+                    </MessageScrollerItem>
+                  );
+                })
+              )}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton />
+        </MessageScroller>
+      </MessageScrollerProvider>
+
+      {selectedCitation && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between py-3">
+            <CardTitle className="text-sm font-medium">
+              {selectedCitation.sourceName
+                ? `${t("agents.citationsHeading")} — ${selectedCitation.sourceName}`
+                : t("agents.citationsHeading")}
+            </CardTitle>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t("agents.citationsHeading")}
+              onClick={() => setSelectedCitation(null)}
+            >
+              <Icons.X className="size-4" />
+            </Button>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2 pb-3">
+            <blockquote className="bg-muted text-muted-foreground rounded border-l-2 p-2 text-xs">
+              {selectedCitation.quotedContent}
+            </blockquote>
+          </CardContent>
+        </Card>
+      )}
+
+      <InputGroup>
+        <InputGroupTextarea
+          aria-label={t("agents.hostedMessageLabel")}
+          placeholder={t("agents.hostedMessagePlaceholder")}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+        />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            aria-label={t("agents.sendMessage")}
+            variant="default"
+            size="icon-sm"
+            disabled={!input.trim() || isLoading}
+            onClick={() => submit(input)}
+          >
+            <Icons.SendHorizontal className="size-4" />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+
+      {agent.branding?.showPoweredBy !== false ? (
+        <p className="text-muted-foreground text-center text-xs">
+          {t("agents.poweredByRelluma")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function HostedChatView({
+  slug,
+  workspaceSlug,
+}: {
+  slug: string;
+  workspaceSlug?: string;
+}) {
+  const { t } = useTranslation("dashboard");
+  const [agent, setAgent] = useState<HostedAgent | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [notFoundState, setNotFoundState] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadAgent() {
+      setIsLoading(true);
+      setNotFoundState(false);
+      try {
+        const endpoint = workspaceSlug
+          ? `/api/widget/by-workspace/${encodeURIComponent(workspaceSlug)}/${encodeURIComponent(slug)}`
+          : `/api/widget/by-slug/${encodeURIComponent(slug)}`;
+        const res = await fetch(endpoint);
+        if (!res.ok) {
+          if (!cancelled) setNotFoundState(true);
+          return;
+        }
+        const parsed = hostedAgentResponseSchema.safeParse(await res.json());
+        if (!parsed.success) {
+          if (!cancelled) setNotFoundState(true);
+          return;
+        }
+        if (!cancelled) setAgent(parsed.data.agent);
+      } catch {
+        if (!cancelled) setNotFoundState(true);
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+    void loadAgent();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, workspaceSlug]);
+
+  if (isLoading) {
+    return <Skeleton className="mx-auto h-[80svh] w-full max-w-3xl" />;
+  }
+
+  if (notFoundState || !agent) {
+    return (
+      <Card className="mx-auto mt-12 w-full max-w-md text-center">
+        <CardHeader>
+          <CardTitle className="flex items-center justify-center gap-2">
+            <Icons.AlertTriangle className="size-5" />
+            {t("agents.hostedNotFoundTitle")}
+          </CardTitle>
+          <CardDescription>
+            {t("agents.hostedNotFoundDescription")}
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    );
+  }
+
+  return <HostedChatSession agent={agent} />;
+}

@@ -1,0 +1,877 @@
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
+
+import { auth } from "@workspace/auth/server";
+import { and, eq, inArray } from "@workspace/db";
+import {
+  auditEvent,
+  conversation,
+  dataSource,
+  documentChunk,
+  organization,
+  user,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { env } from "../env";
+import { appRouter } from "../index";
+import {
+  createEscalationRouter,
+  createUnsubscribeToken,
+} from "../modules/escalation/webhook";
+import { createUnpdfDocumentParser } from "../modules/knowledge/parser";
+import { retrieveWorkspaceChunks } from "../modules/retrieval/retrieval-service";
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const WEBHOOK_SECRET = "phase2-chatwoot-secret";
+
+const createdOrgIds: string[] = [];
+const createdUserIds: string[] = [];
+
+function signChatwootPayload(payload: string, secret: string) {
+  return `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`;
+}
+
+describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat & Live Chatwoot Sync", () => {
+  let ownerCookie = "";
+  let orgId = "";
+  const orgSlug = `p2-org-${RUN_ID}`;
+  let agentId = "";
+  const agentSlug = `p2-support-${RUN_ID}`;
+  let csvSourceId = "";
+
+  beforeAll(async () => {
+    const email = `p2-${RUN_ID}@example.com`;
+    const signUp = await auth.api.signUpEmail({
+      body: { email, password: PASSWORD, name: "Phase 2 Owner" },
+    });
+    createdUserIds.push(signUp.user.id);
+
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(eq(user.id, signUp.user.id));
+
+    const signInRes = await appRouter.request(
+      `${ORIGIN}/api/auth/sign-in/email`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN },
+        body: JSON.stringify({ email, password: PASSWORD }),
+      },
+    );
+    ownerCookie = signInRes.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+
+    const org = await auth.api.createOrganization({
+      body: {
+        name: `Phase2 Org ${RUN_ID}`,
+        slug: orgSlug,
+        userId: signUp.user.id,
+      },
+    });
+    if (!org) throw new Error("Failed to create test organization");
+    orgId = org.id;
+    createdOrgIds.push(orgId);
+
+    const createAgentRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "Relluma Support Bot",
+          slug: agentSlug,
+          systemPrompt:
+            "Answer customer billing and SLA questions using verified sources only.",
+        }),
+      },
+    );
+    if (createAgentRes.status !== 201) {
+      throw new Error(`Failed to create test agent: ${createAgentRes.status}`);
+    }
+    const createdAgentJson = z
+      .object({ agent: z.object({ id: z.string() }) })
+      .parse(await createAgentRes.json());
+    agentId = createdAgentJson.agent.id;
+  }, 30_000);
+
+  afterAll(async () => {
+    if (createdOrgIds.length > 0) {
+      await db
+        .delete(organization)
+        .where(inArray(organization.id, createdOrgIds));
+    }
+    if (createdUserIds.length > 0) {
+      await db.delete(user).where(inArray(user.id, createdUserIds));
+    }
+  }, 30_000);
+
+  it("P2-01 & P2-02: ingests Markdown, Q&A, CSV, preserves live index on failed update, and replaces chunks atomically", async () => {
+    const parser = createUnpdfDocumentParser();
+    const csvContent = [
+      "Plan,Price,SLA",
+      "Starter,$49,99.5%",
+      "Enterprise,$499,99.99%",
+    ].join("\n");
+
+    const parsedCsv = await parser.parse({
+      workspaceId: orgId,
+      sourceId: "preview_csv",
+      fileBuffer: Buffer.from(csvContent, "utf8"),
+      contentType: "text/csv",
+      filename: "pricing.csv",
+    });
+    expect(parsedCsv.extractedTablesCount).toBe(1);
+    expect(parsedCsv.chunks.length).toBe(1);
+    expect(parsedCsv.chunks[0]?.content).toContain(
+      "Row 2: Plan: Enterprise | Price: $499 | SLA: 99.99%",
+    );
+    expect(parsedCsv.chunks[0]?.tableMarkdown).toContain(
+      "| Plan | Price | SLA |",
+    );
+
+    const mdRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "onboarding-guide.md",
+          type: "file",
+          contentType: "text/markdown",
+          content:
+            "# Onboarding Guide\n\nAnnual subscriptions include a 30-day money-back guarantee.",
+        }),
+      },
+    );
+    expect(mdRes.status).toBe(201);
+
+    const qaRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "support-faq.qa.json",
+          type: "qa",
+          contentType: "application/x-qa+json",
+          content: JSON.stringify([
+            {
+              question: "Do you offer SSO on Starter?",
+              answer: "SAML SSO is included on the Enterprise plan.",
+            },
+          ]),
+        }),
+      },
+    );
+    expect(qaRes.status).toBe(201);
+
+    const csvRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "pricing.csv",
+          type: "file",
+          contentType: "text/csv",
+          content: csvContent,
+        }),
+      },
+    );
+    expect(csvRes.status).toBe(201);
+    const csvOutcome = z
+      .object({
+        sourceId: z.string(),
+        status: z.literal("ready"),
+        totalChunks: z.number(),
+      })
+      .parse(await csvRes.json());
+    csvSourceId = csvOutcome.sourceId;
+
+    // Failed re-index on a ready source must preserve live index and chunks
+    const badUpdateRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          sourceId: csvSourceId,
+          name: "broken.json",
+          type: "file",
+          contentType: "application/json",
+          content: "{invalid-json",
+        }),
+      },
+    );
+    expect(badUpdateRes.status).toBe(422);
+
+    const [afterFailedUpdate] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, csvSourceId))
+      .limit(1);
+    expect(afterFailedUpdate?.status).toBe("ready");
+
+    const retrieval = await retrieveWorkspaceChunks({
+      workspaceId: orgId,
+      agentId,
+      query: "What is the Enterprise plan SLA?",
+      scoreThreshold: 0.2,
+    });
+    expect(
+      retrieval.chunks.some(
+        (c) => c.content.includes("Enterprise") && c.content.includes("99.99%"),
+      ),
+    ).toBe(true);
+
+    // Valid re-index replaces old chunks atomically with 0 stale vectors
+    const updatedCsv = [
+      "Plan,Price,SLA",
+      "Starter,$49,99.5%",
+      "Enterprise,$499,99.999%",
+    ].join("\n");
+    const reindexRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          sourceId: csvSourceId,
+          name: "pricing.csv",
+          type: "file",
+          contentType: "text/csv",
+          content: updatedCsv,
+        }),
+      },
+    );
+    expect(reindexRes.status).toBe(200);
+
+    const dbChunks = await db
+      .select()
+      .from(documentChunk)
+      .where(eq(documentChunk.sourceId, csvSourceId));
+    expect(dbChunks.length).toBe(1);
+    expect(dbChunks[0]?.content).toContain("99.999%");
+    expect(dbChunks[0]?.content).not.toContain("SLA: 99.99%");
+  }, 30_000);
+
+  it("P2-07, P2-08, P2-09: enforces visitor tokens, domain allowlist, hosted origin, bundle < 20KB, and resume", async () => {
+    const patchRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}`,
+      {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          branding: {
+            primaryColor: "#7c3aed",
+            position: "bottom-left",
+            showPoweredBy: true,
+          },
+          suggestedPrompts: ["What is the Enterprise plan SLA?"],
+        }),
+      },
+    );
+    expect(patchRes.status).toBe(200);
+
+    const publishRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/releases`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({ changelog: "Initial public widget release" }),
+      },
+    );
+    expect(publishRes.status).toBe(201);
+
+    // Reject overly broad TLD wildcard (*.com)
+    const broadDomainRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/domains`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({ domain: "*.com" }),
+      },
+    );
+    expect(broadDomainRes.status).toBe(422);
+
+    const addDomainRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${agentId}/domains`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({ domain: "*.customer.example.com" }),
+      },
+    );
+    expect(addDomainRes.status).toBe(201);
+
+    // Customer allowlisted origin + hosted app origin are both allowed
+    const allowedCfgRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/config`,
+      {
+        method: "GET",
+        headers: { origin: "https://app.customer.example.com" },
+      },
+    );
+    expect(allowedCfgRes.status).toBe(200);
+    const cfgRaw = await allowedCfgRes.text();
+    expect(cfgRaw).not.toContain("systemPrompt");
+    expect(cfgRaw).not.toContain(orgId);
+    const cfgJson = z
+      .object({
+        agent: z.object({
+          branding: z.object({
+            primaryColor: z.string(),
+            position: z.string(),
+          }),
+          suggestedPrompts: z.array(z.string()),
+        }),
+      })
+      .parse(JSON.parse(cfgRaw));
+    expect(cfgJson.agent.branding.primaryColor).toBe("#7c3aed");
+    expect(cfgJson.agent.suggestedPrompts).toEqual([
+      "What is the Enterprise plan SLA?",
+    ]);
+
+    const hostedCfgRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/config`,
+      {
+        method: "GET",
+        headers: { origin: ORIGIN },
+      },
+    );
+    expect(hostedCfgRes.status).toBe(200);
+
+    const disallowedCfgRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/config`,
+      {
+        method: "GET",
+        headers: { origin: "https://evil.example.com" },
+      },
+    );
+    expect(disallowedCfgRes.status).toBe(403);
+
+    // Widget CORS uses credentials: false, while credentialed global routes never reflect untrusted origins
+    expect(
+      allowedCfgRes.headers.get("access-control-allow-credentials"),
+    ).toBeNull();
+    const evilOrgCorsRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents`,
+      {
+        method: "GET",
+        headers: { origin: "https://evil.example.com" },
+      },
+    );
+    expect(
+      evilOrgCorsRes.headers.get("access-control-allow-origin"),
+    ).toBeNull();
+
+    const unknownSlugRes = await appRouter.request(
+      `${ORIGIN}/api/widget/by-slug/unknown-slug-404`,
+    );
+    expect(unknownSlugRes.status).toBe(404);
+
+    const validSlugRes = await appRouter.request(
+      `${ORIGIN}/api/widget/by-slug/${agentSlug}`,
+    );
+    expect(validSlugRes.status).toBe(200);
+
+    const workspaceSlugRes = await appRouter.request(
+      `${ORIGIN}/api/widget/by-workspace/${orgSlug}/${agentSlug}`,
+    );
+    expect(workspaceSlugRes.status).toBe(200);
+
+    const widgetJsPath = fileURLToPath(
+      new URL("../../../../apps/web/public/widget.js", import.meta.url),
+    );
+    const widgetBytes = readFileSync(widgetJsPath);
+    expect(widgetBytes.toString("utf8")).toContain("attachShadow");
+    const gzippedBytes = gzipSync(widgetBytes);
+    expect(gzippedBytes.byteLength).toBeLessThan(20 * 1024);
+
+    // Reject client-chosen conversationId PK on creation
+    const forgedConvRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+        },
+        body: JSON.stringify({
+          conversationId: "attacker_forged_pk_1",
+          messages: [{ role: "user", content: "Hello" }],
+        }),
+      },
+    );
+    expect(forgedConvRes.status).toBe(404);
+
+    const streamRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+        },
+        body: JSON.stringify({
+          messages: [
+            { role: "user", content: "What is the Enterprise plan SLA?" },
+          ],
+        }),
+      },
+    );
+    expect(streamRes.status).toBe(200);
+    const convId = streamRes.headers.get("X-Conversation-Id");
+    const visitorToken = streamRes.headers.get("X-Visitor-Token");
+    expect(convId).toBeTruthy();
+    expect(visitorToken).toBeTruthy();
+    await streamRes.text();
+
+    // Reading conversation history without X-Visitor-Token must fail with 401
+    const unauthHistoryRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/conversations/${convId}/messages`,
+      {
+        method: "GET",
+        headers: { origin: "https://app.customer.example.com" },
+      },
+    );
+    expect(unauthHistoryRes.status).toBe(401);
+
+    const historyRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/conversations/${convId}/messages`,
+      {
+        method: "GET",
+        headers: {
+          origin: "https://app.customer.example.com",
+          "x-visitor-token": visitorToken!,
+        },
+      },
+    );
+    expect(historyRes.status).toBe(200);
+    const historyJson = z
+      .object({
+        messages: z.array(
+          z.object({
+            id: z.string(),
+            senderType: z.enum(["visitor", "agent", "human"]),
+            content: z.string(),
+          }),
+        ),
+      })
+      .parse(await historyRes.json());
+    expect(historyJson.messages.length).toBeGreaterThanOrEqual(2);
+    expect(historyJson.messages[0]?.senderType).toBe("visitor");
+    expect(historyJson.messages[1]?.senderType).toBe("agent");
+
+    // Incremental resume via afterMessageId returns empty after latest message
+    const lastId = historyJson.messages[historyJson.messages.length - 1]!.id;
+    const deltaRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/conversations/${convId}/messages?afterMessageId=${encodeURIComponent(lastId)}`,
+      {
+        method: "GET",
+        headers: {
+          origin: "https://app.customer.example.com",
+          "x-visitor-token": visitorToken!,
+        },
+      },
+    );
+    expect(deltaRes.status).toBe(200);
+    const deltaJson = z
+      .object({ messages: z.array(z.unknown()) })
+      .parse(await deltaRes.json());
+    expect(deltaJson.messages.length).toBe(0);
+  }, 30_000);
+
+  it("P2-10, P2-11, P2-12: enforces honest offline fallback, signed unsubscribe, human reply sync, and repeated handback cycles", async () => {
+    // 1) Start conversation & test honest offline default when Chatwoot is not configured
+    const offlineStart = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+        },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: "What is the Starter price?" }],
+        }),
+      },
+    );
+    expect(offlineStart.status).toBe(200);
+    const offlineConvId = offlineStart.headers.get("X-Conversation-Id")!;
+    const offlineToken = offlineStart.headers.get("X-Visitor-Token")!;
+    await offlineStart.text();
+
+    // Unauthenticated escalation without visitor token -> 401
+    const unauthEscalate = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/conversations/${offlineConvId}/escalate`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+        },
+        body: JSON.stringify({ reason: "user_request" }),
+      },
+    );
+    expect(unauthEscalate.status).toBe(401);
+
+    const offlineEscalateRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/conversations/${offlineConvId}/escalate`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+          "x-visitor-token": offlineToken,
+        },
+        body: JSON.stringify({
+          reason: "user_request",
+          visitorEmail: "visitor@example.com",
+        }),
+      },
+    );
+    expect(offlineEscalateRes.status).toBe(200);
+    const offlineBody = z
+      .object({
+        status: z.literal("escalated"),
+        handoffStatus: z.enum(["assigned", "queued"]),
+        onlineAgents: z.number(),
+        statusMessage: z.string(),
+      })
+      .parse(await offlineEscalateRes.json());
+    expect(offlineBody.handoffStatus).toBe("queued");
+    expect(offlineBody.onlineAgents).toBe(0);
+    expect(offlineBody.statusMessage.toLowerCase()).toContain("offline");
+
+    // 2) Start conversation & escalate with online agent availability
+    const onlineStart = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+        },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: "I need billing help." }],
+        }),
+      },
+    );
+    expect(onlineStart.status).toBe(200);
+    const onlineConvId = onlineStart.headers.get("X-Conversation-Id")!;
+    const onlineToken = onlineStart.headers.get("X-Visitor-Token")!;
+    await onlineStart.text();
+
+    const escalateRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/conversations/${onlineConvId}/escalate`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+          "x-visitor-token": onlineToken,
+          "x-test-available-agents": "1",
+        },
+        body: JSON.stringify({
+          reason: "user_request",
+          visitorEmail: "visitor@example.com",
+        }),
+      },
+    );
+    expect(escalateRes.status).toBe(200);
+    const escalateJson = z
+      .object({
+        status: z.literal("escalated"),
+        handoffStatus: z.enum(["assigned", "queued"]),
+        onlineAgents: z.number(),
+        externalConversationId: z.string(),
+      })
+      .parse(await escalateRes.json());
+    expect(escalateJson.handoffStatus).toBe("assigned");
+    expect(escalateJson.onlineAgents).toBeGreaterThanOrEqual(1);
+
+    // While escalated, visitor messages route to human support without AI overriding
+    const whileEscalatedRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+          "x-visitor-token": onlineToken,
+        },
+        body: JSON.stringify({
+          conversationId: onlineConvId,
+          messages: [{ role: "user", content: "Are you there?" }],
+        }),
+      },
+    );
+    expect(whileEscalatedRes.status).toBe(200);
+    expect(whileEscalatedRes.headers.get("X-Escalated")).toBe("true");
+    await whileEscalatedRes.text();
+
+    // 3) Outbound human webhook inserts message + triggers one email fallback audit event (without PII)
+    const webhookRouter = createEscalationRouter(WEBHOOK_SECRET);
+    const cwAccountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
+    const nowSec = String(Math.floor(Date.now() / 1000));
+
+    const humanReplyPayload = JSON.stringify({
+      id: `msg_${RUN_ID}_1`,
+      event: "message_created",
+      account: { id: cwAccountId },
+      conversation: { id: escalateJson.externalConversationId },
+      content: "Hi! Alex from Billing here — reviewing your invoice now.",
+      message_type: "outgoing",
+    });
+    const replySig = signChatwootPayload(humanReplyPayload, WEBHOOK_SECRET);
+
+    const webhookRes = await webhookRouter.request(
+      "http://localhost/webhooks/chatwoot",
+      {
+        method: "POST",
+        headers: {
+          "x-chatwoot-signature": replySig,
+          "x-chatwoot-timestamp": nowSec,
+        },
+        body: humanReplyPayload,
+      },
+    );
+    expect(webhookRes.status).toBe(200);
+
+    const dupWebhookRes = await webhookRouter.request(
+      "http://localhost/webhooks/chatwoot",
+      {
+        method: "POST",
+        headers: {
+          "x-chatwoot-signature": replySig,
+          "x-chatwoot-timestamp": nowSec,
+        },
+        body: humanReplyPayload,
+      },
+    );
+    expect(dupWebhookRes.status).toBe(200);
+    expect(
+      z.object({ deduplicated: z.boolean() }).parse(await dupWebhookRes.json())
+        .deduplicated,
+    ).toBe(true);
+
+    const emailAuditsBeforeUnsub = await db
+      .select()
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgId),
+          eq(auditEvent.resourceId, onlineConvId),
+          eq(auditEvent.action, "escalation.email_fallback_sent"),
+        ),
+      );
+    expect(emailAuditsBeforeUnsub.length).toBe(1);
+    expect(JSON.stringify(emailAuditsBeforeUnsub[0]?.diff)).not.toContain(
+      "visitor@example.com",
+    );
+
+    const syncedMessagesRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/conversations/${onlineConvId}/messages`,
+      {
+        method: "GET",
+        headers: {
+          origin: "https://app.customer.example.com",
+          "x-visitor-token": onlineToken,
+        },
+      },
+    );
+    const syncedMessages = z
+      .object({
+        messages: z.array(
+          z.object({
+            senderType: z.string(),
+            content: z.string(),
+          }),
+        ),
+      })
+      .parse(await syncedMessagesRes.json());
+    expect(
+      syncedMessages.messages.some(
+        (m) =>
+          m.senderType === "human" &&
+          m.content.includes("Alex from Billing here"),
+      ),
+    ).toBe(true);
+
+    // 4) Unsubscribe GET + POST require signed HMAC token
+    const missingTokenUnsub = await webhookRouter.request(
+      `http://localhost/unsubscribe/${onlineConvId}`,
+      { method: "POST" },
+    );
+    expect(missingTokenUnsub.status).toBe(401);
+
+    const unsubToken = createUnsubscribeToken(onlineConvId, WEBHOOK_SECRET);
+    const getUnsub = await webhookRouter.request(
+      `http://localhost/unsubscribe/${onlineConvId}?token=${encodeURIComponent(unsubToken)}`,
+      { method: "GET" },
+    );
+    expect(getUnsub.status).toBe(200);
+    expect(await getUnsub.text()).toContain("unsubscribed");
+
+    const validUnsub = await webhookRouter.request(
+      `http://localhost/unsubscribe/${onlineConvId}?token=${encodeURIComponent(unsubToken)}`,
+      { method: "POST" },
+    );
+    expect(validUnsub.status).toBe(200);
+
+    const secondReplyPayload = JSON.stringify({
+      id: `msg_${RUN_ID}_2`,
+      event: "message_created",
+      account: { id: cwAccountId },
+      conversation: { id: escalateJson.externalConversationId },
+      content: "Invoice updated!",
+      message_type: "outgoing",
+    });
+    await webhookRouter.request("http://localhost/webhooks/chatwoot", {
+      method: "POST",
+      headers: {
+        "x-chatwoot-signature": signChatwootPayload(
+          secondReplyPayload,
+          WEBHOOK_SECRET,
+        ),
+        "x-chatwoot-timestamp": nowSec,
+      },
+      body: secondReplyPayload,
+    });
+
+    const emailAuditsAfterUnsub = await db
+      .select()
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgId),
+          eq(auditEvent.resourceId, onlineConvId),
+          eq(auditEvent.action, "escalation.email_fallback_sent"),
+        ),
+      );
+    expect(emailAuditsAfterUnsub.length).toBe(1);
+
+    // 5) Repeated status webhooks sharing Chatwoot conversation ID transition resolved -> open -> resolved cleanly
+    const sendStatusWebhook = async (
+      status: "resolved" | "open",
+      stepSeq: number,
+    ) => {
+      const payload = JSON.stringify({
+        id: escalateJson.externalConversationId,
+        event: "conversation_status_changed",
+        status,
+        updated_at: `2026-11-18T08:00:0${stepSeq}Z`,
+        account: { id: cwAccountId },
+        conversation: {
+          id: escalateJson.externalConversationId,
+          status,
+        },
+      });
+      return webhookRouter.request("http://localhost/webhooks/chatwoot", {
+        method: "POST",
+        headers: {
+          "x-chatwoot-signature": signChatwootPayload(payload, WEBHOOK_SECRET),
+          "x-chatwoot-timestamp": nowSec,
+        },
+        body: payload,
+      });
+    };
+
+    expect((await sendStatusWebhook("resolved", 1)).status).toBe(200);
+    const [afterResolve] = await db
+      .select({ status: conversation.status })
+      .from(conversation)
+      .where(eq(conversation.id, onlineConvId))
+      .limit(1);
+    expect(afterResolve?.status).toBe("active");
+
+    expect((await sendStatusWebhook("open", 2)).status).toBe(200);
+    const [afterReopen] = await db
+      .select({ status: conversation.status })
+      .from(conversation)
+      .where(eq(conversation.id, onlineConvId))
+      .limit(1);
+    expect(afterReopen?.status).toBe("escalated");
+
+    expect((await sendStatusWebhook("resolved", 3)).status).toBe(200);
+    const [afterSecondResolve] = await db
+      .select({ status: conversation.status })
+      .from(conversation)
+      .where(eq(conversation.id, onlineConvId))
+      .limit(1);
+    expect(afterSecondResolve?.status).toBe("active");
+
+    const resumedTurnRes = await appRouter.request(
+      `${ORIGIN}/api/widget/${agentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://app.customer.example.com",
+          "x-visitor-token": onlineToken,
+        },
+        body: JSON.stringify({
+          conversationId: onlineConvId,
+          messages: [
+            { role: "user", content: "What is the Enterprise plan SLA?" },
+          ],
+        }),
+      },
+    );
+    expect(resumedTurnRes.status).toBe(200);
+    expect(resumedTurnRes.headers.get("X-Escalated")).toBeNull();
+    const resumedBody = await resumedTurnRes.text();
+    expect(resumedBody).toContain("99.999%");
+  }, 30_000);
+});

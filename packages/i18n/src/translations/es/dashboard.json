@@ -119,6 +119,16 @@
     "overviewDescription": "Versión activa y ajustes de prompt para {{slug}}.",
     "modelLabel": "Modelo",
     "temperatureLabel": "Temperatura",
-    "refusalPhraseLabel": "Frase de rechazo"
+    "refusalPhraseLabel": "Frase de rechazo",
+    "hostedNotFoundTitle": "Agente no encontrado",
+    "hostedNotFoundDescription": "Este chat de soporte no está disponible o aún no está publicado.",
+    "talkToHuman": "Hablar con una persona",
+    "escalating": "Conectando...",
+    "poweredByRelluma": "Con tecnología de Relluma",
+    "escalatedBanner": "Conectado con soporte humano. Tus mensajes llegan directamente al equipo.",
+    "escalateError": "No se pudo conectar con soporte en este momento.",
+    "hostedEmpty": "Haz una pregunta para comenzar.",
+    "hostedMessageLabel": "Mensaje de soporte",
+    "hostedMessagePlaceholder": "Escribe un mensaje..."
   }
 }

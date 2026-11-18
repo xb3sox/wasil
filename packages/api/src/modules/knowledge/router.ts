@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import * as z from "zod";
 
 import { and, desc, eq } from "@workspace/db";
-import { agent, dataSource, ingestionJob } from "@workspace/db/schema";
+import { dataSource, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -16,36 +16,47 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import { assertAgentInWorkspace } from "../chat/service";
 import { processSourceIngestion } from "./indexer";
 import { createPgVectorStore } from "./vector-store";
 
-const MAX_PDF_BYTES = 25 * 1024 * 1024;
+import type { SourceOverrideMetadata } from "./indexer";
+
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_SOURCES_PER_AGENT = 50;
+
+const supportedUploadContentTypes = z.enum([
+  "application/pdf",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+]);
 
 const uploadUrlInputSchema = z.object({
   filename: z.string().trim().min(1).max(255),
-  contentType: z.literal("application/pdf"),
-  sizeBytes: z.number().int().positive().max(MAX_PDF_BYTES),
+  contentType: supportedUploadContentTypes,
+  sizeBytes: z.number().int().positive().max(MAX_FILE_BYTES),
+});
+
+const inlineSourceInputSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  type: z.enum(["text", "qa", "file"]).default("text"),
+  contentType: z
+    .enum([
+      "text/plain",
+      "text/markdown",
+      "text/csv",
+      "application/json",
+      "application/x-qa+json",
+    ])
+    .default("text/plain"),
+  content: z.string().trim().min(1).max(500_000),
+  sourceId: z.string().min(1).max(128).optional(),
 });
 
 function sanitizeFilename(filename: string): string {
   return filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
-}
-
-async function assertAgentInWorkspace(workspaceId: string, agentId: string) {
-  const [found] = await db
-    .select({ id: agent.id })
-    .from(agent)
-    .where(and(eq(agent.id, agentId), eq(agent.workspaceId, workspaceId)))
-    .limit(1);
-
-  if (!found) {
-    throw new HttpException(HttpStatusCode.NOT_FOUND, {
-      code: "error.not_found",
-      message: "Agent not found",
-    });
-  }
-  return found;
 }
 
 export const knowledgeRouter = new Hono()
@@ -146,6 +157,145 @@ export const knowledgeRouter = new Hono()
     },
   )
   .post(
+    "/inline",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["create"] },
+      })(c, next),
+    validate("json", inlineSourceInputSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const contentBuffer = Buffer.from(body.content, "utf8");
+      const incomingHash = createHash("sha256")
+        .update(contentBuffer)
+        .digest("hex");
+
+      let targetSourceId: string;
+      let statusCode: 200 | 201 = 201;
+      let overrideMeta: SourceOverrideMetadata | undefined;
+
+      if (body.sourceId) {
+        const [existing] = await db
+          .select()
+          .from(dataSource)
+          .where(
+            and(
+              eq(dataSource.id, body.sourceId),
+              eq(dataSource.workspaceId, workspaceId),
+              eq(dataSource.agentId, agentId),
+            ),
+          )
+          .limit(1);
+
+        if (!existing) {
+          throw new HttpException(HttpStatusCode.NOT_FOUND, {
+            code: "error.not_found",
+            message: "Source not found",
+          });
+        }
+
+        const [activeJob] = await db
+          .select({ id: ingestionJob.id })
+          .from(ingestionJob)
+          .where(
+            and(
+              eq(ingestionJob.sourceId, existing.id),
+              eq(ingestionJob.status, "processing"),
+            ),
+          )
+          .limit(1);
+
+        if (existing.status === "indexing" || activeJob) {
+          throw new HttpException(HttpStatusCode.CONFLICT, {
+            code: "knowledge.already_indexing",
+            message: "Source is already indexing",
+          });
+        }
+
+        overrideMeta = {
+          name: body.name,
+          type: body.type,
+          contentType: body.contentType,
+          sizeBytes: contentBuffer.byteLength,
+        };
+        targetSourceId = existing.id;
+        statusCode = 200;
+      } else {
+        const existingSources = await db
+          .select({ id: dataSource.id })
+          .from(dataSource)
+          .where(
+            and(
+              eq(dataSource.workspaceId, workspaceId),
+              eq(dataSource.agentId, agentId),
+            ),
+          );
+
+        if (existingSources.length >= MAX_SOURCES_PER_AGENT) {
+          throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+            code: "knowledge.source_limit_reached",
+            message: `Maximum ${MAX_SOURCES_PER_AGENT} sources per agent in MVP`,
+          });
+        }
+
+        targetSourceId = generateId();
+        const placeholderHash = createHash("sha256")
+          .update(`${workspaceId}:${targetSourceId}:${incomingHash}`)
+          .digest("hex");
+
+        await db.insert(dataSource).values({
+          id: targetSourceId,
+          workspaceId,
+          agentId,
+          type: body.type,
+          name: body.name,
+          status: "pending",
+          contentHash: placeholderHash,
+          metadata: {
+            contentType: body.contentType,
+            sizeBytes: contentBuffer.byteLength,
+            inline: true,
+          },
+        });
+      }
+
+      const [job] = await db
+        .insert(ingestionJob)
+        .values({
+          workspaceId,
+          sourceId: targetSourceId,
+          idempotencyKey: `${targetSourceId}:${incomingHash}:${Date.now()}`,
+          status: "processing",
+          attempts: 1,
+          startedAt: new Date(),
+        })
+        .returning();
+
+      const outcome = await processSourceIngestion({
+        workspaceId,
+        sourceId: targetSourceId,
+        jobId: job?.id,
+        fileBuffer: contentBuffer,
+        retryOnFailure: false,
+        overrideMeta,
+      });
+
+      return c.json(
+        {
+          jobId: job?.id,
+          ...outcome,
+        },
+        outcome.status === "ready" ? statusCode : 422,
+      );
+    },
+  )
+  .post(
     "/:sourceId/process",
     (c, next) =>
       enforceOrganizationPermission({
@@ -178,7 +328,18 @@ export const knowledgeRouter = new Hono()
         });
       }
 
-      if (source.status === "indexing") {
+      const [activeJob] = await db
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(
+          and(
+            eq(ingestionJob.sourceId, source.id),
+            eq(ingestionJob.status, "processing"),
+          ),
+        )
+        .limit(1);
+
+      if (source.status === "indexing" || activeJob) {
         throw new HttpException(HttpStatusCode.CONFLICT, {
           code: "knowledge.already_indexing",
           message: "Source is already indexing",
@@ -244,13 +405,34 @@ export const knowledgeRouter = new Hono()
         });
       }
 
+      const [activeJob] = await db
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(
+          and(
+            eq(ingestionJob.sourceId, source.id),
+            eq(ingestionJob.status, "processing"),
+          ),
+        )
+        .limit(1);
+
+      if (source.status === "indexing" || activeJob) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "knowledge.already_indexing",
+          message: "Source cannot be deleted while indexing",
+        });
+      }
+
       const vectorStore = createPgVectorStore();
       await vectorStore.deleteBySource(workspaceId, source.id);
 
       if (source.storagePath) {
         try {
           const { url } = await getDeleteUrl({ path: source.storagePath });
-          await fetch(url, { method: "DELETE" });
+          await fetch(url, {
+            method: "DELETE",
+            signal: AbortSignal.timeout(5000),
+          });
         } catch (error) {
           logger.warn(
             { error, sourceId: source.id },

@@ -17,6 +17,7 @@ import { billingRouter } from "./modules/billing/router";
 import { escalationRouter } from "./modules/escalation/webhook";
 import { organizationRouter } from "./modules/organization/router";
 import { userRouter } from "./modules/user/router";
+import { widgetRouter } from "./modules/widget/router";
 import { monitor } from "./monitor";
 import { onError } from "./utils/on-error";
 
@@ -28,7 +29,9 @@ const appRouter = new Hono()
     some(
       (c: Context) =>
         !!c.req.header("x-client-platform")?.startsWith(Platform.MOBILE) ||
-        c.req.path.startsWith("/api/escalation/webhooks/"),
+        c.req.path.startsWith("/api/escalation/webhooks/") ||
+        c.req.path.startsWith("/api/escalation/unsubscribe/") ||
+        c.req.path.startsWith("/api/widget/"),
       csrf({
         origin: (origin, c) =>
           [...auth.options.trustedOrigins, new URL(c.req.url).origin].some(
@@ -38,12 +41,22 @@ const appRouter = new Hono()
     ),
   )
   .use(
-    cors({
-      origin: "*",
-      allowHeaders: ["Content-Type", "Authorization"],
-      maxAge: 3600,
-      credentials: true,
-    }),
+    some(
+      (c: Context) => c.req.path.startsWith("/api/widget/"),
+      cors({
+        origin: (origin, c) => {
+          if (!origin) return null;
+          const trusted = [
+            ...auth.options.trustedOrigins,
+            new URL(c.req.url).origin,
+          ];
+          return trusted.some((t) => matchesPattern(origin, t)) ? origin : null;
+        },
+        allowHeaders: ["Content-Type", "Authorization"],
+        maxAge: 3600,
+        credentials: true,
+      }),
+    ),
   )
   .use(loggerMiddleware((...args) => logger.info(...args)))
   .use(delay)
@@ -57,6 +70,7 @@ const appRouter = new Hono()
   .route("/escalation", escalationRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
+  .route("/widget", widgetRouter)
   .onError(onError);
 
 type AppRouter = typeof appRouter;

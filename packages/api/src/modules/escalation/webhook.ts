@@ -1,14 +1,17 @@
 import { Hono } from "hono";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
 import { and, eq } from "@workspace/db";
 import {
   auditEvent,
   chatwootMapping,
+  conversation,
+  message,
   webhookDelivery,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { sendRawEmail } from "@workspace/email/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
@@ -18,9 +21,13 @@ import { localize } from "../../middleware";
 import { onError } from "../../utils/on-error";
 import { createChatwootEscalationAdapter } from "./chatwoot-adapter";
 
+const chatwootStatusSchema = z.enum(["open", "resolved", "pending", "snoozed"]);
+
 const chatwootPayloadSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   event: z.string().min(1),
+  status: chatwootStatusSchema.optional(),
+  private: z.boolean().optional(),
   account: z.object({
     id: z.union([z.string(), z.number()]).transform(String),
   }),
@@ -31,20 +38,124 @@ const chatwootPayloadSchema = z.object({
     .optional(),
   conversation: z.object({
     id: z.union([z.string(), z.number()]).transform(String),
+    status: chatwootStatusSchema.optional(),
   }),
   content: z.string().optional(),
   message_type: z.string().optional(),
 });
 
+function isSubscribedEmail(
+  escalatedTo: string | null | undefined,
+): escalatedTo is string {
+  return Boolean(
+    escalatedTo &&
+    escalatedTo.includes("@") &&
+    !escalatedTo.endsWith(":unsubscribed"),
+  );
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+export function createUnsubscribeToken(
+  conversationId: string,
+  secret?: string,
+): string {
+  const key = secret || env.CHATWOOT_WEBHOOK_SECRET || env.BETTER_AUTH_SECRET;
+  return createHmac("sha256", key)
+    .update(`unsub:${conversationId}`)
+    .digest("hex");
+}
+
+export function verifyUnsubscribeToken(
+  conversationId: string,
+  token: string | undefined,
+  secret?: string,
+): boolean {
+  if (!token || !token.trim()) return false;
+  const expectedHex = createUnsubscribeToken(conversationId, secret);
+  const expectedBuf = Buffer.from(expectedHex, "utf8");
+  const actualBuf = Buffer.from(token.trim(), "utf8");
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return timingSafeEqual(expectedBuf, actualBuf);
+}
+
+async function handleUnsubscribe(
+  conversationId: string,
+  token: string | undefined,
+  webhookSecret?: string,
+): Promise<string> {
+  const [conv] = await db
+    .select()
+    .from(conversation)
+    .where(eq(conversation.id, conversationId))
+    .limit(1);
+
+  if (!conv) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Conversation not found",
+    });
+  }
+
+  if (!verifyUnsubscribeToken(conv.id, token, webhookSecret)) {
+    throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
+      code: "escalation.invalid_unsubscribe_token",
+      message: "Invalid or missing unsubscribe token",
+    });
+  }
+
+  if (conv.escalatedTo && !conv.escalatedTo.endsWith(":unsubscribed")) {
+    await db
+      .update(conversation)
+      .set({ escalatedTo: `${conv.escalatedTo}:unsubscribed` })
+      .where(eq(conversation.id, conv.id));
+  }
+
+  return conv.id;
+}
+
 export function createEscalationRouter(webhookSecret?: string) {
+  const activeWebhookSecret =
+    webhookSecret ?? env.CHATWOOT_WEBHOOK_SECRET ?? "";
+
   const adapter = createChatwootEscalationAdapter({
-    webhookSecret: webhookSecret ?? env.CHATWOOT_WEBHOOK_SECRET ?? "",
-    liveSyncEnabled: false,
+    webhookSecret: activeWebhookSecret,
+    liveSyncEnabled: true,
+    baseUrl: env.CHATWOOT_BASE_URL,
+    apiToken: env.CHATWOOT_API_TOKEN,
+    accountId: env.CHATWOOT_ACCOUNT_ID,
+    inboxId: env.CHATWOOT_INBOX_ID,
   });
 
   return new Hono()
     .use(localize)
     .onError(onError)
+    .get("/unsubscribe/:conversationId", async (c) => {
+      const conversationId = c.req.param("conversationId") ?? "";
+      const token = c.req.query("token");
+      await handleUnsubscribe(conversationId, token, webhookSecret);
+      return c.html(
+        "<!doctype html><html><body><p>You have been unsubscribed from conversation email updates.</p></body></html>",
+        200,
+      );
+    })
+    .post("/unsubscribe/:conversationId", async (c) => {
+      const conversationId = c.req.param("conversationId") ?? "";
+      const token = c.req.query("token");
+      const convId = await handleUnsubscribe(
+        conversationId,
+        token,
+        webhookSecret,
+      );
+      return c.json({ unsubscribed: true, conversationId: convId }, 200);
+    })
     .post("/webhooks/chatwoot", async (c) => {
       const rawBody = await c.req.text();
       const signature = c.req.header("x-chatwoot-signature") ?? "";
@@ -95,36 +206,163 @@ export function createEscalationRouter(webhookSecret?: string) {
       }
 
       const payloadHash = createHash("sha256").update(rawBody).digest("hex");
-      const [inserted] = await db
-        .insert(webhookDelivery)
-        .values({
-          workspaceId: mapping.workspaceId,
-          provider: "chatwoot",
-          deliveryId: data.id,
-          status: "processed",
-          payloadHash,
-        })
-        .onConflictDoNothing({
-          target: [
-            webhookDelivery.workspaceId,
-            webhookDelivery.provider,
-            webhookDelivery.deliveryId,
-          ],
-        })
-        .returning({ id: webhookDelivery.id });
+      const effectiveDeliveryId =
+        data.event === "conversation_status_changed"
+          ? `status:${data.id}:${data.status ?? data.conversation.status ?? "unknown"}:${payloadHash.slice(0, 12)}`
+          : data.id;
 
-      if (!inserted) {
+      const txResult = await db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(webhookDelivery)
+          .values({
+            workspaceId: mapping.workspaceId,
+            provider: "chatwoot",
+            deliveryId: effectiveDeliveryId,
+            status: "processed",
+            payloadHash,
+          })
+          .onConflictDoNothing({
+            target: [
+              webhookDelivery.workspaceId,
+              webhookDelivery.provider,
+              webhookDelivery.deliveryId,
+            ],
+          })
+          .returning({ id: webhookDelivery.id });
+
+        if (!inserted) {
+          return { deduplicated: true as const };
+        }
+
+        await tx.insert(auditEvent).values({
+          workspaceId: mapping.workspaceId,
+          actorType: "webhook",
+          action: "escalation.webhook_received",
+          resourceType: "webhook_delivery",
+          resourceId: inserted.id,
+          diff: { deliveryId: effectiveDeliveryId, event: data.event },
+        });
+
+        let emailNotification: {
+          convId: string;
+          workspaceId: string;
+          deliveryId: string;
+          recipientEmail: string;
+          messageContent: string;
+        } | null = null;
+
+        const trimmedContent = data.content?.trim();
+        if (
+          data.event === "message_created" &&
+          data.message_type === "outgoing" &&
+          !data.private &&
+          trimmedContent
+        ) {
+          await tx.insert(message).values({
+            conversationId: mapping.conversationId,
+            senderType: "human",
+            content: trimmedContent,
+          });
+
+          const [conv] = await tx
+            .select({
+              id: conversation.id,
+              escalatedTo: conversation.escalatedTo,
+            })
+            .from(conversation)
+            .where(eq(conversation.id, mapping.conversationId))
+            .limit(1);
+
+          if (conv && isSubscribedEmail(conv.escalatedTo)) {
+            emailNotification = {
+              convId: conv.id,
+              workspaceId: mapping.workspaceId,
+              deliveryId: effectiveDeliveryId,
+              recipientEmail: conv.escalatedTo,
+              messageContent: trimmedContent,
+            };
+          }
+        }
+
+        if (data.event === "conversation_status_changed") {
+          const newChatwootStatus = data.status ?? data.conversation.status;
+          if (newChatwootStatus === "resolved") {
+            await tx
+              .update(conversation)
+              .set({ status: "active" })
+              .where(eq(conversation.id, mapping.conversationId));
+          } else if (newChatwootStatus === "open") {
+            await tx
+              .update(conversation)
+              .set({ status: "escalated" })
+              .where(eq(conversation.id, mapping.conversationId));
+          }
+
+          await tx.insert(auditEvent).values({
+            workspaceId: mapping.workspaceId,
+            actorType: "webhook",
+            action: "escalation.status_changed",
+            resourceType: "conversation",
+            resourceId: mapping.conversationId,
+            diff: {
+              deliveryId: effectiveDeliveryId,
+              chatwootStatus: newChatwootStatus ?? null,
+              resumedAi: newChatwootStatus === "resolved",
+            },
+          });
+        }
+
+        return { deduplicated: false as const, emailNotification };
+      });
+
+      if (txResult.deduplicated) {
         return c.json({ deduplicated: true, deliveryId: data.id }, 200);
       }
 
-      await db.insert(auditEvent).values({
-        workspaceId: mapping.workspaceId,
-        actorType: "webhook",
-        action: "escalation.webhook_received",
-        resourceType: "webhook_delivery",
-        resourceId: inserted.id,
-        diff: { deliveryId: data.id, event: data.event },
-      });
+      if (txResult.emailNotification) {
+        const {
+          convId,
+          workspaceId,
+          deliveryId,
+          recipientEmail,
+          messageContent,
+        } = txResult.emailNotification;
+        const baseUrl = (env.URL ?? "http://localhost:3000").replace(
+          /\/+$/,
+          "",
+        );
+        const unsubToken = createUnsubscribeToken(convId, webhookSecret);
+        const unsubUrl = `${baseUrl}/api/escalation/unsubscribe/${encodeURIComponent(convId)}?token=${encodeURIComponent(unsubToken)}`;
+
+        let smtpDelivered = true;
+        try {
+          await sendRawEmail({
+            to: recipientEmail,
+            subject: "New reply from support",
+            html: `<p>Support team replied to your conversation:</p><blockquote>${escapeHtml(messageContent)}</blockquote><p><a href="${escapeHtml(unsubUrl)}">Unsubscribe from email updates</a></p>`,
+            text: `Support team replied:\n\n${messageContent}\n\nUnsubscribe: ${unsubUrl}`,
+          });
+        } catch (error) {
+          smtpDelivered = false;
+          logger.warn(
+            { error, conversationId: convId },
+            "Email fallback SMTP delivery failed after webhook commit",
+          );
+        }
+
+        await db.insert(auditEvent).values({
+          workspaceId,
+          actorType: "system",
+          action: "escalation.email_fallback_sent",
+          resourceType: "conversation",
+          resourceId: convId,
+          diff: {
+            deliveryId,
+            emailNotified: true,
+            smtpDelivered,
+          },
+        });
+      }
 
       logger.info(
         {

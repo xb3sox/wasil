@@ -16,7 +16,12 @@ export const preset = {
   id: "api",
   server: {
     OPENAI_API_KEY: z.string().optional(), // change it to your provider API key (e.g. ANTHROPIC_API_KEY if you use Anthropic)
+    URL: z.string().url().optional(),
     CHATWOOT_WEBHOOK_SECRET: z.string().optional(),
+    CHATWOOT_BASE_URL: z.string().url().optional(),
+    CHATWOOT_API_TOKEN: z.string().optional(),
+    CHATWOOT_ACCOUNT_ID: z.string().optional(),
+    CHATWOOT_INBOX_ID: z.string().optional(),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
     OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
   },

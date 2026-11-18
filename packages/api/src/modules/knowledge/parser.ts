@@ -23,26 +23,344 @@ import type {
 const MAX_COMPRESSED_BYTES = 25 * 1024 * 1024;
 const MAX_UNCOMPRESSED_TEXT_BYTES = 50 * 1024 * 1024;
 const PARSE_TIMEOUT_MS = 60_000;
+const CSV_ROWS_PER_CHUNK = 15;
+const JSON_RECORDS_PER_CHUNK = 10;
+const MAX_STRUCTURED_CHUNK_CHARS = 4000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isQaItem(
+  value: unknown,
+): value is { question: unknown; answer: unknown } {
+  return (
+    isRecord(value) &&
+    "question" in value &&
+    "answer" in value &&
+    value.question !== undefined &&
+    value.question !== null &&
+    value.answer !== undefined &&
+    value.answer !== null
+  );
+}
+
+function formatJsonValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object") return JSON.stringify(value);
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    return String(value);
+  }
+  return "";
+}
+
+function decodeUtf8WithLimit(buffer: Buffer): string {
+  const text = buffer.toString("utf8").replaceAll("\x00", "");
+  if (Buffer.byteLength(text, "utf8") > MAX_UNCOMPRESSED_TEXT_BYTES) {
+    throw new ParserDecompressionBombError();
+  }
+  return text;
+}
+
+function parseCsvRows(rawText: string): string[][] {
+  const cleanText = rawText.replace(/^\uFEFF/, "");
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentField = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < cleanText.length; i++) {
+    const ch = cleanText[i] ?? "";
+    const next = cleanText[i + 1];
+
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        currentField += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        currentField += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      currentRow.push(currentField.trim());
+      currentField = "";
+    } else if (ch === "\r" && next === "\n") {
+      currentRow.push(currentField.trim());
+      if (currentRow.some((cell) => cell.length > 0)) {
+        rows.push(currentRow);
+      }
+      currentRow = [];
+      currentField = "";
+      i++;
+    } else if (ch === "\n" || ch === "\r") {
+      currentRow.push(currentField.trim());
+      if (currentRow.some((cell) => cell.length > 0)) {
+        rows.push(currentRow);
+      }
+      currentRow = [];
+      currentField = "";
+    } else {
+      currentField += ch;
+    }
+  }
+
+  currentRow.push(currentField.trim());
+  if (currentRow.some((cell) => cell.length > 0)) {
+    rows.push(currentRow);
+  }
+
+  return rows;
+}
+
+function escapeMarkdownTableCell(value: string): string {
+  return value.replaceAll("|", "\\|").replace(/\r?\n/g, " ");
+}
+
+function parseCsvChunks(rawText: string, filename: string) {
+  const rows = parseCsvRows(rawText);
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const baseHeaders = rows[0] ?? [];
+  const maxCols = rows.reduce(
+    (max, r) => Math.max(max, r.length),
+    baseHeaders.length,
+  );
+  const headers = Array.from(
+    { length: maxCols },
+    (_, idx) => baseHeaders[idx] || `Column_${idx + 1}`,
+  );
+  const dataRows = rows.slice(1);
+  const mdHeader = `| ${headers.map(escapeMarkdownTableCell).join(" | ")} |`;
+  const mdSeparator = `| ${headers.map(() => "---").join(" | ")} |`;
+
+  if (dataRows.length === 0) {
+    const content = `Headers: ${headers.join(" | ")}`;
+    return [
+      {
+        content,
+        pageNumber: 1,
+        heading: `${filename} (rows 0-0)`,
+        tableMarkdown: `${mdHeader}\n${mdSeparator}`,
+        metadata: {
+          chunkIndex: 0,
+          tokenCount: Math.max(1, Math.ceil(content.length / 4)),
+          filename,
+          rowStart: 0,
+          rowEnd: 0,
+          headers,
+        },
+      },
+    ];
+  }
+
+  const chunks: Array<{
+    content: string;
+    pageNumber: number;
+    heading: string;
+    tableMarkdown: string;
+    metadata: Record<string, unknown>;
+  }> = [];
+
+  let batchRows: string[][] = [];
+  let batchLines: string[] = [];
+  let batchStartRow = 1;
+  let batchChars = 0;
+
+  const flushBatch = (endRow: number) => {
+    if (batchLines.length === 0) return;
+    const content = batchLines.join("\n");
+    const mdBody = batchRows.map(
+      (row) =>
+        `| ${headers.map((_, colIdx) => escapeMarkdownTableCell(row[colIdx] ?? "")).join(" | ")} |`,
+    );
+    chunks.push({
+      content,
+      pageNumber: 1,
+      heading: `${filename} (rows ${batchStartRow}-${endRow})`,
+      tableMarkdown: [mdHeader, mdSeparator, ...mdBody].join("\n"),
+      metadata: {
+        chunkIndex: chunks.length,
+        tokenCount: Math.max(1, Math.ceil(content.length / 4)),
+        filename,
+        rowStart: batchStartRow,
+        rowEnd: endRow,
+        headers,
+      },
+    });
+    batchRows = [];
+    batchLines = [];
+    batchChars = 0;
+  };
+
+  for (let idx = 0; idx < dataRows.length; idx++) {
+    const row = dataRows[idx] ?? [];
+    const rowNum = idx + 1;
+    const cells = headers.map((h, colIdx) => `${h}: ${row[colIdx] ?? ""}`);
+    const line = `Row ${rowNum}: ${cells.join(" | ")}`.slice(
+      0,
+      MAX_STRUCTURED_CHUNK_CHARS,
+    );
+
+    if (
+      batchLines.length > 0 &&
+      (batchLines.length >= CSV_ROWS_PER_CHUNK ||
+        batchChars + line.length + 1 > MAX_STRUCTURED_CHUNK_CHARS)
+    ) {
+      flushBatch(rowNum - 1);
+      batchStartRow = rowNum;
+    }
+
+    batchRows.push(row);
+    batchLines.push(line);
+    batchChars += line.length + 1;
+  }
+
+  flushBatch(dataRows.length);
+  return chunks;
+}
+
+function parseJsonOrQaChunks(
+  rawText: string,
+  filename: string,
+  expectedFormat?: "qa" | "json",
+) {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText.replace(/^\uFEFF/, ""));
+  } catch {
+    throw new ParserUnsupportedFormatError("Invalid JSON document");
+  }
+
+  let items: unknown[];
+  if (Array.isArray(parsedJson)) {
+    items = parsedJson;
+  } else if (isRecord(parsedJson) && Array.isArray(parsedJson.items)) {
+    items = parsedJson.items;
+  } else if (isRecord(parsedJson) && Array.isArray(parsedJson.pairs)) {
+    items = parsedJson.pairs;
+  } else {
+    items = [parsedJson];
+  }
+
+  if (items.length === 0) {
+    return { chunks: [], extractedTablesCount: 0 };
+  }
+
+  const qaItems = items.filter(isQaItem);
+  if (
+    expectedFormat === "qa" &&
+    (qaItems.length === 0 || qaItems.length !== items.length)
+  ) {
+    throw new ParserUnsupportedFormatError(
+      "Invalid Q&A JSON format; each item must include question and answer",
+    );
+  }
+
+  if (qaItems.length > 0 && qaItems.length === items.length) {
+    const chunks = qaItems
+      .map((item, idx) => {
+        const q = formatJsonValue(item.question).trim();
+        const a = formatJsonValue(item.answer).trim();
+        if (!q && !a) return null;
+        const content = `Question: ${q}\nAnswer: ${a}`.slice(
+          0,
+          MAX_STRUCTURED_CHUNK_CHARS * 2,
+        );
+        return {
+          content,
+          pageNumber: 1,
+          heading: q.slice(0, 120) || filename,
+          metadata: {
+            chunkIndex: idx,
+            tokenCount: Math.max(1, Math.ceil(content.length / 4)),
+            filename,
+            format: "qa",
+          },
+        };
+      })
+      .filter((c): c is NonNullable<typeof c> => c !== null);
+
+    return { chunks, extractedTablesCount: 0 };
+  }
+
+  const chunks: Array<{
+    content: string;
+    pageNumber: number;
+    heading: string;
+    metadata: Record<string, unknown>;
+  }> = [];
+
+  let batchLines: string[] = [];
+  let batchStart = 1;
+  let batchChars = 0;
+
+  const flushBatch = (endRec: number) => {
+    if (batchLines.length === 0) return;
+    const content = batchLines.join("\n");
+    chunks.push({
+      content,
+      pageNumber: 1,
+      heading: `${filename} (records ${batchStart}-${endRec})`,
+      metadata: {
+        chunkIndex: chunks.length,
+        tokenCount: Math.max(1, Math.ceil(content.length / 4)),
+        filename,
+        format: "json",
+      },
+    });
+    batchLines = [];
+    batchChars = 0;
+  };
+
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx];
+    const recNum = idx + 1;
+    const rawLine = isRecord(item)
+      ? `Record ${recNum}: ${Object.entries(item)
+          .map(([k, v]) => `${k}: ${formatJsonValue(v)}`)
+          .join(" | ")}`
+      : `Record ${recNum}: ${formatJsonValue(item)}`;
+    const line = rawLine.slice(0, MAX_STRUCTURED_CHUNK_CHARS);
+
+    if (
+      batchLines.length > 0 &&
+      (batchLines.length >= JSON_RECORDS_PER_CHUNK ||
+        batchChars + line.length + 1 > MAX_STRUCTURED_CHUNK_CHARS)
+    ) {
+      flushBatch(recNum - 1);
+      batchStart = recNum;
+    }
+
+    batchLines.push(line);
+    batchChars += line.length + 1;
+  }
+
+  flushBatch(items.length);
+
+  return {
+    chunks,
+    extractedTablesCount: items.every(isRecord) ? 1 : 0,
+  };
+}
 
 export function hasPdfMagicBytes(buffer: Buffer): boolean {
   return buffer.subarray(0, 5).toString("ascii") === "%PDF-";
 }
 
-function isPrivateOrLoopbackIp(ip: string): boolean {
-  const normalized = ip.toLowerCase();
-  if (normalized === "::1" || normalized === "::") return true;
-  if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
-  if (normalized.startsWith("fe80:")) return true;
-
-  const v4 = normalized.startsWith("::ffff:")
-    ? normalized.slice(7)
-    : normalized;
-  const parts = v4.split(".").map((p) => Number.parseInt(p, 10));
-  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) {
-    return false;
-  }
-  const a = parts[0] ?? 0;
-  const b = parts[1] ?? 0;
+function isPrivateV4Octets(a: number, b: number): boolean {
   return (
     a === 0 ||
     a === 10 ||
@@ -52,6 +370,30 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
     (a === 192 && b === 168) ||
     (a === 100 && b >= 64 && b <= 127)
   );
+}
+
+function isPrivateOrLoopbackIp(ip: string): boolean {
+  const normalized = ip.toLowerCase();
+  if (normalized === "::1" || normalized === "::") return true;
+  if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
+  if (/^fe[89ab][0-9a-f]:/i.test(normalized)) return true;
+
+  const v4HexMatch = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(
+    normalized,
+  );
+  if (v4HexMatch) {
+    const hi = Number.parseInt(v4HexMatch[1] ?? "0", 16);
+    return isPrivateV4Octets((hi >> 8) & 0xff, hi & 0xff);
+  }
+
+  const v4 = normalized.startsWith("::ffff:")
+    ? normalized.slice(7)
+    : normalized;
+  const parts = v4.split(".").map((p) => Number.parseInt(p, 10));
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) {
+    return false;
+  }
+  return isPrivateV4Octets(parts[0] ?? 0, parts[1] ?? 0);
 }
 
 export async function assertSafeStorageUrl(rawUrl: string): Promise<URL> {
@@ -77,7 +419,12 @@ export async function assertSafeStorageUrl(rawUrl: string): Promise<URL> {
     throw new Error("Untrusted storageUrl protocol; HTTPS required");
   }
 
-  const hostname = url.hostname.toLowerCase();
+  const rawHost = url.hostname.toLowerCase();
+  const hostname =
+    rawHost.startsWith("[") && rawHost.endsWith("]")
+      ? rawHost.slice(1, -1)
+      : rawHost;
+
   if (hostname === "localhost" || hostname.endsWith(".local")) {
     throw new Error("Blocked private storageUrl hostname");
   }
@@ -174,7 +521,7 @@ async function parsePdfWithTimeout(
       const limited = maxPages ? pageTexts.slice(0, maxPages) : pageTexts;
       const pages = limited.map((pageText, idx) => ({
         pageNumber: idx + 1,
-        text: pageText,
+        text: pageText.replaceAll("\x00", ""),
       }));
       return {
         fullText: pages.map((p) => p.text).join("\n\n"),
@@ -199,7 +546,10 @@ function supportsDocumentContentType(contentType: string): boolean {
   return (
     contentType === "application/pdf" ||
     contentType === "text/plain" ||
-    contentType === "text/markdown"
+    contentType === "text/markdown" ||
+    contentType === "text/csv" ||
+    contentType === "application/json" ||
+    contentType === "application/x-qa+json"
   );
 }
 
@@ -226,10 +576,7 @@ export function createUnpdfDocumentParser(): IDocumentParser {
         parsed.contentType === "text/plain" ||
         parsed.contentType === "text/markdown"
       ) {
-        const text = buffer.toString("utf8");
-        if (Buffer.byteLength(text, "utf8") > MAX_UNCOMPRESSED_TEXT_BYTES) {
-          throw new ParserDecompressionBombError();
-        }
+        const text = decodeUtf8WithLimit(buffer);
         const chunks = chunkPages([{ pageNumber: 1, text }]);
         return {
           text,
@@ -247,6 +594,39 @@ export function createUnpdfDocumentParser(): IDocumentParser {
               filename: parsed.filename,
             },
           })),
+        };
+      }
+
+      if (parsed.contentType === "text/csv") {
+        const text = decodeUtf8WithLimit(buffer);
+        const chunks = parseCsvChunks(text, parsed.filename);
+        return {
+          text,
+          totalPages: 1,
+          extractedTablesCount: chunks.length > 0 ? 1 : 0,
+          contentHash,
+          executionDurationMs: Date.now() - start,
+          chunks,
+        };
+      }
+
+      if (
+        parsed.contentType === "application/json" ||
+        parsed.contentType === "application/x-qa+json"
+      ) {
+        const text = decodeUtf8WithLimit(buffer);
+        const jsonResult = parseJsonOrQaChunks(
+          text,
+          parsed.filename,
+          parsed.contentType === "application/x-qa+json" ? "qa" : "json",
+        );
+        return {
+          text,
+          totalPages: 1,
+          extractedTablesCount: jsonResult.extractedTablesCount,
+          contentHash,
+          executionDurationMs: Date.now() - start,
+          chunks: jsonResult.chunks,
         };
       }
 

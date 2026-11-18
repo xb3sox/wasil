@@ -119,6 +119,16 @@
     "overviewDescription": "Active release and prompt settings for {{slug}}.",
     "modelLabel": "Model",
     "temperatureLabel": "Temperature",
-    "refusalPhraseLabel": "Refusal Phrase"
+    "refusalPhraseLabel": "Refusal Phrase",
+    "hostedNotFoundTitle": "Agent not found",
+    "hostedNotFoundDescription": "This hosted support chat is unavailable or not published yet.",
+    "talkToHuman": "Talk to a human",
+    "escalating": "Connecting...",
+    "poweredByRelluma": "Powered by Relluma",
+    "escalatedBanner": "Connected to human support. Messages here go directly to our team.",
+    "escalateError": "Unable to connect to support right now.",
+    "hostedEmpty": "Ask a question to get started.",
+    "hostedMessageLabel": "Support message",
+    "hostedMessagePlaceholder": "Write a message..."
   }
 }

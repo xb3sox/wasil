@@ -6,6 +6,7 @@ import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 import { getSignedUrl } from "@workspace/storage/server";
 
+import { env } from "../../env";
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
@@ -17,6 +18,8 @@ import type {
 } from "../core/contracts";
 
 const MAX_ATTEMPTS = 3;
+const EMBEDDING_BATCH_SIZE = 100;
+const DB_INSERT_BATCH_SIZE = 200;
 
 const claimedJobRowSchema = z.object({
   id: z.string(),
@@ -40,6 +43,41 @@ export interface IngestionOutcome {
   errorMessage?: string;
 }
 
+export interface SourceOverrideMetadata {
+  name: string;
+  type: "file" | "url" | "text" | "qa";
+  contentType: string;
+  sizeBytes: number;
+}
+
+function resolveSourceContentType(source: {
+  type: string;
+  name: string;
+  metadata: Record<string, unknown> | null;
+}): string {
+  const metaContentType = source.metadata?.contentType;
+  if (typeof metaContentType === "string" && metaContentType.length > 0) {
+    return metaContentType;
+  }
+
+  if (source.type === "qa") {
+    return "application/x-qa+json";
+  }
+
+  if (source.type === "file") {
+    const lowerName = source.name.toLowerCase();
+    if (lowerName.endsWith(".csv")) return "text/csv";
+    if (lowerName.endsWith(".json")) return "application/json";
+    if (lowerName.endsWith(".md") || lowerName.endsWith(".markdown")) {
+      return "text/markdown";
+    }
+    if (lowerName.endsWith(".txt")) return "text/plain";
+    return "application/pdf";
+  }
+
+  return "text/plain";
+}
+
 export async function processSourceIngestion(
   input: {
     workspaceId: string;
@@ -47,6 +85,7 @@ export async function processSourceIngestion(
     jobId?: string;
     fileBuffer?: Buffer;
     retryOnFailure?: boolean;
+    overrideMeta?: SourceOverrideMetadata;
   },
   deps: IndexerDependencies = {},
 ): Promise<IngestionOutcome> {
@@ -70,10 +109,17 @@ export async function processSourceIngestion(
     throw new Error(`Data source not found: ${input.sourceId}`);
   }
 
+  const wasAlreadyReady = source.status === "ready" && source.totalChunks > 0;
   const expectedDims = embedder.getDimensions();
   if (source.embeddingDimensions !== expectedDims) {
     const errMsg = `Embedding dimension mismatch: expected ${source.embeddingDimensions}, got ${expectedDims}`;
-    await markFailed(source.id, input.jobId, errMsg, retryOnFailure);
+    await markFailed(
+      source.id,
+      input.jobId,
+      errMsg,
+      retryOnFailure,
+      wasAlreadyReady,
+    );
     return {
       sourceId: source.id,
       status: "failed",
@@ -84,10 +130,26 @@ export async function processSourceIngestion(
     };
   }
 
-  await db
-    .update(dataSource)
-    .set({ status: "indexing" })
-    .where(eq(dataSource.id, source.id));
+  if (!wasAlreadyReady) {
+    await db
+      .update(dataSource)
+      .set({ status: "indexing" })
+      .where(eq(dataSource.id, source.id));
+  }
+
+  const effectiveSource = input.overrideMeta
+    ? {
+        ...source,
+        name: input.overrideMeta.name,
+        type: input.overrideMeta.type,
+        metadata: {
+          ...source.metadata,
+          contentType: input.overrideMeta.contentType,
+          sizeBytes: input.overrideMeta.sizeBytes,
+          inline: true,
+        },
+      }
+    : source;
 
   try {
     let storageUrl: string | undefined;
@@ -104,9 +166,15 @@ export async function processSourceIngestion(
       sourceId: source.id,
       fileBuffer: input.fileBuffer,
       storageUrl,
-      contentType: source.type === "file" ? "application/pdf" : "text/plain",
-      filename: source.name,
+      contentType: resolveSourceContentType(effectiveSource),
+      filename: effectiveSource.name,
     });
+
+    const expectedModel = !deps.embedder
+      ? env.OPENAI_API_KEY
+        ? "text-embedding-3-small"
+        : "deterministic-test-1536"
+      : source.embeddingModel;
 
     const [duplicate] = await db
       .select()
@@ -117,6 +185,8 @@ export async function processSourceIngestion(
           eq(dataSource.agentId, source.agentId),
           eq(dataSource.contentHash, parsed.contentHash),
           eq(dataSource.status, "ready"),
+          eq(dataSource.embeddingDimensions, expectedDims),
+          eq(dataSource.embeddingModel, expectedModel),
           ne(dataSource.id, source.id),
         ),
       )
@@ -144,9 +214,17 @@ export async function processSourceIngestion(
             ),
           );
 
-        if (existingChunks.length > 0) {
+        for (
+          let offset = 0;
+          offset < existingChunks.length;
+          offset += DB_INSERT_BATCH_SIZE
+        ) {
+          const batch = existingChunks.slice(
+            offset,
+            offset + DB_INSERT_BATCH_SIZE,
+          );
           await tx.insert(documentChunk).values(
-            existingChunks.map((chunk) => ({
+            batch.map((chunk) => ({
               sourceId: source.id,
               workspaceId,
               agentId: source.agentId,
@@ -164,6 +242,9 @@ export async function processSourceIngestion(
           .update(dataSource)
           .set({
             status: "ready",
+            name: effectiveSource.name,
+            type: effectiveSource.type,
+            metadata: effectiveSource.metadata,
             contentHash: parsed.contentHash,
             embeddingModel: duplicate.embeddingModel,
             embeddingDimensions: duplicate.embeddingDimensions,
@@ -206,10 +287,27 @@ export async function processSourceIngestion(
       throw new Error("No extractable text found in document");
     }
 
-    const embeddingOutput = await embedder.generateEmbeddings({
-      workspaceId,
-      texts: parsed.chunks.map((c) => c.content),
-    });
+    const allEmbeddings: Array<{ embedding: number[]; tokenCount: number }> =
+      [];
+    let embeddingModelName = source.embeddingModel;
+    let totalTokens = 0;
+
+    for (
+      let offset = 0;
+      offset < parsed.chunks.length;
+      offset += EMBEDDING_BATCH_SIZE
+    ) {
+      const batchTexts = parsed.chunks
+        .slice(offset, offset + EMBEDDING_BATCH_SIZE)
+        .map((c) => c.content);
+      const batchOutput = await embedder.generateEmbeddings({
+        workspaceId,
+        texts: batchTexts,
+      });
+      embeddingModelName = batchOutput.model;
+      totalTokens += batchOutput.totalTokens;
+      allEmbeddings.push(...batchOutput.embeddings);
+    }
 
     const chunkRows = parsed.chunks.map((chunk, idx) => ({
       sourceId: source.id,
@@ -218,15 +316,14 @@ export async function processSourceIngestion(
       chunkIndex: idx,
       content: chunk.content,
       tokenCount:
-        embeddingOutput.embeddings[idx]?.tokenCount ??
-        Math.ceil(chunk.content.length / 4),
+        allEmbeddings[idx]?.tokenCount ?? Math.ceil(chunk.content.length / 4),
       pageNumber: chunk.pageNumber ?? null,
       heading: chunk.heading ?? null,
-      embedding: embeddingOutput.embeddings[idx]?.embedding ?? [],
+      embedding: allEmbeddings[idx]?.embedding ?? [],
     }));
 
     // Re-index rule: replace previous chunks atomically only after new embeddings succeed.
-    const inserted = await db.transaction(async (tx) => {
+    const totalInserted = await db.transaction(async (tx) => {
       await tx
         .delete(documentChunk)
         .where(
@@ -236,20 +333,32 @@ export async function processSourceIngestion(
           ),
         );
 
-      const created = await tx
-        .insert(documentChunk)
-        .values(chunkRows)
-        .returning({ id: documentChunk.id });
+      let insertedCount = 0;
+      for (
+        let offset = 0;
+        offset < chunkRows.length;
+        offset += DB_INSERT_BATCH_SIZE
+      ) {
+        const batch = chunkRows.slice(offset, offset + DB_INSERT_BATCH_SIZE);
+        const created = await tx
+          .insert(documentChunk)
+          .values(batch)
+          .returning({ id: documentChunk.id });
+        insertedCount += created.length;
+      }
 
       await tx
         .update(dataSource)
         .set({
           status: "ready",
+          name: effectiveSource.name,
+          type: effectiveSource.type,
+          metadata: effectiveSource.metadata,
           contentHash: parsed.contentHash,
-          embeddingModel: embeddingOutput.model,
+          embeddingModel: embeddingModelName,
           embeddingDimensions: expectedDims,
-          totalChunks: created.length,
-          totalTokens: embeddingOutput.totalTokens,
+          totalChunks: insertedCount,
+          totalTokens,
           lastSyncedAt: new Date(),
         })
         .where(eq(dataSource.id, source.id));
@@ -261,14 +370,14 @@ export async function processSourceIngestion(
           .where(eq(ingestionJob.id, input.jobId));
       }
 
-      return created;
+      return insertedCount;
     });
 
     logger.info(
       {
         workspaceId,
         sourceId: source.id,
-        totalChunks: inserted.length,
+        totalChunks: totalInserted,
         durationMs: parsed.executionDurationMs,
       },
       "Source ingestion completed",
@@ -278,13 +387,19 @@ export async function processSourceIngestion(
       sourceId: source.id,
       status: "ready",
       deduplicated: false,
-      totalChunks: inserted.length,
-      totalTokens: embeddingOutput.totalTokens,
+      totalChunks: totalInserted,
+      totalTokens,
     };
   } catch (error) {
     const errMsg =
       error instanceof Error ? error.message : "Source ingestion failed";
-    await markFailed(source.id, input.jobId, errMsg, retryOnFailure);
+    await markFailed(
+      source.id,
+      input.jobId,
+      errMsg,
+      retryOnFailure,
+      wasAlreadyReady,
+    );
     return {
       sourceId: source.id,
       status: "failed",
@@ -301,6 +416,7 @@ async function markFailed(
   jobId: string | undefined,
   errorMessage: string,
   retryOnFailure = false,
+  preserveReadyStatus = false,
 ) {
   if (jobId) {
     const [job] = await db
@@ -321,17 +437,21 @@ async function markFailed(
       })
       .where(eq(ingestionJob.id, jobId));
 
-    await db
-      .update(dataSource)
-      .set({ status: canRetry ? "pending" : "failed" })
-      .where(eq(dataSource.id, sourceId));
+    if (!preserveReadyStatus) {
+      await db
+        .update(dataSource)
+        .set({ status: canRetry ? "pending" : "failed" })
+        .where(eq(dataSource.id, sourceId));
+    }
     return;
   }
 
-  await db
-    .update(dataSource)
-    .set({ status: "failed" })
-    .where(eq(dataSource.id, sourceId));
+  if (!preserveReadyStatus) {
+    await db
+      .update(dataSource)
+      .set({ status: "failed" })
+      .where(eq(dataSource.id, sourceId));
+  }
 }
 
 export async function claimAndProcessNextJob(

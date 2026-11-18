@@ -35,4 +35,19 @@ const sendEmail = async <T extends EmailTemplate>({
   }
 };
 
-export { sendEmail };
+const sendRawEmail = async ({
+  to,
+  subject,
+  html,
+  text,
+}: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}) => {
+  logger.info(`Sending raw email to ${to}`);
+  return strategy.send({ to, subject, html, text });
+};
+
+export { sendEmail, sendRawEmail };

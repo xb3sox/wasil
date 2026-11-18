@@ -1,0 +1,787 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import * as z from "zod";
+
+import { asc, and, desc, eq, inArray } from "@workspace/db";
+import {
+  agent,
+  agentRelease,
+  agentVersion,
+  aiCostEvent,
+  chatwootMapping,
+  conversation,
+  dataSource,
+  documentChunk,
+  message,
+  messageSource,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { generateId, HttpException } from "@workspace/shared/utils";
+
+import { env } from "../../env";
+import { createTraceProvider } from "../core/adapters/trace-adapter";
+import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
+import {
+  DEFAULT_CALIBRATED_THRESHOLD,
+  retrieveWorkspaceChunks,
+} from "../retrieval/retrieval-service";
+import {
+  createDefaultModelGateway,
+  createStaticStreamResponse,
+  rewriteMultiTurnQuery,
+} from "./model-gateway";
+import { buildGroundedSystemPrompt } from "./prompt-builder";
+import {
+  createGroundingRefusalGuard,
+  DEFAULT_REFUSAL_PHRASE,
+} from "./refusal-guard";
+
+import type { TraceSpanInput } from "../core/contracts";
+
+type AgentRow = typeof agent.$inferSelect;
+
+export const messagePartSchema = z.object({
+  type: z.string().max(64),
+  text: z.string().max(8000).optional(),
+});
+
+export const incomingMessageSchema = z.object({
+  role: z.enum(["user", "assistant", "system"]),
+  content: z.string().max(8000).optional(),
+  parts: z.array(messagePartSchema).max(20).optional(),
+});
+
+export const chatStreamRequestSchema = z.object({
+  conversationId: z.string().min(1).max(128).optional(),
+  visitorId: z.string().min(1).max(128).optional(),
+  channel: z.enum(["playground", "widget", "hosted", "api"]).optional(),
+  messages: z.array(incomingMessageSchema).min(1).max(50),
+  minScoreThreshold: z.number().min(0).max(1).optional(),
+});
+
+export const escalateRequestSchema = z.object({
+  reason: z
+    .enum(["user_request", "frustration_detected", "unsupported_query"])
+    .default("user_request"),
+  visitorEmail: z.string().email().optional(),
+  visitorName: z.string().trim().max(120).optional(),
+  simulateOffline: z.boolean().optional(),
+});
+
+export interface EnrichedCitationSource {
+  id: string;
+  citationIndex: number;
+  quotedContent: string;
+  similarityScore: number;
+  sourceName: string | null;
+  pageNumber: number | null;
+}
+
+export async function assertAgentInWorkspace(
+  workspaceId: string,
+  agentId: string,
+) {
+  const [found] = await db
+    .select()
+    .from(agent)
+    .where(and(eq(agent.id, agentId), eq(agent.workspaceId, workspaceId)))
+    .limit(1);
+
+  if (!found) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Agent not found",
+    });
+  }
+  return found;
+}
+
+export function createDefaultChatwootAdapter(availableAgents?: number) {
+  return createChatwootEscalationAdapter({
+    liveSyncEnabled: true,
+    availableAgents,
+    baseUrl: env.CHATWOOT_BASE_URL,
+    apiToken: env.CHATWOOT_API_TOKEN,
+    accountId: env.CHATWOOT_ACCOUNT_ID,
+    inboxId: env.CHATWOOT_INBOX_ID,
+  });
+}
+
+export function createVisitorToken(
+  agentId: string,
+  conversationId: string,
+  visitorId: string,
+): string {
+  const sig = createHmac("sha256", env.BETTER_AUTH_SECRET)
+    .update(`vis:${agentId}:${conversationId}:${visitorId}`)
+    .digest("hex");
+  return `${visitorId}:${sig}`;
+}
+
+export function verifyVisitorToken(
+  agentId: string,
+  conversationId: string,
+  token: string | undefined,
+): string | null {
+  if (!token) return null;
+  const sep = token.lastIndexOf(":");
+  if (sep <= 0) return null;
+  const visitorId = token.slice(0, sep);
+  const providedSig = token.slice(sep + 1);
+  const expectedSig = createHmac("sha256", env.BETTER_AUTH_SECRET)
+    .update(`vis:${agentId}:${conversationId}:${visitorId}`)
+    .digest("hex");
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  const actualBuf = Buffer.from(providedSig, "utf8");
+  if (expectedBuf.length !== actualBuf.length) return null;
+  return timingSafeEqual(expectedBuf, actualBuf) ? visitorId : null;
+}
+
+function extractText(msg: z.infer<typeof incomingMessageSchema>): string {
+  if (msg.content && msg.content.trim().length > 0) return msg.content.trim();
+  if (msg.parts) {
+    return msg.parts
+      .filter((p) => p.type === "text" && typeof p.text === "string")
+      .map((p) => p.text ?? "")
+      .join("")
+      .trim();
+  }
+  return "";
+}
+
+export function extractCitedIndices(text: string, maxIndex: number): number[] {
+  const seen = new Set<number>();
+  const regex = /\[(\d+)\]/g;
+  let match = regex.exec(text);
+  while (match !== null) {
+    const idx = Number.parseInt(match[1] ?? "", 10);
+    if (idx >= 1 && idx <= maxIndex) {
+      seen.add(idx);
+    }
+    match = regex.exec(text);
+  }
+  return Array.from(seen).sort((a, b) => a - b);
+}
+
+function dispatchSpanNonBlocking(
+  traceProvider: ReturnType<typeof createTraceProvider>,
+  span: TraceSpanInput,
+): void {
+  void traceProvider.recordSpan(span).catch(() => undefined);
+}
+
+async function resolveActiveVersion(foundAgent: AgentRow) {
+  if (foundAgent.currentReleaseId) {
+    const [rel] = await db
+      .select()
+      .from(agentRelease)
+      .where(eq(agentRelease.id, foundAgent.currentReleaseId))
+      .limit(1);
+    if (rel) {
+      const [ver] = await db
+        .select()
+        .from(agentVersion)
+        .where(eq(agentVersion.id, rel.versionId))
+        .limit(1);
+      if (ver) return ver;
+    }
+  }
+
+  const [latest] = await db
+    .select()
+    .from(agentVersion)
+    .where(eq(agentVersion.agentId, foundAgent.id))
+    .orderBy(desc(agentVersion.versionNumber))
+    .limit(1);
+  return latest ?? null;
+}
+
+export async function getEnrichedConversationMessages(input: {
+  conversationId: string;
+  afterMessageId?: string;
+}) {
+  const allMsgs = await db
+    .select()
+    .from(message)
+    .where(eq(message.conversationId, input.conversationId))
+    .orderBy(asc(message.createdAt), asc(message.id));
+
+  let msgs = allMsgs;
+  if (input.afterMessageId) {
+    const idx = allMsgs.findIndex((m) => m.id === input.afterMessageId);
+    if (idx >= 0) {
+      msgs = allMsgs.slice(idx + 1);
+    }
+  }
+
+  const messageIds = msgs.map((m) => m.id);
+  const sourcesByMessageId = new Map<string, EnrichedCitationSource[]>();
+
+  if (messageIds.length > 0) {
+    const sourceRows = await db
+      .select({
+        id: messageSource.id,
+        messageId: messageSource.messageId,
+        citationIndex: messageSource.citationIndex,
+        quotedContent: messageSource.quotedContent,
+        similarityScore: messageSource.similarityScore,
+        sourceName: dataSource.name,
+        pageNumber: documentChunk.pageNumber,
+      })
+      .from(messageSource)
+      .leftJoin(documentChunk, eq(documentChunk.id, messageSource.chunkId))
+      .leftJoin(dataSource, eq(dataSource.id, documentChunk.sourceId))
+      .where(inArray(messageSource.messageId, messageIds));
+
+    for (const row of sourceRows) {
+      const list = sourcesByMessageId.get(row.messageId) ?? [];
+      list.push({
+        id: row.id,
+        citationIndex: row.citationIndex,
+        quotedContent: row.quotedContent,
+        similarityScore: row.similarityScore,
+        sourceName: row.sourceName,
+        pageNumber: row.pageNumber,
+      });
+      sourcesByMessageId.set(row.messageId, list);
+    }
+  }
+
+  return msgs.map((m) => ({
+    ...m,
+    sources: (sourcesByMessageId.get(m.id) ?? []).sort(
+      (a, b) => a.citationIndex - b.citationIndex,
+    ),
+  }));
+}
+
+export async function executeGroundedChatTurn(input: {
+  foundAgent: AgentRow;
+  workspaceId: string;
+  visitorId: string;
+  visitorToken?: string;
+  requireVisitorToken?: boolean;
+  channel: "playground" | "widget" | "hosted" | "api";
+  conversationId?: string;
+  minScoreThreshold?: number;
+  messages: Array<z.infer<typeof incomingMessageSchema>>;
+  abortSignal?: AbortSignal;
+}): Promise<Response> {
+  const start = Date.now();
+  const activeVersion = await resolveActiveVersion(input.foundAgent);
+
+  const normalizedHistory = input.messages
+    .map((m) => ({
+      role: m.role,
+      content: extractText(m),
+    }))
+    .filter((m) => m.content.length > 0);
+
+  const latestUserMessage = [...normalizedHistory]
+    .reverse()
+    .find((m) => m.role === "user");
+
+  if (!latestUserMessage) {
+    throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+      code: "chat.empty_message",
+      message: "At least one non-empty user message is required",
+    });
+  }
+
+  let priorHistory = normalizedHistory
+    .slice(0, -1)
+    .filter(
+      (m): m is { role: "user" | "assistant"; content: string } =>
+        m.role === "user" || m.role === "assistant",
+    );
+
+  let convId: string;
+  let effectiveVisitorId: string;
+  let existingStatus: string | undefined;
+
+  if (input.conversationId) {
+    const [existingConv] = await db
+      .select({
+        id: conversation.id,
+        workspaceId: conversation.workspaceId,
+        agentId: conversation.agentId,
+        status: conversation.status,
+        channel: conversation.channel,
+        visitorId: conversation.visitorId,
+      })
+      .from(conversation)
+      .where(eq(conversation.id, input.conversationId))
+      .limit(1);
+
+    if (
+      !existingConv ||
+      existingConv.workspaceId !== input.workspaceId ||
+      existingConv.agentId !== input.foundAgent.id
+    ) {
+      throw new HttpException(HttpStatusCode.NOT_FOUND, {
+        code: "error.not_found",
+        message: "Conversation not found",
+      });
+    }
+
+    if (existingConv.status === "closed") {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "chat.conversation_closed",
+        message: "Conversation is closed",
+      });
+    }
+
+    if (input.requireVisitorToken) {
+      if (existingConv.channel === "playground") {
+        throw new HttpException(HttpStatusCode.FORBIDDEN, {
+          code: "widget.channel_forbidden",
+          message: "Internal playground conversations are not public",
+        });
+      }
+      const verifiedVisitorId = verifyVisitorToken(
+        input.foundAgent.id,
+        existingConv.id,
+        input.visitorToken,
+      );
+      if (!verifiedVisitorId || verifiedVisitorId !== existingConv.visitorId) {
+        throw new HttpException(HttpStatusCode.UNAUTHORIZED, {
+          code: "widget.invalid_visitor_token",
+          message: "Invalid or missing visitor session token",
+        });
+      }
+
+      // Load authoritative conversation history from Postgres so public visitors cannot forge prior assistant turns.
+      const dbHistory = await db
+        .select({
+          senderType: message.senderType,
+          content: message.content,
+        })
+        .from(message)
+        .where(eq(message.conversationId, existingConv.id))
+        .orderBy(asc(message.createdAt), asc(message.id));
+
+      priorHistory = dbHistory
+        .filter((m) => m.content.trim().length > 0)
+        .slice(-20)
+        .map((m) => ({
+          role: m.senderType === "visitor" ? "user" : "assistant",
+          content: m.content,
+        }));
+    }
+
+    convId = existingConv.id;
+    effectiveVisitorId = existingConv.visitorId;
+    existingStatus = existingConv.status;
+  } else {
+    convId = generateId();
+    effectiveVisitorId = input.visitorId || `vis_${generateId()}`;
+    await db.insert(conversation).values({
+      id: convId,
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+      visitorId: effectiveVisitorId,
+      channel: input.channel,
+      status: "active",
+    });
+  }
+
+  const visitorToken = createVisitorToken(
+    input.foundAgent.id,
+    convId,
+    effectiveVisitorId,
+  );
+
+  await db.insert(message).values({
+    conversationId: convId,
+    senderType: "visitor",
+    content: latestUserMessage.content,
+  });
+
+  if (existingStatus === "escalated") {
+    const [mapping] = await db
+      .select()
+      .from(chatwootMapping)
+      .where(eq(chatwootMapping.conversationId, convId))
+      .limit(1);
+
+    if (mapping) {
+      const adapter = createDefaultChatwootAdapter();
+      await adapter.sendMessage(
+        input.workspaceId,
+        mapping.chatwootConversationId,
+        latestUserMessage.content,
+      );
+    }
+
+    const ackText = "Your message has been sent to our human support team.";
+    await db.insert(message).values({
+      conversationId: convId,
+      senderType: "agent",
+      content: ackText,
+    });
+
+    const res = createStaticStreamResponse(ackText);
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    res.headers.set("X-Escalated", "true");
+    return res;
+  }
+
+  const retrievalQuery =
+    priorHistory.length > 0
+      ? await rewriteMultiTurnQuery({
+          history: priorHistory,
+          latestQuery: latestUserMessage.content,
+        })
+      : latestUserMessage.content;
+
+  const calibratedThreshold = Math.max(
+    input.minScoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD,
+    DEFAULT_CALIBRATED_THRESHOLD,
+  );
+
+  const retrieval = await retrieveWorkspaceChunks({
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+    query: retrievalQuery,
+    scoreThreshold: calibratedThreshold,
+  });
+
+  const traceProvider = createTraceProvider();
+  const traceId = `tr_${generateId()}`;
+
+  dispatchSpanNonBlocking(traceProvider, {
+    workspaceId: input.workspaceId,
+    traceId,
+    spanName: "vector.retrieve",
+    agentId: input.foundAgent.id,
+    input: { query: retrievalQuery },
+    output: {
+      matchesCount: retrieval.chunks.length,
+      maxDenseScore: retrieval.maxDenseScore,
+    },
+    durationMs: retrieval.retrievalMs,
+  });
+
+  const refusalGuard = createGroundingRefusalGuard();
+  const refusalPhrase = activeVersion?.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE;
+  const refusal = refusalGuard.evaluate({
+    query: latestUserMessage.content,
+    history: priorHistory,
+    chunks: retrieval.chunks,
+    refusalPhrase,
+    minDenseScore: calibratedThreshold,
+  });
+
+  if (refusal.shouldRefuse) {
+    const res = createStaticStreamResponse(refusal.refusalText, async () => {
+      await db.insert(message).values({
+        conversationId: convId,
+        senderType: "agent",
+        content: refusal.refusalText,
+        isRefusal: true,
+        latencyMs: Date.now() - start,
+      });
+      const totalDurationMs = Date.now() - start;
+      dispatchSpanNonBlocking(traceProvider, {
+        workspaceId: input.workspaceId,
+        traceId,
+        spanName: "guardrail.evaluate",
+        agentId: input.foundAgent.id,
+        input: { query: latestUserMessage.content },
+        output: { refused: true, reason: refusal.reason },
+        durationMs: totalDurationMs,
+      });
+      dispatchSpanNonBlocking(traceProvider, {
+        workspaceId: input.workspaceId,
+        traceId,
+        spanName: "chat.request",
+        agentId: input.foundAgent.id,
+        input: {
+          conversationId: convId,
+          query: latestUserMessage.content,
+        },
+        output: { refused: true },
+        durationMs: totalDurationMs,
+      });
+    });
+    res.headers.set("X-Conversation-Id", convId);
+    res.headers.set("X-Visitor-Token", visitorToken);
+    res.headers.set("X-Refusal", "true");
+    return res;
+  }
+
+  const systemInstructions = buildGroundedSystemPrompt({
+    baseInstructions:
+      activeVersion?.systemPrompt ??
+      "You are a helpful customer support assistant.",
+    refusalPhrase,
+    chunks: retrieval.chunks,
+  });
+
+  const modelName = activeVersion?.modelName ?? "gpt-4o-mini";
+  const gateway = createDefaultModelGateway();
+
+  const streamOutput = await gateway.streamText({
+    workspaceId: input.workspaceId,
+    agentId: input.foundAgent.id,
+    model: modelName,
+    temperature: activeVersion?.temperature ?? 0.2,
+    maxTokens: activeVersion?.maxTokens ?? 1000,
+    systemInstructions,
+    messages: [
+      ...priorHistory,
+      { role: "user", content: latestUserMessage.content },
+    ],
+    abortSignal: input.abortSignal,
+    onFinish: async ({
+      text,
+      promptTokens,
+      completionTokens,
+      durationMs,
+      ttftMs,
+    }) => {
+      const normalizedText = text.trim();
+      const isModelRefusal = normalizedText === refusalPhrase.trim();
+      const cited = isModelRefusal
+        ? []
+        : extractCitedIndices(text, retrieval.chunks.length);
+
+      const [savedMsg] = await db
+        .insert(message)
+        .values({
+          conversationId: convId,
+          senderType: "agent",
+          content: text,
+          isRefusal: isModelRefusal,
+          promptTokens,
+          completionTokens,
+          latencyMs: durationMs,
+        })
+        .returning({ id: message.id });
+
+      if (savedMsg && cited.length > 0) {
+        const sourceRows = cited
+          .map((citationIdx) => {
+            const chunk = retrieval.chunks[citationIdx - 1];
+            if (!chunk) return null;
+            return {
+              messageId: savedMsg.id,
+              chunkId: chunk.chunkId,
+              quotedContent: chunk.content.slice(0, 1000),
+              similarityScore: chunk.denseScore ?? chunk.score,
+              citationIndex: citationIdx,
+            };
+          })
+          .filter((r): r is NonNullable<typeof r> => r !== null);
+
+        if (sourceRows.length > 0) {
+          await db.insert(messageSource).values(sourceRows);
+        }
+      }
+
+      const estimatedCostUsd = gateway.calculateCost(
+        modelName,
+        promptTokens,
+        completionTokens,
+      );
+
+      await db.insert(aiCostEvent).values({
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+        model: modelName,
+        promptTokens,
+        completionTokens,
+        estimatedCostUsd: estimatedCostUsd.toFixed(6),
+      });
+
+      dispatchSpanNonBlocking(traceProvider, {
+        workspaceId: input.workspaceId,
+        traceId,
+        spanName: "model.generate",
+        agentId: input.foundAgent.id,
+        model: modelName,
+        tokenCount: { prompt: promptTokens, completion: completionTokens },
+        input: { query: latestUserMessage.content },
+        output: {
+          citedIndices: cited,
+          estimatedCostUsd,
+          ttftMs,
+        },
+        durationMs,
+      });
+      dispatchSpanNonBlocking(traceProvider, {
+        workspaceId: input.workspaceId,
+        traceId,
+        spanName: "chat.request",
+        agentId: input.foundAgent.id,
+        model: modelName,
+        tokenCount: { prompt: promptTokens, completion: completionTokens },
+        input: {
+          conversationId: convId,
+          query: latestUserMessage.content,
+        },
+        output: {
+          refused: isModelRefusal,
+          citedIndices: cited,
+          estimatedCostUsd,
+          ttftMs,
+        },
+        durationMs: Date.now() - start,
+      });
+    },
+  });
+
+  const response = streamOutput.toUIMessageStreamResponse();
+  response.headers.set("X-Conversation-Id", convId);
+  response.headers.set("X-Visitor-Token", visitorToken);
+  response.headers.set("X-Retrieved-Chunks", String(retrieval.chunks.length));
+  return response;
+}
+
+export async function executeConversationEscalation(input: {
+  workspaceId: string;
+  agentId: string;
+  conversationId: string;
+  reason: "user_request" | "frustration_detected" | "unsupported_query";
+  visitorEmail?: string;
+  visitorName?: string;
+  availableAgentsOverride?: number;
+}) {
+  const [conv] = await db
+    .select()
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, input.conversationId),
+        eq(conversation.workspaceId, input.workspaceId),
+        eq(conversation.agentId, input.agentId),
+      ),
+    )
+    .limit(1);
+
+  if (!conv) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Conversation not found",
+    });
+  }
+
+  if (conv.status === "closed") {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "chat.conversation_closed",
+      message: "Closed conversations cannot be escalated",
+    });
+  }
+
+  if (conv.status === "escalated") {
+    const [existingMapping] = await db
+      .select()
+      .from(chatwootMapping)
+      .where(eq(chatwootMapping.conversationId, conv.id))
+      .limit(1);
+
+    const avail = await createDefaultChatwootAdapter(
+      input.availableAgentsOverride,
+    ).checkAvailability(input.workspaceId);
+
+    return {
+      conversationId: conv.id,
+      status: "escalated" as const,
+      handoffStatus: avail.available ? "assigned" : "queued",
+      onlineAgents: avail.onlineAgents,
+      externalConversationId:
+        existingMapping?.chatwootConversationId ?? `cw_${conv.id}`,
+      statusMessage: "Your conversation is already connected to human support.",
+    };
+  }
+
+  const recentRows = await db
+    .select()
+    .from(message)
+    .where(eq(message.conversationId, conv.id))
+    .orderBy(desc(message.createdAt), desc(message.id))
+    .limit(5);
+
+  const recentMessages = [...recentRows].reverse().map((m) => ({
+    role: m.senderType,
+    content: m.content,
+    timestamp: m.createdAt,
+  }));
+
+  const adapter = createDefaultChatwootAdapter(input.availableAgentsOverride);
+  const handoff = await adapter.createHandoff({
+    workspaceId: input.workspaceId,
+    conversationId: conv.id,
+    customer: {
+      visitorId: conv.visitorId,
+      email: input.visitorEmail,
+      name: input.visitorName,
+    },
+    recentMessages,
+    reason: input.reason,
+  });
+
+  const isAvailable = handoff.available ?? handoff.status === "assigned";
+  const onlineAgents = handoff.onlineAgents ?? (isAvailable ? 1 : 0);
+
+  const existingUnsubscribed = Boolean(
+    conv.escalatedTo?.endsWith(":unsubscribed"),
+  );
+  const nextEscalatedTo = existingUnsubscribed
+    ? conv.escalatedTo
+    : (input.visitorEmail ?? conv.escalatedTo);
+  const hasEmail = Boolean(nextEscalatedTo?.includes("@"));
+
+  const statusText = isAvailable
+    ? "Connecting you with a human support agent. Our team has received your conversation history."
+    : hasEmail
+      ? "Our support team is currently offline. We have queued your request and will follow up via email as soon as an agent is available."
+      : "Our support team is currently offline. Your request has been queued for the next available agent.";
+
+  const accountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
+
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(chatwootMapping)
+      .values({
+        workspaceId: input.workspaceId,
+        conversationId: conv.id,
+        chatwootAccountId: accountId,
+        chatwootInboxId: handoff.inboxId,
+        chatwootConversationId: handoff.externalConversationId,
+      })
+      .onConflictDoUpdate({
+        target: [chatwootMapping.conversationId],
+        set: {
+          chatwootAccountId: accountId,
+          chatwootInboxId: handoff.inboxId,
+          chatwootConversationId: handoff.externalConversationId,
+        },
+      });
+
+    await tx
+      .update(conversation)
+      .set({
+        status: "escalated",
+        escalatedTo: nextEscalatedTo,
+        leadCaptured: Boolean(input.visitorEmail) || conv.leadCaptured,
+      })
+      .where(eq(conversation.id, conv.id));
+
+    await tx.insert(message).values({
+      conversationId: conv.id,
+      senderType: "agent",
+      content: statusText,
+    });
+  });
+
+  return {
+    conversationId: conv.id,
+    status: "escalated" as const,
+    handoffStatus: handoff.status,
+    onlineAgents,
+    externalConversationId: handoff.externalConversationId,
+    statusMessage: statusText,
+  };
+}
