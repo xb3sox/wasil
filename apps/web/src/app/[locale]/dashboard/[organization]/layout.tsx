@@ -41,6 +41,11 @@ const menu = ({
         href: pathsConfig.dashboard.organization(slug).index,
         icon: <Icons.Home />,
       },
+      {
+        title: "agents",
+        href: pathsConfig.dashboard.organization(slug).agents.index,
+        icon: <Icons.Brain />,
+      },
     ],
   },
   {

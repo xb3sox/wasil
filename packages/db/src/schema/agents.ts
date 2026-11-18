@@ -81,9 +81,7 @@ export const agentVersion = pgTable(
     temperature: real().notNull().default(0.2),
     maxTokens: integer().notNull().default(1000),
     refusalPhrase: text().notNull(),
-    createdBy: text()
-      .notNull()
-      .references(() => user.id),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
   },
   (t) => [
@@ -101,9 +99,7 @@ export const agentRelease = pgTable(
     versionId: text()
       .notNull()
       .references(() => agentVersion.id, { onDelete: "cascade" }),
-    publishedBy: text()
-      .notNull()
-      .references(() => user.id),
+    publishedBy: text().references(() => user.id, { onDelete: "set null" }),
     changelog: text(),
     publishedAt: timestamp().notNull().defaultNow(),
   },

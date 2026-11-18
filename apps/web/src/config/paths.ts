@@ -53,6 +53,15 @@ const pathsConfig = {
     },
     organization: (slug: string) => ({
       index: `${DASHBOARD_PREFIX}/${slug}`,
+      agents: {
+        index: `${DASHBOARD_PREFIX}/${slug}/agents`,
+        detail: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}`,
+        knowledge: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/knowledge`,
+        playground: (agentId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/playground`,
+      },
       settings: {
         index: `${DASHBOARD_PREFIX}/${slug}/settings`,
         billing: `${DASHBOARD_PREFIX}/${slug}/settings/billing`,

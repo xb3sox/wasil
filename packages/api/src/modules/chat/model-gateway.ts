@@ -1,0 +1,269 @@
+import { openai } from "@ai-sdk/openai";
+import {
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  generateText,
+  streamText,
+} from "ai";
+
+import { env } from "../../env";
+import {
+  assertWorkspaceId,
+  streamGenerationInputSchema,
+} from "../core/contracts";
+
+import type {
+  GenerationMetrics,
+  IModelGateway,
+  StreamGenerationInput,
+  StreamGenerationOutput,
+} from "../core/contracts";
+
+const MODEL_PRICING_PER_1M: Record<
+  string,
+  { inputUsd: number; outputUsd: number }
+> = {
+  "gpt-4o-mini": { inputUsd: 0.15, outputUsd: 0.6 },
+  "gpt-4.1-nano": { inputUsd: 0.1, outputUsd: 0.4 },
+  "gpt-4o": { inputUsd: 2.5, outputUsd: 10.0 },
+  "deterministic-test": { inputUsd: 0.15, outputUsd: 0.6 },
+};
+
+export function calculateModelCostUsd(
+  model: string,
+  promptTokens: number,
+  completionTokens: number,
+): number {
+  const pricing = MODEL_PRICING_PER_1M[model] ?? {
+    inputUsd: 0.15,
+    outputUsd: 0.6,
+  };
+  const inputCost = (promptTokens / 1_000_000) * pricing.inputUsd;
+  const outputCost = (completionTokens / 1_000_000) * pricing.outputUsd;
+  return Number((inputCost + outputCost).toFixed(6));
+}
+
+export function createVercelModelGateway(): IModelGateway {
+  const calculateCost: IModelGateway["calculateCost"] = (
+    model,
+    promptTokens,
+    completionTokens,
+  ) => calculateModelCostUsd(model, promptTokens, completionTokens);
+
+  return {
+    calculateCost,
+    async streamText(
+      input: StreamGenerationInput,
+    ): Promise<StreamGenerationOutput> {
+      const start = Date.now();
+      const parsed = streamGenerationInputSchema.parse(input);
+      assertWorkspaceId(parsed.workspaceId);
+
+      let metrics: GenerationMetrics = {
+        promptTokens: 0,
+        completionTokens: 0,
+        estimatedCostUsd: 0,
+        latencyMs: 0,
+      };
+      let resolveDone!: () => void;
+      const donePromise = new Promise<void>((resolve) => {
+        resolveDone = resolve;
+      });
+      let firstChunkMs: number | undefined;
+
+      const result = streamText({
+        model: openai(parsed.model),
+        system: parsed.systemInstructions,
+        messages: parsed.messages,
+        temperature: parsed.temperature,
+        maxOutputTokens: parsed.maxTokens,
+        abortSignal: input.abortSignal,
+        onChunk: () => {
+          if (firstChunkMs === undefined) {
+            firstChunkMs = Math.max(1, Date.now() - start);
+          }
+        },
+        onFinish: async ({ text, usage }) => {
+          const promptTokens = usage.inputTokens ?? 0;
+          const completionTokens = usage.outputTokens ?? 0;
+          const durationMs = Date.now() - start;
+          metrics = {
+            promptTokens,
+            completionTokens,
+            estimatedCostUsd: calculateCost(
+              parsed.model,
+              promptTokens,
+              completionTokens,
+            ),
+            latencyMs: durationMs,
+          };
+          if (input.onFinish) {
+            await input.onFinish({
+              text,
+              promptTokens,
+              completionTokens,
+              durationMs,
+              ttftMs: firstChunkMs ?? durationMs,
+            });
+          }
+          resolveDone();
+        },
+      });
+
+      return {
+        toUIMessageStreamResponse: () => result.toUIMessageStreamResponse(),
+        textStream: result.textStream,
+        getMetrics: async () => {
+          await donePromise;
+          return metrics;
+        },
+      };
+    },
+  };
+}
+
+function unescapeXmlText(value: string): string {
+  return value
+    .replaceAll("&quot;", '"')
+    .replaceAll("&gt;", ">")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&amp;", "&");
+}
+
+export function createDeterministicModelGateway(): IModelGateway {
+  const calculateCost: IModelGateway["calculateCost"] = (
+    model,
+    promptTokens,
+    completionTokens,
+  ) => calculateModelCostUsd(model, promptTokens, completionTokens);
+
+  return {
+    calculateCost,
+    async streamText(
+      input: StreamGenerationInput,
+    ): Promise<StreamGenerationOutput> {
+      const start = Date.now();
+      const parsed = streamGenerationInputSchema.parse(input);
+      assertWorkspaceId(parsed.workspaceId);
+
+      // Extract first <source ...>...</source> snippet from systemInstructions to build grounded answer with [1]
+      const match = /<source index="1"[^>]*>\n([\s\S]*?)\n<\/source>/.exec(
+        parsed.systemInstructions,
+      );
+      const excerpt = unescapeXmlText(match?.[1]?.trim() ?? "");
+      const snippet =
+        excerpt.split(/(?<=[.!?])\s+/)[0] ?? excerpt.slice(0, 220);
+      const answerText = snippet
+        ? `Based on the available sources: ${snippet} [1]`
+        : "I could not verify that from the available sources.";
+
+      const promptTokens = Math.ceil(
+        (parsed.systemInstructions.length +
+          parsed.messages.map((m) => m.content).join(" ").length) /
+          4,
+      );
+      const completionTokens = Math.ceil(answerText.length / 4);
+      const durationMs = Math.max(1, Date.now() - start);
+
+      const metrics: GenerationMetrics = {
+        promptTokens,
+        completionTokens,
+        estimatedCostUsd: calculateCost(
+          parsed.model,
+          promptTokens,
+          completionTokens,
+        ),
+        latencyMs: durationMs,
+      };
+
+      const uiStream = createUIMessageStream({
+        execute: async ({ writer }) => {
+          const id = `txt_${crypto.randomUUID().slice(0, 8)}`;
+          writer.write({ type: "text-start", id });
+          const ttftMs = Math.max(1, Date.now() - start);
+          writer.write({ type: "text-delta", id, delta: answerText });
+          writer.write({ type: "text-end", id });
+          if (input.onFinish) {
+            await input.onFinish({
+              text: answerText,
+              promptTokens,
+              completionTokens,
+              durationMs,
+              ttftMs,
+            });
+          }
+        },
+      });
+
+      async function* iterateText() {
+        yield answerText;
+      }
+
+      return {
+        toUIMessageStreamResponse: () =>
+          createUIMessageStreamResponse({ stream: uiStream }),
+        textStream: iterateText(),
+        getMetrics: async () => metrics,
+      };
+    },
+  };
+}
+
+export function createStaticStreamResponse(
+  text: string,
+  onComplete?: () => Promise<void>,
+): Response {
+  const uiStream = createUIMessageStream({
+    execute: async ({ writer }) => {
+      const id = `txt_${crypto.randomUUID().slice(0, 8)}`;
+      writer.write({ type: "text-start", id });
+      writer.write({ type: "text-delta", id, delta: text });
+      writer.write({ type: "text-end", id });
+      if (onComplete) {
+        await onComplete();
+      }
+    },
+  });
+  return createUIMessageStreamResponse({ stream: uiStream });
+}
+
+export async function rewriteMultiTurnQuery(input: {
+  history: Array<{ role: "user" | "assistant"; content: string }>;
+  latestQuery: string;
+}): Promise<string> {
+  if (input.history.length === 0) return input.latestQuery;
+
+  const recentUserTurns = input.history
+    .filter((m) => m.role === "user")
+    .slice(-2)
+    .map((m) => m.content);
+
+  if (!env.OPENAI_API_KEY) {
+    // Offline/deterministic fallback: combine prior user turn context for pronoun resolution
+    const prev = recentUserTurns[recentUserTurns.length - 1];
+    return prev ? `${prev} ${input.latestQuery}` : input.latestQuery;
+  }
+
+  try {
+    const res = await generateText({
+      model: openai("gpt-4o-mini"),
+      system:
+        "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.",
+      prompt: `Context:\n${input.history
+        .slice(-4)
+        .map((m) => `${m.role}: ${m.content}`)
+        .join("\n")}\n\nFollow-up: ${input.latestQuery}`,
+      abortSignal: AbortSignal.timeout(250),
+    });
+    return res.text.trim() || input.latestQuery;
+  } catch {
+    return input.latestQuery;
+  }
+}
+
+export function createDefaultModelGateway(): IModelGateway {
+  if (env.OPENAI_API_KEY) {
+    return createVercelModelGateway();
+  }
+  return createDeterministicModelGateway();
+}
