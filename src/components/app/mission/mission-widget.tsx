@@ -107,7 +107,7 @@ export function MissionWidget() {
                     kept during background refetch (no flicker to "…"). */}
                 <span className="shrink-0 whitespace-nowrap text-xs tabular-nums">
                   <span className="font-semibold">{fmt(snap.summary.verification.percent)}%</span>{" "}
-                  <span className="text-[10px] text-muted-foreground">{t("mission.widget.verified")}</span>
+                  <span className="text-2xs text-muted-foreground">{t("mission.widget.verified")}</span>
                   <span className="sr-only">{t("mission.section.verification")}</span>
                 </span>
                 {/* Production readiness — the spec's widget answer set (§3-A)
@@ -123,7 +123,7 @@ export function MissionWidget() {
                 {snap.nextAction ? (
                   // Current activity — the next-best action, truncated; full
                   // text lives in the panel and this button's accessible name.
-                  <span dir="auto" className="hidden max-w-44 truncate text-[10px] text-muted-foreground lg:block">
+                  <span dir="auto" className="hidden max-w-44 truncate text-2xs text-muted-foreground lg:block">
                     {t("mission.widget.next")}: {snap.nextAction.title}
                   </span>
                 ) : null}
@@ -133,7 +133,7 @@ export function MissionWidget() {
                   // the open total. Destructive when critical or production-blocking.
                   <span
                     className={cn(
-                      "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
+                      "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-2xs font-semibold tabular-nums",
                       alarming ? "bg-destructive text-destructive-foreground" : "bg-secondary text-secondary-foreground",
                     )}
                   >

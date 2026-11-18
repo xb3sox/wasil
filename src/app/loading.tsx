@@ -1,5 +1,5 @@
-import { cookies } from "next/headers";
 import { BrandMark } from "@/components/shared/brand-mark";
+import { LOADING_LABEL, serverUiLang } from "@/components/shared/server-lang";
 
 // Route-level fallback while the (dynamic, cookie-reading) page streams in —
 // mirrors the AppGate FullScreenLoader so first paint feels continuous and
@@ -8,8 +8,7 @@ import { BrandMark } from "@/components/shared/brand-mark";
 export default async function Loading() {
   // F-18: announce loading to assistive tech via role="status" + sr-only text;
   // language follows the same wasil_lang cookie that not-found.tsx reads (AR default).
-  const saved = (await cookies()).get("wasil_lang")?.value;
-  const srLabel = saved === "en" ? "Loading…" : "جارٍ التحميل…";
+  const srLabel = LOADING_LABEL[await serverUiLang()];
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background">
       {/* Single motion signal (WAVE-F): the brand mark is static; the thin

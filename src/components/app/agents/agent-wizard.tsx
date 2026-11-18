@@ -365,7 +365,19 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
               />
             ) : null}
 
-            {step === 5 ? <WizardPublishStep agentName={agentName} purpose={purpose} knCount={knCount} tone={tone} publicId={created?.publicId ?? null} /> : null}
+            {step === 5 ? (
+              <WizardPublishStep
+                agentName={agentName}
+                purpose={purpose}
+                knCount={knCount}
+                tone={tone}
+                publicId={created?.publicId ?? null}
+                onConnectWhatsApp={() => {
+                  onClose();
+                  navigate("channels");
+                }}
+              />
+            ) : null}
           </div>
         </div>
 

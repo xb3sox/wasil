@@ -147,6 +147,8 @@ export const agents = {
       publish: "نشر الوكيل",
       publishUpdate: "نشر التحديث",
       publishNote: "بعد النشر يرد الوكيل على العملاء فورًا",
+      // Optional post-publish path (ISSUE-107 P2-7) — Channels discloses the sandbox.
+      pubConnectWa: "ربط واتساب (اختياري)",
       publishInvalid: "تعذر النشر — راجع بيانات الوكيل",
 
       // ── Playground ───────────────────────────────────────────────
@@ -455,6 +457,8 @@ export const agents = {
       publish: "Publish agent",
       publishUpdate: "Publish update",
       publishNote: "After publishing, the agent answers customers immediately",
+      // Optional post-publish path (ISSUE-107 P2-7) — Channels discloses the sandbox.
+      pubConnectWa: "Connect WhatsApp (optional)",
       publishInvalid: "Publishing failed — review the agent details",
 
       // ── Playground ───────────────────────────────────────────────

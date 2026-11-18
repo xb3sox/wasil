@@ -50,6 +50,14 @@ export function BrandMark({
       focusable="false"
     >
       <defs>
+        {/* Palette pin (ISSUE-107 P2-6): these hexes ARE the brand — #0A7F7F is
+            the light-mode --primary (teal 0A7F7F family), #055B5B its darker
+            gradient stop, #076F6F the mid-tone used for the face. SVG stops
+            cannot read CSS custom properties (and this markup must render in
+            plain <img>-free server HTML), so the values are pinned here BY
+            DESIGN — when the brand palette ever changes in globals.css
+            (@theme --primary*), update these three stops in the same change
+            or the mark silently drifts off-brand. */}
         <linearGradient id={GRADIENT_ID} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#0A7F7F" />
           <stop offset="1" stopColor="#055B5B" />

@@ -15,9 +15,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableCell, TableHead } from "@/components/ui/table";
 import { DataTable } from "@/components/shared/data-table";
-import { Avatar, Spinner, StatusBadge } from "@/components/shared/ui-bits";
+import { Avatar, Spinner, StatusBadge, TableSkeleton } from "@/components/shared/ui-bits";
 import { Trash2 } from "lucide-react";
 import { LEAD_STATUSES, sourceLabel } from "./leads-shared";
 
@@ -26,55 +26,49 @@ type LeadPage = { leads: LeadDTO[]; hasMore: boolean };
 export function LeadsTableSkeleton() {
   const { t } = useI18n();
   return (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[26%]">{t("biz.leads.colName")}</TableHead>
-                <TableHead className="hidden lg:table-cell">{t("biz.leads.colInterest")}</TableHead>
-                {/* min/max (not fixed w-) so Arabic status labels never clip. */}
-                <TableHead className="min-w-36 max-w-52">{t("biz.leads.colStatus")}</TableHead>
-                <TableHead className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>
-                <TableHead className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>
-                <TableHead className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>
-                <TableHead className="w-12" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {Array.from({ length: 5 }).map((_, i) => (
-                <TableRow key={i}>
-                  <TableCell>
-                    <div className="flex items-center gap-2.5">
-                      <Skeleton className="size-9 rounded-full" />
-                      <div className="flex flex-col gap-1.5">
-                        <Skeleton className="h-3.5 w-28" />
-                        <Skeleton className="h-3 w-20" />
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell className="hidden lg:table-cell">
-                    <Skeleton className="h-3.5 w-40" />
-                  </TableCell>
-                  <TableCell>
-                    <Skeleton className="h-8 w-full max-w-44" />
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">
-                    <Skeleton className="h-5 w-16 rounded-full" />
-                  </TableCell>
-                  <TableCell className="hidden lg:table-cell">
-                    <Skeleton className="h-3.5 w-20" />
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">
-                    <Skeleton className="h-3.5 w-16" />
-                  </TableCell>
-                  <TableCell>
-                    <Skeleton className="size-8 rounded-md" />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+    <TableSkeleton
+      ariaLabel={t("biz.leads.title")}
+      headers={[
+        <TableHead key="name" className="w-[26%]">{t("biz.leads.colName")}</TableHead>,
+        <TableHead key="interest" className="hidden lg:table-cell">{t("biz.leads.colInterest")}</TableHead>,
+        /* min/max (not fixed w-) so Arabic status labels never clip. */
+        <TableHead key="status" className="min-w-36 max-w-52">{t("biz.leads.colStatus")}</TableHead>,
+        <TableHead key="source" className="hidden md:table-cell">{t("biz.leads.colSource")}</TableHead>,
+        <TableHead key="assignee" className="hidden lg:table-cell">{t("biz.leads.colAssignee")}</TableHead>,
+        <TableHead key="created" className="hidden md:table-cell">{t("biz.leads.colCreated")}</TableHead>,
+        <TableHead key="act" className="w-12" />,
+      ]}
+    >
+      <>
+        <TableCell>
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="size-9 rounded-full" />
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-3 w-20" />
+            </div>
+          </div>
+        </TableCell>
+        <TableCell className="hidden lg:table-cell">
+          <Skeleton className="h-3.5 w-40" />
+        </TableCell>
+        <TableCell>
+          <Skeleton className="h-8 w-full max-w-44" />
+        </TableCell>
+        <TableCell className="hidden md:table-cell">
+          <Skeleton className="h-5 w-16 rounded-full" />
+        </TableCell>
+        <TableCell className="hidden lg:table-cell">
+          <Skeleton className="h-3.5 w-20" />
+        </TableCell>
+        <TableCell className="hidden md:table-cell">
+          <Skeleton className="h-3.5 w-16" />
+        </TableCell>
+        <TableCell>
+          <Skeleton className="size-8 rounded-md" />
+        </TableCell>
+      </>
+    </TableSkeleton>
   );
 }
 

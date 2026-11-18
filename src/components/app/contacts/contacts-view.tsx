@@ -20,6 +20,7 @@ import {
   SectionCard,
   Spinner,
   StatusBadge,
+  TableSkeleton,
 } from "@/components/shared/ui-bits";
 import { StatCard } from "@/components/shared/stat-card";
 import { Button } from "@/components/ui/button";
@@ -179,50 +180,44 @@ export function ContactsView() {
 
       {/* Table */}
       {contactsQ.isLoading ? (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[26%]">{t("contacts.thName")}</TableHead>
-                <TableHead className="w-[110px]">{t("contacts.thChannel")}</TableHead>
-                <TableHead className="w-16">{t("contacts.thConversations")}</TableHead>
-                <TableHead className="w-16">{t("contacts.thLeads")}</TableHead>
-                <TableHead className="hidden w-[120px] md:table-cell">{t("contacts.thLastActivity")}</TableHead>
-                <TableHead className="hidden w-[120px] md:table-cell">{t("contacts.thCreated")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {Array.from({ length: 5 }).map((_, i) => (
-                <TableRow key={i}>
-                  <TableCell>
-                    <div className="flex items-center gap-2.5">
-                      <Skeleton className="size-9 rounded-full" />
-                      <div className="space-y-1.5">
-                        <Skeleton className="h-3.5 w-28" />
-                        <Skeleton className="h-3 w-20" />
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Skeleton className="h-5 w-16 rounded-full" />
-                  </TableCell>
-                  <TableCell>
-                    <Skeleton className="h-3.5 w-8" />
-                  </TableCell>
-                  <TableCell>
-                    <Skeleton className="h-3.5 w-8" />
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">
-                    <Skeleton className="h-3.5 w-16" />
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">
-                    <Skeleton className="h-3.5 w-16" />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <TableSkeleton
+          ariaLabel={t("contacts.title")}
+          headers={[
+            <TableHead key="name" className="w-[26%]">{t("contacts.thName")}</TableHead>,
+            <TableHead key="channel" className="w-[110px]">{t("contacts.thChannel")}</TableHead>,
+            <TableHead key="convs" className="w-16">{t("contacts.thConversations")}</TableHead>,
+            <TableHead key="leads" className="w-16">{t("contacts.thLeads")}</TableHead>,
+            <TableHead key="last" className="hidden w-[120px] md:table-cell">{t("contacts.thLastActivity")}</TableHead>,
+            <TableHead key="created" className="hidden w-[120px] md:table-cell">{t("contacts.thCreated")}</TableHead>,
+          ]}
+        >
+          <>
+            <TableCell>
+              <div className="flex items-center gap-2.5">
+                <Skeleton className="size-9 rounded-full" />
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-3.5 w-28" />
+                  <Skeleton className="h-3 w-20" />
+                </div>
+              </div>
+            </TableCell>
+            <TableCell>
+              <Skeleton className="h-5 w-16 rounded-full" />
+            </TableCell>
+            <TableCell>
+              <Skeleton className="h-3.5 w-8" />
+            </TableCell>
+            <TableCell>
+              <Skeleton className="h-3.5 w-8" />
+            </TableCell>
+            <TableCell className="hidden md:table-cell">
+              <Skeleton className="h-3.5 w-16" />
+            </TableCell>
+            <TableCell className="hidden md:table-cell">
+              <Skeleton className="h-3.5 w-16" />
+            </TableCell>
+          </>
+        </TableSkeleton>
       ) : contactsQ.isError ? (
         <ErrRetry
           onRetry={() => contactsQ.refetch()}

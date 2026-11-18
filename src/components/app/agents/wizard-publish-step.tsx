@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { IconChip, PURPOSE_ICON } from "@/components/shared/ui-bits";
-import { CircleAlert, Copy } from "lucide-react";
+import { CircleAlert, Copy, MessageCircle } from "lucide-react";
 
 export function WizardPublishStep({
   agentName,
@@ -20,6 +20,7 @@ export function WizardPublishStep({
   knCount,
   tone,
   publicId,
+  onConnectWhatsApp,
 }: {
   agentName: string;
   purpose: AgentPurpose;
@@ -27,6 +28,9 @@ export function WizardPublishStep({
   tone: Tone;
   /** publicId of the created (DRAFT) agent — null when creation failed. */
   publicId: string | null;
+  /** Optional post-publish path (ISSUE-107 P2-7): closes the wizard and opens
+   *  the channels view. */
+  onConnectWhatsApp: () => void;
 }) {
   const { t, lang } = useI18n();
   const PurposeIcon = PURPOSE_ICON[purpose];
@@ -119,6 +123,13 @@ export function WizardPublishStep({
       </ItemGroup>
 
       <p className="text-xs text-muted-foreground">{t("agents.publishNote")}</p>
+
+      {/* Optional next step (ISSUE-107 P2-7) — the guided WhatsApp linking
+          lives in Channels; the sandbox state is disclosed there. */}
+      <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={onConnectWhatsApp}>
+        <MessageCircle className="size-4" aria-hidden />
+        {t("agents.pubConnectWa")}
+      </Button>
     </div>
   );
 }

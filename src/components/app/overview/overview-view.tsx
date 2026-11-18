@@ -7,7 +7,7 @@ import {
 } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import {
-  AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, CheckCircle2, Circle, Coins, EyeOff,
+  AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, CheckCircle2, Circle, CircleHelp, Coins, EyeOff,
   Inbox, MessageSquare, Sparkles, Target, UserPlus, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -52,6 +52,19 @@ const STEP_AGENT_TAB: Record<string, string> = {
   addKnowledge: "knowledge",
   testAgent: "playground",
   publishWidget: "channels",
+};
+
+// Per-step Help anchors (ISSUE-107 P2-4): category ids exist on the public
+// /help route (id="help-cat-<id>") — a quiet icon link opens the matching
+// category in a new tab, delivering ISSUE-026's promised behavior on the
+// current help-faq corpus without new plumbing.
+const STEP_HELP_CAT: Record<string, string> = {
+  createAgent: "start",
+  addKnowledge: "start",
+  testAgent: "start",
+  publishWidget: "channels",
+  connectWhatsapp: "channels",
+  inviteTeam: "team",
 };
 
 /** Single source of truth for view→role gating (see imports). */
@@ -259,6 +272,19 @@ export function OverviewView() {
                       <span className={step.done ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>
                         {labelKey ? t(labelKey) : step.key}
                       </span>
+                      {/* Quiet per-step Help link (ISSUE-107 P2-4) — opens the
+                          matching /help category in a new tab; icon-only, 44px
+                          touch target, keeps the row's primary affordance (Start)
+                          visually first. */}
+                      <a
+                        href={`/help#help-cat-${STEP_HELP_CAT[step.key] ?? "start"}`}
+                        target="_blank"
+                        rel="noopener"
+                        className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-9"
+                        aria-label={`${labelKey ? t(labelKey) : step.key} — ${t("nav.help")}`}
+                      >
+                        <CircleHelp className="size-4" aria-hidden />
+                      </a>
                     </div>
                     {!step.done && canOpen ? (
                       <Button variant="outline" size="sm" onClick={startStep}>

@@ -1,13 +1,12 @@
-import { cookies } from "next/headers";
 import { BrandMark } from "@/components/shared/brand-mark";
+import { LOADING_LABEL, serverUiLang } from "@/components/shared/server-lang";
 
 // Route-level fallback for /login — mirrors the root loading.tsx exactly
 // (same single-signal design: static brand mark + one pulsing hairline track,
 // WAVE-F) so navigating into the auth page never flashes a different loader.
 export default async function LoginLoading() {
   // Language follows the same wasil_lang cookie the login page itself reads.
-  const saved = (await cookies()).get("wasil_lang")?.value;
-  const srLabel = saved === "en" ? "Loading…" : "جارٍ التحميل…";
+  const srLabel = LOADING_LABEL[await serverUiLang()];
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background">
       <BrandMark size={48} rounded="rounded-2xl" />

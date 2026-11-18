@@ -28,6 +28,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Spinner as SpinnerPrimitive } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/lib/i18n";
@@ -314,6 +315,49 @@ export function LoadingBlock({ className }: { className?: string }) {
       <Skeleton className="h-4 w-1/3" />
       <Skeleton className="h-24 w-full" />
       <Skeleton className="h-24 w-full" />
+    </div>
+  );
+}
+
+/**
+ * TableSkeleton — the shared loading grammar for kit-Table lists (ISSUE-107
+ * P2-1, extracted from LeadsTableSkeleton + the contacts inline copy):
+ * bordered card + one header row + `rows` skeleton rows. Headers and the
+ * per-row cells stay caller-defined (each view's column widths/responsive
+ * visibility differ) — the card structure and the 5-row cadence are the
+ * duplicated parts this primitive owns.
+ */
+export function TableSkeleton({
+  headers,
+  rows = 5,
+  children,
+  ariaLabel,
+}: {
+  /** Localized column labels; render inside kit TableHead cells. */
+  headers: React.ReactNode[];
+  /** Skeleton row count (default 5 — the audited cadence). */
+  rows?: number;
+  /** ONE skeleton row's cells — rendered verbatim per row. */
+  children: React.ReactNode;
+  /** Optional accessible name for the loading table. */
+  ariaLabel?: string;
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border bg-card" aria-busy="true">
+      <Table aria-label={ariaLabel}>
+        <TableHeader>
+          <TableRow>
+            {headers.map((h, i) => (
+              <TableHead key={i}>{h}</TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {Array.from({ length: rows }).map((_, i) => (
+            <TableRow key={i}>{children}</TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }
