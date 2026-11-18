@@ -9,8 +9,9 @@ import { buildRequest, callRoute, jsonOf, seedSessionFor, seedUser } from "./hel
  * ISSUE-102 — GET /api/mission ROUTE contract (the pure compute math is
  * pinned in tests/unit/mission-compute.test.ts; this file pins the layer
  * around it):
- *  - requireUser gate: 401 when unauthenticated (CSRF-proof header present,
- *    no session — isolates the auth layer from the CSRF layer).
+ *  - access matrix (ISSUE-110 phase 2, D27 amendment): 401 when
+ *    unauthenticated, 403 for a logged-in WORKSPACE user, 200 for platform
+ *    staff only — requirePlatformAdmin, not requireUser.
  *  - 200 happy path: full computed snapshot shape + Cache-Control: no-store.
  *  - 15s in-memory TTL: an immediate second read serves the same snapshot
  *    (identical computedAt — computed once per TTL window).
@@ -23,7 +24,8 @@ import { buildRequest, callRoute, jsonOf, seedSessionFor, seedUser } from "./hel
  *    verification-stamp drift banner, while any code change still does.
  *
  * Route cache is MODULE state: test order is deliberate —
- * 401 (no cache touch) → 500-fresh (no cache) → 200-prime → TTL → fallback.
+ * 401 (no cache touch) → 403 workspace (no cache touch) → 500-fresh (no
+ * cache) → 200-prime → TTL → fallback.
  */
 
 const userHeaders = (token: string) => ({
@@ -76,8 +78,19 @@ describe("GET /api/mission — route contract (ISSUE-102)", () => {
     expect(body.code).toBe("UNAUTHORIZED");
   });
 
+  it("403 for a logged-in WORKSPACE user — platform staff only (ISSUE-110 phase 2)", async () => {
+    const user = await seedUser(); // isPlatformAdmin defaults to false
+    const token = await seedSessionFor(user.id);
+    const res = await callRoute(GET, buildRequest("/api/mission"), {
+      scopeHeaders: userHeaders(token),
+    });
+    expect(res.status).toBe(403);
+    const body = await jsonOf<{ code?: string }>(res);
+    expect(body.code).toBe("FORBIDDEN");
+  });
+
   it("500 when the state file is missing and no cached snapshot exists (honest failure)", async () => {
-    const user = await seedUser();
+    const user = await seedUser({ isPlatformAdmin: true });
     const token = await seedSessionFor(user.id);
     try {
       enterScratch();
@@ -91,7 +104,7 @@ describe("GET /api/mission — route contract (ISSUE-102)", () => {
   });
 
   it("200 happy path: full snapshot shape + no-store + honest release law", async () => {
-    const user = await seedUser();
+    const user = await seedUser({ isPlatformAdmin: true });
     const token = await seedSessionFor(user.id);
     const res = await callRoute(GET, buildRequest("/api/mission"), {
       scopeHeaders: userHeaders(token),
@@ -143,7 +156,7 @@ describe("GET /api/mission — route contract (ISSUE-102)", () => {
   });
 
   it("serves the TTL cache on an immediate second read (same computedAt)", async () => {
-    const user = await seedUser();
+    const user = await seedUser({ isPlatformAdmin: true });
     const token = await seedSessionFor(user.id);
     const first = await callRoute(GET, buildRequest("/api/mission"), { scopeHeaders: userHeaders(token) });
     const a = await jsonOf<Snapshot>(first);
@@ -154,7 +167,7 @@ describe("GET /api/mission — route contract (ISSUE-102)", () => {
   });
 
   it("stale-cache fallback: unreadable state with a cached snapshot still serves 200", async () => {
-    const user = await seedUser();
+    const user = await seedUser({ isPlatformAdmin: true });
     const token = await seedSessionFor(user.id);
     const before = await callRoute(GET, buildRequest("/api/mission"), { scopeHeaders: userHeaders(token) });
     const cached = await jsonOf<Snapshot>(before);

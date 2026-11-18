@@ -83,11 +83,15 @@ export async function requireAuth(minRole: Role = "VIEWER"): Promise<AuthContext
 /**
  * Wasil-staff gate for /api/platform/* — entirely orthogonal to org roles:
  * a platform admin manages ANY tenant without being (or becoming) a member.
+ * Status codes stay RESTful (ISSUE-110 phase 2): 401 when NO session is
+ * presented, 403 when the caller is authenticated but not staff — both
+ * remain blocked identically.
  */
 export async function requirePlatformAdmin() {
   await assertSameOrigin();
   const user = await getCurrentUser();
-  if (!user?.isPlatformAdmin) {
+  if (!user) throw new HttpError(API_ERROR_CODES.UNAUTHORIZED, "Authentication required", 401);
+  if (!user.isPlatformAdmin) {
     throw new HttpError(API_ERROR_CODES.FORBIDDEN, "Platform staff only", 403);
   }
   return user;

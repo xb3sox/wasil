@@ -44,13 +44,14 @@ export async function seedOrg(opts?: {
   });
 }
 
-export async function seedUser() {
+export async function seedUser(opts?: { isPlatformAdmin?: boolean }) {
   return db.user.create({
     data: {
       email: `${uniq("user")}@tests.local`,
       name: uniq("User"),
       // Never verified in tests — sessions are minted directly (below).
       passwordHash: "tests:never-verified",
+      ...(opts?.isPlatformAdmin ? { isPlatformAdmin: true } : {}),
     },
   });
 }

@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import { handleApiError, jsonOk } from "@/lib/server/http";
-import { requireUser } from "@/lib/server/guard";
+import { requirePlatformAdmin } from "@/lib/server/guard";
 import { logWarn } from "@/lib/server/logger";
 import { MissionState } from "@/lib/mission/schema";
 import { computeSnapshot } from "@/lib/mission/compute";
@@ -23,9 +23,12 @@ export const dynamic = "force-dynamic";
  * schema; a malformed state file must never reach the UI as "truth" (a 500
  * with requestId is more honest than stale confidence).
  *
- * Auth: requireUser — operator/engineering data, any console role may view;
- * nothing here is tenant PII. Mutations never happen through this route
- * (state changes go through the repo via the agent contract, then reconcile).
+ * Auth: requirePlatformAdmin — ISSUE-110 phase 2 tightened D27's original
+ * "any console role may view" to platform staff only: the snapshot carries
+ * delivery/verification internals and blocker economics that are Wasil
+ * operations data, not tenant-facing information. Workspace users get 403.
+ * Mutations never happen through this route (state changes go through the
+ * repo via the agent contract, then reconcile).
  *
  * Cache: 15s in-memory TTL — reconcile-driven changes land fast while the
  * file is parsed at most once per TTL window (cheap zod parse, small file).
@@ -92,7 +95,7 @@ async function loadState(): Promise<MissionState> {
 
 export async function GET() {
   try {
-    await requireUser();
+    await requirePlatformAdmin();
     const now = Date.now();
     if (!cache || now - cache.at > READ_TTL_MS) {
       const state = await loadState();

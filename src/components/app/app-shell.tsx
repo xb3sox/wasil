@@ -318,32 +318,36 @@ export function AppShell() {
             unreadEscalations={unreadEscalations}
           />
           {/* Mission Control entry — a labeled, native-looking sidebar item that
-              raises the session sheet. Deliberately OUTSIDE the NAV table: Mission
-              Control is a session panel, not a routed View, so the NAV single-source
-              contract and the View deep-link gate (D32) stay untouched. Tooltip
-              mirrors the nav's physical-side rule (AR rail pops left). */}
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    onClick={() => setMissionOpen(true)}
-                    isActive={missionOpen}
-                    aria-haspopup="dialog"
-                    aria-expanded={missionOpen}
-                    tooltip={{
-                      children: t("nav.mission"),
-                      side: lang === "ar" ? "left" : "right",
-                    }}
-                    className="h-11 sm:h-10"
-                  >
-                    <Radar aria-hidden />
-                    <span>{t("nav.mission")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+              raises the session sheet. Platform-admin ONLY (ISSUE-110 phase 2,
+              D27 amendment): the snapshot is Wasil operations data. Deliberately
+              OUTSIDE the NAV table: Mission Control is a session panel, not a
+              routed View, so the NAV single-source contract and the View
+              deep-link gate (D32) stay untouched. Tooltip mirrors the nav's
+              physical-side rule (AR rail pops left). */}
+          {isPlatformAdmin && (
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      onClick={() => setMissionOpen(true)}
+                      isActive={missionOpen}
+                      aria-haspopup="dialog"
+                      aria-expanded={missionOpen}
+                      tooltip={{
+                        children: t("nav.mission"),
+                        side: lang === "ar" ? "left" : "right",
+                      }}
+                      className="h-11 sm:h-10"
+                    >
+                      <Radar aria-hidden />
+                      <span>{t("nav.mission")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
         </SidebarContent>
 
         <SidebarFooter>
@@ -399,21 +403,24 @@ export function AppShell() {
             <div className="flex-1" />
 
             {/* Topbar controls — one icon-button size (size-10) across the row. */}
-            {/* Mission Control topbar entry — labeled where space allows,
-                icon-only on narrow mobile; raises the same session flag as
-                the sidebar entry, ⌘K palette item and floating pill. */}
-            <Button
-              variant="ghost"
-              onClick={() => setMissionOpen(true)}
-              aria-haspopup="dialog"
-              aria-expanded={missionOpen}
-              title={t("nav.mission")}
-              className="h-10 gap-2 px-2 text-sm sm:px-3"
-            >
-              <Radar className="size-4.5" aria-hidden />
-              <span className="hidden md:inline">{t("nav.mission")}</span>
-              <span className="md:hidden sr-only">{t("nav.mission")}</span>
-            </Button>
+            {/* Mission Control topbar entry — platform-admin only (ISSUE-110
+                phase 2); labeled where space allows, icon-only on narrow
+                mobile; raises the same session flag as the sidebar entry, ⌘K
+                palette item and floating pill. */}
+            {isPlatformAdmin && (
+              <Button
+                variant="ghost"
+                onClick={() => setMissionOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={missionOpen}
+                title={t("nav.mission")}
+                className="h-10 gap-2 px-2 text-sm sm:px-3"
+              >
+                <Radar className="size-4.5" aria-hidden />
+                <span className="hidden md:inline">{t("nav.mission")}</span>
+                <span className="md:hidden sr-only">{t("nav.mission")}</span>
+              </Button>
+            )}
             <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
             {/* ISSUE-101 B6 (B6b): the single Languages toggle hid which
                 languages exist; a pressed-state group shows both endonyms at
@@ -487,8 +494,11 @@ export function AppShell() {
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
 
       {/* Mission Control floating widget — session-wide, floats over every
-          console view (z-40, below dialogs). Owns the side panel + query. */}
-      <MissionWidget />
+          console view (z-40, below dialogs). Owns the side panel + query.
+          Platform-admin ONLY (ISSUE-110 phase 2): the widget polls
+          /api/mission, which 403s workspace users — rendering it for them
+          would only show a permanent error pill. */}
+      {isPlatformAdmin && <MissionWidget />}
       </TooltipProvider>
     </SidebarProvider>
   );

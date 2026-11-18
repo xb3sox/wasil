@@ -91,13 +91,17 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               </span>
             </CommandItem>
           )}
-          <CommandItem
-            value={`action ${t("cmd.openMission")} mission control status roadmap blockers risks`}
-            onSelect={() => run(() => setMissionOpen(true))}
-          >
-            <Radar aria-hidden />
-            <span className="flex-1">{t("cmd.openMission")}</span>
-          </CommandItem>
+          {/* Mission Control — platform-admin only (ISSUE-110 phase 2): the
+              session sheet polls /api/mission, which 403s workspace users. */}
+          {isPlatformAdmin && (
+            <CommandItem
+              value={`action ${t("cmd.openMission")} mission control status roadmap blockers risks`}
+              onSelect={() => run(() => setMissionOpen(true))}
+            >
+              <Radar aria-hidden />
+              <span className="flex-1">{t("cmd.openMission")}</span>
+            </CommandItem>
+          )}
           <CommandItem
             value={`action ${t("a11y.switchLang")} language ${lang}`}
             onSelect={() => run(() => setLang(lang === "ar" ? "en" : "ar"))}
