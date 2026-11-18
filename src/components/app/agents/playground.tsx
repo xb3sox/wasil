@@ -211,7 +211,7 @@ export function Playground({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-7 text-muted-foreground opacity-70 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+                        className="size-11 text-muted-foreground opacity-70 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100 sm:size-7"
                         onClick={() => void copyMessage(m.content)}
                         title={t("agents.pgCopy")}
                         aria-label={t("agents.pgCopy")}

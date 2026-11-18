@@ -193,7 +193,7 @@ export function DataTable<TData>({
                   onChange={(e) => setGlobalFilter(e.target.value)}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
-                  className="h-9 ps-8.5"
+                  className="h-11 ps-8.5 sm:h-9"
                 />
               </div>
             )}
@@ -202,7 +202,7 @@ export function DataTable<TData>({
           {/* Column visibility — hideable columns only */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-9 shrink-0">
+              <Button variant="outline" size="sm" className="h-11 shrink-0 sm:h-9">
                 <Columns3 className="size-4" aria-hidden />
                 <span className="sr-only sm:not-sr-only">{t("dt.columns")}</span>
               </Button>

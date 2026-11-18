@@ -71,8 +71,11 @@ export function InboxDetailsPane({
 
   // WhatsApp deep link digits (wa.me accepts international digits only).
   const waDigits = conv?.contactPhone ? conv.contactPhone.replace(/\D/g, "") : "";
+  // Touch targets (final-audit fix): 44px on mobile per the project red
+  // line, compact again from sm: up — ghost icon buttons are visually just the
+  // glyph, so only the invisible hit box grows.
   const copyBtnCls =
-    "size-7 shrink-0 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
+    "size-11 shrink-0 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-7";
   return (
     /* ── Pane 3: details ───────────────────────────────────────────────── */
     <aside
@@ -190,7 +193,7 @@ export function InboxDetailsPane({
                     href={`https://wa.me/${waDigits}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex size-7 shrink-0 items-center justify-center rounded-lg text-success transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="flex size-11 shrink-0 items-center justify-center rounded-lg text-success transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-7"
                     aria-label="WhatsApp"
                     title="WhatsApp"
                   >

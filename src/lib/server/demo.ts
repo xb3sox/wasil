@@ -185,6 +185,17 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
   let user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
 
   if (org && user) {
+    // Final-audit fix: an org seeded before the isDemo flag existed (or whose
+    // flag was lost) must still present as the demo workspace — the console's
+    // demo-data labeling (org chip + analytics caption) keys off it.
+    if (!org.isDemo) {
+      try {
+        await db.organization.update({ where: { id: org.id }, data: { isDemo: true } });
+        org.isDemo = true;
+      } catch {
+        /* labeling degrades to the unlabeled state — never block demo login */
+      }
+    }
     // ensure membership + staff roles + public demo agent exist
     await db.membership.upsert({
       where: { userId_orgId: { userId: user.id, orgId: org.id } },

@@ -7,7 +7,7 @@ import { newToken, hashToken } from "@/lib/server/auth";
 import { publicAgentData, assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { findAgentForWidget } from "@/lib/server/demo";
 import { getEntitlements } from "@/lib/server/usage";
-import { emitAnalyticsEvent, isFirstOccurrence } from "@/lib/server/analytics-events";
+import { emitAnalyticsEvent, isFirstOccurrence, noteLiveConversationCreated } from "@/lib/server/analytics-events";
 import { riyadhDayKey } from "@/lib/tz";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -129,19 +129,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       },
     });
     // Funnel events (ISSUE-110 phase 7): a fresh embedded session is the
-    // widget-install proof point (widget_installed) and the org's first
-    // embedded conversation is the "first customer conversation" funnel step
-    // (first_live_conversation). Demo/sandbox traffic never reaches this route.
+    // widget-install proof point (widget_installed); the shared live-conversation
+    // marker then records conversation_started + the org's first
+    // first_live_conversation. Demo/sandbox traffic never reaches this route.
     try {
       if (await isFirstOccurrence(agent.orgId, "widget_installed")) {
         await emitAnalyticsEvent({ orgId: agent.orgId, agentId: agent.id, eventType: "widget_installed", entityRef: conversation.id, metadata: { origin: req.headers.get("origin") ?? null } });
       }
-      if (await isFirstOccurrence(agent.orgId, "first_live_conversation")) {
-        await emitAnalyticsEvent({ orgId: agent.orgId, agentId: agent.id, eventType: "first_live_conversation", entityRef: conversation.id });
-      }
     } catch {
       // funnel bookkeeping must never fail the handshake
     }
+    await noteLiveConversationCreated({ orgId: agent.orgId, agentId: agent.id, conversationId: conversation.id, channel: "WIDGET" });
     const pub = publicAgentData(agent);
     return withCors(
       await jsonOk({

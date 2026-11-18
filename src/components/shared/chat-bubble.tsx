@@ -243,7 +243,11 @@ export function ChatBubble({
                 variant="ghost"
                 size="icon"
                 className={cn(
-                  "size-7 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  // Touch target (final-audit fix): 44px on mobile (it is
+                  // always visible on touch via the hover:none rule below),
+                  // compact again from sm: up — ghost icon buttons are
+                  // visually just the glyph, so only the hit box grows.
+                  "size-11 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-7",
                   // Hover-gated reveal; keyboard focus and touch (no hover)
                   // surfaces keep it visible and operable.
                   "opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",

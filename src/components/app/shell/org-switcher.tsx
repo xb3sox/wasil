@@ -42,7 +42,15 @@ export function OrgSwitcher({
                     {/* Hierarchy: the active ORG is the operative tenant — it
                         leads in bold; the brand lives in the BrandMark beside
                         this block (app-shell header). */}
-                    <span className="block truncate text-sm font-bold" dir="auto">{activeOrg?.name ?? t("brand")}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-bold" dir="auto">{activeOrg?.name ?? t("brand")}</span>
+                      {/* Demo-workspace honesty (final-audit fix): seeded demo
+                          data must stay distinguishable from real business data
+                          on every view — a quiet persistent chip in the shell. */}
+                      {activeOrg?.isDemo && (
+                        <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-3xs">{t("toast.demoChip")}</Badge>
+                      )}
+                    </span>
                     <span className="block truncate text-2xs text-muted-foreground">{t("brand")}</span>
                   </span>
                   {/* Flips on open; direction-neutral chevron reads correctly in RTL too. */}
@@ -59,9 +67,14 @@ export function OrgSwitcher({
                     <Avatar name={m.org.name} size={26} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium" dir="auto">{m.org.name}</span>
-                      <Badge variant="secondary" className="mt-0.5 px-1.5 py-0 text-3xs">
-                        {t(ROLE_KEY[m.role])}
-                      </Badge>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                        <Badge variant="secondary" className="px-1.5 py-0 text-3xs">
+                          {t(ROLE_KEY[m.role])}
+                        </Badge>
+                        {m.org.isDemo && (
+                          <Badge variant="secondary" className="px-1.5 py-0 text-3xs">{t("toast.demoChip")}</Badge>
+                        )}
+                      </span>
                     </span>
                     {m.org.id === activeOrg?.id ? <Check className="size-4 shrink-0 text-primary" aria-hidden /> : null}
                   </DropdownMenuItem>
@@ -70,7 +83,12 @@ export function OrgSwitcher({
             </DropdownMenu>
           ) : (
             <>
-              <div className="truncate text-sm font-bold" dir="auto">{activeOrg?.name ?? t("brand")}</div>
+              <div className="flex items-center gap-1.5">
+                <span className="truncate text-sm font-bold" dir="auto">{activeOrg?.name ?? t("brand")}</span>
+                {activeOrg?.isDemo && (
+                  <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-3xs">{t("toast.demoChip")}</Badge>
+                )}
+              </div>
               <div className="truncate text-2xs text-muted-foreground">{t("brand")}</div>
             </>
           )}

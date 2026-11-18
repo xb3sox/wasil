@@ -23,7 +23,8 @@ import { db } from "@/lib/db";
  *   first_grounded_answer          — first cited live answer for the org
  *   agent_published                — a publish that minted a NEW AgentVersion
  *   widget_installed               — org's first widget session from an embed
- *   first_live_conversation        — org's first non-sandbox conversation
+ *   first_live_conversation        — org's first live conversation (any live channel:
+ *                                    WIDGET / WHATSAPP / API — see noteLiveConversationCreated)
  *   handoff_requested              — AI-initiated escalation (pairs w/ escalated)
  *   handoff_accepted               — staff takeover committed
  *   handoff_completed              — a human-handled thread resolved
@@ -63,4 +64,46 @@ export async function emitAnalyticsEvent(opts: {
 export async function isFirstOccurrence(orgId: string, eventType: string): Promise<boolean> {
   const n = await db.analyticsEvent.count({ where: { orgId, eventType } });
   return n === 0;
+}
+
+/** Channels whose conversation rows count as LIVE for the product funnels. */
+const LIVE_CONVERSATION_CHANNELS = new Set(["WIDGET", "WHATSAPP", "API"]);
+
+/**
+ * Live-conversation creation marker (final-audit fix): every conversation row
+ * created on a LIVE channel emits `conversation_started`, and the org's FIRST
+ * such row also emits `first_live_conversation` — the "first customer
+ * conversation" journey step. Previously only the widget session route
+ * emitted first_live_conversation, so WhatsApp-first and API-first orgs never
+ * registered the step, and conversation_started had no live writer at all.
+ *
+ * Staff-side channels never count: PLAYGROUND is sandbox-isolated by contract
+ * and WHATSAPP_SIM is the operator simulator. Best-effort by the module
+ * contract — a funnel write must never fail the host request.
+ */
+export async function noteLiveConversationCreated(opts: {
+  orgId: string;
+  agentId?: string | null;
+  conversationId: string;
+  channel: string;
+}): Promise<void> {
+  if (!LIVE_CONVERSATION_CHANNELS.has(opts.channel)) return;
+  try {
+    await emitAnalyticsEvent({
+      orgId: opts.orgId,
+      agentId: opts.agentId ?? null,
+      eventType: "conversation_started",
+      entityRef: opts.conversationId,
+    });
+    if (await isFirstOccurrence(opts.orgId, "first_live_conversation")) {
+      await emitAnalyticsEvent({
+        orgId: opts.orgId,
+        agentId: opts.agentId ?? null,
+        eventType: "first_live_conversation",
+        entityRef: opts.conversationId,
+      });
+    }
+  } catch {
+    // best-effort by contract — never break the host request
+  }
 }

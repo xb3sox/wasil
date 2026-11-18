@@ -21,7 +21,7 @@ import { arSA } from "date-fns/locale/ar-SA";
 import { enUS } from "date-fns/locale/en-US";
 import type { DateRange } from "react-day-picker";
 import {
-  Bot, CalendarDays, CheckCircle2, Coins, Download, MessageSquare, MessagesSquare,
+  Bot, CalendarDays, CheckCircle2, Coins, Download, FlaskConical, MessageSquare, MessagesSquare,
   Target, ThumbsDown, ThumbsUp, UserPlus, Users,
 } from "lucide-react";
 import type { AnalyticsRange, AnalyticsOverview } from "@/lib/types";
@@ -61,6 +61,10 @@ const RANGES: { key: Exclude<AnalyticsRange["key"], "custom">; labelKey: string 
 export function AnalyticsView() {
   const { t, lang } = useI18n();
   const activeRole = useApp((s) => s.activeRole);
+  // Demo-workspace honesty (final-audit fix): charts built from seeded demo
+  // data carry a visible sample-data caption — KPIs must never read as a real
+  // business's performance.
+  const isDemoOrg = useApp((s) => s.activeOrg?.isDemo === true);
   const [range, setRange] = useState<AnalyticsRange>({ key: "7d" });
   const [customRange, setCustomRange] = useState<DateRange | undefined>(undefined);
   const [customOpen, setCustomOpen] = useState(false);
@@ -304,6 +308,14 @@ export function AnalyticsView() {
           </>
         }
       />
+
+      {/* Demo-data caption — one quiet line under the header (see isDemoOrg). */}
+      {isDemoOrg && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <FlaskConical className="size-3.5 shrink-0" aria-hidden />
+          {t("toast.demoLoaded")}
+        </p>
+      )}
 
       {/* Full-query failure — never show the "all zeros / nothing here" state,
           which would actively mislead the user into thinking the account is empty. */}

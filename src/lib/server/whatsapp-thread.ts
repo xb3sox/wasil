@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { noteLiveConversationCreated } from "./analytics-events";
 
 /**
  * WhatsApp conversation continuity (webhook + simulator).
@@ -48,6 +49,11 @@ export async function resolveWhatsAppConversation(params: {
     const created = await db.conversation.create({
       data: { orgId, agentId, contactId, channel, status: "AI_HANDLING", handlingMode: "AI" },
     });
+    // Funnel truth (final-audit fix): a WHATSAPP row created here is the
+    // org's possible first_live_conversation (the widget session route used
+    // to be the only emitter). WHATSAPP_SIM is filtered inside the helper —
+    // the operator simulator never counts as a customer conversation.
+    await noteLiveConversationCreated({ orgId, agentId, conversationId: created.id, channel });
     return created.id;
   } finally {
     release();

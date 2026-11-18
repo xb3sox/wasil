@@ -8,6 +8,7 @@ import { runChatTurn, sseStream } from "@/lib/server/chat-engine";
 import { getEntitlements } from "@/lib/server/usage";
 import { riyadhDayKey } from "@/lib/tz";
 import { assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
+import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -88,6 +89,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     // reused for both checks (assertMessageQuota would re-query them).
     const ents = await getEntitlements(agent.orgId);
     if (ents.usedMessages >= ents.messagesPerMonth) {
+      // Funnel truth (final-audit fix): the upgrade-moment event must fire on
+      // the route-level wall too, not only in the engine (which never runs on
+      // this path). Best-effort — emitAnalyticsEvent never throws.
+      await emitAnalyticsEvent({ orgId: agent.orgId, agentId: agent.id, eventType: "limit_reached" });
       return withCors(
         await jsonOk(
           { code: API_ERROR_CODES.QUOTA, message: "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار." },

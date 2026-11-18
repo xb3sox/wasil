@@ -335,7 +335,7 @@ export function AppointmentsView() {
             type="button"
             variant="ghost"
             size="icon"
-            className="absolute end-2 top-2 size-8 text-muted-foreground hover:text-foreground"
+            className="absolute end-2 top-2 size-11 text-muted-foreground hover:text-foreground sm:size-8"
             aria-label={t("common.close")}
             onClick={dismissHint}
           >

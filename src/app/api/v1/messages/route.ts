@@ -6,6 +6,7 @@ import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { requireApiKey } from "@/lib/server/integrations";
 import { getEntitlements } from "@/lib/server/usage";
 import { runChatTurn } from "@/lib/server/chat-engine";
+import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { Citation } from "@/lib/types";
 
@@ -60,6 +61,9 @@ export async function POST(req: NextRequest) {
     // engine below (PERF-2: one getEntitlements pass per turn, not two).
     const ents = await getEntitlements(orgId);
     if (ents.usedMessages >= ents.messagesPerMonth) {
+      // Funnel truth (final-audit fix): route-level quota wall — the engine
+      // never runs on this path, so the upgrade-moment event fires here.
+      await emitAnalyticsEvent({ orgId, agentId: agent.id, eventType: "limit_reached" });
       throw new HttpError(
         API_ERROR_CODES.QUOTA,
         "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار.",

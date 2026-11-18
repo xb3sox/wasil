@@ -11,7 +11,7 @@ import { toAgentDTO } from "./serialize";
 import { createDirectiveScrubber } from "./directives";
 import { acquireTurnLock } from "./chat-locks";
 import { runCustomActions } from "./custom-actions";
-import { emitAnalyticsEvent, isFirstOccurrence } from "./analytics-events";
+import { emitAnalyticsEvent, isFirstOccurrence, noteLiveConversationCreated } from "./analytics-events";
 import { logError } from "./logger";
 import type { MessageMeta, AgentActions } from "@/lib/types";
 
@@ -167,6 +167,14 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     };
     try {
       conversation = await db.conversation.create({ data: convData });
+      // Funnel truth (final-audit fix): a conversation row created here on a
+      // LIVE channel (WIDGET fallback-create / API one-shots) marks
+      // conversation_started — and possibly the org's first_live_conversation.
+      // PLAYGROUND/WHATSAPP_SIM are filtered inside the helper; the isSandbox
+      // short-circuit keeps the zero-analytics contract obvious at the source.
+      if (!isSandbox) {
+        await noteLiveConversationCreated({ orgId, agentId, conversationId: conversation.id, channel });
+      }
     } catch (e) {
       // Unique collision on sessionTokenHash: the capability already exists on
       // a thread (concurrent fallback-creates with the same stale token). The

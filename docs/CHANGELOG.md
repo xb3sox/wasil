@@ -1,3 +1,50 @@
+## [FINAL-QA] — 2026-11-18 — Final consistency wave: dual-agent audit, funnel-truth coverage, demo-workspace labeling, touch-target sweep
+
+- **Dual-agent final audit (per "review with subagent" protocol):** F-A
+  (implementation audit — playground isolation, Mission gating, billing
+  three-state, WhatsApp honesty, funnel events, handoff state machine,
+  onboarding reliability, idempotency) verified all 8 areas against code with
+  file:line evidence — **zero P0s**; F-B (honesty/UX audit — marketing claims,
+  billing/channels truth, i18n parity, legal pages, empty/loading/error states,
+  touch targets/RTL, demo-data honesty, dead functionality) — **clean except
+  one P1** (demo data unlabeled inside the workspace) and a P2 touch-target
+  cluster. Three funnel-coverage P1s from F-A fixed below.
+- **Funnel truth — conversation_started had no live writer:** the taxonomy
+  listed it but only the demo seeder emitted it. New shared
+  `noteLiveConversationCreated()` (analytics-events.ts) now fires
+  `conversation_started` + first-org `first_live_conversation` from every LIVE
+  conversation creation point — widget session route, engine fallback-create
+  (API one-shots), WhatsApp thread resolution — with PLAYGROUND/WHATSAPP_SIM
+  filtered at the helper. Live-verified: widget handshake → entityRef-matching
+  event row.
+- **Funnel truth — first_live_conversation was widget-only:** WhatsApp-first
+  and API-first orgs never registered the "first customer conversation"
+  journey step (it fired only in the widget session route). Now channel-neutral.
+- **Funnel truth — limit_reached missed route-level quota walls:** the widget
+  message route and v1 REST API returned 429 before the engine ran, so the
+  upgrade-moment event only fired in the engine's race window. Both walls now
+  emit (monthly-quota only; daily rate caps deliberately excluded — they are
+  abuse limits, not plan limits).
+- **Demo-workspace honesty (P1):** inside the seeded demo workspace, KPIs and
+  inbox threads presented as real business data. The org switcher now carries a
+  persistent "مساحة تجريبية / Demo workspace" chip (single-org, multi-org
+  trigger and dropdown rows) and the analytics header a muted
+  "بيانات تجريبية" caption with flask icon — wiring the previously-dead
+  `toast.demoLoaded` key. demo.ts backfills `isDemo` on legacy-seeded orgs.
+- **Touch targets (P2 cluster, A17 pattern `size-11 sm:size-7`):** inbox
+  contact copy buttons + wa.me anchor, chat-bubble shared copy (missed by the
+  audit — found in live QA), playground/source-preview/publish copy buttons,
+  markdown code-copy, billing meter retry, appointments hint dismiss, and the
+  shared data-table search input + columns trigger. Browser-verified 44×44 at
+  375px (DOM-measured), layout intact, zero horizontal overflow.
+- **Verification:** `bun run verify` 392 passed / 2 todo · i18n 1649 = 1649 ·
+  lint 0 errors (20 pre-existing warnings) · tsc clean · tracker PASS ·
+  `mission:reconcile --with-tests` green (stamp 748ed4d, 0 demotions).
+  Browser QA (audit/final-qa/): demo chip AR/EN desktop+mobile drawer,
+  analytics caption AR/EN light/dark/mobile, mobile inbox chat+details 44px
+  targets, dark-mode analytics, no page errors, dev.log clean (all 200s).
+  One VLM "Take over overlap" claim disproven by DOM measurement (8px gap).
+
 ## [ISSUE-110] — 2026-11-18 — Saudi-first product completion: 9-phase plan implemented + 3-agent review wave + funnel measurement (CLOSED)
 
 - **Review wave first (per protocol):** UX lead (18 screenshots + live 375/1440

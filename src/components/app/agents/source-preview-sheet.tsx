@@ -90,7 +90,7 @@ export function SourcePreviewSheet({ previewId, onClose }: { previewId: string |
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="size-7 text-muted-foreground hover:text-foreground"
+                    className="size-11 text-muted-foreground hover:text-foreground sm:size-7"
                     onClick={() => void copyChunk(c.content)}
                     aria-label={`${t("agents.smCopyChunk")} ${fmtNumber(c.idx + 1, lang)}`}
                     title={t("agents.smCopyChunk")}
