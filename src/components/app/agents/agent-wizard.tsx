@@ -123,6 +123,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
   const createSources = async (agent: AgentDTO) => {
     let done = 0;
     let okCount = 0;
+    const okKeys = new Set<string>();
     const progId = toast.loading(t("agents.creating"));
     for (const s of pending) {
       done += 1;
@@ -132,13 +133,19 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
         else if (s.kind === "URL") await api.knowledge.addUrl({ url: s.url ?? "", agentId: agent.id });
         else if (s.kind === "FAQ") await api.knowledge.addFaq({ question: s.question ?? "", answer: s.answer ?? "", agentId: agent.id });
         okCount += 1; // only successful adds count toward the knowledge summary
+        okKeys.add(s.key);
       } catch (err) {
-        toast.error(t("common.error"), { description: errorMessage(err) });
+        // Name the EXACT failed source (ISSUE-110 phase 5) — a generic error
+        // left the user guessing which of the pending rows to fix.
+        toast.error(t("agents.sourceFailed", { title: s.title }), { description: errorMessage(err) });
       }
     }
     toast.dismiss(progId);
     if (okCount > 0) setKnCount((c) => c + okCount);
-    setPending([]);
+    // FAILED sources stay in the pending list (ISSUE-110 phase 5): going Back
+    // to the knowledge step shows them for edit / removal / retry — advancing
+    // through Preview re-runs this loop for whatever remains.
+    setPending((p) => p.filter((x) => !okKeys.has(x.key)));
     qc.invalidateQueries({ queryKey: ["knowledge", agent.id] });
     // The org-wide list (KnowledgeView + SourceManager's "all" filter) is keyed
     // ["knowledge","all"] — "org" was a key nothing reads, so those views kept
@@ -253,7 +260,10 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
       qc.invalidateQueries({ queryKey: ["agents"] });
       qc.invalidateQueries({ queryKey: ["agent", created.id] });
       onClose();
-      navigate("agent-detail", { agentId: created.id });
+      // Simplified main flow (ISSUE-110 phase 5): Add knowledge → Test →
+      // Publish → INSTALL WIDGET — landing on the agent's channels tab puts
+      // the embed snippet one screen after the publish click.
+      navigate("agent-detail", { agentId: created.id, agentTab: "channels" });
     } catch (err) {
       toast.error(t("agents.publishInvalid"), { description: errorMessage(err) });
     } finally {
@@ -350,6 +360,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 created={created}
                 agentName={agentName}
                 greeting={greeting}
+                failedCount={created ? pending.length : 0}
                 onRetry={() => { void ensureCreated(); }}
               />
             ) : null}

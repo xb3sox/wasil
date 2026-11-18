@@ -2,9 +2,11 @@
 // WizardPreviewStep — extracted from agent-wizard.tsx (ISSUE-087 mechanical split).
 import { useI18n } from "@/lib/i18n";
 import type { AgentDTO } from "@/lib/types";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Spinner, ErrRetry } from "@/components/shared/ui-bits";
 import { Playground } from "@/components/app/agents/playground";
+import { TriangleAlert } from "lucide-react";
 
 export function WizardPreviewStep({
   creating,
@@ -12,6 +14,7 @@ export function WizardPreviewStep({
   created,
   agentName,
   greeting,
+  failedCount,
   onRetry,
 }: {
   creating: boolean;
@@ -19,6 +22,8 @@ export function WizardPreviewStep({
   created: AgentDTO | null;
   agentName: string;
   greeting: string;
+  /** Sources whose ingestion FAILED and remain pending (ISSUE-110 phase 5). */
+  failedCount: number;
   onRetry: () => void;
 }) {
   const { t } = useI18n();
@@ -44,17 +49,31 @@ export function WizardPreviewStep({
           <ErrRetry onRetry={onRetry} errorMessage={createError} />
         </div>
       ) : created ? (
-        <Playground
-          agentId={created.id}
-          agentName={agentName.trim()}
-          greeting={greeting.trim()}
-          compact
-          headerExtra={
-            <Badge variant="secondary" className="text-2xs">
-              {t("agents.wizLivePreview")}
-            </Badge>
-          }
-        />
+        <>
+          {failedCount > 0 ? (
+            // Ingestion failures are not silent (ISSUE-110 phase 5): the
+            // failed sources remain in the wizard's pending list — this note
+            // says so and points Back to the knowledge step for edit/retry.
+            <Alert variant="warning">
+              <TriangleAlert aria-hidden />
+              <AlertTitle>{t("agents.wizFailedTitle")}</AlertTitle>
+              <AlertDescription className="text-xs leading-relaxed">
+                {t("agents.wizFailedBody", { count: String(failedCount) })}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <Playground
+            agentId={created.id}
+            agentName={agentName.trim()}
+            greeting={greeting.trim()}
+            compact
+            headerExtra={
+              <Badge variant="secondary" className="text-2xs">
+                {t("agents.wizLivePreview")}
+              </Badge>
+            }
+          />
+        </>
       ) : null}
     </div>
   );

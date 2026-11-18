@@ -77,6 +77,11 @@ interface AppState {
   view: View;
   agentId: string | null;
   conversationId: string | null;
+  // Onboarding deep-links (ISSUE-110 phase 5): the target tab inside
+  // agent-detail ("knowledge" | "playground" | "channels" | …). Consumed at
+  // AgentDetail mount — applyNavigation clears it whenever it is not passed,
+  // exactly like conversationId, so it never leaks into a later visit.
+  agentTab: string | null;
   // Sidebar kit state — desktop expansion and the mobile drawer are separate
   // states by design: navigating must always close the drawer (mobile) but
   // must never collapse an expanded desktop rail, and the desktop rail boots
@@ -102,9 +107,9 @@ interface AppState {
   missionOpen: boolean;
   setUser: (u: AuthUser | null) => void;
   setActiveOrg: (org: OrgDTO | null, role: Role | null) => void;
-  navigate: (view: View, opts?: { agentId?: string; conversationId?: string }) => void;
+  navigate: (view: View, opts?: { agentId?: string; conversationId?: string; agentTab?: string }) => void;
   /** Raw state transition — no dirty check, no history push (popstate/boot restore). */
-  applyNavigation: (view: View, opts?: { agentId?: string; conversationId?: string }) => void;
+  applyNavigation: (view: View, opts?: { agentId?: string; conversationId?: string; agentTab?: string }) => void;
   setSettingsDirty: (dirty: boolean) => void;
   setAgentDirty: (dirty: boolean) => void;
   setSidebarOpen: (open: boolean) => void;
@@ -121,6 +126,7 @@ export const useApp = create<AppState>((set, get) => ({
   view: "overview",
   agentId: null,
   conversationId: null,
+  agentTab: null,
   sidebarOpen: true,
   sidebarMobileOpen: false,
   orgSelectorOpen: false,
@@ -135,6 +141,7 @@ export const useApp = create<AppState>((set, get) => ({
       view,
       agentId: opts?.agentId ?? (view === "agent-detail" ? get().agentId : null),
       conversationId: opts?.conversationId ?? null,
+      agentTab: opts?.agentTab ?? null,
       sidebarMobileOpen: false,
     }),
   navigate: (view, opts) => {
@@ -168,7 +175,8 @@ export const useApp = create<AppState>((set, get) => ({
     }
     const agentId = opts?.agentId ?? (view === "agent-detail" ? s.agentId : null);
     const conversationId = opts?.conversationId ?? null;
-    set({ view, agentId, conversationId, sidebarMobileOpen: false });
+    const agentTab = opts?.agentTab ?? null;
+    set({ view, agentId, conversationId, agentTab, sidebarMobileOpen: false });
     // History mirror — only for real in-app navigations. pushState (not
     // replace) so browser Back walks back through dashboard views; the URL
     // comparison keeps popstate-driven navigations from double-pushing.

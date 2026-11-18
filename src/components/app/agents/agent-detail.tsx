@@ -33,6 +33,9 @@ type StatusAction = "publish" | "pause" | "resume" | "archive" | "duplicate";
 const PG_SPLIT_KEY = "wasil.pgSplit";
 const PG_SPLIT_DEFAULT: [number, number] = [65, 35];
 
+// Tab ids (single source for the deep-link whitelist — ISSUE-110 phase 5).
+const AGENT_DETAIL_TABS: readonly string[] = ["overview", "playground", "knowledge", "instructions", "actions", "channels", "settings"];
+
 export function AgentDetail() {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -105,7 +108,14 @@ export function AgentDetail() {
   // therefore run CONTROLLED: onValueChange fires before the switch, and
   // refusing to set the value cancels it; the move happens only after the
   // confirm dialog is accepted.
-  const [activeTab, setActiveTab] = React.useState("overview");
+  const [activeTab, setActiveTab] = React.useState(() => {
+    // Onboarding deep-link (ISSUE-110 phase 5): the store's agentTab names the
+    // target tab. Read ONCE at mount — applyNavigation clears it on the next
+    // navigation, so it never sticks. Whitelisted: a stray value would leave
+    // the controlled Tabs with NO active tab (all panels hidden).
+    const deep = useApp.getState().agentTab;
+    return deep && AGENT_DETAIL_TABS.includes(deep) ? deep : "overview";
+  });
   const [pendingTab, setPendingTab] = React.useState<string | null>(null);
   const [dirtyTabs, setDirtyTabs] = React.useState<Record<string, boolean>>({});
   const setTabDirty = React.useCallback((tab: string, dirty: boolean) => {

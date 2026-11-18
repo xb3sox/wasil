@@ -45,6 +45,15 @@ const STEP_TARGET: Record<string, View> = {
   inviteTeam: "settings",
 };
 
+// Agent-scoped tabs the checklist deep-links into (ISSUE-110 phase 5) — used
+// only when the workspace has EXACTLY ONE agent (with several, picking for
+// the user would be a guess; the org-wide view lets them choose).
+const STEP_AGENT_TAB: Record<string, string> = {
+  addKnowledge: "knowledge",
+  testAgent: "playground",
+  publishWidget: "channels",
+};
+
 /** Single source of truth for view→role gating (see imports). */
 const viewMinRole = (v: View) => MIN_ROLE_BY_VIEW[v];
 
@@ -68,6 +77,7 @@ export function OverviewView() {
   const user = useApp((s) => s.user);
   const navigate = useApp((s) => s.navigate);
   const activeRole = useApp((s) => s.activeRole);
+  const setAgentWizardOpen = useApp((s) => s.setAgentWizardOpen);
   const qc = useQueryClient();
 
   const firstName = user?.name?.split(/\s+/)[0] ?? "";
@@ -84,6 +94,9 @@ export function OverviewView() {
   );
 
   const onboarding = useQuery({ queryKey: ["onboarding"], queryFn: () => api.onboarding.get() });
+  // Agents list — powers the checklist deep-links (ISSUE-110 phase 5). The
+  // entry is the shared ["agents"] cache other views already populate.
+  const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
   const analytics = useQuery({
     queryKey: ["analytics", "7d"],
     queryFn: () => api.analytics.overview({ key: "7d" }),
@@ -216,6 +229,25 @@ export function OverviewView() {
                 const target = STEP_TARGET[step.key] ?? "agents";
                 const labelKey = STEP_LABEL[step.key];
                 const canOpen = can(activeRole, viewMinRole(target));
+                // Deep-link navigation (ISSUE-110 phase 5): agent-scoped steps
+                // jump straight to the sole agent's tab (knowledge / playground
+                // / channels); createAgent raises the wizard directly. With
+                // multiple agents the org-wide view stays the target — picking
+                // one for the user would be a guess.
+                const soleAgent = agentsQ.data?.length === 1 ? agentsQ.data[0] : null;
+                const agentTab = STEP_AGENT_TAB[step.key];
+                const startStep = () => {
+                  if (step.key === "createAgent") {
+                    navigate("agents");
+                    setAgentWizardOpen(true);
+                    return;
+                  }
+                  if (soleAgent && agentTab) {
+                    navigate("agent-detail", { agentId: soleAgent.id, agentTab });
+                    return;
+                  }
+                  navigate(target);
+                };
                 return (
                   <li key={step.key} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -229,7 +261,7 @@ export function OverviewView() {
                       </span>
                     </div>
                     {!step.done && canOpen ? (
-                      <Button variant="outline" size="sm" onClick={() => navigate(target)}>
+                      <Button variant="outline" size="sm" onClick={startStep}>
                         {t("ov.start")}
                       </Button>
                     ) : step.done ? (

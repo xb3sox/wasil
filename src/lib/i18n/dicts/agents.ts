@@ -127,6 +127,11 @@ export const agents = {
       creating: "جارٍ تجهيز وكيلك…",
       creatingSources: "جارٍ إضافة مصادر المعرفة ({done} من {total})…",
       createFailed: "تعذر إنشاء الوكيل",
+      // Failed-source identification (ISSUE-110 phase 5): the toast names the
+      // exact source; the preview-step alert counts what stayed pending.
+      sourceFailed: "تعذّرت إضافة «{title}»",
+      wizFailedTitle: "بعض المصادر لم تُضف",
+      wizFailedBody: "بقي {count} من المصادر في قائمة الانتظار — عد لخطوة المعرفة لتعديلها أو إزالتها، والتقدم لإعادة المحاولة.",
       wizLivePreview: "معاينة حية — لا يُنشر شيء",
       wizNoSourcesTitle: "لا توجد مصادر معرفة",
       wizNoSourcesBody: "سيعتمد الوكيل على معرفته العامة — أضف مصادر لإجابات أدق",
@@ -430,6 +435,11 @@ export const agents = {
       creating: "Preparing your agent…",
       creatingSources: "Adding knowledge sources ({done} of {total})…",
       createFailed: "Could not create the agent",
+      // Failed-source identification (ISSUE-110 phase 5): the toast names the
+      // exact source; the preview-step alert counts what stayed pending.
+      sourceFailed: "Couldn't add “{title}”",
+      wizFailedTitle: "Some sources weren't added",
+      wizFailedBody: "{count} sources are still pending — go back to the knowledge step to edit or remove them, then advance to retry.",
       wizLivePreview: "Live preview — nothing is published",
       wizNoSourcesTitle: "No knowledge sources",
       wizNoSourcesBody: "The agent will rely on general knowledge — add sources for accurate answers",
