@@ -141,11 +141,13 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                         label must not lie. */}
                     {key === "BUSINESS" ? (
                       <div className="mt-auto pt-6">
-                        {/* Honesty bridge (ISSUE-107): BUSINESS is ALSO self-serve
-                            in-app (billing view) — a customer who upgrades inside
-                            the app never contacts sales; the landing card must not
-                            imply sales is the only path. Sits ABOVE the button so
-                            all four CTAs bottom-align on one row (ISSUE-108). */}
+                        {/* Honesty bridge (ISSUE-107, QA S6): BUSINESS is also
+                            manageable in-app (Billing view) — the landing card must
+                            not imply sales is the only path. The note states plan
+                            MANAGEMENT only; paid activation is not available
+                            server-side yet and is never promised here. Sits ABOVE
+                            the button so all four CTAs bottom-align on one row
+                            (ISSUE-108). */}
                         <p className="mb-2 text-center text-xs text-muted-foreground">{t("landing.pricingSelfServe")}</p>
                         <a
                           href="mailto:sales@wasil.ai"

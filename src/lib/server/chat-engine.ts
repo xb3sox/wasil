@@ -11,6 +11,7 @@ import { toAgentDTO } from "./serialize";
 import { createDirectiveScrubber } from "./directives";
 import { acquireTurnLock } from "./chat-locks";
 import { runCustomActions } from "./custom-actions";
+import { emitAnalyticsEvent, isFirstOccurrence } from "./analytics-events";
 import { logError } from "./logger";
 import type { MessageMeta, AgentActions } from "@/lib/types";
 
@@ -104,6 +105,11 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     ? await sandboxAccessViolation(orgId)
     : await chatQuotaViolation(orgId, agentId, params.precomputedEntitlements);
   if (quota) {
+    // Funnel event (ISSUE-110 phase 7): engine-level quota walls also mark
+    // limit_reached (live turns only — sandbox never writes analytics).
+    if (!isSandbox) {
+      await emitAnalyticsEvent({ orgId, agentId, eventType: "limit_reached" });
+    }
     yield { type: "error", code: "QUOTA_EXCEEDED", message: quota.message };
     return;
   }
@@ -383,6 +389,12 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     await settleReservation({ inputTokens: usage.inputTokens, outputTokens: usage.outputTokens });
     if (aiMsgId && !isSandbox) {
       await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "message_sent", entityRef: aiMsgId } });
+      // Funnel event (ISSUE-110 phase 7): the org's first CITED live answer —
+      // the "grounded answer" step of the product journey. Citations-only:
+      // an answer without [1..n] grounding is not the product promise.
+      if (citations.length > 0 && (await isFirstOccurrence(orgId, "first_grounded_answer"))) {
+        await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "first_grounded_answer", entityRef: aiMsgId } });
+      }
     }
 
     // ── Deterministic business actions (audited) ──
@@ -470,6 +482,11 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
           },
         });
         await db.analyticsEvent.create({ data: { orgId, agentId, eventType: "escalated", entityRef: conversation.id } });
+        // Funnel event (ISSUE-110 phase 7): AI-initiated handoff request —
+        // pairs with the pre-existing `escalated` engine event and the
+        // handoff_accepted / handoff_completed steps recorded on the
+        // takeover/resolve routes.
+        await emitAnalyticsEvent({ orgId, agentId, eventType: "handoff_requested", entityRef: conversation.id, metadata: { reason: reasonKey } });
         createNotifications(orgId, [{ type: "ESCALATION", title: "محادثة تحتاج تدخل فريق البشر", body: arLabel, resourceRef: conversation.id }]);
         emitWebhooks(orgId, "conversation.escalated", { conversationId: conversation.id, reason: reasonKey });
         yield { type: "action", action: "escalated" };

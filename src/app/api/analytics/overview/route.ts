@@ -6,6 +6,16 @@ import { riyadhDayKey } from "@/lib/tz";
 import { getEntitlements, currentPeriodStart } from "@/lib/server/usage";
 import type { AnalyticsOverview } from "@/lib/types";
 
+/** Product-journey funnel events (ISSUE-110 phase 7) — lifetime org journey steps. */
+const JOURNEY_EVENT_TYPES: string[] = [
+  "signup_completed",
+  "first_source_added",
+  "first_grounded_answer",
+  "agent_published",
+  "first_live_conversation",
+  "upgrade_completed",
+];
+
 // Topic extraction: function words only — no new deps, pure token counting.
 // Includes the core Arabic/English stopwords plus common un-hamzated spellings
 // and Gulf-dialect question words (ايش/وش/ليش) the product actually receives.
@@ -291,6 +301,26 @@ export async function GET(req: NextRequest) {
     ]);
     const unanswered = { escalations: escalatedNow, unresolved: unresolvedNow };
 
+    // ── Product journey funnel (ISSUE-110 phase 7) ──
+    // Lifetime (not range-scoped) — this is the org's setup/growth progress,
+    // not a period metric. One grouped query over the org's funnel events;
+    // missing event = step not reached (null timestamp).
+    const journeyEvents = await db.analyticsEvent.groupBy({
+      by: ["eventType"],
+      where: { orgId: ctx.orgId, eventType: { in: JOURNEY_EVENT_TYPES } },
+      _min: { occurredAt: true },
+    });
+    const journeyAt = (t: string) =>
+      journeyEvents.find((e) => e.eventType === t)?._min?.occurredAt?.toISOString() ?? null;
+    const journey = {
+      signupCompleted: journeyAt("signup_completed"),
+      firstSourceAdded: journeyAt("first_source_added"),
+      firstGroundedAnswer: journeyAt("first_grounded_answer"),
+      agentPublished: journeyAt("agent_published"),
+      firstLiveConversation: journeyAt("first_live_conversation"),
+      upgradeCompleted: journeyAt("upgrade_completed"),
+    };
+
     const overview: AnalyticsOverview = {
       range: { key: key as AnalyticsOverview["range"]["key"], from: sp.get("from") ?? undefined, to: sp.get("to") ?? undefined },
       totals: {
@@ -301,7 +331,7 @@ export async function GET(req: NextRequest) {
       },
       series, byChannel, leadsByStatus, agents: agentRows,
       usage,
-      csat, topics, unanswered,
+      csat, topics, unanswered, journey,
     };
     return jsonOk(overview);
   } catch (e) {

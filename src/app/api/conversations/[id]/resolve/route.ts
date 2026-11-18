@@ -4,6 +4,7 @@ import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toConversationDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
+import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -15,6 +16,12 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
     await db.conversation.update({ where: { id }, data: { status: "RESOLVED" } });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_RESOLVE, resourceRef: id });
+    // Funnel event (ISSUE-110 phase 7): only a thread a HUMAN owned counts as
+    // handoff completion — resolving an AI-handled conversation is not a
+    // handoff (it never entered the human loop).
+    if (conv.handlingMode === "HUMAN" || conv.status === "ESCALATED") {
+      await emitAnalyticsEvent({ orgId: ctx.orgId, agentId: conv.agentId, eventType: "handoff_completed", entityRef: id, metadata: { resolvedBy: ctx.userName } });
+    }
 
     const fresh = await db.conversation.findUnique({
       where: { id },

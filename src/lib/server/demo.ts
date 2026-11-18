@@ -495,6 +495,23 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
   await db.usageRecord.createMany({ data: usageRows });
   await db.analyticsEvent.createMany({ data: analyticsRows });
 
+  // ── Product journey funnel events (ISSUE-110 phase 7) ──
+  // The demo org tells its intended story end-to-end — these are the same
+  // rows a real workspace accumulates on its way to value (signup → source →
+  // grounded answer → publish → first live conversation → paid plan, matching
+  // the seeded planActivatedAt 20 days ago). Inside the fresh-org creation
+  // path, so re-seeds stay idempotent. Platform funnels exclude demo orgs.
+  await db.analyticsEvent.createMany({
+    data: [
+      { orgId: org.id, eventType: "signup_completed", occurredAt: new Date(Date.now() - 30 * 24 * 3600 * 1000) },
+      { orgId: org.id, eventType: "first_source_added", occurredAt: new Date(Date.now() - 29 * 24 * 3600 * 1000) },
+      { orgId: org.id, eventType: "first_grounded_answer", occurredAt: new Date(Date.now() - 28 * 24 * 3600 * 1000) },
+      { orgId: org.id, eventType: "agent_published", occurredAt: new Date(Date.now() - 26 * 24 * 3600 * 1000) },
+      { orgId: org.id, eventType: "first_live_conversation", occurredAt: new Date(Date.now() - 25 * 24 * 3600 * 1000) },
+      { orgId: org.id, eventType: "upgrade_completed", occurredAt: new Date(Date.now() - 20 * 24 * 3600 * 1000) },
+    ],
+  });
+
   // ── Audit trail ──
   await db.auditEvent.create({ data: { orgId: org.id, actorRef: DEMO_EMAIL, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: JSON.stringify({ created: true }), occurredAt: new Date(Date.now() - 30 * 24 * 3600 * 1000) } });
   await db.auditEvent.create({ data: { orgId: org.id, actorRef: DEMO_EMAIL, action: "agent.create", resourceRef: agent1.id, occurredAt: new Date(Date.now() - 27 * 24 * 3600 * 1000) } });

@@ -13,6 +13,7 @@ import { API_ERROR_CODES } from "@/lib/types";
 import { PLANS } from "@/lib/plans";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { logError } from "@/lib/server/logger";
+import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 
 const schema = z.object({
   email: z.string().email().max(200),
@@ -146,6 +147,11 @@ export async function POST(req: NextRequest) {
     // Audit runs after the transaction (audit() uses the global db client).
     if (result.orgId) {
       await audit({ orgId: result.orgId, actorRef: result.user.email, action: AUDIT_ACTIONS.ORG_UPDATE, metadata: { created: true } });
+      // Funnel event (ISSUE-110 phase 7): registration is a single-step form
+      // (user + org in one transaction), so `signup_started` has no separate
+      // observable moment without a schema change (orgId is NOT NULL) — the
+      // signup step of the funnel is this `signup_completed` row.
+      await emitAnalyticsEvent({ orgId: result.orgId, eventType: "signup_completed", entityRef: result.user.id });
     }
 
     const token = await createSession(result.user.id, req.headers.get("user-agent"));

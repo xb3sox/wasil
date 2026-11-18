@@ -39,12 +39,15 @@ function CloseLabelBridge({ children }: { children: React.ReactNode }) {
 /**
  * Toasts live INSIDE the theme + i18n providers (QA-03): sonner reads only
  * its explicit theme/dir props — mounted in layout.tsx it ignored the picked
- * theme and swiped/aligned LTR in the RTL-first UI. Position mirrors to the
- * inline-end corner per language.
+ * theme and swiped/aligned LTR in the RTL-first UI. Position is top-center
+ * (QA S2): the bottom-end corner covered the agent setup summary card and,
+ * at ≤600px, sonner's RTL mobile CSS pulls corner-positioned toasters past
+ * the screen edge (negative mobile offset). Top-center avoids both; the
+ * toaster's z-index (999999999) keeps toasts above dialogs/sheets (z-50).
  */
 function LocalizedToaster() {
   const { dir } = useI18n();
-  return <Toaster dir={dir} position={dir === "rtl" ? "bottom-left" : "bottom-right"} />;
+  return <Toaster dir={dir} position="top-center" />;
 }
 
 /**

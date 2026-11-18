@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { emitAnalyticsEvent } from "./analytics-events";
 import { chunkText, buildEmbedding, hashContent, EMBEDDING_MODEL, invalidateRagCache } from "./rag";
 
 export interface IngestResult {
@@ -78,6 +79,10 @@ export async function ingestSource(sourceId: string, rawText: string, meta: { si
       where: { id: sourceId },
       data: { status: "FAILED", error: messages[code] ?? "فشل المعالجة — أعد المحاولة أو أضف المصدر بصيغة أخرى." },
     });
+    // Funnel event (ISSUE-110 phase 7): knowledge-processing failure is its own
+    // funnel signal (source_processing_failed) — onboarding drop-off here is
+    // the top product-reliability metric. Best-effort, never masks the throw.
+    await emitAnalyticsEvent({ orgId: source.orgId, agentId: source.agentId, eventType: "source_processing_failed", entityRef: sourceId, metadata: { code } });
     throw e;
   }
 }

@@ -132,18 +132,21 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
               )}
               {/* Legal micro-links — the terms/privacy entry points sat one
                   click deeper than every other marketing surface; a quiet row
-                  under the submit area fixes reach without adding noise. */}
+                  under the submit area fixes reach without adding noise.
+                  QA S4: text-xs raw links measured ~16px tall — py-2 + min-h-11
+                  gives each a 44px touch target while -mx-2/px-2 keeps the
+                  visual position and the ring a shape to hug. */}
               <div className="mt-5 flex items-center justify-center gap-4 text-xs text-muted-foreground">
                 <Link
                   href="/legal/terms"
-                  className="rounded-sm underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="-mx-2 inline-flex min-h-11 items-center rounded-sm px-2 py-2 underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerTerms")}
                 </Link>
                 <span aria-hidden>·</span>
                 <Link
                   href="/legal/privacy"
-                  className="rounded-sm underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="-mx-2 inline-flex min-h-11 items-center rounded-sm px-2 py-2 underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("landing.footerPrivacy")}
                 </Link>

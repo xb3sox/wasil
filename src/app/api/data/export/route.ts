@@ -38,6 +38,12 @@ export async function GET() {
         where: { orgId: ctx.orgId },
         select: { id: true, type: true, title: true, status: true, createdAt: true, chunks: { select: { idx: true, content: true }, orderBy: { idx: "asc" } } },
       }),
+      // NOTE (ISSUE-110 phase 7 review): this PDPL data-subject export
+      // deliberately includes PLAYGROUND threads — unlike the customer CSV
+      // (/api/conversations/export), which is a LIVE-operations view and
+      // excludes them. A data-subject export must be COMPLETE (the requester
+      // owns everything stored about them); the isolation law governs live
+      // CRM/analytics surfaces, not the subject's right to their own data.
       db.conversation.findMany({
         where: { orgId: ctx.orgId },
         include: { messages: { select: { senderType: true, content: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 500 } },

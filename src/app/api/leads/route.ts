@@ -32,6 +32,12 @@ export async function GET(req: NextRequest) {
         orgId: ctx.orgId,
         ...(status ? { status } : {}),
         ...(conversationId ? { conversationId } : {}),
+        // Belt-and-suspenders playground isolation (ISSUE-110 phase 1): the
+        // engine stopped creating playground rows, so this filter only guards
+        // databases that accumulated them under pre-fix code — keeps the CRM
+        // surface clean even then. Manual leads may have NO conversation —
+        // they stay visible (the filter only drops PLAYGROUND-linked rows).
+        AND: [{ OR: [{ conversationId: null }, { conversation: { channel: { not: "PLAYGROUND" } } }] }],
         // Text search across the lead's visible fields — the UI search box
         // sends `q` and expects server-side filtering.
         ...(q

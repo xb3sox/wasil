@@ -87,7 +87,14 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             {t("landing.heroBadge")}
           </Badge>
 
+          {/* QA S3 — deterministic accessible name: the inline `{" "}` keeps
+              the visual gap, but name-from-contents across the text node +
+              accent span still got read joined ("…24/7بالعربية…") by the a11y
+              tree. aria-label wins over contents, so the SR name is ALWAYS
+              the two phrases joined by one explicit space. Identical copy to
+              what is rendered — no SR/visual mismatch. */}
           <h1
+            aria-label={`${t("landing.heroTitle1")} ${t("landing.heroTitle2")}`}
             className={cn(
               "animate-in-up mt-4 text-4xl font-bold text-balance sm:text-5xl",
               isAr

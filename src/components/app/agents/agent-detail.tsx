@@ -315,8 +315,11 @@ export function AgentDetail() {
             {/* FN-5 (audit r2): ACTIVE agents publish updates — a new version
                 snapshot is taken only when the live config drifted from the
                 last published snapshot. */}
+            {/* QA S2: one filled primary action per screen — Publish update is
+                the ONLY default-variant button in the header; pause/resume
+                stay outline and the overflow menu is ghost. */}
             {agent.status === "ACTIVE" ? (
-              <GatedButton allowed={canManage} busy={statusMut.isPending} variant="outline" label={t("agents.noPermission")} onClick={() => statusMut.mutate("publish")}>
+              <GatedButton allowed={canManage} busy={statusMut.isPending} label={t("agents.noPermission")} onClick={() => statusMut.mutate("publish")}>
                 {statusMut.isPending ? <Spinner /> : <Rocket className="size-4" aria-hidden />}
                 {t("agents.publishUpdate")}
               </GatedButton>
@@ -337,7 +340,9 @@ export function AgentDetail() {
             {canManage ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon" className="size-11 sm:size-9" aria-label={t("common.actions")}>
+                  {/* QA S2: ghost (not outline) — the overflow menu must not
+                      compete with the filled Publish action for attention. */}
+                  <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-foreground sm:size-9" aria-label={t("common.actions")}>
                     <Ellipsis className="size-4" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
@@ -364,7 +369,7 @@ export function AgentDetail() {
             ) : (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="outline" size="icon" disabled aria-label={t("common.actions")}>
+                  <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground" disabled aria-label={t("common.actions")}>
                     <Ellipsis className="size-4" aria-hidden />
                   </Button>
                 </TooltipTrigger>

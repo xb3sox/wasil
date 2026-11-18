@@ -6,6 +6,7 @@ import { requireAuth } from "@/lib/server/guard";
 import { getOrgAgent, validateForPublish } from "@/lib/server/agent-utils";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toAgentDTO } from "@/lib/server/serialize";
+import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 
 // Two users clicking publish together both read version N and try to insert
@@ -105,6 +106,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     }
 
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.AGENT_PUBLISH, resourceRef: id, metadata: { version: publishedVersion } });
+    // Funnel event (ISSUE-110 phase 7): only version-minting publishes count —
+    // the idempotent re-publish short-circuit above returns before this line.
+    await emitAnalyticsEvent({ orgId: ctx.orgId, agentId: id, eventType: "agent_published", entityRef: id, metadata: { version: publishedVersion } });
     return jsonOk(toAgentDTO(updated));
   } catch (e) {
     return handleApiError(e);

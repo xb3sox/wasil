@@ -49,7 +49,13 @@ export async function GET(req: NextRequest) {
     const statusRaw = req.nextUrl.searchParams.get("status");
     const status = statusRaw && ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"].includes(statusRaw) ? statusRaw : undefined;
     const rows = await db.lead.findMany({
-      where: { orgId: ctx.orgId, ...(status ? { status } : {}) },
+      where: {
+        orgId: ctx.orgId,
+        ...(status ? { status } : {}),
+        // Same playground-isolation guard as the leads list route (manual
+        // leads with no conversation stay in the export).
+        AND: [{ OR: [{ conversationId: null }, { conversation: { channel: { not: "PLAYGROUND" } } }] }],
+      },
       orderBy: { createdAt: "asc" },
       take: EXPORT_LIMIT,
       select: {

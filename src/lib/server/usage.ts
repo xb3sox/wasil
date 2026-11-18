@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { planOf } from "@/lib/plans";
 import { HttpError } from "./http";
+import { emitAnalyticsEvent } from "./analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const RIYADH_TZ = "Asia/Riyadh";
@@ -67,6 +68,10 @@ export async function getEntitlements(orgId: string): Promise<Entitlements> {
 export async function assertMessageQuota(orgId: string): Promise<void> {
   const e = await getEntitlements(orgId);
   if (e.usedMessages >= e.messagesPerMonth) {
+    // Funnel event (ISSUE-110 phase 7): the 429 quota wall is the classic
+    // upgrade moment — record it (limit_reached) before the throw. Only live
+    // callers reach this function; playground enforces suspension/trial only.
+    await emitAnalyticsEvent({ orgId, eventType: "limit_reached", metadata: { used: e.usedMessages, limit: e.messagesPerMonth } });
     throw new HttpError(
       API_ERROR_CODES.QUOTA,
       "استهلاكت حد رسائل خطتك لهذا الشهر — قم بالترقية للاستمرار.",

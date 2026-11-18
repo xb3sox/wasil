@@ -20,10 +20,11 @@ import {
   Accordion, AccordionContent, AccordionItem, AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
-import { EmptyState, ErrRetry, SectionCard, Spinner } from "@/components/shared/ui-bits";
+import { EmptyState, ErrRetry, SectionCard } from "@/components/shared/ui-bits";
 import {
   CheckCircle2, Circle, CircleAlert, CircleDashed, HelpCircle, Inbox, Minus, XCircle,
   type LucideIcon,
@@ -240,7 +241,9 @@ function DimensionRow({
   const pct = new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(score.percent);
   return (
     <div>
-      <div className="flex items-center justify-between gap-2 text-xs">
+      {/* h-5 chip row — every dimension line reserves the same chip height
+          (badge h-5 vs sparkline h-4 made the four rows uneven, QA S2 6c). */}
+      <div className="flex h-5 items-center justify-between gap-2 text-xs">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 font-medium">{label}</span>
           {chip}
@@ -625,9 +628,33 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
 
           <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
             {q.isPending ? (
-              <div className="flex items-center justify-center py-16" role="status" aria-busy="true">
-                <Spinner className="size-6 text-muted-foreground" />
-                <span className="sr-only">{t("mission.title")}</span>
+              /* QA S2 (6c): mid-load was a bare spinner (read as a ghosted/
+                 broken render) — now the column mirrors the first cards with
+                 labeled skeletons (role=status + sr-only copy). */
+              <div className="flex flex-col gap-4 p-4" role="status" aria-busy="true">
+                <span className="sr-only">{t("mission.loading")}</span>
+                {/* Overview card: title + status-chip row. */}
+                <div aria-hidden className="flex flex-col gap-2.5 rounded-xl border bg-card p-4">
+                  <Skeleton className="h-3.5 w-40" />
+                  <div className="flex flex-wrap gap-1.5">
+                    <Skeleton className="h-5 w-16 rounded-4xl" />
+                    <Skeleton className="h-5 w-20 rounded-4xl" />
+                    <Skeleton className="h-5 w-14 rounded-4xl" />
+                  </div>
+                </div>
+                {/* Next-action card: kicker + title + why. */}
+                <div aria-hidden className="flex flex-col gap-2 rounded-xl border bg-card p-4">
+                  <Skeleton className="h-3 w-24" />
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-3 w-full" />
+                </div>
+                {/* Dimensions card: label + four progress meters. */}
+                <div aria-hidden className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+                  <Skeleton className="h-3.5 w-32" />
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <Skeleton key={i} className="h-1.5 w-full rounded-full" />
+                  ))}
+                </div>
               </div>
             ) : q.isError ? (
               <div className="p-4">
@@ -667,9 +694,22 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                     {snap.drift.behind ? (
                       <div className="flex items-start gap-2 rounded-lg bg-warning/10 p-2.5 text-xs text-warning">
                         <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                        <span>
+                        {/* QA S2 (6a): command tokens are isolated dir="ltr"
+                            inline-block nowrap elements — inline Latin inside
+                            the RTL sentence wrapped across 3 lines in scrambled
+                            bidi order. The dict carries only the prose; the
+                            command + commit pair render as whole tokens. */}
+                        <span className="min-w-0">
                           {t("mission.drift.behind")}{' '}
-                          <span className="font-mono">{snap.drift.stampCommit} → {snap.drift.headCommit}</span>
+                          <code
+                            dir="ltr"
+                            className="inline-block whitespace-nowrap rounded bg-warning/15 px-1 py-0.5 font-mono text-3xs"
+                          >
+                            {t("mission.drift.cmd")}
+                          </code>{' '}
+                          <span dir="ltr" className="inline-block whitespace-nowrap font-mono text-3xs">
+                            {snap.drift.stampCommit} → {snap.drift.headCommit}
+                          </span>
                         </span>
                       </div>
                     ) : null}
@@ -684,8 +724,8 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                       <div className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground rtl:tracking-normal">
                         {t("mission.section.nextAction")}
                       </div>
-                      <p dir="auto" className="text-sm font-semibold leading-snug">{snap.nextAction.title}</p>
-                      <p dir="auto" className="text-xs leading-relaxed text-muted-foreground">{snap.nextAction.why}</p>
+                      <p dir="auto" className="text-start text-sm font-semibold leading-snug">{snap.nextAction.title}</p>
+                      <p dir="auto" className="text-start text-xs leading-relaxed text-muted-foreground">{snap.nextAction.why}</p>
                       {snap.nextAction.ref ? (
                         <span className="font-mono text-3xs text-muted-foreground">{snap.nextAction.ref}</span>
                       ) : null}
@@ -724,7 +764,7 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                       chip={
                         <>
                           {snap.readyForRelease ? (
-                            <Badge variant="success" className="shrink-0 px-1.5 py-0 text-3xs">
+                            <Badge variant="success" className="shrink-0 text-3xs">
                               {t("mission.section.readyForRelease")}
                             </Badge>
                           ) : null}
@@ -754,12 +794,12 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                   <SectionCard title={t("mission.section.blockers")}>
                     <div className="flex flex-col gap-3">
                       <div className="flex flex-wrap gap-1.5">
-                        {tally.critical > 0 ? <Badge variant="destructive">{t("mission.blocker.criticalityCritical")} {n(tally.critical)}</Badge> : null}
-                        {tally.high > 0 ? <Badge variant="warning">{t("mission.blocker.criticalityHigh")} {n(tally.high)}</Badge> : null}
-                        {tally.medium > 0 ? <Badge variant="secondary">{t("mission.blocker.criticalityMedium")} {n(tally.medium)}</Badge> : null}
-                        {tally.low > 0 ? <Badge variant="outline">{t("mission.blocker.criticalityLow")} {n(tally.low)}</Badge> : null}
+                        {tally.critical > 0 ? <Badge variant="destructive" className="text-3xs">{t("mission.blocker.criticalityCritical")} {n(tally.critical)}</Badge> : null}
+                        {tally.high > 0 ? <Badge variant="warning" className="text-3xs">{t("mission.blocker.criticalityHigh")} {n(tally.high)}</Badge> : null}
+                        {tally.medium > 0 ? <Badge variant="secondary" className="text-3xs">{t("mission.blocker.criticalityMedium")} {n(tally.medium)}</Badge> : null}
+                        {tally.low > 0 ? <Badge variant="outline" className="text-3xs">{t("mission.blocker.criticalityLow")} {n(tally.low)}</Badge> : null}
                         {tally.blocksProduction > 0 ? (
-                          <Badge variant="destructive">{t("mission.blocker.blocksProduction")} {n(tally.blocksProduction)}</Badge>
+                          <Badge variant="destructive" className="text-3xs">{t("mission.blocker.blocksProduction")} {n(tally.blocksProduction)}</Badge>
                         ) : null}
                       </div>
                       <Accordion type="single" collapsible>
@@ -776,16 +816,16 @@ export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                     <div className="flex flex-col gap-3">
                       <div className="flex flex-wrap gap-1.5">
                         {snap.riskSummary.materialized > 0 ? (
-                          <Badge variant="destructive">{t("mission.risk.statusMaterialized")} {n(snap.riskSummary.materialized)}</Badge>
+                          <Badge variant="destructive" className="text-3xs">{t("mission.risk.statusMaterialized")} {n(snap.riskSummary.materialized)}</Badge>
                         ) : null}
                         {snap.riskSummary.monitoring > 0 ? (
-                          <Badge variant="warning">{t("mission.risk.statusMonitoring")} {n(snap.riskSummary.monitoring)}</Badge>
+                          <Badge variant="warning" className="text-3xs">{t("mission.risk.statusMonitoring")} {n(snap.riskSummary.monitoring)}</Badge>
                         ) : null}
                         {snap.riskSummary.open > 0 ? (
-                          <Badge variant="outline">{t("mission.risk.statusOpen")} {n(snap.riskSummary.open)}</Badge>
+                          <Badge variant="outline" className="text-3xs">{t("mission.risk.statusOpen")} {n(snap.riskSummary.open)}</Badge>
                         ) : null}
                         {snap.riskSummary.productionExposure > 0 ? (
-                          <Badge variant="destructive">{t("mission.risk.exposure")} {n(snap.riskSummary.productionExposure)}</Badge>
+                          <Badge variant="destructive" className="text-3xs">{t("mission.risk.exposure")} {n(snap.riskSummary.productionExposure)}</Badge>
                         ) : null}
                       </div>
                       <Accordion type="single" collapsible>

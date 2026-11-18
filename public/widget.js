@@ -1,8 +1,12 @@
 /**
  * Wasil AI — Website Chat Widget (واصل AI)
  * Embed: <script src="https://YOUR-DOMAIN/widget.js" data-agent="PUBLIC_ID" defer></script>
- * Optional: data-lang="ar"|"en" pins the widget language/RTL regardless of the
- * visitor's browser locale (default: navigator.language detection).
+ * Optional: data-lang="ar"|"en" pre-selects the chrome language for the boot
+ * render (default: navigator.language detection). The AGENT's language
+ * (config.lang, derived server-side from defaultLanguage) ALWAYS wins once
+ * the config lands — the conversation language is the agent's, not the host
+ * page's (S1: an Arabic agent must never render English chrome, whatever
+ * language the embedding page runs in).
  *
  * Security notes:
  * - Public identifier only — no secrets in the snippet.
@@ -38,11 +42,13 @@
     if (script && script.src) API_BASE = new URL(script.src).origin;
   } catch { /* relative src — stay same-origin */ }
 
-  // Real locale detection (the previous ternary returned "ar" in both branches,
-  // making every English string unreachable and forcing RTL on EN host sites).
-  // data-lang="ar"|"en" on the <script> tag overrides navigator.language so a
-  // host site can pin the widget language (and its RTL flag); missing or
-  // unrecognized values keep the navigator-based detection below.
+  // BOOT-TIME language guess only (the previous ternary returned "ar" in both
+  // branches, making every English string unreachable and forcing RTL on EN
+  // host sites). data-lang="ar"|"en" on the <script> tag overrides
+  // navigator.language; missing or unrecognized values keep the
+  // navigator-based detection below. This guess exists so the island renders
+  // something sane before the network answers — applyLang() (S1) overrides it
+  // with the AGENT's config.lang as soon as the public config lands.
   var dataLang = script && script.getAttribute("data-lang");
   var LANG = (dataLang === "ar" || dataLang === "en")
     ? dataLang
@@ -163,7 +169,12 @@
   // agent's saved config (brand color + launcher position) — defaults keep the
   // pre-config render consistent.
   var css = [
-    "#wasil-widget-root{all:initial;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;direction:", RTL ? "rtl" : "ltr", ";--w-color:", COLOR, ";--w-end:20px;--w-start:auto;}",
+    // Direction is CLASS-driven (.w-rtl on the root), never baked from the
+    // boot-time guess — the agent's config.lang can flip the language after
+    // boot (S1 applyLang), and the same class hook mirrors bubble tails and
+    // the send icon below.
+    "#wasil-widget-root{all:initial;font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif;direction:ltr;--w-color:", COLOR, ";--w-end:20px;--w-start:auto;}",
+    "#wasil-widget-root .w-rtl{direction:rtl}",
     "#wasil-widget-root *{box-sizing:border-box;margin:0;padding:0}",
     "#wasil-widget-root .w-launcher{position:fixed;bottom:20px;inset-inline-end:var(--w-end);inset-inline-start:var(--w-start);width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;box-shadow:0 10px 30px -8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:2147483000;transition:transform .2s ease}",
     "#wasil-widget-root .w-launcher:hover{transform:scale(1.08)}",
@@ -258,10 +269,11 @@
     "#wasil-widget-root .w-msgs::-webkit-scrollbar-thumb{background:rgba(0,0,0,.18);border-radius:999px}",
     // Reduced motion: drop the panel pop-in and the typing-dot bounce.
     "@media (prefers-reduced-motion: reduce){#wasil-widget-root .w-panel.open{animation:none}#wasil-widget-root .w-typing i{animation:none}}",
-    // RTL: mirror the send icon so the arrow points along the reading flow.
-    // Baked in only for Arabic (no .flip-rtl class) — the widget island never
-    // carries the host page's dir attribute, so a class hook would not fire.
-    RTL ? "#wasil-widget-root .w-send svg{transform:scaleX(-1)}" : "",
+    // RTL: mirror the send icon so the arrow points along the reading flow —
+    // keyed on the .w-rtl class hook (same one as the direction rule), so the
+    // mirror follows an agent-driven language flip (S1) rather than the
+    // boot-time guess the island was first painted with.
+    "#wasil-widget-root .w-rtl .w-send svg{transform:scaleX(-1)}",
   ].join("");
 
   var botIcon = '<svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h3a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h3V5.73A2 2 0 0 1 12 2zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';
@@ -302,6 +314,57 @@
     var isStart = POSITION === "start";
     root.style.setProperty("--w-end", isStart ? "auto" : "20px");
     root.style.setProperty("--w-start", isStart ? "20px" : "auto");
+  }
+
+  // Agent-driven language (S1): the conversation language is the AGENT's, not
+  // the host page's, so loadConfig() applies config.lang (derived server-side
+  // from the agent's defaultLanguage) over the boot-time guess and every
+  // STATIC chrome string re-renders here. Dynamic copy (errors, system
+  // notices, citations, rating labels/thanks, escalated line) reads LANG/RTL
+  // at call time, so it follows the flip with no extra wiring. Physical
+  // mirroring (direction, bubble tails, send icon, rating-row side) rides on
+  // the single .w-rtl class hook below.
+  function applyLang(lang) {
+    if ((lang !== "ar" && lang !== "en") || lang === LANG) return;
+    LANG = lang;
+    RTL = LANG === "ar";
+    // Fallback name/greeting re-derive so pre-session copy matches too (the
+    // session handshake overwrites both with the agent's own values anyway).
+    DISPLAY_NAME = RTL ? "المساعد الذكي" : "AI Assistant";
+    GREETING = RTL ? "مرحبًا! كيف أقدر أخدمك اليوم؟" : "Hi! How can I help you today?";
+    if (!root) return;
+    root.className = RTL ? "w-rtl" : "";
+    var launcher = root.querySelector(".w-launcher");
+    if (launcher) launcher.setAttribute("aria-label", RTL ? "افتح المحادثة" : "Open chat");
+    var closeBtn = root.querySelector(".w-close");
+    if (closeBtn) closeBtn.setAttribute("aria-label", RTL ? "إغلاق المحادثة" : "Close chat");
+    var sub = root.querySelector(".w-sub");
+    if (sub) sub.textContent = RTL ? "يرد فورًا · مدعوم بالذكاء الاصطناعي" : "Instant replies · AI powered";
+    if (msgs) msgs.setAttribute("aria-label", RTL ? "سجل المحادثة" : "Conversation log");
+    if (input) {
+      input.setAttribute("aria-label", RTL ? "اكتب رسالتك" : "Type a message");
+      // A disabled composer keeps the "unavailable" placeholder — never clobber it.
+      if (!input.disabled) input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
+    }
+    if (sendBtn) sendBtn.setAttribute("aria-label", RTL ? "إرسال" : "Send");
+    if (typing) typing.setAttribute("aria-label", RTL ? "يكتب الآن…" : "Typing…");
+    if (brandEl) {
+      var brandLink = brandEl.querySelector("a");
+      if (brandLink) {
+        if (brandLink.firstChild) brandLink.firstChild.nodeValue = RTL ? "مدعوم بواسطة " : "Powered by ";
+        var brandName = brandLink.querySelector("b");
+        if (brandName) brandName.textContent = RTL ? "واصل AI" : "Wasil AI";
+      }
+    }
+    // Pre-session header only — once booted, the name and the avatar letter
+    // derive from the AGENT's displayName and must not regress to the
+    // generic fallback.
+    if (!booted) {
+      if (panel) panel.setAttribute("aria-label", DISPLAY_NAME);
+      var nameEl = root.querySelector(".w-name");
+      if (nameEl) nameEl.textContent = DISPLAY_NAME;
+      applyAvatar();
+    }
   }
 
   // First N graphemes of a string — Intl.Segmenter keeps Arabic clusters and
@@ -420,8 +483,9 @@
 
     root = el("div");
     root.id = "wasil-widget-root";
-    // Direction class hook — the CSS needs a scoping key for the mirrored
-    // bubble tails (the island never carries the host page's dir attribute).
+    // Direction class hook — owns direction AND the mirrored geometry (bubble
+    // tails, send icon, rating-row side) from the boot-time guess; applyLang()
+    // (S1) flips it to the agent's language once the config lands.
     if (RTL) root.className = "w-rtl";
     document.body.appendChild(root);
     applyConfig();
@@ -731,6 +795,9 @@
       })
       .then(function (c) {
         if (!c || c.active === false) return; // paused/pausing agent — session boot owns that UX
+        // AGENT language (S1) — wins over the data-lang/navigator boot guess;
+        // the conversation language is the agent's defaultLanguage.
+        if (c.lang === "ar" || c.lang === "en") applyLang(c.lang);
         if (Array.isArray(c.suggestedPrompts)) {
           suggestedPrompts = c.suggestedPrompts
             .filter(function (p) { return typeof p === "string" && p.trim(); })

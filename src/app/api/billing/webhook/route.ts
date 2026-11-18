@@ -5,6 +5,7 @@ import { jsonError } from "@/lib/server/http";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { STRIPE_WEBHOOK_SECRET } from "@/lib/server/config";
 import { getStripe } from "@/lib/server/billing";
+import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { logError } from "@/lib/server/logger";
 import type { PlanId } from "@/lib/types";
 
@@ -129,6 +130,9 @@ export async function POST(req: NextRequest) {
           orgId: org.id, actorType: "SYSTEM", actorRef: "stripe", action: AUDIT_ACTIONS.PLAN_CHANGE,
           resourceRef: plan, metadata: { event: event.type, subscriptionId },
         });
+        // Funnel event (ISSUE-110 phase 7): the live paid-activation completed
+        // (upgrade_started was recorded by the subscribe route's checkout hop).
+        await emitAnalyticsEvent({ orgId: org.id, eventType: "upgrade_completed", entityRef: plan, metadata: { mode: "live", subscriptionId } });
         break;
       }
 

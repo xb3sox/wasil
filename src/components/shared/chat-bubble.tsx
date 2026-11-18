@@ -249,8 +249,8 @@ export function ChatBubble({
                   "opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
                 )}
                 onClick={onCopy}
-                aria-label={t("chatfix.chat.copyMessage")}
-                title={t("chatfix.chat.copyMessage")}
+                aria-label={t("chat.copyMessage")}
+                title={t("chat.copyMessage")}
               >
                 <Copy className="size-3.5" aria-hidden />
               </Button>

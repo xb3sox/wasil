@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { core } from "@/lib/i18n/dicts/core";
 import { marketing } from "@/lib/i18n/dicts/marketing";
 import { agents } from "@/lib/i18n/dicts/agents";
@@ -81,5 +83,40 @@ describe("i18n AR/EN dict parity", () => {
     const { ar, en } = DICTS[name];
     for (const [, value] of leaves(ar)) expect(value.trim().length, `${name} AR empty at key`).toBeGreaterThan(0);
     for (const [, value] of leaves(en)) expect(value.trim().length, `${name} EN empty at key`).toBeGreaterThan(0);
+  });
+
+  // ISSUE-110 P4 regression lock (S1, browser-verified): some dict modules
+  // merge at the ROOT of the combined dictionary (e.g. `chatfix` declares
+  // nav/contacts/chat/agents — its keys resolve as t("chat.copyMessage")),
+  // while others self-wrap under their own module name (e.g. `uifix` →
+  // t("uifix.chat.citationSource")). The runtime fallback chain (lang → ar →
+  // raw key) silently renders the raw key string when a call site uses the
+  // module-name prefix on a root-merged dict — the inbox shipped visible
+  // "chatfix.chat.copyMessage" tooltips/toasts that way. This scans src/ and
+  // fails when a t() call uses a module-name prefix that the dict does not
+  // declare as its namespace root.
+  it("no t() call site uses a dict module prefix that the dict does not declare as its namespace root", () => {
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, entry.name);
+        if (entry.isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(entry.name)) files.push(p);
+      }
+    };
+    walk(join(process.cwd(), "src"));
+
+    const offenders: string[] = [];
+    for (const name of Object.keys(DICTS)) {
+      // Self-wrapped modules (root key === module name) legitimately serve
+      // t("name.xxx") lookups — root-merged modules do not.
+      const selfRoot = Object.keys(DICTS[name].ar).includes(name);
+      if (selfRoot) continue;
+      const re = new RegExp(`\\bt\\(\\s*["'\`]${name}\\.`);
+      for (const f of files) {
+        if (re.test(readFileSync(f, "utf8"))) offenders.push(`${f}: t("${name}.…") but the ${name} dict merges at root`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

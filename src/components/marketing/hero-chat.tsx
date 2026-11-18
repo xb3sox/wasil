@@ -62,7 +62,10 @@ function Bubble({
   // `initial`" console error on every static bubble (reduced-motion path, and
   // now the SSR opener since ISSUE-093 makes line 1 always static).
   const bubbleClass = cn(
-    "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
+    // QA S2: 85% clipped the AI replies' last line into a 3rd/4th wrap and
+    // starved the feed of headroom — 90% fits the full scripted copy in the
+    // same two lines, so no bubble ever gets its lines cut by the feed edge.
+    "max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
     // Match the real surfaces: visitor (customer) sits at inline-start in a
     // neutral bubble; the agent/bot sits at inline-end in the brand color.
     isCustomer
@@ -215,10 +218,10 @@ export function HeroChat() {
           same-footprint echoes were invisible; absolute peeking corners
           read accidental). The overlap is deliberate and content-safe: the
           main card's -mt-8 rise only ever covers this card's reserved
-          bottom padding (pb-9), so the channel header and both bubbles
-          stay fully legible. Rotations mirror via the rtl: variant;
-          aria-hidden: decorative depth — the role="img" chat mock carries
-          the a11y story. */}
+          bottom padding (pb-12, see the QA S2 note below), so the channel
+          header and both bubbles stay fully legible. Rotations mirror via
+          the rtl: variant; aria-hidden: decorative depth — the role="img"
+          chat mock carries the a11y story. */}
       <div
         aria-hidden
         className="relative z-0 w-[88%] -rotate-2 overflow-hidden rounded-2xl border bg-card/70 shadow-md rtl:rotate-2"
@@ -230,7 +233,12 @@ export function HeroChat() {
               read as "connected" (honesty law: WhatsApp awaits Meta approval). */}
           <span className="ms-auto size-1.5 shrink-0 rounded-full bg-muted-foreground/60" />
         </div>
-        <div className="flex flex-col gap-1.5 p-3 pb-9">
+        {/* QA S2 — back-card bleed: the main card's -mt-8 rise covers 32px;
+            pb-9 reserved 36px, a 4px sliver the front card's shadow visually
+            ate (the echo body read as "bleeding under"). pb-12 reserves 48px
+            → a deliberate 16px gap between the echo's last bubble and the
+            card that rises over it. */}
+        <div className="flex flex-col gap-1.5 p-3 pb-12">
           <p className="w-fit max-w-[80%] rounded-xl rounded-es-sm bg-muted px-2.5 py-1.5 text-xs leading-relaxed">
             {t("landing.heroEchoWaQ")}
           </p>
@@ -266,9 +274,16 @@ export function HeroChat() {
         </div>
 
         {/* Messages */}
+        {/* QA S2 — the feed is sized to hold the FULL script (4 bubbles +
+            citation chip + lead badge) without scrolling on sm+, so the
+            bottom-anchored scroll can never slice a fractional line at the
+            top edge (the "teal bubble top line cut" / "green bubble starts
+            mid-sentence" defect). The 58dvh cap still yields to genuinely
+            short viewports, where real scrolling — not a fixed clip — takes
+            over. */}
         <div
           ref={scrollRef}
-          className="scroll-slim flex h-[min(296px,42dvh)] flex-col gap-2.5 overflow-y-auto px-4 pt-4 pb-5 transition-opacity duration-300 sm:h-[min(320px,44dvh)]"
+          className="scroll-slim flex h-[min(296px,42dvh)] flex-col gap-2.5 overflow-y-auto px-4 pt-4 pb-5 transition-opacity duration-300 sm:h-[min(440px,58dvh)]"
           style={{ opacity: exiting ? 0 : undefined }}
         >
           {/* Bottom-anchored like a real chat feed: the mt-auto spacer eats the
@@ -333,14 +348,16 @@ export function HeroChat() {
       {/* Floating outcome badge — ONE remains (new-lead capture, lg only):
           the WhatsApp and appointment badges retired with the echo redesign
           (their content now lives in the echo cards — no duplicated
-          semantics stacked on one card). Anchored at the main card's UPPER
-          end band — the feed is bottom-anchored, so above the first bubble
-          the end edge is clear copy (VLM round 3: the mid-card anchor sat on
-          the AI bubble's text). */}
+          semantics stacked on one card). QA S2: top-[22%] sat ON the main
+          card's header row and covered the status line's second row — 30%
+          parks it below the header (echo band + header are dvh-independent,
+          so 30% clears it at every lg viewport height) while staying in the
+          feed's top dead zone, above where the bottom-anchored bubbles start
+          (VLM round 3: the end edge above the first bubble is clear copy). */}
       <FloatBadge
         icon={UserPlus}
         label={t("landing.floatLead")}
-        className="top-[22%] end-[-8px] hidden lg:flex"
+        className="top-[30%] end-[-8px] hidden lg:flex"
         delay={1.1}
         animate={animate}
       />

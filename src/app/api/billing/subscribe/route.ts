@@ -6,6 +6,7 @@ import { requireAuth } from "@/lib/server/guard";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { isSandboxBilling } from "@/lib/plans";
 import { getStripe, getOrCreateCustomer, createCheckoutSession, stripePriceIdForPlan } from "@/lib/server/billing";
+import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({ plan: z.enum(["TRIAL", "STARTER", "GROWTH", "BUSINESS", "ENTERPRISE"]) });
@@ -38,6 +39,9 @@ export async function POST(req: NextRequest) {
           503,
         );
       }
+      // Funnel event (ISSUE-110 phase 7): the paid-activation flow started —
+      // completion is recorded by the billing webhook (checkout.session.completed).
+      await emitAnalyticsEvent({ orgId: ctx.orgId, eventType: "upgrade_started", entityRef: plan, metadata: { mode: "live" } });
       const org = await db.organization.findUniqueOrThrow({
         where: { id: ctx.orgId },
         select: { id: true, name: true, stripeCustomerId: true },
@@ -59,10 +63,19 @@ export async function POST(req: NextRequest) {
     if (!isSandboxBilling() && plan !== "TRIAL") {
       throw new HttpError(API_ERROR_CODES.EXTERNAL, "الدفع المباشر غير مفعّل بعد — يتطلب ربط مزود مدفوعات سعودي معتمد", 503);
     }
+    // Funnel events (ISSUE-110 phase 7): sandbox activation is honest about
+    // what it is — an upgrade flow that starts AND completes locally with no
+    // charge (the live path completes via the webhook instead).
+    if (plan !== "TRIAL") {
+      await emitAnalyticsEvent({ orgId: ctx.orgId, eventType: "upgrade_started", entityRef: plan, metadata: { mode: "sandbox" } });
+    }
     await db.organization.update({
       where: { id: ctx.orgId },
       data: { plan, planActivatedAt: new Date() },
     });
+    if (plan !== "TRIAL") {
+      await emitAnalyticsEvent({ orgId: ctx.orgId, eventType: "upgrade_completed", entityRef: plan, metadata: { mode: "sandbox" } });
+    }
     await audit({
       orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.PLAN_CHANGE,
       resourceRef: plan, metadata: { sandbox: isSandboxBilling(), activatedAt: new Date().toISOString() },

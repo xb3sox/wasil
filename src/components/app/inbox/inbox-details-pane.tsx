@@ -63,7 +63,7 @@ export function InboxDetailsPane({
   const copyValue = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      toast.success(t("chatfix.chat.copiedMessage"));
+      toast.success(t("chat.copiedMessage"));
     } catch {
       /* clipboard unavailable — stay silent */
     }
@@ -168,8 +168,8 @@ export function InboxDetailsPane({
                   size="icon"
                   className={copyBtnCls}
                   onClick={() => void copyValue(conv.contactEmail!)}
-                  aria-label={t("chatfix.chat.copyMessage")}
-                  title={t("chatfix.chat.copyMessage")}
+                  aria-label={t("chat.copyMessage")}
+                  title={t("chat.copyMessage")}
                 >
                   <Copy className="size-3.5" aria-hidden />
                 </Button>
@@ -202,8 +202,8 @@ export function InboxDetailsPane({
                   size="icon"
                   className={copyBtnCls}
                   onClick={() => void copyValue(conv.contactPhone!)}
-                  aria-label={t("chatfix.chat.copyMessage")}
-                  title={t("chatfix.chat.copyMessage")}
+                  aria-label={t("chat.copyMessage")}
+                  title={t("chat.copyMessage")}
                 >
                   <Copy className="size-3.5" aria-hidden />
                 </Button>

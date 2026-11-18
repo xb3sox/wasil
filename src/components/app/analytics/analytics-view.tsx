@@ -33,7 +33,7 @@ import {
 } from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
-import { fmtCost, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
+import { fmtCost, fmtDate, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, UsageMeter } from "@/components/shared/ui-bits";
 import { StatCard } from "@/components/shared/stat-card";
 import { DataTable } from "@/components/shared/data-table";
@@ -112,6 +112,16 @@ export function AnalyticsView() {
   const totals = data?.totals;
   const csat = data?.csat;
   const topics = data?.topics ?? [];
+  // Product journey funnel (ISSUE-110 phase 7) — lifetime step timestamps.
+  const journey = data?.journey;
+  const journeySteps = [
+    { key: "signup", label: t("journey.stepSignup"), at: journey?.signupCompleted ?? null },
+    { key: "source", label: t("journey.stepSource"), at: journey?.firstSourceAdded ?? null },
+    { key: "grounded", label: t("journey.stepGrounded"), at: journey?.firstGroundedAnswer ?? null },
+    { key: "publish", label: t("journey.stepPublish"), at: journey?.agentPublished ?? null },
+    { key: "firstConv", label: t("journey.stepFirstConversation"), at: journey?.firstLiveConversation ?? null },
+    { key: "upgrade", label: t("journey.stepUpgrade"), at: journey?.upgradeCompleted ?? null },
+  ];
   const unanswered = data?.unanswered;
   const growthSeries = (data?.series ?? []).map((p) => ({
     day: p.day,
@@ -419,6 +429,40 @@ export function AnalyticsView() {
           )}
         </SectionCard>
       </div>
+
+      {/* Product journey funnel (ISSUE-110 phase 7) — the org's lifetime
+          setup/growth progress from the funnel events. Informational only
+          (no primary action lives here). */}
+      <SectionCard title={t("journey.title")}>
+        {analytics.isLoading && !data ? (
+          <Skeleton className="h-14 w-full rounded-lg" />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <p className="text-xs text-muted-foreground">{t("journey.desc")}</p>
+            <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
+              {journeySteps.map((s, i) => (
+                <li key={s.key} className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={cn("size-2 shrink-0 rounded-full", s.at ? "bg-primary" : "bg-border")}
+                    aria-hidden
+                  />
+                  <span className={cn("text-sm", s.at ? "font-medium" : "text-muted-foreground")}>{s.label}</span>
+                  {s.at ? (
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {t("journey.reached", { date: fmtDate(s.at, lang) })}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">{t("journey.notReached")}</span>
+                  )}
+                  {i < journeySteps.length - 1 ? (
+                    <span className="ms-1 text-muted-foreground/50" aria-hidden>·</span>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </SectionCard>
 
       {/* Charts */}
       <div className="grid gap-4 lg:grid-cols-2">

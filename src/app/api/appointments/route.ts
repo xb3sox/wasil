@@ -32,6 +32,9 @@ export async function GET(req: NextRequest) {
         orgId: ctx.orgId,
         ...(status.data ? { status: status.data } : {}),
         ...(conversationId ? { conversationId } : {}),
+        // Belt-and-suspenders playground isolation (ISSUE-110 phase 1) — see
+        // /api/leads for the rationale (null-conversation rows stay visible).
+        AND: [{ OR: [{ conversationId: null }, { conversation: { channel: { not: "PLAYGROUND" } } }] }],
       },
       include: { contact: { select: { name: true } } },
       orderBy: { createdAt: "desc" },

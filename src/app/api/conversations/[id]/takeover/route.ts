@@ -7,6 +7,7 @@ import { generateConversationSummary } from "@/lib/server/summary";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { createNotifications, emitWebhooks } from "@/lib/server/integrations";
 import { logError } from "@/lib/server/logger";
+import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -46,6 +47,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       await tx.conversation.update({ where: { id }, data: { lastMessageAt: new Date() } });
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id });
+    // Funnel event (ISSUE-110 phase 7): staff accepted the handoff — the
+    // middle step of the handoff_requested → accepted → completed funnel.
+    await emitAnalyticsEvent({ orgId: ctx.orgId, agentId: conv.agentId, eventType: "handoff_accepted", entityRef: id, metadata: { takenOverBy: ctx.userName } });
     createNotifications(ctx.orgId, [{ type: "ESCALATION", title: `${ctx.userName} استلم محادثة`, body: "تم إيقاف الردود الآلية لهذه المحادثة", resourceRef: id }]);
     emitWebhooks(ctx.orgId, "conversation.escalated", { conversationId: id, reason: "HUMAN_TAKEOVER", takenOverBy: ctx.userName });
 

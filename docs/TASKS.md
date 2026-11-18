@@ -55,9 +55,10 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 
 ### SLICE H — Analytics, metering, billing
 - [x] Analytics overview (totals, Riyadh-timezone day series, channel split, lead funnel, per-agent table) — all computed from persisted records
+- [x] Product journey funnel + growth funnels (ISSUE-110 PHASE 7): 12 funnel events (signup_completed, first_source_added, source_processing_failed, first_grounded_answer, agent_published, widget_installed, first_live_conversation, handoff_requested/accepted/completed, limit_reached, upgrade_started/completed) via best-effort emitAnalyticsEvent; tenant journey card on analytics (AR+EN) + /api/platform/funnels (platform-admin, demo orgs excluded, visit_to_signup honestly unavailable)
 - [x] Usage ledger (tokens, est. provider cost, billable units) + monthly allowance metering (Asia/Riyadh)
 - [x] Server-side entitlement enforcement (agents/members/sources/messages) with graceful 429s
-- [~] Plans + sandbox checkout (Trial/Starter/Growth/Business SAR) — clearly labeled sandbox
+- [~] Plans + sandbox checkout (Trial/Starter/Growth/Business SAR) — clearly labeled sandbox; three-state truth (sandbox/live/unavailable) with honest unavailable mode (no activation, no Stripe promise, sales-contact path — ISSUE-110 P3)
 - [B] Live payments — requires Saudi PSP (Moyasar/PayTabs/Tap) credentials + webhook verification
 - [B] ZATCA e-invoicing — legal/tax review pending (draft notices displayed)
 
@@ -75,12 +76,14 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 - [x] Automated regression suite (ISSUE-031): vitest, green via `bun run test`
 
 ## Verification (executed)
-- `bun run test` → 371 passed, 2 todo (vitest regression suite, ISSUE-031; refreshed 2026-11-17 — original run recorded 139)
+- `bun run verify` → exit 0: 392 passed, 2 todo (vitest; refreshed 2026-11-18 with ISSUE-110: playground-isolation, mission-route matrix, funnel-events suites — original run recorded 139)
 - `bunx tsc --noEmit` → 0 errors (project code)
-- `bun run lint` → 0 errors (1 benign warning: Google Fonts link in App Router layout)
+- `bun run lint` → 0 errors (20 pre-existing warnings: no-console in scripts + 2 known)
+- `bun run i18n:check` → 1648 AR = 1648 EN (refreshed 2026-11-18)
+- `bun run tracker:verify` → PASS (109 index rows, next-free ISSUE-111; ISSUE-108/109 rows repaired in ISSUE-110)
 - API E2E (curl, rounds 1–10): auth/demo-login/me, agents CRUD, knowledge, conversations + handoff, leads, appointments, analytics, usage, billing, channels + WhatsApp simulate, audit, onboarding → all 200 with correct tenant scoping
 - Streaming E2E: widget + playground SSE — Arabic delta streaming char-perfect
-- Browser E2E (Agent Browser): landing → demo login → onboarding → inbox takeover → playground → analytics → channels → mobile (390px) → sign-out; URL sync, dirty-guard, widget echo-verify
+- Browser E2E (Agent Browser): ISSUE-110 pass (audit/mission-110/, 25 evidence files) — landing AR 375/1440, widget AR chrome, login 44px fields, wizard draft-resume golden path, analytics journey card (AR+EN), leads single-control rows, honest billing banner, inbox copy-aria + 44px note switch, Mission Control platform-admin gating + bidi token, toast top-center; earlier pass: landing → demo login → onboarding → inbox takeover → playground → analytics → channels → mobile (390px) → sign-out
 - AI quality: grounded prices (450/120/890 SAR) match knowledge verbatim; EN query → EN answer; lead directive → lead row; missing-info → honest fallback
 
 ## Blocked (external prerequisites)

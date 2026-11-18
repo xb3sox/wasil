@@ -1,3 +1,73 @@
+## [ISSUE-110] — 2026-11-18 — Saudi-first product completion: 9-phase plan implemented + 3-agent review wave + funnel measurement (CLOSED)
+
+- **Review wave first (per protocol):** UX lead (18 screenshots + live 375/1440
+  AR/EN checks), code-correctness lead (6 commits vs acceptance criteria —
+  scorecard: everything PASS except one S0), mechanical inventory (verify suite
+  + event coverage + docs gaps). Verdicts: the six commits are substantively
+  correct; the real defects were one S0 (wizard draft resume), two S1s (raw
+  i18n keys in the inbox; widget chrome not localized), a failing
+  tracker:verify (108/109 missing index rows), one contradictory Stripe
+  promise in the help FAQ, and 12 missing PHASE 7 funnel events.
+- **S0 — wizard draft resume:** re-entering the wizard after Preview minted a
+  second DRAFT (each counting against plan quota). The wizard now surfaces the
+  newest org DRAFT on open ("لديك مسودة وكيل غير مكتملة") with one-tap resume
+  (fields prefilled from the persisted row, lands on the knowledge step,
+  `ensureCreated` PATCHes the same agent) or an explicit fresh start.
+  Browser-verified golden path: banner → resume → prefill → step-3 landing.
+- **S1 — i18n key leak:** the inbox shipped literal "chatfix.chat.copyMessage"
+  tooltips/toasts (dict merges at root; call sites used the module prefix).
+  Fixed in chat-bubble + both inbox panes; NEW source-scan regression lock in
+  i18n-parity.test.ts fails any `t("<module>.…")` prefix on a root-merged dict
+  (negative-tested by construction — the fixed sites are the scan's targets).
+- **S1 — widget localization:** the customer-facing widget rendered English
+  chrome around Arabic conversations (labels keyed off page-`dir` at load).
+  Config API now ships `lang` (agent.defaultLanguage); widget.js re-derives ALL
+  chrome via `applyLang()` + a `.w-rtl` class flip (direction, bubble tails,
+  send-icon mirror, rating-row side). Browser-verified on 375px AR.
+- **UI S2 wave:** publish toast top-center + width-capped (was covering the
+  setup summary and clipping off-edge); agent header has ONE filled primary
+  (Publish); billing sandbox banner gated on `plans.isSuccess` (no more
+  phantom banner during API outages); unavailable-mode TRIAL dialog copy
+  honest (`bl.confirmDescUnavailable`); plan/Contact buttons h-10;
+  internal-note switch ≥44px; conversation-pane aria-label state-bound;
+  mission-panel command token `dir="ltr"` (was bidi-scrambled across 3 lines),
+  labeled skeletons replace the mid-load blur, chip heights normalized;
+  hero mockup feed/bubble/card fixes (no clipped demo copy); H1 accessible
+  name spaced; login fields unified 44px + all auth links ≥44px hit areas;
+  help-FAQ Stripe promise rewritten mode-aware; pricing self-serve note
+  softened. Leads/contacts `TableSkeleton` renders caller headers verbatim —
+  fixed the React `<th>`-in-`<th>` nesting warnings the dev overlay flagged
+  live ("2 issues").
+- **Server hygiene (review findings):** belt-and-suspenders PLAYGROUND
+  exclusion on /api/leads (+export) and /api/appointments (null-conversation
+  manual rows kept visible); PDPL full JSON export documented as intentionally
+  including playground threads (data-subject completeness — the live customer
+  CSV still excludes them); tracker index rows for ISSUE-108/109 repaired
+  (tracker:verify PASS again).
+- **PHASE 7 — funnel measurement:** `analytics-events.ts` (best-effort emit +
+  org-scoped first-occurrence) wires 12 events: signup_completed,
+  first_source_added, source_processing_failed, first_grounded_answer,
+  agent_published (version-minting only), widget_installed +
+  first_live_conversation (widget handshake), handoff_requested/accepted/
+  completed (AI escalation / takeover / human-owned resolve), limit_reached
+  (quota walls, live only), upgrade_started/completed (subscribe + billing
+  webhook; sandbox apply completes locally — honest, no charge). Sandbox turns
+  emit nothing (isolation law holds). Surfaces: tenant "رحلة إعداد المنتج"
+  journey card on analytics (AR+EN, first-occurrence dates) +
+  `/api/platform/funnels` (platform-admin; 5 funnels as distinct-org step
+  counts, demo orgs excluded; visit_to_signup honestly reported unavailable —
+  no marketing beacon, nothing fabricated). signup_started documented as
+  folded into signup_completed (single-step registration; separate moment
+  needs a schema change — avoided by policy). Demo seed now tells the intended
+  story (6 journey rows, idempotent fresh-org path). +7 integration tests.
+- **Verification (final state):** verify exit 0 — eslint 0E/20W,
+  tsc clean, vitest **392 passed / 2 todo** (was 385); i18n-check **1648=1648**
+  (was 1631); tracker:verify PASS (109 rows, next-free 111); browser QA
+  AR/EN × 375/1440 across landing/widget/login/console/inbox/billing/
+  analytics/leads/appointments/settings/mission (25 evidence files in
+  audit/mission-110/); dev-overlay nesting warnings reproduced and fixed;
+  demo org reseeded for the journey rows; test draft cleaned up.
+
 ## [ISSUE-107] — 2026-11-17 — Product & UX/UI full-journey audit: fixes shipped + consolidation + improvement plan (for approval)
 
 - **Three read-only audit agents** (journey/pages, UX/UI systems, docs consolidation) + a

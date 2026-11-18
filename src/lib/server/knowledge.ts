@@ -5,6 +5,7 @@ import { planOf } from "@/lib/plans";
 import { getOrgAgent } from "./agent-utils";
 import { ingestSource } from "./ingest";
 import { audit, AUDIT_ACTIONS } from "./audit";
+import { emitAnalyticsEvent, isFirstOccurrence } from "./analytics-events";
 import { API_ERROR_CODES, type KnowledgeSourceDTO } from "@/lib/types";
 import { toKnowledgeDTO } from "./serialize";
 
@@ -53,6 +54,12 @@ export async function createKnowledgeSource(params: {
   });
 
   await audit({ orgId: params.orgId, actorRef: params.userName, action: AUDIT_ACTIONS.KNOWLEDGE_ADD, resourceRef: source.id, metadata: { type: params.type, title: source.title } });
+
+  // Funnel event (ISSUE-110 phase 7): the org's first knowledge source is the
+  // "add knowledge" step of the product journey (first_source_added).
+  if (await isFirstOccurrence(params.orgId, "first_source_added")) {
+    await emitAnalyticsEvent({ orgId: params.orgId, agentId, eventType: "first_source_added", entityRef: source.id });
+  }
 
   // Ingest synchronously (sandbox scale) — small docs finish in ms, heavy ones surface FAILED with actionable message.
   try {

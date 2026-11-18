@@ -7,6 +7,8 @@ export const mission = {
   ar: {
     mission: {
       title: "مركز المهمة",
+      // Labeled mid-load state (QA S2): the panel column skeletons announce this.
+      loading: "جارٍ تحميل مركز المهمة…",
       widget: {
         open: "فتح مركز المهمة",
         blockers: "معوّقات",
@@ -63,7 +65,11 @@ export const mission = {
         missingEvidence: "بلا أدلة مسجّلة",
       },
       drift: {
-        behind: "طابع التحقق خلف الكود الحالي — شغّل bun run mission:reconcile --with-tests",
+        // The shell command is a separate token key — the panel renders it as
+        // an isolated dir="ltr" nowrap code element so the RTL sentence never
+        // scrambles it (QA S2). Identical text in both locales by design.
+        behind: "طابع التحقق خلف الكود الحالي — شغّل:",
+        cmd: "bun run mission:reconcile --with-tests",
       },
       release: {
         checkGates: "جميع البوابات الإلزامية ناجحة",
@@ -212,6 +218,8 @@ export const mission = {
   en: {
     mission: {
       title: "Mission Control",
+      // Labeled mid-load state (QA S2): the panel column skeletons announce this.
+      loading: "Loading Mission Control…",
       widget: {
         open: "Open Mission Control",
         blockers: "Blockers",
@@ -268,7 +276,11 @@ export const mission = {
         missingEvidence: "missing evidence",
       },
       drift: {
-        behind: "Verification stamp behind HEAD — run bun run mission:reconcile --with-tests",
+        // The shell command is a separate token key — the panel renders it as
+        // an isolated dir="ltr" nowrap code element so the RTL sentence never
+        // scrambles it (QA S2). Identical text in both locales by design.
+        behind: "Verification stamp behind HEAD — run:",
+        cmd: "bun run mission:reconcile --with-tests",
       },
       release: {
         checkGates: "All mandatory gates pass",

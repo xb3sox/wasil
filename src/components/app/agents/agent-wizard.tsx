@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { isValidHttpUrl } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { destructiveDialogAction, Spinner } from "@/components/shared/ui-bits";
 import { AGENT_TEMPLATES } from "@/lib/agent-templates";
@@ -28,7 +28,7 @@ import { WizardPublishStep } from "./wizard-publish-step";
 import type { PendingSource } from "./wizard-shared";
 import { pnext } from "./wizard-shared";
 
-import { CircleAlert, Rocket } from "lucide-react";
+import { CircleAlert, History, Rocket } from "lucide-react";
 
 export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, lang } = useI18n();
@@ -103,8 +103,61 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
       nameTouched.current = false;
       touchedRef.current = false;
       setConfirmDiscard(false);
+      setDraftResume(null);
+      setResumeDismissed(false);
     }
   }, [open, activeOrg?.name]);
+
+  // Draft resume (ISSUE-110 P5, S0 fix): the wizard persists the DRAFT agent
+  // the moment it reaches Preview — closing there and re-entering (or opening
+  // the wizard from onboarding again) used to start a fresh wizard and mint a
+  // SECOND draft on the next Preview pass, silently eating plan agent quota.
+  // On open, surface the newest org DRAFT and offer a one-tap resume: fields
+  // prefill from the persisted agent row and the wizard lands on the knowledge
+  // step (ensureCreated PATCH-updates the same agent afterward — no duplicate).
+  const [draftResume, setDraftResume] = React.useState<AgentDTO | null>(null);
+  const [resumeDismissed, setResumeDismissed] = React.useState(false);
+  React.useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    qc.fetchQuery({ queryKey: ["agents"], queryFn: api.agents.list })
+      .then((list) => {
+        if (!alive) return;
+        const drafts = list
+          .filter((a) => a.status === "DRAFT")
+          .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+        setDraftResume(drafts[0] ?? null);
+      })
+      .catch(() => {
+        /* agents list unavailable — no resume offer; wizard still works */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, qc]);
+
+  const resumeDraft = async (a: AgentDTO) => {
+    setCreated(a);
+    setDescription(a.description ?? "");
+    setPurpose(a.purpose);
+    setAgentName(a.name);
+    setTone(a.tone);
+    setGreeting(a.greeting ?? "");
+    setLanguage(a.defaultLanguage === "en" ? "en" : "ar");
+    setResponseLength(a.responseLength);
+    setBusinessName(activeOrg?.name ?? a.name);
+    nameTouched.current = true; // the agent already carries its real name
+    touchedRef.current = false; // resuming a saved draft is not unsaved work
+    setDraftResume(null);
+    setPending([]); // the draft's sources live server-side; new adds go through the normal flow
+    try {
+      const sources = await api.knowledge.list({ agentId: a.id });
+      setKnCount(sources.length);
+    } catch {
+      setKnCount(0);
+    }
+    setStep(2);
+  };
 
   const personaBody = React.useCallback(
     () => ({
@@ -320,7 +373,30 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
         <div ref={bodyRef} className="scroll-slim max-h-[55vh] min-h-72 overflow-y-auto pe-1">
           <div key={step} className="animate-in fade-in slide-in-from-bottom-1 duration-200">
             {step === 0 ? (
-              <WizardBusinessStep
+              <>
+                {draftResume && !resumeDismissed && !created ? (
+                  <Alert className="mb-4">
+                    <History aria-hidden />
+                    <AlertTitle>{t("agents.draftResumeTitle")}</AlertTitle>
+                    <AlertDescription>
+                      <span className="block">{t("agents.draftResumeDesc", { name: draftResume.name })}</span>
+                      <span className="mt-3 flex flex-wrap items-center gap-2">
+                        <Button size="sm" onClick={() => { void resumeDraft(draftResume); }}>
+                          {t("agents.draftResumeAction")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-muted-foreground"
+                          onClick={() => setResumeDismissed(true)}
+                        >
+                          {t("agents.draftResumeFresh")}
+                        </Button>
+                      </span>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                <WizardBusinessStep
                 businessName={businessName}
                 setBusinessName={touch(setBusinessName)}
                 website={website}
@@ -331,6 +407,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 applyTemplate={applyTemplate}
                 stepError={stepError}
               />
+              </>
             ) : null}
 
             {step === 1 ? <WizardPurposeStep purpose={purpose} setPurpose={touch(setPurpose)} /> : null}

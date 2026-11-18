@@ -49,11 +49,14 @@ export function AuthFields({
           <>
             <Field>
               <FieldLabel htmlFor="auth-name">{t("auth.name")}</FieldLabel>
-              <Input id="auth-name" autoComplete="name" value={form.name} onChange={(e) => onFormChange({ ...form, name: e.target.value })} placeholder={t("auth.namePh")} />
+              {/* min-h-11: same 44px height as the email/password groups below —
+                  one form, one input height (QA S4; the kit default h-8 made the
+                  signup fields 12px shorter than the login fields beside them). */}
+              <Input id="auth-name" autoComplete="name" className="min-h-11" value={form.name} onChange={(e) => onFormChange({ ...form, name: e.target.value })} placeholder={t("auth.namePh")} />
             </Field>
             <Field>
               <FieldLabel htmlFor="auth-org">{t("auth.orgName")}</FieldLabel>
-              <Input id="auth-org" autoComplete="organization" value={form.orgName} onChange={(e) => onFormChange({ ...form, orgName: e.target.value })} placeholder={t("auth.orgNamePh")} />
+              <Input id="auth-org" autoComplete="organization" className="min-h-11" value={form.orgName} onChange={(e) => onFormChange({ ...form, orgName: e.target.value })} placeholder={t("auth.orgNamePh")} />
             </Field>
           </>
         )}
@@ -64,8 +67,12 @@ export function AuthFields({
             {/* Kit InputGroup (ISSUE-101 B1): the Mail icon rides the leading
                 addon instead of a hand-placed absolute span. dir="ltr" on the
                 group: the email content is LTR, so the addon and its inline-start
-                padding resolve in LTR terms even under the RTL page. */}
-            <InputGroup dir="ltr">
+                padding resolve in LTR terms even under the RTL page.
+                min-h-11 (QA S4): the kit group defaults to h-8 (32px) while the
+                password group sat at 44px — one form, one input height, and a
+                44px touch target on the primary field. h-full on the control
+                stretches the input across the taller group. */}
+            <InputGroup dir="ltr" className="min-h-11">
               <InputGroupAddon align="inline-start">
                 <Mail aria-hidden />
               </InputGroupAddon>
@@ -77,7 +84,7 @@ export function AuthFields({
                 autoComplete="email"
                 spellCheck={false}
                 autoCapitalize="none"
-                className="text-start"
+                className="h-full text-start"
                 value={form.email}
                 onChange={(e) => onFormChange({ ...form, email: e.target.value })}
                 placeholder="name@company.sa"
@@ -98,10 +105,13 @@ export function AuthFields({
             <div className="flex items-center justify-between gap-2">
               <FieldLabel htmlFor="auth-password">{mode === "reset" ? t("authfix.resetNew") : t("auth.password")}</FieldLabel>
               {mode === "signin" && !twoFaNeeded && (
+                // QA S4 — 44px hit area without visual inflation: py-2 pads
+                // the target to min-h-11 while -mx-2/px-2 cancel out so the
+                // text stays exactly where it was.
                 <button
                   type="button"
                   onClick={onForgotClick}
-                  className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="-mx-2 inline-flex min-h-11 items-center rounded-sm px-2 py-2 text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {t("auth.forgotInline")}
                 </button>
@@ -112,8 +122,11 @@ export function AuthFields({
                 the eye button resolve against the same direction — under page
                 RTL they used to disagree (padding reserved on the right, button
                 rendered at the left, overlapping the typed password).
-                min-h-11 on mobile keeps the 44px touch target for the toggle. */}
-            <InputGroup dir="ltr" className="min-h-11 sm:h-9">
+                min-h-11 (QA S4): the 44px height is now unconditional (the old
+                sm:h-9 shrink re-introduced a 32/44 mismatch on desktop); the
+                eye toggle keeps size-11 for a 44px touch target on mobile and
+                a compact size-8 on pointer screens. */}
+            <InputGroup dir="ltr" className="min-h-11">
               <InputGroupAddon align="inline-start">
                 <Lock aria-hidden />
               </InputGroupAddon>

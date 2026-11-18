@@ -124,6 +124,9 @@ export const ops = {
       activate: "التفعيل",
       confirmTitle: "تفعيل خطة {name}؟",
       confirmDesc: "بيئة تجريبية — لن يُخصم أي مبلغ الآن ويمكنك تغيير الخطة في أي وقت.",
+      // Unavailable-mode confirm (QA S2): TRIAL stays activatable but paid
+      // activation is disabled — the dialog must say so and point to sales.
+      confirmDescUnavailable: "تفعيل الخطط المدفوعة غير متاح في هذا النشر — هذه الخطة تُفعَّل مجانًا دون أي خصم. للاشتراك في خطة مدفوعة راسلنا على sales@wasil.ai.",
       subscribeToast: "تم تفعيل خطة {name}",
       // Stripe checkout return toasts (?stripe=success|cancel) + live confirm copy
       stripeSuccess: "تم تفعيل الاشتراك",
@@ -475,6 +478,9 @@ export const ops = {
       activate: "Activate",
       confirmTitle: "Activate the {name} plan?",
       confirmDesc: "Billing is a sandbox — nothing is charged now; change plans anytime.",
+      // Unavailable-mode confirm (QA S2): TRIAL stays activatable but paid
+      // activation is disabled — the dialog must say so and point to sales.
+      confirmDescUnavailable: "Paid plan activation is disabled on this deployment — this plan activates free of charge, nothing is billed. For a paid subscription contact sales@wasil.ai.",
       subscribeToast: "The {name} plan is now active",
       // Stripe checkout return toasts (?stripe=success|cancel) + live confirm copy
       stripeSuccess: "Subscription activated",

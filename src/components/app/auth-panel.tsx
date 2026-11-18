@@ -319,7 +319,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
               setInfo(null);
               setErrorField(null);
             }}
-            className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="-mx-2 inline-flex min-h-11 items-center rounded-sm px-2 py-2 font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {t("authfix.forgotBack")}
           </button>
@@ -329,7 +329,7 @@ export function AuthPanel({ deepLink }: { deepLink: AuthDeepLink }) {
       {mode !== "forgot" && mode !== "reset" && (
         <p className="mt-4 text-center text-sm text-muted-foreground">
           {mode === "signin" ? t("auth.noAccount") : t("auth.haveAccount")}{" "}
-          <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setInfo(null); setErrorField(null); setTwoFaNeeded(false); }} className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setInfo(null); setErrorField(null); setTwoFaNeeded(false); }} className="-mx-2 inline-flex min-h-11 items-center rounded-sm px-2 py-2 font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
             {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
           </button>
         </p>

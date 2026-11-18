@@ -76,6 +76,19 @@ export interface PlatformOverview {
   recentAudit: PlatformAuditRow[];
 }
 
+/** Platform growth funnels (ISSUE-110 phase 7) — cross-org, demo orgs excluded. */
+export interface PlatformFunnels {
+  generatedAt: string;
+  /** Funnel steps with DISTINCT-org counts per event (lifetime). */
+  funnels: {
+    id: string;
+    label: string;
+    steps: { event: string; orgs: number }[];
+  }[];
+  /** Funnels that cannot be computed honestly yet, with the reason. */
+  unavailable: { id: string; reason: string }[];
+}
+
 export interface OrgDTO {
   id: string;
   name: string;
@@ -423,6 +436,20 @@ export interface AnalyticsOverview {
   topics?: { token: string; count: number }[];
   /** Conversations that never got an answer: escalated or still open in range. */
   unanswered?: { escalations: number; unresolved: number };
+  /**
+   * Product journey funnel (ISSUE-110 phase 7) — org-scoped, lifetime (not
+   * range-scoped): which onboarding/growth steps this workspace has reached.
+   * Each entry is the funnel event's first occurrence timestamp, null = not
+   * reached yet. signup_completed is the entry step (single-step registration).
+   */
+  journey?: {
+    signupCompleted: string | null;
+    firstSourceAdded: string | null;
+    firstGroundedAnswer: string | null;
+    agentPublished: string | null;
+    firstLiveConversation: string | null;
+    upgradeCompleted: string | null;
+  };
 }
 
 export interface TeamMemberDTO {

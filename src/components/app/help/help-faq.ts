@@ -60,7 +60,12 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
       faqs: [
         {
           q: "كيف يعمل الحساب التجريبي والترقية؟",
-          a: "كل حساب يبدأ بتجربة 14 يومًا (العداد أعلى اللوحة)، وبعدها فعّل خطة من «الاشتراك» (دفع آمن عبر Stripe). حصة الرسائل الشهرية ظاهرة في الشريط الجانبي.",
+          // Mode-aware billing truth (QA S5): sandbox = local activation with no
+          // charge; live = Saudi PSP/Stripe once configured; unavailable = no
+          // activation + sales contact. Never promise unconditional Stripe
+          // checkout again — the string used to leak a payment promise the
+          // server cannot honor yet.
+          a: "كل حساب يبدأ بتجربة 14 يومًا (العداد أعلى اللوحة)، وبعدها فعّل خطة ذاتيًا من صفحة الفوترة داخل التطبيق — في الوضع الحالي بدون أي رسوم، والدفع المباشر يُفعّل عند ربط مزود مدفوعات سعودي معتمد. حصة الرسائل الشهرية ظاهرة في الشريط الجانبي.",
         },
       ],
     },
@@ -139,7 +144,8 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
       faqs: [
         {
           q: "How does the trial and upgrading work?",
-          a: "Every account starts with a 14-day trial (countdown at the top). Then pick a plan under Billing — secure Stripe checkout. Your monthly message quota shows in the sidebar.",
+          // Mode-aware billing truth (QA S5) — see the AR twin above.
+          a: "Every account starts with a 14-day trial (countdown at the top). Then activate a plan self-serve from the in-app Billing page — currently free of charge in sandbox mode; live payments turn on once a licensed Saudi payment provider is connected. Your monthly message quota shows in the sidebar.",
         },
       ],
     },

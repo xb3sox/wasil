@@ -200,9 +200,12 @@ export function BillingView() {
       <PageHeader title={t("bl.title")} subtitle={t("bl.subtitle")} />
 
       {/* Sandbox billing notice — only while billing is actually sandboxed;
-          gated on the plans query settling so live-billing orgs never flash
-          it during load (mode defaults "sandbox" while pending). */}
-      {!plans.isPending && sandboxBilling ? (
+          gated on the plans query SUCCEEDING (QA S2: `!isPending` alone let
+          the banner show on query FAILURE, since the mode falls back to
+          "sandbox" on error — a live/unavailable org with a flaky network
+          flashed a wrong banner). Error rendering stays the plan grid with
+          constant-price fallbacks. */}
+      {plans.isSuccess && sandboxBilling ? (
         <Alert variant="warning">
           <ShieldAlert />
           <AlertTitle>{t("bl.sandboxTitle")}</AlertTitle>
@@ -329,8 +332,10 @@ export function BillingView() {
                   </li>
                 ))}
               </ul>
+              {/* QA S2 (c): plan-grid buttons were the kit's 32px default —
+                  40px minimum on mobile for every plan action. */}
               {isCurrent ? (
-                <Button className="mt-4 w-full" variant="secondary" disabled>
+                <Button className="mt-4 h-10 w-full" variant="secondary" disabled>
                   {t("bl.currentBadge")}
                 </Button>
               ) : billingUnavailable && p.priceSAR > 0 ? (
@@ -341,7 +346,7 @@ export function BillingView() {
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span tabIndex={-1} className="mt-4 block w-full rounded-md">
-                      <Button className="w-full" variant={p.popular ? "default" : "outline"} disabled>
+                      <Button className="h-10 w-full" variant={p.popular ? "default" : "outline"} disabled>
                         {t("bl.activate")}
                       </Button>
                     </span>
@@ -350,7 +355,7 @@ export function BillingView() {
                 </Tooltip>
               ) : canManage ? (
                 <Button
-                  className="mt-4 w-full"
+                  className="mt-4 h-10 w-full"
                   variant={p.popular ? "default" : "outline"}
                   onClick={() => setPendingPlan(p)}
                   disabled={subscribe.isPending}
@@ -363,7 +368,7 @@ export function BillingView() {
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span tabIndex={-1} className="mt-4 block w-full rounded-md">
-                      <Button className="w-full" variant={p.popular ? "default" : "outline"} disabled>
+                      <Button className="h-10 w-full" variant={p.popular ? "default" : "outline"} disabled>
                         {t("bl.activate")}
                       </Button>
                     </span>
@@ -384,7 +389,7 @@ export function BillingView() {
           <div className="max-w-md">
             <h3 className="text-sm font-semibold">{t("bl.enterpriseTitle")}</h3>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("bl.enterpriseDesc")}</p>
-            <Button className="mt-4 w-full sm:w-auto" variant="outline" asChild>
+            <Button className="mt-4 h-10 w-full sm:w-auto" variant="outline" asChild>
               <a href="mailto:sales@wasil.ai">{t("bl.contactUs")}</a>
             </Button>
           </div>
@@ -423,7 +428,16 @@ export function BillingView() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("bl.confirmTitle", { name: pendingPlan ? nameOf(pendingPlan) : "" })}</AlertDialogTitle>
             <AlertDialogDescription>
-              {billingMode === "live" ? t("bl.confirmDescLive") : t("bl.confirmDesc")}
+              {/* QA S2: unavailable mode must not reuse sandbox copy — TRIAL
+                  activation is offered there (the API accepts TRIAL in every
+                  mode), but paid activation is disabled and sales is the
+                  route. Live keeps the Stripe copy; sandbox keeps the legacy
+                  "nothing is charged" copy. */}
+              {billingMode === "live"
+                ? t("bl.confirmDescLive")
+                : billingUnavailable
+                  ? t("bl.confirmDescUnavailable")
+                  : t("bl.confirmDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

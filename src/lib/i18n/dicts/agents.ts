@@ -50,6 +50,10 @@ export const agents = {
 
       // ── Wizard ───────────────────────────────────────────────────
       wizardTitle: "إنشاء وكيل ذكي",
+      draftResumeTitle: "لديك مسودة وكيل غير مكتملة",
+      draftResumeDesc: "المسودة «{name}» محفوظة من جلسة سابقة — تابعها بدل إنشاء وكيل مكرر.",
+      draftResumeAction: "متابعة المسودة",
+      draftResumeFresh: "بدء مسودة جديدة",
       wizardSkip: "تخطي الإعداد",
       stepBusiness: "الأعمال",
       stepPurpose: "الهدف",
@@ -360,6 +364,10 @@ export const agents = {
 
       // ── Wizard ───────────────────────────────────────────────────
       wizardTitle: "Create an AI agent",
+      draftResumeTitle: "You have an unfinished agent draft",
+      draftResumeDesc: "The draft “{name}” was saved from an earlier session — resume it instead of creating a duplicate.",
+      draftResumeAction: "Resume draft",
+      draftResumeFresh: "Start a new draft",
       wizardSkip: "Skip setup",
       stepBusiness: "Business",
       stepPurpose: "Purpose",

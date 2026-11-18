@@ -93,7 +93,7 @@ export function InboxChatPane({
   const copyMessage = async (m: MessageDTO) => {
     try {
       await navigator.clipboard.writeText(m.content);
-      toast.success(t("chatfix.chat.copiedMessage"));
+      toast.success(t("chat.copiedMessage"));
     } catch {
       /* clipboard unavailable — stay silent */
     }
@@ -118,7 +118,13 @@ export function InboxChatPane({
         "min-h-0 min-w-0 flex-1 flex-col",
         pane === "chat" ? "flex" : pane === "details" ? "hidden lg:flex" : "hidden md:flex",
       )}
-      aria-label={t("inbox.selectChat")}
+      aria-label={
+        /* QA S2: the pane's accessible name must follow state — it previously
+            announced the empty-state prompt ("اختر محادثة للعرض") even with a
+            conversation open. Conversation name/contact when one is selected,
+            the empty prompt otherwise. */
+        conv ? contactTitle(conv, t("inbox.guest")) : t("inbox.selectChat")
+      }
     >
       {!selectedId ? (
         <EmptyState
@@ -408,16 +414,24 @@ export function InboxChatPane({
           {showComposer && (
             <div className="flex flex-col gap-2 border-t bg-card/50 p-3">
               <div className="flex items-center gap-2">
-                <Switch
-                  id="inbox-note-toggle"
-                  checked={noteMode}
-                  onCheckedChange={setNoteMode}
-                  aria-label={t("inbox.noteToggle")}
-                />
+                {/* QA S2: the internal-note switch is the composer's ONLY toggle
+                    and its clickable area was the bare 32×18 control. The label
+                    now wraps the switch with padding around it (negative margins
+                    keep the row layout unchanged; min-h/min-w 44px guarantees
+                    the touch target) while the switch keeps its visual size. */}
                 <Label
                   htmlFor="inbox-note-toggle"
-                  className={cn("cursor-pointer text-xs", noteMode ? "font-medium text-foreground" : "text-muted-foreground")}
+                  className={cn(
+                    "flex min-h-11 min-w-11 -m-3 cursor-pointer select-none items-center gap-2 rounded-md p-3 text-xs",
+                    noteMode ? "font-medium text-foreground" : "text-muted-foreground",
+                  )}
                 >
+                  <Switch
+                    id="inbox-note-toggle"
+                    checked={noteMode}
+                    onCheckedChange={setNoteMode}
+                    aria-label={t("inbox.noteToggle")}
+                  />
                   {t("inbox.noteToggle")}
                 </Label>
               </div>

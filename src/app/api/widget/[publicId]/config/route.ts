@@ -71,6 +71,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
         color: cfg.color || WIDGET_DEFAULT_COLOR,
         position: cfg.position || "end",
         defaultLanguage: agent.defaultLanguage,
+        // Widget chrome language (S1): the conversation language is the
+        // AGENT's, so the widget must localize its chrome from this field
+        // instead of host-page heuristics (navigator.language / dir sniffing).
+        // defaultLanguage is validated to "ar"|"en" at write time; the ternary
+        // keeps the public contract closed even if a legacy row leaks a value.
+        lang: agent.defaultLanguage === "en" ? "en" : "ar",
         // Prompt starters: up to 4 non-empty strings — the widgetConfig blob is
         // parsed untyped from JSON, so the runtime shape check stays defensive.
         suggestedPrompts: (cfg.suggestedPrompts ?? [])

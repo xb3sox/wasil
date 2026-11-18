@@ -262,7 +262,9 @@ export const marketing = {
       pricingNote:
         "الأسعار شهريًا. تُعرض ضريبة القيمة المضافة عند الدفع. الدفع يتطلب مزود مدفوعات سعودي (قريبًا).",
       pricingEnterprise: "الخطة المؤسسية بتسعير مخصص.",
-      pricingSelfServe: "متاحة أيضًا ذاتيًا من صفحة الاشتراك داخل التطبيق",
+      // Honesty law (QA S6): managing plans in-app is true today; PAID
+      // activation is not available server-side yet — no promise of it here.
+      pricingSelfServe: "أدِر الخطط من صفحة الفوترة داخل التطبيق",
       pricingEnterpriseCta: "تواصل معنا",
 
       // ── FAQ ────────────────────────────────────────────────────────
@@ -581,7 +583,9 @@ export const marketing = {
       pricingNote:
         "Prices are monthly. VAT is shown at checkout. Payments require a Saudi payment provider (coming soon).",
       pricingEnterprise: "Enterprise plan with custom pricing.",
-      pricingSelfServe: "Also self-serve from the Billing page inside the app",
+      // Honesty law (QA S6) — see the AR twin above: managing plans in-app is
+      // true; paid activation is NOT promised.
+      pricingSelfServe: "Manage plans from the Billing page inside the app",
       pricingEnterpriseCta: "Talk to us",
 
       // ── FAQ ────────────────────────────────────────────────────────

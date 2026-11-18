@@ -28,7 +28,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableHeader, TableRow } from "@/components/ui/table";
 import { Spinner as SpinnerPrimitive } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/lib/i18n";
@@ -333,7 +333,10 @@ export function TableSkeleton({
   children,
   ariaLabel,
 }: {
-  /** Localized column labels; render inside kit TableHead cells. */
+  /** Header cells, rendered VERBATIM inside the header row — callers pass
+   *  ready kit <TableHead> elements (they own column classes/visibility).
+   *  Wrapping them here again used to nest <th> inside <th> (React DOM
+   *  nesting warnings on every list view). */
   headers: React.ReactNode[];
   /** Skeleton row count (default 5 — the audited cadence). */
   rows?: number;
@@ -348,7 +351,7 @@ export function TableSkeleton({
         <TableHeader>
           <TableRow>
             {headers.map((h, i) => (
-              <TableHead key={i}>{h}</TableHead>
+              <React.Fragment key={i}>{h}</React.Fragment>
             ))}
           </TableRow>
         </TableHeader>
