@@ -130,6 +130,22 @@ export function planOf(plan: string): PlanDef {
   return (PLANS as Record<string, PlanDef>)[plan] ?? PLANS.TRIAL;
 }
 
+// ── Billing truth (ISSUE-110 phase 3) ────────────────────────────────────────
+// Three explicit, credential-driven modes — one honest answer per deployment:
+//  - "live":        Stripe secret + prices configured → hosted checkout.
+//  - "sandbox":     no provider credentials, non-production → local plan
+//                   activation with no charge (legacy dev/demo behavior).
+//  - "unavailable": no provider credentials IN PRODUCTION → paid activation
+//                   is impossible; the UI shows a notice, disables activation
+//                   buttons, promises no Stripe redirect, and points to sales.
+export type BillingMode = "sandbox" | "live" | "unavailable";
+
+/** Pure truth table — unit-tested; routes feed the real credential flags. */
+export function billingModeOf(stripeConfigured: boolean, sandboxBilling: boolean): BillingMode {
+  if (stripeConfigured) return "live";
+  return sandboxBilling ? "sandbox" : "unavailable";
+}
+
 export function isSandboxBilling(): boolean {
   // SANDBOX-ONLY BILLING: self-serve plan upgrades activate without a real
   // charge. Live payments require a verified Saudi payment provider

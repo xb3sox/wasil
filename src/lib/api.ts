@@ -8,6 +8,7 @@ import type {
   MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlatformOverview, PlanId, TeamMemberDTO,
   UsageRecordDTO, UsageSummary, WebhookEndpointDTO, WebhookEvent,
 } from "./types";
+import type { BillingMode } from "./plans";
 
 export class ApiError extends Error {
   constructor(
@@ -397,8 +398,10 @@ export const api = {
     records: (limit = 50) => get<UsageRecordDTO[]>(`/api/usage/records?limit=${limit}`),
   },
   billing: {
-    // `sandbox` is false once live Stripe billing is configured server-side.
-    plans: () => get<{ plans: { id: PlanId; priceSAR: number }[]; sandbox: boolean }>("/api/billing/plans"),
+    // Billing truth (ISSUE-110 phase 3): `mode` is the explicit deployment
+    // state (live | sandbox | unavailable); `sandbox` stays as a derived
+    // boolean for older consumers.
+    plans: () => get<{ plans: { id: PlanId; priceSAR: number }[]; mode: BillingMode; sandbox: boolean }>("/api/billing/plans"),
     // Live flow returns a hosted-checkout `url` the caller must navigate to;
     // sandbox flow applies the plan immediately ({ ok: true }).
     subscribe: (plan: PlanId) => post<{ ok?: boolean; url?: string; plan: PlanId }>("/api/billing/subscribe", { plan }),

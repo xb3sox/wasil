@@ -134,6 +134,10 @@ export const ops = {
       contactUs: "تواصل معنا",
       sandboxTitle: "بيئة تجريبية للفواتير",
       sandboxDesc: "لا خصم — المدى وApple Pay تحتاج مزود مدفوعات سعودي معتمد (قيد الإعداد).",
+      // Unavailable mode (ISSUE-110 phase 3): production without provider credentials.
+      unavailableTitle: "تفعيل الخطط المدفوعة غير متاح بعد",
+      unavailableDesc: "لم يُربط مزوّد مدفوعات بعد، لذا لا يمكن تفعيل خطة مدفوعة من هذه الشاشة حاليًا — للاشتراك الآن راسلنا على",
+      unavailableTooltip: "تفعيل الخطط المدفوعة غير متاح بعد — راسلنا على sales@wasil.ai",
       ledger: "سجل الاستهلاك",
       ledgerSub: "آخر 50 عملية على النماذج الذكية",
       // Surfaced from org.planActivatedAt (monthly month-start renewal, Riyadh).
@@ -481,6 +485,10 @@ export const ops = {
       contactUs: "Contact us",
       sandboxTitle: "Billing sandbox",
       sandboxDesc: "Nothing is charged — Mada and Apple Pay need a licensed Saudi provider (in setup).",
+      // Unavailable mode (ISSUE-110 phase 3): production without provider credentials.
+      unavailableTitle: "Paid plan activation is not available yet",
+      unavailableDesc: "No payment provider is connected yet, so paid plans cannot be activated from this screen — to subscribe now, reach us at",
+      unavailableTooltip: "Paid plan activation is not available yet — contact sales@wasil.ai",
       ledger: "Usage ledger",
       ledgerSub: "Last 50 model operations",
       // Surfaced from org.planActivatedAt (monthly month-start renewal, Riyadh).

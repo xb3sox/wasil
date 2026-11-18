@@ -7,7 +7,7 @@ import type { PlanId, UsageRecordDTO } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
-import { PLANS, planOf, type PlanDef } from "@/lib/plans";
+import { PLANS, planOf, type BillingMode, type PlanDef } from "@/lib/plans";
 import { fmtCost, fmtDateTime, fmtNumber, fmtSAR } from "@/lib/format";
 import { DataTable } from "@/components/shared/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -60,9 +60,13 @@ export function BillingView() {
 
   const summary = useQuery({ queryKey: ["usage-summary"], queryFn: () => api.usage.summary() });
   const plans = useQuery({ queryKey: ["plans"], queryFn: () => api.billing.plans() });
-  // Live billing is reported by the server (Stripe env configured) — the UI
-  // drops the sandbox banner and swaps the confirm copy only on confirmation.
-  const sandboxBilling = plans.isSuccess ? plans.data.sandbox : true;
+  // Billing truth (ISSUE-110 phase 3): the server reports the explicit
+  // deployment mode — live | sandbox | unavailable. Default "sandbox" while
+  // pending so live/unavailable orgs never flash a wrong banner during load
+  // (the notices below only render once the query settles).
+  const billingMode: BillingMode = plans.isSuccess ? plans.data.mode : "sandbox";
+  const sandboxBilling = billingMode === "sandbox";
+  const billingUnavailable = billingMode === "unavailable";
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
   // Reuse the org-wide cache entry the knowledge view owns — a bare
   // ["knowledge"] key issued a second full GET just for a count.
@@ -197,12 +201,28 @@ export function BillingView() {
 
       {/* Sandbox billing notice — only while billing is actually sandboxed;
           gated on the plans query settling so live-billing orgs never flash
-          it during load (sandboxBilling defaults true while pending). */}
+          it during load (mode defaults "sandbox" while pending). */}
       {!plans.isPending && sandboxBilling ? (
         <Alert variant="warning">
           <ShieldAlert />
           <AlertTitle>{t("bl.sandboxTitle")}</AlertTitle>
           <AlertDescription>{t("bl.sandboxDesc")}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Unavailable billing notice (ISSUE-110 phase 3) — production without
+          provider credentials: paid activation is impossible, no Stripe
+          redirect is promised, and buyers are directed to sales. */}
+      {billingUnavailable ? (
+        <Alert variant="warning">
+          <ShieldAlert />
+          <AlertTitle>{t("bl.unavailableTitle")}</AlertTitle>
+          <AlertDescription>
+            {t("bl.unavailableDesc")}{" "}
+            <a href="mailto:sales@wasil.ai" className="font-medium underline underline-offset-4">
+              sales@wasil.ai
+            </a>
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -313,6 +333,21 @@ export function BillingView() {
                 <Button className="mt-4 w-full" variant="secondary" disabled>
                   {t("bl.currentBadge")}
                 </Button>
+              ) : billingUnavailable && p.priceSAR > 0 ? (
+                // Unavailable mode (ISSUE-110 phase 3): paid plans cannot be
+                // activated without provider credentials — the button stays
+                // disabled with an honest tooltip instead of a redirect that
+                // can never happen. TRIAL stays activatable (free by design).
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span tabIndex={-1} className="mt-4 block w-full rounded-md">
+                      <Button className="w-full" variant={p.popular ? "default" : "outline"} disabled>
+                        {t("bl.activate")}
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>{t("bl.unavailableTooltip")}</TooltipContent>
+                </Tooltip>
               ) : canManage ? (
                 <Button
                   className="mt-4 w-full"
@@ -388,7 +423,7 @@ export function BillingView() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("bl.confirmTitle", { name: pendingPlan ? nameOf(pendingPlan) : "" })}</AlertDialogTitle>
             <AlertDialogDescription>
-              {sandboxBilling ? t("bl.confirmDesc") : t("bl.confirmDescLive")}
+              {billingMode === "live" ? t("bl.confirmDescLive") : t("bl.confirmDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
