@@ -4,7 +4,7 @@ Multitenant platform to build, train, and publish AI support agents: knowledge b
 
 ## Stack
 
-Next.js 16 (App Router) · TypeScript 5 · Tailwind CSS 4 + shadcn/ui (New York, Lucide icons) · Prisma + SQLite · Bun · TanStack Query (server state) + Zustand (client state) · In-memory rate limiting & caching by default (Redis strictly optional for multi-instance production) · z-ai-web-dev-sdk AI (streaming) · Stripe · Resend · Sentry (optional) · framer-motion · next-themes.
+Next.js 16 (App Router) · TypeScript 5 · Tailwind CSS 4 + shadcn/ui (radix-nova preset, Lucide icons) · Prisma + SQLite · Bun · TanStack Query (server state) + Zustand (client state) · In-memory rate limiting & caching by default (Redis strictly optional for multi-instance production) · z-ai-web-dev-sdk AI (streaming) · Stripe · Resend · Sentry (optional) · framer-motion · next-themes.
 
 ## Quick start
 ```bash
@@ -16,7 +16,7 @@ bun run dev                   # http://localhost:3000
 ```
 
 Demo accounts (only when `DEMO_MODE=true`, password `demo1234`):
-`demo@wasil.ai` (owner) · `admin@wasil.ai` · `manager@wasil.ai` · `noura@wasil.ai` (agent) · `viewer@wasil.ai` · `platform@wasil.ai` (platform ops).
+`demo@wasil.ai` (owner) · `workspace-admin@wasil.ai` · `manager@wasil.ai` · `noura@wasil.ai` (agent) · `viewer@wasil.ai` · `platform@wasil.ai` (platform ops).
 
 ## Scripts
 `dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `test` · `db:push` · `db:generate` · `db:migrate` · `db:seed` · `db:reset` (`postinstall` runs `prisma generate`).
@@ -35,6 +35,7 @@ Unit tests are pure; integration tests invoke route handlers as direct function 
 | `docs/TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
 | `docs/CHANGELOG.md` | Changelog (Keep-a-Changelog style) + standing verification results |
 | `docs/marketing-honesty.md` | Binding marketing honesty law — claim table (WhatsApp/payments/ZATCA/PDPL/testimonials/stats) + standing rules |
+| `docs/api/` | Published API contract — `public-v1.yaml` + `widget.yaml` (OpenAPI) |
 | `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |
 | `docs/runbooks/` | Production runbooks — 5 scenarios (server-down, memory-pressure, gateway-5xx, db-locked-migration, rollback) |
 | `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots |
@@ -58,7 +59,6 @@ src/
 prisma/schema.prisma    # SQLite schema (dev db at db/custom.db)
 scripts/               # dev-watchdog.sh (sandbox self-healing), load-validate.sh, seed.ts
                        #   (db:seed — idempotent demo workspace)
-mini-services/         # Optional side services (currently none active)
 docs/                  # decisions/ (ADRs) · TASKS · CHANGELOG · runbooks/ · archive/
 ```
 
@@ -78,9 +78,9 @@ Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
 via `/api/mission`).
 
 ## Sandbox dev-ops (self-healing watchdog)
-The 4GB sandbox kernel OOM-kills the dev server when memory grows past ~1.85GB, so two measured caps defend it (full rationale, tuning evidence and incident log: `docs/decisions/DECISIONS.md` D18/D18a/D18b):
-1. **Root cause** — `next.config.ts` caps Turbopack caches at 512MB; the dev script caps the V8 heap at 768MB (`NODE_OPTIONS=--max-old-space-size=768`).
-2. **Backstop** — `scripts/dev-watchdog.sh` polls health + anonymous memory every 15s (guard 1.72GB, 45s post-restart grace, 120s backoff, preserves `dev.log.prev`, pre-warms hot routes → ~16s recovery).
+The 4GB sandbox kernel OOM-kills the dev server when memory grows past ~1.85GB, so two measured defenses hold the line (full rationale, tuning evidence and incident log: `docs/decisions/DECISIONS.md` D18/D18a/D18b):
+1. **Root cause** — `next.config.ts` caps Turbopack caches at 512MB (`turbopackMemoryLimit`; `:3000` serves the prebuilt standalone artifact via `scripts/serve-production.sh`, so no V8 heap cap is needed).
+2. **Backstop** — `scripts/dev-watchdog.sh` polls health + anonymous memory every 15s (guard 1.72GB, 45s post-restart grace, 120s backoff, rotates to `dev.log.1`, pre-warms hot routes → ~16s recovery).
 
 **Law: never run `next build` while the dev server is up** — a co-resident build caused two kernel OOM kills (D18b). Validation harness: `scripts/load-validate.sh` (12 routes + real Arabic AI turns + 8min sampling).
 

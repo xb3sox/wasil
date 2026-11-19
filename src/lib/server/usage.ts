@@ -149,28 +149,6 @@ export async function sandboxAccessViolation(orgId: string): Promise<{ message: 
   return null;
 }
 
-export async function recordUsage(data: {
-  orgId: string;
-  agentId?: string | null;
-  operation?: "CHAT" | "EMBEDDING" | "INGEST";
-  inputTokens?: number;
-  outputTokens?: number;
-  providerCost?: number;
-  billableUnits?: number;
-}) {
-  await db.usageRecord.create({
-    data: {
-      orgId: data.orgId,
-      agentId: data.agentId ?? null,
-      operation: data.operation ?? "CHAT",
-      inputTokens: data.inputTokens ?? 0,
-      outputTokens: data.outputTokens ?? 0,
-      providerCost: data.providerCost ?? 0,
-      billableUnits: data.billableUnits ?? 0,
-    },
-  });
-}
-
 // Estimated provider cost (USD per 1M tokens) — conservative internal estimate for transparency UI.
 const COST_IN = 0.06;
 const COST_OUT = 0.24;

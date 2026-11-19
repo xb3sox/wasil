@@ -52,6 +52,18 @@ commit history (full per-round detail in [docs/CHANGELOG.md](./docs/CHANGELOG.md
 - AR/EN dictionary parity enforced in CI (`bun run i18n:check`, 1398 keys
   both sides) with server-message inventory (ISSUE-022).
 
+### Removed / hardening
+- **Repository excellence pass (ISSUE-115)**: 30 verified-unused dependencies
+  purged (25 individual `@radix-ui/react-*` shadowed by the unified `radix-ui`
+  package, `uuid`, `@reactuses/core`, `shadcn` CLI, `sharp`, `vaul`); dead
+  code deleted (never-wired sentiment module, 6 zero-importer UI primitives,
+  4 orphan exports); CSP single-sourced to `src/lib/csp.ts` + middleware
+  (silent `unsafe-inline` fallback removed); raw session token no longer
+  echoed in auth response bodies (httpOnly cookie only, D30); `cookieFlags()`
+  gated on `TRUST_PROXY`; empty `mini-services/` removed; stale doc facts
+  corrected (demo credential, preset name, watchdog memory-cap story, dict
+  count, ADR index). Verify suite identical to baseline (392/2 todo).
+
 ### Known gaps (tracked, not hidden)
 - Production readiness gate (ISSUE-036) is intentionally red until external
   blockers land: live PSP (ISSUE-027), ZATCA e-invoicing (ISSUE-028), PDPL

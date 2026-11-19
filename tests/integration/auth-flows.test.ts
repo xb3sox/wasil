@@ -51,13 +51,15 @@ async function seedUserWithPassword(password: string, opts: { totp?: boolean } =
 }
 
 describe("POST /api/auth/login — credential contract", () => {
-  it("mints a session token for correct credentials", async () => {
+  it("logs in and sets an httpOnly session — raw token stays OUT of the body (D30, ISSUE-115)", async () => {
     const password = `pw-${uniq("s")}`;
     const user = await seedUserWithPassword(password);
     const res = await callRoute(loginPOST, loginReq(user.email, password));
     expect(res.status).toBe(200);
-    const body = await jsonOf<{ token: string; user: { email: string; twoFactorEnabled: boolean } }>(res);
-    expect(body.token).toMatch(/.+/);
+    const body = await jsonOf<{ token?: string; user: { email: string; twoFactorEnabled: boolean } }>(res);
+    // Security pin: the session lives in the httpOnly cookie only — an
+    // XSS-readable token in the response body is a regression.
+    expect(body.token).toBeUndefined();
     expect(body.user.email).toBe(user.email);
     expect(body.user.twoFactorEnabled).toBe(false);
   });

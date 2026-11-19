@@ -1,3 +1,87 @@
+## [ISSUE-115] — 2026-11-19 — Repository excellence: audit, remediation & handoff (CLOSED)
+
+- **Two parallel read-only auditor agents** preceded any change: (1) dead-code &
+  docs-accuracy — full import-graph resolution across 233 targets (src + tests +
+  scripts + registry + examples, `@/` alias + relative + dynamic imports),
+  registry-shipped vs app-orphan separation, doc claims checked line-by-line
+  against reality; (2) security & config hygiene — secrets scan (tracked files +
+  full git history), auth/session/CSRF/rate-limit review, CSP liveness probed
+  against the running server, dependency risk, config footguns.
+- **Baseline recorded pre-change**: clean tree @ `2582d32`; `bun run verify` →
+  lint 0 errors / tsc 0 / 392 passed + 2 todo — post-change results identical.
+- **Dead code deleted** (every deletion verified zero-referenced first):
+  `src/lib/server/sentiment.ts` (created by an archived agent task, never wired
+  into chat-engine/analytics), 6 UI primitives with zero importers and not in
+  the registry catalog (`aspect-ratio`, `drawer`, `menubar`,
+  `navigation-menu`, `pagination`, `slider`), 4 orphan exports (`recordUsage`,
+  `parseJsonSafe`, `fmtCompact`, `fmtTime`) + the orphaned `parseJson` import
+  in `ai.ts` (caught by lint on the first post-change verify — exactly the
+  deterministic-gate discipline the constitution mandates). **Kept**
+  `src/lib/server/storage.ts`: open ISSUE-015 documents it as the planned
+  object-storage interface (git-restorable either way, but external contracts
+  win over tidiness).
+- **CSP single source of truth**: removed the stale `Content-Security-Policy`
+  entry from `next.config.ts` `securityHeaders`. ISSUE-009 shipped nonce +
+  `'strict-dynamic'` via `src/middleware.ts` + `src/lib/csp.ts`, but the old
+  config entry (with `'unsafe-inline'` and a "nonces are follow-up debt"
+  comment) survived as a silent fallback: had the middleware ever been removed
+  or its matcher narrowed, prod would have quietly downgraded with no test
+  failing. Live-verified post-change: the served CSP is the middleware's
+  (dev policy with `unsafe-inline`+`unsafe-eval` under `next dev`, exactly per
+  `csp.ts`), the other four security headers still arrive from config.
+- **Auth hardening**: login/register/demo-login no longer echo the raw session
+  `token` in the JSON body — the client is cookie-only (D30) and nothing
+  consumed it; an XSS-readable credential in the body is exactly what D30
+  removed from localStorage. `auth-flows` test repinned from
+  `expect(body.token).toMatch(/.+/)` to `expect(body.token).toBeUndefined()`
+  (regression pin), `api.ts` response types updated. `cookieFlags()` now gates
+  `x-forwarded-proto` on `TRUST_PROXY` (same F-05 trust model as `clientIp()`;
+  default `true` behind our gateway → zero behavior change).
+- **30 unused dependencies purged** (`bun install`: "Removed: 30"): 25
+  individual `@radix-ui/react-*` packages fully shadowed by the unified
+  `radix-ui` package (kept only `react-direction` + `react-slot`, the two with
+  direct importers), `uuid` (crypto.randomUUID/uuid-free codebase),
+  `@reactuses/core`, `shadcn` (CLI invoked via `bunx` per the documented
+  workflow — not a runtime dep), `sharp` (zero `next/image` usage anywhere),
+  `vaul` (sole consumer `drawer.tsx` deleted in the same change). Explicitly
+  **kept** despite zero static imports: `redis` and `@sentry/nextjs`
+  (documented optional production deps, dynamically imported behind
+  `REDIS_URL` / `SENTRY_DSN`).
+- **Repo hygiene**: empty `mini-services/` directory removed (untracked, only a
+  `.gitkeep`) together with its references (README project structure,
+  tsconfig `exclude`, constitution A4 reworded to "any sandbox mini-service
+  communicates via …").
+- **Doc truth pass — 10 stale facts fixed**: README demo credential
+  `admin@wasil.ai` → `workspace-admin@wasil.ai` (the seeder deletes the old
+  row — the login page's demo-persona buttons show the new one, verified in
+  browser); "shadcn/ui (New York)" → "(radix-nova preset)" in README + AGENTS;
+  watchdog section rewritten (the 768MB V8 heap cap no longer exists — `:3000`
+  serves the standalone artifact via `serve-production.sh`; log rotation is
+  `dev.log.1` not `dev.log.prev`); AGENTS dict-module count 15 → 18; registry
+  catalog "animated-grid-pattern" → "shimmer-button" (file deleted in
+  ISSUE-092); readiness-checklist D34 → D35 and its §7 "linked from README.md
+  API section" claim made true by adding the `docs/api/` row to the README
+  documentation table; memory-pressure runbook diagnostic dropped the phantom
+  `max-old-space-size` target; constitution A4 CSP pointer corrected to
+  `src/lib/csp.ts`; `next.config.ts` OOM comment lost its stale 768MB clause.
+- **Verification**: `bun run verify` green (lint 0 errors — 20 pre-existing
+  warnings unchanged, tsc 0, 392 passed / 2 todo — identical to baseline);
+  `bun run i18n:check` 1662 = 1662; `bun run tracker:verify` PASS;
+  `bun run mission:reconcile --with-tests` stamp advanced. Browser QA on :3000
+  (running `next dev` fallback — source changes live): landing AR-RTL 1440,
+  demo-login golden path **validating the token-free auth responses
+  end-to-end** (httpOnly `wasil_session` cookie set, dashboard + sidebar +
+  quota render), EN-LTR app 1440, mobile 375/390 zero horizontal overflow,
+  public widget `/chat/public-demo` clean, zero page errors; CSP single-source
+  live-verified via `curl -I`. Evidence: `audit/issue-115-*.png` (6 files).
+- **Independent final review**: reviewer agent (no implementation involvement) inspected
+  the complete staged diff (36 files: 22 modified, 7 added, 7 deleted) and independently
+  re-ran every deterministic gate — verdict **APPROVE-WITH-NITS**; all 4 nits fixed
+  pre-commit (`api.ts` demoLogin stale `token` type, duplicate/mislabeled 375 evidence
+  re-captured, `server-down.md` phantom `dev.log.prev` refs → `dev.log.1`, evidence-file
+  counts corrected). Optional follow-up logged: extend the token-absence pin to
+  register/demo-login bodies (P3).
+
 ## [ISSUE-114] — 2026-11-19 — Documentation audit & streamline: essential core files only (CLOSED)
 
 - **Audited by a 2-agent team** (read-only): content classifier (KEEP/MERGE/DELETE

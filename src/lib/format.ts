@@ -7,10 +7,6 @@ export function fmtNumber(n: number, lang: string): string {
   return new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(n);
 }
 
-export function fmtCompact(n: number, lang: string): string {
-  return new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
-}
-
 export function fmtSAR(n: number, lang: string): string {
   const v = new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n);
   return lang === "ar" ? `${v} ر.س` : `SAR ${v}`;
@@ -36,15 +32,6 @@ export function fmtDateTime(d: string | Date, lang: string): string {
     timeZone: RIYADH,
     day: "numeric",
     month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-}
-
-export function fmtTime(d: string | Date, lang: string): string {
-  const date = typeof d === "string" ? new Date(d) : d;
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", {
-    timeZone: RIYADH,
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);

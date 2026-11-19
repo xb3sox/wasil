@@ -154,7 +154,9 @@ export async function POST(req: NextRequest) {
       await emitAnalyticsEvent({ orgId: result.orgId, eventType: "signup_completed", entityRef: result.user.id });
     }
 
-    const token = await createSession(result.user.id, req.headers.get("user-agent"));
+    // D30 (ISSUE-115): the session lives in the httpOnly cookie ONLY — the
+    // raw token is never echoed in the body (XSS-readable credential).
+    await createSession(result.user.id, req.headers.get("user-agent"));
     // Verification email — fire-and-forget, never blocks or fails signup.
     if (!DEMO_MODE) {
       try {
@@ -175,7 +177,6 @@ export async function POST(req: NextRequest) {
         twoFactorEnabled: false,
         isPlatformAdmin: false,
       },
-      token,
     });
   } catch (e) {
     return handleApiError(e);

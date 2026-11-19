@@ -9,7 +9,8 @@ product scope → `docs/TASKS.md` · what changed → `docs/CHANGELOG.md` · wor
 ## Stack (do not swap without an ADR)
 
 - Next.js 16 App Router + TypeScript 5 · **Bun** (never npm/yarn) · Tailwind 4 CSS-first
-  (`@theme` in `src/app/globals.css` — no tailwind.config) · shadcn/ui (New York) ·
+  (`@theme` in `src/app/globals.css` — no tailwind.config) · shadcn/ui (radix-nova
+  preset) ·
   Prisma 6 + SQLite (`db/custom.db`; URLs resolve relative to `prisma/`) ·
   Zustand + TanStack Query · z-ai-web-dev-sdk (**server-side only** — never import in
   client code). Arabic-first: every user-facing string goes through `src/lib/i18n/`
@@ -55,7 +56,7 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
   `json.ts`, auth via `src/lib/server/auth.ts` (tenant guard on every data route).
 - Do not touch: `.zscripts/` (platform infra), `db/custom.db`, `upload/` (runtime).
 - `docs/archive/` is frozen history — never edit it.
-- i18n: 15 dict modules in `src/lib/i18n/dicts/` — new user-facing strings go in BOTH
+- i18n: 18 dict modules in `src/lib/i18n/dicts/` — new user-facing strings go in BOTH
   `ar` + `en`; `t()` falls back to Arabic.
 - Server guard matrix (`src/lib/server/guard.ts` ↔ `src/components/app/app-shell.tsx`)
   and CSRF proof (D15) are do-not-regress invariants.
@@ -86,7 +87,7 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 - **Internal registry (D25):** `registry/dist/*.json` are GENERATED from live source
   by `bun run registry:build` — never edit dist by hand; edit the component, rerun
   the build. Catalog policy: only self-contained, provenance-carrying blocks
-  reusable outside this repo (today: vendored marquee + animated-grid-pattern).
+  reusable outside this repo (today: vendored marquee + shimmer-button).
   Consume anywhere with the stock CLI:
   `bunx --bun shadcn@latest add registry/dist/wasil-<name>.json` (no server needed).
 - **Forms use the Field grammar** (D24): `FieldGroup`/`Field`/`FieldLabel`/

@@ -24,7 +24,7 @@ pgrep -af dev-watchdog || echo "watchdog NOT running"
 tail -20 dev-watchdog.log            # restart decisions, backoff, grace messages
 
 # 3. Crash evidence: previous boot's log (preserved on every restart), then current.
-tail -30 dev.log.prev 2>/dev/null | rg -i "error|kill|oom" || echo "prev log clean/unavailable"
+tail -30 dev.log.1 2>/dev/null | rg -i "error|kill|oom" || echo "prev log clean/unavailable"
 tail -30 dev.log
 ```
 
@@ -54,6 +54,6 @@ pgrep -af next-server                                                        # e
 
 ## Forensics
 
-- `dev.log.prev` = the log of the boot that died; `dev.log` = current boot.
+- `dev.log.1` = the log of the boot that died (watchdog v5.0 rotation); `dev.log` = current boot.
 - Kernel OOM involvement: `dmesg | rg -i "killed process" | tail -5` → if present,
   continue with [`memory-pressure.md`](./memory-pressure.md).

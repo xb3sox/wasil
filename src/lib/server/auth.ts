@@ -3,7 +3,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { promisify } from "node:util";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
-import { APP_URL } from "./config";
+import { APP_URL, TRUST_PROXY } from "./config";
 import type { AuthUser } from "@/lib/types";
 
 export const SESSION_COOKIE = "wasil_session";
@@ -103,14 +103,19 @@ export function slugify(input: string): string {
  *   drop Lax cookies inside cross-site third-party iframe contexts.
  * - Plain HTTP (local dev / HTTP deployments): SameSite=Lax + no Secure —
  *   browsers silently reject Secure/None cookies over HTTP, which broke login.
+ * x-forwarded-proto is honored only under TRUST_PROXY (F-05 trust model — same
+ * gate as clientIp() in ratelimit.ts; default true behind our gateway, so an
+ * untrusted direct-exposure deployment can't be coaxed into Secure cookies).
  */
 async function cookieFlags(): Promise<{ sameSite: "none" | "lax"; secure: boolean }> {
-  try {
-    const h = await headers();
-    const proto = (h.get("x-forwarded-proto") ?? "http").split(",")[0]?.trim() ?? "http";
-    if (proto === "https") return { sameSite: "none", secure: true };
-  } catch {
-    /* headers() unavailable outside request scope — fall through to HTTP-safe flags */
+  if (TRUST_PROXY) {
+    try {
+      const h = await headers();
+      const proto = (h.get("x-forwarded-proto") ?? "http").split(",")[0]?.trim() ?? "http";
+      if (proto === "https") return { sameSite: "none", secure: true };
+    } catch {
+      /* headers() unavailable outside request scope — fall through to HTTP-safe flags */
+    }
   }
   return { sameSite: "lax", secure: false };
 }

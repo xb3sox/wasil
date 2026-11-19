@@ -6,7 +6,7 @@ Constants live in exactly one place — read them, never trust memory:
 
 ```bash
 rg -n "RSS_LIMIT_KB|BACKOFF_SEC" scripts/dev-watchdog.sh     # guard + backoff defaults
-rg -n "turbopackMemoryLimit|max-old-space-size" next.config.ts package.json
+rg -n "turbopackMemoryLimit" next.config.ts
 ```
 
 Rationale, tuning evidence, incident history: D18 / D18a / D18b in

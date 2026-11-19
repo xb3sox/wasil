@@ -110,13 +110,13 @@ DOCUMENT → DELIVER** — every non-trivial task, in order:
 - **Required:** Stack frozen without an ADR (AGENTS.md §Stack). One primitive system:
   Radix/shadcn only. `z-ai-web-dev-sdk` imported server-side only (allowlist:
   `src/lib/server/**`). Client code fetches same-origin relative paths only (gateway
-  contract); mini-services communicate via `?XTransformPort=<port>`. Security
+  contract); any sandbox mini-service communicates via `?XTransformPort=<port>`. Security
   architecture per ADRs: authorization outside the model (D5), guard matrix (D15),
   quota reserve→settle→release (D16).
 - **Prohibited:** New runtime dependencies without an issue + license check (MIT/ISC/
   Apache-2.0 preferred); a second primitive system; absolute localhost/ported URLs in
   browser code; client-side secrets (`NEXT_PUBLIC_*` only for values meant to be
-  public — CSP in `next.config.ts` assumes it).
+  public — the CSP in `src/lib/csp.ts` assumes it).
 - **Enforcement:** **ESLint gates 1–2** in `eslint.config.mjs` (SDK server-only via
   `no-restricted-imports`; gateway law via `no-restricted-syntax`) — both enabled
   at error level after a verified-clean baseline (ISSUE-097).

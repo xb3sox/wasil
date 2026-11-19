@@ -251,7 +251,7 @@ export const api = {
   auth: {
     me: () => get<MeResponse>("/api/auth/me"),
     login: async (email: string, password: string, code?: string) => {
-      const r = await post<{ user: AuthUser; token: string }>(
+      const r = await post<{ user: AuthUser }>(
         "/api/auth/login",
         code ? { email, password, code } : { email, password },
       );
@@ -260,7 +260,7 @@ export const api = {
       return r.user;
     },
     register: async (data: { email: string; password: string; name: string; orgName?: string; inviteToken?: string }) => {
-      const r = await post<{ user: AuthUser; token: string }>("/api/auth/register", data);
+      const r = await post<{ user: AuthUser }>("/api/auth/register", data);
       return r.user;
     },
     logout: async () => {
@@ -272,7 +272,7 @@ export const api = {
       return { ok: true as const };
     },
     demoLogin: async (role?: string) => {
-      const r = await post<{ user: AuthUser; token: string }>("/api/auth/demo-login", role ? { role } : undefined);
+      const r = await post<{ user: AuthUser }>("/api/auth/demo-login", role ? { role } : undefined);
       return r.user;
     },
     forgotPassword: (email: string) => post<{ ok: true }>("/api/auth/forgot-password", { email }),

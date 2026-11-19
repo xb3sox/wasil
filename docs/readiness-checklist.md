@@ -73,8 +73,8 @@
 
 ## 7. API contract published (ISSUE-033) — ✅ PASS
 
-- `docs/api/`: `public-v1.yaml` + `widget.yaml` + README, linked from
-  `README.md` API section.
+- `docs/api/`: `public-v1.yaml` + `widget.yaml` + README, linked from the
+  README documentation table.
 
 ## 8. External-blocker status table — 🔴 ALL BLOCKED (honest reds)
 
@@ -90,8 +90,9 @@
 
 ## 9. DECISIONS entries (ADR log) — ✅ PASS
 
-- `docs/decisions/DECISIONS.md`: **D1–D34** — every architectural change in the
-  backlog has an ADR; latest D34 (preset re-apply reconciliation, 2026-11-16).
+- `docs/decisions/DECISIONS.md`: **D1–D35** — every architectural change in the
+  backlog has an ADR; latest D35 (Mission Control v2: risk registry + agent
+  registry + trend telemetry, 2026-11-17).
 
 ## 10. Type/lint strictness + container hardening (ISSUE-032/034) — ✅ PASS (harness) / ⬜ UNVERIFIED (container)
 

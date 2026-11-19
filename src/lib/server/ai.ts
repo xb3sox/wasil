@@ -1,7 +1,6 @@
 import "server-only";
 import { chatCompleteStream, getZaiClient, type ChatMessage } from "./ai-provider";
 import { citationsOf, type RetrievedChunk } from "./rag";
-import { parseJson } from "./json";
 import { logError } from "./logger";
 import type { AgentDTO, MessageMeta, WidgetConfig, AgentActions, SseErrorCode } from "@/lib/types";
 
@@ -308,6 +307,3 @@ export function parseDirectives(text: string): {
 }
 
 export { citationsOf };
-export function parseJsonSafe<T>(s: string | null | undefined, fallback: T): T {
-  return parseJson<T>(s, fallback);
-}
