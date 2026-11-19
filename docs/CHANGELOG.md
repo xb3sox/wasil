@@ -1,3 +1,67 @@
+## [ISSUE-111] — 2026-11-19 — Landing copy + visual + layout overhaul: less writing, more visuals (CLOSED)
+
+- **Planned by a 3-agent team** (user directive: copy best practices + fewer
+  words + more visuals + fix poor section layouts): T1-a copy lead (claim
+  budgets: "5 minutes" 4→2, "no code" 4→2, WhatsApp-sandbox 5→3,
+  hidden-fees 4→1; per-key rewrite table), T1-b layout auditor (live
+  1440/375 AR/EN measurement — Testimonials 4/10, Solutions 5/10,
+  Comparison 5/10 the worst; chat bubbles in 5 sections; the comparison
+  table was the only mobile horizontal-swipe surface: 620px in a 343px
+  frame), T1-c creative visual director (per-section code-drawn visual
+  specs, all token-colored + RTL/theme-safe).
+- **Copy wave (−~20% visible words, AR+EN lockstep, parity 1673=1673):**
+  heroSub 24→13 AR words; **7 section subs deleted** (titles self-sufficient);
+  every card string → 4–9-word fragments; comparison cells → short phrases
+  (cmpS* keys) with sr-only capability labels preserving the SR matrix;
+  FAQ answers tightened; finalCta re-verbbed ("أنشئ وكيلك الآن"); footer
+  tagline + meta description de-channelled; **testimonial quotes → one
+  sentence each** (unverifiable traction phrasing removed; disclosure
+  stays). −25 keys deleted, +46 new.
+- **Features bento now demonstrates:** outcomes conversion funnel (3 tinted
+  tiers + count chips, sample-labeled), segmented عربي/EN language pill,
+  knowledge-source chips (links/Q&A/text — deliberately NO upload icon),
+  permission switchboard with the honest OFF row (no marketing messages),
+  AI→human handoff strip with "AI paused" pill, usage-gauge arc +
+  clear-invoice chip.
+- **Comparison → split scorecard:** two panels in one card — Wasil half
+  elevated/brand-tinted with check rows, "global platforms" half flat/muted
+  with minus rows; the mobile swipe-scroll is GONE (panels stack); panels
+  demoted from section→div (no nested landmarks).
+- **How-it-works → build rail:** steps de-carded; each step carries a
+  micro-mock of its real surface (builder form with focused-field caret,
+  source chips, playground exchange + lang pill, site+widget browser mock
+  with locked yourstore.sa pill); BuilderMock retired with zero orphaned
+  dict keys.
+- **Solutions → four storefronts:** per-vertical chart-token industry bands
+  + watermark glyphs + DISTINCT mocks (ecom keeps the page's one remaining
+  scenario chat; realtor a listing card; pro a captured-lead card;
+  appointments a booking confirmation) + success outcome chips — the
+  chat-bubble motif drops from 5 sections to 3.
+- **Pricing → metered ladder:** quota icon strips (agents/messages/sources/
+  members) rendered from PLANS at runtime (cannot drift from plans.ts),
+  GROWTH takes the feature-ring + accent hairline, three stacked footnote
+  blocks consolidated into one quiet row.
+- **Testimonials → quote spread:** featured large-quote card (watermark,
+  accent attribution bar) + five compact hairline rows — the audit's worst
+  section gains a landing point and −124px.
+- **Final CTA → closing exchange:** "متى أقدر أطلق وكيلي؟" → "الآن — خلال
+  5 دقائق على موقعك", "الرسالة التالية لك" caption + resting typing dots,
+  primary CTA becomes a Send button — the visitor's reply IS the conversion.
+- **Hero chat craft:** browser-chrome bar (window dots + locked URL pill —
+  "on YOUR website" context), real bubble tails, mock timestamps, avatar
+  ring + online dot, WhatsApp-echo read-receipt (muted gray, never on the
+  website card). **Rhythm:** py beats varied page-wide (metronome killed),
+  editorial typographic heads on How/Solutions, proof-band tinted icon
+  chips, footer CTA strip retired (FinalCta owns the last ask).
+- **Verification:** verify exit 0 (392/2 todo, lint 0E/20W, tsc clean) ·
+  i18n 1673=1673 · tracker PASS · impeccable detector zero findings ·
+  browser E2E on a temp :3100 dev server (the :3000 surface serves the
+  production artifact per D18b/D23 — next platform publish picks this up):
+  AR/EN × 1440/375 × light/dark, zero horizontal overflow, zero page
+  errors; signup routing, demo-widget open, FAQ accordion all live-verified;
+  mid-page section heights −700px while gaining six new visual systems;
+  3-pass VLM design review (19 viewport screenshots, sections 6–9/10).
+
 ## [FINAL-QA] — 2026-11-18 — Final consistency wave: dual-agent audit, funnel-truth coverage, demo-workspace labeling, touch-target sweep
 
 - **Dual-agent final audit (per "review with subagent" protocol):** F-A

@@ -1,8 +1,14 @@
 "use client";
 
-/* ── Final CTA ───────────────────────────────────────────────────── */
+/* ── Final CTA — "The next message is yours" ───────────────────────
+   The close becomes a conversation the visitor finishes: a two-bubble
+   exchange (customer asks when they can launch; the agent answers now),
+   a caption that frames the primary CTA as the VISITOR'S reply, and a
+   send-shaped button. The product's own grammar (chat) lands the page's
+   emotional peak. Static by law — bubbles and the typing-dots beat never
+   animate (the hero chat owns the motion budget). */
 
-import { ArrowRight, MessageCircle } from "lucide-react";
+import { MessageCircle, SendHorizontal, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShimmerButton } from "@/components/ui/shimmer-button";
 import { cn } from "@/lib/utils";
@@ -12,17 +18,17 @@ import { openDemoWidget, Reveal, SECTION_WRAP } from "./shared";
 export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   return (
-    <section className="border-t border-border/60 py-20 md:py-28">
+    <section className="border-t border-border/60 py-16 md:py-20">
       <div className={SECTION_WRAP}>
         <Reveal>
           <div className="relative rounded-3xl border border-primary/20 bg-primary/5 px-6 py-14 text-center md:py-20">
-            {/* Aurora decorations — grid overlay + drifting glow blobs at
-                opposite corners. Clipped by the inner rounded frame. */}
+            {/* Aurora decorations — grid overlay + spotlight beam + static
+                glows, clipped by the inner rounded frame. All static =
+                reduced-motion safe by construction. */}
             <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
               {/* Spotlight beam — static echo of the hero's (same conic
-                  geometry, no entrance motion): the page closes under the same
-                  light it opened with. Static = reduced-motion safe by
-                  construction. */}
+                  geometry, no entrance motion): the page closes under the
+                  same light it opened with. */}
               <div
                 className="pointer-events-none absolute -top-24 left-1/2 h-[430px] w-[min(720px,110vw)] -translate-x-1/2 blur-xl"
                 style={{
@@ -33,30 +39,42 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 }}
               />
               <div className="grid-pattern absolute inset-0 opacity-30" />
-              {/* Static glows (ISSUE-107): the aurora-drift infinite loop was
-                  a second ambient motion moment against ISSUE-082's law — the
-                  blobs stay, the motion goes (reduced-motion safe by default). */}
+              {/* Static glows (ISSUE-107): the blobs stay, the motion goes. */}
               <div className="absolute -start-24 -top-28 size-80 rounded-full bg-primary/15 blur-3xl" />
               <div className="absolute -bottom-28 -end-24 size-80 rounded-full bg-accent/25 blur-3xl" />
             </div>
             <div className="relative z-10">
               {/* Display step up on md+; tracking-tight pairs with
-                  rtl:tracking-normal per the type-scale law (EN-only
-                  tightening — Arabic letterforms don't track). */}
+                  rtl:tracking-normal per the type-scale law. */}
               <h2 className="text-3xl font-bold text-balance tracking-tight md:text-5xl rtl:tracking-normal">{t("landing.finalTitle")}</h2>
-              <p
-                className={cn(
-                  "mx-auto mt-4 max-w-xl text-base text-muted-foreground",
-                  lang === "ar" ? "leading-loose" : "leading-relaxed",
-                )}
-              >
-                {t("landing.finalSub")}
+
+              {/* The closing exchange — centered, mirror-safe (bubbles use
+                  the established logical-corner grammar). */}
+              <div className="mx-auto mt-7 flex w-fit max-w-xs flex-col items-center gap-2.5">
+                <p className="w-fit max-w-full rounded-2xl rounded-es-md border bg-card px-4 py-2 text-sm leading-relaxed shadow-sm">
+                  {t("landing.finalChatQ")}
+                </p>
+                <p className="ms-auto w-fit max-w-full rounded-2xl rounded-ee-md bg-primary px-4 py-2 text-sm leading-relaxed text-primary-foreground shadow-sm">
+                  {t("landing.finalChatA")}
+                </p>
+              </div>
+
+              {/* The reply framing — the caption + resting typing dots set
+                  up the CTA as the visitor's next message. */}
+              <p className="mt-7 flex items-center justify-center gap-1.5 text-2xs font-semibold text-muted-foreground">
+                <User className="size-3.5" aria-hidden />
+                {t("landing.finalYours")}
               </p>
-              {/* ShimmerButton (vendored @magicui, ISSUE-085): pill geometry now
-                  matches the hero CTA, and the hover-only sweep reads as feedback
-                  — aurora-drift stays this surface's single authored moment.
-                  shadow-lg shadow-primary/25 grounds it like the hero CTA. */}
-              <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <div aria-hidden className="mt-2 flex items-center justify-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-muted-foreground/40" />
+                <span className="size-1.5 rounded-full bg-muted-foreground/70" />
+                <span className="size-1.5 rounded-full bg-muted-foreground" />
+              </div>
+
+              {/* ShimmerButton (vendored @magicui, ISSUE-085): the send icon
+                  completes the composer framing — the button IS the visitor's
+                  reply. Hover-only sweep reads as feedback. */}
+              <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <ShimmerButton
                   shimmerSize="0.25em"
                   className="h-12 px-8 text-base shadow-lg shadow-primary/25"
@@ -64,7 +82,7 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 >
                   {t("landing.finalCta")}
                   {/* No size class — ShimmerButton auto-sizes svg icons like the kit Button. */}
-                  <ArrowRight className="flip-rtl" aria-hidden />
+                  <SendHorizontal className="flip-rtl" aria-hidden />
                 </ShimmerButton>
                 {/* Same shared demo-widget launcher as the hero's "Try the
                     agent" (sections/shared — WAVE-F mirror); falls back to
@@ -81,7 +99,7 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
               </div>
               {/* Micro-trust line — reuses the hero's verified 5-minute fact;
                   no invented claims. */}
-              <p className="mt-5 text-xs text-muted-foreground">{t("landing.trustReady")}</p>
+              <p className={cn("mt-5 text-xs text-muted-foreground", lang === "ar" && "leading-loose")}>{t("landing.trustReady")}</p>
             </div>
           </div>
         </Reveal>

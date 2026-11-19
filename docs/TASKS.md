@@ -67,7 +67,7 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 - [B] Native iOS/Android shells — cannot be built/published from this environment (no Xcode/Play toolchain, no store accounts)
 
 ### SLICE J — Marketing & administration
-- [x] Arabic-first landing (hero + animated chat mock, differentiators, how-it-works, solutions, SAR pricing, FAQ, legal dialogs marked DRAFT)
+- [x] Arabic-first landing (hero + animated chat mock with browser chrome/tails/timestamps, proof chips band, visual-first bento — every feature tile demonstrates, build rail with per-step micro-mocks, four solution storefronts with per-vertical mocks + outcome chips, split comparison scorecard, metered pricing with PLANS-driven quota strips, quote-spread testimonials, closing chat exchange; copy ≈20% lighter with claim budgets enforced, editorial heads + varied rhythm beats; SAR pricing, FAQ, legal dialogs marked DRAFT)
 - [x] Public demo agent wired to the landing page (real AI chat for visitors)
 - [x] Settings: workspace, team, data controls (JSON export, destructive delete with typed confirmation, retention), audit log viewer
 

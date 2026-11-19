@@ -1,28 +1,27 @@
 "use client";
 
-/* ── Testimonials (mid-page proof — disclosed illustrative personas) ── */
+/* ── Testimonials — the quote spread (disclosed illustrative personas) ──
+   The old 3×2 grid of six identical cards was the audit's worst section
+   (score 4: "no landing point, no reason to scan past card 2"). Now one
+   FEATURED quote (large type, quote watermark, accent attribution) plays
+   against five compact hairline rows in a single quiet container —
+   asymmetry gives the eye a landing point and halves the section height.
 
-// ISSUE-108 D36c: the persona quotes moved out of the hero-adjacent proof
-// band to here, mid-page (R1 research: re-seed proof in the middle of the
-// scroll, where doubts about "will this work for a business like mine"
-// actually arise). Static 3×2 grid — no marquee, no autoplay; with nothing
-// moving, the old WCAG 2.2.2 pause control is unnecessary machinery.
-//
-// Honesty law: these are illustrative personas, not verifiable customers.
-// landing.trustNote renders directly under the grid it governs — never
-// unlabeled. No star ratings: a fabricated 5/5 on an invented persona is
-// a claim with no shipped behavior behind it.
+   Honesty law: illustrative personas, not verifiable customers. The
+   trustNote disclosure renders directly under the grid it governs — never
+   unlabeled. No star ratings: a fabricated 5/5 on an invented persona is a
+   claim with no shipped behavior behind it. */
 
 import { Quote } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { TRUST_QUOTES } from "@/lib/i18n/dicts/marketing";
+import { cn } from "@/lib/utils";
 import { Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 
 // Initials for the persona avatar fallback (first letters of the first two
 // words — decorative only; the real name sits right beside it). Works for
-// Arabic and Latin names alike. Ported verbatim from the retired marquee.
+// Arabic and Latin names alike.
 function initialsOf(name: string): string {
   return name
     .split(/\s+/)
@@ -33,41 +32,86 @@ function initialsOf(name: string): string {
 
 export function Testimonials() {
   const { t, lang } = useI18n();
+  // First quote is the featured voice; the remaining five render as compact
+  // rows (the array order is stable — the e-commerce owner leads).
+  const [featured, ...rest] = TRUST_QUOTES;
   return (
     // Paper band in the page rhythm (showcase above is muted, comparison
-    // below is muted — this keeps the strict alternation unbroken).
-    <section className="py-20 md:py-28">
+    // below is muted — strict alternation). A MINOR beat: the quiet trust
+    // moment between two loud sections.
+    <section className="py-14 md:py-20">
       <div className={SECTION_WRAP}>
         <SectionHead
           eyebrow={t("landing.testiEyebrow")}
           title={t("landing.testiTitle")}
-          sub={t("landing.testiSub")}
         />
-        <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {TRUST_QUOTES.map((q, i) => (
-            <Reveal key={q.role.en} delay={Math.min(i * 0.06, 0.18)} className="h-full">
-              <figure className={cn(TILE_SURFACE, "flex h-full flex-col p-6")}>
-                <Quote className="size-5 text-primary/50" aria-hidden />
-                <blockquote className="mt-3 flex-1 text-sm leading-relaxed text-muted-foreground">
-                  {q.quote[lang]}
-                </blockquote>
-                {/* Persona row: initials Avatar (no fabricated photos — the
-                    honesty note below still governs) + stacked name/role for
-                    a clear attribution hierarchy in both languages. */}
-                <figcaption className="mt-4 flex items-center gap-3 text-sm">
-                  <Avatar className="size-9 border">
+        <div className="mt-8 grid gap-4 md:gap-6 lg:grid-cols-5">
+          {/* ── Featured quote ── */}
+          <Reveal className="lg:col-span-3">
+            <figure
+              className={cn(
+                TILE_SURFACE,
+                "relative flex h-full flex-col border-primary/20 bg-primary/[0.04] p-8",
+              )}
+            >
+              {/* Oversized quote watermark — layered depth, logical end inset
+                  so it mirrors in RTL. */}
+              <Quote aria-hidden className="absolute end-6 top-6 size-14 text-primary/10" />
+              <blockquote
+                className={cn(
+                  "flex-1 text-lg font-medium text-foreground/90 md:text-xl",
+                  lang === "ar" ? "leading-loose" : "leading-relaxed",
+                )}
+              >
+                {featured.quote[lang]}
+              </blockquote>
+              {/* Attribution — the inline-start accent bar ties the persona
+                  row to the quote above it. */}
+              <figcaption className="mt-6 flex items-center gap-3 border-s-2 border-primary/20 ps-4">
+                <Avatar className="size-10 border">
+                  <AvatarFallback className="bg-primary/10 text-sm font-bold text-primary">
+                    {initialsOf(featured.name[lang])}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold">{featured.name[lang]}</span>
+                  <span className="block text-2xs font-medium uppercase tracking-widest text-muted-foreground rtl:tracking-normal">
+                    {featured.role[lang]}
+                  </span>
+                </span>
+              </figcaption>
+            </figure>
+          </Reveal>
+
+          {/* ── Compact voice rows ── five personas in one divided
+              container; each row is a flex-1 voice, not a card. */}
+          <Reveal delay={0.07} className="lg:col-span-2">
+            <div className="flex h-full flex-col divide-y divide-border/70 rounded-2xl border bg-card">
+              {rest.map((q) => (
+                <figure key={q.role.en} className="flex flex-1 items-start gap-3 px-5 py-4">
+                  <Avatar className="size-9 shrink-0 border">
                     <AvatarFallback className="bg-primary/10 text-xs font-bold text-primary">
                       {initialsOf(q.name[lang])}
                     </AvatarFallback>
                   </Avatar>
-                  <span className="min-w-0">
-                    <span className="block font-bold">{q.name[lang]}</span>
-                    <span className="block text-xs text-muted-foreground">{q.role[lang]}</span>
-                  </span>
-                </figcaption>
-              </figure>
-            </Reveal>
-          ))}
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm font-bold">
+                      {q.name[lang]}
+                      <span className="text-xs font-normal text-muted-foreground">· {q.role[lang]}</span>
+                    </p>
+                    <blockquote
+                      className={cn(
+                        "mt-1 text-xs text-muted-foreground",
+                        lang === "ar" ? "leading-loose" : "leading-relaxed",
+                      )}
+                    >
+                      {q.quote[lang]}
+                    </blockquote>
+                  </div>
+                </figure>
+              ))}
+            </div>
+          </Reveal>
         </div>
         {/* Honesty label — adjacent to the grid it governs, at the caption
             legibility floor. */}

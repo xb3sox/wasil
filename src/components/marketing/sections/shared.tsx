@@ -4,8 +4,8 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { FileText, Globe, MessageCircleQuestion, Plus, type LucideIcon } from "lucide-react";
 import { IconChip } from "@/components/shared/ui-bits";
-import type { LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
@@ -116,6 +116,7 @@ export function SectionHead({
   title,
   sub,
   align = "center",
+  variant = "pill",
 }: {
   eyebrow: string;
   title: string;
@@ -123,6 +124,10 @@ export function SectionHead({
   /** "start" = editorial layouts (showcase, proof band) — head reads from the
       inline-start edge; "center" is the classic stacked-section head. */
   align?: "center" | "start";
+  /** "editorial" swaps the Badge pill for a typographic eyebrow — a second
+      head grammar so the page's sections stop sharing one look (the pill
+      variant stays the default for classic stacked sections). */
+  variant?: "pill" | "editorial";
 }) {
   const { lang } = useI18n();
   return (
@@ -134,10 +139,16 @@ export function SectionHead({
           : "text-start",
       )}
     >
-      {/* shadcn Badge with the `soft` variant — was a hand-rolled chip span. */}
-      <Badge variant="soft" className="rounded-full px-3 py-1 font-bold">
-        {eyebrow}
-      </Badge>
+      {variant === "editorial" ? (
+        <p className="text-xs font-bold uppercase tracking-widest text-primary rtl:tracking-normal">
+          {eyebrow}
+        </p>
+      ) : (
+        /* shadcn Badge with the `soft` variant — was a hand-rolled chip span. */
+        <Badge variant="soft" className="rounded-full px-3 py-1 font-bold">
+          {eyebrow}
+        </Badge>
+      )}
       <h2
         className={cn(
           "mt-3 text-3xl font-bold text-balance md:text-4xl",
@@ -180,13 +191,17 @@ export function StatTile({
         className,
       )}
     >
-      {Icon ? <Icon className="size-5 text-primary" aria-hidden /> : null}
-      {/* AR numerals stay Latin (U+200E pattern lives in the dicts); text-3xl
+      {Icon ? (
+        <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <Icon className="size-4.5" aria-hidden />
+        </span>
+      ) : null}
+      {/* AR numerals stay Latin (U+200E pattern lives in the dicts); text-2xl
           keeps 390px single-column wraps to one line for the four facts. */}
-      <p className="text-3xl font-bold tracking-tight md:text-4xl rtl:tracking-normal">
+      <p className="text-2xl font-bold tracking-tight tabular-nums md:text-3xl rtl:tracking-normal">
         {value}
       </p>
-      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground md:text-sm">{label}</p>
     </div>
   );
 }
@@ -225,4 +240,56 @@ export function GlyphStep({
 export function IconTile({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
   // Delegates to the shared IconChip (ISSUE-059) — one chip grammar everywhere.
   return <IconChip icon={Icon} size="lg" className={cn("rounded-xl", className)} />;
+}
+
+/** Segmented عربي/EN pill — the bilingual-toggle mock. Static by law (the
+ *  hero chat owns the page's motion); shared by the features bento and the
+ *  how-it-works playground mock so the control looks identical in both. */
+export function LangPill() {
+  const { t } = useI18n();
+  return (
+    <div
+      role="img"
+      aria-label={t("landing.bentoLangAria")}
+      className="flex w-fit rounded-full border bg-background p-1"
+    >
+      <span className="rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">
+        {t("landing.bentoSegAr")}
+      </span>
+      <span className="px-3 py-1 text-xs font-bold text-muted-foreground">
+        {t("landing.bentoSegEn")}
+      </span>
+    </div>
+  );
+}
+
+/** Knowledge-source chips mock — the REAL source types the product ships
+ *  (links, Q&A pairs, pasted text — deliberately NO file-upload icon: the
+ *  feature does not exist yet, honesty law). The dashed add-chip closes the
+ *  row like the builder's own source picker. Shared by the features bento
+ *  and the how-it-works teach step. */
+export function SourceChips() {
+  const { t } = useI18n();
+  const chips: { icon: LucideIcon; key: string }[] = [
+    { icon: Globe, key: "landing.bentoSrcWeb" },
+    { icon: MessageCircleQuestion, key: "landing.bentoSrcQa" },
+    { icon: FileText, key: "landing.bentoSrcText" },
+  ];
+  return (
+    <div className="flex flex-wrap gap-2">
+      {chips.map((c) => (
+        <span
+          key={c.key}
+          className="flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-1.5 text-2xs font-semibold"
+        >
+          <c.icon className="size-3.5 shrink-0 text-primary" aria-hidden />
+          {t(c.key)}
+        </span>
+      ))}
+      <span className="flex items-center gap-1.5 rounded-full border border-dashed px-2.5 py-1.5 text-2xs font-medium text-muted-foreground">
+        <Plus className="size-3.5 shrink-0" aria-hidden />
+        {t("landing.bentoSrcAdd")}
+      </span>
+    </div>
+  );
 }

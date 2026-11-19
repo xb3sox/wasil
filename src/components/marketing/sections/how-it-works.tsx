@@ -1,86 +1,144 @@
 "use client";
 
-/* ── How it works — steps + real product mock ────────────────────── */
+/* ── How it works — the build rail with per-step micro-mocks ───────
+   ISSUE-108 made this a split layout (4 step cards + one big BuilderMock);
+   the audit still read it as "7 tiles, 5 long text runs". Now the steps are
+   UNBOXED rail items (numeral chip + title + one-line desc) and each step
+   carries a micro-mock of that step's actual surface — builder form, source
+   chips, playground exchange, site+widget. The mocks are the only boxed
+   surfaces; the retired BuilderMock's content is distributed across them
+   (no orphaned dict keys). Static by law (ISSUE-089) — mocks show, never
+   play. */
 
-// ISSUE-108: the section was the page's weakest visually (four uniform
-// numbered text cards, zero product UI — R2 audit). Now a split layout:
-// the four steps run as a compact vertical timeline (start-edge spine at
-// every breakpoint — the old desktop rail only decorated a 4-across row),
-// and the right half is a static mock of the actual builder: filled wizard
-// fields, the step-3 playground exchange, and the publish state. Static by
-// law (ISSUE-089) — the mock shows, it never plays.
-
-import { Bot, FlaskConical, FolderUp, PenLine, Rocket, Sparkles, type LucideIcon } from "lucide-react";
+import {
+  Bot,
+  FlaskConical,
+  Link2,
+  Lock,
+  MessageCircle,
+  PenLine,
+  Rocket,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { GlyphStep, IconTile, Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
+import { GlyphStep, IconTile, LangPill, Reveal, SECTION_WRAP, SectionHead, SourceChips } from "./shared";
 
 const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
   { icon: PenLine, titleKey: "landing.howStep1Title", descKey: "landing.howStep1Desc" },
-  { icon: FolderUp, titleKey: "landing.howStep2Title", descKey: "landing.howStep2Desc" },
+  { icon: Link2, titleKey: "landing.howStep2Title", descKey: "landing.howStep2Desc" },
   { icon: FlaskConical, titleKey: "landing.howStep3Title", descKey: "landing.howStep3Desc" },
   { icon: Rocket, titleKey: "landing.howStep4Title", descKey: "landing.howStep4Desc" },
 ];
 
-/** Static builder mock — every label resolves from the dict (howMock* keys),
- *  mirroring the real wizard surfaces: business name + goal fields, the
- *  playground Q/A (the section's live step), and the ready-to-publish state. */
-function BuilderMock() {
+/** Step 1 micro-mock — the builder form: chrome strip (badge + 4-dot
+ *  progress, step 3 active — the wizard's live step) over two fields: one
+ *  filled, one FOCUSED (ring + a static 1px caret). Every label resolves
+ *  from the howMock* dict keys. */
+function BuilderFormMock() {
   const { t } = useI18n();
   return (
-    <div className={cn(TILE_SURFACE, "p-6")}>
-      {/* Builder chrome: badge + current step + 4-dot progress (step 3 active). */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <IconTile icon={Bot} />
-          <div>
-            <p className="text-sm font-bold">{t("landing.howMockBadge")}</p>
-            <p className="text-xs text-muted-foreground">{t("landing.howMockStep")}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5" aria-hidden>
+    <div className="overflow-hidden rounded-xl border bg-background">
+      <div className="flex items-center gap-2 border-b border-border/60 bg-muted/40 px-3 py-2">
+        <Bot className="size-3.5 shrink-0 text-primary" aria-hidden />
+        <p className="min-w-0 truncate text-2xs font-bold">{t("landing.howMockBadge")}</p>
+        <span className="ms-auto flex shrink-0 items-center gap-1" aria-hidden>
           {[0, 1, 2, 3].map((d) => (
-            <span
-              key={d}
-              className={cn("size-2 rounded-full", d < 3 ? "bg-primary" : "bg-border")}
-            />
+            <span key={d} className={cn("size-1.5 rounded-full", d < 3 ? "bg-primary" : "bg-border")} />
           ))}
-        </div>
+        </span>
       </div>
-
-      {/* Steps 1–2 recap: filled read-only fields (input-look, not inputs —
-          nothing here is editable; decorative mock, clearly framed as such). */}
-      <div className="mt-5 grid gap-3">
-        <div className="rounded-xl border bg-background px-3.5 py-2.5">
-          <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockNameLabel")}</p>
-          <p className="mt-1 text-sm font-medium">{t("landing.howMockNameValue")}</p>
+      <div className="flex flex-col gap-2 p-3">
+        <div className="rounded-lg border bg-card px-2.5 py-1.5">
+          <p className="text-2xs font-medium text-muted-foreground">{t("landing.howMockNameLabel")}</p>
+          <p className="mt-0.5 truncate text-xs font-medium">{t("landing.howMockNameValue")}</p>
         </div>
-        <div className="rounded-xl border bg-background px-3.5 py-2.5">
-          <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockGoalLabel")}</p>
-          <p className="mt-1 text-sm font-medium">{t("landing.howMockGoalValue")}</p>
-        </div>
-      </div>
-
-      {/* Step 3 — the playground exchange (conversation-card grammar: customer
-          bubble at inline-start, agent reply at inline-end tinted primary). */}
-      <div className="mt-5 rounded-xl border border-primary/20 bg-primary/5 p-4">
-        <div className="flex flex-col gap-2.5">
-          <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
-            {t("landing.howMockPlayQ")}
-          </p>
-          <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
-            {t("landing.howMockPlayA")}
+        <div className="rounded-lg border bg-card px-2.5 py-1.5 ring-2 ring-primary/30">
+          <p className="text-2xs font-medium text-muted-foreground">{t("landing.howMockGoalLabel")}</p>
+          <p className="mt-0.5 flex items-center gap-1 text-xs font-medium">
+            {t("landing.howMockGoalValue")}
+            {/* Static caret — a focus affordance without motion. */}
+            <span aria-hidden className="inline-block h-3.5 w-px self-stretch bg-primary" />
           </p>
         </div>
       </div>
+    </div>
+  );
+}
 
-      {/* Step 4 preview — publish-ready state. */}
-      <div className="mt-5 flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/10 px-3.5 py-2.5">
-        <Rocket className="size-4 shrink-0 text-success" aria-hidden />
-        <p className="text-sm font-semibold">{t("landing.howMockPubState")}</p>
+/** Step 3 micro-mock — the playground: current-step caption, the bilingual
+ *  pill (shared with the features bento), and the Q/A exchange. */
+function PlaygroundMock() {
+  const { t } = useI18n();
+  return (
+    <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-2xs font-semibold text-muted-foreground">{t("landing.howMockStep")}</p>
       </div>
+      <div className="mt-2.5">
+        <LangPill />
+      </div>
+      <div className="mt-3 flex flex-col gap-2">
+        <p className="w-fit max-w-[90%] rounded-2xl rounded-es-md border bg-card px-3 py-1.5 text-xs leading-relaxed shadow-sm">
+          {t("landing.howMockPlayQ")}
+        </p>
+        <p className="ms-auto w-fit max-w-[90%] rounded-2xl rounded-ee-md bg-primary px-3 py-1.5 text-xs leading-relaxed text-primary-foreground">
+          {t("landing.howMockPlayA")}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** Step 4 micro-mock — the site + widget: a mini browser (chrome bar with
+ *  window dots + a locked URL pill, wireframe content bars) with the widget
+ *  launcher pinned at the bottom-end corner; publish-ready state + the
+ *  honest WhatsApp sandbox chip below. */
+function PublishMock() {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="relative overflow-hidden rounded-xl border bg-background pb-8">
+        <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-3 py-2">
+          <span className="flex shrink-0 items-center gap-1" aria-hidden>
+            <span className="size-1.5 rounded-full bg-border" />
+            <span className="size-1.5 rounded-full bg-border" />
+            <span className="size-1.5 rounded-full bg-border" />
+          </span>
+          <span
+            dir="ltr"
+            className="mx-auto flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-3xs text-muted-foreground"
+          >
+            <Lock className="size-2.5 shrink-0" aria-hidden />
+            {t("landing.heroUrlPill")}
+          </span>
+        </div>
+        <div className="flex flex-col gap-2 p-3" aria-hidden>
+          <span className="h-2 w-2/3 rounded bg-muted" />
+          <span className="h-2 w-1/2 rounded bg-muted" />
+          <span className="h-2 w-3/5 rounded bg-muted" />
+        </div>
+        {/* Widget launcher — pinned with logical end inset; the reserved
+            pb-8 keeps it clear of the wireframe bars. */}
+        <span
+          aria-hidden
+          className="absolute bottom-2 end-2 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md"
+        >
+          <MessageCircle className="size-4" />
+        </span>
+      </div>
+      <p className="flex items-center gap-1.5 rounded-lg border border-success/25 bg-success/10 px-2.5 py-1.5 text-2xs font-semibold text-success">
+        <Rocket className="size-3 shrink-0" aria-hidden />
+        {t("landing.howMockPubState")}
+      </p>
+      <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
+        <MessageCircle className="size-3 shrink-0 text-primary" aria-hidden />
+        {t("landing.floatWhatsapp")}
+        {/* Muted dot — sandbox state, never success green (honesty law). */}
+        <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />
+      </p>
     </div>
   );
 }
@@ -89,56 +147,55 @@ export function HowItWorks() {
   const { t } = useI18n();
   return (
     /* Contrast band (DESIGN-DECISIONS §1.1): sits on bg-muted/40, so no top
-       hairline — the band itself marks the paper→band transition. */
+       hairline — the band itself marks the paper→band transition. A MAJOR
+       beat in the page rhythm (kept at py-20/28 while neighbors tightened). */
     <section
       id="how"
       tabIndex={-1}
       className="scroll-mt-24 bg-muted/40 py-20 md:py-28"
     >
       <div className={SECTION_WRAP}>
-        <SectionHead eyebrow={t("landing.howEyebrow")} title={t("landing.howTitle")} sub={t("landing.howSub")} />
-        <div className="mt-12 grid items-start gap-6 lg:grid-cols-2 lg:gap-10">
-          {/* Left — the four steps as a vertical timeline. The start-edge
-              dashed spine chains the step chips top-to-bottom in the reading
-              direction at EVERY breakpoint (the old desktop-only horizontal
-              rail is gone — one grammar, no breakpoint switch). */}
-          <ol className="grid gap-4 border-s-2 border-dashed border-primary/20 ps-6">
-            {STEPS.map((step, i) => (
-              <li key={step.titleKey}>
-                <Reveal delay={i * 0.08} className="h-full">
-                  <article className={cn(TILE_SURFACE, "flex items-start gap-4 p-5")}>
-                    {/* GlyphStep carries the numeral + "/ total" ghost — the h3
-                        never repeats the number (WAVE-F). Numerals stay Latin
-                        (direction-neutral; matches fmtNumber's
-                        ar-SA-u-nu-latn convention). */}
-                    <GlyphStep index={i + 1} total={STEPS.length} className="shrink-0" />
-                    <div className="min-w-0">
-                      <h3 className="text-base font-bold md:text-lg">{t(step.titleKey)}</h3>
-                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
-                    </div>
-                  </article>
-                </Reveal>
-              </li>
-            ))}
-          </ol>
-          {/* Right — the builder mock (visual anchor; sticky-ish calm: it
-              simply sits, staggered after the steps). */}
-          <Reveal delay={0.12} className="lg:sticky lg:top-24">
-            <BuilderMock />
-          </Reveal>
-        </div>
+        {/* Editorial head — the second head grammar (typographic eyebrow,
+            start-aligned) breaks the pill+H2 monotony of seven sections. */}
+        <SectionHead
+          align="start"
+          variant="editorial"
+          eyebrow={t("landing.howEyebrow")}
+          title={t("landing.howTitle")}
+        />
+        {/* The build rail: four unboxed steps, each with its boxed micro-mock.
+            md pairs 2×2; lg runs 4-across so the whole mechanism reads in one
+            band. GlyphStep's "n / 4" carries the sequence — no connector line
+            to mirror or breakpoint-switch. */}
+        <ol className="mt-10 grid gap-x-5 gap-y-8 md:grid-cols-2 lg:grid-cols-4">
+          {STEPS.map((step, i) => (
+            <li key={step.titleKey} className="flex flex-col">
+              <Reveal delay={i * 0.07} className="flex h-full flex-col">
+                <div className="flex items-center gap-3">
+                  <GlyphStep index={i + 1} total={STEPS.length} />
+                  <step.icon className="size-4.5 text-muted-foreground" aria-hidden />
+                </div>
+                <h3 className="mt-3 text-base font-bold md:text-lg">{t(step.titleKey)}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
+                <div className="mt-4">
+                  {i === 0 ? <BuilderFormMock /> : null}
+                  {i === 1 ? <SourceChips /> : null}
+                  {i === 2 ? <PlaygroundMock /> : null}
+                  {i === 3 ? <PublishMock /> : null}
+                </div>
+              </Reveal>
+            </li>
+          ))}
+        </ol>
         {/* Inline conversion strip (O4 — the hero→comparison stretch carried
-            zero conversion points, UX-RESEARCH §4): the section takes NO
-            onAuth prop, so the CTA is a next/link to /login?mode=signup —
-            SPA-navigates like every other CTA on the page (A1-12) while still
-            rendering a real anchor: deep-linkable, middle-clickable,
-            consistent with the redesign's anchor law. buttonVariants
-            (comparison.tsx import pattern) with pill geometry echoing the
-            hero/comparison CTAs (h-11 rounded-full). */}
+            zero conversion points): next/link to /login?mode=signup —
+            SPA-navigates like every other CTA on the page (A1-12) while
+            rendering a real anchor (deep-linkable, middle-clickable).
+            buttonVariants with pill geometry echoing the hero CTAs. */}
         <Reveal className="mt-10 md:mt-12">
           <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border bg-card px-6 py-5 sm:flex-row sm:items-center">
             <div className="flex items-center gap-3">
-              <IconTile icon={Sparkles} />
+              <IconTile icon={FlaskConical} />
               <p className="text-sm font-medium md:text-base">{t("landing.howCtaLine")}</p>
             </div>
             <Link

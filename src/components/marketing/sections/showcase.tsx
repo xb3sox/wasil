@@ -62,7 +62,6 @@ export function Showcase() {
               align="start"
               eyebrow={t("landing.showEyebrow")}
               title={t("landing.showTitle")}
-              sub={t("landing.showSub")}
             />
             {/* Channel rows — one consistent accent treatment: an
                 inline-start brand bar per row (logical border-s, RTL-safe). */}

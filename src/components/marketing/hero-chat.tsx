@@ -9,6 +9,8 @@ import {
   BadgeCheck,
   BookOpen,
   CalendarCheck,
+  CheckCheck,
+  Lock,
   MessageCircle,
   SendHorizontal,
   Sparkles,
@@ -25,12 +27,14 @@ interface ScriptLine {
   textKey: string;
   citeKey?: string;
   badgeKey?: string;
+  /** Optional mock timestamp rendered under the bubble (chat-app grammar). */
+  timeKey?: string;
 }
 
 const SCRIPT: readonly ScriptLine[] = [
-  { from: "customer", textKey: "landing.chatQ1" },
+  { from: "customer", textKey: "landing.chatQ1", timeKey: "landing.heroTimeA" },
   { from: "ai", textKey: "landing.chatA1", citeKey: "landing.chatCite" },
-  { from: "customer", textKey: "landing.chatQ2" },
+  { from: "customer", textKey: "landing.chatQ2", timeKey: "landing.heroTimeB" },
   { from: "ai", textKey: "landing.chatA2", badgeKey: "landing.chatLeadBadge" },
 ] as const;
 
@@ -65,15 +69,33 @@ function Bubble({
     // QA S2: 85% clipped the AI replies' last line into a 3rd/4th wrap and
     // starved the feed of headroom — 90% fits the full scripted copy in the
     // same two lines, so no bubble ever gets its lines cut by the feed edge.
-    "max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
+    "relative max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm",
     // Match the real surfaces: visitor (customer) sits at inline-start in a
     // neutral bubble; the agent/bot sits at inline-end in the brand color.
     isCustomer
       ? "self-start rounded-es-md border bg-card text-card-foreground"
       : "self-end rounded-ee-md bg-primary text-primary-foreground",
   );
+  // Chat tail — a rotated square at the bubble's bottom-inline corner
+  // (craft pass: real tails instead of the flat stub corner). The customer
+  // tail carries the border on its two outward faces; the AI tail is a solid
+  // brand fill. -bottom-[5px] lands inside the feed's 10px gap.
+  const tail = (
+    <span
+      aria-hidden
+      className={cn(
+        "absolute -bottom-[5px] size-2.5 rotate-45 rounded-[2px]",
+        isCustomer ? "start-3 border-b border-s bg-card" : "end-3 bg-primary",
+      )}
+    />
+  );
   if (!animate) {
-    return <div className={bubbleClass}>{children}</div>;
+    return (
+      <div className={bubbleClass}>
+        {children}
+        {tail}
+      </div>
+    );
   }
   return (
     <motion.div
@@ -83,6 +105,7 @@ function Bubble({
       className={bubbleClass}
     >
       {children}
+      {tail}
     </motion.div>
   );
 }
@@ -241,6 +264,10 @@ export function HeroChat() {
         <div className="flex flex-col gap-1.5 p-3 pb-12">
           <p className="w-fit max-w-[80%] rounded-xl rounded-es-sm bg-muted px-2.5 py-1.5 text-xs leading-relaxed">
             {t("landing.heroEchoWaQ")}
+            {/* WhatsApp read-receipt grammar — the customer's message shows
+                the delivered double-check (muted gray, WhatsApp-style; NEVER
+                on the website card where it would be a false affordance). */}
+            <CheckCheck className="ms-1 inline size-3 text-muted-foreground" aria-hidden />
           </p>
           <p className="ms-auto w-fit max-w-[80%] rounded-xl rounded-ee-sm bg-primary/15 px-2.5 py-1.5 text-xs leading-relaxed">
             {t("landing.heroEchoWaA")}
@@ -254,10 +281,38 @@ export function HeroChat() {
         role="img"
         className="relative z-10 -mt-8 overflow-hidden rounded-2xl border bg-card shadow-2xl"
       >
+        {/* Browser chrome (craft pass) — window dots + a locked URL pill
+            frame the mock as "on YOUR website", the context the card was
+            missing. Decorative (aria-hidden); the pill is a Latin run
+            (dir=ltr) inside RTL. */}
+        <div aria-hidden className="flex items-center gap-1.5 border-b bg-muted/40 px-4 py-2">
+          <span className="flex shrink-0 items-center gap-1">
+            <span className="size-2 rounded-full bg-border" />
+            <span className="size-2 rounded-full bg-border" />
+            <span className="size-2 rounded-full bg-border" />
+          </span>
+          <span className="w-[22px] shrink-0" />
+          <span
+            dir="ltr"
+            className="mx-auto flex items-center gap-1 rounded-full border bg-card px-2.5 py-0.5 text-2xs text-muted-foreground"
+          >
+            <Lock className="size-2.5 shrink-0" />
+            {t("landing.heroUrlPill")}
+          </span>
+          <span className="w-[22px] shrink-0" />
+        </div>
+
         {/* Chat header */}
         <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-            <Sparkles className="size-5" />
+          {/* Agent avatar — ring + a success online dot with a card-colored
+              cutout (craft pass). */}
+          <span className="relative flex size-10 shrink-0">
+            <span className="flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm ring-2 ring-primary/20">
+              <Sparkles className="size-5" />
+            </span>
+            <span className="absolute -bottom-0.5 -end-0.5 flex size-3.5 items-center justify-center rounded-full bg-card">
+              <span className="size-2 rounded-full bg-success" />
+            </span>
           </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">{t("landing.chatAgentName")}</p>
@@ -307,6 +362,18 @@ export function HeroChat() {
                   </span>
                 ) : null}
               </Bubble>
+              {/* Mock timestamp — chat-app grammar under the bubble (craft
+                  pass); static text, mounts with its line. */}
+              {line.timeKey ? (
+                <span
+                  className={cn(
+                    "text-3xs tabular-nums text-muted-foreground",
+                    line.from === "customer" ? "self-start" : "self-end",
+                  )}
+                >
+                  {t(line.timeKey)}
+                </span>
+              ) : null}
               {line.badgeKey ? (
                 <motion.span
                   initial={animate ? { opacity: 0, y: 8 } : false}

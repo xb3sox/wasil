@@ -27,7 +27,7 @@ export function Faq() {
     <section
       id="faq"
       tabIndex={-1}
-      className="scroll-mt-24 bg-muted/40 py-20 md:py-28"
+      className="scroll-mt-24 bg-muted/40 py-16 md:py-24"
     >
       <div className={SECTION_WRAP}>
         {/* faqSub moved out of the head: it is the escape-hatch line, so it
