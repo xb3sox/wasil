@@ -10,16 +10,18 @@ import { useI18n } from "@/lib/i18n";
 import { HeroChat } from "./hero-chat";
 import { openDemoWidget } from "./sections/shared";
 
-// Proof chips under the CTAs — exactly three (Quick-Wins pass): the setup
-// promise (trustReady), the bilingual differentiator (trustBilingual), the
-// no-code mechanism (trustNoCode). trustNoCard is DROPPED here — it repeats
-// verbatim in FinalCta; trial/pricing facts are owned by the proof band and
-// the pricing section (no duplicate adjacency, docs/archive/UX-RESEARCH.md
-// §6.3). Dict keys stay untouched.
+// Proof chips under the CTAs — exactly three. ISSUE-117 swap: the old trio
+// (5-minute / bilingual / no-code) duplicated the facts band DIRECTLY below
+// (fact1 "5 دقائق", fact3 "عربي + إنجليزي") — adjacent-adjacent repetition,
+// the exact violation the no-duplicate-adjacency law exists for. The new
+// trio is the canonical SaaS objection set (price-to-try / skill / cost):
+// no-card (FinalCta's far-bottom repeat is a funnel bookend, not adjacency),
+// no-code (unique), free trial (owned mid-page by the pricing banner only).
+// Dict keys stay untouched.
 const TRUST_KEYS = [
-  "landing.trustReady",
-  "landing.trustBilingual",
+  "landing.trustNoCard",
   "landing.trustNoCode",
+  "landing.trustTrial",
 ] as const;
 
 export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {

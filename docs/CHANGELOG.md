@@ -1,3 +1,33 @@
+## [ISSUE-117] — 2026-11-19 — Global positioning + landing polish (CLOSED)
+
+- **De-market-bound the identity** (7 bilingual key pairs): heroBadge
+  "سعودية أولًا 🇸🇦" → "من السعودية إلى العالم 🌍" / "Saudi-first" → "From
+  Saudi Arabia to the world"; heroTitle2 "لمسة سعودية" → "بالعربية الفصحى
+  والإنجليزية" / "Saudi touch" → "in Arabic & English"; metaDescription,
+  trustPricing, cmpS2W currency-neutralized; faqQ1 "اللهجة السعودية" →
+  "اللهجات العربية"; showWidgetQ/A mada → universal payment methods;
+  heroUrlPill .sa → .com. Deliberately KEPT: "Made in Saudi Arabia"
+  footer (origin fact), hero Riyadh/SAR sample (Arabic-capability demo),
+  SAR pricing display (honest billing currency) — origin story, not a
+  market bound.
+- **CRO**: ctaDemo → "جرّب الوكيل مباشرة" / "Try the live agent" (signals
+  the real sandboxed demo); hero trust chips swapped to the canonical SaaS
+  objection trio [no-card · no-code · free-trial] — the old trio
+  duplicated the facts band directly below (5-minute + bilingual), an
+  adjacent-adjacent repetition the no-duplicate-adjacency law forbids.
+- **Fusha polish**: 3 illustrative persona quotes smoothed (صار/يجاوب/سلس →
+  أصبح/يجيب/بسلاسة); hero colloquial chat input kept — it demos dialect
+  understanding.
+- **Payments copy**: pricingPayNote → "الدفع الإلكتروني قريبًا" / "Online
+  payments coming soon" — agrees with the Stripe showBilling note; the
+  Saudi PSP (mada) plan stays in the app's billing notes, off the
+  marketing surface.
+- **Verification**: verify 392/2 todo = baseline; i18n 1662=1662; browser
+  AR/EN × 375/768/1440 zero overflow, badge single-line at the longest
+  string, demo golden path opens the live widget, zero page/console
+  errors (audit/issue-117-*.png). Competitor structure from ISSUE-108's
+  16-search research kept — this pass applies the global lens on top.
+
 ## [ISSUE-116] — 2026-11-19 — Hotfix: vendor `shadcn/tailwind.css` (ISSUE-115 regression) (CLOSED)
 
 - **User-reported blank preview** → every route returned 500:

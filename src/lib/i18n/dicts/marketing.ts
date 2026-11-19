@@ -1,5 +1,7 @@
 // Marketing landing dictionary — owned by Task 2-a (landing page).
-// Arabic-first copy, native Saudi tone; full English mirror. All UI strings
+// Arabic-first copy, global-ready tone (Saudi origin, world-bound — the
+// product serves any market; sample scenarios keep local color without
+// bounding the offer). Full English mirror. All UI strings
 // rendered by src/components/marketing/* resolve from this namespace.
 //
 // Deliberately NO "use client": this is a pure data module that must be
@@ -25,18 +27,20 @@ export const marketing = {
       a11yMainNav: "تنقل الصفحة الرئيسية",
 
       // ── Hero ───────────────────────────────────────────────────────
-      heroBadge: "سعودية أولًا 🇸🇦",
+      heroBadge: "من السعودية إلى العالم 🌍",
       heroTitle1: "وظّف موظفًا ذكيًا لعملائك 24/7",
-      heroTitle2: "بالعربية الفصحى ولمسة سعودية",
+      heroTitle2: "بالعربية الفصحى والإنجليزية",
       heroSub:
         "يرد من قاعدة معرفتك، يجمع العملاء المحتملين، يحجز المواعيد، ويسلّم لفريقك.",
       ctaStart: "ابدأ مجانًا",
-      ctaDemo: "جرّب الوكيل",
+      // "مباشرة" signals a REAL live demo (public-demo sandboxed agent),
+      // not a video or gated tour — CRO priority (ISSUE-117).
+      ctaDemo: "جرّب الوكيل مباشرة",
       // 5-minute claim scoped to the website-agent workflow (honesty law).
       trustReady: "على موقعك خلال 5 دقائق",
       trustBilingual: "عربي + إنجليزي",
       trustNoCode: "بدون برمجة",
-      trustPricing: "أسعار بالريال بلا مفاجآت",
+      trustPricing: "أسعار واضحة بلا مفاجآت",
       // Maps to the real TRIAL plan (priceSAR 0) — no invented offer.
       trustTrial: "تجربة مجانية",
       // Structurally true (A1-14): the signup form has no card fields and
@@ -66,7 +70,7 @@ export const marketing = {
       // pill inside the hero chat chrome. Display-only strings.
       heroTimeA: "10:24 م",
       heroTimeB: "10:26 م",
-      heroUrlPill: "yourstore.sa",
+      heroUrlPill: "yourstore.com",
 
       // ── Hero echo layers (WhatsApp thread + console toast) ────────
       heroEchoWaQ: "وصلني تأكيد الطلب؟",
@@ -219,7 +223,7 @@ export const marketing = {
       // for screen readers.
       cmpS1W: "عربي أولًا · RTL أصلي",
       cmpS1O: "طبقة ترجمة عامة",
-      cmpS2W: "اشتراك شهري بالريال",
+      cmpS2W: "اشتراك شهري بحدود واضحة",
       cmpS2O: "رصيد دولار ورسوم إضافية",
       cmpS3W: "الموقع اليوم + واتساب (تجربة)",
       cmpS3O: "قنوات خلف خطط أعلى",
@@ -252,13 +256,17 @@ export const marketing = {
       showRow2Title: "واتساب جاهز للربط",
       showRow2Desc: "عبر WhatsApp Business API — تجربة حتى اعتماد ميتا.",
       showRow3Desc: "مفاتيح API وWebhooks: عملاء، تسليم، مواعيد.",
-      // Payments status (A1-03): ONE canonical sentence — must not disagree
-      // with pricingPayNote ("مزود مدفوعات سعودي — قريبًا").
+      // Payments status (A1-03 + ISSUE-117 globalization): ONE canonical
+      // sentence — must agree with pricingPayNote ("الدفع الإلكتروني قريبًا").
+      // Currency-neutral: the Saudi PSP (mada) plan stays in the app's
+      // billing notes, not the marketing surface.
       showBilling: "فوترة عبر Stripe — الدفع الفعلي قريبًا",
 
       // ── Showcase mock samples (unique — never reused elsewhere) ──
-      showWidgetQ: "تقبلون مدى؟",
-      showWidgetA: "نعم — مدى وآبل باي وتحويل بنكي. أكمل طلبك؟",
+      // Payment-methods Q&A is globally legible (ISSUE-117 globalization:
+      // was a mada question — Saudi-market-specific).
+      showWidgetQ: "ما طرق الدفع المتاحة؟",
+      showWidgetA: "البطاقات والمحافظ الرقمية والتحويل البنكي. أكمل طلبك؟",
 
       // ── Pricing ────────────────────────────────────────────────────
       // Trial banner (REV-C R2): the grid shows the three PAID tiers; the
@@ -286,7 +294,7 @@ export const marketing = {
       // First feature row on paid tiers (GROWTH/BUSINESS).
       planEscalation: "كل ما في {plan}، بالإضافة إلى:",
       pricingVatNote: "الضريبة تظهر عند الدفع",
-      pricingPayNote: "مزود مدفوعات سعودي — قريبًا",
+      pricingPayNote: "الدفع الإلكتروني قريبًا",
       pricingEnterprise: "مؤسسات؟ تسعير مخصص.",
       // Honesty law (QA S6): managing plans in-app is true today; PAID
       // activation is not available server-side yet — no promise of it here.
@@ -294,7 +302,7 @@ export const marketing = {
       pricingEnterpriseCta: "تواصل مع المبيعات",
 
       // ── FAQ ────────────────────────────────────────────────────────
-      faqQ1: "هل يفهم اللهجة السعودية؟",
+      faqQ1: "هل يفهم اللهجات العربية؟",
       faqA1: "يفهم الفصحى والعربية الشائعة، ويرد بلغة عميلك.",
       faqQ2: "كيف يتعلم الوكيل عن أعمالي؟",
       faqA2: "أضف روابط أو أسئلة أو نصًا — يجيب منها فقط، ولا يخترع.",
@@ -353,7 +361,7 @@ export const marketing = {
       // drifted (brand ×2, plural/singular mismatch).
       metaTitle: "واصل AI | موظف ذكي يخدم عملاءك 24/7",
       metaDescription:
-        "منصة سعودية أولًا: وكيل ذكي يرد، يجمع المحتملين، ويحجز المواعيد — على موقعك.",
+        "وكيل ذكي يرد على عملائك، يجمع المحتملين، ويحجز المواعيد — على موقعك.",
       metaPrivacyTitle: "سياسة الخصوصية — واصل AI",
       metaPrivacyDesc: "كيف تجمع واصل AI بياناتك وتستخدمها وتحميها — مسودة قيد المراجعة القانونية.",
       metaTermsTitle: "الشروط والأحكام — واصل AI",
@@ -378,20 +386,22 @@ export const marketing = {
       a11yMainNav: "Landing page navigation",
 
       // ── Hero ───────────────────────────────────────────────────────
-      heroBadge: "Saudi-first 🇸🇦",
+      heroBadge: "From Saudi Arabia to the world 🌍",
       // Kept ≤ ~64 chars total so the H1 wraps to ≤3 lines at the EN 48px cap
       // (AR carries the longer, richer phrasing at its larger step-up).
       heroTitle1: "Hire an AI employee — 24/7",
-      heroTitle2: "in Arabic with a Saudi touch",
+      heroTitle2: "in Arabic & English",
       heroSub:
         "Answers from your knowledge, captures leads, books appointments, hands off when needed.",
       ctaStart: "Start free",
-      ctaDemo: "Try the agent",
+      // "live" signals a REAL interactive demo (public-demo sandboxed
+      // agent), not a video or gated tour — CRO priority (ISSUE-117).
+      ctaDemo: "Try the live agent",
       // 5-minute claim scoped to the website-agent workflow (honesty law).
       trustReady: "On your site in 5 minutes",
       trustBilingual: "Arabic + English",
       trustNoCode: "No coding",
-      trustPricing: "Transparent SAR pricing",
+      trustPricing: "Transparent pricing",
       // Maps to the real TRIAL plan (priceSAR 0) — no invented offer.
       trustTrial: "Free trial",
       // Structurally true (A1-14) — see the AR twin above.
@@ -415,7 +425,7 @@ export const marketing = {
       // Mock micro-typography — see the AR twin above.
       heroTimeA: "10:24 PM",
       heroTimeB: "10:26 PM",
-      heroUrlPill: "yourstore.sa",
+      heroUrlPill: "yourstore.com",
 
       // ── Hero echo layers (WhatsApp thread + console toast) ────────
       heroEchoWaQ: "Did my order go through?",
@@ -553,7 +563,7 @@ export const marketing = {
       // Short-phrase cells for the split scorecard — see the AR twin above.
       cmpS1W: "Arabic-first · native RTL",
       cmpS1O: "Generic translation layer",
-      cmpS2W: "Flat monthly SAR",
+      cmpS2W: "Flat monthly plans",
       cmpS2O: "USD credits + add-on fees",
       cmpS3W: "Website today + WhatsApp (sandbox)",
       cmpS3O: "Channels gated to higher tiers",
@@ -586,12 +596,16 @@ export const marketing = {
       showRow2Title: "WhatsApp, ready to connect",
       showRow2Desc: "Via the WhatsApp Business API — sandbox until Meta approval.",
       showRow3Desc: "API keys + webhooks: leads, handoffs, appointments.",
-      // Payments status (A1-03) — must agree with pricingPayNote; see the AR twin.
+      // Payments status (A1-03 + ISSUE-117) — must agree with pricingPayNote
+      // ("Online payments coming soon"). Currency-neutral on the marketing
+      // surface; the Saudi PSP (mada) plan stays in the app's billing notes.
       showBilling: "Billing on Stripe — live payments coming soon",
 
       // ── Showcase mock samples (unique — never reused elsewhere) ──
-      showWidgetQ: "Do you accept mada?",
-      showWidgetA: "Yes — mada, Apple Pay, and bank transfer. Shall I complete your order?",
+      // Payment-methods Q&A is globally legible (ISSUE-117 globalization:
+      // was a mada question — Saudi-market-specific).
+      showWidgetQ: "What payment methods do you accept?",
+      showWidgetA: "Cards, digital wallets, and bank transfer. Shall I complete your order?",
 
       // ── Pricing ────────────────────────────────────────────────────
       // Trial banner — see the AR twin above.
@@ -612,7 +626,7 @@ export const marketing = {
       // First feature row on paid tiers (GROWTH/BUSINESS).
       planEscalation: "Everything in {plan}, plus:",
       pricingVatNote: "VAT shown at checkout",
-      pricingPayNote: "Saudi payment provider — coming soon",
+      pricingPayNote: "Online payments coming soon",
       pricingEnterprise: "Enterprise? Custom pricing.",
       // Honesty law (QA S6) — see the AR twin above: managing plans in-app is
       // true; paid activation is NOT promised.
@@ -620,7 +634,7 @@ export const marketing = {
       pricingEnterpriseCta: "Contact sales",
 
       // ── FAQ ────────────────────────────────────────────────────────
-      faqQ1: "Does it understand the Saudi dialect?",
+      faqQ1: "Does it understand Arabic dialects?",
       faqA1: "It understands formal and everyday Arabic, replying in your customer's language.",
       faqQ2: "How does it learn my business?",
       faqA2: "Add links, Q&A, or text — it answers only from them, never invents.",
@@ -676,7 +690,7 @@ export const marketing = {
       // ── SERP/share metadata — see the AR twin above (A1-19/A1-23). ──
       metaTitle: "Wasil AI — Hire an AI employee 24/7",
       metaDescription:
-        "Saudi-first platform: an AI agent that answers, captures leads, and books appointments — on your site.",
+        "An AI agent that answers your customers, captures leads, and books appointments — on your site.",
       metaPrivacyTitle: "Privacy Policy — Wasil AI",
       metaPrivacyDesc: "How Wasil AI collects, uses, and protects your data — draft pending legal review.",
       metaTermsTitle: "Terms of Service — Wasil AI",
@@ -706,7 +720,7 @@ export type TrustQuote = {
 export const TRUST_QUOTES: TrustQuote[] = [
   {
     quote: {
-      ar: "صار الوكيل يرد على أسئلة الشحن والمنتجات فورًا — وفريقنا يشتغل على الطلبات.",
+      ar: "أصبح الوكيل يجيب فورًا عن أسئلة الشحن والمنتجات — وفريقنا يتفرغ للطلبات.",
       en: "The agent now answers shipping and product questions instantly — our team focuses on orders.",
     },
     name: { ar: "أبو فهد", en: "Abu Fahad" },
@@ -714,7 +728,7 @@ export const TRUST_QUOTES: TrustQuote[] = [
   },
   {
     quote: {
-      ar: "يجاوب بالعربي بشكل طبيعي، ويؤهّل العملاء ويحجز المعاينات مباشرة.",
+      ar: "يجيب بالعربية بشكل طبيعي، ويؤهّل العملاء ويحجز المعاينات مباشرة.",
       en: "It speaks Arabic naturally, qualifies leads, and books viewings on the spot.",
     },
     name: { ar: "سعود ع.", en: "Saud O." },
@@ -722,7 +736,7 @@ export const TRUST_QUOTES: TrustQuote[] = [
   },
   {
     quote: {
-      ar: "المرضى يحجزون بدون انتظار، والتسليم للموظفة سلس عند الحاجة.",
+      ar: "المرضى يحجزون دون انتظار، والتسليم للموظفة يتم بسلاسة عند الحاجة.",
       en: "Patients book without waiting, and handoff to our staff is seamless.",
     },
     name: { ar: "د. نورة ق.", en: "Dr. Noura Q." },

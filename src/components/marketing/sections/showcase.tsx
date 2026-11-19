@@ -176,10 +176,10 @@ export function Showcase() {
             {/* Front layer — website widget card. feature-ring is the one
                 rare decoration (hero-adjacent showcase tiles only); it
                 paints its own card surface, so no bg-card here. The demo
-                exchange is the section's OWN pair (showWidgetQ/A — a mada
-                payment question, uniquely Saudi), NOT the features bento's
-                Dammam sample (ISSUE-108 dedupe), keeping the citation chip
-                grammar from hero-chat. */}
+                exchange is the section's OWN pair (showWidgetQ/A — a
+                payment-methods question, globally legible per ISSUE-117),
+                NOT the features bento's Dammam sample (ISSUE-108 dedupe),
+                keeping the citation chip grammar from hero-chat. */}
             <div className="feature-ring relative z-10 -mt-8 ms-auto w-[88%] rotate-1 rounded-2xl shadow-xl rtl:-rotate-1">
               <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3">
                 {/* Solid dot — no pulse; the page's ambient budget is spent
