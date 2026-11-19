@@ -1,6 +1,7 @@
 // Chat session data layer — types, storage keys, thread helpers and the SSE
 // reader for the public share page (split out of chat-client.tsx verbatim).
 
+import { dateLocale } from "@/lib/format";
 import type { sharepage } from "@/lib/i18n/dicts/sharepage";
 
 /** Localized share-page copy — the ar|en union so section components accept
@@ -260,13 +261,14 @@ export function rowToMsg(row: ThreadMessage): ChatMsg | null {
   }
 }
 
-/** Compact per-message clock ("14:32") — locale follows the page direction. */
+/** Compact per-message clock ("14:32") — locale follows the page direction.
+ * dateLocale pins Latin digits for AR (bare "ar" rendered Arabic-Indic ٢:٣٥). */
 export function formatMsgTime(iso: string | undefined, rtl: boolean): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
   try {
-    return new Intl.DateTimeFormat(rtl ? "ar" : "en", { hour: "numeric", minute: "2-digit" }).format(d);
+    return new Intl.DateTimeFormat(dateLocale(rtl ? "ar" : "en"), { hour: "numeric", minute: "2-digit" }).format(d);
   } catch {
     return null;
   }

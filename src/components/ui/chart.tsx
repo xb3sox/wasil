@@ -254,7 +254,10 @@ function ChartTooltipContent({
                       {item.value != null && (
                         <span className="font-mono font-medium text-foreground tabular-nums">
                           {typeof item.value === "number"
-                            ? item.value.toLocaleString()
+                            ? // Latin digits — the app-wide nu-latn standard
+                              // (bare toLocaleString() renders Arabic-Indic
+                              // digits on Arabic-locale OS browsers).
+                              item.value.toLocaleString("en-US")
                             : String(item.value)}
                         </span>
                       )}

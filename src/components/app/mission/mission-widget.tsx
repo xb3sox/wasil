@@ -10,6 +10,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getMissionSnapshot } from "@/lib/api";
+import { numberLocale } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -42,7 +43,7 @@ export function MissionWidget() {
   const critical = tally?.critical ?? 0;
   const showChip = !!tally && tally.total > 0;
   const alarming = critical > 0 || (tally?.blocksProduction ?? 0) > 0;
-  const fmt = (v: number) => new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(v);
+  const fmt = (v: number) => new Intl.NumberFormat(numberLocale(lang)).format(v);
   // Widget answer set (task §7-a): name · status · VERIFIED progress (not raw
   // delivery) · critical blocker count · current activity (next action).
   const label = snap

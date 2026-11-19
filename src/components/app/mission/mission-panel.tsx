@@ -13,7 +13,7 @@ import type {
   MilestoneStatus, MilestoneView, MissionSnapshot, StatusCounts, TaskStatus,
 } from "@/lib/mission/schema";
 import { useI18n } from "@/lib/i18n";
-import { fmtRelative } from "@/lib/format";
+import { fmtRelative, numberLocale } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -217,7 +217,7 @@ function Sparkline({ values }: { values: number[] }) {
 function DeltaChip({ delta }: { delta: number | null }) {
   const { t, lang } = useI18n();
   if (delta === null || delta === 0) return null;
-  const n = new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(Math.abs(delta));
+  const n = new Intl.NumberFormat(numberLocale(lang)).format(Math.abs(delta));
   const tone = delta > 0 ? "text-success" : "text-destructive";
   const sign = delta > 0 ? "+" : "\u2212";
   return (
@@ -238,7 +238,7 @@ function DimensionRow({
   chip?: React.ReactNode;
 }) {
   const { t, lang } = useI18n();
-  const pct = new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(score.percent);
+  const pct = new Intl.NumberFormat(numberLocale(lang)).format(score.percent);
   return (
     <div>
       {/* h-5 chip row — every dimension line reserves the same chip height
@@ -500,7 +500,7 @@ function MilestoneDetail({ m }: { m: MilestoneView }) {
 
 function MilestoneRow({ m }: { m: MilestoneView }) {
   const { t, lang } = useI18n();
-  const n = (v: number) => new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(v);
+  const n = (v: number) => new Intl.NumberFormat(numberLocale(lang)).format(v);
   return (
     <AccordionItem value={m.id}>
       <AccordionTrigger className="items-start gap-2 py-2.5 text-start hover:no-underline">
@@ -531,7 +531,7 @@ function MilestoneRow({ m }: { m: MilestoneView }) {
 
 function AreaRow({ area }: { area: MissionSnapshot["areas"][number] }) {
   const { t, lang } = useI18n();
-  const n = (v: number) => new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(v);
+  const n = (v: number) => new Intl.NumberFormat(numberLocale(lang)).format(v);
   const miniCounts = COUNT_KEYS.filter((c) => area.counts[c.k] > 0);
   return (
     <AccordionItem value={area.id} className={cn(!area.applies && "opacity-60")}>
@@ -573,7 +573,7 @@ function AreaRow({ area }: { area: MissionSnapshot["areas"][number] }) {
 
 export function MissionPanel({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t, lang, dir } = useI18n();
-  const n = (v: number) => new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(v);
+  const n = (v: number) => new Intl.NumberFormat(numberLocale(lang)).format(v);
 
   const q = useQuery({
     queryKey: ["mission"],

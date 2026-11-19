@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { numberLocale } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   Alert,
@@ -421,7 +422,7 @@ export function UsageMeter({
 }) {
   const pct = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
   const tone = pct >= 90 ? "bg-destructive" : pct >= 70 ? "bg-warning" : "bg-primary";
-  const fmt = (n: number) => new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(n);
+  const fmt = (n: number) => new Intl.NumberFormat(numberLocale(lang)).format(n);
   return (
     <div>
       {!hideCounts && (

@@ -264,7 +264,9 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <p className="text-xs font-semibold text-foreground">{t("landing.annualLine")}</p>
               <p className={cn("text-xs text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
-                {t("landing.pricingVatNote")} <span aria-hidden>·</span> {t("landing.pricingPayNote")}
+                {/* ISSUE-118: currency stated explicitly for international
+                    visitors (prices render via fmtSAR = ر.س / SAR). */}
+                {t("landing.pricingCurrencyNote")} <span aria-hidden>·</span> {t("landing.pricingVatNote")} <span aria-hidden>·</span> {t("landing.pricingPayNote")}
               </p>
               <p className="text-xs text-muted-foreground">{t("landing.pricingEnterprise")}</p>
               <a

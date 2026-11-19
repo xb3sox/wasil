@@ -22,7 +22,7 @@ export const marketing = {
       navFaq: "الأسئلة",
       navSignIn: "تسجيل الدخول",
       navStart: "ابدأ مجانًا",
-      langBtn: "EN",
+      langBtn: "English",
       a11yLang: "التبديل إلى الإنجليزية",
       a11yMainNav: "تنقل الصفحة الرئيسية",
 
@@ -40,8 +40,6 @@ export const marketing = {
       trustReady: "على موقعك خلال 5 دقائق",
       trustBilingual: "عربي + إنجليزي",
       trustNoCode: "بدون برمجة",
-      trustPricing: "أسعار واضحة بلا مفاجآت",
-      // Maps to the real TRIAL plan (priceSAR 0) — no invented offer.
       trustTrial: "تجربة مجانية",
       // Structurally true (A1-14): the signup form has no card fields and
       // billing is sandbox-only — the strongest verifiable trial trust chip.
@@ -57,11 +55,17 @@ export const marketing = {
       chatQ1: "كم سعر شحن الرياض؟",
       // ASCII hyphen in "2-3" (not en-dash): a bare en-dash between digits in an
       // RTL sentence breaks the number run apart — bidi safety.
-      chatA1: "شحن الرياض 25 ر.س ويوصلك خلال 2-3 أيام — مجاني فوق 200 ر.س.",
-      chatQ2: "حلو، أبغى أطلب 3 لمكتبي",
-      chatA2: "تمام! سجّلناك كعميل محتمل — مندوبنا يتواصل معك اليوم.",
+      // Aligned with the LIVE public-demo agent's knowledge (demo.ts
+      // SHIPPING_FAQ: SAR 20 in-city / free over SAR 300) — the mock previews
+      // the exact answers "جرّب الوكيل مباشرة" opens (ISSUE-118 coherence).
+      chatA1: "شحن الرياض 20 ر.س ويوصلك خلال 24 ساعة — مجاني فوق 300 ر.س.",
+      chatQ2: "حسنًا، أريد طلب 3 لمكتبي",
+      chatA2: "رائع! سجّلناك كعميل محتمل — مندوبنا يتواصل معك اليوم.",
       // WhatsApp is sandboxed until Meta approval — never claim "connected".
-      floatWhatsapp: "واتساب · وضع التجربة",
+      // ISSUE-118: was "وضع التجربة" — the word تجربة already means free-trial
+      // (trustTrial) and playground (howStep3Desc); "قيد الاعتماد" states the
+      // actual sandbox status (awaiting Meta approval) with zero ambiguity.
+      floatWhatsapp: "واتساب · قيد الاعتماد",
       // U+200E (LRM) keeps "+1" a single LTR run: without it the bare sign
       // detaches and renders as "1+" next to the Arabic text.
       floatLead: "عميل محتمل جديد \u200E+1",
@@ -74,7 +78,7 @@ export const marketing = {
 
       // ── Hero echo layers (WhatsApp thread + console toast) ────────
       heroEchoWaQ: "وصلني تأكيد الطلب؟",
-      heroEchoWaA: "أكيد! طلبك رقم 1042 قيد التجهيز — يوصلك غدًا.",
+      heroEchoWaA: "بالتأكيد! طلبك رقم 1042 قيد التجهيز — يوصلك غدًا.",
       heroEchoToast: "موعد جديد — غدًا 4:30 م",
 
       // ── Facts band (product capabilities — not traction claims) ────
@@ -90,7 +94,7 @@ export const marketing = {
 
       // ── Sections shared ────────────────────────────────────────────
       featuresEyebrow: "لماذا واصل",
-      featuresTitle: "مميزات تخدم أعمالك",
+      featuresTitle: "مميزات تخدم نشاطك",
       howEyebrow: "كيف يعمل",
       howTitle: "من الصفر إلى وكيل يعمل",
       solutionsEyebrow: "الحلول",
@@ -98,7 +102,7 @@ export const marketing = {
       pricingEyebrow: "الأسعار",
       pricingTitle: "خطط واضحة تنمو مع نشاطك",
       faqEyebrow: "الأسئلة الشائعة",
-      faqTitle: "كل ما تحتاج معرفته قبل ما تبدأ",
+      faqTitle: "كل ما تحتاج معرفته قبل أن تبدأ",
       faqSub: "لم تجد إجابتك؟",
 
       // ── Features (differentiators) ─────────────────────────────────
@@ -107,7 +111,7 @@ export const marketing = {
       feature3Title: "إنشاء بدون كود",
       feature4Title: "صلاحيات أنت تحددها",
       feature5Title: "تعاون إنسان + ذكاء",
-      feature6Title: "شفافية كاملة",
+      feature6Title: "شفافية الاستخدام",
 
       // ── Features bento showcase ────────────────────────────
       // ASCII hyphen in "2-3": a bare en-dash between digits breaks the RTL number run.
@@ -120,8 +124,8 @@ export const marketing = {
       // Language specimens are LOCALE-INVARIANT: the same sentence ships in
       // BOTH trees — they demo the product's bilingual replies, not copy to
       // localize. specTagAr/specTagEn label the two specimen bubbles.
-      bentoArReply: "أكيد! 2-3 أيام للدمام والشحن 25 ر.س — أسجّل طلبك؟",
-      bentoEnReply: "Yes! 2-3 days to Dammam, shipping SAR 25 — log your order?",
+      bentoArReply: "بالتأكيد! 2-3 أيام للدمام والشحن 30 ر.س — أسجّل طلبك؟",
+      bentoEnReply: "Certainly! 2-3 days to Dammam, shipping SAR 30 — log your order?",
       specTagAr: "عربي",
       specTagEn: "EN",
       // Bento mini-visual labels (visual-owned keys — the six feature tiles
@@ -181,7 +185,7 @@ export const marketing = {
       // card, lead card, booking confirmation — instead of more chat
       // bubbles; the bubble motif stays scarce by law).
       solEcomQ: "القميص متوفر بمقاس L؟ وكم مدة التوصيل؟",
-      solEcomA: "متوفر! 2-3 أيام و25 ر.س — أكمل طلبك؟",
+      solEcomA: "متوفر! والتوصيل خلال 2-3 أيام — أكمل طلبك؟",
       // Storefront mock labels — sample-grade scenario content (same
       // honesty class as the Q/A pairs they replaced; not live data).
       solListPrice: "1,950,000 ر.س",
@@ -223,15 +227,15 @@ export const marketing = {
       // for screen readers.
       cmpS1W: "عربي أولًا · RTL أصلي",
       cmpS1O: "طبقة ترجمة عامة",
-      cmpS2W: "اشتراك شهري بحدود واضحة",
+      cmpS2W: "اشتراك شهري بلا رصيد",
       cmpS2O: "رصيد دولار ورسوم إضافية",
       cmpS3W: "الموقع اليوم + واتساب (تجربة)",
       cmpS3O: "قنوات خلف خطط أعلى",
       cmpS4W: "صندوق مشترك من أول خطة",
-      cmpS4O: "مقفول بالخطط الوسطى",
+      cmpS4O: "إعداد أعقد وتكلفة أعلى",
       cmpS5W: "جرّبه فوق، قبل التسجيل",
       cmpS5O: "عرض خلف نموذج أو اجتماع",
-      cmpS6W: "إعداد ذاتي في 5 دقائق",
+      cmpS6W: "إعداد ذاتي بلا اجتماعات",
       cmpS6O: "اجتماعات إعداد ومستشار",
       // Varied late-funnel CTA (A1-28) — the page said "ابدأ مجانًا" 5×.
       cmpCta: "جرّب واصل مجانًا",
@@ -241,7 +245,7 @@ export const marketing = {
       capApi: "API عام + Webhooks",
       capAppts: "طلبات المواعيد",
       capHandoff: "تسليم بشري فوري",
-      capSecurityTitle: "أمان بمستوى المؤسسات",
+      capSecurityTitle: "أمان مدمج في المنصة",
       capIsolation: "عزل كامل لبيانات كل نشاط",
       capRoles: "أدوار وصلاحيات دقيقة",
       capAudit: "سجل تدقيق",
@@ -254,7 +258,7 @@ export const marketing = {
       // are new. WhatsApp copy states the sandbox reality honestly (ISSUE-030).
       showRow1Desc: "على أي موقع، بألوان علامتك.",
       showRow2Title: "واتساب جاهز للربط",
-      showRow2Desc: "عبر WhatsApp Business API — تجربة حتى اعتماد ميتا.",
+      showRow2Desc: "عبر WhatsApp Business API — بانتظار اعتماد ميتا.",
       showRow3Desc: "مفاتيح API وWebhooks: عملاء، تسليم، مواعيد.",
       // Payments status (A1-03 + ISSUE-117 globalization): ONE canonical
       // sentence — must agree with pricingPayNote ("الدفع الإلكتروني قريبًا").
@@ -273,9 +277,16 @@ export const marketing = {
       // free trial is one honest banner above them — same facts as faqA6,
       // so the old TRIAL-card/FAQ contradiction is gone.
       pricingTrialHead: "14 يومًا مجانًا — بدون بطاقة، ثم اختر خطتك",
+      // ISSUE-118 global clarity: prices ARE SAR (fmtSAR renders ر.س) — one
+      // explicit currency line for international visitors instead of a
+      // multi-currency system the billing backend can't honor yet.
+      pricingCurrencyNote: "الأسعار بالريال السعودي",
       // fmtSAR already renders the currency ("449 ر.س") — the unit adds only the cadence.
       priceUnit: "/ شهريًا",
-      popularBadge: "الأكثر اختيارًا",
+      // ISSUE-118 CRO honesty: was "الأكثر اختيارًا" — implies customer
+      // traction the page admits it doesn't have (trustNote: illustrative
+      // examples). "الموصى به" is an editorial pick, not a popularity claim.
+      popularBadge: "الموصى به",
       pricingCta: "ابدأ الآن",
       // Per-plan CTA labels (WAVE-F): BUSINESS is the sales path.
       planCtaSales: "تواصل مع المبيعات",
@@ -306,21 +317,24 @@ export const marketing = {
       faqA1: "يفهم الفصحى والعربية الشائعة، ويرد بلغة عميلك.",
       faqQ2: "كيف يتعلم الوكيل عن أعمالي؟",
       faqA2: "أضف روابط أو أسئلة أو نصًا — يجيب منها فقط، ولا يخترع.",
-      faqQ3: "هل يقدر موظف بشري يتولى المحادثة؟",
+      faqQ3: "هل يستطيع موظف بشري أن يتولى المحادثة؟",
       faqA3: "نعم — التسليم فوري، وتتوقف الردود الآلية عند تدخل موظفك.",
       faqQ4: "كيف تُحسب التكلفة؟",
       faqA4: "اشتراك شهري بحدود واضحة — والاستهلاك ظاهر في لوحتك.",
       faqQ5: "هل بياناتي آمنة؟",
       faqA5: "عزل كامل للبيانات، وصلاحيات دقيقة، وسجل تدقيق.",
       faqQ6: "ماذا تشمل التجربة المجانية؟",
-      faqA6: "‏14 يومًا، وكيلان، 100 رسالة شهريًا، 5 مصادر معرفة. التقاط العملاء والمواعيد من خطة النمو. تتوقف الرسائل بعدها — وبياناتك محفوظة.",
+      // ISSUE-118 honesty: dropped "التقاط العملاء والمواعيد من خطة النمو" —
+      // lead capture is NOT server-gated by plan (any plan can enable it);
+      // stating a Growth start here was an unenforced promise.
+      faqA6: "‏14 يومًا، وكيلان، 100 رسالة شهريًا، 5 مصادر معرفة. تتوقف الرسائل بعدها — وبياناتك محفوظة.",
 
       // ── Final CTA ──────────────────────────────────────────────────
-      finalTitle: "جاهز تخدم عملائك فورًا؟",
+      finalTitle: "جاهز لخدمة عملائك فورًا؟",
       // The closing exchange (visual pass) replaces the old sub — the
       // visitor's reply IS the CTA.
       finalChatQ: "متى أقدر أطلق وكيلي؟",
-      finalChatA: "الآن — خلال 5 دقائق على موقعك",
+      finalChatA: "الآن — على موقعك اليوم",
       finalYours: "الرسالة التالية لك",
       finalCta: "أنشئ وكيلك الآن",
 
@@ -338,7 +352,7 @@ export const marketing = {
 
       // ── Testimonials (mid-page proof) ─────────────────────────────
       testiEyebrow: "أمثلة",
-      testiTitle: "كيف يخدم أعمالًا مثل عملك",
+      testiTitle: "كيف يخدم نشاطًا مثل نشاطك",
       // Disclosure for the illustrative persona quotes (honesty law).
       trustNote: "أمثلة توضيحية وليست شهادات عملاء.",
 
@@ -381,7 +395,7 @@ export const marketing = {
       navFaq: "FAQ",
       navSignIn: "Sign in",
       navStart: "Start free",
-      langBtn: "عربي",
+      langBtn: "العربية",
       a11yLang: "Switch to Arabic",
       a11yMainNav: "Landing page navigation",
 
@@ -401,8 +415,6 @@ export const marketing = {
       trustReady: "On your site in 5 minutes",
       trustBilingual: "Arabic + English",
       trustNoCode: "No coding",
-      trustPricing: "Transparent pricing",
-      // Maps to the real TRIAL plan (priceSAR 0) — no invented offer.
       trustTrial: "Free trial",
       // Structurally true (A1-14) — see the AR twin above.
       trustNoCard: "No credit card",
@@ -415,7 +427,7 @@ export const marketing = {
       chatLeadBadge: "New lead captured",
       chatInputPh: "Type a message…",
       chatQ1: "How much is shipping to Riyadh?",
-      chatA1: "Riyadh shipping is SAR 25, 2-3 business days — free over SAR 200.",
+      chatA1: "Riyadh shipping is SAR 20, delivered within 24 hours — free over SAR 300.",
       chatQ2: "Nice — I'll take 3 for my office",
       chatA2: "Done! Logged as a lead — our rep calls you today.",
       // WhatsApp is sandboxed until Meta approval — never claim "connected".
@@ -461,7 +473,7 @@ export const marketing = {
       feature3Title: "No-code setup",
       feature4Title: "Permissions you control",
       feature5Title: "Human + AI teamwork",
-      feature6Title: "Full transparency",
+      feature6Title: "Usage transparency",
 
       // ── Features bento showcase ────────────────────────────
       chartLast7: "Last 7 days",
@@ -471,8 +483,8 @@ export const marketing = {
       metricLeads: "Leads captured",
       metricAppts: "Appointment requests",
       // Language specimens are LOCALE-INVARIANT — see the AR twin above.
-      bentoArReply: "أكيد! 2-3 أيام للدمام والشحن 25 ر.س — أسجّل طلبك؟",
-      bentoEnReply: "Yes! 2-3 days to Dammam, shipping SAR 25 — log your order?",
+      bentoArReply: "بالتأكيد! 2-3 أيام للدمام والشحن 30 ر.س — أسجّل طلبك؟",
+      bentoEnReply: "Certainly! 2-3 days to Dammam, shipping SAR 30 — log your order?",
       specTagAr: "عربي",
       specTagEn: "EN",
       // Bento mini-visual labels — see the AR twin above.
@@ -526,7 +538,7 @@ export const marketing = {
       solApptDesc: "Clinics and salons — bookings reach your team.",
       // Mini chat scenario — e-commerce card only; see the AR twin above.
       solEcomQ: "Available in size L? How long is delivery?",
-      solEcomA: "Yes! 2-3 days, SAR 25 — complete your order?",
+      solEcomA: "Yes! Delivery in 2-3 days — complete your order?",
       // Storefront mock labels — see the AR twin above.
       solListPrice: "SAR 1,950,000",
       solListRooms: "4 bedrooms",
@@ -568,10 +580,10 @@ export const marketing = {
       cmpS3W: "Website today + WhatsApp (sandbox)",
       cmpS3O: "Channels gated to higher tiers",
       cmpS4W: "Shared inbox from day one",
-      cmpS4O: "Locked behind mid tiers",
+      cmpS4O: "Complex setup, higher cost",
       cmpS5W: "Try it above — no signup",
       cmpS5O: "Demo behind a form or call",
-      cmpS6W: "Self-serve in 5 minutes",
+      cmpS6W: "Self-serve, no setup calls",
       cmpS6O: "Setup calls & consultants",
       // Varied late-funnel CTA (A1-28) — see the AR twin above.
       cmpCta: "Try Wasil free",
@@ -581,7 +593,7 @@ export const marketing = {
       capApi: "Public API + Webhooks",
       capAppts: "Appointment requests",
       capHandoff: "Instant human handoff",
-      capSecurityTitle: "Enterprise-grade security",
+      capSecurityTitle: "Security built in",
       capIsolation: "Per-business data isolation",
       capRoles: "Roles and fine-grained permissions",
       capAudit: "Audit log",
@@ -610,9 +622,11 @@ export const marketing = {
       // ── Pricing ────────────────────────────────────────────────────
       // Trial banner — see the AR twin above.
       pricingTrialHead: "14 days free — no card, then pick your plan",
+      // ISSUE-118 global clarity — see the AR twin above.
+      pricingCurrencyNote: "Prices in Saudi Riyal (SAR)",
       // fmtSAR already renders the currency ("SAR 449") — the unit adds only the cadence.
       priceUnit: "/ month",
-      popularBadge: "Most popular",
+      popularBadge: "Recommended",
       pricingCta: "Get started",
       // Per-plan CTA labels — BUSINESS is the sales path.
       planCtaSales: "Contact sales",
@@ -645,13 +659,15 @@ export const marketing = {
       faqQ5: "Is my data safe?",
       faqA5: "Per-customer data isolation, granular permissions, audit log.",
       faqQ6: "What does the free trial include?",
-      faqA6: "14 days, 2 agents, 100 messages/month, 5 knowledge sources. Lead capture and appointments start on Growth. Messages pause after — your data stays.",
+      // ISSUE-118 honesty: dropped "Lead capture and appointments start on
+      // Growth" — not server-enforced; see the AR twin above.
+      faqA6: "14 days, 2 agents, 100 messages/month, 5 knowledge sources. Messages pause after — your data stays.",
 
       // ── Final CTA ──────────────────────────────────────────────────
       finalTitle: "Ready to serve your customers instantly?",
       // The closing exchange — see the AR twin above.
       finalChatQ: "When can I launch my agent?",
-      finalChatA: "Now — live on your site in 5 minutes",
+      finalChatA: "Now — live on your site today",
       finalYours: "The next message is yours",
       finalCta: "Create your agent now",
 

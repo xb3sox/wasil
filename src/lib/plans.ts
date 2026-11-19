@@ -74,15 +74,16 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, PlanDef> & { ENTERPRIS
       "5,000 رسالة شهريًا",
       "100 مصدر معرفة",
       "تحليلات متقدمة وقياس الأداء",
-      "التقاط العملاء المحتملين وطلبات المواعيد",
       "10 أعضاء فريق",
     ],
+    // ISSUE-118 honesty: "التقاط العملاء المحتملين وطلبات المواعيد" removed —
+    // lead capture is available on every plan (not server-gated), so listing
+    // it as a Growth differentiator implied a gate that doesn't exist.
     featuresEn: [
       "10 AI agents",
       "5,000 messages / month",
       "100 knowledge sources",
       "Advanced analytics",
-      "Lead capture + appointment requests",
       "10 team members",
     ],
   },

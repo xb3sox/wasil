@@ -251,48 +251,60 @@ export function Solutions({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                   ) : null}
                   {i === 1 ? (
                     /* Real estate — listing mini-card: price, spec chips,
-                       book-a-viewing pill (a mock affordance, not a button). */
-                    <div className="w-full rounded-xl border bg-background p-3 md:w-auto">
-                      <p className="text-sm font-bold tabular-nums">{t("landing.solListPrice")}</p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        <Badge variant="outline" className="h-5 px-2 text-2xs">{t("landing.solListRooms")}</Badge>
-                        <Badge variant="outline" className="h-5 px-2 text-2xs">{t("landing.solListArea")}</Badge>
+                       book-a-viewing pill (a mock affordance, not a button).
+                       ISSUE-118: data-bearing mock cards carry the shared
+                       sampleCaption disclosure (features/showcase pattern) —
+                       conversational mocks stay uncaptioned (self-evident). */
+                    <div className="flex w-full flex-col md:w-auto">
+                      <div className="w-full rounded-xl border bg-background p-3">
+                        <p className="text-sm font-bold tabular-nums">{t("landing.solListPrice")}</p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <Badge variant="outline" className="h-5 px-2 text-2xs">{t("landing.solListRooms")}</Badge>
+                          <Badge variant="outline" className="h-5 px-2 text-2xs">{t("landing.solListArea")}</Badge>
+                        </div>
+                        <span className="mt-2.5 flex h-8 w-fit items-center rounded-full border border-primary/30 bg-primary/10 px-3 text-2xs font-bold text-primary">
+                          {t("landing.solListView")}
+                        </span>
                       </div>
-                      <span className="mt-2.5 flex h-8 w-fit items-center rounded-full border border-primary/30 bg-primary/10 px-3 text-2xs font-bold text-primary">
-                        {t("landing.solListView")}
-                      </span>
+                      <p className="mt-1.5 text-center text-2xs text-muted-foreground">{t("landing.sampleCaption")}</p>
                     </div>
                   ) : null}
                   {i === 2 ? (
                     /* Professional services — the captured-lead card: persona
                        row + phone chip (dir=ltr run inside RTL copy). */
-                    <div className="flex w-full items-center gap-2.5 rounded-xl border bg-background p-3 md:w-auto">
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                        <User className="size-4" aria-hidden />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-bold">{t("landing.solLeadName")}</p>
-                        <p dir="ltr" className="mt-0.5 w-fit rounded-full border bg-card px-2 py-0.5 text-2xs tabular-nums text-muted-foreground">
-                          {t("landing.solLeadPhone")}
-                        </p>
+                    <div className="flex w-full flex-col md:w-auto">
+                      <div className="flex w-full items-center gap-2.5 rounded-xl border bg-background p-3">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                          <User className="size-4" aria-hidden />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold">{t("landing.solLeadName")}</p>
+                          <p dir="ltr" className="mt-0.5 w-fit rounded-full border bg-card px-2 py-0.5 text-2xs tabular-nums text-muted-foreground">
+                            {t("landing.solLeadPhone")}
+                          </p>
+                        </div>
+                        <TrendingUp className="ms-auto size-4 shrink-0 text-success" aria-hidden />
                       </div>
-                      <TrendingUp className="ms-auto size-4 shrink-0 text-success" aria-hidden />
+                      <p className="mt-1.5 text-center text-2xs text-muted-foreground">{t("landing.sampleCaption")}</p>
                     </div>
                   ) : null}
                   {i === 3 ? (
                     /* Appointments — booking confirmation: success icon chip,
                        when + with-whom, confirm state. */
-                    <div className="flex w-full items-center gap-3 rounded-xl border bg-background p-3 md:w-auto">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
-                        <CalendarCheck className="size-4.5" aria-hidden />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold">{t("landing.solApptWhen")}</p>
-                        <p className="mt-0.5 text-2xs text-muted-foreground">{t("landing.solApptDoc")}</p>
+                    <div className="flex w-full flex-col md:w-auto">
+                      <div className="flex w-full items-center gap-3 rounded-xl border bg-background p-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
+                          <CalendarCheck className="size-4.5" aria-hidden />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold">{t("landing.solApptWhen")}</p>
+                          <p className="mt-0.5 text-2xs text-muted-foreground">{t("landing.solApptDoc")}</p>
+                        </div>
+                        <span className="ms-auto flex size-5 shrink-0 items-center justify-center rounded-full bg-success/15 text-success">
+                          <Check className="size-3" aria-hidden />
+                        </span>
                       </div>
-                      <span className="ms-auto flex size-5 shrink-0 items-center justify-center rounded-full bg-success/15 text-success">
-                        <Check className="size-3" aria-hidden />
-                      </span>
+                      <p className="mt-1.5 text-center text-2xs text-muted-foreground">{t("landing.sampleCaption")}</p>
                     </div>
                   ) : null}
                 </div>

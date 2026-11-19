@@ -60,10 +60,19 @@ export function acceptRequestId(raw: string | null | undefined): string {
 const REDACT_KEY_RE = /pass(word|wd)?|secret|token|authorization|api[-_]?key|cookie|credential/i;
 const BEARER_RE = /Bearer\s+[\w.~+/=-]+/gi;
 const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
-const PHONE_RE = /(?:\+?966|0)5\d{8}\b/g; // Saudi mobile: +9665XXXXXXXX / 05XXXXXXXX
+// Phone PII — layered patterns, most-specific first. Sequential replace means
+// an earlier match consumes the span, so a Saudi number is never double-masked
+// by the broader international/generic patterns that follow.
+const PHONE_RES = [
+  /(?:\+?966|0)5\d{8}\b/g, // Saudi mobile: +9665XXXXXXXX / 05XXXXXXXX / 9665XXXXXXXX
+  /\+\d{8,15}\b/g, // E.164 international: +<8–15 digits>
+  /\b0\d{9}\b/g, // generic leading-zero national number: 0XXXXXXXXX
+];
 
 function redactText(s: string): string {
-  return s.replace(BEARER_RE, "[redacted:token]").replace(EMAIL_RE, "[redacted:email]").replace(PHONE_RE, "[redacted:phone]");
+  let out = s.replace(BEARER_RE, "[redacted:token]").replace(EMAIL_RE, "[redacted:email]");
+  for (const re of PHONE_RES) out = out.replace(re, "[redacted:phone]");
+  return out;
 }
 
 const MAX_DEPTH = 6;

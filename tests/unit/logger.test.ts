@@ -110,6 +110,19 @@ describe("logger — string value redaction (logger.ts:61-67)", () => {
     expect(line.msg).not.toContain("0532123456");
   });
 
+  it("redacts international E.164 and generic national numbers (not just Saudi)", () => {
+    logInfo("contact sheet", {
+      note: "us +14155551234 · uk 0201234567 · saudi +966501234567",
+    });
+    const line = lastLine();
+    const note = line.note as string;
+    // One mask per number — the layered regexes never double-mask a span.
+    expect(note.match(/\[redacted:phone\]/g)).toHaveLength(3);
+    expect(note).not.toContain("+14155551234");
+    expect(note).not.toContain("0201234567");
+    expect(note).not.toContain("+966501234567");
+  });
+
   it("redacts Error messages and stacks passed as fields (HttpError-shaped fields survive)", () => {
     const err = Object.assign(new Error("payment failed for 0512345678 with Bearer pk_live_abc"), {
       code: "PAYMENT",

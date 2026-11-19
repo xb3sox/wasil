@@ -1,3 +1,54 @@
+## [ISSUE-118] — 2026-11-19 — Global positioning pass 2: full-site excellence (CLOSED)
+
+- **Hero ↔ live-demo coherence (priority 1)**: the hero mock's shipping
+  answer (25 SAR / free over 200) contradicted the real public-demo agent's
+  knowledge (20 SAR in-city / free over 300) — aligned the mock to the
+  agent so "جرّب الوكيل مباشرة" opens exactly what the preview promised
+  (live-verified: widget answers "20 ريالًا" for the in-city question).
+- **Demo agent de-region-locked**: demo.ts knowledge said "لا نقدم شحنًا
+  دوليًا حاليًا" and the seeded Bahrain conversation was a refusal — now
+  Gulf shipping 30 SAR (2-3 days) + international from 60 SAR (5-10 days);
+  demo org cascade-deleted so the widget self-heal re-seeded everything
+  (live-verified: Bahrain question → positive cited answer with source
+  chip).
+- **Fusha + terminology (priority 3)**: أكيد ×2 → بالتأكيد؛ "حلو، أبغى
+  أطلب" → "حسنًا، أريد طلب"؛ "تمام!" → "رائع!"؛ "قبل ما تبدأ" → "قبل أن
+  تبدأ"؛ "هل يقدر موظف بشري يتولى" → "هل يستطيع موظف بشري أن يتولى"؛
+  "جاهز تخدم" → "جاهز لخدمة". نشاطك unified across section titles;
+  floatWhatsapp "وضع التجربة" → "قيد الاعتماد" (the word تجربة
+  triple-meant trial/sandbox/playground).
+- **Repetition cuts (priority 2)**: the "5 minutes" claim rendered on 5
+  surfaces — cut from the comparison cell and final CTA (facts band, FAQ
+  help card, login keep it); cmpS2W/faqA4 verbatim Arabic duplicate varied;
+  solEcomA dropped its SAR price.
+- **CRO honesty (priority 4)**: popularBadge → "الموصى به"/"Recommended"
+  (page discloses no customers — a popularity claim self-contradicted);
+  comparison row 4 tier-lock claim → complexity/cost (fair to
+  Intercom/Zendesk-class); feature6Title → "شفافية الاستخدام"; the
+  unenforced "lead capture starts on Growth" claim dropped from FAQ A6 +
+  GROWTH plan features (no server-side gate exists — the audit's one
+  genuine honesty gap); pricingCurrencyNote "الأسعار بالريال السعودي" /
+  "Prices in Saudi Riyal (SAR)" added to pricing footnotes; solutions
+  data-mocks now carry the sampleCaption disclosure; langBtn shows
+  endonyms (English / العربية); resetNote "(بتوقيت الرياض)" → "(UTC+3)";
+  trustPricing orphan key removed.
+- **Global-readiness infra (priority 6)**: numberLocale()/dateLocale()
+  helpers centralize ~9 duplicated Intl locale ternaries; share-page
+  timestamps fixed from bare "ar" (Arabic-Indic digits ٢:٣٥ — violated the
+  Latin-digits standard); phone-PII redaction broadened from Saudi-only to
+  layered E.164 + national patterns (+1 test); first-visit
+  Accept-Language middleware negotiation (cookie-gated, same-render EN,
+  live-verified); chart tooltip digits pinned en-US.
+- **Verification**: verify 393/2 todo (392 baseline + 1 new); i18n:check
+  1662 = 1662 (−1 orphan +1 currency note); browser AR/EN × 375/768/1440
+  overflow CLEAN, language toggle both directions, EN header negotiation
+  live, demo golden path cited answer, zero page/console errors. Evidence:
+  audit/issue-118-*.png ×6.
+- **Backlog (deliberate, documented in issue file)**: /en URL routing +
+  hreflang for indexable EN SEO; multi-currency display; per-org timezone
+  threading (DB column exists); Hijri-vs-Gregorian billing renewal quirk
+  (pre-existing, flagged).
+
 ## [ISSUE-117] — 2026-11-19 — Global positioning + landing polish (CLOSED)
 
 - **De-market-bound the identity** (7 bilingual key pairs): heroBadge

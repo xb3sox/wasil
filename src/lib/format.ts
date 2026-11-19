@@ -3,17 +3,32 @@
 
 const RIYADH = "Asia/Riyadh";
 
+/** Intl locale tag for NUMBER formatting (Latin digits in Arabic — pinned standard). */
+export function numberLocale(lang: string): string {
+  return lang === "ar" ? "ar-SA-u-nu-latn" : "en-US";
+}
+
+/** Intl locale tag for DATE/TIME formatting (EN uses en-GB day-first convention). */
+export function dateLocale(lang: string): string {
+  return lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB";
+}
+
+// NOTE: full-DATE formatters below deliberately do NOT use dateLocale() — they
+// pin `ca-gregory` because ar-SA's default calendar is islamic-umalqura (a bare
+// ar-SA tag renders Hijri dates). dateLocale() is only for calendar-agnostic
+// formatting (time-of-day) and EN day-first dates.
+
 export function fmtNumber(n: number, lang: string): string {
-  return new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US").format(n);
+  return new Intl.NumberFormat(numberLocale(lang)).format(n);
 }
 
 export function fmtSAR(n: number, lang: string): string {
-  const v = new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n);
+  const v = new Intl.NumberFormat(numberLocale(lang), { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n);
   return lang === "ar" ? `${v} ر.س` : `SAR ${v}`;
 }
 
 export function fmtCost(n: number, lang: string): string {
-  return new Intl.NumberFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
+  return new Intl.NumberFormat(numberLocale(lang), { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
 }
 
 export function fmtDate(d: string | Date, lang: string): string {
@@ -42,7 +57,7 @@ export function fmtPreferredTime(time: string, lang: string): string {
   const m = /^(\d{1,2}):(\d{2})/.exec(time.trim());
   if (!m) return time;
   const d = new Date(2000, 0, 1, Number(m[1]), Number(m[2]));
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", {
+  return new Intl.DateTimeFormat(dateLocale(lang), {
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
