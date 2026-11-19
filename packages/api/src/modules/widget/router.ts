@@ -254,6 +254,7 @@ export const widgetRouter = new Hono()
         "X-Escalated",
         "X-Refusal",
         "X-Out-Of-Hours",
+        "X-Quota-Exceeded",
         "X-Retrieved-Chunks",
       ],
       maxAge: 3600,

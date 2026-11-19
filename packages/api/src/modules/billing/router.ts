@@ -20,6 +20,10 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import {
+  getWorkspaceQuotaUsage,
+  resolveWorkspaceEntitlements,
+} from "./entitlements";
 
 const enforceAccessToReference = (permissions: Permissions["billing"]) =>
   createMiddleware<
@@ -67,6 +71,20 @@ export const billingRouter = new Hono()
           c.req.valid("query").referenceId ?? c.var.user.id,
         ),
       ),
+  )
+  .get(
+    "/entitlements",
+    validate("query", getSummarySchema),
+    enforceAuth,
+    enforceAccessToReference(["read"]),
+    async (c) => {
+      const workspaceId = c.req.valid("query").referenceId ?? c.var.user.id;
+      const [{ plan, limits }, usage] = await Promise.all([
+        resolveWorkspaceEntitlements(workspaceId),
+        getWorkspaceQuotaUsage(workspaceId),
+      ]);
+      return c.json({ plan, limits, usage });
+    },
   )
   .get(
     "/usage/:meterId",

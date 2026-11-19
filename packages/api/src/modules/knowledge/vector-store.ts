@@ -24,12 +24,17 @@ const rawHybridRowSchema = z.object({
   rrf_score: z.number(),
 });
 
+export const DEFAULT_VECTOR_DIMENSIONS = 1536;
+
 export interface WorkspaceVectorStore extends IVectorStore {
   deleteSourceRecord(workspaceId: string, sourceId: string): Promise<void>;
   deleteChunksByIds(workspaceId: string, chunkIds: string[]): Promise<void>;
 }
 
-export function createPgVectorStore(): WorkspaceVectorStore {
+export function createPgVectorStore(
+  options: { expectedDimensions?: number } = {},
+): WorkspaceVectorStore {
+  const expectedDims = options.expectedDimensions ?? DEFAULT_VECTOR_DIMENSIONS;
   return {
     async upsert(workspaceId: string, points: VectorPoint[]): Promise<void> {
       assertWorkspaceId(workspaceId);
@@ -38,6 +43,11 @@ export function createPgVectorStore(): WorkspaceVectorStore {
       for (const point of points) {
         if (point.payload.workspaceId !== workspaceId) {
           throw new Error("Cross-workspace vector upsert blocked");
+        }
+        if (point.vector.length !== expectedDims) {
+          throw new Error(
+            `Embedding dimension mismatch: expected ${expectedDims}, got ${point.vector.length}`,
+          );
         }
       }
 
@@ -59,6 +69,11 @@ export function createPgVectorStore(): WorkspaceVectorStore {
     async search(query: VectorSearchQuery): Promise<VectorSearchResult[]> {
       assertWorkspaceId(query.workspaceId);
       const parsed = vectorSearchQuerySchema.parse(query);
+      if (parsed.denseVector.length !== expectedDims) {
+        throw new Error(
+          `Embedding dimension mismatch: expected ${expectedDims}, got ${parsed.denseVector.length}`,
+        );
+      }
       const vectorLiteral = `[${parsed.denseVector.join(",")}]`;
       const candidateLimit = Math.max(parsed.limit * 4, 20);
       const trimmedText = parsed.queryText?.trim() ?? "";

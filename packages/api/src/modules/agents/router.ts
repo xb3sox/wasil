@@ -28,6 +28,11 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import {
+  assertWorkspaceAgentQuota,
+  assertWorkspaceStorageQuota,
+  resolveWorkspaceEntitlements,
+} from "../billing/entitlements";
 import { createDefaultModelGateway } from "../chat/model-gateway";
 import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
 import {
@@ -236,6 +241,8 @@ export const agentsRouter = new Hono()
       const userId = c.var.user.id;
       const body = c.req.valid("json");
 
+      await assertWorkspaceAgentQuota(workspaceId);
+
       const [existing] = await db
         .select({ id: agent.id })
         .from(agent)
@@ -312,6 +319,12 @@ export const agentsRouter = new Hono()
           message: `Unknown prompt variables: ${unknownVariables.join(", ")}`,
         });
       }
+
+      await assertWorkspaceAgentQuota(workspaceId);
+      await assertWorkspaceStorageQuota(
+        workspaceId,
+        Buffer.byteLength(body.sourceContent, "utf8"),
+      );
 
       const [existing] = await db
         .select({ id: agent.id })
@@ -1082,6 +1095,12 @@ export const agentsRouter = new Hono()
         { question: qaQuestion, answer: body.answer },
       ]);
 
+      const { limits } = await resolveWorkspaceEntitlements(workspaceId);
+      await assertWorkspaceStorageQuota(
+        workspaceId,
+        Buffer.byteLength(qaPayload, "utf8"),
+      );
+
       const { sourceId, outcome: ingestion } =
         await ingestInlineKnowledgeSource({
           workspaceId,
@@ -1096,6 +1115,7 @@ export const agentsRouter = new Hono()
           content: qaPayload,
           extraMetadata: { inquiryId: inquiry.id },
           deleteOnFailure: true,
+          maxSourcesLimit: limits.maxSourcesPerAgent,
         });
 
       if (ingestion.status !== "ready") {

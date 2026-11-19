@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, desc, eq } from "@workspace/db";
+import { and, desc, eq, inArray } from "@workspace/db";
 import {
   auditEvent,
   dataSource,
@@ -21,12 +21,14 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
-import { assertAgentInWorkspace } from "../chat/service";
 import {
-  ingestInlineKnowledgeSource,
-  MAX_SOURCES_PER_AGENT,
-  processSourceIngestion,
-} from "./indexer";
+  assertWorkspaceStorageQuota,
+  resolveWorkspaceEntitlements,
+} from "../billing/entitlements";
+import { assertAgentInWorkspace } from "../chat/service";
+import { crawlWebsite } from "./crawler";
+import { migrateAgentEmbeddings } from "./embedding-migration";
+import { ingestInlineKnowledgeSource, processSourceIngestion } from "./indexer";
 import { createPgVectorStore } from "./vector-store";
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -71,6 +73,18 @@ const updateScheduleInputSchema = z.object({
 const resyncSourceInputSchema = z.object({
   content: z.string().trim().min(1).max(500_000).optional(),
   purged: z.boolean().optional(),
+});
+
+const crawlSourceInputSchema = z.object({
+  url: z.string().trim().url().max(2048),
+  maxDepth: z.number().int().min(0).max(2).default(2),
+  maxPages: z.number().int().min(1).max(50).default(50),
+  syncSchedule: syncScheduleValueSchema.optional(),
+});
+
+const migrateEmbeddingsInputSchema = z.object({
+  targetModel: z.string().trim().min(1).max(100),
+  targetDimensions: z.number().int().positive().max(8192),
 });
 
 function sanitizeFilename(filename: string): string {
@@ -119,22 +133,27 @@ export const knowledgeRouter = new Hono()
 
       await assertAgentInWorkspace(workspaceId, agentId);
 
-      const existingSources = await db
-        .select({ id: dataSource.id })
-        .from(dataSource)
-        .where(
-          and(
-            eq(dataSource.workspaceId, workspaceId),
-            eq(dataSource.agentId, agentId),
+      const [{ limits }, existingSources] = await Promise.all([
+        resolveWorkspaceEntitlements(workspaceId),
+        db
+          .select({ id: dataSource.id })
+          .from(dataSource)
+          .where(
+            and(
+              eq(dataSource.workspaceId, workspaceId),
+              eq(dataSource.agentId, agentId),
+            ),
           ),
-        );
+      ]);
 
-      if (existingSources.length >= MAX_SOURCES_PER_AGENT) {
+      if (existingSources.length >= limits.maxSourcesPerAgent) {
         throw new HttpException(HttpStatusCode.BAD_REQUEST, {
           code: "knowledge.source_limit_reached",
-          message: `Maximum ${MAX_SOURCES_PER_AGENT} sources per agent in MVP`,
+          message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
         });
       }
+
+      await assertWorkspaceStorageQuota(workspaceId, sizeBytes);
 
       const sourceId = generateId();
       const safeName = sanitizeFilename(filename);
@@ -189,6 +208,32 @@ export const knowledgeRouter = new Hono()
 
       await assertAgentInWorkspace(workspaceId, agentId);
 
+      const { limits } = await resolveWorkspaceEntitlements(workspaceId);
+      const newBytes = Buffer.byteLength(body.content, "utf8");
+      if (!body.sourceId) {
+        await assertWorkspaceStorageQuota(workspaceId, newBytes);
+      } else {
+        const [existingMeta] = await db
+          .select({ metadata: dataSource.metadata })
+          .from(dataSource)
+          .where(
+            and(
+              eq(dataSource.id, body.sourceId),
+              eq(dataSource.workspaceId, workspaceId),
+              eq(dataSource.agentId, agentId),
+            ),
+          )
+          .limit(1);
+        const prevBytes =
+          typeof existingMeta?.metadata?.sizeBytes === "number"
+            ? existingMeta.metadata.sizeBytes
+            : 0;
+        const deltaBytes = Math.max(0, newBytes - prevBytes);
+        if (deltaBytes > 0) {
+          await assertWorkspaceStorageQuota(workspaceId, deltaBytes);
+        }
+      }
+
       const { jobId, statusCode, outcome } = await ingestInlineKnowledgeSource({
         workspaceId,
         agentId,
@@ -198,6 +243,7 @@ export const knowledgeRouter = new Hono()
         contentType: body.contentType,
         content: body.content,
         syncSchedule: body.syncSchedule,
+        maxSourcesLimit: limits.maxSourcesPerAgent,
       });
 
       return c.json(
@@ -206,6 +252,228 @@ export const knowledgeRouter = new Hono()
           ...outcome,
         },
         outcome.status === "ready" ? statusCode : 422,
+      );
+    },
+  )
+  .post(
+    "/crawl",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["create"] },
+      })(c, next),
+    validate("json", crawlSourceInputSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [{ limits }, existingSources] = await Promise.all([
+        resolveWorkspaceEntitlements(workspaceId),
+        db
+          .select({ id: dataSource.id })
+          .from(dataSource)
+          .where(
+            and(
+              eq(dataSource.workspaceId, workspaceId),
+              eq(dataSource.agentId, agentId),
+            ),
+          ),
+      ]);
+
+      if (existingSources.length >= limits.maxSourcesPerAgent) {
+        throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+          code: "knowledge.source_limit_reached",
+          message: `Maximum ${limits.maxSourcesPerAgent} sources per agent for current plan`,
+        });
+      }
+
+      const effectiveMaxPages = Math.min(body.maxPages, limits.maxCrawlPages);
+
+      const crawlResult = await crawlWebsite({
+        seedUrl: body.url,
+        maxDepth: body.maxDepth,
+        maxPages: effectiveMaxPages,
+      });
+
+      if (crawlResult.pages.length === 0) {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "knowledge.crawl_empty",
+          message: "No crawlable text content extracted from target URL",
+        });
+      }
+
+      const combinedMarkdown = crawlResult.pages
+        .map(
+          (page) =>
+            `# ${page.title}\nSource: ${page.url}\n\n${page.textContent}`,
+        )
+        .join("\n\n---\n\n");
+
+      await assertWorkspaceStorageQuota(
+        workspaceId,
+        Buffer.byteLength(combinedMarkdown, "utf8"),
+      );
+
+      const { sourceId, jobId, outcome } = await ingestInlineKnowledgeSource({
+        workspaceId,
+        agentId,
+        type: "url",
+        name: crawlResult.seedUrl.slice(0, 255),
+        contentType: "text/markdown",
+        content: combinedMarkdown,
+        syncSchedule: body.syncSchedule,
+        extraMetadata: {
+          seedUrl: crawlResult.seedUrl,
+          origin: crawlResult.origin,
+          pagesCount: crawlResult.pages.length,
+          maxDepth: body.maxDepth,
+        },
+        deleteOnFailure: true,
+        maxSourcesLimit: limits.maxSourcesPerAgent,
+      });
+
+      if (outcome.status === "ready") {
+        await db.insert(auditEvent).values({
+          workspaceId,
+          actorType: "user",
+          actorId: userId,
+          action: "knowledge.website_crawled",
+          resourceType: "data_source",
+          resourceId: sourceId,
+          diff: {
+            seedUrl: crawlResult.seedUrl,
+            pagesCount: crawlResult.pages.length,
+            totalChunks: outcome.totalChunks,
+          },
+        });
+      }
+
+      return c.json(
+        {
+          jobId,
+          pagesCount: crawlResult.pages.length,
+          skippedCount: crawlResult.skippedCount,
+          ...outcome,
+        },
+        outcome.status === "ready" ? 201 : 422,
+      );
+    },
+  )
+  .post(
+    "/migrate-embeddings",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["sync"] },
+      })(c, next),
+    validate("json", migrateEmbeddingsInputSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const migration = await migrateAgentEmbeddings({
+        workspaceId,
+        agentId,
+        targetModel: body.targetModel,
+        targetDimensions: body.targetDimensions,
+        actorUserId: userId,
+      });
+
+      return c.json({ migration }, 200);
+    },
+  )
+  .post(
+    "/:sourceId/enqueue",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["create"] },
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const sourceId = c.req.param("sourceId") ?? "";
+      const userId = c.var.user.id;
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [source] = await db
+        .select()
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.id, sourceId),
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (!source) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Source not found",
+        });
+      }
+
+      const [activeJob] = await db
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(
+          and(
+            eq(ingestionJob.sourceId, source.id),
+            inArray(ingestionJob.status, ["queued", "processing"]),
+          ),
+        )
+        .limit(1);
+
+      if (source.status === "indexing" || activeJob) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "knowledge.already_indexing",
+          message: "Source already has an active ingestion job",
+        });
+      }
+
+      const [queuedJob] = await db.transaction(async (tx) => {
+        const rows = await tx
+          .insert(ingestionJob)
+          .values({
+            workspaceId,
+            sourceId: source.id,
+            idempotencyKey: `${source.id}:${source.contentHash}:${Date.now()}`,
+            status: "queued",
+            attempts: 0,
+          })
+          .returning();
+
+        await tx.insert(auditEvent).values({
+          workspaceId,
+          actorType: "user",
+          actorId: userId,
+          action: "knowledge.job_enqueued",
+          resourceType: "data_source",
+          resourceId: source.id,
+          diff: { jobId: rows[0]?.id },
+        });
+
+        return rows;
+      });
+
+      return c.json(
+        {
+          jobId: queuedJob?.id,
+          sourceId: source.id,
+          status: "queued" as const,
+        },
+        202,
       );
     },
   )
@@ -310,7 +578,7 @@ export const knowledgeRouter = new Hono()
         .where(
           and(
             eq(ingestionJob.sourceId, source.id),
-            eq(ingestionJob.status, "processing"),
+            inArray(ingestionJob.status, ["queued", "processing"]),
           ),
         )
         .limit(1);
@@ -414,6 +682,15 @@ export const knowledgeRouter = new Hono()
               ? "application/x-qa+json"
               : "text/plain";
 
+        const prevBytes =
+          typeof source.metadata?.sizeBytes === "number"
+            ? source.metadata.sizeBytes
+            : 0;
+        const deltaBytes = Math.max(0, contentBuffer.byteLength - prevBytes);
+        if (deltaBytes > 0) {
+          await assertWorkspaceStorageQuota(workspaceId, deltaBytes);
+        }
+
         const outcome = await processSourceIngestion({
           workspaceId,
           sourceId: source.id,
@@ -513,7 +790,7 @@ export const knowledgeRouter = new Hono()
         .where(
           and(
             eq(ingestionJob.sourceId, source.id),
-            eq(ingestionJob.status, "processing"),
+            inArray(ingestionJob.status, ["queued", "processing"]),
           ),
         )
         .limit(1);
@@ -590,7 +867,7 @@ export const knowledgeRouter = new Hono()
         .where(
           and(
             eq(ingestionJob.sourceId, source.id),
-            eq(ingestionJob.status, "processing"),
+            inArray(ingestionJob.status, ["queued", "processing"]),
           ),
         )
         .limit(1);

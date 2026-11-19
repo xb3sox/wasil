@@ -1,0 +1,921 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
+
+import { auth } from "@workspace/auth/server";
+import { and, eq, inArray } from "@workspace/db";
+import {
+  auditEvent,
+  conversation,
+  customer,
+  dataSource,
+  ingestionJob,
+  message,
+  organization,
+  subscription,
+  user,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { generateId } from "@workspace/shared/utils";
+
+import { appRouter } from "../index";
+import {
+  isPrivateOrReservedIp,
+  safeHttpRequest,
+} from "../modules/core/safe-http";
+import { crawlWebsite } from "../modules/knowledge/crawler";
+import { claimAndProcessNextJob } from "../modules/knowledge/indexer";
+import { createPgVectorStore } from "../modules/knowledge/vector-store";
+import { retrieveWorkspaceChunks } from "../modules/retrieval/retrieval-service";
+
+import type { SafeHttpRequestDispatchInput } from "../modules/core/safe-http";
+import type { LookupAddress } from "node:dns";
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const PREMIUM_MONTHLY_VARIANT = "price_1SnNneF6GIkBZmgVdX4GP7O8";
+
+const createdOrgIds: string[] = [];
+const createdUserIds: string[] = [];
+
+async function signUpAndGetCookie(email: string, name: string) {
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name },
+  });
+  createdUserIds.push(signUp.user.id);
+
+  await db
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, signUp.user.id));
+
+  const signInRes = await appRouter.request(
+    `${ORIGIN}/api/auth/sign-in/email`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ email, password: PASSWORD }),
+    },
+  );
+  const cookie = signInRes.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+
+  return { userId: signUp.user.id, cookie };
+}
+
+async function resolveAllPinned(input: SafeHttpRequestDispatchInput) {
+  return new Promise<LookupAddress[]>((resolve, reject) => {
+    input.lookup(input.url.hostname, { all: true }, (err, addr) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(Array.isArray(addr) ? addr : []);
+    });
+  });
+}
+
+describe("Phase 2 Slice 3A: Safe Crawler, Embedding Migration, Worker Queue & Quotas", () => {
+  let ownerCookie = "";
+  let outsiderCookie = "";
+  let orgId = "";
+  let orgIdQuota = "";
+  let primaryAgentId = "";
+  let seededSourceId = "";
+
+  beforeAll(async () => {
+    const owner = await signUpAndGetCookie(
+      `p2s3a-owner-${RUN_ID}@example.com`,
+      "Slice3A Owner",
+    );
+    ownerCookie = owner.cookie;
+
+    const outsider = await signUpAndGetCookie(
+      `p2s3a-outsider-${RUN_ID}@example.com`,
+      "Slice3A Outsider",
+    );
+    outsiderCookie = outsider.cookie;
+
+    const org = await auth.api.createOrganization({
+      body: {
+        name: `Slice3A Org ${RUN_ID}`,
+        slug: `p2s3a-org-${RUN_ID}`,
+        userId: owner.userId,
+      },
+    });
+    if (!org) throw new Error("Failed to create test organization");
+    orgId = org.id;
+    createdOrgIds.push(orgId);
+
+    const quotaOrg = await auth.api.createOrganization({
+      body: {
+        name: `Slice3A Quota Org ${RUN_ID}`,
+        slug: `p2s3a-quota-${RUN_ID}`,
+        userId: owner.userId,
+      },
+    });
+    if (!quotaOrg) throw new Error("Failed to create quota test organization");
+    orgIdQuota = quotaOrg.id;
+    createdOrgIds.push(orgIdQuota);
+
+    const agentRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "Slice3A Agent One",
+          slug: `s3a-agent-1-${RUN_ID}`,
+        }),
+      },
+    );
+    if (agentRes.status !== 201) {
+      throw new Error(`Failed to create primary agent: ${agentRes.status}`);
+    }
+    const created = z
+      .object({ agent: z.object({ id: z.string() }) })
+      .parse(await agentRes.json());
+    primaryAgentId = created.agent.id;
+
+    const inlineRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "migration-baseline.txt",
+          type: "text",
+          contentType: "text/plain",
+          content:
+            "Relluma Enterprise backups run hourly with zero-downtime snapshots.",
+        }),
+      },
+    );
+    if (inlineRes.status !== 201) {
+      throw new Error(`Failed to ingest baseline source: ${inlineRes.status}`);
+    }
+    const inlineBody = z
+      .object({ sourceId: z.string() })
+      .parse(await inlineRes.json());
+    seededSourceId = inlineBody.sourceId;
+  }, 30_000);
+
+  afterAll(async () => {
+    if (createdOrgIds.length > 0) {
+      await db
+        .delete(customer)
+        .where(inArray(customer.referenceId, createdOrgIds));
+      await db
+        .delete(organization)
+        .where(inArray(organization.id, createdOrgIds));
+    }
+    if (createdUserIds.length > 0) {
+      await db.delete(user).where(inArray(user.id, createdUserIds));
+    }
+  }, 30_000);
+
+  it("P2-03: blocks private/metadata SSRF probes, defeats DNS rebinding with socket pinning, and crawls same-domain BFS depth 2", async () => {
+    let privateOrMetadataRequestCount = 0;
+
+    expect(isPrivateOrReservedIp("0:0:0:0:0:ffff:127.0.0.1")).toBe(true);
+    await expect(
+      safeHttpRequest({ url: "http://127.0.0.1:1/" }),
+    ).rejects.toThrow(/Private, loopback, or metadata/i);
+
+    const ssrfProbes = [
+      "http://127.0.0.1/admin",
+      "http://localhost:3000/api/health",
+      "http://localhost./api/health",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://[::1]/",
+      "http://[::ffff:169.254.169.254]/",
+      "http://[::169.254.169.254]/",
+      "http://[::ffff:0:169.254.169.254]/",
+      "http://[64:ff9b::169.254.169.254]/",
+      "http://[2002:7f00:1::]/",
+      "http://10.0.0.1/",
+      "http://172.16.0.1/",
+      "http://192.168.1.1/",
+      "http://100.64.0.1/",
+      "http://2130706433/",
+      "file:///etc/passwd",
+    ];
+
+    for (const target of ssrfProbes) {
+      await expect(
+        safeHttpRequest(
+          { url: target },
+          {
+            resolveDns: async () => [{ address: "127.0.0.1", family: 4 }],
+            requestImpl: async () => {
+              privateOrMetadataRequestCount += 1;
+              return {
+                status: 200,
+                headers: {},
+                bodyBuffer: Buffer.from("ok"),
+              };
+            },
+          },
+        ),
+      ).rejects.toThrow(/blocked|permitted/i);
+    }
+    expect(privateOrMetadataRequestCount).toBe(0);
+
+    // Redirect from public host -> IMDS 169.254.169.254 must never transmit second hop
+    let secondHopSent = false;
+    await expect(
+      safeHttpRequest(
+        { url: "https://docs.public-example.test/start" },
+        {
+          resolveDns: async () => [{ address: "93.184.216.34", family: 4 }],
+          requestImpl: async (req) => {
+            if (req.url.hostname === "docs.public-example.test") {
+              return {
+                status: 302,
+                headers: {
+                  location: "http://169.254.169.254/latest/meta-data/",
+                },
+                bodyBuffer: Buffer.alloc(0),
+              };
+            }
+            secondHopSent = true;
+            return {
+              status: 200,
+              headers: {},
+              bodyBuffer: Buffer.from("leak"),
+            };
+          },
+        },
+      ),
+    ).rejects.toThrow(/Private, loopback, or metadata/i);
+    expect(secondHopSent).toBe(false);
+
+    // DNS rebinding: resolveDns returns public IP on call 1, IMDS IP on call 2; socket must stay pinned to call 1
+    let dnsCalls = 0;
+    let observedPinnedList: LookupAddress[] = [];
+    const rebindRes = await safeHttpRequest(
+      { url: "https://rebind.public-example.test/page" },
+      {
+        resolveDns: async () => {
+          dnsCalls += 1;
+          return dnsCalls === 1
+            ? [{ address: "93.184.216.34", family: 4 }]
+            : [{ address: "169.254.169.254", family: 4 }];
+        },
+        requestImpl: async (req) => {
+          observedPinnedList = await resolveAllPinned(req);
+          return {
+            status: 200,
+            headers: { "content-type": "text/plain" },
+            bodyBuffer: Buffer.from("safe pinned payload"),
+          };
+        },
+      },
+    );
+    expect(dnsCalls).toBe(1);
+    expect(rebindRes.pinnedAddress).toBe("93.184.216.34");
+    expect(observedPinnedList).toEqual([
+      { address: "93.184.216.34", family: 4 },
+    ]);
+
+    // Same-domain BFS crawl depth 2 with robots.txt disallow & external link exclusion
+    const fixtures: Record<
+      string,
+      { status: number; ct: string; body: string; location?: string }
+    > = {
+      "https://kb.example.org/robots.txt": {
+        status: 200,
+        ct: "text/plain",
+        body: "User-agent: *\n# Block private\nDisallow: /private\n",
+      },
+      "https://kb.example.org": {
+        status: 200,
+        ct: "text/html",
+        body: `<html><head><title>Home</title><script>evil()</script></head><body>
+            <a href="/pricing">Pricing</a>
+            <a href="/private/secret">Secret</a>
+            <a href="/redir-priv">Redirect</a>
+            <a href="https://other-domain.org/leak">External</a>
+          </body></html>`,
+      },
+      "https://kb.example.org/redir-priv": {
+        status: 302,
+        ct: "text/plain",
+        body: "",
+        location: "https://kb.example.org/private/secret",
+      },
+      "https://kb.example.org/private/secret": {
+        status: 200,
+        ct: "text/html",
+        body: "<html><body>Should never be returned</body></html>",
+      },
+      "https://kb.example.org/pricing": {
+        status: 200,
+        ct: "text/html",
+        body: `<html><head><title>Pricing</title></head><body>
+            <p>Starter &amp; Pro tiers available.</p>
+            <a href="/sla">SLA</a>
+          </body></html>`,
+      },
+      "https://kb.example.org/sla": {
+        status: 200,
+        ct: "text/html",
+        body: `<html><head><title>SLA</title></head><body>
+            <p>99.99% uptime SLA.</p>
+            <a href="/depth3">Too deep</a>
+          </body></html>`,
+      },
+      "https://kb.example.org/depth3": {
+        status: 200,
+        ct: "text/html",
+        body: "<html><body>Should not crawl depth 3</body></html>",
+      },
+    };
+
+    const crawlResult = await crawlWebsite(
+      { seedUrl: "https://kb.example.org/", maxDepth: 2, maxPages: 10 },
+      {
+        resolveDns: async () => [{ address: "93.184.216.34", family: 4 }],
+        requestImpl: async (req) => {
+          const key = req.url.toString().replace(/\/$/, "");
+          const hit = fixtures[key] ?? fixtures[req.url.toString()];
+          if (!hit) {
+            return { status: 404, headers: {}, bodyBuffer: Buffer.alloc(0) };
+          }
+          return {
+            status: hit.status,
+            headers: hit.location
+              ? { "content-type": hit.ct, location: hit.location }
+              : { "content-type": hit.ct },
+            bodyBuffer: Buffer.from(hit.body, "utf8"),
+          };
+        },
+      },
+    );
+
+    const crawledUrls = crawlResult.pages.map((p) => p.url);
+    expect(crawledUrls).toContain("https://kb.example.org/");
+    expect(crawledUrls).toContain("https://kb.example.org/pricing");
+    expect(crawledUrls).toContain("https://kb.example.org/sla");
+    expect(crawledUrls).not.toContain("https://kb.example.org/private/secret");
+    expect(crawledUrls).not.toContain("https://kb.example.org/redir-priv");
+    expect(crawledUrls).not.toContain("https://other-domain.org/leak");
+    expect(crawledUrls).not.toContain("https://kb.example.org/depth3");
+    expect(crawlResult.pages[0]?.textContent).not.toContain("evil()");
+    expect(
+      crawlResult.pages.some((p) =>
+        p.textContent.includes("Should never be returned"),
+      ),
+    ).toBe(false);
+
+    // Route-level negative auth & SSRF test
+    const outsiderCrawlRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/crawl`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: outsiderCookie,
+        },
+        body: JSON.stringify({ url: "https://kb.example.org/" }),
+      },
+    );
+    expect(outsiderCrawlRes.status).toBe(403);
+
+    const ssrfCrawlRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/crawl`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          url: "http://169.254.169.254/latest/meta-data/",
+        }),
+      },
+    );
+    expect(ssrfCrawlRes.status).toBe(403);
+  }, 30_000);
+
+  it("P2-05: rejects mixed-dimension vector upserts and migrates agent embeddings atomically", async () => {
+    const store = createPgVectorStore();
+    await expect(
+      store.upsert(orgId, [
+        {
+          id: "bad_dim_point",
+          vector: Array.from({ length: 512 }, () => 0.01),
+          payload: {
+            workspaceId: orgId,
+            agentId: primaryAgentId,
+            sourceId: seededSourceId,
+            chunkId: "bad_chunk",
+            content: "bad dim",
+            createdAt: new Date().toISOString(),
+          },
+        },
+      ]),
+    ).rejects.toThrow("Embedding dimension mismatch");
+
+    await expect(
+      store.search({
+        workspaceId: orgId,
+        agentId: primaryAgentId,
+        denseVector: Array.from({ length: 512 }, () => 0.01),
+        limit: 5,
+        scoreThreshold: 0,
+      }),
+    ).rejects.toThrow("Embedding dimension mismatch");
+
+    const outsiderMigrateRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: outsiderCookie,
+        },
+        body: JSON.stringify({
+          targetModel: "text-embedding-3-large",
+          targetDimensions: 1536,
+        }),
+      },
+    );
+    expect(outsiderMigrateRes.status).toBe(403);
+
+    const badDimMigrateRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          targetModel: "text-embedding-3-large",
+          targetDimensions: 512,
+        }),
+      },
+    );
+    expect(badDimMigrateRes.status).toBe(422);
+
+    const badModelMigrateRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          targetModel: "bogus-model",
+          targetDimensions: 1536,
+        }),
+      },
+    );
+    expect(badModelMigrateRes.status).toBe(422);
+
+    const migrateRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/migrate-embeddings`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          targetModel: "text-embedding-3-large",
+          targetDimensions: 1536,
+        }),
+      },
+    );
+    expect(migrateRes.status).toBe(200);
+    const migrateBody = z
+      .object({
+        migration: z.object({
+          migratedSources: z.number(),
+          migratedChunks: z.number(),
+          targetModel: z.string(),
+          targetDimensions: z.number(),
+        }),
+      })
+      .parse(await migrateRes.json());
+
+    expect(migrateBody.migration.migratedSources).toBeGreaterThanOrEqual(1);
+    expect(migrateBody.migration.migratedChunks).toBeGreaterThanOrEqual(1);
+    expect(migrateBody.migration.targetModel).toBe("text-embedding-3-large");
+
+    const [updatedSource] = await db
+      .select({ embeddingModel: dataSource.embeddingModel })
+      .from(dataSource)
+      .where(eq(dataSource.id, seededSourceId))
+      .limit(1);
+    expect(updatedSource?.embeddingModel).toBe("text-embedding-3-large");
+
+    const [audit] = await db
+      .select()
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgId),
+          eq(auditEvent.action, "knowledge.embeddings_migrated"),
+          eq(auditEvent.resourceId, primaryAgentId),
+        ),
+      )
+      .limit(1);
+    expect(audit).toBeDefined();
+
+    const retrieval = await retrieveWorkspaceChunks({
+      workspaceId: orgId,
+      agentId: primaryAgentId,
+      query: "Enterprise zero-downtime backups",
+    });
+    expect(retrieval.chunks.length).toBeGreaterThanOrEqual(1);
+  }, 30_000);
+
+  it("P2-06: enqueues source ingestion job cleanly for background worker claiming", async () => {
+    const outsiderEnqRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/${seededSourceId}/enqueue`,
+      {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie: outsiderCookie },
+      },
+    );
+    expect(outsiderEnqRes.status).toBe(403);
+
+    const queueSourceId = generateId();
+    const queueContent =
+      "Async worker queue documentation for API rate limits.";
+    await db.insert(dataSource).values({
+      id: queueSourceId,
+      workspaceId: orgId,
+      agentId: primaryAgentId,
+      type: "text",
+      name: "async-worker-test.txt",
+      status: "pending",
+      storagePath: `${orgId}/worker/${queueSourceId}.txt`,
+      contentHash: `hash_${queueSourceId}`,
+      metadata: { contentType: "text/plain", sizeBytes: queueContent.length },
+    });
+
+    const enqueueRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents/${primaryAgentId}/sources/${queueSourceId}/enqueue`,
+      {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie: ownerCookie },
+      },
+    );
+    expect(enqueueRes.status).toBe(202);
+    const enqueueBody = z
+      .object({
+        jobId: z.string(),
+        sourceId: z.string(),
+        status: z.literal("queued"),
+      })
+      .parse(await enqueueRes.json());
+
+    const outcome = await claimAndProcessNextJob(
+      {
+        parser: {
+          supportsContentType: () => true,
+          async parse() {
+            return {
+              text: queueContent,
+              totalPages: 1,
+              extractedTablesCount: 0,
+              contentHash: `parsed_${queueSourceId}`,
+              executionDurationMs: 5,
+              chunks: [
+                {
+                  content: queueContent,
+                  pageNumber: 1,
+                  heading: "Queue",
+                  metadata: { chunkIndex: 0, tokenCount: 10 },
+                },
+              ],
+            };
+          },
+        },
+      },
+      { workspaceId: orgId },
+    );
+    expect(outcome?.sourceId).toBe(queueSourceId);
+    expect(outcome?.status).toBe("ready");
+
+    const [jobRow] = await db
+      .select({ status: ingestionJob.status })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, enqueueBody.jobId))
+      .limit(1);
+    expect(jobRow?.status).toBe("completed");
+  }, 30_000);
+
+  it("P2-17: exposes entitlements, blocks over-quota agent creation and monthly chat messages, and unlocks on plan upgrade", async () => {
+    const outsiderEntRes = await appRouter.request(
+      `${ORIGIN}/api/billing/entitlements?referenceId=${orgId}`,
+      { headers: { origin: ORIGIN, cookie: outsiderCookie } },
+    );
+    expect(outsiderEntRes.status).toBe(403);
+
+    const entRes = await appRouter.request(
+      `${ORIGIN}/api/billing/entitlements?referenceId=${orgId}`,
+      { headers: { origin: ORIGIN, cookie: ownerCookie } },
+    );
+    expect(entRes.status).toBe(200);
+    const entBody = z
+      .object({
+        plan: z.string(),
+        limits: z.object({
+          maxAgents: z.number(),
+          maxMonthlyMessages: z.number(),
+        }),
+        usage: z.object({
+          agentsCount: z.number(),
+          monthlyMessagesUsed: z.number(),
+          storageBytesUsed: z.number(),
+        }),
+      })
+      .parse(await entRes.json());
+    expect(entBody.plan).toBe("free");
+    expect(entBody.limits.maxAgents).toBe(3);
+    expect(entBody.limits.maxMonthlyMessages).toBe(100);
+    expect(entBody.usage.agentsCount).toBe(1);
+
+    // Create 2 more agents to reach FREE limit (3)
+    for (const num of [2, 3]) {
+      const res = await appRouter.request(
+        `${ORIGIN}/api/organizations/${orgId}/agents`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: ORIGIN,
+            cookie: ownerCookie,
+          },
+          body: JSON.stringify({
+            name: `Slice3A Agent ${num}`,
+            slug: `s3a-agent-${num}-${RUN_ID}`,
+          }),
+        },
+      );
+      expect(res.status).toBe(201);
+    }
+
+    // 4th agent blocked on FREE plan (402)
+    const blockedAgentRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "Slice3A Agent Over Quota",
+          slug: `s3a-agent-over-${RUN_ID}`,
+        }),
+      },
+    );
+    expect(blockedAgentRes.status).toBe(402);
+
+    // Upgrade orgId to active PREMIUM subscription -> lifts agent quota immediately
+    const custId = generateId();
+    await db.insert(customer).values({
+      id: custId,
+      referenceId: orgId,
+      externalId: `cus_test_${RUN_ID}`,
+      provider: "stripe",
+    });
+    await db.insert(subscription).values({
+      customerId: custId,
+      externalId: `sub_test_${RUN_ID}`,
+      variantId: PREMIUM_MONTHLY_VARIANT,
+      status: "active",
+      store: "stripe",
+      periodStartsAt: new Date(Date.now() - 86_400_000),
+      periodEndsAt: new Date(Date.now() + 29 * 86_400_000),
+    });
+
+    const upgradedAgentRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "Slice3A Agent 4 Upgraded",
+          slug: `s3a-agent-4-${RUN_ID}`,
+        }),
+      },
+    );
+    expect(upgradedAgentRes.status).toBe(201);
+
+    // Monthly message quota enforcement on orgIdQuota
+    const qAgentRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgIdQuota}/agents`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "Quota Chat Agent",
+          slug: `quota-chat-${RUN_ID}`,
+        }),
+      },
+    );
+    expect(qAgentRes.status).toBe(201);
+    const qAgentId = z
+      .object({ agent: z.object({ id: z.string() }) })
+      .parse(await qAgentRes.json()).agent.id;
+
+    const qInlineRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgIdQuota}/agents/${qAgentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "quota-kb.txt",
+          type: "text",
+          contentType: "text/plain",
+          content:
+            "Relluma Premium plan includes 5000 monthly agent messages and 500MB storage.",
+        }),
+      },
+    );
+    expect(qInlineRes.status).toBe(201);
+
+    // Seed 100 agent messages in current UTC month to hit FREE monthly cap
+    const seedConvId = generateId();
+    await db.insert(conversation).values({
+      id: seedConvId,
+      workspaceId: orgIdQuota,
+      agentId: qAgentId,
+      visitorId: `vis_${RUN_ID}`,
+      channel: "playground",
+      status: "active",
+    });
+    await db.insert(message).values(
+      Array.from({ length: 100 }, (_v, i) => ({
+        conversationId: seedConvId,
+        senderType: "agent" as const,
+        content: `Seeded agent message ${i}`,
+      })),
+    );
+
+    const overQuotaChatRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgIdQuota}/agents/${qAgentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          messages: [
+            { role: "user", content: "What does Relluma Premium include?" },
+          ],
+        }),
+      },
+    );
+    expect(overQuotaChatRes.status).toBe(200);
+    expect(overQuotaChatRes.headers.get("X-Quota-Exceeded")).toBe("true");
+    const overQuotaText = await overQuotaChatRes.text();
+    expect(overQuotaText).toContain("Monthly message limit reached");
+
+    // Storage quota enforcement on FREE plan (25 MB limit)
+    const bigStorageSourceId = generateId();
+    await db.insert(dataSource).values({
+      id: bigStorageSourceId,
+      workspaceId: orgIdQuota,
+      agentId: qAgentId,
+      type: "file",
+      name: "large-seed.pdf",
+      status: "ready",
+      contentHash: `big_storage_${RUN_ID}`,
+      metadata: { sizeBytes: 26_200_000 },
+    });
+
+    const overStorageInlineRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgIdQuota}/agents/${qAgentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "over-storage.txt",
+          type: "text",
+          contentType: "text/plain",
+          content: "x".repeat(20_000),
+        }),
+      },
+    );
+    expect(overStorageInlineRes.status).toBe(402);
+
+    const overStorageUploadRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgIdQuota}/agents/${qAgentId}/sources/upload-url`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          filename: "over-storage.pdf",
+          contentType: "application/pdf",
+          sizeBytes: 20_000,
+        }),
+      },
+    );
+    expect(overStorageUploadRes.status).toBe(402);
+
+    // Upgrade orgIdQuota -> chat succeeds immediately without quota block
+    const qCustId = generateId();
+    await db.insert(customer).values({
+      id: qCustId,
+      referenceId: orgIdQuota,
+      externalId: `cus_q_${RUN_ID}`,
+      provider: "stripe",
+    });
+    await db.insert(subscription).values({
+      customerId: qCustId,
+      externalId: `sub_q_${RUN_ID}`,
+      variantId: PREMIUM_MONTHLY_VARIANT,
+      status: "active",
+      store: "stripe",
+      periodStartsAt: new Date(Date.now() - 86_400_000),
+      periodEndsAt: new Date(Date.now() + 29 * 86_400_000),
+    });
+
+    const unblockedChatRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgIdQuota}/agents/${qAgentId}/chat/stream`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          messages: [
+            { role: "user", content: "What does Relluma Premium include?" },
+          ],
+        }),
+      },
+    );
+    expect(unblockedChatRes.status).toBe(200);
+    expect(unblockedChatRes.headers.get("X-Quota-Exceeded")).toBeNull();
+    const unblockedText = await unblockedChatRes.text();
+    expect(unblockedText).toContain("5000 monthly agent messages");
+
+    const upgradedStorageInlineRes = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgIdQuota}/agents/${qAgentId}/sources/inline`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          cookie: ownerCookie,
+        },
+        body: JSON.stringify({
+          name: "upgraded-storage.txt",
+          type: "text",
+          contentType: "text/plain",
+          content: "x".repeat(20_000),
+        }),
+      },
+    );
+    expect(upgradedStorageInlineRes.status).toBe(201);
+  }, 30_000);
+});

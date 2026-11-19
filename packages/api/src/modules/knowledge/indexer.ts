@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as z from "zod";
 
-import { and, asc, eq, ne, sql } from "@workspace/db";
+import { and, asc, eq, inArray, ne, sql } from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -177,7 +177,7 @@ export async function processSourceIngestion(
 
     const expectedModel = !deps.embedder
       ? env.OPENAI_API_KEY
-        ? "text-embedding-3-small"
+        ? source.embeddingModel || "text-embedding-3-small"
         : "deterministic-test-1536"
       : source.embeddingModel;
 
@@ -335,7 +335,22 @@ export async function processSourceIngestion(
       const batchOutput = await embedder.generateEmbeddings({
         workspaceId,
         texts: batchTexts,
+        ...(env.OPENAI_API_KEY && source.embeddingModel
+          ? { model: source.embeddingModel, dimensions: expectedDims }
+          : { dimensions: expectedDims }),
       });
+      if (batchOutput.embeddings.length !== batchTexts.length) {
+        throw new Error(
+          `Embedding count mismatch: expected ${batchTexts.length}, got ${batchOutput.embeddings.length}`,
+        );
+      }
+      for (const item of batchOutput.embeddings) {
+        if (item.embedding.length !== expectedDims) {
+          throw new Error(
+            `Embedding dimension mismatch: expected ${expectedDims}, got ${item.embedding.length}`,
+          );
+        }
+      }
       embeddingModelName = batchOutput.model;
       totalTokens += batchOutput.totalTokens;
       allEmbeddings.push(...batchOutput.embeddings);
@@ -488,12 +503,17 @@ async function markFailed(
 
 export async function claimAndProcessNextJob(
   deps: IndexerDependencies = {},
+  options: { workspaceId?: string } = {},
 ): Promise<IngestionOutcome | null> {
+  const workspaceFilter = options.workspaceId
+    ? sql`AND workspace_id = ${assertWorkspaceId(options.workspaceId)}`
+    : sql``;
+
   const claimed = await db.transaction(async (tx) => {
     const rawRows = await tx.execute(sql`
       SELECT id, workspace_id, source_id, attempts
       FROM ingestion_job
-      WHERE status = 'queued' AND attempts < ${MAX_ATTEMPTS}
+      WHERE status = 'queued' AND attempts < ${MAX_ATTEMPTS} ${workspaceFilter}
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
@@ -532,13 +552,14 @@ export async function ingestInlineKnowledgeSource(input: {
   workspaceId: string;
   agentId: string;
   sourceId?: string;
-  type: "text" | "qa" | "file";
+  type: "text" | "qa" | "file" | "url";
   name: string;
   contentType: string;
   content: string;
   syncSchedule?: "manual" | "hourly" | "daily" | "weekly";
   extraMetadata?: Record<string, unknown>;
   deleteOnFailure?: boolean;
+  maxSourcesLimit?: number;
 }) {
   const workspaceId = assertWorkspaceId(input.workspaceId);
   const contentBuffer = Buffer.from(input.content, "utf8");
@@ -574,7 +595,7 @@ export async function ingestInlineKnowledgeSource(input: {
       .where(
         and(
           eq(ingestionJob.sourceId, existing.id),
-          eq(ingestionJob.status, "processing"),
+          inArray(ingestionJob.status, ["queued", "processing"]),
         ),
       )
       .limit(1);
@@ -605,10 +626,11 @@ export async function ingestInlineKnowledgeSource(input: {
         ),
       );
 
-    if (existingSources.length >= MAX_SOURCES_PER_AGENT) {
+    const sourceLimit = input.maxSourcesLimit ?? MAX_SOURCES_PER_AGENT;
+    if (existingSources.length >= sourceLimit) {
       throw new HttpException(HttpStatusCode.BAD_REQUEST, {
         code: "knowledge.source_limit_reached",
-        message: `Maximum ${MAX_SOURCES_PER_AGENT} sources per agent in MVP`,
+        message: `Maximum ${sourceLimit} sources per agent for current plan`,
       });
     }
 

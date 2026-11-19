@@ -22,6 +22,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
 import { env } from "../../env";
+import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
@@ -647,6 +648,15 @@ export async function executeGroundedChatTurn(input: {
       res.headers.set("X-Conversation-Id", convId);
       res.headers.set("X-Visitor-Token", visitorToken);
       res.headers.set("X-Out-Of-Hours", "true");
+      return res;
+    }
+
+    const quota = await checkWorkspaceChatQuota(input.workspaceId);
+    if (!quota.allowed) {
+      const res = createStaticStreamResponse(quota.notice);
+      res.headers.set("X-Conversation-Id", convId);
+      res.headers.set("X-Visitor-Token", visitorToken);
+      res.headers.set("X-Quota-Exceeded", "true");
       return res;
     }
   }

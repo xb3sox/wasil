@@ -450,6 +450,7 @@ export const config = billingConfigSchema.parse({
   ],
 }) satisfies BillingConfig;
 
+export * from "./entitlements";
 export * from "./features";
 export * from "./schema";
 

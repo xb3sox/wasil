@@ -1,0 +1,332 @@
+import { createHash } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { and, eq } from "@workspace/db";
+import {
+  agent,
+  dataSource,
+  documentChunk,
+  ingestionJob,
+  organization,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { generateId } from "@workspace/shared/utils";
+
+import {
+  createPostgresJobQueue,
+  reapStaleIngestionJobs,
+  startWorkerLoop,
+} from "../index";
+
+import type { IndexerDependencies } from "@workspace/api/worker";
+
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const ORG_ID = `wrk_org_${RUN_ID}`;
+const AGENT_ID = `wrk_agt_${RUN_ID}`;
+
+describe("@workspace/worker Background Ingestion Worker", () => {
+  beforeAll(async () => {
+    await db.insert(organization).values({
+      id: ORG_ID,
+      name: `Worker Org ${RUN_ID}`,
+      slug: `worker-org-${RUN_ID}`,
+      createdAt: new Date(),
+    });
+
+    await db.insert(agent).values({
+      id: AGENT_ID,
+      workspaceId: ORG_ID,
+      name: "Worker Test Agent",
+      slug: `worker-agent-${RUN_ID}`,
+      status: "draft",
+    });
+  }, 30_000);
+
+  afterAll(async () => {
+    await db.delete(organization).where(eq(organization.id, ORG_ID));
+  }, 30_000);
+
+  it("enqueues, claims, processes jobs, and enforces bounded retries <= 3", async () => {
+    const queue = createPostgresJobQueue();
+    const okSourceId = generateId();
+    const sampleText =
+      "Worker out-of-band ingestion processes queued knowledge sources cleanly.";
+    const okBuffer = Buffer.from(sampleText, "utf8");
+    const okHash = createHash("sha256").update(okBuffer).digest("hex");
+
+    await db.insert(dataSource).values({
+      id: okSourceId,
+      workspaceId: ORG_ID,
+      agentId: AGENT_ID,
+      type: "text",
+      name: "queued-doc.txt",
+      status: "pending",
+      storagePath: `${ORG_ID}/worker/${okSourceId}.txt`,
+      contentHash: okHash,
+      metadata: { contentType: "text/plain", sizeBytes: okBuffer.byteLength },
+    });
+
+    const { jobId: okJobId } = await queue.enqueue({
+      workspaceId: ORG_ID,
+      sourceId: okSourceId,
+      idempotencyKey: `${okSourceId}:${okHash}`,
+    });
+
+    const mockOkDeps: IndexerDependencies = {
+      parser: {
+        supportsContentType: () => true,
+        async parse() {
+          return {
+            text: sampleText,
+            totalPages: 1,
+            extractedTablesCount: 0,
+            contentHash: okHash,
+            executionDurationMs: 5,
+            chunks: [
+              {
+                content: sampleText,
+                pageNumber: 1,
+                heading: "Worker",
+                metadata: { chunkIndex: 0, tokenCount: 12 },
+              },
+            ],
+          };
+        },
+      },
+      embedder: {
+        getDimensions: () => 1536,
+        async generateEmbeddings(input) {
+          return {
+            model: "deterministic-test-1536",
+            dimensions: 1536,
+            totalTokens: 12,
+            embeddings: input.texts.map((text, idx) => ({
+              index: idx,
+              tokenCount: Math.max(1, Math.ceil(text.length / 4)),
+              embedding: Array.from({ length: 1536 }, (_v, d) =>
+                d === 0 ? 1 : 0,
+              ),
+            })),
+          };
+        },
+      },
+    };
+
+    const controller = new AbortController();
+    const loopResult = await startWorkerLoop({
+      workspaceId: ORG_ID,
+      pollIntervalMs: 10,
+      maxIterations: 2,
+      maxRssMb: 512,
+      signal: controller.signal,
+      deps: mockOkDeps,
+    });
+    expect(loopResult.processedCount).toBe(1);
+
+    const [completedJob] = await db
+      .select()
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, okJobId))
+      .limit(1);
+    expect(completedJob?.status).toBe("completed");
+
+    const chunks = await db
+      .select({ id: documentChunk.id })
+      .from(documentChunk)
+      .where(eq(documentChunk.sourceId, okSourceId));
+    expect(chunks).toHaveLength(1);
+
+    // Bounded retries <= 3 on failing parser
+    const failSourceId = generateId();
+    await db.insert(dataSource).values({
+      id: failSourceId,
+      workspaceId: ORG_ID,
+      agentId: AGENT_ID,
+      type: "file",
+      name: "broken.pdf",
+      status: "pending",
+      storagePath: `${ORG_ID}/worker/${failSourceId}.pdf`,
+      contentHash: `broken_${RUN_ID}`,
+      metadata: { contentType: "application/pdf", sizeBytes: 1024 },
+    });
+
+    const { jobId: failJobId } = await queue.enqueue({
+      workspaceId: ORG_ID,
+      sourceId: failSourceId,
+      idempotencyKey: `${failSourceId}:fail`,
+    });
+
+    const failingDeps: IndexerDependencies = {
+      parser: {
+        supportsContentType: () => true,
+        async parse() {
+          throw new Error("Corrupted stream");
+        },
+      },
+      embedder: mockOkDeps.embedder,
+    };
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await queue.claimAndProcessNext(failingDeps, {
+        workspaceId: ORG_ID,
+      });
+      expect(res?.status).toBe("failed");
+    }
+
+    const fourthTry = await queue.claimAndProcessNext(failingDeps, {
+      workspaceId: ORG_ID,
+    });
+    expect(fourthTry).toBeNull();
+
+    const [terminalJob] = await db
+      .select()
+      .from(ingestionJob)
+      .where(eq(ingestionJob.id, failJobId))
+      .limit(1);
+    expect(terminalJob?.status).toBe("failed");
+    expect(terminalJob?.attempts).toBe(3);
+
+    const [terminalSource] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, failSourceId))
+      .limit(1);
+    expect(terminalSource?.status).toBe("failed");
+  }, 30_000);
+
+  it("reaps stale processing jobs back to queued (<3 attempts) or failed (>=3 attempts)", async () => {
+    const staleSourceA = generateId();
+    const staleSourceB = generateId();
+    const staleSourceC = generateId();
+
+    await db.insert(dataSource).values([
+      {
+        id: staleSourceA,
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        type: "text",
+        name: "stale-a.txt",
+        status: "indexing",
+        contentHash: `stale_a_${RUN_ID}`,
+      },
+      {
+        id: staleSourceB,
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        type: "text",
+        name: "stale-b.txt",
+        status: "indexing",
+        contentHash: `stale_b_${RUN_ID}`,
+      },
+      {
+        id: staleSourceC,
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        type: "text",
+        name: "stale-c.txt",
+        status: "pending",
+        contentHash: `stale_c_${RUN_ID}`,
+      },
+    ]);
+
+    const oldStartedAt = new Date(Date.now() - 20 * 60 * 1000);
+    const [jobRequeue] = await db
+      .insert(ingestionJob)
+      .values({
+        workspaceId: ORG_ID,
+        sourceId: staleSourceA,
+        idempotencyKey: `stale_a_${RUN_ID}`,
+        status: "processing",
+        attempts: 1,
+        startedAt: oldStartedAt,
+      })
+      .returning({ id: ingestionJob.id });
+
+    const [jobFail] = await db
+      .insert(ingestionJob)
+      .values({
+        workspaceId: ORG_ID,
+        sourceId: staleSourceB,
+        idempotencyKey: `stale_b_${RUN_ID}`,
+        status: "processing",
+        attempts: 3,
+        startedAt: oldStartedAt,
+      })
+      .returning({ id: ingestionJob.id });
+
+    const [jobFailPending] = await db
+      .insert(ingestionJob)
+      .values({
+        workspaceId: ORG_ID,
+        sourceId: staleSourceC,
+        idempotencyKey: `stale_c_${RUN_ID}`,
+        status: "processing",
+        attempts: 3,
+        startedAt: oldStartedAt,
+      })
+      .returning({ id: ingestionJob.id });
+
+    const reaped = await reapStaleIngestionJobs(15 * 60 * 1000, {
+      workspaceId: ORG_ID,
+    });
+    expect(reaped.requeued).toBe(1);
+    expect(reaped.failed).toBe(2);
+
+    const [afterA] = await db
+      .select({ status: ingestionJob.status })
+      .from(ingestionJob)
+      .where(
+        and(
+          eq(ingestionJob.id, jobRequeue?.id ?? ""),
+          eq(ingestionJob.workspaceId, ORG_ID),
+        ),
+      )
+      .limit(1);
+    expect(afterA?.status).toBe("queued");
+
+    const [srcAAfter] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, staleSourceA))
+      .limit(1);
+    expect(srcAAfter?.status).toBe("pending");
+
+    const [afterB] = await db
+      .select({ status: ingestionJob.status })
+      .from(ingestionJob)
+      .where(
+        and(
+          eq(ingestionJob.id, jobFail?.id ?? ""),
+          eq(ingestionJob.workspaceId, ORG_ID),
+        ),
+      )
+      .limit(1);
+    expect(afterB?.status).toBe("failed");
+
+    const [srcBAfter] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, staleSourceB))
+      .limit(1);
+    expect(srcBAfter?.status).toBe("failed");
+
+    const [afterC] = await db
+      .select({ status: ingestionJob.status })
+      .from(ingestionJob)
+      .where(
+        and(
+          eq(ingestionJob.id, jobFailPending?.id ?? ""),
+          eq(ingestionJob.workspaceId, ORG_ID),
+        ),
+      )
+      .limit(1);
+    expect(afterC?.status).toBe("failed");
+
+    const [srcCAfter] = await db
+      .select({ status: dataSource.status })
+      .from(dataSource)
+      .where(eq(dataSource.id, staleSourceC))
+      .limit(1);
+    expect(srcCAfter?.status).toBe("failed");
+  }, 30_000);
+});

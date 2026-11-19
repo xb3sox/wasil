@@ -32,12 +32,21 @@ export function createOpenAIEmbeddingProvider(
       const parsed = generateEmbeddingInputSchema.parse(input);
       assertWorkspaceId(parsed.workspaceId);
 
+      if (parsed.dimensions !== undefined && parsed.dimensions !== dimensions) {
+        throw new EmbeddingProviderError(
+          `Embedding dimension mismatch: expected ${dimensions}, got ${parsed.dimensions}`,
+        );
+      }
+
       const model = parsed.model ?? modelName;
 
       try {
         const result = await embedMany({
           model: openai.embedding(model),
           values: parsed.texts,
+          ...(parsed.dimensions !== undefined
+            ? { providerOptions: { openai: { dimensions: parsed.dimensions } } }
+            : {}),
           abortSignal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
         });
 
@@ -106,6 +115,12 @@ export function createDeterministicEmbeddingProvider(
       const parsed = generateEmbeddingInputSchema.parse(input);
       assertWorkspaceId(parsed.workspaceId);
 
+      if (parsed.dimensions !== undefined && parsed.dimensions !== dimensions) {
+        throw new EmbeddingProviderError(
+          `Embedding dimension mismatch: expected ${dimensions}, got ${parsed.dimensions}`,
+        );
+      }
+
       let totalTokens = 0;
       const embeddings = parsed.texts.map((text) => {
         const vec = Array.from({ length: dimensions }, () => 0);
@@ -129,7 +144,7 @@ export function createDeterministicEmbeddingProvider(
       });
 
       return {
-        model: "deterministic-test-1536",
+        model: parsed.model ?? "deterministic-test-1536",
         totalTokens,
         embeddings,
       };
