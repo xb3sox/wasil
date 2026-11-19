@@ -1,3 +1,31 @@
+## [ISSUE-116] — 2026-11-19 — Hotfix: vendor `shadcn/tailwind.css` (ISSUE-115 regression) (CLOSED)
+
+- **User-reported blank preview** → every route returned 500:
+  `CssSyntaxError: Can't resolve 'shadcn/tailwind.css'`. Root cause chain:
+  ISSUE-103 added `@import "shadcn/tailwind.css"` to `globals.css` alongside
+  the `shadcn@4.23.0` dep; ISSUE-115's dead-code auditor resolved only
+  JS/TS import surfaces, judged the CLI package "invoked via `bunx` — not a
+  runtime dep," and purged it; turbopack's warm dev cache kept serving the
+  previously compiled CSS so ISSUE-115's browser QA passed — the breakage
+  surfaced on the next cold dev-server start.
+- **Fix**: vendored the purged version's `dist/tailwind.css` (shadcn@4.23.0,
+  byte-exact from the npm tarball) to `src/styles/shadcn-base.css` with a
+  provenance header (origin, rationale, upgrade path); `globals.css` imports
+  the local file. Chosen over re-adding the dep: the `shadcn` package is a
+  30+-transitive-dep CLI (babel, ts-morph, execa, MCP) whose only consumed
+  artifact here is one CSS file — vendoring makes it git-tracked and immune
+  to node_modules reinstalls (deterministic-over-runtime, trust pyramid).
+- **Verification**: `GET /` 500→200; compiled CSS contains the vendored
+  surface (accordion keyframes, 9 `data-*` custom variants — 168 source
+  usages, `shimmer*`/`scroll-fade*`/`no-scrollbar` utilities); verify
+  392/2 todo = baseline; i18n 1662=1662; tracker PASS; browser AR/EN ×
+  1440/768/375 zero page/console errors (evidence `audit/issue-116-*.png`).
+- **Lesson recorded** (issue file): dependency audits must cover ALL import
+  surfaces — TS/JS `import`, CSS `@import`/`@tailwind`, config references —
+  and a `bun install` + cold dev-server restart smoke belongs in the
+  dep-purge checklist, because warm-cache QA masks exactly this class of
+  breakage.
+
 ## [ISSUE-115] — 2026-11-19 — Repository excellence: audit, remediation & handoff (CLOSED)
 
 - **Two parallel read-only auditor agents** preceded any change: (1) dead-code &

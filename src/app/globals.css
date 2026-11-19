@@ -1,8 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 /* Preset radix-nova (shadcn 4.x) base: nova keyframes/tokens for the updated
-   kit components. Brand palette + font chain below remain project-owned. */
-@import "shadcn/tailwind.css";
+   kit components. Brand palette + font chain below remain project-owned.
+   Vendored at src/styles/shadcn-base.css (shadcn@4.23.0) — ISSUE-115. */
+@import "../styles/shadcn-base.css";
 
 @custom-variant dark (&:is(.dark *));
 
