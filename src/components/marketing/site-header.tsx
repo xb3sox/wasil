@@ -213,12 +213,13 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                 )}
               >
                 {t(item.key)}
-                {/* Reading-position indicator — a quiet 2px underline under the
-                    section the visitor is currently viewing. */}
+                {/* Reading-position indicator — a quiet 3px underline under
+                    the section the visitor is currently viewing (Quick-Wins:
+                    2px read as a hairline flicker, 3px holds at 1×/2× DPR). */}
                 <span
                   aria-hidden
                   className={cn(
-                    "absolute inset-x-2.5 bottom-0.5 h-0.5 rounded-full bg-primary transition-opacity duration-200",
+                    "absolute inset-x-2.5 bottom-0.5 h-[3px] rounded-full bg-primary transition-opacity duration-200",
                     active ? "opacity-100" : "opacity-0",
                   )}
                 />
@@ -227,7 +228,9 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           })}
         </nav>
 
-        <div className="flex items-center gap-1.5">
+        {/* Actions cluster — lg:gap-3 (Quick-Wins): the 1.5 gap crowded the
+            sign-in/CTA pair against the toggles once the nav is visible. */}
+        <div className="flex items-center gap-1.5 lg:gap-3">
           <Button
             variant="ghost"
             size="icon"

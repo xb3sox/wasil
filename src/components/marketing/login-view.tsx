@@ -57,7 +57,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
   };
 
   // Trust bullets mirror the hero's promise — same strings, no new copy.
-  const trustKeys = ["landing.trustReady", "landing.trustBilingual", "landing.trustHandoff"] as const;
+  const trustKeys = ["landing.trustReady", "landing.trustBilingual", "landing.capHandoff"] as const;
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">

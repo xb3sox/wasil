@@ -434,10 +434,12 @@ export function HeroChat() {
           bottom padding (the send pill stays clear), so the card reads as a
           deliberate foreground layer. Content: status header, the real
           webhook event-stream line, and the appointment toast — the
-          agent's outcomes landing in the console. */}
+          agent's outcomes landing in the console. sm+ only (REV-B #9): on
+          375px it stacked ~90px of clutter below the composer — mobile
+          keeps the main chat card + the WhatsApp echo and stops there. */}
       <div
         aria-hidden
-        className="relative z-20 -mt-3 ms-auto w-[72%] rotate-2 overflow-hidden rounded-2xl border bg-card/85 shadow-lg rtl:-rotate-2"
+        className="relative z-20 -mt-3 ms-auto hidden w-[72%] rotate-2 overflow-hidden rounded-2xl border bg-card/85 shadow-lg rtl:-rotate-2 sm:block"
       >
         <div className="flex items-center gap-2 border-b bg-muted/50 px-3 py-2">
           <span className="size-2 shrink-0 rounded-full bg-success" />

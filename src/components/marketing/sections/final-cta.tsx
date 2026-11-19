@@ -97,9 +97,11 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                   {t("landing.ctaDemo")}
                 </Button>
               </div>
-              {/* Micro-trust line — reuses the hero's verified 5-minute fact;
-                  no invented claims. */}
-              <p className={cn("mt-5 text-xs text-muted-foreground", lang === "ar" && "leading-loose")}>{t("landing.trustReady")}</p>
+              {/* Micro-trust line — the no-card fact (REV-A A18: trustReady's
+                  5-minute claim sat directly under a bubble saying the same
+                  thing near-verbatim; that story moved to the FAQ side card,
+                  so the strongest unstacked closer here is no-card). */}
+              <p className={cn("mt-5 text-xs text-muted-foreground", lang === "ar" && "leading-loose")}>{t("landing.trustNoCard")}</p>
             </div>
           </div>
         </Reveal>

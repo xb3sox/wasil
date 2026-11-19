@@ -1,3 +1,75 @@
+## [ISSUE-113] — 2026-11-19 — Landing review pass 3: ultra-short copy + visual-first sections (CLOSED)
+
+- **Reviewed by a 2-agent team** (user directive: "review with agents and
+  continue" + "ultra short and clear in English"): REV-A copy (243 keys /
+  1,298 EN words measured; 59 keys touched, −175 EN words ≈ −14% page-wide;
+  AR tone outliers, CTA-verb drift, EN filler cadence) and REV-B
+  visual/layout (code + VLM screenshot cross-check; 5 REDESIGN verdicts +
+  quick-win list; "AI imagery NOT needed — structural fixes only").
+- **Copy wave (3-a, dict single-writer)**: 53 values rewritten AR+EN
+  lockstep; **11 keys deleted** (feature1–6Desc paragraphs, pricingNote →
+  split, showWaConnect, chartSampleNote, trustHandoff, bentoArQ), **5 added**
+  (pricingVatNote + pricingPayNote chips; locale-invariant bentoArReply /
+  bentoEnReply + specTagAr/En for the bilingual specimen). Parity
+  **1662=1662**. faqA6 fragmented to 3 scannable facts; hero EN headline to
+  "Hire an AI employee — 24/7".
+- **Layout wave (3-b)**: **ProofBand** card-wall → unboxed divider stat rail
+  (StatTile `variant="rail"`); **Features** — 6 paragraphs deleted, visuals
+  bottom-anchored, Arabic tile → **bilingual AR/EN specimen** with dir
+  guards; **HowItWorks** — timeline rail behind chips + mobile vertical rail,
+  "/ 4" fraction dropped, step-2 boxed; **Showcase** — Item-kit rows with
+  status LEDs (live / sandbox-honesty / Braces) tied to mock layers, API
+  fragment layered into the stack; **Comparison** — **visible-dimension
+  scorecard** (3-col, labels visible, mobile mini-cards).
+- **Quick-wins wave (3-c)**: hero 3 chips (375 pyramid, `text-pretty`);
+  solutions 2-col stage; pricing ≤5 rows + merged `border-t` footnote row;
+  FAQ first-open; footer `pb-16` FAB clearance; header gap + 3px underline;
+  testimonials `md:text-2xl` + role Badge; dark tint bumps.
+- **Post-VLM fix round**: timeline hairline re-spanned chip-center-to-center
+  (no dangling); proof cells `lg:flex-1` even; LEDs size-2 + ring glow;
+  specimen tag contrast. All re-verified PASS. (VLM Arabic-OCR "typo" was a
+  misread — dict verified correct; first "dark" pass invalid until the
+  theme toggle was used.)
+- **Verification**: `bun run verify` exit 0 (392/2 todo); i18n 1662=1662;
+  lint 0 errors; tsc clean; browser AR/EN × 375/768/1440 × light/dark —
+  zero overflow, zero page errors; VLM dark review **9/8/9/9**.
+
+## [ISSUE-112] — 2026-11-19 — Landing review pass 2: 3-agent audit synthesis (CLOSED)
+
+- **Reviewed by a 3-agent team** (user directive: "review with agents and
+  continue"): REV-A copy (20 findings — locale drift, repetition,
+  translationese pocket, 2 contradictions), REV-B visual/layout (md bento
+  hole, invisible banding, bubble overuse, weak proof tiles, text-wall FAQ),
+  REV-C IA/conversion (mid-page dead zone, TRIAL-card/FAQ honesty clash,
+  security misplaced, try-promise CTA mismatch). Synthesized into one plan,
+  implemented by 2 parallel fix agents + lead.
+- **Copy wave** (20 AR+EN rewrite pairs): honest hero dialect claim both
+  locales; **faqA6 states the GROWTH gating explicitly** (trial promise and
+  paywall now agree); no-code chip no longer contradicts the one-line-of-code
+  step; translationese fixed (درّبه على نشاطك، فرز العملاء الجادين، بلا
+  اجتماعات إعداد); footer re-angled to outcomes; TRUST_QUOTES 6→4 (one per
+  vertical, duplicate stories cut). −8/+3 keys, parity 1668=1668.
+- **Layout wave**: bento md hole fixed (measured); banding made visible
+  (bg-muted + hairlines); bubble grammar 8→6 (playground → grounded-answer
+  verification mock; showcase WA thread → channel-status card); proof tiles
+  bigger + chart-tinted; comparison de-noised (6 dup icons, fold marker,
+  summary sentence deleted; panels enter from opposing edges; CTA opens the
+  demo widget); hero console echo hidden < sm; testimonial quotes to text-sm.
+- **Section upgrades**: **Solutions → Tabs explorer** (scrollable row < lg,
+  240px sidebar at lg, per-vertical stage + demo CTA — the mid-page ask; tabs
+  row start-edge bug found in verification and fixed: x=−213 → 19);
+  **Pricing → paid ladder** (TRIAL card → honest trial banner; 3 cards;
+  security chips + Stripe status moved from showcase to a trust flank under
+  the grid; GROWTH hover lift); **FAQ → split layout** (accordion + sticky
+  help card carrying faqSub + /help + the re-homed 5-minute fact);
+  **Showcase → channels-only**.
+- **Verification**: `bun run verify` exit 0 (392/2 todo); i18n 1668=1668;
+  browser E2E AR/EN × 375/768/1440 × light/dark (dev-server fallback on
+  :3000, artifact restored after) — zero overflow, tabs/demo-widget/login
+  golden paths green, bento rows measured complete at 768; VLM natural-scale
+  reviews: pricing ship-ready, dark mode CLEAN; the one real VLM-surfaced
+  defect (tabs edge-clip) fixed and re-measured.
+
 ## [ISSUE-111] — 2026-11-19 — Landing copy + visual + layout overhaul: less writing, more visuals (CLOSED)
 
 - **Planned by a 3-agent team** (user directive: copy best practices + fewer

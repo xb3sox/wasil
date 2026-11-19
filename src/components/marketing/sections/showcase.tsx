@@ -1,47 +1,60 @@
 "use client";
 
-/* ── Showcase / integrations (editorial break; absorbs capabilities) ─
+/* ── Showcase / integrations — the channels band (editorial break) ──
 
-   Design: DESIGN-DECISIONS §2 row 6 — left column = copy + channel rows +
-   security chips + one soft CTA; right column = layered STATIC product mock
-   (WhatsApp thread back layer → website widget front layer → API fragment).
+   Design: start column = editorial head + Item-kit channel rows (compact
+   one-line rows, NOT prose paragraphs — REV-D); end column = layered
+   STATIC product mock (WhatsApp channel card back layer → website widget
+   front layer → flat API fragment bottom layer). The rows' icon-chip tints
+   map 1:1 to the mock layers they feed (widget=primary, WA=primary/10,
+   API=muted/60) so the two columns read as one system. REV-C R4: this
+   section is now purely channels — the security chips moved down to the
+   pricing flank, where they answer the price objection at its peak.
    Honesty law (UX-RESEARCH §2): showRow2Desc keeps the WhatsApp sandbox
-   disclosure verbatim, the WhatsApp sample thread carries a sampleCaption
-   chip, the API fragment shows only real endpoint/event shapes (no secrets),
-   and no metrics/uptime/traction numbers appear anywhere. */
+   disclosure verbatim (and its LED stays muted, never green), the
+   WhatsApp card carries a sampleCaption chip, the API fragment shows only
+   real endpoint/event shapes (no secrets), and no metrics/uptime/traction
+   numbers appear anywhere. */
 
 import {
   BookOpen,
   Braces,
-  CreditCard,
   Globe,
   MessageCircle,
   SendHorizontal,
   type LucideIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { IconTile, Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
+import { Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 
-// Channel rows — row titles reuse the capability dict keys (capWidget/capApi)
+// Channel rows — titles reuse the capability dict keys (capWidget/capApi)
 // absorbed from the capabilities band; row 2's description is the pinned
-// sandbox disclosure and must render verbatim.
-const CHANNEL_ROWS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
-  { icon: Globe, titleKey: "landing.capWidget", descKey: "landing.showRow1Desc" },
-  { icon: MessageCircle, titleKey: "landing.showRow2Title", descKey: "landing.showRow2Desc" },
-  { icon: Braces, titleKey: "landing.capApi", descKey: "landing.showRow3Desc" },
+// sandbox disclosure and must render verbatim. chipClass tints each row's
+// ItemMedia chip to match its layer on the right (widget=primary,
+// WA=primary/10, API=muted/60); status picks the trailing LED: widget =
+// live (success), WA = sandbox (muted), API = a small monochrome Braces
+// chip — code is that channel's status surface.
+const CHANNEL_ROWS: {
+  icon: LucideIcon;
+  titleKey: string;
+  descKey: string;
+  chipClass: string;
+  status: "live" | "sandbox" | "api";
+}[] = [
+  { icon: Globe, titleKey: "landing.capWidget", descKey: "landing.showRow1Desc", chipClass: "bg-primary text-primary-foreground", status: "live" },
+  { icon: MessageCircle, titleKey: "landing.showRow2Title", descKey: "landing.showRow2Desc", chipClass: "bg-primary/10 text-primary", status: "sandbox" },
+  { icon: Braces, titleKey: "landing.capApi", descKey: "landing.showRow3Desc", chipClass: "bg-muted/60 text-foreground", status: "api" },
 ];
-
-// Verified security facts carried over from the capabilities band (dict keys
-// stay test-pinned). capSecuritySub is deliberately omitted here — the chips
-// plus the comparison table carry the detail.
-const SECURITY_CHIPS = [
-  "landing.capIsolation",
-  "landing.capRoles",
-  "landing.capAudit",
-  "landing.cap2fa",
-] as const;
 
 export function Showcase() {
   const { t } = useI18n();
@@ -49,7 +62,7 @@ export function Showcase() {
     <section
       id="showcase"
       tabIndex={-1}
-      className="scroll-mt-24 bg-muted/40 py-20 md:py-28"
+      className="scroll-mt-24 bg-muted border-y border-border/60 py-20 md:py-28"
     >
       {/* ISSUE-108 band rhythm: muted here, paper testimonials next, muted
           comparison, paper pricing — the strict alternation holds page-wide
@@ -63,45 +76,50 @@ export function Showcase() {
               eyebrow={t("landing.showEyebrow")}
               title={t("landing.showTitle")}
             />
-            {/* Channel rows — one consistent accent treatment: an
-                inline-start brand bar per row (logical border-s, RTL-safe). */}
-            <Reveal delay={0.06} className="mt-8 flex flex-col gap-5">
-              {CHANNEL_ROWS.map((row) => (
-                <div key={row.titleKey} className="border-s-2 border-primary/20 ps-4">
-                  <div className="flex items-start gap-3.5">
-                    <IconTile icon={row.icon} />
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold md:text-base">{t(row.titleKey)}</h3>
-                      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t(row.descKey)}</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </Reveal>
-            <Reveal delay={0.09}>
-              {/* Trust chips — the capabilities band's security facts,
-                  condensed. */}
-              <div className="mt-8">
-                <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground rtl:tracking-normal">
-                  {t("landing.capSecurityTitle")}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {SECURITY_CHIPS.map((key) => (
-                    <Badge key={key} variant="outline" className="h-7 rounded-full px-3">
-                      {t(key)}
-                    </Badge>
-                  ))}
-                  {/* Stripe-ready billing — the honest payments claim
-                      (sandbox checkout; no Mada/Apple Pay wording). */}
-                  <Badge variant="outline" className="h-7 gap-1.5 rounded-full px-3">
-                    <CreditCard aria-hidden />
-                    {t("landing.showBilling")}
-                  </Badge>
-                </div>
-              </div>
-              {/* ISSUE-108: the soft CTA is gone — the how-it-works strip and
-                  pricing own the mid-page asks; this section now just shows
-                  (CTA budget: ~9 surfaces → 6). */}
+            {/* Channel rows — the Item kit (ISSUE-101 B1 grammar): compact
+                outline rows with a tinted icon chip and a one-line subtitle
+                (NOT prose paragraphs); the tints map to the mock's layers,
+                and each row carries its honest status at the inline end. */}
+            <Reveal delay={0.06} className="mt-8">
+              <ItemGroup className="gap-3">
+                {CHANNEL_ROWS.map((row) => (
+                  <Item key={row.titleKey} variant="outline">
+                    <ItemMedia className={cn("size-9 rounded-lg", row.chipClass)}>
+                      <row.icon className="size-4" aria-hidden />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>{t(row.titleKey)}</ItemTitle>
+                      {/* The kit's subtitle slot; no line clamp so the WA
+                          sandbox wording can never truncate (honesty law). */}
+                      <ItemDescription>{t(row.descKey)}</ItemDescription>
+                    </ItemContent>
+                    {row.status === "live" ? (
+                      /* Success LED — the widget channel ships live (the
+                         demo widget on this very page). */
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <span className="size-2 rounded-full bg-success ring-4 ring-success/10" aria-hidden />
+                        <span className="sr-only">{t("landing.chatAgentStatus")}</span>
+                      </span>
+                    ) : row.status === "sandbox" ? (
+                      /* Muted LED — NEVER success green: WhatsApp is sandbox
+                         until Meta approval; the subtitle says it verbatim. */
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <span className="size-2 rounded-full bg-muted-foreground/60 ring-4 ring-muted-foreground/10" aria-hidden />
+                        <span className="sr-only">{t("landing.floatWhatsapp")}</span>
+                      </span>
+                    ) : (
+                      /* API row — a small monochrome Braces chip instead of
+                         an LED. */
+                      <span
+                        aria-hidden
+                        className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground"
+                      >
+                        <Braces className="size-3.5" />
+                      </span>
+                    )}
+                  </Item>
+                ))}
+              </ItemGroup>
             </Reveal>
           </div>
 
@@ -118,12 +136,14 @@ export function Showcase() {
               className="absolute -inset-x-2 top-8 bottom-6 rounded-[2.5rem] bg-primary/10 blur-2xl"
             />
 
-            {/* Back layer — WhatsApp thread card. Bubbles are the section's
-                OWN sample pair (showWaQ/A — an order-status thread), not the
-                e-commerce pair from Solutions (ISSUE-108 dedupe: every sample
-                conversation appears exactly once per page); the sampleCaption
-                chip keeps the illustrative-data disclosure visible (text-xs,
-                honesty law). */}
+            {/* Back layer — WhatsApp channel card. REV-C R4 bubble de-dup:
+                the old sample thread (showWaQ/A) put a second bubble
+                exchange on the page (the Solutions e-commerce tab owns the
+                one on this stretch); the card body is now CHANNEL STATUS —
+                a sandbox status dot and skeleton preview bars that suggest
+                a conversation without text. The header keeps the
+                sampleCaption chip, so the illustrative-data disclosure
+                stays visible (honesty law). */}
             <div className={cn(TILE_SURFACE, "relative z-0 w-[92%] -rotate-1 shadow-sm rtl:rotate-1")}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/70 px-4 py-3">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -137,12 +157,19 @@ export function Showcase() {
               {/* pb-10 reserves the overlap band (front card rises -mt-8) so
                   the widget card only ever covers card padding, never text. */}
               <div className="flex flex-col gap-2 p-4 pb-10">
-                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
-                  {t("landing.showWaQ")}
+                {/* Status row — muted dot, NEVER success green: WhatsApp is
+                    sandbox (a green dot would claim a live integration the
+                    product does not have yet — honesty law). */}
+                <p className="flex items-center gap-2 text-xs font-semibold">
+                  <span className="size-2 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />
+                  {t("landing.floatWhatsapp")}
                 </p>
-                <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary/10 px-3.5 py-2 text-sm leading-relaxed">
-                  {t("landing.showWaA")}
-                </p>
+                {/* Skeleton preview bars — decorative (aria-hidden): a
+                    conversation preview without bubble text. */}
+                <div aria-hidden className="mt-1 flex flex-col gap-2">
+                  <span className="h-2 w-2/3 rounded bg-muted" />
+                  <span className="h-2 w-1/2 rounded bg-muted" />
+                </div>
               </div>
             </div>
 
@@ -195,10 +222,14 @@ export function Showcase() {
               </div>
             </div>
 
-            {/* Floating API fragment — REAL shipped shapes only: the public
-                endpoint (src/app/api/v1/messages), the documented key prefix,
-                and a real webhook event (lead.created). dir="ltr" explicitly:
-                code is direction-neutral inside RTL copy. No secrets/values. */}
+            {/* Flat bottom layer — the API fragment, pulled INTO the stack:
+                REAL shipped shapes only (the public endpoint
+                src/app/api/v1/messages, the documented key prefix, a real
+                webhook event — lead.created), inline-start aligned, w-[76%],
+                NO rotation, dir="ltr" (code is direction-neutral inside RTL
+                copy). No secrets/values. The three layers stagger
+                deliberately: WA back (rotated, start), widget front (rotated,
+                end), API fragment flat (start). */}
             <div
               dir="ltr"
               className="relative z-20 mt-4 w-[76%] rounded-xl border bg-muted/60 p-3 font-mono text-xs leading-relaxed shadow-md"

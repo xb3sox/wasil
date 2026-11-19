@@ -88,12 +88,30 @@ export function Reveal({
   children,
   delay = 0,
   className,
+  variant = "up",
 }: {
   children: React.ReactNode;
   delay?: number;
   className?: string;
+  /** Entrance direction (REV-B #10, born for the comparison panels):
+   *  "up" is the page standard and stays the default; "start"/"end" slide
+   *  in from the inline start/end edge (direction-aware — mirrors in RTL
+   *  via useI18n); "scale" settles in from 0.96. Reduced motion collapses
+   *  every variant to a plain fade-in-place, exactly like the original. */
+  variant?: "up" | "start" | "end" | "scale";
 }) {
   const reduce = useReducedMotion();
+  const { dir } = useI18n();
+  // Per-variant initial offset, resolved once. "up" keeps the exact original
+  // values so every pre-existing call site animates identically.
+  const offset =
+    variant === "start"
+      ? { x: dir === "rtl" ? 24 : -24 }
+      : variant === "end"
+        ? { x: dir === "rtl" ? -24 : 24 }
+        : variant === "scale"
+          ? { scale: 0.96 }
+          : { y: 20 };
   return (
     <motion.div
       // data-reveal lets print/PDF stylesheets force the final state
@@ -101,8 +119,11 @@ export function Reveal({
       // and print/save-as-PDF captures blank bands.
       data-reveal
       className={className}
-      initial={reduce ? undefined : { opacity: 0, y: 20 }}
-      whileInView={reduce ? undefined : { opacity: 1, y: 0 }}
+      initial={reduce ? undefined : { opacity: 0, ...offset }}
+      // The settled state zeroes every axis so any variant lands flush —
+      // axes absent from `initial` are already at these values and never
+      // tween (framer-motion needs a delta to animate).
+      whileInView={reduce ? undefined : { opacity: 1, x: 0, y: 0, scale: 1 }}
       viewport={{ once: true, amount: 0.2 }}
       transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
     >
@@ -167,15 +188,23 @@ export function SectionHead({
 }
 
 /**
- * Big-type capability fact tile (proof band). Values stay TEXTUAL — the
+ * Big-type capability fact (proof band). Values stay TEXTUAL — the
  * honesty law forbids count-up/animated numerics, and every stat must map to
  * a verified product capability (see facts-band rationale, ISSUE-081).
+ *
+ * Two presentations: "tile" (default) = the original boxed card for
+ * grid-of-cards layouts; "rail" = the unboxed editorial cell (REV-D proof
+ * band) — no rounded/border/bg chrome at all, icon inline-start at full
+ * token tint, value + label stacked beside it. The caller owns separation
+ * (divide and border-s utilities on the rail container).
  */
 export function StatTile({
   icon: Icon,
   value,
   label,
   className,
+  tintVar,
+  variant = "tile",
 }: {
   /** Optional lucide icon — the ISSUE-108 proof strip adds a visual anchor
    * above the value (icons scan faster than bare text; R1 research). */
@@ -183,7 +212,36 @@ export function StatTile({
   value: string;
   label: string;
   className?: string;
+  /** Optional CSS custom-property name ("--chart-N") — tints the icon
+   *  (tile: chip wash + full-strength icon; rail: the bare icon) with that
+   *  token, the same pattern the Solutions industry bands use. REV-B #5:
+   *  four identical primary chips didn't scan as proof; absent = primary. */
+  tintVar?: string;
+  /** "rail" = unboxed divider-rail cell; "tile" = the original boxed card. */
+  variant?: "tile" | "rail";
 }) {
+  if (variant === "rail") {
+    return (
+      <div className={cn("flex items-center gap-3", className)}>
+        {Icon ? (
+          <Icon
+            className={cn("size-4.5 shrink-0", !tintVar && "text-primary")}
+            // Rail: no chip — the token tint colors the bare icon directly.
+            style={tintVar ? { color: `var(${tintVar})` } : undefined}
+            aria-hidden
+          />
+        ) : null}
+        {/* AR numerals stay Latin (U+200E pattern lives in the dicts);
+            rtl:tracking-normal keeps Arabic values off tracking-tight. */}
+        <div className="min-w-0">
+          <p className="text-3xl font-bold tracking-tight tabular-nums md:text-4xl rtl:tracking-normal">
+            {value}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       className={cn(
@@ -192,13 +250,29 @@ export function StatTile({
       )}
     >
       {Icon ? (
-        <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <span
+          className={cn(
+            "flex size-9 items-center justify-center rounded-lg",
+            // Default chip classes only when no token tint is supplied —
+            // the inline style replaces both, and classes would fight it.
+            !tintVar && "bg-primary/10 text-primary",
+          )}
+          style={
+            tintVar
+              ? {
+                  background: `color-mix(in oklch, var(${tintVar}) 16%, transparent)`,
+                  color: `var(${tintVar})`,
+                }
+              : undefined
+          }
+        >
           <Icon className="size-4.5" aria-hidden />
         </span>
       ) : null}
-      {/* AR numerals stay Latin (U+200E pattern lives in the dicts); text-2xl
-          keeps 390px single-column wraps to one line for the four facts. */}
-      <p className="text-2xl font-bold tracking-tight tabular-nums md:text-3xl rtl:tracking-normal">
+      {/* AR numerals stay Latin (U+200E pattern lives in the dicts); mobile
+          stays text-2xl so values like "عربي + إنجليزي" hold one line, while
+          md:text-4xl lets the band scan across the room (REV-B #5). */}
+      <p className="text-2xl font-bold tracking-tight tabular-nums md:text-4xl rtl:tracking-normal">
         {value}
       </p>
       <p className="text-xs text-muted-foreground md:text-sm">{label}</p>
@@ -207,31 +281,24 @@ export function StatTile({
 }
 
 /**
- * Numbered step marker for the how-it-works rail — big ghost numeral + solid
- * chip, direction-safe (numerals are direction-neutral; the rail itself draws
- * its connector with logical borders in the section component).
+ * Numbered step marker for the how-it-works rail — solid chip, direction-safe
+ * (numerals are direction-neutral). The old "/ {total}" fraction is GONE
+ * (REV-D): the section's connector rail now carries the sequence. The
+ * wrapper is a styling hook for the caller's backdrop ring — e.g.
+ * `rounded-full bg-muted p-1` on the muted band — so the rail hairline
+ * passes "through" the gaps between chips, never through the chip itself.
  */
 export function GlyphStep({
   index,
-  total,
   className,
 }: {
   index: number;
-  total: number;
   className?: string;
 }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-2",
-        className,
-      )}
-    >
+    <span className={cn("inline-flex items-center rounded-full", className)}>
       <span className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary ring-1 ring-primary/25">
         {index}
-      </span>
-      <span aria-hidden className="text-2xs font-medium text-muted-foreground">
-        / {total}
       </span>
     </span>
   );

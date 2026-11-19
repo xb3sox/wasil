@@ -10,20 +10,16 @@ import { useI18n } from "@/lib/i18n";
 import { HeroChat } from "./hero-chat";
 import { openDemoWidget } from "./sections/shared";
 
-// Proof chips under the CTAs — W1 condensed five pills to three (DESIGN-
-// DECISIONS §2 row 1): the offer (real TRIAL plan, priceSAR 0), the mechanism
-// (no-code builder), the differentiator (transparent SAR pricing). A1-14
-// added the 4th chip — trustNoCard (no card fields on the signup form,
-// sandbox-only billing): the strongest verifiable trial objection closer.
-// The capability chips (WhatsApp/appointments) are gone — the merged proof
-// band directly below now owns the capability facts, killing the duplicate
-// adjacency documented in UX-RESEARCH §6.3 (O2: bilingual claim appeared 4×
-// in one scroll). Dict keys stay untouched.
+// Proof chips under the CTAs — exactly three (Quick-Wins pass): the setup
+// promise (trustReady), the bilingual differentiator (trustBilingual), the
+// no-code mechanism (trustNoCode). trustNoCard is DROPPED here — it repeats
+// verbatim in FinalCta; trial/pricing facts are owned by the proof band and
+// the pricing section (no duplicate adjacency, UX-RESEARCH §6.3). Dict keys
+// stay untouched.
 const TRUST_KEYS = [
-  "landing.trustTrial",
-  "landing.trustNoCard",
+  "landing.trustReady",
+  "landing.trustBilingual",
   "landing.trustNoCode",
-  "landing.trustPricing",
 ] as const;
 
 export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
@@ -96,7 +92,10 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           <h1
             aria-label={`${t("landing.heroTitle1")} ${t("landing.heroTitle2")}`}
             className={cn(
-              "animate-in-up mt-4 text-4xl font-bold text-balance sm:text-5xl",
+              // text-pretty (not balance): balance's even-line spreading
+              // could break the accent phrase mid-phrase at 375; pretty only
+              // avoids orphans, keeping heroTitle2 on one line.
+              "animate-in-up mt-4 text-4xl font-bold text-pretty sm:text-5xl",
               isAr
                 ? // Arabic: glyph density earns the xl 6xl step-up (still ~3
                   // lines) but NOT the 7xl step — at 72px it stacks 4-5 lines
@@ -104,7 +103,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                   // collide diacritics (390px AR wrap audit, UX-RESEARCH §6).
                   "leading-[1.35] tracking-normal xl:text-6xl"
                 : // W1 display scale (DESIGN-DECISIONS §1.1): EN takes the full
-                  // 4xl→7xl staircase — text-balance + the smaller text-base
+                  // 4xl→7xl staircase — text-pretty + the smaller text-base
                   // sub keep the CTAs inside the first screen at lg/xl.
                   "leading-[1.15] tracking-tight lg:text-6xl xl:text-7xl",
             )}
@@ -160,19 +159,22 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             </Button>
           </div>
 
-          {/* Glass trust pills — checklist row promoted to proof chips
-              (registry hero pattern); same copy, hairline glass surface.
-              ONE composited backdrop layer on the container (WAVE-F): five
-              stacked per-chip backdrop filters used to force five separate
-              composite passes; chips keep their borders. */}
+          {/* Glass trust pills — three chips on one composited backdrop
+              layer (WAVE-F). Mobile: 2-col grid where the widest chip (the
+              setup promise) spans both columns — a centered 1-over-2 pyramid,
+              never a ragged wrap; sm+: one nowrap centered row (no 3+1 wrap
+              at 1440); lg: pinned to the inline start with the copy. */}
           <ul
-            className="animate-in-up mt-7 flex w-fit flex-wrap items-center justify-center gap-2 rounded-3xl p-2 backdrop-blur mx-auto max-w-full lg:mx-0 lg:justify-start"
+            className="animate-in-up mx-auto mt-7 grid w-fit max-w-full grid-cols-2 items-center justify-items-center gap-2 rounded-3xl p-2 backdrop-blur sm:flex sm:flex-nowrap sm:justify-center lg:mx-0 lg:justify-start"
             style={{ animationDelay: "0.32s" }}
           >
-            {TRUST_KEYS.map((key) => (
+            {TRUST_KEYS.map((key, i) => (
               <li
                 key={key}
-                className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground"
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground",
+                  i === 0 && "col-span-2",
+                )}
               >
                 <Check className="size-3.5 text-primary" aria-hidden />
                 {t(key)}

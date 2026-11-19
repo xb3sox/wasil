@@ -113,7 +113,10 @@ export function SiteFooter() {
             mailto (top of the left column) remains the quiet path. */}
         {/* shadcn Separator — was a border-t on the row container. */}
         <Separator className="mt-10" />
-        <div className="flex flex-col items-center justify-between gap-3 pt-6 text-sm text-muted-foreground sm:flex-row">
+        {/* pb-16 (Quick-Wins): the third-party demo-widget FAB floats over
+            the bottom-end corner and covers these links on mobile — the
+            extra bottom room keeps the last row tappable. */}
+        <div className="flex flex-col items-center justify-between gap-3 pt-6 pb-16 text-sm text-muted-foreground sm:flex-row">
           {/* suppressHydrationWarning: the year can roll over between SSR and
               hydration on Dec 31 (QA-21). Shared currentYear() helper — the
               dict string no longer hardcodes a year. */}

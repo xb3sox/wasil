@@ -73,7 +73,7 @@ export function Landing() {
         <ProofBand />
         <Features />
         <HowItWorks />
-        <Solutions />
+        <Solutions onAuth={openAuth} />
         <Showcase />
         <Testimonials />
         <Comparison onAuth={openAuth} />

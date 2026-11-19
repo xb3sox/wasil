@@ -17,15 +17,18 @@ import { useI18n } from "@/lib/i18n";
 import { Reveal, SECTION_WRAP, StatTile } from "./shared";
 
 // The four verified platform capabilities, dict-pinned in both locales.
-// Rendered 2-col on phones (vertical StatTiles — a horizontal icon+text row
-// cannot fit "عربي/إنجليزي" in a ~170px card, the documented ISSUE-081 AR
-// overflow), 4-col from lg. No heading: the tiles are self-describing facts
-// and the section stays a quiet strip between hero and features.
+// REV-D: ONE unboxed divider rail — hairline-stacked rows on phones,
+// border-separated columns from lg — replacing the four-box card wall
+// between the hero and the features (an editorial strip, not tiles). Full
+// mobile rows also retire the documented ISSUE-081 ~170px-card overflow on
+// the bilingual fact. No heading: the facts are self-describing and the
+// section stays a quiet strip. REV-B #5: each fact keeps its distinct
+// --chart-N token (tintVar) so the row still scans as four proofs.
 const FACTS = [
-  { icon: Timer, valueKey: "landing.fact1Value", labelKey: "landing.fact1Label" },
-  { icon: Clock, valueKey: "landing.fact2Value", labelKey: "landing.fact2Label" },
-  { icon: Languages, valueKey: "landing.fact3Value", labelKey: "landing.fact3Label" },
-  { icon: MousePointerClick, valueKey: "landing.fact4Value", labelKey: "landing.fact4Label" },
+  { icon: Timer, valueKey: "landing.fact1Value", labelKey: "landing.fact1Label", tintVar: "--chart-2" },
+  { icon: Clock, valueKey: "landing.fact2Value", labelKey: "landing.fact2Label", tintVar: "--chart-3" },
+  { icon: Languages, valueKey: "landing.fact3Value", labelKey: "landing.fact3Label", tintVar: "--chart-4" },
+  { icon: MousePointerClick, valueKey: "landing.fact4Value", labelKey: "landing.fact4Label", tintVar: "--chart-5" },
 ] as const;
 
 export function ProofBand() {
@@ -38,14 +41,25 @@ export function ProofBand() {
     <section className="border-y border-border/60 bg-muted/40 py-10 md:py-12">
       <div className={SECTION_WRAP}>
         <Reveal>
-          <div className="grid grid-cols-2 gap-4 md:gap-6 lg:grid-cols-4">
+          {/* Divider stat rail (REV-D): one unboxed line — mobile stacks the
+              cells with hairlines between rows (divide-y), lg runs them as
+              border-separated columns (first cell flush at the inline start,
+              last flush at the end). Logical border-s throughout, so the
+              dividers flip with the reading direction. */}
+          <div className="flex flex-col divide-y divide-border/60 lg:flex-row lg:divide-y-0">
             {FACTS.map((fact) => (
-              <StatTile
+              <div
                 key={fact.valueKey}
-                icon={fact.icon}
-                value={t(fact.valueKey)}
-                label={t(fact.labelKey)}
-              />
+                className="py-4 lg:flex-1 lg:border-s lg:border-border/60 lg:px-8 lg:py-2 lg:first:border-s-0 lg:first:ps-0 lg:last:pe-0"
+              >
+                <StatTile
+                  icon={fact.icon}
+                  value={t(fact.valueKey)}
+                  label={t(fact.labelKey)}
+                  tintVar={fact.tintVar}
+                  variant="rail"
+                />
+              </div>
             ))}
           </div>
         </Reveal>

@@ -1,13 +1,28 @@
 "use client";
 
-/* ── Solutions by industry — the four storefronts ──────────────────
-   Every vertical gets its own identity: a token-tinted industry band
-   (chart tokens — theme-defined in both palettes), a watermark glyph, and a
-   DISTINCT product mock. The chat-bubble scenario survives ONLY in the
-   e-commerce card (the bubble motif stays scarce by law — hero, features
-   demo, and this one); real-estate shows a listing card, professional
-   services a captured-lead card, appointments a booking confirmation. Each
-   card closes with the deterministic outcome the vertical lands.
+/* ── Solutions by industry — tabbed vertical explorer ──────────────
+   REV-B #4 / REV-C R3: the four verticals were a uniform 2×2 card grid
+   (~4 viewports of mobile scroll, zero interaction); they now collapse
+   into ONE Tabs pattern — a trigger rail (horizontal scroll row < lg,
+   240px sidebar ≥ lg) + one large stage. Every vertical keeps its own
+   identity: a token-tinted industry band (chart tokens — theme-defined
+   in both palettes), a watermark glyph, and a DISTINCT product mock.
+   The chat-bubble scenario survives ONLY in the e-commerce tab (the
+   bubble motif stays scarce by law — hero, features demo, and this
+   one); real-estate shows a listing card, professional services a
+   captured-lead card, appointments a booking confirmation. Each stage
+   closes with the deterministic outcome the vertical lands + the demo
+   CTA (REV-C: the mid-page ask — this replaces the deleted
+   how-it-works strip, which left the Solutions→Testimonials stretch
+   with zero conversion points).
+
+   Quick-Wins W3-c stage layout: ≥md the stage is a 2-column grid — the
+   copy stack (band → title → desc → outcome → CTA) at the inline START,
+   the product mock centered in column B with min-h-[220px] so tab
+   switches don't jump the stage height. Grid auto-placement follows the
+   inline direction, so RTL gets the copy at the inline start natively
+   (no order utilities). Mobile keeps the vertical stack with the mock
+   LAST (band → title → desc → chip → CTA → mock).
 
    Honesty: template tags map to the REAL agent-wizard templates
    (src/lib/agent-templates.ts); mock contents are sample-grade scenarios
@@ -19,6 +34,7 @@ import {
   Check,
   Clock,
   KeyRound,
+  MessageCircle,
   Package,
   Scale,
   ShoppingCart,
@@ -28,9 +44,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
+import { openDemoWidget, Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 
 /** Deterministic outcome chip — the visual "result" each vertical lands
  *  (success-tinted, icon-led). */
@@ -97,7 +115,7 @@ const SOLUTIONS: {
   },
 ];
 
-export function Solutions() {
+export function Solutions({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t } = useI18n();
   return (
     <section
@@ -114,21 +132,34 @@ export function Solutions() {
           eyebrow={t("landing.solutionsEyebrow")}
           title={t("landing.solutionsTitle")}
         />
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 md:gap-6">
-          {SOLUTIONS.map((s, i) => (
-            <Reveal key={s.titleKey} delay={i * 0.06} className="h-full">
-              <article className={cn(TILE_SURFACE, "relative flex flex-col overflow-hidden p-6")}>
-                {/* Watermark glyph — layered depth, theme-safe (foreground at
-                    5%), logical bottom-end inset so it mirrors in RTL. */}
-                <s.watermark
-                  aria-hidden
-                  className="pointer-events-none absolute -bottom-3 end-3 size-24 text-foreground opacity-[0.05]"
-                />
-                {/* Industry band — the vertical's identity strip: tinted icon
-                    chip (chart token via color-mix) + the real template tag. */}
-                <div
-                  className="flex h-14 items-center gap-3 rounded-xl px-4"
-                  style={{ background: `color-mix(in oklch, var(${s.chartVar}) 14%, transparent)` }}
+        {/* ONE Reveal wraps the whole explorer — the pattern IS the content
+            (REV-B #4). Tab switches are user intent, not entrances, so the
+            stages never re-reveal (motion law: entrance reveals only). */}
+        <Reveal className="mt-10">
+          {/* orientation stays "horizontal" (arrow-key semantics match the
+              mobile row); the desktop sidebar is a pure CSS re-layout, so
+              the inactive stages' [hidden] divs simply never become grid
+              items (Tailwind preflight pins display:none). */}
+          <Tabs
+            defaultValue={SOLUTIONS[0].titleKey}
+            className="gap-4 lg:grid lg:grid-cols-[240px_1fr] lg:gap-6"
+          >
+            {/* Trigger rail — mobile: horizontal scrollable segmented row;
+                lg: the 240px sidebar. group-data-horizontal/tabs:h-auto
+                (same variant chain as the kit's h-8) lets cn strip the
+                32px track height that would clip the 44px touch targets;
+                justify-start overrides the kit's justify-center — a CENTERED
+                row wider than its overflow-x-auto container pushes the
+                first tabs past the unreachable start edge (measured at
+                375px: tab 1 at x=-213); lg:items-stretch makes the sidebar
+                triggers fill the column (the kit's items-center only
+                centers them). */}
+            <TabsList className="flex w-full justify-start gap-2 overflow-x-auto pb-1 group-data-horizontal/tabs:h-auto lg:flex-col lg:items-stretch lg:gap-2">
+              {SOLUTIONS.map((s) => (
+                <TabsTrigger
+                  key={s.titleKey}
+                  value={s.titleKey}
+                  className="min-h-11 gap-3 px-3 py-2 font-semibold lg:justify-start lg:whitespace-normal"
                 >
                   <span
                     className="flex size-9 shrink-0 items-center justify-center rounded-lg"
@@ -139,19 +170,77 @@ export function Solutions() {
                   >
                     <s.icon className="size-4.5" aria-hidden />
                   </span>
-                  <Badge variant="outline" className="bg-card/60 font-semibold">
-                    {t(s.tagKey)}
-                  </Badge>
+                  {t(s.titleKey)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {SOLUTIONS.map((s, i) => (
+              <TabsContent
+                key={s.titleKey}
+                value={s.titleKey}
+                className={cn(
+                  TILE_SURFACE,
+                  "relative flex flex-col overflow-hidden p-6 md:grid md:grid-cols-2 md:items-center md:gap-8 md:p-8",
+                )}
+              >
+                {/* Watermark glyph — layered depth, theme-safe (foreground;
+                    bumped 5% → 8%: it was invisible at 5% — REV-B #4),
+                    logical bottom-end inset so it mirrors in RTL. */}
+                <s.watermark
+                  aria-hidden
+                  className="pointer-events-none absolute -bottom-3 end-3 size-24 text-foreground opacity-[0.08]"
+                />
+                {/* ── Column A — the copy stack at the inline start ──
+                    (stacked, start-aligned; the button and outcome chip are
+                    w-fit so they don't stretch in the flex column). */}
+                <div className="flex flex-col">
+                  {/* Industry band — the vertical's identity strip: tinted icon
+                      chip (chart token via color-mix) + the real template tag. */}
+                  <div
+                    className="flex h-14 items-center gap-3 rounded-xl px-4"
+                    style={{ background: `color-mix(in oklch, var(${s.chartVar}) 14%, transparent)` }}
+                  >
+                    <span
+                      className="flex size-9 shrink-0 items-center justify-center rounded-lg"
+                      style={{
+                        background: `color-mix(in oklch, var(${s.chartVar}) 24%, transparent)`,
+                        color: `var(${s.chartVar})`,
+                      }}
+                    >
+                      <s.icon className="size-4.5" aria-hidden />
+                    </span>
+                    <Badge variant="outline" className="bg-card/60 font-semibold">
+                      {t(s.tagKey)}
+                    </Badge>
+                  </div>
+                  <h3 className="mt-4 text-xl font-bold md:text-2xl">{t(s.titleKey)}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(s.descKey)}</p>
+                  <OutcomeChip icon={s.outcomeIcon} labelKey={s.outcomeKey} />
+                  {/* Demo CTA — the mid-page ask (REV-C: after the
+                      how-it-works strip was deleted, the Solutions→
+                      Testimonials stretch carried zero conversion points).
+                      Opens the embedded public demo widget; falls back to
+                      the sign-up form if it hasn't booted. */}
+                  <Button
+                    variant="outline"
+                    className="mt-5 h-11 w-fit rounded-full px-6 font-bold"
+                    onClick={() => openDemoWidget(onAuth)}
+                  >
+                    <MessageCircle aria-hidden />
+                    {t("landing.ctaDemo")}
+                  </Button>
                 </div>
-                <h3 className="mt-4 text-lg font-bold">{t(s.titleKey)}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(s.descKey)}</p>
-
-                {/* ── The vertical's own product mock ── */}
-                <div className="mt-auto pt-5">
+                {/* ── Column B — the vertical's own product mock, centered.
+                    min-h-[220px] stabilizes the stage height across tab
+                    switches (all four mock areas render one height). The
+                    wrapper stays block below md so mobile mocks keep their
+                    natural full-width flow under the stacked copy; ≥md it
+                    centers the mock in the column. */}
+                <div className="mt-6 min-h-[220px] md:mt-0 md:flex md:items-center md:justify-center">
                   {i === 0 ? (
                     /* E-commerce — the one surviving chat scenario
                        (conversation-card grammar; tightened mock scale). */
-                    <div className="flex flex-col gap-2">
+                    <div className="flex w-full flex-col gap-2 md:w-auto">
                       <p className="w-fit max-w-[85%] rounded-2xl rounded-ss-sm border bg-card px-3 py-2 text-xs leading-relaxed shadow-sm">
                         {t("landing.solEcomQ")}
                       </p>
@@ -163,7 +252,7 @@ export function Solutions() {
                   {i === 1 ? (
                     /* Real estate — listing mini-card: price, spec chips,
                        book-a-viewing pill (a mock affordance, not a button). */
-                    <div className="rounded-xl border bg-background p-3">
+                    <div className="w-full rounded-xl border bg-background p-3 md:w-auto">
                       <p className="text-sm font-bold tabular-nums">{t("landing.solListPrice")}</p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <Badge variant="outline" className="h-5 px-2 text-2xs">{t("landing.solListRooms")}</Badge>
@@ -177,7 +266,7 @@ export function Solutions() {
                   {i === 2 ? (
                     /* Professional services — the captured-lead card: persona
                        row + phone chip (dir=ltr run inside RTL copy). */
-                    <div className="flex items-center gap-2.5 rounded-xl border bg-background p-3">
+                    <div className="flex w-full items-center gap-2.5 rounded-xl border bg-background p-3 md:w-auto">
                       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                         <User className="size-4" aria-hidden />
                       </span>
@@ -193,7 +282,7 @@ export function Solutions() {
                   {i === 3 ? (
                     /* Appointments — booking confirmation: success icon chip,
                        when + with-whom, confirm state. */
-                    <div className="flex items-center gap-3 rounded-xl border bg-background p-3">
+                    <div className="flex w-full items-center gap-3 rounded-xl border bg-background p-3 md:w-auto">
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
                         <CalendarCheck className="size-4.5" aria-hidden />
                       </span>
@@ -206,12 +295,11 @@ export function Solutions() {
                       </span>
                     </div>
                   ) : null}
-                  <OutcomeChip icon={s.outcomeIcon} labelKey={s.outcomeKey} />
                 </div>
-              </article>
-            </Reveal>
-          ))}
-        </div>
+              </TabsContent>
+            ))}
+          </Tabs>
+        </Reveal>
       </div>
     </section>
   );

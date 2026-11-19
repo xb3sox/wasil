@@ -2,10 +2,13 @@
 
 /* ── Features / differentiators — the "Working Surfaces" bento ──────
    Every tile demonstrates instead of describes: the outcomes tile carries a
-   conversion funnel, the Arabic tile a live language pill + demo exchange,
-   no-code a source-chips picker, guardrails a permission switchboard,
-   teamwork a handoff strip, transparency a usage gauge. Static by law
-   (ISSUE-089 — Reveal entrances only; the hero chat owns the motion). */
+   conversion funnel, the Arabic tile a live language pill + a bilingual
+   reply specimen, no-code a source-chips picker, guardrails a permission
+   switchboard, teamwork a handoff strip, transparency a usage gauge. Titles
+   only (REV-D copy cut the descriptions) — every visual anchors to the tile
+   bottom (mt-auto) so the six titles read as one aligned row across the
+   weave. Static by law (ISSUE-089 — Reveal entrances only; the hero chat
+   owns the motion). */
 
 import {
   ArrowLeftRight,
@@ -115,23 +118,24 @@ export function Features() {
           eyebrow={t("landing.featuresEyebrow")}
           title={t("landing.featuresTitle")}
         />
-        {/* Woven bento: rows pair 2+1 / 1+2 / 1+2 so every lg row stays
+        {/* Woven bento: lg rows pair 2+1 / 1+2 / 1+2 so every lg row stays
             gap-free and the mixed spans break card-grid monotony without
-            inventing new section shapes. The two feature-ring show tiles
-            (outcomes + Arabic intelligence) lead; the four demonstrative
-            tiles follow. */}
+            inventing new section shapes; md (2 cols) resolves to complete
+            [2][1+1][2][1+1] rows — wide tiles span lg-only where needed
+            (REV-B #1: a md-wide Transparency tile left a hole beside
+            Teamwork). The two feature-ring show tiles (outcomes + Arabic
+            intelligence) lead; the four demonstrative tiles follow. */}
         <div className="mt-10 grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3">
           {/* ── Outcomes (wide, show tile) ── */}
           <Reveal className="md:col-span-2">
-            <article className={cn(SHOW_TILE, "p-6")}>
+            <article className={cn(SHOW_TILE, "flex flex-col p-6")}>
               <IconTile icon={Target} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature2Title")}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature2Desc")}</p>
               {/* Funnel — SR text mirrors the visuals for screen readers
                   (same figures, same honesty captions). */}
-              <div className="mt-5 rounded-xl border border-border/70 bg-muted/30 p-4">
+              <div className="mt-auto rounded-xl border border-border/70 bg-muted/30 p-4 pt-5">
                 <span className="sr-only">
-                  {`${t("landing.metricConvos")}: ${fmtNumber(128, lang)} · ${t("landing.metricLeads")}: ${fmtNumber(34, lang)} · ${t("landing.metricAppts")}: ${fmtNumber(12, lang)} · ${t("landing.chartLast7")} · ${t("landing.chartSampleNote")}`}
+                  {`${t("landing.metricConvos")}: ${fmtNumber(128, lang)} · ${t("landing.metricLeads")}: ${fmtNumber(34, lang)} · ${t("landing.metricAppts")}: ${fmtNumber(12, lang)} · ${t("landing.chartLast7")} · ${t("landing.sampleCaption")}`}
                 </span>
                 <div className="flex flex-col gap-2.5" aria-hidden="true">
                   {FUNNEL.map((tier) => (
@@ -151,7 +155,7 @@ export function Features() {
                   ))}
                 </div>
                 <p className="mt-3 text-end text-xs text-muted-foreground">
-                  {t("landing.chartLast7")} · {t("landing.chartSampleNote")}
+                  {t("landing.chartLast7")} · {t("landing.sampleCaption")}
                 </p>
               </div>
             </article>
@@ -162,30 +166,34 @@ export function Features() {
             <article className={cn(SHOW_TILE, "flex flex-col p-6")}>
               <IconTile icon={Languages} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature1Title")}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature1Desc")}</p>
               {/* The bilingual toggle as a control the visitor recognizes —
-                  static segmented pill (shared with the how-it-works rail). */}
-              <div className="mt-5">
+                  static segmented pill (shared with the how-it-works rail).
+                  The pill + specimen anchor to the tile bottom with the
+                  other tiles' visuals (mt-auto). */}
+              <div className="mt-auto pt-5">
                 <LangPill />
               </div>
-              {/* Demo exchange: customer bubble at inline-start, agent reply
-                  pushed to inline-end; corners match the hero chat grammar. */}
-              <div className="mt-4 flex flex-col gap-2.5">
-                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
-                  {t("landing.bentoArQ")}
-                </p>
-                <p className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
-                  {t("landing.bentoArReply")}
-                </p>
-                {/* "Agent is composing" beat — STATIC resting dots (one-motion
-                    law, A1-07): quiet rhythm, zero animation. */}
-                <div
-                  aria-hidden="true"
-                  className="ms-auto flex items-center gap-1.5 rounded-2xl rounded-ee-md bg-primary/10 px-3.5 py-2.5"
-                >
-                  <span className="size-1.5 rounded-full bg-primary/70 opacity-40" />
-                  <span className="size-1.5 rounded-full bg-primary/70 opacity-70" />
-                  <span className="size-1.5 rounded-full bg-primary/70 opacity-100" />
+              {/* BILINGUAL SPECIMEN (REV-D): one order confirmed twice — the
+                  EN reply card at the logical START, the AR reply card
+                  (primary-tinted) at the logical END; stacked on phones,
+                  side-by-side from sm. Both replies and both tag chips are
+                  LOCALE-INVARIANT dict values (the same sentences in the ar
+                  and en trees by design — the specimen demonstrates the
+                  language pair, not the visitor's locale); each card carries
+                  its own dir guard so the Arabic reads RTL and the English
+                  LTR inside either page locale. */}
+              <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                <div dir="ltr" className="rounded-xl border p-3 text-start">
+                  <span className="text-3xs font-mono uppercase tracking-wide text-foreground/60">
+                    {t("landing.specTagEn")}
+                  </span>
+                  <p className="mt-1 text-sm leading-relaxed">{t("landing.bentoEnReply")}</p>
+                </div>
+                <div dir="rtl" className="rounded-xl bg-primary/10 p-3">
+                  <span className="text-3xs font-mono uppercase tracking-wide text-foreground/60">
+                    {t("landing.specTagAr")}
+                  </span>
+                  <p className="mt-1 text-sm leading-relaxed">{t("landing.bentoArReply")}</p>
                 </div>
               </div>
             </article>
@@ -196,7 +204,6 @@ export function Features() {
             <article className={cn(TILE_SURFACE, "flex flex-col p-6")}>
               <IconTile icon={Wand2} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature3Title")}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature3Desc")}</p>
               <div className="mt-auto pt-5">
                 <SourceChips />
               </div>
@@ -205,17 +212,16 @@ export function Features() {
 
           {/* ── Guardrails (wide) ── */}
           <Reveal delay={0.07} className="md:col-span-2">
-            <article className={cn(TILE_SURFACE, "p-6")}>
+            <article className={cn(TILE_SURFACE, "flex flex-col p-6")}>
               <IconTile icon={ShieldCheck} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature4Title")}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature4Desc")}</p>
               {/* Permission switchboard — a settings surface the customer
                   recognizes: rows, hairlines, and two ON states plus the
-                  honest OFF (no marketing messages). */}
+                  honest OFF (no marketing messages). Anchored bottom. */}
               <div
                 role="img"
                 aria-label={t("landing.bentoPermAria")}
-                className="mt-5 grid gap-2 sm:grid-cols-1"
+                className="mt-auto grid gap-2 pt-5 sm:grid-cols-1"
               >
                 {PERMS.map((p) => (
                   <div
@@ -239,7 +245,6 @@ export function Features() {
             <article className={cn(TILE_SURFACE, "flex flex-col p-6")}>
               <IconTile icon={Users} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature5Title")}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature5Desc")}</p>
               {/* Handoff strip: AI avatar → dashed connector with a swap node
                   → teammate avatar, plus the paused pill. Mirror-safe (the
                   connector is symmetric dash-node-dash). */}
@@ -273,16 +278,17 @@ export function Features() {
             </article>
           </Reveal>
 
-          {/* ── Transparency (wide) ── */}
-          <Reveal delay={0.07} className="md:col-span-2">
-            <article className={cn(TILE_SURFACE, "p-6")}>
+          {/* ── Transparency (wide at lg only — REV-B #1: the md-wide span
+                  left an empty cell beside Teamwork on the 2-col md grid;
+                  lg keeps the 1+2 weave) ── */}
+          <Reveal delay={0.07} className="lg:col-span-2">
+            <article className={cn(TILE_SURFACE, "flex flex-col p-6")}>
               <IconTile icon={BarChart3} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature6Title")}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("landing.feature6Desc")}</p>
               {/* Usage gauge — semicircle arc at 64% of the GROWTH message
                   quota (sample-labeled). SVG reads identically in RTL (never
-                  mirrored); tokens drive both strokes. */}
-              <div className="mt-5 grid items-center gap-5 rounded-xl border border-border/70 bg-muted/30 p-4 sm:grid-cols-[auto_1fr]">
+                  mirrored); tokens drive both strokes. Anchored bottom. */}
+              <div className="mt-auto grid items-center gap-5 rounded-xl border border-border/70 bg-muted/30 p-4 pt-5 sm:grid-cols-[auto_1fr]">
                 <span className="sr-only">
                   {`${t("landing.bentoUsageLabel")}: ${fmtNumber(3180, lang)} ${t("landing.bentoUsageOf", { n: fmtNumber(5000, lang) })} · ${t("landing.sampleCaption")}`}
                 </span>
