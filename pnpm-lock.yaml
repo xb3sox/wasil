@@ -872,6 +872,9 @@ importers:
       '@workspace/vitest-config':
         specifier: workspace:*
         version: link:../../tooling/vitest
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.11
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

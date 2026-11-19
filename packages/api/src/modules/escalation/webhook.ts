@@ -4,7 +4,6 @@ import * as z from "zod";
 
 import { and, eq } from "@workspace/db";
 import {
-  auditEvent,
   chatwootMapping,
   conversation,
   message,
@@ -19,6 +18,7 @@ import { HttpException } from "@workspace/shared/utils";
 import { env } from "../../env";
 import { localize } from "../../middleware";
 import { onError } from "../../utils/on-error";
+import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { createChatwootEscalationAdapter } from "./chatwoot-adapter";
 
 const chatwootStatusSchema = z.enum(["open", "resolved", "pending", "snoozed"]);
@@ -234,14 +234,18 @@ export function createEscalationRouter(webhookSecret?: string) {
           return { deduplicated: true as const };
         }
 
-        await tx.insert(auditEvent).values({
-          workspaceId: mapping.workspaceId,
-          actorType: "webhook",
-          action: "escalation.webhook_received",
-          resourceType: "webhook_delivery",
-          resourceId: inserted.id,
-          diff: { deliveryId: effectiveDeliveryId, event: data.event },
-        });
+        await recordAuditEvent(
+          {
+            workspaceId: mapping.workspaceId,
+            actorType: "webhook",
+            action: "escalation.webhook_received",
+            resourceType: "webhook_delivery",
+            resourceId: inserted.id,
+            ...extractRequestAuditMeta(c),
+            diff: { deliveryId: effectiveDeliveryId, event: data.event },
+          },
+          tx,
+        );
 
         let emailNotification: {
           convId: string;
@@ -298,18 +302,22 @@ export function createEscalationRouter(webhookSecret?: string) {
               .where(eq(conversation.id, mapping.conversationId));
           }
 
-          await tx.insert(auditEvent).values({
-            workspaceId: mapping.workspaceId,
-            actorType: "webhook",
-            action: "escalation.status_changed",
-            resourceType: "conversation",
-            resourceId: mapping.conversationId,
-            diff: {
-              deliveryId: effectiveDeliveryId,
-              chatwootStatus: newChatwootStatus ?? null,
-              resumedAi: newChatwootStatus === "resolved",
+          await recordAuditEvent(
+            {
+              workspaceId: mapping.workspaceId,
+              actorType: "webhook",
+              action: "escalation.status_changed",
+              resourceType: "conversation",
+              resourceId: mapping.conversationId,
+              ...extractRequestAuditMeta(c),
+              diff: {
+                deliveryId: effectiveDeliveryId,
+                chatwootStatus: newChatwootStatus ?? null,
+                resumedAi: newChatwootStatus === "resolved",
+              },
             },
-          });
+            tx,
+          );
         }
 
         return { deduplicated: false as const, emailNotification };
@@ -350,7 +358,7 @@ export function createEscalationRouter(webhookSecret?: string) {
           );
         }
 
-        await db.insert(auditEvent).values({
+        await recordAuditEvent({
           workspaceId,
           actorType: "system",
           action: "escalation.email_fallback_sent",

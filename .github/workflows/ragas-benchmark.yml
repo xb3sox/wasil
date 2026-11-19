@@ -1,0 +1,77 @@
+name: CI / Ragas Benchmark
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch: {}
+  push:
+    branches: ["main"]
+    paths:
+      - "packages/api/src/modules/chat/**"
+      - "packages/api/src/modules/retrieval/**"
+      - "packages/api/src/modules/knowledge/**"
+      - "packages/api/src/modules/evaluations/**"
+      - "docs/fixtures/**"
+      - ".github/workflows/ragas-benchmark.yml"
+  pull_request:
+    paths:
+      - "packages/api/src/modules/chat/**"
+      - "packages/api/src/modules/retrieval/**"
+      - "packages/api/src/modules/knowledge/**"
+      - "packages/api/src/modules/evaluations/**"
+      - "docs/fixtures/**"
+      - ".github/workflows/ragas-benchmark.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_COLOR: "1"
+  TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+jobs:
+  ragas-benchmark:
+    name: 📊 Ragas Benchmark
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: ✅ Checkout code
+        uses: actions/checkout@v7
+
+      - name: 🔨 Setup
+        uses: ./tooling/github/setup
+
+      - name: 📋 Setup environment
+        run: cp .env.example .env
+
+      - name: 🐘 Start services
+        uses: ./tooling/github/docker
+
+      - name: 🗄️ Migrate DB & Init S3 bucket
+        run: |
+          pnpm with-env pnpm --filter @workspace/db db:migrate
+          pnpm with-env pnpm --filter @workspace/storage exec node -e "import('@aws-sdk/client-s3').then(async ({S3Client,CreateBucketCommand})=>{ const c=new S3Client({forcePathStyle:true,region:process.env.S3_REGION,endpoint:process.env.S3_ENDPOINT,credentials:{accessKeyId:process.env.S3_ACCESS_KEY_ID,secretAccessKey:process.env.S3_SECRET_ACCESS_KEY}}); for(let i=0;i<5;i++){ try{ await c.send(new CreateBucketCommand({Bucket:process.env.S3_BUCKET})); break; }catch(e){ if(e.name==='BucketAlreadyOwnedByYou'||e.name==='BucketAlreadyExists') break; if(i===4) throw e; await new Promise(r=>setTimeout(r,1000)); } } })"
+
+      - name: 🧪 Run Ragas golden benchmark & check regressions
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          pnpm with-env pnpm --filter @workspace/api eval:ragas -- --report-out reports/ragas-benchmark-report.md --trend-file docs/fixtures/ragas-benchmark-trend.json
+
+      - name: 📝 Publish benchmark summary
+        if: always()
+        run: |
+          if [ -f reports/ragas-benchmark-report.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat reports/ragas-benchmark-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 📦 Upload benchmark report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ragas-benchmark-report
+          path: reports/ragas-benchmark-report.md
+          if-no-files-found: warn
+          retention-days: 30

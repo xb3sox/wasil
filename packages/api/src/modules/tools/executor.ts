@@ -3,7 +3,6 @@ import * as z from "zod";
 import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agentTool,
-  auditEvent,
   toolInvocation,
   workspaceSecret,
 } from "@workspace/db/schema";
@@ -11,6 +10,7 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
+import { recordAuditEvent } from "../audit/service";
 import { safeHttpRequest } from "../core/safe-http";
 import {
   executeHttpActionSandboxed,
@@ -395,33 +395,38 @@ export async function invokeAgentTool(
   }
 
   if (!tool.enabled) {
-    const [blockedInvocation] = await db
-      .insert(toolInvocation)
-      .values({
-        workspaceId: input.workspaceId,
-        agentId: input.agentId,
-        toolId: tool.id,
-        conversationId: input.conversationId ?? null,
-        status: "blocked",
-        riskLevel: tool.riskLevel,
-        inputArgs: { blockedArgKeys: Object.keys(input.args).slice(0, 30) },
-        errorMessage: "Tool is disabled or unapproved",
-        requestedBy: input.requestedByUserId ?? null,
-      })
-      .returning();
+    await db.transaction(async (tx) => {
+      const [blockedInvocation] = await tx
+        .insert(toolInvocation)
+        .values({
+          workspaceId: input.workspaceId,
+          agentId: input.agentId,
+          toolId: tool.id,
+          conversationId: input.conversationId ?? null,
+          status: "blocked",
+          riskLevel: tool.riskLevel,
+          inputArgs: { blockedArgKeys: Object.keys(input.args).slice(0, 30) },
+          errorMessage: "Tool is disabled or unapproved",
+          requestedBy: input.requestedByUserId ?? null,
+        })
+        .returning();
 
-    await db.insert(auditEvent).values({
-      workspaceId: input.workspaceId,
-      actorType: input.requestedByUserId ? "user" : "system",
-      actorId: input.requestedByUserId ?? null,
-      action: "tool.invocation_blocked",
-      resourceType: "agent_tool",
-      resourceId: tool.id,
-      diff: {
-        invocationId: blockedInvocation?.id,
-        toolName: tool.name,
-        reason: "tool_not_enabled",
-      },
+      await recordAuditEvent(
+        {
+          workspaceId: input.workspaceId,
+          actorType: input.requestedByUserId ? "user" : "system",
+          actorId: input.requestedByUserId ?? null,
+          action: "tool.invocation_blocked",
+          resourceType: "agent_tool",
+          resourceId: tool.id,
+          diff: {
+            invocationId: blockedInvocation?.id,
+            toolName: tool.name,
+            reason: "tool_not_enabled",
+          },
+        },
+        tx,
+      );
     });
 
     throw new HttpException(HttpStatusCode.FORBIDDEN, {
@@ -442,32 +447,39 @@ export async function invokeAgentTool(
 
   const needsApproval = tool.riskLevel === "mutation" || tool.requiresApproval;
   if (needsApproval) {
-    const [pendingInvocation] = await db
-      .insert(toolInvocation)
-      .values({
-        workspaceId: input.workspaceId,
-        agentId: input.agentId,
-        toolId: tool.id,
-        conversationId: input.conversationId ?? null,
-        status: "pending_approval",
-        riskLevel: tool.riskLevel,
-        inputArgs: validatedArgs.data,
-        requestedBy: input.requestedByUserId ?? null,
-      })
-      .returning();
+    const pendingInvocation = await db.transaction(async (tx) => {
+      const [savedPending] = await tx
+        .insert(toolInvocation)
+        .values({
+          workspaceId: input.workspaceId,
+          agentId: input.agentId,
+          toolId: tool.id,
+          conversationId: input.conversationId ?? null,
+          status: "pending_approval",
+          riskLevel: tool.riskLevel,
+          inputArgs: validatedArgs.data,
+          requestedBy: input.requestedByUserId ?? null,
+        })
+        .returning();
 
-    await db.insert(auditEvent).values({
-      workspaceId: input.workspaceId,
-      actorType: input.requestedByUserId ? "user" : "system",
-      actorId: input.requestedByUserId ?? null,
-      action: "tool.approval_requested",
-      resourceType: "tool_invocation",
-      resourceId: pendingInvocation?.id ?? tool.id,
-      diff: {
-        toolId: tool.id,
-        toolName: tool.name,
-        riskLevel: tool.riskLevel,
-      },
+      await recordAuditEvent(
+        {
+          workspaceId: input.workspaceId,
+          actorType: input.requestedByUserId ? "user" : "system",
+          actorId: input.requestedByUserId ?? null,
+          action: "tool.approval_requested",
+          resourceType: "tool_invocation",
+          resourceId: savedPending?.id ?? tool.id,
+          diff: {
+            toolId: tool.id,
+            toolName: tool.name,
+            riskLevel: tool.riskLevel,
+          },
+        },
+        tx,
+      );
+
+      return savedPending;
     });
 
     return {
@@ -479,37 +491,45 @@ export async function invokeAgentTool(
   }
 
   const execOutcome = await runToolInSandbox(tool, validatedArgs.data, deps);
-  const [savedInvocation] = await db
-    .insert(toolInvocation)
-    .values({
-      workspaceId: input.workspaceId,
-      agentId: input.agentId,
-      toolId: tool.id,
-      conversationId: input.conversationId ?? null,
-      status: execOutcome.status,
-      riskLevel: tool.riskLevel,
-      inputArgs: validatedArgs.data,
-      outputResult: execOutcome.outputResult,
-      errorMessage: execOutcome.errorMessage,
-      requestedBy: input.requestedByUserId ?? null,
-      durationMs: execOutcome.durationMs,
-      executedAt: new Date(),
-    })
-    .returning();
+  const savedInvocation = await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .insert(toolInvocation)
+      .values({
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
+        toolId: tool.id,
+        conversationId: input.conversationId ?? null,
+        status: execOutcome.status,
+        riskLevel: tool.riskLevel,
+        inputArgs: validatedArgs.data,
+        outputResult: execOutcome.outputResult,
+        errorMessage: execOutcome.errorMessage,
+        requestedBy: input.requestedByUserId ?? null,
+        durationMs: execOutcome.durationMs,
+        executedAt: new Date(),
+      })
+      .returning();
 
-  await db.insert(auditEvent).values({
-    workspaceId: input.workspaceId,
-    actorType: input.requestedByUserId ? "user" : "system",
-    actorId: input.requestedByUserId ?? null,
-    action: execOutcome.status === "executed" ? "tool.executed" : "tool.failed",
-    resourceType: "tool_invocation",
-    resourceId: savedInvocation?.id ?? tool.id,
-    diff: {
-      toolId: tool.id,
-      toolName: tool.name,
-      durationMs: execOutcome.durationMs,
-      status: execOutcome.status,
-    },
+    await recordAuditEvent(
+      {
+        workspaceId: input.workspaceId,
+        actorType: input.requestedByUserId ? "user" : "system",
+        actorId: input.requestedByUserId ?? null,
+        action:
+          execOutcome.status === "executed" ? "tool.executed" : "tool.failed",
+        resourceType: "tool_invocation",
+        resourceId: saved?.id ?? tool.id,
+        diff: {
+          toolId: tool.id,
+          toolName: tool.name,
+          durationMs: execOutcome.durationMs,
+          status: execOutcome.status,
+        },
+      },
+      tx,
+    );
+
+    return saved;
   });
 
   if (execOutcome.thrownError) {
@@ -538,207 +558,266 @@ export async function approveAndExecuteToolInvocation(
   },
   deps: { safeHttpDeps?: SafeHttpDeps } = {},
 ) {
-  const [claimed] = await db
-    .update(toolInvocation)
-    .set({
-      status: "approved",
-      approvedBy: input.approverUserId,
-      approvedAt: new Date(),
-      decisionReason: input.reason ?? null,
-    })
-    .where(
-      and(
-        eq(toolInvocation.id, input.invocationId),
-        eq(toolInvocation.workspaceId, input.workspaceId),
-        eq(toolInvocation.agentId, input.agentId),
-        eq(toolInvocation.status, "pending_approval"),
-        sql`EXISTS (
-          SELECT 1 FROM ${agentTool}
-          WHERE ${agentTool.id} = ${toolInvocation.toolId}
-            AND ${agentTool.workspaceId} = ${input.workspaceId}
-            AND ${agentTool.agentId} = ${input.agentId}
-            AND ${agentTool.enabled} = true
-        )`,
-      ),
-    )
-    .returning();
-
-  if (!claimed) {
-    const [existing] = await db
-      .select({ id: toolInvocation.id, status: toolInvocation.status })
-      .from(toolInvocation)
+  const prep = await db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(toolInvocation)
+      .set({
+        status: "approved",
+        approvedBy: input.approverUserId,
+        approvedAt: new Date(),
+        decisionReason: input.reason ?? null,
+      })
       .where(
         and(
           eq(toolInvocation.id, input.invocationId),
           eq(toolInvocation.workspaceId, input.workspaceId),
           eq(toolInvocation.agentId, input.agentId),
+          eq(toolInvocation.status, "pending_approval"),
+          sql`EXISTS (
+            SELECT 1 FROM ${agentTool}
+            WHERE ${agentTool.id} = ${toolInvocation.toolId}
+              AND ${agentTool.workspaceId} = ${input.workspaceId}
+              AND ${agentTool.agentId} = ${input.agentId}
+              AND ${agentTool.enabled} = true
+          )`,
+        ),
+      )
+      .returning();
+
+    if (!claimed) {
+      const [existing] = await tx
+        .select({ id: toolInvocation.id, status: toolInvocation.status })
+        .from(toolInvocation)
+        .where(
+          and(
+            eq(toolInvocation.id, input.invocationId),
+            eq(toolInvocation.workspaceId, input.workspaceId),
+            eq(toolInvocation.agentId, input.agentId),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        return { kind: "not_found" as const };
+      }
+
+      if (existing.status !== "pending_approval") {
+        return {
+          kind: "already_decided" as const,
+          status: existing.status,
+        };
+      }
+
+      await tx
+        .update(toolInvocation)
+        .set({
+          status: "blocked",
+          errorMessage: "Tool was disabled or removed before execution",
+        })
+        .where(
+          and(
+            eq(toolInvocation.id, existing.id),
+            eq(toolInvocation.workspaceId, input.workspaceId),
+            eq(toolInvocation.status, "pending_approval"),
+          ),
+        );
+
+      await recordAuditEvent(
+        {
+          workspaceId: input.workspaceId,
+          actorType: "user",
+          actorId: input.approverUserId,
+          action: "tool.invocation_blocked",
+          resourceType: "tool_invocation",
+          resourceId: existing.id,
+          diff: { reason: "disabled_before_execution" },
+        },
+        tx,
+      );
+
+      return { kind: "disabled" as const };
+    }
+
+    const [tool] = await tx
+      .select()
+      .from(agentTool)
+      .where(
+        and(
+          eq(agentTool.id, claimed.toolId),
+          eq(agentTool.workspaceId, input.workspaceId),
+          eq(agentTool.agentId, input.agentId),
         ),
       )
       .limit(1);
 
-    if (!existing) {
-      throw new HttpException(HttpStatusCode.NOT_FOUND, {
-        code: "error.not_found",
-        message: "Tool invocation not found",
-      });
-    }
+    if (!tool || !tool.enabled) {
+      await tx
+        .update(toolInvocation)
+        .set({
+          status: "blocked",
+          errorMessage: "Tool was disabled or removed before execution",
+        })
+        .where(
+          and(
+            eq(toolInvocation.id, claimed.id),
+            eq(toolInvocation.workspaceId, input.workspaceId),
+          ),
+        );
 
-    if (existing.status !== "pending_approval") {
-      throw new HttpException(HttpStatusCode.CONFLICT, {
-        code: "tool.invocation_already_decided",
-        message: `Tool invocation has already been processed (status: ${existing.status})`,
-      });
-    }
-
-    await db
-      .update(toolInvocation)
-      .set({
-        status: "blocked",
-        errorMessage: "Tool was disabled or removed before execution",
-      })
-      .where(
-        and(
-          eq(toolInvocation.id, existing.id),
-          eq(toolInvocation.workspaceId, input.workspaceId),
-          eq(toolInvocation.status, "pending_approval"),
-        ),
+      await recordAuditEvent(
+        {
+          workspaceId: input.workspaceId,
+          actorType: "user",
+          actorId: input.approverUserId,
+          action: "tool.invocation_blocked",
+          resourceType: "tool_invocation",
+          resourceId: claimed.id,
+          diff: {
+            toolId: claimed.toolId,
+            reason: "disabled_before_execution",
+          },
+        },
+        tx,
       );
 
-    await db.insert(auditEvent).values({
-      workspaceId: input.workspaceId,
-      actorType: "user",
-      actorId: input.approverUserId,
-      action: "tool.invocation_blocked",
-      resourceType: "tool_invocation",
-      resourceId: existing.id,
-      diff: { reason: "disabled_before_execution" },
-    });
+      return { kind: "disabled" as const };
+    }
 
+    const revalidated = buildRuntimeArgsSchema(tool.inputSchema).safeParse(
+      claimed.inputArgs,
+    );
+    if (!revalidated.success) {
+      const errMsg =
+        revalidated.error.issues[0]?.message ??
+        "Tool arguments no longer satisfy the current tool schema";
+
+      await tx
+        .update(toolInvocation)
+        .set({
+          status: "failed",
+          errorMessage: errMsg,
+          executedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(toolInvocation.id, claimed.id),
+            eq(toolInvocation.workspaceId, input.workspaceId),
+          ),
+        );
+
+      await recordAuditEvent(
+        {
+          workspaceId: input.workspaceId,
+          actorType: "user",
+          actorId: input.approverUserId,
+          action: "tool.failed",
+          resourceType: "tool_invocation",
+          resourceId: claimed.id,
+          diff: {
+            toolId: tool.id,
+            toolName: tool.name,
+            reason: "schema_revalidation_failed",
+          },
+        },
+        tx,
+      );
+
+      return { kind: "invalid_args" as const, errorMessage: errMsg };
+    }
+
+    await recordAuditEvent(
+      {
+        workspaceId: input.workspaceId,
+        actorType: "user",
+        actorId: input.approverUserId,
+        action: "tool.invocation_approved",
+        resourceType: "tool_invocation",
+        resourceId: claimed.id,
+        diff: {
+          toolId: tool.id,
+          toolName: tool.name,
+          reason: input.reason ?? null,
+        },
+      },
+      tx,
+    );
+
+    return {
+      kind: "ready" as const,
+      claimed,
+      tool,
+      args: revalidated.data,
+    };
+  });
+
+  if (prep.kind === "not_found") {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Tool invocation not found",
+    });
+  }
+
+  if (prep.kind === "already_decided") {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "tool.invocation_already_decided",
+      message: `Tool invocation has already been processed (status: ${prep.status})`,
+    });
+  }
+
+  if (prep.kind === "disabled") {
     throw new HttpException(HttpStatusCode.FORBIDDEN, {
       code: "tool.not_enabled",
       message: "Tool is disabled and cannot be executed",
     });
   }
 
-  const [tool] = await db
-    .select()
-    .from(agentTool)
-    .where(
-      and(
-        eq(agentTool.id, claimed.toolId),
-        eq(agentTool.workspaceId, input.workspaceId),
-        eq(agentTool.agentId, input.agentId),
-      ),
-    )
-    .limit(1);
-
-  if (!tool || !tool.enabled) {
-    await db
-      .update(toolInvocation)
-      .set({
-        status: "blocked",
-        errorMessage: "Tool was disabled or removed before execution",
-      })
-      .where(
-        and(
-          eq(toolInvocation.id, claimed.id),
-          eq(toolInvocation.workspaceId, input.workspaceId),
-        ),
-      );
-
-    throw new HttpException(HttpStatusCode.FORBIDDEN, {
-      code: "tool.not_enabled",
-      message: "Tool is disabled and cannot be executed",
+  if (prep.kind === "invalid_args") {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "tool.invalid_arguments",
+      message: prep.errorMessage,
     });
   }
 
-  const revalidated = buildRuntimeArgsSchema(tool.inputSchema).safeParse(
-    claimed.inputArgs,
-  );
-  if (!revalidated.success) {
-    const errMsg =
-      revalidated.error.issues[0]?.message ??
-      "Tool arguments no longer satisfy the current tool schema";
-    await db
+  const execOutcome = await runToolInSandbox(prep.tool, prep.args, deps);
+
+  const updatedInvocation = await db.transaction(async (tx) => {
+    const [savedUpdated] = await tx
       .update(toolInvocation)
       .set({
-        status: "failed",
-        errorMessage: errMsg,
+        status: execOutcome.status,
+        outputResult: execOutcome.outputResult,
+        errorMessage: execOutcome.errorMessage,
+        durationMs: execOutcome.durationMs,
         executedAt: new Date(),
       })
       .where(
         and(
-          eq(toolInvocation.id, claimed.id),
+          eq(toolInvocation.id, prep.claimed.id),
           eq(toolInvocation.workspaceId, input.workspaceId),
         ),
-      );
+      )
+      .returning();
 
-    await db.insert(auditEvent).values({
-      workspaceId: input.workspaceId,
-      actorType: "user",
-      actorId: input.approverUserId,
-      action: "tool.failed",
-      resourceType: "tool_invocation",
-      resourceId: claimed.id,
-      diff: {
-        toolId: tool.id,
-        toolName: tool.name,
-        reason: "schema_revalidation_failed",
+    await recordAuditEvent(
+      {
+        workspaceId: input.workspaceId,
+        actorType: "user",
+        actorId: input.approverUserId,
+        action:
+          execOutcome.status === "executed" ? "tool.executed" : "tool.failed",
+        resourceType: "tool_invocation",
+        resourceId: prep.claimed.id,
+        diff: {
+          toolId: prep.tool.id,
+          toolName: prep.tool.name,
+          durationMs: execOutcome.durationMs,
+          status: execOutcome.status,
+        },
       },
-    });
+      tx,
+    );
 
-    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
-      code: "tool.invalid_arguments",
-      message: errMsg,
-    });
-  }
-
-  await db.insert(auditEvent).values({
-    workspaceId: input.workspaceId,
-    actorType: "user",
-    actorId: input.approverUserId,
-    action: "tool.invocation_approved",
-    resourceType: "tool_invocation",
-    resourceId: claimed.id,
-    diff: {
-      toolId: tool.id,
-      toolName: tool.name,
-      reason: input.reason ?? null,
-    },
-  });
-
-  const execOutcome = await runToolInSandbox(tool, revalidated.data, deps);
-
-  const [updatedInvocation] = await db
-    .update(toolInvocation)
-    .set({
-      status: execOutcome.status,
-      outputResult: execOutcome.outputResult,
-      errorMessage: execOutcome.errorMessage,
-      durationMs: execOutcome.durationMs,
-      executedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(toolInvocation.id, claimed.id),
-        eq(toolInvocation.workspaceId, input.workspaceId),
-      ),
-    )
-    .returning();
-
-  await db.insert(auditEvent).values({
-    workspaceId: input.workspaceId,
-    actorType: "user",
-    actorId: input.approverUserId,
-    action: execOutcome.status === "executed" ? "tool.executed" : "tool.failed",
-    resourceType: "tool_invocation",
-    resourceId: claimed.id,
-    diff: {
-      toolId: tool.id,
-      toolName: tool.name,
-      durationMs: execOutcome.durationMs,
-      status: execOutcome.status,
-    },
+    return savedUpdated;
   });
 
   if (execOutcome.thrownError) {
@@ -762,23 +841,47 @@ export async function rejectToolInvocation(input: {
   approverUserId: string;
   reason?: string;
 }) {
-  const [rejected] = await db
-    .update(toolInvocation)
-    .set({
-      status: "rejected",
-      approvedBy: input.approverUserId,
-      approvedAt: new Date(),
-      decisionReason: input.reason ?? null,
-    })
-    .where(
-      and(
-        eq(toolInvocation.id, input.invocationId),
-        eq(toolInvocation.workspaceId, input.workspaceId),
-        eq(toolInvocation.agentId, input.agentId),
-        eq(toolInvocation.status, "pending_approval"),
-      ),
-    )
-    .returning();
+  const rejected = await db.transaction(async (tx) => {
+    const [updatedRejected] = await tx
+      .update(toolInvocation)
+      .set({
+        status: "rejected",
+        approvedBy: input.approverUserId,
+        approvedAt: new Date(),
+        decisionReason: input.reason ?? null,
+      })
+      .where(
+        and(
+          eq(toolInvocation.id, input.invocationId),
+          eq(toolInvocation.workspaceId, input.workspaceId),
+          eq(toolInvocation.agentId, input.agentId),
+          eq(toolInvocation.status, "pending_approval"),
+        ),
+      )
+      .returning();
+
+    if (!updatedRejected) {
+      return null;
+    }
+
+    await recordAuditEvent(
+      {
+        workspaceId: input.workspaceId,
+        actorType: "user",
+        actorId: input.approverUserId,
+        action: "tool.invocation_rejected",
+        resourceType: "tool_invocation",
+        resourceId: updatedRejected.id,
+        diff: {
+          toolId: updatedRejected.toolId,
+          reason: input.reason ?? null,
+        },
+      },
+      tx,
+    );
+
+    return updatedRejected;
+  });
 
   if (!rejected) {
     const [existing] = await db
@@ -805,19 +908,6 @@ export async function rejectToolInvocation(input: {
       message: `Tool invocation has already been processed (status: ${existing.status})`,
     });
   }
-
-  await db.insert(auditEvent).values({
-    workspaceId: input.workspaceId,
-    actorType: "user",
-    actorId: input.approverUserId,
-    action: "tool.invocation_rejected",
-    resourceType: "tool_invocation",
-    resourceId: rejected.id,
-    diff: {
-      toolId: rejected.toolId,
-      reason: input.reason ?? null,
-    },
-  });
 
   return { invocation: rejected };
 }

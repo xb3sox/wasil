@@ -5,7 +5,7 @@ import * as z from "zod";
 
 import { and, asc, eq, sql } from "@workspace/db";
 import {
-  auditEvent,
+  aiCostEvent,
   chatwootMapping,
   messageAttachment,
 } from "@workspace/db/schema";
@@ -16,8 +16,11 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl, getUploadUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
+import { assertWorkspaceSpendCap } from "../abuse/service";
+import { recordAuditEvent } from "../audit/service";
 import { assertWorkspaceStorageQuota } from "../billing/entitlements";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
+import { calculateModelCostUsd } from "./model-gateway";
 
 import type { IEscalationProvider } from "../core/contracts";
 import type { Context } from "hono";
@@ -178,6 +181,8 @@ export function validateAndNormalizeImageUpload(input: {
 
 export async function analyzeImageForVision(
   input: {
+    workspaceId?: string;
+    agentId?: string;
     buffer: Buffer;
     mimeType: string;
     filename: string;
@@ -208,8 +213,9 @@ export async function analyzeImageForVision(
   }
 
   try {
+    const modelName = "gpt-4o-mini";
     const res = await generateText({
-      model: openai("gpt-4o-mini"),
+      model: openai(modelName),
       messages: [
         {
           role: "user",
@@ -228,6 +234,27 @@ export async function analyzeImageForVision(
       ],
       abortSignal: AbortSignal.timeout(10_000),
     });
+
+    if (input.workspaceId && input.agentId) {
+      const promptTokens = res.usage.inputTokens ?? 0;
+      const completionTokens = res.usage.outputTokens ?? 0;
+      if (promptTokens > 0 || completionTokens > 0) {
+        const estimatedCostUsd = calculateModelCostUsd(
+          modelName,
+          promptTokens,
+          completionTokens,
+        );
+        await db.insert(aiCostEvent).values({
+          workspaceId: input.workspaceId,
+          agentId: input.agentId,
+          model: modelName,
+          promptTokens,
+          completionTokens,
+          estimatedCostUsd: estimatedCostUsd.toFixed(6),
+        });
+      }
+    }
+
     const trimmed = res.text.trim();
     return trimmed
       ? trimmed.slice(0, 500)
@@ -523,10 +550,19 @@ export async function uploadConversationAttachment(
     throw new HttpException(HttpStatusCode.TOO_MANY_REQUESTS, {
       code: "attachment.limit_exceeded",
       message: `Maximum ${MAX_ATTACHMENTS_PER_CONVERSATION} attachments allowed per conversation`,
+      headers: { "Retry-After": "60" },
     });
   }
 
   await assertWorkspaceStorageQuota(input.workspaceId, validated.sizeBytes);
+
+  if (input.visionEnabled) {
+    await assertWorkspaceSpendCap({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      channel: "attachment_vision",
+    });
+  }
 
   const attachmentId = generateId();
   const storagePath = `workspaces/${input.workspaceId}/conversations/${input.conversationId}/attachments/${attachmentId}.${validated.ext}`;
@@ -536,6 +572,8 @@ export async function uploadConversationAttachment(
 
   const visionSummary = await analyzeImageForVision(
     {
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
       buffer: input.buffer,
       mimeType: validated.mimeType,
       filename: validated.sanitizedFilename,
@@ -545,35 +583,42 @@ export async function uploadConversationAttachment(
     { generateVisionSummary: deps.generateVisionSummary },
   );
 
-  const [created] = await db
-    .insert(messageAttachment)
-    .values({
-      id: attachmentId,
-      workspaceId: input.workspaceId,
-      agentId: input.agentId,
-      conversationId: input.conversationId,
-      filename: validated.sanitizedFilename,
-      mimeType: validated.mimeType,
-      sizeBytes: validated.sizeBytes,
-      sha256: validated.sha256,
-      storagePath,
-      visionSummary,
-    })
-    .returning();
+  const created = await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .insert(messageAttachment)
+      .values({
+        id: attachmentId,
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
+        conversationId: input.conversationId,
+        filename: validated.sanitizedFilename,
+        mimeType: validated.mimeType,
+        sizeBytes: validated.sizeBytes,
+        sha256: validated.sha256,
+        storagePath,
+        visionSummary,
+      })
+      .returning();
 
-  await db.insert(auditEvent).values({
-    workspaceId: input.workspaceId,
-    actorType: input.actorType,
-    actorId: input.actorId,
-    action: "conversation.attachment_uploaded",
-    resourceType: "message_attachment",
-    resourceId: attachmentId,
-    diff: {
-      conversationId: input.conversationId,
-      mimeType: validated.mimeType,
-      sizeBytes: validated.sizeBytes,
-      visionEnabled: input.visionEnabled,
-    },
+    await recordAuditEvent(
+      {
+        workspaceId: input.workspaceId,
+        actorType: input.actorType,
+        actorId: input.actorId,
+        action: "conversation.attachment_uploaded",
+        resourceType: "message_attachment",
+        resourceId: attachmentId,
+        diff: {
+          conversationId: input.conversationId,
+          mimeType: validated.mimeType,
+          sizeBytes: validated.sizeBytes,
+          visionEnabled: input.visionEnabled,
+        },
+      },
+      tx,
+    );
+
+    return saved;
   });
 
   let forwardedToChatwootAt = created?.forwardedToChatwootAt ?? null;

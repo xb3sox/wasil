@@ -6,23 +6,207 @@ import {
   toUIMessageStream,
 } from "ai";
 import { Hono } from "hono";
+import * as z from "zod";
 
-import { enforceAuth } from "../../middleware";
+import { auth } from "@workspace/auth/server";
+import { and, eq } from "@workspace/db";
+import { aiCostEvent, member } from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
+import { generateId, HttpException } from "@workspace/shared/utils";
 
+import { enforceAuth, validate } from "../../middleware";
+import {
+  checkAndConsumeRateLimits,
+  extractClientIpFromContext,
+  throwRateLimitExceeded,
+} from "../abuse/rate-limiter";
+import {
+  assertWorkspaceSpendCap,
+  enforceWorkspaceRateLimits,
+  mergeRateLimitHeaders,
+  RATE_LIMIT_WINDOW_MS,
+} from "../abuse/service";
+import { calculateModelCostUsd } from "../chat/model-gateway";
+import { incomingMessageSchema } from "../chat/service";
+
+import type { RateLimitBucketSpec } from "../abuse/rate-limiter";
 import type { UIMessage } from "ai";
 
-export const aiRouter = new Hono().post("/chat", enforceAuth, async (c) => {
-  const { messages }: { messages: UIMessage[] } = await c.req.json();
+const AI_CHAT_MODEL = "gpt-4.1-nano";
+const AI_CHAT_REQUESTS_PER_MINUTE = 20;
 
-  const result = streamText({
-    model: openai.responses("gpt-4.1-nano"),
-    messages: await convertToModelMessages(messages),
-  });
-
-  const stream = toUIMessageStream({
-    stream: result.stream,
-    originalMessages: messages,
-  });
-
-  return createUIMessageStreamResponse({ stream });
+const aiChatMessageSchema = incomingMessageSchema.extend({
+  id: z.string().min(1).max(128).optional(),
 });
+
+const aiChatRequestSchema = z.object({
+  id: z.string().min(1).max(128).optional(),
+  trigger: z.string().max(64).optional(),
+  messageId: z.string().min(1).max(128).optional(),
+  messages: z.array(aiChatMessageSchema).min(1).max(50),
+});
+
+function toValidatedUiMessages(
+  messages: z.infer<typeof aiChatMessageSchema>[],
+): UIMessage[] {
+  const normalized: UIMessage[] = [];
+  for (const msg of messages) {
+    const parts: Array<{ type: "text"; text: string }> = [];
+    if (Array.isArray(msg.parts)) {
+      for (const part of msg.parts) {
+        if (
+          part.type === "text" &&
+          typeof part.text === "string" &&
+          part.text.trim().length > 0
+        ) {
+          parts.push({ type: "text", text: part.text });
+        }
+      }
+    }
+    if (
+      parts.length === 0 &&
+      typeof msg.content === "string" &&
+      msg.content.trim().length > 0
+    ) {
+      parts.push({ type: "text", text: msg.content });
+    }
+    if (parts.length > 0) {
+      normalized.push({
+        id: msg.id ?? generateId(),
+        role: msg.role,
+        parts,
+      });
+    }
+  }
+  return normalized;
+}
+
+export const aiRouter = new Hono().post(
+  "/chat",
+  enforceAuth,
+  validate("json", aiChatRequestSchema),
+  async (c) => {
+    const userId = c.var.user.id;
+    const clientIp = extractClientIpFromContext(c);
+
+    const specs: RateLimitBucketSpec[] = [];
+    if (clientIp) {
+      specs.push({
+        scope: "ip",
+        key: `ai:ip:${clientIp}`,
+        limit: AI_CHAT_REQUESTS_PER_MINUTE,
+        windowMs: RATE_LIMIT_WINDOW_MS,
+      });
+    }
+    specs.push({
+      scope: "session",
+      key: `ai:user:${userId}`,
+      limit: AI_CHAT_REQUESTS_PER_MINUTE,
+      windowMs: RATE_LIMIT_WINDOW_MS,
+    });
+
+    const outcome = checkAndConsumeRateLimits(specs);
+    if (!outcome.allowed && outcome.exceeded) {
+      throwRateLimitExceeded(outcome.exceeded);
+    }
+
+    const session = await auth.api.getSession({ headers: c.req.raw.headers });
+    const activeOrganizationId = session?.session?.activeOrganizationId;
+    if (!activeOrganizationId) {
+      throw new HttpException(HttpStatusCode.FORBIDDEN, {
+        code: "organization.required",
+        message: "An active workspace organization is required to use AI chat",
+      });
+    }
+
+    const [membershipRow] = await db
+      .select({ id: member.id })
+      .from(member)
+      .where(
+        and(
+          eq(member.organizationId, activeOrganizationId),
+          eq(member.userId, userId),
+        ),
+      )
+      .limit(1);
+
+    if (!membershipRow) {
+      throw new HttpException(HttpStatusCode.FORBIDDEN, {
+        code: "error.forbidden",
+        message: "You do not have access to the active organization",
+      });
+    }
+
+    const wsHeaders = await enforceWorkspaceRateLimits({
+      workspaceId: activeOrganizationId,
+      clientIp,
+      sessionKey: `user:${userId}`,
+    });
+    await assertWorkspaceSpendCap({
+      workspaceId: activeOrganizationId,
+      agentId: null,
+      channel: "api_ai",
+    });
+
+    const body = c.req.valid("json");
+    const messages = toValidatedUiMessages(body.messages);
+    if (messages.length === 0) {
+      throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+        code: "ai.empty_messages",
+        message: "At least one non-empty message is required",
+      });
+    }
+
+    const result = streamText({
+      model: openai.responses(AI_CHAT_MODEL),
+      messages: await convertToModelMessages(messages),
+      abortSignal: c.req.raw.signal,
+      onFinish: async ({ usage }) => {
+        const promptTokens = usage.inputTokens ?? 0;
+        const completionTokens = usage.outputTokens ?? 0;
+        if (promptTokens <= 0 && completionTokens <= 0) {
+          return;
+        }
+        const estimatedCostUsd = calculateModelCostUsd(
+          AI_CHAT_MODEL,
+          promptTokens,
+          completionTokens,
+        );
+        try {
+          await db.insert(aiCostEvent).values({
+            workspaceId: activeOrganizationId,
+            agentId: null,
+            model: AI_CHAT_MODEL,
+            promptTokens,
+            completionTokens,
+            estimatedCostUsd: estimatedCostUsd.toFixed(6),
+          });
+        } catch (error) {
+          logger.warn(
+            {
+              workspaceId: activeOrganizationId,
+              model: AI_CHAT_MODEL,
+              error: error instanceof Error ? error.message : String(error),
+            },
+            "Failed to record /api/ai/chat cost event",
+          );
+        }
+      },
+    });
+
+    const stream = toUIMessageStream({
+      stream: result.stream,
+      originalMessages: messages,
+    });
+
+    const response = createUIMessageStreamResponse({ stream });
+    const mergedHeaders = mergeRateLimitHeaders(outcome.headers, wsHeaders);
+    for (const [header, value] of Object.entries(mergedHeaders)) {
+      response.headers.set(header, value);
+    }
+
+    return response;
+  },
+);

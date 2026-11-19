@@ -4,7 +4,6 @@ import * as z from "zod";
 import { and, desc, eq, inArray } from "@workspace/db";
 import {
   agentTool,
-  auditEvent,
   conversation,
   toolInvocation,
   workspaceSecret,
@@ -19,6 +18,7 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { assertAgentInWorkspace } from "../chat/service";
 import {
   approveAndExecuteToolInvocation,
@@ -281,31 +281,39 @@ export const secretsRouter = new Hono()
         body.value,
       );
 
-      const [created] = await db
-        .insert(workspaceSecret)
-        .values({
-          workspaceId,
-          name: body.name,
-          encryptedValue,
-          keyVersion: 1,
-          createdBy: userId,
-        })
-        .returning({
-          id: workspaceSecret.id,
-          name: workspaceSecret.name,
-          keyVersion: workspaceSecret.keyVersion,
-          createdAt: workspaceSecret.createdAt,
-          updatedAt: workspaceSecret.updatedAt,
-        });
+      const created = await db.transaction(async (tx) => {
+        const [savedSecret] = await tx
+          .insert(workspaceSecret)
+          .values({
+            workspaceId,
+            name: body.name,
+            encryptedValue,
+            keyVersion: 1,
+            createdBy: userId,
+          })
+          .returning({
+            id: workspaceSecret.id,
+            name: workspaceSecret.name,
+            keyVersion: workspaceSecret.keyVersion,
+            createdAt: workspaceSecret.createdAt,
+            updatedAt: workspaceSecret.updatedAt,
+          });
 
-      await db.insert(auditEvent).values({
-        workspaceId,
-        actorType: "user",
-        actorId: userId,
-        action: "workspace_secret.created",
-        resourceType: "workspace_secret",
-        resourceId: created?.id ?? body.name,
-        diff: { name: body.name, keyVersion: 1 },
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "workspace_secret.created",
+            resourceType: "workspace_secret",
+            resourceId: savedSecret?.id ?? body.name,
+            ...extractRequestAuditMeta(c),
+            diff: { name: body.name, keyVersion: 1 },
+          },
+          tx,
+        );
+
+        return savedSecret;
       });
 
       return c.json({ secret: created }, 201);
@@ -350,34 +358,42 @@ export const secretsRouter = new Hono()
         body.value,
       );
 
-      const [updated] = await db
-        .update(workspaceSecret)
-        .set({
-          encryptedValue,
-          keyVersion: nextVersion,
-        })
-        .where(
-          and(
-            eq(workspaceSecret.id, existing.id),
-            eq(workspaceSecret.workspaceId, workspaceId),
-          ),
-        )
-        .returning({
-          id: workspaceSecret.id,
-          name: workspaceSecret.name,
-          keyVersion: workspaceSecret.keyVersion,
-          createdAt: workspaceSecret.createdAt,
-          updatedAt: workspaceSecret.updatedAt,
-        });
+      const updated = await db.transaction(async (tx) => {
+        const [savedSecret] = await tx
+          .update(workspaceSecret)
+          .set({
+            encryptedValue,
+            keyVersion: nextVersion,
+          })
+          .where(
+            and(
+              eq(workspaceSecret.id, existing.id),
+              eq(workspaceSecret.workspaceId, workspaceId),
+            ),
+          )
+          .returning({
+            id: workspaceSecret.id,
+            name: workspaceSecret.name,
+            keyVersion: workspaceSecret.keyVersion,
+            createdAt: workspaceSecret.createdAt,
+            updatedAt: workspaceSecret.updatedAt,
+          });
 
-      await db.insert(auditEvent).values({
-        workspaceId,
-        actorType: "user",
-        actorId: userId,
-        action: "workspace_secret.rotated",
-        resourceType: "workspace_secret",
-        resourceId: existing.id,
-        diff: { name: existing.name, keyVersion: nextVersion },
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "workspace_secret.rotated",
+            resourceType: "workspace_secret",
+            resourceId: existing.id,
+            ...extractRequestAuditMeta(c),
+            diff: { name: existing.name, keyVersion: nextVersion },
+          },
+          tx,
+        );
+
+        return savedSecret;
       });
 
       return c.json({ secret: updated });
@@ -395,34 +411,42 @@ export const secretsRouter = new Hono()
       const secretId = c.req.param("secretId") ?? "";
       const userId = c.var.user.id;
 
-      const [deleted] = await db
-        .delete(workspaceSecret)
-        .where(
-          and(
-            eq(workspaceSecret.id, secretId),
-            eq(workspaceSecret.workspaceId, workspaceId),
-          ),
-        )
-        .returning({
-          id: workspaceSecret.id,
-          name: workspaceSecret.name,
-        });
+      const deleted = await db.transaction(async (tx) => {
+        const [removed] = await tx
+          .delete(workspaceSecret)
+          .where(
+            and(
+              eq(workspaceSecret.id, secretId),
+              eq(workspaceSecret.workspaceId, workspaceId),
+            ),
+          )
+          .returning({
+            id: workspaceSecret.id,
+            name: workspaceSecret.name,
+          });
 
-      if (!deleted) {
-        throw new HttpException(HttpStatusCode.NOT_FOUND, {
-          code: "error.not_found",
-          message: "Workspace secret not found",
-        });
-      }
+        if (!removed) {
+          throw new HttpException(HttpStatusCode.NOT_FOUND, {
+            code: "error.not_found",
+            message: "Workspace secret not found",
+          });
+        }
 
-      await db.insert(auditEvent).values({
-        workspaceId,
-        actorType: "user",
-        actorId: userId,
-        action: "workspace_secret.deleted",
-        resourceType: "workspace_secret",
-        resourceId: deleted.id,
-        diff: { name: deleted.name },
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "workspace_secret.deleted",
+            resourceType: "workspace_secret",
+            resourceId: removed.id,
+            ...extractRequestAuditMeta(c),
+            diff: { name: removed.name },
+          },
+          tx,
+        );
+
+        return removed;
       });
 
       return c.json({ deleted: true, id: deleted.id });
@@ -497,39 +521,47 @@ export const toolsRouter = new Hono()
       const effectiveRequiresApproval =
         body.riskLevel === "mutation" ? true : body.requiresApproval;
 
-      const [created] = await db
-        .insert(agentTool)
-        .values({
-          workspaceId,
-          agentId,
-          name: body.name,
-          displayName: body.displayName,
-          description: body.description,
-          kind: validatedConfig.kind,
-          riskLevel: body.riskLevel,
-          requiresApproval: effectiveRequiresApproval,
-          enabled: body.enabled,
-          inputSchema: body.inputSchema,
-          config: validatedConfig,
-          createdBy: userId,
-        })
-        .returning();
+      const created = await db.transaction(async (tx) => {
+        const [savedTool] = await tx
+          .insert(agentTool)
+          .values({
+            workspaceId,
+            agentId,
+            name: body.name,
+            displayName: body.displayName,
+            description: body.description,
+            kind: validatedConfig.kind,
+            riskLevel: body.riskLevel,
+            requiresApproval: effectiveRequiresApproval,
+            enabled: body.enabled,
+            inputSchema: body.inputSchema,
+            config: validatedConfig,
+            createdBy: userId,
+          })
+          .returning();
 
-      await db.insert(auditEvent).values({
-        workspaceId,
-        actorType: "user",
-        actorId: userId,
-        action: "tool.created",
-        resourceType: "agent_tool",
-        resourceId: created?.id ?? body.name,
-        diff: {
-          agentId,
-          name: body.name,
-          kind: validatedConfig.kind,
-          riskLevel: body.riskLevel,
-          enabled: body.enabled,
-          requiresApproval: effectiveRequiresApproval,
-        },
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "tool.created",
+            resourceType: "agent_tool",
+            resourceId: savedTool?.id ?? body.name,
+            ...extractRequestAuditMeta(c),
+            diff: {
+              agentId,
+              name: body.name,
+              kind: validatedConfig.kind,
+              riskLevel: body.riskLevel,
+              enabled: body.enabled,
+              requiresApproval: effectiveRequiresApproval,
+            },
+          },
+          tx,
+        );
+
+        return savedTool;
       });
 
       return c.json({ tool: created }, 201);
@@ -673,41 +705,49 @@ export const toolsRouter = new Hono()
           ? true
           : (body.requiresApproval ?? existing.requiresApproval);
 
-      const [updated] = await db
-        .update(agentTool)
-        .set({
-          displayName: body.displayName ?? existing.displayName,
-          description: body.description ?? existing.description,
-          kind: validatedConfig.kind,
-          riskLevel: nextRiskLevel,
-          requiresApproval: nextRequiresApproval,
-          enabled: body.enabled ?? existing.enabled,
-          inputSchema: nextInputSchema,
-          config: validatedConfig,
-        })
-        .where(
-          and(
-            eq(agentTool.id, existing.id),
-            eq(agentTool.workspaceId, workspaceId),
-            eq(agentTool.agentId, agentId),
-          ),
-        )
-        .returning();
+      const updated = await db.transaction(async (tx) => {
+        const [savedTool] = await tx
+          .update(agentTool)
+          .set({
+            displayName: body.displayName ?? existing.displayName,
+            description: body.description ?? existing.description,
+            kind: validatedConfig.kind,
+            riskLevel: nextRiskLevel,
+            requiresApproval: nextRequiresApproval,
+            enabled: body.enabled ?? existing.enabled,
+            inputSchema: nextInputSchema,
+            config: validatedConfig,
+          })
+          .where(
+            and(
+              eq(agentTool.id, existing.id),
+              eq(agentTool.workspaceId, workspaceId),
+              eq(agentTool.agentId, agentId),
+            ),
+          )
+          .returning();
 
-      await db.insert(auditEvent).values({
-        workspaceId,
-        actorType: "user",
-        actorId: userId,
-        action: "tool.updated",
-        resourceType: "agent_tool",
-        resourceId: existing.id,
-        diff: {
-          agentId,
-          name: existing.name,
-          enabled: updated?.enabled,
-          riskLevel: nextRiskLevel,
-          requiresApproval: nextRequiresApproval,
-        },
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "tool.updated",
+            resourceType: "agent_tool",
+            resourceId: existing.id,
+            ...extractRequestAuditMeta(c),
+            diff: {
+              agentId,
+              name: existing.name,
+              enabled: savedTool?.enabled,
+              riskLevel: nextRiskLevel,
+              requiresApproval: nextRequiresApproval,
+            },
+          },
+          tx,
+        );
+
+        return savedTool;
       });
 
       return c.json({ tool: updated });
@@ -728,32 +768,40 @@ export const toolsRouter = new Hono()
 
       await assertAgentInWorkspace(workspaceId, agentId);
 
-      const [deleted] = await db
-        .delete(agentTool)
-        .where(
-          and(
-            eq(agentTool.id, toolId),
-            eq(agentTool.workspaceId, workspaceId),
-            eq(agentTool.agentId, agentId),
-          ),
-        )
-        .returning({ id: agentTool.id, name: agentTool.name });
+      const deleted = await db.transaction(async (tx) => {
+        const [removed] = await tx
+          .delete(agentTool)
+          .where(
+            and(
+              eq(agentTool.id, toolId),
+              eq(agentTool.workspaceId, workspaceId),
+              eq(agentTool.agentId, agentId),
+            ),
+          )
+          .returning({ id: agentTool.id, name: agentTool.name });
 
-      if (!deleted) {
-        throw new HttpException(HttpStatusCode.NOT_FOUND, {
-          code: "error.not_found",
-          message: "Agent tool not found",
-        });
-      }
+        if (!removed) {
+          throw new HttpException(HttpStatusCode.NOT_FOUND, {
+            code: "error.not_found",
+            message: "Agent tool not found",
+          });
+        }
 
-      await db.insert(auditEvent).values({
-        workspaceId,
-        actorType: "user",
-        actorId: userId,
-        action: "tool.deleted",
-        resourceType: "agent_tool",
-        resourceId: deleted.id,
-        diff: { agentId, name: deleted.name },
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "tool.deleted",
+            resourceType: "agent_tool",
+            resourceId: removed.id,
+            ...extractRequestAuditMeta(c),
+            diff: { agentId, name: removed.name },
+          },
+          tx,
+        );
+
+        return removed;
       });
 
       return c.json({ deleted: true, id: deleted.id });

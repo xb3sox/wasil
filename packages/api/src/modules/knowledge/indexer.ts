@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import * as z from "zod";
 
 import { and, asc, eq, inArray, ne, sql } from "@workspace/db";
-import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
+import {
+  aiCostEvent,
+  dataSource,
+  documentChunk,
+  ingestionJob,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -10,6 +15,7 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
+import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
@@ -415,6 +421,21 @@ export async function processSourceIngestion(
           .update(ingestionJob)
           .set({ status: "completed", completedAt: new Date() })
           .where(eq(ingestionJob.id, input.jobId));
+      }
+
+      const embeddingCostUsd = calculateEmbeddingCostUsd(
+        embeddingModelName,
+        totalTokens,
+      );
+      if (embeddingCostUsd > 0) {
+        await tx.insert(aiCostEvent).values({
+          workspaceId,
+          agentId: source.agentId,
+          model: embeddingModelName,
+          promptTokens: totalTokens,
+          completionTokens: 0,
+          estimatedCostUsd: embeddingCostUsd.toFixed(6),
+        });
       }
 
       return insertedCount;

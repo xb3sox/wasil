@@ -7,6 +7,8 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { enforceAuth, enforceMembership, validate } from "../../middleware";
+import { extractClientIpFromContext } from "../abuse/rate-limiter";
+import { enforceWorkspaceRateLimits } from "../abuse/service";
 import {
   listConversationAttachments,
   parseIncomingAttachmentPayload,
@@ -139,8 +141,13 @@ export const chatRouter = new Hono()
       const body = c.req.valid("json");
 
       const foundAgent = await assertAgentInWorkspace(workspaceId, agentId);
+      const rateLimitHeaders = await enforceWorkspaceRateLimits({
+        workspaceId,
+        clientIp: extractClientIpFromContext(c),
+        sessionKey: `user:${userId}`,
+      });
 
-      return executeGroundedChatTurn({
+      const response = await executeGroundedChatTurn({
         foundAgent,
         workspaceId,
         visitorId: userId,
@@ -151,6 +158,12 @@ export const chatRouter = new Hono()
         messages: body.messages,
         abortSignal: c.req.raw.signal,
       });
+
+      for (const [header, value] of Object.entries(rateLimitHeaders)) {
+        response.headers.set(header, value);
+      }
+
+      return response;
     },
   )
   .get(
@@ -206,6 +219,12 @@ export const chatRouter = new Hono()
       const userId = c.var.user.id;
 
       const foundAgent = await assertAgentInWorkspace(workspaceId, agentId);
+      const rateLimitHeaders = await enforceWorkspaceRateLimits({
+        workspaceId,
+        clientIp: extractClientIpFromContext(c),
+        sessionKey: `user:${userId}`,
+      });
+
       const [conv] = await db
         .select({ id: conversation.id, status: conversation.status })
         .from(conversation)
@@ -238,6 +257,10 @@ export const chatRouter = new Hono()
         actorType: "user",
         actorId: userId,
       });
+
+      for (const [header, value] of Object.entries(rateLimitHeaders)) {
+        c.header(header, value);
+      }
 
       return c.json(result, 201);
     },

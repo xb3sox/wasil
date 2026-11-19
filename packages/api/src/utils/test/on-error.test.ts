@@ -79,6 +79,26 @@ describe("onError", () => {
     expect(data.timestamp).toBeDefined();
   });
 
+  it("should forward custom headers such as Retry-After from HttpException", async () => {
+    const error = new HttpException(HttpStatusCode.TOO_MANY_REQUESTS, {
+      code: "rate_limit.exceeded",
+      message: "Rate limit exceeded",
+      headers: {
+        "Retry-After": "30",
+        "X-RateLimit-Limit": "10",
+        "X-RateLimit-Remaining": "0",
+        "Content-Type": "text/plain",
+      },
+    });
+
+    const response = await onError(error, createContext());
+
+    expect(response.headers.get("Retry-After")).toBe("30");
+    expect(response.headers.get("X-RateLimit-Limit")).toBe("10");
+    expect(response.headers.get("X-RateLimit-Remaining")).toBe("0");
+    expect(response.headers.get("Content-Type")).toBe("application/json");
+  });
+
   it("should translate error code if message is missing", async () => {
     const error = new HttpException(HttpStatusCode.BAD_REQUEST, {
       code: "auth.error.invalid_credentials",

@@ -8,6 +8,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 import { generateId } from "@workspace/shared/utils";
@@ -31,6 +32,13 @@ export const auditEvent = pgTable(
     workspaceId: text()
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
+    sequenceNumber: integer().notNull().default(0),
+    prevHash: text()
+      .notNull()
+      .default(
+        "0000000000000000000000000000000000000000000000000000000000000000",
+      ),
+    entryHash: text().notNull().default(""),
     actorType: actorTypeEnum().notNull().default("user"),
     actorId: text().references(() => user.id, { onDelete: "set null" }),
     action: text().notNull(),
@@ -39,7 +47,7 @@ export const auditEvent = pgTable(
     ipAddress: text(),
     userAgent: text(),
     diff: jsonb().$type<Record<string, unknown>>(),
-    createdAt: timestamp().notNull().defaultNow(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("audit_event_workspace_created_idx").on(t.workspaceId, t.createdAt),
@@ -48,8 +56,28 @@ export const auditEvent = pgTable(
       t.resourceType,
       t.resourceId,
     ),
+    uniqueIndex("audit_event_workspace_seq_idx").on(
+      t.workspaceId,
+      t.sequenceNumber,
+    ),
   ],
 );
+
+export const workspaceAbuseConfig = pgTable("workspace_abuse_config", {
+  workspaceId: text()
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  monthlySpendCapUsd: numeric({ precision: 10, scale: 4 }),
+  ipRequestsPerMinute: integer(),
+  sessionRequestsPerMinute: integer(),
+  workspaceRequestsPerMinute: integer(),
+  updatedBy: text().references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp().notNull().defaultNow(),
+  updatedAt: timestamp()
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => /* @__PURE__ */ new Date()),
+});
 
 export const aiCostEvent = pgTable(
   "ai_cost_event",
@@ -58,9 +86,7 @@ export const aiCostEvent = pgTable(
     workspaceId: text()
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    agentId: text()
-      .notNull()
-      .references(() => agent.id, { onDelete: "cascade" }),
+    agentId: text().references(() => agent.id, { onDelete: "cascade" }),
     model: text().notNull(),
     promptTokens: integer().notNull(),
     completionTokens: integer().notNull(),
@@ -84,6 +110,20 @@ export const auditEventRelations = relations(auditEvent, ({ one }) => ({
   }),
 }));
 
+export const workspaceAbuseConfigRelations = relations(
+  workspaceAbuseConfig,
+  ({ one }) => ({
+    workspace: one(organization, {
+      fields: [workspaceAbuseConfig.workspaceId],
+      references: [organization.id],
+    }),
+    updatedByUser: one(user, {
+      fields: [workspaceAbuseConfig.updatedBy],
+      references: [user.id],
+    }),
+  }),
+);
+
 export const aiCostEventRelations = relations(aiCostEvent, ({ one }) => ({
   workspace: one(organization, {
     fields: [aiCostEvent.workspaceId],
@@ -98,8 +138,16 @@ export const aiCostEventRelations = relations(aiCostEvent, ({ one }) => ({
 export const insertAuditEventSchema = createInsertSchema(auditEvent);
 export const selectAuditEventSchema = createSelectSchema(auditEvent);
 
+export const insertWorkspaceAbuseConfigSchema =
+  createInsertSchema(workspaceAbuseConfig);
+export const selectWorkspaceAbuseConfigSchema =
+  createSelectSchema(workspaceAbuseConfig);
+
 export const insertAiCostEventSchema = createInsertSchema(aiCostEvent);
 export const selectAiCostEventSchema = createSelectSchema(aiCostEvent);
 
 export type SelectAuditEvent = z.infer<typeof selectAuditEventSchema>;
+export type SelectWorkspaceAbuseConfig = z.infer<
+  typeof selectWorkspaceAbuseConfigSchema
+>;
 export type SelectAiCostEvent = z.infer<typeof selectAiCostEventSchema>;

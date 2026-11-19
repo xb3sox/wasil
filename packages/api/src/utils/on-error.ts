@@ -19,9 +19,12 @@ export const onError = async (
   });
 
   const status = getStatusCode(e);
+  const exceptionHeaders =
+    e instanceof HttpException && e.headers ? e.headers : {};
   const details = {
     status,
     headers: {
+      ...exceptionHeaders,
       "Content-Type": "application/json",
     },
   };

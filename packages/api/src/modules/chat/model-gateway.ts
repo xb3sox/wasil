@@ -29,6 +29,22 @@ const MODEL_PRICING_PER_1M: Record<
   "deterministic-test": { inputUsd: 0.15, outputUsd: 0.6 },
 };
 
+export function calculateEmbeddingCostUsd(
+  model: string,
+  totalTokens: number,
+): number {
+  if (model.startsWith("deterministic-") || totalTokens <= 0) {
+    return 0;
+  }
+  const per1M =
+    model === "text-embedding-3-large"
+      ? 0.13
+      : model === "text-embedding-ada-002"
+        ? 0.1
+        : 0.02;
+  return Number(((totalTokens / 1_000_000) * per1M).toFixed(6));
+}
+
 export function calculateModelCostUsd(
   model: string,
   promptTokens: number,
@@ -232,6 +248,12 @@ export function createStaticStreamResponse(
 export async function rewriteMultiTurnQuery(input: {
   history: Array<{ role: "user" | "assistant"; content: string }>;
   latestQuery: string;
+  onUsage?: (usage: {
+    model: string;
+    promptTokens: number;
+    completionTokens: number;
+    estimatedCostUsd: number;
+  }) => Promise<void>;
 }): Promise<string> {
   if (input.history.length === 0) return input.latestQuery;
 
@@ -247,8 +269,9 @@ export async function rewriteMultiTurnQuery(input: {
   }
 
   try {
+    const modelName = "gpt-4o-mini";
     const res = await generateText({
-      model: openai("gpt-4o-mini"),
+      model: openai(modelName),
       system:
         "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.",
       prompt: `Context:\n${input.history
@@ -257,6 +280,20 @@ export async function rewriteMultiTurnQuery(input: {
         .join("\n")}\n\nFollow-up: ${input.latestQuery}`,
       abortSignal: AbortSignal.timeout(250),
     });
+    const promptTokens = res.usage.inputTokens ?? 0;
+    const completionTokens = res.usage.outputTokens ?? 0;
+    if (input.onUsage && (promptTokens > 0 || completionTokens > 0)) {
+      await input.onUsage({
+        model: modelName,
+        promptTokens,
+        completionTokens,
+        estimatedCostUsd: calculateModelCostUsd(
+          modelName,
+          promptTokens,
+          completionTokens,
+        ),
+      });
+    }
     return res.text.trim() || input.latestQuery;
   } catch {
     return input.latestQuery;

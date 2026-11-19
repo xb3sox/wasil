@@ -74,3 +74,6 @@ dist/
 
 # CodeGraph index
 .codegraph/
+
+# evaluation reports
+reports/

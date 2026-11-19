@@ -1,9 +1,11 @@
 import { and, asc, eq, inArray, sql } from "@workspace/db";
-import { auditEvent, dataSource, documentChunk } from "@workspace/db/schema";
+import { aiCostEvent, dataSource, documentChunk } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
+import { recordAuditEvent } from "../audit/service";
+import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { DEFAULT_VECTOR_DIMENSIONS } from "./vector-store";
@@ -95,6 +97,7 @@ export async function migrateAgentEmbeddings(
       : [];
 
   const stagedUpdates: Array<{ id: string; vectorLiteral: string }> = [];
+  let totalTokensUsed = 0;
 
   for (let offset = 0; offset < chunks.length; offset += EMBEDDING_BATCH_SIZE) {
     const batch = chunks.slice(offset, offset + EMBEDDING_BATCH_SIZE);
@@ -104,6 +107,7 @@ export async function migrateAgentEmbeddings(
       model: input.targetModel,
       dimensions: input.targetDimensions,
     });
+    totalTokensUsed += embedResult.totalTokens;
 
     if (embedResult.model !== input.targetModel) {
       throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
@@ -205,20 +209,38 @@ export async function migrateAgentEmbeddings(
         );
     }
 
-    await tx.insert(auditEvent).values({
-      workspaceId,
-      actorType: input.actorUserId ? "user" : "system",
-      actorId: input.actorUserId ?? null,
-      action: "knowledge.embeddings_migrated",
-      resourceType: "agent",
-      resourceId: input.agentId,
-      diff: {
-        targetModel: input.targetModel,
-        targetDimensions: input.targetDimensions,
-        migratedSources: sourceIds.length,
-        migratedChunks: stagedUpdates.length,
+    const migrationCostUsd = calculateEmbeddingCostUsd(
+      input.targetModel,
+      totalTokensUsed,
+    );
+    if (migrationCostUsd > 0) {
+      await tx.insert(aiCostEvent).values({
+        workspaceId,
+        agentId: input.agentId,
+        model: input.targetModel,
+        promptTokens: totalTokensUsed,
+        completionTokens: 0,
+        estimatedCostUsd: migrationCostUsd.toFixed(6),
+      });
+    }
+
+    await recordAuditEvent(
+      {
+        workspaceId,
+        actorType: input.actorUserId ? "user" : "system",
+        actorId: input.actorUserId ?? null,
+        action: "knowledge.embeddings_migrated",
+        resourceType: "agent",
+        resourceId: input.agentId,
+        diff: {
+          targetModel: input.targetModel,
+          targetDimensions: input.targetDimensions,
+          migratedSources: sourceIds.length,
+          migratedChunks: stagedUpdates.length,
+        },
       },
-    });
+      tx,
+    );
   });
 
   return {

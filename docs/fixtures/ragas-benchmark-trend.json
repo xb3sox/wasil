@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "timestamp": "2026-11-19T13:54:14.676Z",
+      "commitSha": "3549f489",
+      "datasetVersion": "v0",
+      "generationMode": "deterministic",
+      "evaluatorMode": "heuristic-ragas",
+      "faithfulness": 1,
+      "answerRelevance": 0.9726,
+      "contextRelevance": 0.9726,
+      "citationValidity": 1,
+      "refusalPrecision": 1,
+      "answerableRate": 1,
+      "overallPassRate": 1,
+      "avgRetrievalMs": 5
+    }
+  ]
+}

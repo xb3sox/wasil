@@ -24,6 +24,7 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
+import { assertWorkspaceSpendCap } from "../abuse/service";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
@@ -708,6 +709,19 @@ export async function executeGroundedChatTurn(input: {
   } else {
     convId = generateId();
     effectiveVisitorId = input.visitorId || `vis_${generateId()}`;
+  }
+
+  // Enforce spend cap BEFORE creating conversations, visitor messages, or linking attachments.
+  if (existingStatus !== "escalated") {
+    await assertWorkspaceSpendCap({
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+      channel: input.channel,
+      now: input.currentTime,
+    });
+  }
+
+  if (!input.conversationId) {
     await db.insert(conversation).values({
       id: convId,
       workspaceId: input.workspaceId,
@@ -886,6 +900,16 @@ export async function executeGroundedChatTurn(input: {
       ? await rewriteMultiTurnQuery({
           history: priorHistory,
           latestQuery: latestUserMessage.content,
+          onUsage: async (usage) => {
+            await db.insert(aiCostEvent).values({
+              workspaceId: input.workspaceId,
+              agentId: input.foundAgent.id,
+              model: usage.model,
+              promptTokens: usage.promptTokens,
+              completionTokens: usage.completionTokens,
+              estimatedCostUsd: usage.estimatedCostUsd.toFixed(6),
+            });
+          },
         })
       : latestUserMessage.content;
 

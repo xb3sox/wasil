@@ -6,7 +6,6 @@ import { and, eq } from "@workspace/db";
 import {
   agent,
   allowedDomain,
-  auditEvent,
   conversation,
   lead,
   organization,
@@ -18,6 +17,13 @@ import { HttpException } from "@workspace/shared/utils";
 import { env } from "../../env";
 import { localize, validate } from "../../middleware";
 import { onError } from "../../utils/on-error";
+import { extractClientIpFromContext } from "../abuse/rate-limiter";
+import {
+  enforceWorkspaceIpRateLimit,
+  enforceWorkspaceSessionAndQuotaRateLimits,
+  mergeRateLimitHeaders,
+} from "../abuse/service";
+import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   parseIncomingAttachmentPayload,
   uploadConversationAttachment,
@@ -232,6 +238,47 @@ async function requireWidgetConversationAuth(input: {
   return conv;
 }
 
+async function guardAuthenticatedWidgetAction(input: {
+  agentId: string;
+  conversationId: string;
+  method: string;
+  originHeader?: string;
+  refererHeader?: string;
+  visitorToken?: string;
+  clientIp: string | null;
+}) {
+  const found = await getActiveAgentOrThrow(input.agentId);
+
+  await assertWidgetOriginAllowed(
+    found.id,
+    input.method,
+    input.originHeader,
+    input.refererHeader,
+  );
+
+  const ipHeaders = await enforceWorkspaceIpRateLimit({
+    workspaceId: found.workspaceId,
+    clientIp: input.clientIp,
+  });
+
+  const conv = await requireWidgetConversationAuth({
+    foundAgent: found,
+    conversationId: input.conversationId,
+    visitorToken: input.visitorToken,
+  });
+
+  const sessionHeaders = await enforceWorkspaceSessionAndQuotaRateLimits({
+    workspaceId: found.workspaceId,
+    sessionKey: `visitor:${conv.visitorId}`,
+  });
+
+  return {
+    found,
+    conv,
+    rateLimitHeaders: mergeRateLimitHeaders(ipHeaders, sessionHeaders),
+  };
+}
+
 function serializePublicAgent(found: typeof agent.$inferSelect) {
   return {
     id: found.id,
@@ -262,6 +309,12 @@ export const widgetRouter = new Hono()
         "X-Out-Of-Hours",
         "X-Quota-Exceeded",
         "X-Retrieved-Chunks",
+        "Retry-After",
+        "X-RateLimit-Scope",
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "X-RateLimit-Reset",
+        "X-Spend-Cap-Exceeded",
       ],
       maxAge: 3600,
       credentials: false,
@@ -404,11 +457,36 @@ export const widgetRouter = new Hono()
         c.req.header("referer"),
       );
 
-      return executeGroundedChatTurn({
+      const clientIp = extractClientIpFromContext(c);
+      const visitorToken = c.req.header("x-visitor-token");
+      const ipHeaders = await enforceWorkspaceIpRateLimit({
+        workspaceId: found.workspaceId,
+        clientIp,
+      });
+
+      let verifiedSessionKey: string | null = clientIp
+        ? `anon:${clientIp}`
+        : null;
+      if (body.conversationId) {
+        const conv = await requireWidgetConversationAuth({
+          foundAgent: found,
+          conversationId: body.conversationId,
+          visitorToken,
+        });
+        verifiedSessionKey = `visitor:${conv.visitorId}`;
+      }
+
+      const sessionHeaders = await enforceWorkspaceSessionAndQuotaRateLimits({
+        workspaceId: found.workspaceId,
+        sessionKey: verifiedSessionKey,
+      });
+      const rateLimitHeaders = mergeRateLimitHeaders(ipHeaders, sessionHeaders);
+
+      const response = await executeGroundedChatTurn({
         foundAgent: found,
         workspaceId: found.workspaceId,
         visitorId: body.visitorId ?? "",
-        visitorToken: c.req.header("x-visitor-token"),
+        visitorToken,
         requireVisitorToken: true,
         channel: body.channel,
         conversationId: body.conversationId,
@@ -416,25 +494,25 @@ export const widgetRouter = new Hono()
         messages: body.messages,
         abortSignal: c.req.raw.signal,
       });
+
+      for (const [header, value] of Object.entries(rateLimitHeaders)) {
+        response.headers.set(header, value);
+      }
+
+      return response;
     },
   )
   .post("/:agentId/conversations/:conversationId/attachments", async (c) => {
-    const agentId = c.req.param("agentId") ?? "";
-    const conversationId = c.req.param("conversationId") ?? "";
-    const found = await getActiveAgentOrThrow(agentId);
-
-    await assertWidgetOriginAllowed(
-      found.id,
-      c.req.method,
-      c.req.header("origin"),
-      c.req.header("referer"),
-    );
-
-    const conv = await requireWidgetConversationAuth({
-      foundAgent: found,
-      conversationId,
-      visitorToken: c.req.header("x-visitor-token"),
-    });
+    const { found, conv, rateLimitHeaders } =
+      await guardAuthenticatedWidgetAction({
+        agentId: c.req.param("agentId") ?? "",
+        conversationId: c.req.param("conversationId") ?? "",
+        method: c.req.method,
+        originHeader: c.req.header("origin"),
+        refererHeader: c.req.header("referer"),
+        visitorToken: c.req.header("x-visitor-token") ?? undefined,
+        clientIp: extractClientIpFromContext(c),
+      });
 
     const payload = await parseIncomingAttachmentPayload(c);
     const result = await uploadConversationAttachment({
@@ -449,29 +527,27 @@ export const widgetRouter = new Hono()
       actorType: "system",
     });
 
+    for (const [header, value] of Object.entries(rateLimitHeaders)) {
+      c.header(header, value);
+    }
+
     return c.json(result, 201);
   })
   .post(
     "/:agentId/conversations/:conversationId/escalate",
     validate("json", widgetEscalateSchema),
     async (c) => {
-      const agentId = c.req.param("agentId") ?? "";
-      const conversationId = c.req.param("conversationId") ?? "";
       const body = c.req.valid("json");
-      const found = await getActiveAgentOrThrow(agentId);
-
-      await assertWidgetOriginAllowed(
-        found.id,
-        c.req.method,
-        c.req.header("origin"),
-        c.req.header("referer"),
-      );
-
-      await requireWidgetConversationAuth({
-        foundAgent: found,
-        conversationId,
-        visitorToken: c.req.header("x-visitor-token"),
-      });
+      const { found, conv, rateLimitHeaders } =
+        await guardAuthenticatedWidgetAction({
+          agentId: c.req.param("agentId") ?? "",
+          conversationId: c.req.param("conversationId") ?? "",
+          method: c.req.method,
+          originHeader: c.req.header("origin"),
+          refererHeader: c.req.header("referer"),
+          visitorToken: c.req.header("x-visitor-token") ?? undefined,
+          clientIp: extractClientIpFromContext(c),
+        });
 
       let availableAgentsOverride: number | undefined;
       if (env.NODE_ENV !== NodeEnv.PRODUCTION) {
@@ -484,12 +560,16 @@ export const widgetRouter = new Hono()
       const result = await executeConversationEscalation({
         workspaceId: found.workspaceId,
         agentId: found.id,
-        conversationId,
+        conversationId: conv.id,
         reason: body.reason,
         visitorEmail: body.visitorEmail,
         visitorName: body.visitorName,
         availableAgentsOverride,
       });
+
+      for (const [header, value] of Object.entries(rateLimitHeaders)) {
+        c.header(header, value);
+      }
 
       return c.json(result, 200);
     },
@@ -498,23 +578,17 @@ export const widgetRouter = new Hono()
     "/:agentId/conversations/:conversationId/leads",
     validate("json", widgetLeadSchema),
     async (c) => {
-      const agentId = c.req.param("agentId") ?? "";
-      const conversationId = c.req.param("conversationId") ?? "";
       const body = c.req.valid("json");
-      const found = await getActiveAgentOrThrow(agentId);
-
-      await assertWidgetOriginAllowed(
-        found.id,
-        c.req.method,
-        c.req.header("origin"),
-        c.req.header("referer"),
-      );
-
-      const conv = await requireWidgetConversationAuth({
-        foundAgent: found,
-        conversationId,
-        visitorToken: c.req.header("x-visitor-token"),
-      });
+      const { found, conv, rateLimitHeaders } =
+        await guardAuthenticatedWidgetAction({
+          agentId: c.req.param("agentId") ?? "",
+          conversationId: c.req.param("conversationId") ?? "",
+          method: c.req.method,
+          originHeader: c.req.header("origin"),
+          refererHeader: c.req.header("referer"),
+          visitorToken: c.req.header("x-visitor-token") ?? undefined,
+          clientIp: extractClientIpFromContext(c),
+        });
 
       if (conv.status === "closed") {
         throw new HttpException(HttpStatusCode.CONFLICT, {
@@ -573,21 +647,29 @@ export const widgetRouter = new Hono()
           .where(eq(conversation.id, conv.id));
 
         if (inserted) {
-          await tx.insert(auditEvent).values({
-            workspaceId: found.workspaceId,
-            actorType: "system",
-            action: "lead.captured",
-            resourceType: "lead",
-            resourceId: inserted.id,
-            diff: {
-              conversationId: conv.id,
-              hasCompany: Boolean(body.company),
+          await recordAuditEvent(
+            {
+              workspaceId: found.workspaceId,
+              actorType: "system",
+              action: "lead.captured",
+              resourceType: "lead",
+              resourceId: inserted.id,
+              ...extractRequestAuditMeta(c),
+              diff: {
+                conversationId: conv.id,
+                hasCompany: Boolean(body.company),
+              },
             },
-          });
+            tx,
+          );
         }
 
         return { savedLead: inserted, isUpdate: false };
       });
+
+      for (const [header, value] of Object.entries(rateLimitHeaders)) {
+        c.header(header, value);
+      }
 
       return c.json({ lead: savedLead }, isUpdate ? 200 : 201);
     },
@@ -596,24 +678,18 @@ export const widgetRouter = new Hono()
     "/:agentId/conversations/:conversationId/messages/:messageId/feedback",
     validate("json", messageFeedbackInputSchema),
     async (c) => {
-      const agentId = c.req.param("agentId") ?? "";
-      const conversationId = c.req.param("conversationId") ?? "";
       const messageId = c.req.param("messageId") ?? "";
       const body = c.req.valid("json");
-      const found = await getActiveAgentOrThrow(agentId);
-
-      await assertWidgetOriginAllowed(
-        found.id,
-        c.req.method,
-        c.req.header("origin"),
-        c.req.header("referer"),
-      );
-
-      const conv = await requireWidgetConversationAuth({
-        foundAgent: found,
-        conversationId,
-        visitorToken: c.req.header("x-visitor-token"),
-      });
+      const { found, conv, rateLimitHeaders } =
+        await guardAuthenticatedWidgetAction({
+          agentId: c.req.param("agentId") ?? "",
+          conversationId: c.req.param("conversationId") ?? "",
+          method: c.req.method,
+          originHeader: c.req.header("origin"),
+          refererHeader: c.req.header("referer"),
+          visitorToken: c.req.header("x-visitor-token") ?? undefined,
+          clientIp: extractClientIpFromContext(c),
+        });
 
       const saved = await submitMessageFeedback({
         workspaceId: found.workspaceId,
@@ -623,6 +699,10 @@ export const widgetRouter = new Hono()
         rating: body.rating,
         comment: body.comment,
       });
+
+      for (const [header, value] of Object.entries(rateLimitHeaders)) {
+        c.header(header, value);
+      }
 
       return c.json({ feedback: saved }, 200);
     },

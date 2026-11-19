@@ -1,8 +1,10 @@
 import { and, desc, eq } from "@workspace/db";
-import { dataSource } from "@workspace/db/schema";
+import { aiCostEvent, dataSource } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { logger } from "@workspace/shared/logger";
 
 import { env } from "../../env";
+import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
 import { assertWorkspaceId, rerankInputSchema } from "../core/contracts";
 import { SUPPORTED_EMBEDDING_MODELS } from "../knowledge/embedding-migration";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
@@ -113,6 +115,33 @@ export async function retrieveWorkspaceChunks(
     ...(resolvedModel ? { model: resolvedModel } : {}),
     dimensions: resolvedDimensions ?? embedder.getDimensions(),
   });
+
+  const embeddingCostUsd = calculateEmbeddingCostUsd(
+    embedOutput.model,
+    embedOutput.totalTokens,
+  );
+  if (embeddingCostUsd > 0) {
+    try {
+      await db.insert(aiCostEvent).values({
+        workspaceId,
+        agentId: input.agentId,
+        model: embedOutput.model,
+        promptTokens: embedOutput.totalTokens,
+        completionTokens: 0,
+        estimatedCostUsd: embeddingCostUsd.toFixed(6),
+      });
+    } catch (error) {
+      logger.warn(
+        {
+          workspaceId,
+          agentId: input.agentId,
+          model: embedOutput.model,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        "Failed to record query embedding cost event",
+      );
+    }
+  }
 
   const denseVector = embedOutput.embeddings[0]?.embedding ?? [];
   const rawResults = await vectorStore.search({

@@ -27,7 +27,9 @@ import {
   validate,
 } from "../../middleware";
 import { getInvitationsInputSchema, getMembersInputSchema } from "../../schema";
+import { abuseControlsRouter } from "../abuse/router";
 import { agentsRouter } from "../agents/router";
+import { auditRouter } from "../audit/router";
 import { secretsRouter } from "../tools/router";
 import { generateSlug } from "./queries/generate-slug";
 import { getInvitations } from "./queries/invitations";
@@ -158,5 +160,7 @@ export const organizationRouter = new Hono()
         }),
       }),
   )
+  .route("/:id/abuse-controls", abuseControlsRouter)
+  .route("/:id/audit", auditRouter)
   .route("/:id/secrets", secretsRouter)
   .route("/:id/agents", agentsRouter);

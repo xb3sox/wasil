@@ -10,6 +10,7 @@ import { logger } from "@workspace/shared/logger";
 import { matchesPattern } from "@workspace/shared/utils";
 
 import { localize, delay } from "./middleware";
+import { createGlobalIpRateLimitMiddleware } from "./modules/abuse/rate-limiter";
 import { adminRouter } from "./modules/admin/router";
 import { aiRouter } from "./modules/ai/router";
 import { authRouter } from "./modules/auth/router";
@@ -53,11 +54,20 @@ const appRouter = new Hono()
           return trusted.some((t) => matchesPattern(origin, t)) ? origin : null;
         },
         allowHeaders: ["Content-Type", "Authorization"],
+        exposeHeaders: [
+          "Retry-After",
+          "X-RateLimit-Scope",
+          "X-RateLimit-Limit",
+          "X-RateLimit-Remaining",
+          "X-RateLimit-Reset",
+          "X-Spend-Cap-Exceeded",
+        ],
         maxAge: 3600,
         credentials: true,
       }),
     ),
   )
+  .use(createGlobalIpRateLimitMiddleware())
   .use(loggerMiddleware((...args) => logger.info(...args)))
   .use(delay)
   .use(localize)

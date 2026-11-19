@@ -6,16 +6,19 @@ export const isHttpStatus = (status: number): status is HttpStatusCode =>
 interface HttpExceptionOptions {
   message?: string;
   code?: string;
+  headers?: Record<string, string>;
 }
 
 export class HttpException extends Error {
   readonly status?: HttpStatusCode;
   readonly code?: string;
+  readonly headers?: Record<string, string>;
 
   constructor(status?: HttpStatusCode, options?: HttpExceptionOptions) {
     super(options?.message);
     this.status = status;
     this.code = options?.code;
+    this.headers = options?.headers;
   }
 }
 

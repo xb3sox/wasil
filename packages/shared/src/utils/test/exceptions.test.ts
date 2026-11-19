@@ -31,6 +31,22 @@ describe("HttpException", () => {
     });
     expect(error.code).toBe("INVALID_INPUT");
   });
+
+  it("should store optional response headers", () => {
+    const error = new HttpException(HttpStatusCode.TOO_MANY_REQUESTS, {
+      code: "rate_limit.exceeded",
+      message: "Too many requests",
+      headers: {
+        "Retry-After": "42",
+        "X-RateLimit-Scope": "ip",
+      },
+    });
+    expect(error.status).toBe(HttpStatusCode.TOO_MANY_REQUESTS);
+    expect(error.headers).toEqual({
+      "Retry-After": "42",
+      "X-RateLimit-Scope": "ip",
+    });
+  });
 });
 
 describe("getStatusCode", () => {

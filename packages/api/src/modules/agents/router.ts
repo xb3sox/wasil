@@ -8,7 +8,6 @@ import {
   agentVersion,
   aiCostEvent,
   allowedDomain,
-  auditEvent,
   conversation,
   dataSource,
   documentChunk,
@@ -22,12 +21,19 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
+import { env } from "../../env";
 import {
   enforceAuth,
   enforceMembership,
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import { extractClientIpFromContext } from "../abuse/rate-limiter";
+import {
+  assertWorkspaceSpendCap,
+  enforceWorkspaceRateLimits,
+} from "../abuse/service";
+import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceAgentQuota,
   assertWorkspaceStorageQuota,
@@ -328,6 +334,17 @@ export const agentsRouter = new Hono()
         Buffer.byteLength(body.sourceContent, "utf8"),
       );
 
+      await enforceWorkspaceRateLimits({
+        workspaceId,
+        clientIp: extractClientIpFromContext(c),
+        sessionKey: `user:${userId}`,
+      });
+      await assertWorkspaceSpendCap({
+        workspaceId,
+        agentId: "onboarding",
+        channel: "playground",
+      });
+
       const [existing] = await db
         .select({ id: agent.id })
         .from(agent)
@@ -497,19 +514,23 @@ export const agentsRouter = new Hono()
           });
         }
 
-        await tx.insert(auditEvent).values({
-          workspaceId,
-          actorType: "user",
-          actorId: userId,
-          action: "agent.onboarding_completed",
-          resourceType: "agent",
-          resourceId: createdAgent.id,
-          diff: {
-            sourceId,
-            totalChunks: ingestion.totalChunks,
-            timeToFirstAnswerMs,
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "agent.onboarding_completed",
+            resourceType: "agent",
+            resourceId: createdAgent.id,
+            ...extractRequestAuditMeta(c),
+            diff: {
+              sourceId,
+              totalChunks: ingestion.totalChunks,
+              timeToFirstAnswerMs,
+            },
           },
-        });
+          tx,
+        );
       });
 
       return c.json(
@@ -779,6 +800,13 @@ export const agentsRouter = new Hono()
       let groundingScore: number | null = null;
 
       if (samples.length > 0) {
+        if (env.OPENAI_API_KEY) {
+          await assertWorkspaceSpendCap({
+            workspaceId,
+            agentId: found.id,
+            channel: "release_regression",
+          });
+        }
         let passedCount = 0;
         const refusalGuard = createGroundingRefusalGuard();
         for (const sample of samples) {
@@ -851,20 +879,24 @@ export const agentsRouter = new Hono()
           .set({ currentReleaseId: createdRelease.id, status: "active" })
           .where(eq(agent.id, found.id));
 
-        await tx.insert(auditEvent).values({
-          workspaceId,
-          actorType: "user",
-          actorId: userId,
-          action: "agent.publish",
-          resourceType: "agent",
-          resourceId: found.id,
-          diff: {
-            releaseId: createdRelease.id,
-            versionId: latestVersion.id,
-            diff,
-            groundingScore,
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "agent.publish",
+            resourceType: "agent",
+            resourceId: found.id,
+            ...extractRequestAuditMeta(c),
+            diff: {
+              releaseId: createdRelease.id,
+              versionId: latestVersion.id,
+              diff,
+              groundingScore,
+            },
           },
-        });
+          tx,
+        );
 
         return createdRelease;
       });
@@ -898,25 +930,33 @@ export const agentsRouter = new Hono()
       const agentId = c.req.param("agentId") ?? "";
       const userId = c.var.user.id;
 
-      const [deleted] = await db
-        .delete(agent)
-        .where(and(eq(agent.id, agentId), eq(agent.workspaceId, workspaceId)))
-        .returning({ id: agent.id });
+      const deleted = await db.transaction(async (tx) => {
+        const [removed] = await tx
+          .delete(agent)
+          .where(and(eq(agent.id, agentId), eq(agent.workspaceId, workspaceId)))
+          .returning({ id: agent.id });
 
-      if (!deleted) {
-        throw new HttpException(HttpStatusCode.NOT_FOUND, {
-          code: "error.not_found",
-          message: "Agent not found",
-        });
-      }
+        if (!removed) {
+          throw new HttpException(HttpStatusCode.NOT_FOUND, {
+            code: "error.not_found",
+            message: "Agent not found",
+          });
+        }
 
-      await db.insert(auditEvent).values({
-        workspaceId,
-        actorType: "user",
-        actorId: userId,
-        action: "agent.delete",
-        resourceType: "agent",
-        resourceId: deleted.id,
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "agent.delete",
+            resourceType: "agent",
+            resourceId: removed.id,
+            ...extractRequestAuditMeta(c),
+          },
+          tx,
+        );
+
+        return removed;
       });
 
       return c.json({ deleted: true, agentId: deleted.id });
@@ -1143,15 +1183,19 @@ export const agentsRouter = new Hono()
           .where(eq(unresolvedInquiry.id, inquiry.id))
           .returning();
 
-        await tx.insert(auditEvent).values({
-          workspaceId,
-          actorType: "user",
-          actorId: userId,
-          action: "inquiry.resolved_to_knowledge",
-          resourceType: "unresolved_inquiry",
-          resourceId: inquiry.id,
-          diff: { sourceId },
-        });
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "inquiry.resolved_to_knowledge",
+            resourceType: "unresolved_inquiry",
+            resourceId: inquiry.id,
+            ...extractRequestAuditMeta(c),
+            diff: { sourceId },
+          },
+          tx,
+        );
 
         return savedInquiry;
       });

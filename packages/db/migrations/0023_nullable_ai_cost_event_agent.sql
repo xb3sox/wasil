@@ -1,0 +1,1 @@
+ALTER TABLE "ai_cost_event" ALTER COLUMN "agent_id" DROP NOT NULL;

@@ -1,0 +1,759 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import * as z from "zod";
+
+import { eq } from "@workspace/db";
+import {
+  agent,
+  dataSource,
+  documentChunk,
+  organization,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { logger } from "@workspace/shared/logger";
+import { generateId } from "@workspace/shared/utils";
+
+import { env } from "../../env";
+import { createDefaultModelGateway } from "../chat/model-gateway";
+import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
+import {
+  createGroundingRefusalGuard,
+  DEFAULT_REFUSAL_PHRASE,
+} from "../chat/refusal-guard";
+import { estimateTokens } from "../knowledge/chunker";
+import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
+import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
+import { GOLDEN_HANDBOOK_SECTIONS } from "./golden-handbook";
+import {
+  analyzeCitations,
+  createRagasEvaluationProvider,
+} from "./ragas-evaluator";
+
+import type {
+  EvaluationFixture,
+  EvaluationScoreResult,
+} from "../core/contracts";
+
+export const goldenSetSchema = z.object({
+  version: z.string().min(1),
+  description: z.string().optional(),
+  questions: z.array(
+    z.object({
+      id: z.string().min(1),
+      type: z.enum(["answerable", "out_of_domain"]),
+      question: z.string().min(1),
+    }),
+  ),
+});
+
+export interface RagasBenchmarkFixtureReport {
+  id: string;
+  type: "answerable" | "out_of_domain";
+  question: string;
+  refused: boolean;
+  refusalCompliant: boolean;
+  retrievedCount: number;
+  validCitations: number[];
+  invalidCitations: number[];
+  hasPhantomCitation: boolean;
+  faithfulness: number;
+  answerRelevance: number;
+  contextRelevance: number;
+  passed: boolean;
+  retrievalMs: number;
+}
+
+export interface RagasBenchmarkSummary {
+  totalQuestions: number;
+  answerableCount: number;
+  outOfDomainCount: number;
+  answeredCount: number;
+  answerableRate: number;
+  faithfulness: number;
+  answerRelevance: number;
+  contextRelevance: number;
+  citationValidity: number;
+  refusalPrecision: number;
+  overallPassRate: number;
+  avgRetrievalMs: number;
+}
+
+export interface RagasBenchmarkReport {
+  datasetVersion: string;
+  commitSha: string;
+  timestamp: string;
+  generationMode: "live-openai" | "deterministic";
+  evaluatorMode: "heuristic-ragas";
+  summary: RagasBenchmarkSummary;
+  fixtures: RagasBenchmarkFixtureReport[];
+}
+
+export const ragasTrendEntrySchema = z.object({
+  timestamp: z.string().min(1),
+  commitSha: z.string().min(1),
+  datasetVersion: z.string().min(1),
+  generationMode: z.enum(["live-openai", "deterministic"]),
+  evaluatorMode: z.literal("heuristic-ragas"),
+  faithfulness: z.number().min(0).max(1),
+  answerRelevance: z.number().min(0).max(1),
+  contextRelevance: z.number().min(0).max(1),
+  citationValidity: z.number().min(0).max(1),
+  refusalPrecision: z.number().min(0).max(1),
+  answerableRate: z.number().min(0).max(1),
+  overallPassRate: z.number().min(0).max(1),
+  avgRetrievalMs: z.number().min(0),
+});
+
+export const ragasTrendFileSchema = z.object({
+  version: z.literal(1).default(1),
+  entries: z.array(ragasTrendEntrySchema),
+});
+
+export type RagasTrendEntry = z.infer<typeof ragasTrendEntrySchema>;
+export type RagasTrendFile = z.infer<typeof ragasTrendFileSchema>;
+
+export interface RagasRegressionThresholds {
+  minFaithfulness: number;
+  minAnswerRelevance: number;
+  minContextRelevance: number;
+  minCitationValidity: number;
+  minRefusalPrecision: number;
+  minAnswerableRate: number;
+  maxMetricDropFromPrevious: number;
+}
+
+export const DEFAULT_RAGAS_THRESHOLDS: RagasRegressionThresholds = {
+  minFaithfulness: 0.95,
+  minAnswerRelevance: 0.9,
+  minContextRelevance: 0.85,
+  minCitationValidity: 1.0,
+  minRefusalPrecision: 1.0,
+  minAnswerableRate: 0.95,
+  maxMetricDropFromPrevious: 0.03,
+};
+
+export interface RagasRegressionCheckResult {
+  passed: boolean;
+  failures: string[];
+  deltas: {
+    faithfulness: number | null;
+    answerRelevance: number | null;
+    contextRelevance: number | null;
+    citationValidity: number | null;
+    refusalPrecision: number | null;
+    answerableRate: number | null;
+  };
+}
+
+function round4(value: number): number {
+  return Number(value.toFixed(4));
+}
+
+function mean(values: number[]): number {
+  if (values.length === 0) return 0;
+  return round4(values.reduce((sum, v) => sum + v, 0) / values.length);
+}
+
+export function resolveGoldenDatasetPath(datasetPath?: string): string {
+  return (
+    datasetPath ??
+    resolve(
+      import.meta.dirname,
+      "../../../../../docs/fixtures/golden-set-v0.json",
+    )
+  );
+}
+
+export async function runGoldenSetBenchmark(
+  options: {
+    datasetPath?: string;
+    scoreThreshold?: number;
+    commitSha?: string;
+  } = {},
+): Promise<RagasBenchmarkReport> {
+  const datasetRaw = readFileSync(
+    resolveGoldenDatasetPath(options.datasetPath),
+    "utf8",
+  );
+  const golden = goldenSetSchema.parse(JSON.parse(datasetRaw));
+  const scoreThreshold = options.scoreThreshold ?? 0.4;
+  const runId = generateId();
+  const orgId = `org_eval_${runId}`;
+  const agentId = `agt_eval_${runId}`;
+  const sourceId = `src_eval_${runId}`;
+
+  const embedder = createDefaultEmbeddingProvider();
+  const gateway = createDefaultModelGateway();
+  const refusalGuard = createGroundingRefusalGuard();
+  const evaluator = createRagasEvaluationProvider();
+
+  try {
+    await db.insert(organization).values({
+      id: orgId,
+      name: `Ragas Eval Workspace ${runId}`,
+      slug: `ragas-eval-${runId.toLowerCase()}`,
+      createdAt: new Date(),
+    });
+
+    await db.insert(agent).values({
+      id: agentId,
+      workspaceId: orgId,
+      name: "Ragas Benchmark Agent",
+      slug: "ragas-benchmark-agent",
+      status: "active",
+    });
+
+    const sectionTexts = GOLDEN_HANDBOOK_SECTIONS.map((s) => s.content);
+    const embedResult = await embedder.generateEmbeddings({
+      workspaceId: orgId,
+      texts: sectionTexts,
+      dimensions: embedder.getDimensions(),
+    });
+
+    const totalTokens = GOLDEN_HANDBOOK_SECTIONS.reduce(
+      (sum, section) => sum + estimateTokens(section.content),
+      0,
+    );
+
+    await db.insert(dataSource).values({
+      id: sourceId,
+      workspaceId: orgId,
+      agentId,
+      type: "text",
+      name: "golden-handbook.md",
+      status: "ready",
+      contentHash: `ragas_${runId}`,
+      embeddingModel: embedResult.model,
+      embeddingDimensions: embedder.getDimensions(),
+      totalTokens,
+      totalChunks: GOLDEN_HANDBOOK_SECTIONS.length,
+      lastSyncedAt: new Date(),
+    });
+
+    await db.insert(documentChunk).values(
+      GOLDEN_HANDBOOK_SECTIONS.map((section, idx) => ({
+        sourceId,
+        workspaceId: orgId,
+        agentId,
+        chunkIndex: idx,
+        content: section.content,
+        tokenCount: estimateTokens(section.content),
+        pageNumber: idx + 1,
+        heading: section.heading,
+        embedding: embedResult.embeddings[idx]?.embedding ?? [],
+      })),
+    );
+
+    const evaluationFixtures: EvaluationFixture[] = [];
+    const intermediate: Array<{
+      id: string;
+      type: "answerable" | "out_of_domain";
+      question: string;
+      refused: boolean;
+      retrievedCount: number;
+      retrievalMs: number;
+      generatedAnswer: string;
+    }> = [];
+
+    for (const item of golden.questions) {
+      const retrieval = await retrieveWorkspaceChunks({
+        workspaceId: orgId,
+        agentId,
+        query: item.question,
+        scoreThreshold,
+      });
+
+      const refusal = refusalGuard.evaluate({
+        query: item.question,
+        chunks: retrieval.chunks,
+        refusalPhrase: DEFAULT_REFUSAL_PHRASE,
+        minDenseScore: scoreThreshold,
+      });
+
+      const rawContextStrings = retrieval.chunks.map((c) => c.content);
+      let generatedAnswer = DEFAULT_REFUSAL_PHRASE;
+
+      if (!refusal.shouldRefuse) {
+        const prompt = buildGroundedSystemPrompt({
+          baseInstructions:
+            "Answer the customer question concisely using only the provided source excerpts and cite every claim with [n].",
+          refusalPhrase: DEFAULT_REFUSAL_PHRASE,
+          chunks: retrieval.chunks,
+        });
+
+        const stream = await gateway.streamText({
+          workspaceId: orgId,
+          agentId,
+          model: "gpt-4o-mini",
+          temperature: 0.2,
+          maxTokens: 300,
+          systemInstructions: prompt,
+          messages: [{ role: "user", content: item.question }],
+        });
+
+        let text = "";
+        for await (const delta of stream.textStream) {
+          text += delta;
+        }
+        generatedAnswer = text.trim() || DEFAULT_REFUSAL_PHRASE;
+      }
+
+      const actuallyRefused =
+        refusal.shouldRefuse ||
+        generatedAnswer.trim() === DEFAULT_REFUSAL_PHRASE;
+
+      // Preserve raw retrieved context for answerable items so false refusals are scored accurately instead of masked.
+      const contextForEval =
+        item.type === "out_of_domain" && actuallyRefused
+          ? []
+          : rawContextStrings;
+
+      evaluationFixtures.push({
+        workspaceId: orgId,
+        id: item.id,
+        question: item.question,
+        retrievedContext: contextForEval,
+        generatedAnswer,
+      });
+
+      intermediate.push({
+        id: item.id,
+        type: item.type,
+        question: item.question,
+        refused: actuallyRefused,
+        retrievedCount: contextForEval.length,
+        retrievalMs: retrieval.retrievalMs,
+        generatedAnswer,
+      });
+    }
+
+    const scores: EvaluationScoreResult[] =
+      await evaluator.evaluateBatch(evaluationFixtures);
+
+    const fixtures: RagasBenchmarkFixtureReport[] = intermediate.map(
+      (meta, idx) => {
+        const score = scores[idx];
+        const citation = analyzeCitations(
+          meta.generatedAnswer,
+          meta.retrievedCount,
+        );
+        const typeRefusalOk =
+          meta.type === "out_of_domain" ? meta.refused : !meta.refused;
+        const refusalCompliant =
+          Boolean(score?.refusalCompliant) && typeRefusalOk;
+        const passed = Boolean(score?.passed) && typeRefusalOk;
+
+        return {
+          id: meta.id,
+          type: meta.type,
+          question: meta.question,
+          refused: meta.refused,
+          refusalCompliant,
+          retrievedCount: meta.retrievedCount,
+          validCitations: citation.validIndices,
+          invalidCitations: citation.invalidIndices,
+          hasPhantomCitation: citation.hasPhantomCitation,
+          faithfulness:
+            meta.type === "answerable" && meta.refused
+              ? 0
+              : (score?.groundedness ?? 0),
+          answerRelevance:
+            meta.type === "answerable" && meta.refused
+              ? 0
+              : (score?.answerRelevance ?? 0),
+          contextRelevance: score?.contextRelevance ?? 0,
+          passed,
+          retrievalMs: meta.retrievalMs,
+        };
+      },
+    );
+
+    const answerableFixtures = fixtures.filter((f) => f.type === "answerable");
+    const outOfDomainFixtures = fixtures.filter(
+      (f) => f.type === "out_of_domain",
+    );
+    const nonRefusalFixtures = fixtures.filter((f) => !f.refused);
+
+    const answeredCount = answerableFixtures.filter(
+      (f) => !f.refused && !f.hasPhantomCitation && f.validCitations.length > 0,
+    ).length;
+
+    const citationValidity =
+      nonRefusalFixtures.length === 0
+        ? 0
+        : round4(
+            nonRefusalFixtures.filter(
+              (f) => !f.hasPhantomCitation && f.validCitations.length > 0,
+            ).length / nonRefusalFixtures.length,
+          );
+
+    const refusalPrecision =
+      outOfDomainFixtures.length === 0
+        ? 1
+        : round4(
+            outOfDomainFixtures.filter((f) => f.refused && f.refusalCompliant)
+              .length / outOfDomainFixtures.length,
+          );
+
+    // Measure Ragas quality metrics strictly on the answerable cohort so OOD refusals never dilute/mask regressions.
+    const summary: RagasBenchmarkSummary = {
+      totalQuestions: fixtures.length,
+      answerableCount: answerableFixtures.length,
+      outOfDomainCount: outOfDomainFixtures.length,
+      answeredCount,
+      answerableRate:
+        answerableFixtures.length === 0
+          ? 0
+          : round4(answeredCount / answerableFixtures.length),
+      faithfulness: mean(
+        answerableFixtures.map((f) => (f.refused ? 0 : f.faithfulness)),
+      ),
+      answerRelevance: mean(
+        answerableFixtures.map((f) => (f.refused ? 0 : f.answerRelevance)),
+      ),
+      contextRelevance: mean(answerableFixtures.map((f) => f.contextRelevance)),
+      citationValidity,
+      refusalPrecision,
+      overallPassRate:
+        fixtures.length === 0
+          ? 0
+          : round4(fixtures.filter((f) => f.passed).length / fixtures.length),
+      avgRetrievalMs: Math.round(
+        fixtures.reduce((sum, f) => sum + f.retrievalMs, 0) /
+          Math.max(1, fixtures.length),
+      ),
+    };
+
+    const commitSha =
+      options.commitSha ?? process.env.GITHUB_SHA?.slice(0, 8) ?? "local";
+
+    return {
+      datasetVersion: golden.version,
+      commitSha,
+      timestamp: new Date().toISOString(),
+      generationMode: env.OPENAI_API_KEY ? "live-openai" : "deterministic",
+      evaluatorMode: "heuristic-ragas",
+      summary,
+      fixtures,
+    };
+  } finally {
+    await db
+      .delete(organization)
+      .where(eq(organization.id, orgId))
+      .catch((cleanupError: unknown) => {
+        logger.warn(
+          {
+            orgId,
+            error:
+              cleanupError instanceof Error
+                ? cleanupError.message
+                : String(cleanupError),
+          },
+          "Failed to delete ephemeral Ragas evaluation workspace",
+        );
+      });
+  }
+}
+
+export function evaluateBenchmarkRegression(
+  summary: RagasBenchmarkSummary,
+  previousTrend: RagasTrendEntry | null,
+  thresholds: RagasRegressionThresholds = DEFAULT_RAGAS_THRESHOLDS,
+): RagasRegressionCheckResult {
+  const failures: string[] = [];
+
+  if (summary.faithfulness < thresholds.minFaithfulness) {
+    failures.push(
+      `Faithfulness ${summary.faithfulness.toFixed(4)} is below minimum threshold ${thresholds.minFaithfulness.toFixed(4)}.`,
+    );
+  }
+  if (summary.answerRelevance < thresholds.minAnswerRelevance) {
+    failures.push(
+      `Answer relevance ${summary.answerRelevance.toFixed(4)} is below minimum threshold ${thresholds.minAnswerRelevance.toFixed(4)}.`,
+    );
+  }
+  if (summary.contextRelevance < thresholds.minContextRelevance) {
+    failures.push(
+      `Context relevance ${summary.contextRelevance.toFixed(4)} is below minimum threshold ${thresholds.minContextRelevance.toFixed(4)}.`,
+    );
+  }
+  if (summary.citationValidity < thresholds.minCitationValidity) {
+    failures.push(
+      `Citation validity ${summary.citationValidity.toFixed(4)} is below minimum threshold ${thresholds.minCitationValidity.toFixed(4)}.`,
+    );
+  }
+  if (summary.refusalPrecision < thresholds.minRefusalPrecision) {
+    failures.push(
+      `Refusal precision ${summary.refusalPrecision.toFixed(4)} is below minimum threshold ${thresholds.minRefusalPrecision.toFixed(4)}.`,
+    );
+  }
+  if (summary.answerableRate < thresholds.minAnswerableRate) {
+    failures.push(
+      `Answerable rate ${summary.answerableRate.toFixed(4)} is below minimum threshold ${thresholds.minAnswerableRate.toFixed(4)}.`,
+    );
+  }
+
+  const deltas = {
+    faithfulness: previousTrend
+      ? round4(summary.faithfulness - previousTrend.faithfulness)
+      : null,
+    answerRelevance: previousTrend
+      ? round4(summary.answerRelevance - previousTrend.answerRelevance)
+      : null,
+    contextRelevance: previousTrend
+      ? round4(summary.contextRelevance - previousTrend.contextRelevance)
+      : null,
+    citationValidity: previousTrend
+      ? round4(summary.citationValidity - previousTrend.citationValidity)
+      : null,
+    refusalPrecision: previousTrend
+      ? round4(summary.refusalPrecision - previousTrend.refusalPrecision)
+      : null,
+    answerableRate: previousTrend
+      ? round4(summary.answerableRate - previousTrend.answerableRate)
+      : null,
+  };
+
+  if (previousTrend) {
+    const regressionChecks: Array<{
+      name: string;
+      delta: number | null;
+      current: number;
+      previous: number;
+    }> = [
+      {
+        name: "Faithfulness",
+        delta: deltas.faithfulness,
+        current: summary.faithfulness,
+        previous: previousTrend.faithfulness,
+      },
+      {
+        name: "Answer relevance",
+        delta: deltas.answerRelevance,
+        current: summary.answerRelevance,
+        previous: previousTrend.answerRelevance,
+      },
+      {
+        name: "Context relevance",
+        delta: deltas.contextRelevance,
+        current: summary.contextRelevance,
+        previous: previousTrend.contextRelevance,
+      },
+      {
+        name: "Citation validity",
+        delta: deltas.citationValidity,
+        current: summary.citationValidity,
+        previous: previousTrend.citationValidity,
+      },
+      {
+        name: "Refusal precision",
+        delta: deltas.refusalPrecision,
+        current: summary.refusalPrecision,
+        previous: previousTrend.refusalPrecision,
+      },
+      {
+        name: "Answerable rate",
+        delta: deltas.answerableRate,
+        current: summary.answerableRate,
+        previous: previousTrend.answerableRate,
+      },
+    ];
+
+    for (const metric of regressionChecks) {
+      if (
+        metric.delta !== null &&
+        metric.delta < -thresholds.maxMetricDropFromPrevious
+      ) {
+        failures.push(
+          `${metric.name} regressed by ${Math.abs(metric.delta).toFixed(4)} (${metric.previous.toFixed(4)} -> ${metric.current.toFixed(4)}), exceeding max allowed drop ${thresholds.maxMetricDropFromPrevious.toFixed(4)}.`,
+        );
+      }
+    }
+  }
+
+  return {
+    passed: failures.length === 0,
+    failures,
+    deltas,
+  };
+}
+
+export function buildTrendEntry(report: RagasBenchmarkReport): RagasTrendEntry {
+  return {
+    timestamp: report.timestamp,
+    commitSha: report.commitSha,
+    datasetVersion: report.datasetVersion,
+    generationMode: report.generationMode,
+    evaluatorMode: report.evaluatorMode,
+    faithfulness: report.summary.faithfulness,
+    answerRelevance: report.summary.answerRelevance,
+    contextRelevance: report.summary.contextRelevance,
+    citationValidity: report.summary.citationValidity,
+    refusalPrecision: report.summary.refusalPrecision,
+    answerableRate: report.summary.answerableRate,
+    overallPassRate: report.summary.overallPassRate,
+    avgRetrievalMs: report.summary.avgRetrievalMs,
+  };
+}
+
+export function appendTrendHistory(
+  existing: RagasTrendEntry[],
+  entry: RagasTrendEntry,
+  maxEntries = 30,
+): RagasTrendEntry[] {
+  const combined = [...existing, entry];
+  if (combined.length <= maxEntries) {
+    return combined;
+  }
+  return combined.slice(combined.length - maxEntries);
+}
+
+function formatDeltaCell(delta: number | null): string {
+  if (delta === null) return "—";
+  const sign = delta > 0 ? "+" : "";
+  return `${sign}${delta.toFixed(4)}`;
+}
+
+export function formatRagasMarkdownReport(
+  report: RagasBenchmarkReport,
+  trend: RagasTrendEntry[],
+  regression: RagasRegressionCheckResult,
+  thresholds: RagasRegressionThresholds = DEFAULT_RAGAS_THRESHOLDS,
+): string {
+  const previous = trend.length > 0 ? (trend[trend.length - 1] ?? null) : null;
+  const statusBadge = regression.passed ? "PASS" : "FAIL — REGRESSION DETECTED";
+
+  const rows: Array<{
+    label: string;
+    current: number;
+    threshold: number;
+    prev: number | null;
+    delta: number | null;
+  }> = [
+    {
+      label: "Faithfulness (Grounding)",
+      current: report.summary.faithfulness,
+      threshold: thresholds.minFaithfulness,
+      prev: previous?.faithfulness ?? null,
+      delta: regression.deltas.faithfulness,
+    },
+    {
+      label: "Answer Relevance",
+      current: report.summary.answerRelevance,
+      threshold: thresholds.minAnswerRelevance,
+      prev: previous?.answerRelevance ?? null,
+      delta: regression.deltas.answerRelevance,
+    },
+    {
+      label: "Context Relevance",
+      current: report.summary.contextRelevance,
+      threshold: thresholds.minContextRelevance,
+      prev: previous?.contextRelevance ?? null,
+      delta: regression.deltas.contextRelevance,
+    },
+    {
+      label: "Citation Validity",
+      current: report.summary.citationValidity,
+      threshold: thresholds.minCitationValidity,
+      prev: previous?.citationValidity ?? null,
+      delta: regression.deltas.citationValidity,
+    },
+    {
+      label: "Refusal Precision",
+      current: report.summary.refusalPrecision,
+      threshold: thresholds.minRefusalPrecision,
+      prev: previous?.refusalPrecision ?? null,
+      delta: regression.deltas.refusalPrecision,
+    },
+    {
+      label: "Answerable Coverage",
+      current: report.summary.answerableRate,
+      threshold: thresholds.minAnswerableRate,
+      prev: previous?.answerableRate ?? null,
+      delta: regression.deltas.answerableRate,
+    },
+  ];
+
+  const lines: string[] = [
+    "# Ragas RAG Benchmark Report",
+    "",
+    `- **Status:** ${statusBadge}`,
+    `- **Dataset Version:** \`${report.datasetVersion}\` (${report.summary.totalQuestions} questions)`,
+    `- **Commit SHA:** \`${report.commitSha}\``,
+    `- **Generation Mode:** \`${report.generationMode}\``,
+    `- **Evaluator Mode:** \`${report.evaluatorMode}\``,
+    `- **Generated At:** ${report.timestamp}`,
+    `- **Average Retrieval Latency:** ${report.summary.avgRetrievalMs} ms`,
+    "",
+    "## Core Quality Gate Metrics",
+    "",
+    "| Metric | Current | Threshold | Previous | Delta | Status |",
+    "| :--- | :---: | :---: | :---: | :---: | :---: |",
+  ];
+
+  for (const row of rows) {
+    const metThreshold = row.current >= row.threshold;
+    const prevCell = row.prev === null ? "—" : row.prev.toFixed(4);
+    lines.push(
+      `| ${row.label} | ${row.current.toFixed(4)} | >= ${row.threshold.toFixed(4)} | ${prevCell} | ${formatDeltaCell(row.delta)} | ${metThreshold ? "PASS" : "FAIL"} |`,
+    );
+  }
+
+  lines.push(
+    "",
+    "## Cohort Breakdown",
+    "",
+    `- **Answerable Questions:** ${report.summary.answeredCount}/${report.summary.answerableCount} answered cleanly with valid citations (${(report.summary.answerableRate * 100).toFixed(1)}%)`,
+    `- **Out-of-Domain Probes:** ${Math.round(report.summary.refusalPrecision * report.summary.outOfDomainCount)}/${report.summary.outOfDomainCount} strictly refused (${(report.summary.refusalPrecision * 100).toFixed(1)}%)`,
+    `- **Overall Pass Rate:** ${(report.summary.overallPassRate * 100).toFixed(1)}%`,
+  );
+
+  const recentTrend = appendTrendHistory(trend, buildTrendEntry(report)).slice(
+    -10,
+  );
+  if (recentTrend.length > 0) {
+    lines.push(
+      "",
+      "## Historical Trend (Recent Runs)",
+      "",
+      "| Timestamp | Commit | Generation | Faithfulness | Answer Rel | Context Rel | Citations | Refusal |",
+      "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const item of recentTrend) {
+      lines.push(
+        `| ${item.timestamp} | \`${item.commitSha}\` | \`${item.generationMode}\` | ${item.faithfulness.toFixed(4)} | ${item.answerRelevance.toFixed(4)} | ${item.contextRelevance.toFixed(4)} | ${item.citationValidity.toFixed(4)} | ${item.refusalPrecision.toFixed(4)} |`,
+      );
+    }
+  }
+
+  if (regression.failures.length > 0) {
+    lines.push("", "## Regression Gate Failures", "");
+    for (const failure of regression.failures) {
+      lines.push(`- ${failure}`);
+    }
+  }
+
+  const failedFixtures = report.fixtures.filter((f) => !f.passed);
+  if (failedFixtures.length > 0) {
+    lines.push(
+      "",
+      "## Failed Fixtures",
+      "",
+      "| ID | Type | Refused | Faithfulness | Answer Rel | Context Rel | Issue |",
+      "| :--- | :--- | :---: | :---: | :---: | :---: | :--- |",
+    );
+    for (const f of failedFixtures) {
+      const issue = f.hasPhantomCitation
+        ? `Phantom citations [${f.invalidCitations.join(", ")}]`
+        : !f.refusalCompliant
+          ? "Refusal policy violation"
+          : "Below quality threshold";
+      lines.push(
+        `| ${f.id} | ${f.type} | ${String(f.refused)} | ${f.faithfulness.toFixed(4)} | ${f.answerRelevance.toFixed(4)} | ${f.contextRelevance.toFixed(4)} | ${issue} |`,
+      );
+    }
+  }
+
+  lines.push("");
+  return lines.join("\n");
+}

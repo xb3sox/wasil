@@ -3,24 +3,22 @@ import { createHash } from "node:crypto";
 import * as z from "zod";
 
 import { and, desc, eq, inArray } from "@workspace/db";
-import {
-  auditEvent,
-  dataSource,
-  documentChunk,
-  ingestionJob,
-} from "@workspace/db/schema";
+import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getDeleteUrl, getUploadUrl } from "@workspace/storage/server";
 
+import { env } from "../../env";
 import {
   enforceAuth,
   enforceMembership,
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import { assertWorkspaceSpendCap } from "../abuse/service";
+import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceStorageQuota,
   resolveWorkspaceEntitlements,
@@ -207,6 +205,13 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      if (env.OPENAI_API_KEY) {
+        await assertWorkspaceSpendCap({
+          workspaceId,
+          agentId,
+          channel: "knowledge_inline",
+        });
+      }
 
       const { limits } = await resolveWorkspaceEntitlements(workspaceId);
       const newBytes = Buffer.byteLength(body.content, "utf8");
@@ -270,6 +275,13 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      if (env.OPENAI_API_KEY) {
+        await assertWorkspaceSpendCap({
+          workspaceId,
+          agentId,
+          channel: "knowledge_crawl",
+        });
+      }
 
       const [{ limits }, existingSources] = await Promise.all([
         resolveWorkspaceEntitlements(workspaceId),
@@ -340,13 +352,14 @@ export const knowledgeRouter = new Hono()
       });
 
       if (outcome.status === "ready") {
-        await db.insert(auditEvent).values({
+        await recordAuditEvent({
           workspaceId,
           actorType: "user",
           actorId: userId,
           action: "knowledge.website_crawled",
           resourceType: "data_source",
           resourceId: sourceId,
+          ...extractRequestAuditMeta(c),
           diff: {
             seedUrl: crawlResult.seedUrl,
             pagesCount: crawlResult.pages.length,
@@ -381,6 +394,13 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      if (env.OPENAI_API_KEY) {
+        await assertWorkspaceSpendCap({
+          workspaceId,
+          agentId,
+          channel: "knowledge_migrate",
+        });
+      }
 
       const migration = await migrateAgentEmbeddings({
         workspaceId,
@@ -407,6 +427,13 @@ export const knowledgeRouter = new Hono()
       const userId = c.var.user.id;
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      if (env.OPENAI_API_KEY) {
+        await assertWorkspaceSpendCap({
+          workspaceId,
+          agentId,
+          channel: "knowledge_process",
+        });
+      }
 
       const [source] = await db
         .select()
@@ -457,15 +484,19 @@ export const knowledgeRouter = new Hono()
           })
           .returning();
 
-        await tx.insert(auditEvent).values({
-          workspaceId,
-          actorType: "user",
-          actorId: userId,
-          action: "knowledge.job_enqueued",
-          resourceType: "data_source",
-          resourceId: source.id,
-          diff: { jobId: rows[0]?.id },
-        });
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "knowledge.job_enqueued",
+            resourceType: "data_source",
+            resourceId: source.id,
+            ...extractRequestAuditMeta(c),
+            diff: { jobId: rows[0]?.id },
+          },
+          tx,
+        );
 
         return rows;
       });
@@ -523,15 +554,19 @@ export const knowledgeRouter = new Hono()
           .where(eq(dataSource.id, existing.id))
           .returning();
 
-        await tx.insert(auditEvent).values({
-          workspaceId,
-          actorType: "user",
-          actorId: userId,
-          action: "knowledge.schedule_updated",
-          resourceType: "data_source",
-          resourceId: existing.id,
-          diff: { syncSchedule: body.syncSchedule },
-        });
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "knowledge.schedule_updated",
+            resourceType: "data_source",
+            resourceId: existing.id,
+            ...extractRequestAuditMeta(c),
+            diff: { syncSchedule: body.syncSchedule },
+          },
+          tx,
+        );
 
         return rows;
       });
@@ -555,6 +590,13 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      if (env.OPENAI_API_KEY && !body.purged) {
+        await assertWorkspaceSpendCap({
+          workspaceId,
+          agentId,
+          channel: "knowledge_resync",
+        });
+      }
 
       const [source] = await db
         .select()
@@ -615,14 +657,18 @@ export const knowledgeRouter = new Hono()
             })
             .where(eq(dataSource.id, source.id));
 
-          await tx.insert(auditEvent).values({
-            workspaceId,
-            actorType: "user",
-            actorId: userId,
-            action: "knowledge.source_purged",
-            resourceType: "data_source",
-            resourceId: source.id,
-          });
+          await recordAuditEvent(
+            {
+              workspaceId,
+              actorType: "user",
+              actorId: userId,
+              action: "knowledge.source_purged",
+              resourceType: "data_source",
+              resourceId: source.id,
+              ...extractRequestAuditMeta(c),
+            },
+            tx,
+          );
         });
 
         return c.json({
@@ -767,6 +813,13 @@ export const knowledgeRouter = new Hono()
       const sourceId = c.req.param("sourceId") ?? "";
 
       await assertAgentInWorkspace(workspaceId, agentId);
+      if (env.OPENAI_API_KEY) {
+        await assertWorkspaceSpendCap({
+          workspaceId,
+          agentId,
+          channel: "knowledge_process",
+        });
+      }
 
       const [source] = await db
         .select()

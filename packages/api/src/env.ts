@@ -25,6 +25,9 @@ export const preset = {
     SECRETS_ENCRYPTION_KEY: z.string().min(32).optional(),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
     OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
+    TRUSTED_PROXY_PROVIDER: z
+      .enum(["none", "cloudflare", "vercel", "forwarded"])
+      .optional(),
   },
   extends: [auth, billingWeb, billingMobile, db, email, storage, monitoring],
 } as const satisfies Preset;

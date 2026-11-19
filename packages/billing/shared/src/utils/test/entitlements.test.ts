@@ -15,12 +15,20 @@ describe("Billing Plan Entitlements", () => {
     expect(free.maxAgents).toBe(3);
     expect(free.maxMonthlyMessages).toBe(100);
     expect(free.allowTools).toBe(false);
+    expect(free.defaultMonthlySpendCapUsd).toBe(5);
+    expect(free.workspaceRequestsPerMinute).toBe(120);
 
     expect(premium.maxAgents).toBeGreaterThan(free.maxAgents);
     expect(premium.maxSourcesPerAgent).toBeGreaterThan(free.maxSourcesPerAgent);
     expect(premium.maxMonthlyMessages).toBeGreaterThan(free.maxMonthlyMessages);
     expect(premium.maxStorageBytes).toBeGreaterThan(free.maxStorageBytes);
     expect(premium.allowTools).toBe(true);
+    expect(premium.defaultMonthlySpendCapUsd).toBeGreaterThan(
+      free.defaultMonthlySpendCapUsd,
+    );
+    expect(premium.workspaceRequestsPerMinute).toBeGreaterThan(
+      free.workspaceRequestsPerMinute,
+    );
 
     expect(enterprise.maxAgents).toBeGreaterThan(premium.maxAgents);
     expect(enterprise.maxSourcesPerAgent).toBeGreaterThan(
@@ -31,6 +39,12 @@ describe("Billing Plan Entitlements", () => {
     );
     expect(enterprise.maxStorageBytes).toBeGreaterThan(premium.maxStorageBytes);
     expect(enterprise.allowTools).toBe(true);
+    expect(enterprise.defaultMonthlySpendCapUsd).toBeGreaterThan(
+      premium.defaultMonthlySpendCapUsd,
+    );
+    expect(enterprise.workspaceRequestsPerMinute).toBeGreaterThan(
+      premium.workspaceRequestsPerMinute,
+    );
   });
 
   it("resolves known plans and defaults unknown or missing plans to free", () => {
