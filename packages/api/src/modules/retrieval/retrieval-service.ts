@@ -1,4 +1,10 @@
+import { and, desc, eq } from "@workspace/db";
+import { dataSource } from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { env } from "../../env";
 import { assertWorkspaceId, rerankInputSchema } from "../core/contracts";
+import { SUPPORTED_EMBEDDING_MODELS } from "../knowledge/embedding-migration";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
 import { createPgVectorStore } from "../knowledge/vector-store";
 
@@ -44,6 +50,8 @@ export async function retrieveWorkspaceChunks(
     workspaceId: string;
     agentId: string;
     query: string;
+    model?: string;
+    dimensions?: number;
     limit?: number;
     scoreThreshold?: number;
   },
@@ -62,9 +70,48 @@ export async function retrieveWorkspaceChunks(
   const limit = input.limit ?? DEFAULT_RETRIEVAL_LIMIT;
   const scoreThreshold = input.scoreThreshold ?? DEFAULT_CALIBRATED_THRESHOLD;
 
+  let resolvedModel = input.model;
+  let resolvedDimensions = input.dimensions;
+  if ((!resolvedModel || resolvedDimensions === undefined) && !deps.embedder) {
+    const [latestReadySource] = await db
+      .select({
+        embeddingModel: dataSource.embeddingModel,
+        embeddingDimensions: dataSource.embeddingDimensions,
+      })
+      .from(dataSource)
+      .where(
+        and(
+          eq(dataSource.workspaceId, workspaceId),
+          eq(dataSource.agentId, input.agentId),
+          eq(dataSource.status, "ready"),
+        ),
+      )
+      .orderBy(desc(dataSource.updatedAt))
+      .limit(1);
+
+    const candidate = latestReadySource?.embeddingModel ?? undefined;
+    if (
+      !resolvedModel &&
+      candidate &&
+      SUPPORTED_EMBEDDING_MODELS.has(candidate) &&
+      (!env.OPENAI_API_KEY || candidate !== "deterministic-test-1536")
+    ) {
+      resolvedModel = candidate;
+    }
+    if (
+      resolvedDimensions === undefined &&
+      typeof latestReadySource?.embeddingDimensions === "number" &&
+      latestReadySource.embeddingDimensions > 0
+    ) {
+      resolvedDimensions = latestReadySource.embeddingDimensions;
+    }
+  }
+
   const embedOutput = await embedder.generateEmbeddings({
     workspaceId,
     texts: [input.query],
+    ...(resolvedModel ? { model: resolvedModel } : {}),
+    dimensions: resolvedDimensions ?? embedder.getDimensions(),
   });
 
   const denseVector = embedOutput.embeddings[0]?.embedding ?? [];

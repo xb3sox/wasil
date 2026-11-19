@@ -52,6 +52,38 @@ export const unresolvedInquiryStatusEnum = pgEnum("unresolved_inquiry_status", [
   "dismissed",
 ]);
 
+export const messageAttachment = pgTable(
+  "message_attachment",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    conversationId: text()
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    messageId: text().references(() => message.id, { onDelete: "set null" }),
+    filename: text().notNull(),
+    mimeType: text().notNull(),
+    sizeBytes: integer().notNull(),
+    sha256: text().notNull(),
+    storagePath: text().notNull(),
+    visionSummary: text(),
+    forwardedToChatwootAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    index("message_attachment_workspace_conv_idx").on(
+      t.workspaceId,
+      t.conversationId,
+    ),
+    index("message_attachment_message_idx").on(t.messageId),
+  ],
+);
+
 export const conversation = pgTable(
   "conversation",
   {
@@ -264,6 +296,7 @@ export const conversationRelations = relations(
       references: [agent.id],
     }),
     messages: many(message),
+    attachments: many(messageAttachment),
   }),
 );
 
@@ -273,7 +306,30 @@ export const messageRelations = relations(message, ({ many, one }) => ({
     references: [conversation.id],
   }),
   sources: many(messageSource),
+  attachments: many(messageAttachment),
 }));
+
+export const messageAttachmentRelations = relations(
+  messageAttachment,
+  ({ one }) => ({
+    workspace: one(organization, {
+      fields: [messageAttachment.workspaceId],
+      references: [organization.id],
+    }),
+    agent: one(agent, {
+      fields: [messageAttachment.agentId],
+      references: [agent.id],
+    }),
+    conversation: one(conversation, {
+      fields: [messageAttachment.conversationId],
+      references: [conversation.id],
+    }),
+    message: one(message, {
+      fields: [messageAttachment.messageId],
+      references: [message.id],
+    }),
+  }),
+);
 
 export const messageSourceRelations = relations(messageSource, ({ one }) => ({
   message: one(message, {
@@ -307,6 +363,11 @@ export const insertUnresolvedInquirySchema =
 export const selectUnresolvedInquirySchema =
   createSelectSchema(unresolvedInquiry);
 
+export const insertMessageAttachmentSchema =
+  createInsertSchema(messageAttachment);
+export const selectMessageAttachmentSchema =
+  createSelectSchema(messageAttachment);
+
 export type SelectConversation = z.infer<typeof selectConversationSchema>;
 export type SelectMessage = z.infer<typeof selectMessageSchema>;
 export type SelectMessageSource = z.infer<typeof selectMessageSourceSchema>;
@@ -314,4 +375,7 @@ export type SelectLead = z.infer<typeof selectLeadSchema>;
 export type SelectMessageFeedback = z.infer<typeof selectMessageFeedbackSchema>;
 export type SelectUnresolvedInquiry = z.infer<
   typeof selectUnresolvedInquirySchema
+>;
+export type SelectMessageAttachment = z.infer<
+  typeof selectMessageAttachmentSchema
 >;

@@ -19,6 +19,10 @@ import { env } from "../../env";
 import { localize, validate } from "../../middleware";
 import { onError } from "../../utils/on-error";
 import {
+  parseIncomingAttachmentPayload,
+  uploadConversationAttachment,
+} from "../chat/attachments";
+import {
   evaluateBusinessHours,
   executeConversationEscalation,
   executeGroundedChatTurn,
@@ -34,6 +38,7 @@ const widgetChatStreamSchema = z.object({
   visitorId: z.string().min(1).max(128).optional(),
   channel: z.enum(["widget", "hosted"]).default("widget"),
   messages: z.array(incomingMessageSchema).min(1).max(50),
+  attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
 });
 
 const widgetEscalateSchema = z.object({
@@ -233,6 +238,7 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
     name: found.name,
     slug: found.slug,
     description: found.description,
+    visionEnabled: found.visionEnabled,
     branding: found.branding ?? {
       primaryColor: "#2563eb",
       position: "bottom-right" as const,
@@ -373,6 +379,7 @@ export const widgetRouter = new Hono()
 
     const messages = await getEnrichedConversationMessages({
       conversationId: conv.id,
+      workspaceId: found.workspaceId,
       afterMessageId: afterMessageId ?? undefined,
     });
 
@@ -405,11 +412,45 @@ export const widgetRouter = new Hono()
         requireVisitorToken: true,
         channel: body.channel,
         conversationId: body.conversationId,
+        attachmentIds: body.attachmentIds,
         messages: body.messages,
         abortSignal: c.req.raw.signal,
       });
     },
   )
+  .post("/:agentId/conversations/:conversationId/attachments", async (c) => {
+    const agentId = c.req.param("agentId") ?? "";
+    const conversationId = c.req.param("conversationId") ?? "";
+    const found = await getActiveAgentOrThrow(agentId);
+
+    await assertWidgetOriginAllowed(
+      found.id,
+      c.req.method,
+      c.req.header("origin"),
+      c.req.header("referer"),
+    );
+
+    const conv = await requireWidgetConversationAuth({
+      foundAgent: found,
+      conversationId,
+      visitorToken: c.req.header("x-visitor-token"),
+    });
+
+    const payload = await parseIncomingAttachmentPayload(c);
+    const result = await uploadConversationAttachment({
+      workspaceId: found.workspaceId,
+      agentId: found.id,
+      conversationId: conv.id,
+      conversationStatus: conv.status,
+      filename: payload.filename,
+      claimedContentType: payload.claimedContentType,
+      buffer: payload.buffer,
+      visionEnabled: found.visionEnabled,
+      actorType: "system",
+    });
+
+    return c.json(result, 201);
+  })
   .post(
     "/:agentId/conversations/:conversationId/escalate",
     validate("json", widgetEscalateSchema),

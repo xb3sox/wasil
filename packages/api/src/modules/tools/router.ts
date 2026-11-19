@@ -1,0 +1,810 @@
+import { Hono } from "hono";
+import * as z from "zod";
+
+import { and, desc, eq, inArray } from "@workspace/db";
+import {
+  agentTool,
+  auditEvent,
+  conversation,
+  toolInvocation,
+  workspaceSecret,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { HttpException } from "@workspace/shared/utils";
+
+import {
+  enforceAuth,
+  enforceMembership,
+  enforceOrganizationPermission,
+  validate,
+} from "../../middleware";
+import { assertAgentInWorkspace } from "../chat/service";
+import {
+  approveAndExecuteToolInvocation,
+  invokeAgentTool,
+  rejectToolInvocation,
+  validateMcpToolConfig,
+} from "./executor";
+import {
+  extractSecretNamesFromHttpConfig,
+  validateHttpActionConfig,
+} from "./http-action";
+import { toolParameterSchemaZod } from "./schema-builder";
+import { encryptWorkspaceSecret } from "./secrets-vault";
+
+import type {
+  AgentToolConfig,
+  ToolParameterSchema,
+} from "@workspace/db/schema";
+
+const SECRET_NAME_REGEX = /^[A-Z][A-Z0-9_]{1,63}$/;
+const TOOL_NAME_REGEX = /^[a-z0-9][a-z0-9_-]{1,63}$/;
+
+const createSecretSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(
+      SECRET_NAME_REGEX,
+      "Secret name must be UPPER_SNAKE_CASE (2-64 chars, e.g. CRM_API_KEY)",
+    ),
+  value: z
+    .string()
+    .min(8)
+    .max(4096)
+    .refine(
+      (val) => !/[\r\n\0]/.test(val),
+      "Secret value cannot contain newline or null control characters",
+    ),
+});
+
+const rotateSecretSchema = z.object({
+  value: z
+    .string()
+    .min(8)
+    .max(4096)
+    .refine(
+      (val) => !/[\r\n\0]/.test(val),
+      "Secret value cannot contain newline or null control characters",
+    ),
+});
+
+const mcpToolConfigSchema = z.object({
+  kind: z.literal("mcp"),
+  serverUrl: z.string().trim().url().max(2048),
+  toolName: z.string().trim().min(1).max(128),
+  allowedHosts: z.array(z.string().trim().min(1).max(253)).min(1).max(20),
+  timeoutMs: z.number().int().min(1000).max(15_000).optional(),
+  maxResponseBytes: z.number().int().min(1024).max(262_144).optional(),
+  secretId: z.string().min(1).max(128).optional(),
+});
+
+const httpActionToolConfigSchema = z.object({
+  kind: z.literal("http_action"),
+  method: z.enum(["GET", "POST", "PUT", "PATCH"]),
+  urlTemplate: z.string().trim().min(1).max(2048),
+  allowedHosts: z.array(z.string().trim().min(1).max(253)).min(1).max(20),
+  headers: z
+    .record(z.string().min(1).max(128), z.string().max(2048))
+    .optional(),
+  bodyTemplate: z.record(z.string(), z.unknown()).optional(),
+  timeoutMs: z.number().int().min(1000).max(15_000).optional(),
+  maxResponseBytes: z.number().int().min(1024).max(262_144).optional(),
+  secretId: z.string().min(1).max(128).optional(),
+});
+
+const toolConfigSchema = z.discriminatedUnion("kind", [
+  mcpToolConfigSchema,
+  httpActionToolConfigSchema,
+]);
+
+const createToolSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(TOOL_NAME_REGEX, "Tool name must be 2-64 lowercase characters"),
+  displayName: z.string().trim().min(1).max(100),
+  description: z.string().trim().min(1).max(500),
+  riskLevel: z.enum(["read", "mutation"]).default("read"),
+  requiresApproval: z.boolean().default(true),
+  enabled: z.boolean().default(false),
+  inputSchema: toolParameterSchemaZod,
+  config: toolConfigSchema,
+});
+
+const updateToolSchema = z.object({
+  displayName: z.string().trim().min(1).max(100).optional(),
+  description: z.string().trim().min(1).max(500).optional(),
+  riskLevel: z.enum(["read", "mutation"]).optional(),
+  requiresApproval: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  inputSchema: toolParameterSchemaZod.optional(),
+  config: toolConfigSchema.optional(),
+});
+
+const MAX_INVOKE_ARGS_BYTES = 32_768;
+
+const invokeToolSchema = z.object({
+  args: z
+    .record(z.string().max(128), z.unknown())
+    .default({})
+    .refine((obj) => Object.keys(obj).length <= 30, "At most 30 argument keys")
+    .refine((obj) => {
+      try {
+        return (
+          Buffer.byteLength(JSON.stringify(obj), "utf8") <=
+          MAX_INVOKE_ARGS_BYTES
+        );
+      } catch {
+        return false;
+      }
+    }, "Tool arguments exceed maximum permitted payload size"),
+  conversationId: z.string().min(1).max(128).optional(),
+});
+
+const decisionSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+});
+
+const invocationStatusQuerySchema = z.object({
+  status: z
+    .enum([
+      "pending_approval",
+      "approved",
+      "rejected",
+      "executed",
+      "failed",
+      "blocked",
+    ])
+    .optional(),
+});
+
+function validateToolConfig(
+  config: AgentToolConfig,
+  inputSchema: ToolParameterSchema,
+): AgentToolConfig {
+  if (config.kind === "mcp") {
+    return validateMcpToolConfig(config);
+  }
+  return validateHttpActionConfig(config, inputSchema);
+}
+
+async function assertWorkspaceSecretsExist(
+  workspaceId: string,
+  config: AgentToolConfig,
+): Promise<void> {
+  if (config.secretId) {
+    const [secretRow] = await db
+      .select({ id: workspaceSecret.id })
+      .from(workspaceSecret)
+      .where(
+        and(
+          eq(workspaceSecret.id, config.secretId),
+          eq(workspaceSecret.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1);
+
+    if (!secretRow) {
+      throw new HttpException(HttpStatusCode.NOT_FOUND, {
+        code: "tool.secret_not_found",
+        message: "Referenced workspace secret was not found in this workspace",
+      });
+    }
+  }
+
+  if (config.kind === "http_action") {
+    const secretNames = extractSecretNamesFromHttpConfig(config);
+    if (secretNames.length > 0) {
+      const rows = await db
+        .select({ name: workspaceSecret.name })
+        .from(workspaceSecret)
+        .where(
+          and(
+            eq(workspaceSecret.workspaceId, workspaceId),
+            inArray(workspaceSecret.name, secretNames),
+          ),
+        );
+      if (rows.length !== secretNames.length) {
+        const foundNames = new Set(rows.map((r) => r.name));
+        const missing = secretNames.filter((n) => !foundNames.has(n));
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "tool.secret_not_found",
+          message: `Referenced workspace secrets not found: ${missing.join(", ")}`,
+        });
+      }
+    }
+  }
+}
+
+export const secretsRouter = new Hono()
+  .use(enforceAuth)
+  .get(
+    "/",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const secrets = await db
+        .select({
+          id: workspaceSecret.id,
+          name: workspaceSecret.name,
+          keyVersion: workspaceSecret.keyVersion,
+          createdAt: workspaceSecret.createdAt,
+          updatedAt: workspaceSecret.updatedAt,
+        })
+        .from(workspaceSecret)
+        .where(eq(workspaceSecret.workspaceId, workspaceId))
+        .orderBy(desc(workspaceSecret.createdAt));
+
+      return c.json({ secrets });
+    },
+  )
+  .post(
+    "/",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    validate("json", createSecretSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      const [existing] = await db
+        .select({ id: workspaceSecret.id })
+        .from(workspaceSecret)
+        .where(
+          and(
+            eq(workspaceSecret.workspaceId, workspaceId),
+            eq(workspaceSecret.name, body.name),
+          ),
+        )
+        .limit(1);
+
+      if (existing) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "secrets.name_conflict",
+          message: `A secret named "${body.name}" already exists in this workspace`,
+        });
+      }
+
+      const encryptedValue = encryptWorkspaceSecret(
+        workspaceId,
+        body.name,
+        body.value,
+      );
+
+      const [created] = await db
+        .insert(workspaceSecret)
+        .values({
+          workspaceId,
+          name: body.name,
+          encryptedValue,
+          keyVersion: 1,
+          createdBy: userId,
+        })
+        .returning({
+          id: workspaceSecret.id,
+          name: workspaceSecret.name,
+          keyVersion: workspaceSecret.keyVersion,
+          createdAt: workspaceSecret.createdAt,
+          updatedAt: workspaceSecret.updatedAt,
+        });
+
+      await db.insert(auditEvent).values({
+        workspaceId,
+        actorType: "user",
+        actorId: userId,
+        action: "workspace_secret.created",
+        resourceType: "workspace_secret",
+        resourceId: created?.id ?? body.name,
+        diff: { name: body.name, keyVersion: 1 },
+      });
+
+      return c.json({ secret: created }, 201);
+    },
+  )
+  .put(
+    "/:secretId",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    validate("json", rotateSecretSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const secretId = c.req.param("secretId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      const [existing] = await db
+        .select()
+        .from(workspaceSecret)
+        .where(
+          and(
+            eq(workspaceSecret.id, secretId),
+            eq(workspaceSecret.workspaceId, workspaceId),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Workspace secret not found",
+        });
+      }
+
+      const nextVersion = existing.keyVersion + 1;
+      const encryptedValue = encryptWorkspaceSecret(
+        workspaceId,
+        existing.name,
+        body.value,
+      );
+
+      const [updated] = await db
+        .update(workspaceSecret)
+        .set({
+          encryptedValue,
+          keyVersion: nextVersion,
+        })
+        .where(
+          and(
+            eq(workspaceSecret.id, existing.id),
+            eq(workspaceSecret.workspaceId, workspaceId),
+          ),
+        )
+        .returning({
+          id: workspaceSecret.id,
+          name: workspaceSecret.name,
+          keyVersion: workspaceSecret.keyVersion,
+          createdAt: workspaceSecret.createdAt,
+          updatedAt: workspaceSecret.updatedAt,
+        });
+
+      await db.insert(auditEvent).values({
+        workspaceId,
+        actorType: "user",
+        actorId: userId,
+        action: "workspace_secret.rotated",
+        resourceType: "workspace_secret",
+        resourceId: existing.id,
+        diff: { name: existing.name, keyVersion: nextVersion },
+      });
+
+      return c.json({ secret: updated });
+    },
+  )
+  .delete(
+    "/:secretId",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const secretId = c.req.param("secretId") ?? "";
+      const userId = c.var.user.id;
+
+      const [deleted] = await db
+        .delete(workspaceSecret)
+        .where(
+          and(
+            eq(workspaceSecret.id, secretId),
+            eq(workspaceSecret.workspaceId, workspaceId),
+          ),
+        )
+        .returning({
+          id: workspaceSecret.id,
+          name: workspaceSecret.name,
+        });
+
+      if (!deleted) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Workspace secret not found",
+        });
+      }
+
+      await db.insert(auditEvent).values({
+        workspaceId,
+        actorType: "user",
+        actorId: userId,
+        action: "workspace_secret.deleted",
+        resourceType: "workspace_secret",
+        resourceId: deleted.id,
+        diff: { name: deleted.name },
+      });
+
+      return c.json({ deleted: true, id: deleted.id });
+    },
+  );
+
+export const toolsRouter = new Hono()
+  .use(enforceAuth)
+  .get(
+    "/",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const tools = await db
+        .select()
+        .from(agentTool)
+        .where(
+          and(
+            eq(agentTool.workspaceId, workspaceId),
+            eq(agentTool.agentId, agentId),
+          ),
+        )
+        .orderBy(desc(agentTool.createdAt));
+
+      return c.json({ tools });
+    },
+  )
+  .post(
+    "/",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    validate("json", createToolSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [existing] = await db
+        .select({ id: agentTool.id })
+        .from(agentTool)
+        .where(
+          and(
+            eq(agentTool.workspaceId, workspaceId),
+            eq(agentTool.agentId, agentId),
+            eq(agentTool.name, body.name),
+          ),
+        )
+        .limit(1);
+
+      if (existing) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "tool.name_conflict",
+          message: `Tool "${body.name}" already exists on this agent`,
+        });
+      }
+
+      const validatedConfig = validateToolConfig(body.config, body.inputSchema);
+      await assertWorkspaceSecretsExist(workspaceId, validatedConfig);
+
+      const effectiveRequiresApproval =
+        body.riskLevel === "mutation" ? true : body.requiresApproval;
+
+      const [created] = await db
+        .insert(agentTool)
+        .values({
+          workspaceId,
+          agentId,
+          name: body.name,
+          displayName: body.displayName,
+          description: body.description,
+          kind: validatedConfig.kind,
+          riskLevel: body.riskLevel,
+          requiresApproval: effectiveRequiresApproval,
+          enabled: body.enabled,
+          inputSchema: body.inputSchema,
+          config: validatedConfig,
+          createdBy: userId,
+        })
+        .returning();
+
+      await db.insert(auditEvent).values({
+        workspaceId,
+        actorType: "user",
+        actorId: userId,
+        action: "tool.created",
+        resourceType: "agent_tool",
+        resourceId: created?.id ?? body.name,
+        diff: {
+          agentId,
+          name: body.name,
+          kind: validatedConfig.kind,
+          riskLevel: body.riskLevel,
+          enabled: body.enabled,
+          requiresApproval: effectiveRequiresApproval,
+        },
+      });
+
+      return c.json({ tool: created }, 201);
+    },
+  )
+  .get(
+    "/invocations",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    validate("query", invocationStatusQuerySchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const { status } = c.req.valid("query");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const conditions = [
+        eq(toolInvocation.workspaceId, workspaceId),
+        eq(toolInvocation.agentId, agentId),
+      ];
+      if (status) {
+        conditions.push(eq(toolInvocation.status, status));
+      }
+
+      const invocations = await db
+        .select()
+        .from(toolInvocation)
+        .where(and(...conditions))
+        .orderBy(desc(toolInvocation.createdAt))
+        .limit(100);
+
+      return c.json({ invocations });
+    },
+  )
+  .post(
+    "/invocations/:invocationId/approve",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    validate("json", decisionSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const invocationId = c.req.param("invocationId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const outcome = await approveAndExecuteToolInvocation({
+        workspaceId,
+        agentId,
+        invocationId,
+        approverUserId: userId,
+        reason: body.reason,
+      });
+
+      return c.json(outcome, 200);
+    },
+  )
+  .post(
+    "/invocations/:invocationId/reject",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    validate("json", decisionSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const invocationId = c.req.param("invocationId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const outcome = await rejectToolInvocation({
+        workspaceId,
+        agentId,
+        invocationId,
+        approverUserId: userId,
+        reason: body.reason,
+      });
+
+      return c.json(outcome, 200);
+    },
+  )
+  .patch(
+    "/:toolId",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    validate("json", updateToolSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const toolId = c.req.param("toolId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [existing] = await db
+        .select()
+        .from(agentTool)
+        .where(
+          and(
+            eq(agentTool.id, toolId),
+            eq(agentTool.workspaceId, workspaceId),
+            eq(agentTool.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Agent tool not found",
+        });
+      }
+
+      const nextInputSchema = body.inputSchema ?? existing.inputSchema;
+      const rawNextConfig = body.config ?? existing.config;
+      const validatedConfig = validateToolConfig(
+        rawNextConfig,
+        nextInputSchema,
+      );
+      await assertWorkspaceSecretsExist(workspaceId, validatedConfig);
+
+      const nextRiskLevel = body.riskLevel ?? existing.riskLevel;
+      const nextRequiresApproval =
+        nextRiskLevel === "mutation"
+          ? true
+          : (body.requiresApproval ?? existing.requiresApproval);
+
+      const [updated] = await db
+        .update(agentTool)
+        .set({
+          displayName: body.displayName ?? existing.displayName,
+          description: body.description ?? existing.description,
+          kind: validatedConfig.kind,
+          riskLevel: nextRiskLevel,
+          requiresApproval: nextRequiresApproval,
+          enabled: body.enabled ?? existing.enabled,
+          inputSchema: nextInputSchema,
+          config: validatedConfig,
+        })
+        .where(
+          and(
+            eq(agentTool.id, existing.id),
+            eq(agentTool.workspaceId, workspaceId),
+            eq(agentTool.agentId, agentId),
+          ),
+        )
+        .returning();
+
+      await db.insert(auditEvent).values({
+        workspaceId,
+        actorType: "user",
+        actorId: userId,
+        action: "tool.updated",
+        resourceType: "agent_tool",
+        resourceId: existing.id,
+        diff: {
+          agentId,
+          name: existing.name,
+          enabled: updated?.enabled,
+          riskLevel: nextRiskLevel,
+          requiresApproval: nextRequiresApproval,
+        },
+      });
+
+      return c.json({ tool: updated });
+    },
+  )
+  .delete(
+    "/:toolId",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["tools"] },
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const toolId = c.req.param("toolId") ?? "";
+      const userId = c.var.user.id;
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [deleted] = await db
+        .delete(agentTool)
+        .where(
+          and(
+            eq(agentTool.id, toolId),
+            eq(agentTool.workspaceId, workspaceId),
+            eq(agentTool.agentId, agentId),
+          ),
+        )
+        .returning({ id: agentTool.id, name: agentTool.name });
+
+      if (!deleted) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Agent tool not found",
+        });
+      }
+
+      await db.insert(auditEvent).values({
+        workspaceId,
+        actorType: "user",
+        actorId: userId,
+        action: "tool.deleted",
+        resourceType: "agent_tool",
+        resourceId: deleted.id,
+        diff: { agentId, name: deleted.name },
+      });
+
+      return c.json({ deleted: true, id: deleted.id });
+    },
+  )
+  .post(
+    "/:toolId/invoke",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    validate("json", invokeToolSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const toolId = c.req.param("toolId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      if (body.conversationId) {
+        const [conv] = await db
+          .select({ id: conversation.id })
+          .from(conversation)
+          .where(
+            and(
+              eq(conversation.id, body.conversationId),
+              eq(conversation.workspaceId, workspaceId),
+              eq(conversation.agentId, agentId),
+            ),
+          )
+          .limit(1);
+
+        if (!conv) {
+          throw new HttpException(HttpStatusCode.NOT_FOUND, {
+            code: "error.not_found",
+            message: "Conversation not found",
+          });
+        }
+      }
+
+      const outcome = await invokeAgentTool({
+        workspaceId,
+        agentId,
+        toolId,
+        args: body.args,
+        conversationId: body.conversationId,
+        requestedByUserId: userId,
+      });
+
+      return c.json(outcome, outcome.executed ? 200 : 202);
+    },
+  );

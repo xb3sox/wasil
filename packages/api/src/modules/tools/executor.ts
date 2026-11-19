@@ -1,0 +1,823 @@
+import * as z from "zod";
+
+import { and, eq, inArray, sql } from "@workspace/db";
+import {
+  agentTool,
+  auditEvent,
+  toolInvocation,
+  workspaceSecret,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { generateId, HttpException } from "@workspace/shared/utils";
+
+import { safeHttpRequest } from "../core/safe-http";
+import {
+  executeHttpActionSandboxed,
+  extractSecretNamesFromHttpConfig,
+} from "./http-action";
+import {
+  buildRuntimeArgsSchema,
+  hostMatchesAllowlist,
+  validateAllowedHostsList,
+} from "./schema-builder";
+import {
+  decryptWorkspaceSecret,
+  redactSecretValues,
+  redactSecretValuesDeep,
+} from "./secrets-vault";
+
+import type { SafeHttpDeps } from "../core/safe-http";
+import type { McpToolConfig, SelectAgentTool } from "@workspace/db/schema";
+
+const MCP_TOOL_NAME_REGEX = /^[a-zA-Z0-9._:/-]{1,128}$/;
+
+const jsonRpcResponseSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  result: z.unknown().optional(),
+  error: z
+    .object({
+      code: z.number().optional(),
+      message: z.string(),
+    })
+    .optional(),
+});
+
+export function validateMcpToolConfig(config: McpToolConfig): McpToolConfig {
+  const normalizedHosts = validateAllowedHostsList(config.allowedHosts);
+
+  if (!MCP_TOOL_NAME_REGEX.test(config.toolName.trim())) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "tool.invalid_mcp_config",
+      message: "MCP toolName contains unsupported characters or length",
+    });
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(config.serverUrl.trim());
+  } catch {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "tool.invalid_mcp_config",
+      message: "MCP serverUrl must be a valid HTTPS URL",
+    });
+  }
+
+  if (
+    parsedUrl.protocol !== "https:" ||
+    parsedUrl.username ||
+    parsedUrl.password
+  ) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "tool.invalid_mcp_config",
+      message: "MCP serverUrl must use HTTPS without embedded credentials",
+    });
+  }
+
+  if (!hostMatchesAllowlist(parsedUrl.hostname, normalizedHosts)) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "ssrf.host_not_allowlisted",
+      message: `MCP serverUrl host "${parsedUrl.hostname}" is not in allowedHosts`,
+    });
+  }
+
+  return {
+    ...config,
+    serverUrl: parsedUrl.toString(),
+    toolName: config.toolName.trim(),
+    allowedHosts: normalizedHosts,
+  };
+}
+
+async function resolveToolSecrets(
+  workspaceId: string,
+  tool: SelectAgentTool,
+): Promise<{
+  primarySecretValue?: string;
+  secretMap: Map<string, string>;
+  secretsToRedact: string[];
+}> {
+  const secretMap = new Map<string, string>();
+  const secretsToRedact: string[] = [];
+  let primarySecretValue: string | undefined;
+
+  const secretId = tool.config.secretId;
+  const headerSecretNames =
+    tool.config.kind === "http_action"
+      ? extractSecretNamesFromHttpConfig(tool.config)
+      : [];
+
+  if (secretId) {
+    const [row] = await db
+      .select()
+      .from(workspaceSecret)
+      .where(
+        and(
+          eq(workspaceSecret.id, secretId),
+          eq(workspaceSecret.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1);
+
+    if (!row) {
+      throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+        code: "tool.missing_secret",
+        message: "Configured workspace secret was not found in this workspace",
+      });
+    }
+    const plaintext = decryptWorkspaceSecret(
+      row.workspaceId,
+      row.name,
+      row.encryptedValue,
+    );
+    primarySecretValue = plaintext;
+    secretMap.set(row.name, plaintext);
+    secretsToRedact.push(plaintext);
+  }
+
+  if (headerSecretNames.length > 0) {
+    const rows = await db
+      .select()
+      .from(workspaceSecret)
+      .where(
+        and(
+          eq(workspaceSecret.workspaceId, workspaceId),
+          inArray(workspaceSecret.name, headerSecretNames),
+        ),
+      );
+    for (const row of rows) {
+      if (!secretMap.has(row.name)) {
+        const plaintext = decryptWorkspaceSecret(
+          row.workspaceId,
+          row.name,
+          row.encryptedValue,
+        );
+        secretMap.set(row.name, plaintext);
+        secretsToRedact.push(plaintext);
+      }
+    }
+  }
+
+  return { primarySecretValue, secretMap, secretsToRedact };
+}
+
+export async function executeMcpToolSandboxed(
+  input: {
+    config: McpToolConfig;
+    args: Record<string, unknown>;
+    primarySecretValue?: string;
+    secretsToRedact: string[];
+  },
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+): Promise<{ status: number; result: unknown }> {
+  const timeoutMs = Math.min(
+    Math.max(input.config.timeoutMs ?? 8000, 1000),
+    15_000,
+  );
+  const maxBytes = Math.min(
+    Math.max(input.config.maxResponseBytes ?? 65_536, 1024),
+    262_144,
+  );
+
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json",
+  };
+  if (input.primarySecretValue) {
+    if (/[\r\n\0]/.test(input.primarySecretValue)) {
+      throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+        code: "tool.invalid_headers",
+        message: "Primary secret contains forbidden control characters",
+      });
+    }
+    headers.authorization = `Bearer ${input.primarySecretValue}`;
+  }
+
+  const rpcPayload = JSON.stringify({
+    jsonrpc: "2.0",
+    id: generateId(),
+    method: "tools/call",
+    params: {
+      name: input.config.toolName,
+      arguments: input.args,
+    },
+  });
+
+  const response = await safeHttpRequest(
+    {
+      url: input.config.serverUrl,
+      method: "POST",
+      headers,
+      body: rpcPayload,
+      requireHttps: true,
+      allowedHosts: input.config.allowedHosts,
+      maxRedirects: 0,
+      sameOriginOnly: true,
+      timeoutMs,
+      maxBytes,
+    },
+    deps.safeHttpDeps,
+  );
+
+  const rawText = response.bodyBuffer.toString("utf8");
+  const redactedText = redactSecretValues(rawText, input.secretsToRedact);
+
+  if (response.status < 200 || response.status >= 300) {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "mcp.remote_error",
+      message: `MCP server returned HTTP ${response.status}: ${redactedText.slice(0, 300)}`,
+    });
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "mcp.invalid_response",
+      message: "MCP server returned non-JSON payload",
+    });
+  }
+
+  const rpc = jsonRpcResponseSchema.safeParse(parsedJson);
+  if (!rpc.success) {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "mcp.invalid_response",
+      message: "MCP server returned invalid JSON-RPC 2.0 envelope",
+    });
+  }
+
+  if (rpc.data.error) {
+    throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+      code: "mcp.tool_execution_error",
+      message: redactSecretValues(
+        rpc.data.error.message,
+        input.secretsToRedact,
+      ),
+    });
+  }
+
+  return {
+    status: response.status,
+    result: redactSecretValuesDeep(
+      rpc.data.result ?? null,
+      input.secretsToRedact,
+    ),
+  };
+}
+
+async function runToolInSandbox(
+  tool: SelectAgentTool,
+  args: Record<string, unknown>,
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+): Promise<{
+  status: "executed" | "failed";
+  outputResult: Record<string, unknown> | null;
+  errorMessage: string | null;
+  durationMs: number;
+  secretsToRedact: string[];
+  thrownError?: unknown;
+}> {
+  const start = Date.now();
+  let secretsToRedact: string[] = [];
+
+  try {
+    const resolved = await resolveToolSecrets(tool.workspaceId, tool);
+    secretsToRedact = resolved.secretsToRedact;
+
+    if (tool.config.kind === "mcp") {
+      const mcpOut = await executeMcpToolSandboxed(
+        {
+          config: tool.config,
+          args,
+          primarySecretValue: resolved.primarySecretValue,
+          secretsToRedact,
+        },
+        deps,
+      );
+      return {
+        status: "executed",
+        outputResult: {
+          kind: "mcp",
+          httpStatus: mcpOut.status,
+          result: mcpOut.result,
+        },
+        errorMessage: null,
+        durationMs: Math.max(1, Date.now() - start),
+        secretsToRedact,
+      };
+    }
+
+    const httpOut = await executeHttpActionSandboxed(
+      {
+        config: tool.config,
+        args,
+        secretMap: resolved.secretMap,
+        primarySecretValue: resolved.primarySecretValue,
+        secretsToRedact,
+      },
+      deps,
+    );
+    return {
+      status: "executed",
+      outputResult: {
+        kind: "http_action",
+        httpStatus: httpOut.status,
+        contentType: httpOut.contentType,
+        body: httpOut.body,
+      },
+      errorMessage: null,
+      durationMs: Math.max(1, Date.now() - start),
+      secretsToRedact,
+    };
+  } catch (error) {
+    const rawMsg =
+      error instanceof Error ? error.message : "Sandbox execution failed";
+    return {
+      status: "failed",
+      outputResult: null,
+      errorMessage: redactSecretValues(rawMsg, secretsToRedact).slice(0, 500),
+      durationMs: Math.max(1, Date.now() - start),
+      secretsToRedact,
+      thrownError: error,
+    };
+  }
+}
+
+function rethrowSanitizedToolError(
+  error: unknown,
+  fallbackMessage: string | null,
+  secretsToRedact: string[],
+): never {
+  if (error instanceof HttpException) {
+    throw new HttpException(error.status, {
+      code: error.code,
+      message: redactSecretValues(error.message, secretsToRedact),
+    });
+  }
+  throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
+    code: "tool.execution_failed",
+    message: redactSecretValues(
+      fallbackMessage ?? "Tool execution failed",
+      secretsToRedact,
+    ),
+  });
+}
+
+export async function invokeAgentTool(
+  input: {
+    workspaceId: string;
+    agentId: string;
+    toolId: string;
+    args: Record<string, unknown>;
+    conversationId?: string;
+    requestedByUserId?: string;
+  },
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+) {
+  const [tool] = await db
+    .select()
+    .from(agentTool)
+    .where(
+      and(
+        eq(agentTool.id, input.toolId),
+        eq(agentTool.workspaceId, input.workspaceId),
+        eq(agentTool.agentId, input.agentId),
+      ),
+    )
+    .limit(1);
+
+  if (!tool) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Agent tool not found",
+    });
+  }
+
+  if (!tool.enabled) {
+    const [blockedInvocation] = await db
+      .insert(toolInvocation)
+      .values({
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
+        toolId: tool.id,
+        conversationId: input.conversationId ?? null,
+        status: "blocked",
+        riskLevel: tool.riskLevel,
+        inputArgs: { blockedArgKeys: Object.keys(input.args).slice(0, 30) },
+        errorMessage: "Tool is disabled or unapproved",
+        requestedBy: input.requestedByUserId ?? null,
+      })
+      .returning();
+
+    await db.insert(auditEvent).values({
+      workspaceId: input.workspaceId,
+      actorType: input.requestedByUserId ? "user" : "system",
+      actorId: input.requestedByUserId ?? null,
+      action: "tool.invocation_blocked",
+      resourceType: "agent_tool",
+      resourceId: tool.id,
+      diff: {
+        invocationId: blockedInvocation?.id,
+        toolName: tool.name,
+        reason: "tool_not_enabled",
+      },
+    });
+
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "tool.not_enabled",
+      message: "Tool is disabled or unapproved for execution",
+    });
+  }
+
+  const runtimeSchema = buildRuntimeArgsSchema(tool.inputSchema);
+  const validatedArgs = runtimeSchema.safeParse(input.args);
+  if (!validatedArgs.success) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "tool.invalid_arguments",
+      message:
+        validatedArgs.error.issues[0]?.message ?? "Invalid tool arguments",
+    });
+  }
+
+  const needsApproval = tool.riskLevel === "mutation" || tool.requiresApproval;
+  if (needsApproval) {
+    const [pendingInvocation] = await db
+      .insert(toolInvocation)
+      .values({
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
+        toolId: tool.id,
+        conversationId: input.conversationId ?? null,
+        status: "pending_approval",
+        riskLevel: tool.riskLevel,
+        inputArgs: validatedArgs.data,
+        requestedBy: input.requestedByUserId ?? null,
+      })
+      .returning();
+
+    await db.insert(auditEvent).values({
+      workspaceId: input.workspaceId,
+      actorType: input.requestedByUserId ? "user" : "system",
+      actorId: input.requestedByUserId ?? null,
+      action: "tool.approval_requested",
+      resourceType: "tool_invocation",
+      resourceId: pendingInvocation?.id ?? tool.id,
+      diff: {
+        toolId: tool.id,
+        toolName: tool.name,
+        riskLevel: tool.riskLevel,
+      },
+    });
+
+    return {
+      executed: false as const,
+      status: "pending_approval" as const,
+      invocation: pendingInvocation,
+      result: null,
+    };
+  }
+
+  const execOutcome = await runToolInSandbox(tool, validatedArgs.data, deps);
+  const [savedInvocation] = await db
+    .insert(toolInvocation)
+    .values({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      toolId: tool.id,
+      conversationId: input.conversationId ?? null,
+      status: execOutcome.status,
+      riskLevel: tool.riskLevel,
+      inputArgs: validatedArgs.data,
+      outputResult: execOutcome.outputResult,
+      errorMessage: execOutcome.errorMessage,
+      requestedBy: input.requestedByUserId ?? null,
+      durationMs: execOutcome.durationMs,
+      executedAt: new Date(),
+    })
+    .returning();
+
+  await db.insert(auditEvent).values({
+    workspaceId: input.workspaceId,
+    actorType: input.requestedByUserId ? "user" : "system",
+    actorId: input.requestedByUserId ?? null,
+    action: execOutcome.status === "executed" ? "tool.executed" : "tool.failed",
+    resourceType: "tool_invocation",
+    resourceId: savedInvocation?.id ?? tool.id,
+    diff: {
+      toolId: tool.id,
+      toolName: tool.name,
+      durationMs: execOutcome.durationMs,
+      status: execOutcome.status,
+    },
+  });
+
+  if (execOutcome.thrownError) {
+    rethrowSanitizedToolError(
+      execOutcome.thrownError,
+      execOutcome.errorMessage,
+      execOutcome.secretsToRedact,
+    );
+  }
+
+  return {
+    executed: true as const,
+    status: "executed" as const,
+    invocation: savedInvocation,
+    result: execOutcome.outputResult,
+  };
+}
+
+export async function approveAndExecuteToolInvocation(
+  input: {
+    workspaceId: string;
+    agentId: string;
+    invocationId: string;
+    approverUserId: string;
+    reason?: string;
+  },
+  deps: { safeHttpDeps?: SafeHttpDeps } = {},
+) {
+  const [claimed] = await db
+    .update(toolInvocation)
+    .set({
+      status: "approved",
+      approvedBy: input.approverUserId,
+      approvedAt: new Date(),
+      decisionReason: input.reason ?? null,
+    })
+    .where(
+      and(
+        eq(toolInvocation.id, input.invocationId),
+        eq(toolInvocation.workspaceId, input.workspaceId),
+        eq(toolInvocation.agentId, input.agentId),
+        eq(toolInvocation.status, "pending_approval"),
+        sql`EXISTS (
+          SELECT 1 FROM ${agentTool}
+          WHERE ${agentTool.id} = ${toolInvocation.toolId}
+            AND ${agentTool.workspaceId} = ${input.workspaceId}
+            AND ${agentTool.agentId} = ${input.agentId}
+            AND ${agentTool.enabled} = true
+        )`,
+      ),
+    )
+    .returning();
+
+  if (!claimed) {
+    const [existing] = await db
+      .select({ id: toolInvocation.id, status: toolInvocation.status })
+      .from(toolInvocation)
+      .where(
+        and(
+          eq(toolInvocation.id, input.invocationId),
+          eq(toolInvocation.workspaceId, input.workspaceId),
+          eq(toolInvocation.agentId, input.agentId),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new HttpException(HttpStatusCode.NOT_FOUND, {
+        code: "error.not_found",
+        message: "Tool invocation not found",
+      });
+    }
+
+    if (existing.status !== "pending_approval") {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "tool.invocation_already_decided",
+        message: `Tool invocation has already been processed (status: ${existing.status})`,
+      });
+    }
+
+    await db
+      .update(toolInvocation)
+      .set({
+        status: "blocked",
+        errorMessage: "Tool was disabled or removed before execution",
+      })
+      .where(
+        and(
+          eq(toolInvocation.id, existing.id),
+          eq(toolInvocation.workspaceId, input.workspaceId),
+          eq(toolInvocation.status, "pending_approval"),
+        ),
+      );
+
+    await db.insert(auditEvent).values({
+      workspaceId: input.workspaceId,
+      actorType: "user",
+      actorId: input.approverUserId,
+      action: "tool.invocation_blocked",
+      resourceType: "tool_invocation",
+      resourceId: existing.id,
+      diff: { reason: "disabled_before_execution" },
+    });
+
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "tool.not_enabled",
+      message: "Tool is disabled and cannot be executed",
+    });
+  }
+
+  const [tool] = await db
+    .select()
+    .from(agentTool)
+    .where(
+      and(
+        eq(agentTool.id, claimed.toolId),
+        eq(agentTool.workspaceId, input.workspaceId),
+        eq(agentTool.agentId, input.agentId),
+      ),
+    )
+    .limit(1);
+
+  if (!tool || !tool.enabled) {
+    await db
+      .update(toolInvocation)
+      .set({
+        status: "blocked",
+        errorMessage: "Tool was disabled or removed before execution",
+      })
+      .where(
+        and(
+          eq(toolInvocation.id, claimed.id),
+          eq(toolInvocation.workspaceId, input.workspaceId),
+        ),
+      );
+
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "tool.not_enabled",
+      message: "Tool is disabled and cannot be executed",
+    });
+  }
+
+  const revalidated = buildRuntimeArgsSchema(tool.inputSchema).safeParse(
+    claimed.inputArgs,
+  );
+  if (!revalidated.success) {
+    const errMsg =
+      revalidated.error.issues[0]?.message ??
+      "Tool arguments no longer satisfy the current tool schema";
+    await db
+      .update(toolInvocation)
+      .set({
+        status: "failed",
+        errorMessage: errMsg,
+        executedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(toolInvocation.id, claimed.id),
+          eq(toolInvocation.workspaceId, input.workspaceId),
+        ),
+      );
+
+    await db.insert(auditEvent).values({
+      workspaceId: input.workspaceId,
+      actorType: "user",
+      actorId: input.approverUserId,
+      action: "tool.failed",
+      resourceType: "tool_invocation",
+      resourceId: claimed.id,
+      diff: {
+        toolId: tool.id,
+        toolName: tool.name,
+        reason: "schema_revalidation_failed",
+      },
+    });
+
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "tool.invalid_arguments",
+      message: errMsg,
+    });
+  }
+
+  await db.insert(auditEvent).values({
+    workspaceId: input.workspaceId,
+    actorType: "user",
+    actorId: input.approverUserId,
+    action: "tool.invocation_approved",
+    resourceType: "tool_invocation",
+    resourceId: claimed.id,
+    diff: {
+      toolId: tool.id,
+      toolName: tool.name,
+      reason: input.reason ?? null,
+    },
+  });
+
+  const execOutcome = await runToolInSandbox(tool, revalidated.data, deps);
+
+  const [updatedInvocation] = await db
+    .update(toolInvocation)
+    .set({
+      status: execOutcome.status,
+      outputResult: execOutcome.outputResult,
+      errorMessage: execOutcome.errorMessage,
+      durationMs: execOutcome.durationMs,
+      executedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(toolInvocation.id, claimed.id),
+        eq(toolInvocation.workspaceId, input.workspaceId),
+      ),
+    )
+    .returning();
+
+  await db.insert(auditEvent).values({
+    workspaceId: input.workspaceId,
+    actorType: "user",
+    actorId: input.approverUserId,
+    action: execOutcome.status === "executed" ? "tool.executed" : "tool.failed",
+    resourceType: "tool_invocation",
+    resourceId: claimed.id,
+    diff: {
+      toolId: tool.id,
+      toolName: tool.name,
+      durationMs: execOutcome.durationMs,
+      status: execOutcome.status,
+    },
+  });
+
+  if (execOutcome.thrownError) {
+    rethrowSanitizedToolError(
+      execOutcome.thrownError,
+      execOutcome.errorMessage,
+      execOutcome.secretsToRedact,
+    );
+  }
+
+  return {
+    invocation: updatedInvocation,
+    result: execOutcome.outputResult,
+  };
+}
+
+export async function rejectToolInvocation(input: {
+  workspaceId: string;
+  agentId: string;
+  invocationId: string;
+  approverUserId: string;
+  reason?: string;
+}) {
+  const [rejected] = await db
+    .update(toolInvocation)
+    .set({
+      status: "rejected",
+      approvedBy: input.approverUserId,
+      approvedAt: new Date(),
+      decisionReason: input.reason ?? null,
+    })
+    .where(
+      and(
+        eq(toolInvocation.id, input.invocationId),
+        eq(toolInvocation.workspaceId, input.workspaceId),
+        eq(toolInvocation.agentId, input.agentId),
+        eq(toolInvocation.status, "pending_approval"),
+      ),
+    )
+    .returning();
+
+  if (!rejected) {
+    const [existing] = await db
+      .select({ id: toolInvocation.id, status: toolInvocation.status })
+      .from(toolInvocation)
+      .where(
+        and(
+          eq(toolInvocation.id, input.invocationId),
+          eq(toolInvocation.workspaceId, input.workspaceId),
+          eq(toolInvocation.agentId, input.agentId),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new HttpException(HttpStatusCode.NOT_FOUND, {
+        code: "error.not_found",
+        message: "Tool invocation not found",
+      });
+    }
+
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "tool.invocation_already_decided",
+      message: `Tool invocation has already been processed (status: ${existing.status})`,
+    });
+  }
+
+  await db.insert(auditEvent).values({
+    workspaceId: input.workspaceId,
+    actorType: "user",
+    actorId: input.approverUserId,
+    action: "tool.invocation_rejected",
+    resourceType: "tool_invocation",
+    resourceId: rejected.id,
+    diff: {
+      toolId: rejected.toolId,
+      reason: input.reason ?? null,
+    },
+  });
+
+  return { invocation: rejected };
+}

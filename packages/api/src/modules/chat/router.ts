@@ -8,6 +8,11 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { enforceAuth, enforceMembership, validate } from "../../middleware";
 import {
+  listConversationAttachments,
+  parseIncomingAttachmentPayload,
+  uploadConversationAttachment,
+} from "./attachments";
+import {
   assertAgentInWorkspace,
   chatStreamRequestSchema,
   escalateRequestSchema,
@@ -81,6 +86,7 @@ export const chatRouter = new Hono()
 
       const enrichedMessages = await getEnrichedConversationMessages({
         conversationId: conv.id,
+        workspaceId,
       });
 
       return c.json({ conversation: conv, messages: enrichedMessages });
@@ -140,10 +146,100 @@ export const chatRouter = new Hono()
         visitorId: userId,
         channel: "playground",
         conversationId: body.conversationId,
+        attachmentIds: body.attachmentIds,
         minScoreThreshold: body.minScoreThreshold,
         messages: body.messages,
         abortSignal: c.req.raw.signal,
       });
+    },
+  )
+  .get(
+    "/conversations/:conversationId/attachments",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const conversationId = c.req.param("conversationId") ?? "";
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+      const [conv] = await db
+        .select({ id: conversation.id })
+        .from(conversation)
+        .where(
+          and(
+            eq(conversation.id, conversationId),
+            eq(conversation.workspaceId, workspaceId),
+            eq(conversation.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (!conv) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Conversation not found",
+        });
+      }
+
+      const attachments = await listConversationAttachments({
+        workspaceId,
+        agentId,
+        conversationId: conv.id,
+      });
+
+      return c.json({ attachments });
+    },
+  )
+  .post(
+    "/conversations/:conversationId/attachments",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const conversationId = c.req.param("conversationId") ?? "";
+      const userId = c.var.user.id;
+
+      const foundAgent = await assertAgentInWorkspace(workspaceId, agentId);
+      const [conv] = await db
+        .select({ id: conversation.id, status: conversation.status })
+        .from(conversation)
+        .where(
+          and(
+            eq(conversation.id, conversationId),
+            eq(conversation.workspaceId, workspaceId),
+            eq(conversation.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (!conv) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Conversation not found",
+        });
+      }
+
+      const payload = await parseIncomingAttachmentPayload(c);
+      const result = await uploadConversationAttachment({
+        workspaceId,
+        agentId: foundAgent.id,
+        conversationId: conv.id,
+        conversationStatus: conv.status,
+        filename: payload.filename,
+        claimedContentType: payload.claimedContentType,
+        buffer: payload.buffer,
+        visionEnabled: foundAgent.visionEnabled,
+        actorType: "user",
+        actorId: userId,
+      });
+
+      return c.json(result, 201);
     },
   )
   .get(

@@ -28,6 +28,7 @@ import {
 } from "../../middleware";
 import { getInvitationsInputSchema, getMembersInputSchema } from "../../schema";
 import { agentsRouter } from "../agents/router";
+import { secretsRouter } from "../tools/router";
 import { generateSlug } from "./queries/generate-slug";
 import { getInvitations } from "./queries/invitations";
 import { getMembers } from "./queries/members";
@@ -157,4 +158,5 @@ export const organizationRouter = new Hono()
         }),
       }),
   )
+  .route("/:id/secrets", secretsRouter)
   .route("/:id/agents", agentsRouter);

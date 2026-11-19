@@ -9,6 +9,7 @@ import {
 } from "../core/contracts";
 
 import type {
+  EscalationAttachment,
   EscalationAvailability,
   EscalationHandoffInput,
   EscalationHandoffOutput,
@@ -55,11 +56,83 @@ export interface ChatwootAdapterOptions {
   apiToken?: string;
   accountId?: string;
   inboxId?: string;
+  fetchImpl?: typeof fetch;
+}
+
+async function sendChatwootMessageWithAttachments(input: {
+  fetchFn: typeof fetch;
+  baseUrl: string;
+  accountId: string;
+  apiToken: string;
+  externalConversationId: string;
+  content: string;
+  attachments: EscalationAttachment[];
+}): Promise<Response> {
+  const endpoint = `${input.baseUrl}/api/v1/accounts/${input.accountId}/conversations/${input.externalConversationId}/messages`;
+  const withBuffers = input.attachments.filter((att) =>
+    Buffer.isBuffer(att.buffer),
+  );
+
+  if (withBuffers.length === 0) {
+    const attachmentLinks = input.attachments
+      .map((att) =>
+        att.downloadUrl ? `${att.filename}: ${att.downloadUrl}` : att.filename,
+      )
+      .join("\n");
+    return input.fetchFn(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        api_access_token: input.apiToken,
+      },
+      body: JSON.stringify({
+        content: `${input.content}\n\nAttachments:\n${attachmentLinks}`,
+        message_type: "incoming",
+      }),
+      signal: AbortSignal.timeout(CHATWOOT_TIMEOUT_MS),
+    });
+  }
+
+  const missingBuffers = input.attachments.filter(
+    (att) => !Buffer.isBuffer(att.buffer),
+  );
+  const fallbackLinks =
+    missingBuffers.length > 0
+      ? `\n\nAttachments:\n${missingBuffers
+          .map((att) =>
+            att.downloadUrl
+              ? `${att.filename}: ${att.downloadUrl}`
+              : att.filename,
+          )
+          .join("\n")}`
+      : "";
+
+  const formData = new FormData();
+  formData.append("content", `${input.content}${fallbackLinks}`);
+  formData.append("message_type", "incoming");
+  for (const att of withBuffers) {
+    if (!att.buffer) continue;
+    formData.append(
+      "attachments[]",
+      new Blob([new Uint8Array(att.buffer)], { type: att.mimeType }),
+      att.filename,
+    );
+  }
+
+  return input.fetchFn(endpoint, {
+    method: "POST",
+    headers: {
+      api_access_token: input.apiToken,
+    },
+    body: formData,
+    signal: AbortSignal.timeout(CHATWOOT_TIMEOUT_MS),
+  });
 }
 
 export function createChatwootEscalationAdapter(
   options: ChatwootAdapterOptions = {},
 ): IEscalationProvider {
+  const fetchFn = options.fetchImpl ?? fetch;
   const webhookSecret = options.webhookSecret ?? "";
   const liveSyncEnabled = options.liveSyncEnabled ?? true;
   const cleanBaseUrl = options.baseUrl?.replace(/\/+$/, "");
@@ -91,7 +164,7 @@ export function createChatwootEscalationAdapter(
     }
 
     try {
-      const res = await fetch(
+      const res = await fetchFn(
         `${remoteConfig.baseUrl}/api/v1/accounts/${remoteConfig.accountId}/agents`,
         {
           headers: { api_access_token: remoteConfig.apiToken },
@@ -140,7 +213,7 @@ export function createChatwootEscalationAdapter(
 
         if (parsed.customer.email) {
           const query = encodeURIComponent(parsed.customer.email);
-          const searchRes = await fetch(
+          const searchRes = await fetchFn(
             `${remoteConfig.baseUrl}/api/v1/accounts/${remoteConfig.accountId}/contacts/search?q=${query}`,
             {
               headers: { api_access_token: remoteConfig.apiToken },
@@ -164,7 +237,7 @@ export function createChatwootEscalationAdapter(
         }
 
         if (!contactId) {
-          const createContactRes = await fetch(
+          const createContactRes = await fetchFn(
             `${remoteConfig.baseUrl}/api/v1/accounts/${remoteConfig.accountId}/contacts`,
             {
               method: "POST",
@@ -194,7 +267,7 @@ export function createChatwootEscalationAdapter(
           contactId = created.payload.contact.id;
         }
 
-        const convRes = await fetch(
+        const convRes = await fetchFn(
           `${remoteConfig.baseUrl}/api/v1/accounts/${remoteConfig.accountId}/conversations`,
           {
             method: "POST",
@@ -225,7 +298,7 @@ export function createChatwootEscalationAdapter(
           const transcript = parsed.recentMessages
             .map((m) => `[${m.role}] ${m.content}`)
             .join("\n");
-          const noteRes = await fetch(
+          const noteRes = await fetchFn(
             `${remoteConfig.baseUrl}/api/v1/accounts/${remoteConfig.accountId}/conversations/${cwConv.id}/messages`,
             {
               method: "POST",
@@ -245,6 +318,23 @@ export function createChatwootEscalationAdapter(
             logger.warn(
               { status: noteRes.status, conversationId: cwConv.id },
               "Failed to post private transcript note to Chatwoot",
+            );
+          }
+        }
+
+        if (parsed.attachments && parsed.attachments.length > 0) {
+          const attRes = await sendChatwootMessageWithAttachments({
+            fetchFn,
+            baseUrl: remoteConfig.baseUrl,
+            accountId: remoteConfig.accountId,
+            apiToken: remoteConfig.apiToken,
+            externalConversationId: cwConv.id,
+            content: `Visitor image attachments (${parsed.attachments.length})`,
+            attachments: parsed.attachments,
+          });
+          if (!attRes.ok) {
+            throw new Error(
+              `Failed to forward visitor attachments to Chatwoot (${attRes.status})`,
             );
           }
         }
@@ -271,6 +361,7 @@ export function createChatwootEscalationAdapter(
       workspaceId: string,
       externalConversationId: string,
       messageText: string,
+      attachments?: EscalationAttachment[],
     ): Promise<void> {
       assertWorkspaceId(workspaceId);
       if (!liveSyncEnabled) {
@@ -280,7 +371,25 @@ export function createChatwootEscalationAdapter(
       }
 
       if (remoteConfig) {
-        const res = await fetch(
+        if (attachments && attachments.length > 0) {
+          const attRes = await sendChatwootMessageWithAttachments({
+            fetchFn,
+            baseUrl: remoteConfig.baseUrl,
+            accountId: remoteConfig.accountId,
+            apiToken: remoteConfig.apiToken,
+            externalConversationId,
+            content: messageText,
+            attachments,
+          });
+          if (!attRes.ok) {
+            throw new Error(
+              `Failed to send Chatwoot message with attachments (${attRes.status})`,
+            );
+          }
+          return;
+        }
+
+        const res = await fetchFn(
           `${remoteConfig.baseUrl}/api/v1/accounts/${remoteConfig.accountId}/conversations/${externalConversationId}/messages`,
           {
             method: "POST",

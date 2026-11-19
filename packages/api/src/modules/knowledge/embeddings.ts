@@ -20,10 +20,23 @@ const DEFAULT_MODEL = "text-embedding-3-small";
 const DEFAULT_DIMENSIONS = 1536;
 const EMBED_TIMEOUT_MS = 10_000;
 
+export type OpenAIEmbedManyFn = (options: {
+  model: ReturnType<typeof openai.embedding>;
+  values: string[];
+  providerOptions?: { openai: { dimensions: number } };
+  abortSignal?: AbortSignal;
+}) => Promise<{
+  embeddings: number[][];
+  usage?: { tokens?: number };
+}>;
+
 export function createOpenAIEmbeddingProvider(
   modelName = DEFAULT_MODEL,
   dimensions = DEFAULT_DIMENSIONS,
+  deps: { embedManyFn?: OpenAIEmbedManyFn } = {},
 ): IEmbeddingProvider {
+  const embedManyImpl = deps.embedManyFn ?? embedMany;
+
   return {
     getDimensions: () => dimensions,
     async generateEmbeddings(
@@ -39,16 +52,26 @@ export function createOpenAIEmbeddingProvider(
       }
 
       const model = parsed.model ?? modelName;
+      const targetDimensions = parsed.dimensions ?? dimensions;
+      const includeDimensionsOption = model !== "text-embedding-ada-002";
 
       try {
-        const result = await embedMany({
+        const result = await embedManyImpl({
           model: openai.embedding(model),
           values: parsed.texts,
-          ...(parsed.dimensions !== undefined
-            ? { providerOptions: { openai: { dimensions: parsed.dimensions } } }
+          ...(includeDimensionsOption
+            ? { providerOptions: { openai: { dimensions: targetDimensions } } }
             : {}),
           abortSignal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
         });
+
+        for (const vec of result.embeddings) {
+          if (vec.length !== targetDimensions) {
+            throw new EmbeddingProviderError(
+              `Embedding dimension mismatch: expected ${targetDimensions}, got ${vec.length} from model ${model}`,
+            );
+          }
+        }
 
         const totalTokens = result.usage?.tokens ?? 0;
         return {

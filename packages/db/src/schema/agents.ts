@@ -1,5 +1,6 @@
 import { relations } from "drizzle-orm";
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -69,6 +70,7 @@ export const agent = pgTable(
     suggestedPrompts: jsonb().$type<string[]>(),
     businessHours: jsonb().$type<AgentBusinessHours>(),
     promptVariables: jsonb().$type<Record<string, string>>(),
+    visionEnabled: boolean().notNull().default(false),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()

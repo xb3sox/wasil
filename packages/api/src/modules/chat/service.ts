@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
-import { and, asc, desc, eq, inArray, ne, sql } from "@workspace/db";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "@workspace/db";
 import {
   agent,
   agentRelease,
@@ -12,6 +12,7 @@ import {
   dataSource,
   documentChunk,
   message,
+  messageAttachment,
   messageFeedback,
   messageSource,
   organization,
@@ -20,6 +21,7 @@ import {
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
+import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
@@ -29,18 +31,23 @@ import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
+import { downloadAttachmentFromStorage } from "./attachments";
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
-import { buildGroundedSystemPrompt } from "./prompt-builder";
+import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
 } from "./refusal-guard";
 
-import type { TraceSpanInput } from "../core/contracts";
+import type {
+  EscalationAttachment,
+  IEscalationProvider,
+  TraceSpanInput,
+} from "../core/contracts";
 import type { AgentBusinessHours } from "@workspace/db/schema";
 
 type AgentRow = typeof agent.$inferSelect;
@@ -61,6 +68,7 @@ export const chatStreamRequestSchema = z.object({
   visitorId: z.string().min(1).max(128).optional(),
   channel: z.enum(["playground", "widget", "hosted", "api"]).optional(),
   messages: z.array(incomingMessageSchema).min(1).max(50),
+  attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
   minScoreThreshold: z.number().min(0).max(1).optional(),
 });
 
@@ -80,6 +88,16 @@ export interface EnrichedCitationSource {
   similarityScore: number;
   sourceName: string | null;
   pageNumber: number | null;
+}
+
+export interface EnrichedMessageAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  visionSummary: string | null;
+  forwardedToChatwootAt: Date | null;
+  downloadUrl: string;
 }
 
 export async function assertAgentInWorkspace(
@@ -203,6 +221,7 @@ async function resolveActiveVersion(foundAgent: AgentRow) {
 
 export async function getEnrichedConversationMessages(input: {
   conversationId: string;
+  workspaceId?: string;
   afterMessageId?: string;
 }) {
   const allMsgs = await db
@@ -221,22 +240,40 @@ export async function getEnrichedConversationMessages(input: {
 
   const messageIds = msgs.map((m) => m.id);
   const sourcesByMessageId = new Map<string, EnrichedCitationSource[]>();
+  const attachmentsByMessageId = new Map<string, EnrichedMessageAttachment[]>();
 
   if (messageIds.length > 0) {
-    const sourceRows = await db
-      .select({
-        id: messageSource.id,
-        messageId: messageSource.messageId,
-        citationIndex: messageSource.citationIndex,
-        quotedContent: messageSource.quotedContent,
-        similarityScore: messageSource.similarityScore,
-        sourceName: dataSource.name,
-        pageNumber: documentChunk.pageNumber,
-      })
-      .from(messageSource)
-      .leftJoin(documentChunk, eq(documentChunk.id, messageSource.chunkId))
-      .leftJoin(dataSource, eq(dataSource.id, documentChunk.sourceId))
-      .where(inArray(messageSource.messageId, messageIds));
+    const attachmentConditions = [
+      eq(messageAttachment.conversationId, input.conversationId),
+      inArray(messageAttachment.messageId, messageIds),
+    ];
+    if (input.workspaceId) {
+      attachmentConditions.push(
+        eq(messageAttachment.workspaceId, input.workspaceId),
+      );
+    }
+
+    const [sourceRows, attachmentRows] = await Promise.all([
+      db
+        .select({
+          id: messageSource.id,
+          messageId: messageSource.messageId,
+          citationIndex: messageSource.citationIndex,
+          quotedContent: messageSource.quotedContent,
+          similarityScore: messageSource.similarityScore,
+          sourceName: dataSource.name,
+          pageNumber: documentChunk.pageNumber,
+        })
+        .from(messageSource)
+        .leftJoin(documentChunk, eq(documentChunk.id, messageSource.chunkId))
+        .leftJoin(dataSource, eq(dataSource.id, documentChunk.sourceId))
+        .where(inArray(messageSource.messageId, messageIds)),
+      db
+        .select()
+        .from(messageAttachment)
+        .where(and(...attachmentConditions))
+        .orderBy(asc(messageAttachment.createdAt)),
+    ]);
 
     for (const row of sourceRows) {
       const list = sourcesByMessageId.get(row.messageId) ?? [];
@@ -250,6 +287,24 @@ export async function getEnrichedConversationMessages(input: {
       });
       sourcesByMessageId.set(row.messageId, list);
     }
+
+    for (const row of attachmentRows) {
+      if (!row.messageId) continue;
+      const { url: downloadUrl } = await getSignedUrl({
+        path: row.storagePath,
+      });
+      const list = attachmentsByMessageId.get(row.messageId) ?? [];
+      list.push({
+        id: row.id,
+        filename: row.filename,
+        mimeType: row.mimeType,
+        sizeBytes: row.sizeBytes,
+        visionSummary: row.visionSummary,
+        forwardedToChatwootAt: row.forwardedToChatwootAt,
+        downloadUrl,
+      });
+      attachmentsByMessageId.set(row.messageId, list);
+    }
   }
 
   return msgs.map((m) => ({
@@ -257,6 +312,7 @@ export async function getEnrichedConversationMessages(input: {
     sources: (sourcesByMessageId.get(m.id) ?? []).sort(
       (a, b) => a.citationIndex - b.citationIndex,
     ),
+    attachments: attachmentsByMessageId.get(m.id) ?? [],
   }));
 }
 
@@ -496,13 +552,28 @@ export async function executeGroundedChatTurn(input: {
   requireVisitorToken?: boolean;
   channel: "playground" | "widget" | "hosted" | "api";
   conversationId?: string;
+  attachmentIds?: string[];
   minScoreThreshold?: number;
   messages: Array<z.infer<typeof incomingMessageSchema>>;
   abortSignal?: AbortSignal;
   currentTime?: Date;
+  chatwootAdapter?: IEscalationProvider;
+  downloadAttachmentBuffer?: (
+    storagePath: string,
+  ) => Promise<Buffer | undefined>;
 }): Promise<Response> {
   const start = Date.now();
   const activeVersion = await resolveActiveVersion(input.foundAgent);
+  const uniqueAttachmentIds = input.attachmentIds
+    ? [...new Set(input.attachmentIds)]
+    : [];
+
+  if (uniqueAttachmentIds.length > 0 && !input.conversationId) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Conversation is required when referencing uploaded attachments",
+    });
+  }
 
   const normalizedHistory = input.messages
     .map((m) => ({
@@ -532,6 +603,7 @@ export async function executeGroundedChatTurn(input: {
   let convId: string;
   let effectiveVisitorId: string;
   let existingStatus: string | undefined;
+  let matchedAttachments: Array<typeof messageAttachment.$inferSelect> = [];
 
   if (input.conversationId) {
     const [existingConv] = await db
@@ -603,6 +675,33 @@ export async function executeGroundedChatTurn(input: {
         }));
     }
 
+    if (uniqueAttachmentIds.length > 0) {
+      matchedAttachments = await db
+        .select()
+        .from(messageAttachment)
+        .where(
+          and(
+            inArray(messageAttachment.id, uniqueAttachmentIds),
+            eq(messageAttachment.workspaceId, input.workspaceId),
+            eq(messageAttachment.agentId, input.foundAgent.id),
+            eq(messageAttachment.conversationId, existingConv.id),
+          ),
+        );
+      if (matchedAttachments.length !== uniqueAttachmentIds.length) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "One or more attachments do not belong to this conversation",
+        });
+      }
+      if (matchedAttachments.some((att) => att.messageId !== null)) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "attachment.already_linked",
+          message:
+            "One or more attachments are already linked to another message",
+        });
+      }
+    }
+
     convId = existingConv.id;
     effectiveVisitorId = existingConv.visitorId;
     existingStatus = existingConv.status;
@@ -625,11 +724,37 @@ export async function executeGroundedChatTurn(input: {
     effectiveVisitorId,
   );
 
-  await db.insert(message).values({
-    conversationId: convId,
-    senderType: "visitor",
-    content: latestUserMessage.content,
-  });
+  const [savedVisitorMsg] = await db
+    .insert(message)
+    .values({
+      conversationId: convId,
+      senderType: "visitor",
+      content: latestUserMessage.content,
+    })
+    .returning({ id: message.id });
+
+  if (savedVisitorMsg && matchedAttachments.length > 0) {
+    const linked = await db
+      .update(messageAttachment)
+      .set({ messageId: savedVisitorMsg.id })
+      .where(
+        and(
+          eq(messageAttachment.workspaceId, input.workspaceId),
+          eq(messageAttachment.conversationId, convId),
+          inArray(messageAttachment.id, uniqueAttachmentIds),
+          isNull(messageAttachment.messageId),
+        ),
+      )
+      .returning({ id: messageAttachment.id });
+
+    if (linked.length !== uniqueAttachmentIds.length) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "attachment.already_linked",
+        message:
+          "One or more attachments are already linked to another message",
+      });
+    }
+  }
 
   if (existingStatus !== "escalated") {
     const businessHoursCheck = evaluateBusinessHours(
@@ -665,16 +790,81 @@ export async function executeGroundedChatTurn(input: {
     const [mapping] = await db
       .select()
       .from(chatwootMapping)
-      .where(eq(chatwootMapping.conversationId, convId))
+      .where(
+        and(
+          eq(chatwootMapping.conversationId, convId),
+          eq(chatwootMapping.workspaceId, input.workspaceId),
+        ),
+      )
       .limit(1);
 
     if (mapping) {
-      const adapter = createDefaultChatwootAdapter();
-      await adapter.sendMessage(
-        input.workspaceId,
-        mapping.chatwootConversationId,
-        latestUserMessage.content,
-      );
+      const adapter = input.chatwootAdapter ?? createDefaultChatwootAdapter();
+      const downloadFn =
+        input.downloadAttachmentBuffer ?? downloadAttachmentFromStorage;
+
+      const claimedForForward =
+        matchedAttachments.length > 0
+          ? await db
+              .update(messageAttachment)
+              .set({ forwardedToChatwootAt: new Date() })
+              .where(
+                and(
+                  eq(messageAttachment.workspaceId, input.workspaceId),
+                  eq(messageAttachment.conversationId, convId),
+                  inArray(
+                    messageAttachment.id,
+                    matchedAttachments.map((a) => a.id),
+                  ),
+                  isNull(messageAttachment.forwardedToChatwootAt),
+                ),
+              )
+              .returning()
+          : [];
+
+      try {
+        const escalationAttachments: EscalationAttachment[] =
+          claimedForForward.length > 0
+            ? await Promise.all(
+                claimedForForward.map(async (att) => {
+                  const [{ url }, buf] = await Promise.all([
+                    getSignedUrl({ path: att.storagePath }),
+                    downloadFn(att.storagePath),
+                  ]);
+                  return {
+                    filename: att.filename,
+                    mimeType: att.mimeType,
+                    sizeBytes: att.sizeBytes,
+                    downloadUrl: url,
+                    ...(buf ? { buffer: buf } : {}),
+                  };
+                }),
+              )
+            : [];
+
+        await adapter.sendMessage(
+          input.workspaceId,
+          mapping.chatwootConversationId,
+          latestUserMessage.content,
+          escalationAttachments.length > 0 ? escalationAttachments : undefined,
+        );
+      } catch (error) {
+        if (claimedForForward.length > 0) {
+          await db
+            .update(messageAttachment)
+            .set({ forwardedToChatwootAt: null })
+            .where(
+              and(
+                eq(messageAttachment.workspaceId, input.workspaceId),
+                inArray(
+                  messageAttachment.id,
+                  claimedForForward.map((a) => a.id),
+                ),
+              ),
+            );
+        }
+        throw error;
+      }
     }
 
     const ackText = "Your message has been sent to our human support team.";
@@ -813,6 +1003,20 @@ export async function executeGroundedChatTurn(input: {
 
   const modelName = activeVersion?.modelName ?? "gpt-4o-mini";
   const gateway = createDefaultModelGateway();
+  const visionSummaries = matchedAttachments
+    .filter(
+      (att) =>
+        typeof att.visionSummary === "string" &&
+        att.visionSummary.trim().length > 0,
+    )
+    .map(
+      (att) =>
+        `- ${escapeXmlText(att.filename)} (${escapeXmlText(att.mimeType)}): ${escapeXmlText(att.visionSummary?.trim() ?? "")}`,
+    );
+  const userMessageWithAttachments =
+    visionSummaries.length > 0
+      ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
+      : latestUserMessage.content;
 
   const streamOutput = await gateway.streamText({
     workspaceId: input.workspaceId,
@@ -823,7 +1027,7 @@ export async function executeGroundedChatTurn(input: {
     systemInstructions,
     messages: [
       ...priorHistory,
-      { role: "user", content: latestUserMessage.content },
+      { role: "user", content: userMessageWithAttachments },
     ],
     abortSignal: input.abortSignal,
     onFinish: async ({
@@ -947,6 +1151,10 @@ export async function executeConversationEscalation(input: {
   visitorEmail?: string;
   visitorName?: string;
   availableAgentsOverride?: number;
+  chatwootAdapter?: IEscalationProvider;
+  downloadAttachmentBuffer?: (
+    storagePath: string,
+  ) => Promise<Buffer | undefined>;
 }) {
   const [conv] = await db
     .select()
@@ -978,11 +1186,17 @@ export async function executeConversationEscalation(input: {
     const [existingMapping] = await db
       .select()
       .from(chatwootMapping)
-      .where(eq(chatwootMapping.conversationId, conv.id))
+      .where(
+        and(
+          eq(chatwootMapping.conversationId, conv.id),
+          eq(chatwootMapping.workspaceId, input.workspaceId),
+        ),
+      )
       .limit(1);
 
-    const avail = await createDefaultChatwootAdapter(
-      input.availableAgentsOverride,
+    const avail = await (
+      input.chatwootAdapter ??
+      createDefaultChatwootAdapter(input.availableAgentsOverride)
     ).checkAvailability(input.workspaceId);
 
     return {
@@ -996,12 +1210,26 @@ export async function executeConversationEscalation(input: {
     };
   }
 
-  const recentRows = await db
-    .select()
-    .from(message)
-    .where(eq(message.conversationId, conv.id))
-    .orderBy(desc(message.createdAt), desc(message.id))
-    .limit(5);
+  const [recentRows, unforwardedAttachments] = await Promise.all([
+    db
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, conv.id))
+      .orderBy(desc(message.createdAt), desc(message.id))
+      .limit(5),
+    db
+      .select()
+      .from(messageAttachment)
+      .where(
+        and(
+          eq(messageAttachment.workspaceId, input.workspaceId),
+          eq(messageAttachment.agentId, input.agentId),
+          eq(messageAttachment.conversationId, conv.id),
+          isNull(messageAttachment.forwardedToChatwootAt),
+        ),
+      )
+      .orderBy(asc(messageAttachment.createdAt)),
+  ]);
 
   const recentMessages = [...recentRows].reverse().map((m) => ({
     role: m.senderType,
@@ -1009,7 +1237,30 @@ export async function executeConversationEscalation(input: {
     timestamp: m.createdAt,
   }));
 
-  const adapter = createDefaultChatwootAdapter(input.availableAgentsOverride);
+  const downloadFn =
+    input.downloadAttachmentBuffer ?? downloadAttachmentFromStorage;
+  const handoffAttachments: EscalationAttachment[] =
+    unforwardedAttachments.length > 0
+      ? await Promise.all(
+          unforwardedAttachments.map(async (att) => {
+            const [{ url }, buf] = await Promise.all([
+              getSignedUrl({ path: att.storagePath }),
+              downloadFn(att.storagePath),
+            ]);
+            return {
+              filename: att.filename,
+              mimeType: att.mimeType,
+              sizeBytes: att.sizeBytes,
+              downloadUrl: url,
+              ...(buf ? { buffer: buf } : {}),
+            };
+          }),
+        )
+      : [];
+
+  const adapter =
+    input.chatwootAdapter ??
+    createDefaultChatwootAdapter(input.availableAgentsOverride);
   const handoff = await adapter.createHandoff({
     workspaceId: input.workspaceId,
     conversationId: conv.id,
@@ -1019,6 +1270,9 @@ export async function executeConversationEscalation(input: {
       name: input.visitorName,
     },
     recentMessages,
+    ...(handoffAttachments.length > 0
+      ? { attachments: handoffAttachments }
+      : {}),
     reason: input.reason,
   });
 
@@ -1074,6 +1328,21 @@ export async function executeConversationEscalation(input: {
       senderType: "agent",
       content: statusText,
     });
+
+    if (unforwardedAttachments.length > 0) {
+      await tx
+        .update(messageAttachment)
+        .set({ forwardedToChatwootAt: new Date() })
+        .where(
+          and(
+            eq(messageAttachment.workspaceId, input.workspaceId),
+            inArray(
+              messageAttachment.id,
+              unforwardedAttachments.map((a) => a.id),
+            ),
+          ),
+        );
+    }
   });
 
   return {

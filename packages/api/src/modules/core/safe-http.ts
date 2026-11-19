@@ -15,6 +15,10 @@ const SENSITIVE_HEADERS = new Set([
   "cookie",
   "proxy-authorization",
 ]);
+const METHOD_DOWNGRADE_REMOVE_HEADERS = new Set([
+  "content-length",
+  "content-type",
+]);
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MAX_REDIRECTS = 5;
@@ -226,12 +230,13 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
   return true;
 }
 
-function matchesHostPattern(hostname: string, pattern: string): boolean {
+export function matchesHostPattern(hostname: string, pattern: string): boolean {
   const normalizedHost = hostname.trim().replace(/\.+$/, "").toLowerCase();
   const normalizedPattern = pattern.trim().replace(/\.+$/, "").toLowerCase();
   if (!normalizedPattern) return false;
   if (normalizedPattern.startsWith("*.")) {
     const suffix = normalizedPattern.slice(2);
+    if (!suffix || !suffix.includes(".")) return false;
     return normalizedHost === suffix || normalizedHost.endsWith(`.${suffix}`);
   }
   return normalizedHost === normalizedPattern;
@@ -383,7 +388,10 @@ async function defaultNodeRequestImpl(
       .replace(/^\[|\]$/g, "")
       .replace(/\.+$/, "");
 
-    const baseHeaders: Record<string, string> = { ...input.headers };
+    const baseHeaders = stripHeadersByName(
+      input.headers,
+      new Set(["content-length"]),
+    );
     if (input.body !== undefined) {
       baseHeaders["content-length"] = String(
         Buffer.byteLength(input.body, "utf8"),
@@ -432,6 +440,7 @@ async function defaultNodeRequestImpl(
       let totalBytes = 0;
 
       res.on("data", (chunk: Buffer) => {
+        if (settled) return;
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         totalBytes += buf.byteLength;
         if (totalBytes > input.maxBytes) {
@@ -492,12 +501,13 @@ function getHeaderSingleValue(
   return value;
 }
 
-function stripSensitiveHeaders(
+function stripHeadersByName(
   headers: Record<string, string>,
+  namesToRemove: Set<string>,
 ): Record<string, string> {
   const cleaned: Record<string, string> = {};
   for (const [k, v] of Object.entries(headers)) {
-    if (!SENSITIVE_HEADERS.has(k.toLowerCase())) {
+    if (!namesToRemove.has(k.toLowerCase())) {
       cleaned[k] = v;
     }
   }
@@ -624,7 +634,7 @@ export async function safeHttpRequest(
       }
 
       if (nextUrl.origin !== validated.url.origin) {
-        currentHeaders = stripSensitiveHeaders(currentHeaders);
+        currentHeaders = stripHeadersByName(currentHeaders, SENSITIVE_HEADERS);
       }
 
       if (
@@ -634,8 +644,10 @@ export async function safeHttpRequest(
       ) {
         currentMethod = "GET";
         currentBody = undefined;
-        delete currentHeaders["content-length"];
-        delete currentHeaders["content-type"];
+        currentHeaders = stripHeadersByName(
+          currentHeaders,
+          METHOD_DOWNGRADE_REMOVE_HEADERS,
+        );
       }
 
       currentRawUrl = nextUrl.toString();

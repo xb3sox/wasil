@@ -8,6 +8,14 @@ export const escalationCustomerSchema = z.object({
   name: z.string().optional(),
 });
 
+export const escalationAttachmentSchema = z.object({
+  filename: z.string().min(1),
+  mimeType: z.string().min(1),
+  sizeBytes: z.number().int().positive(),
+  downloadUrl: z.string().url().optional(),
+  buffer: z.instanceof(Buffer).optional(),
+});
+
 export const escalationHandoffInputSchema = z.object({
   workspaceId: workspaceIdSchema,
   conversationId: z.string().min(1),
@@ -19,6 +27,7 @@ export const escalationHandoffInputSchema = z.object({
       timestamp: z.date(),
     }),
   ),
+  attachments: z.array(escalationAttachmentSchema).max(20).optional(),
   reason: z.enum(["user_request", "frustration_detected", "unsupported_query"]),
 });
 
@@ -35,6 +44,7 @@ export const escalationAvailabilitySchema = z.object({
   onlineAgents: z.number().int().nonnegative(),
 });
 
+export type EscalationAttachment = z.infer<typeof escalationAttachmentSchema>;
 export type EscalationCustomer = z.infer<typeof escalationCustomerSchema>;
 export type EscalationHandoffInput = z.infer<
   typeof escalationHandoffInputSchema
@@ -55,6 +65,7 @@ export interface IEscalationProvider {
     workspaceId: string,
     externalConversationId: string,
     message: string,
+    attachments?: EscalationAttachment[],
   ): Promise<void>;
   verifyWebhookSignature(
     signature: string,

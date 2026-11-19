@@ -48,6 +48,7 @@ import {
 import { ingestInlineKnowledgeSource } from "../knowledge/indexer";
 import { knowledgeRouter } from "../knowledge/router";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
+import { toolsRouter } from "../tools/router";
 
 const createAgentSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -159,6 +160,7 @@ const updateAgentSchema = z.object({
     .optional(),
   businessHours: agentBusinessHoursSchema.optional(),
   promptVariables: promptVariablesRecordSchema.optional(),
+  visionEnabled: z.boolean().optional(),
 });
 
 const onboardingWizardSchema = z.object({
@@ -642,6 +644,10 @@ export const agentsRouter = new Hono()
               body.promptVariables !== undefined
                 ? body.promptVariables
                 : found.promptVariables,
+            visionEnabled:
+              body.visionEnabled !== undefined
+                ? body.visionEnabled
+                : found.visionEnabled,
           })
           .where(eq(agent.id, found.id))
           .returning();
@@ -1298,4 +1304,5 @@ export const agentsRouter = new Hono()
     },
   )
   .route("/:agentId/sources", knowledgeRouter)
-  .route("/:agentId/chat", chatRouter);
+  .route("/:agentId/chat", chatRouter)
+  .route("/:agentId/tools", toolsRouter);

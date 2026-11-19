@@ -291,6 +291,9 @@ export const knowledgeRouter = new Hono()
         });
       }
 
+      // Fail fast with 402 if workspace storage is already at/above quota before crawling
+      await assertWorkspaceStorageQuota(workspaceId, 1);
+
       const effectiveMaxPages = Math.min(body.maxPages, limits.maxCrawlPages);
 
       const crawlResult = await crawlWebsite({
@@ -662,6 +665,15 @@ export const knowledgeRouter = new Hono()
           });
         }
 
+        const prevBytes =
+          typeof source.metadata?.sizeBytes === "number"
+            ? source.metadata.sizeBytes
+            : 0;
+        const deltaBytes = Math.max(0, contentBuffer.byteLength - prevBytes);
+        if (deltaBytes > 0) {
+          await assertWorkspaceStorageQuota(workspaceId, deltaBytes);
+        }
+
         const [job] = await db
           .insert(ingestionJob)
           .values({
@@ -681,15 +693,6 @@ export const knowledgeRouter = new Hono()
             : source.type === "qa"
               ? "application/x-qa+json"
               : "text/plain";
-
-        const prevBytes =
-          typeof source.metadata?.sizeBytes === "number"
-            ? source.metadata.sizeBytes
-            : 0;
-        const deltaBytes = Math.max(0, contentBuffer.byteLength - prevBytes);
-        if (deltaBytes > 0) {
-          await assertWorkspaceStorageQuota(workspaceId, deltaBytes);
-        }
 
         const outcome = await processSourceIngestion({
           workspaceId,
