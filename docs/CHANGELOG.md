@@ -1,3 +1,38 @@
+## [ISSUE-114] — 2026-11-19 — Documentation audit & streamline: essential core files only (CLOSED)
+
+- **Audited by a 2-agent team** (read-only): content classifier (KEEP/MERGE/DELETE
+  verdict per file, duplication + staleness analysis) and cross-reference mapper
+  (every doc path reference in src/scripts/tests/CI/state.json/issues — the
+  safety net for every move).
+- **Deleted byte-identical duplicates**: `issues/COVERAGE_MATRIX.md` and
+  `issues/REPOSITORY_ASSESSMENT.md` (md5-identical to the frozen
+  `docs/archive/` copies); ISSUE-036's reference repointed to the archive copy.
+- **Deleted 99 unreferenced `audit/*.png`** (~10MB freed; 34MB → 24MB. Keep-set
+  derived from every glob/brace/exact reference in mission/state.json, issues/,
+  docs/ — mission-*, issue-108/109-*, landing-v2-*, v2-*, wave-f-*, 8 named
+  wave-r-*/b4b/landing-current; all 3 evidence subdirs kept; an initial
+  regex flaw wrongly caught 8 named files — caught in pre-commit review and
+  restored, final count cross-checked against the independent auditor's 99).
+- **Archived closed-issue one-off reports** (docs/ → docs/archive/):
+  `multi-instance-audit.md` (017 — constraints live in D22/D31),
+  `shadcn-mission-report.md` (084 — rules consolidated into AGENTS.md/D24/D25),
+  `help-content-map.md` (maps a corpus ISSUE-107 deleted),
+  `i18n-server-messages.md` (commit-pinned snapshot, self-drifting).
+- **Archived ISSUE-104 specs** (root → docs/archive/): `UX-RESEARCH.md` +
+  `DESIGN-DECISIONS.md`. The living **honesty law** extracted first into the new
+  compact **`docs/marketing-honesty.md`** (binding claim table + standing
+  rules; update-in-same-change rule for ISSUE-027/028/029/030).
+- **Archived agent working notes**: `agent-ctx/*.md` →
+  `docs/archive/agent-ctx-2026-11/` (established pattern); empty dir removed.
+- **10 code comments repointed** (hero, site-header, proof-band, showcase,
+  features, how-it-works, globals.css) → `docs/marketing-honesty.md` or the
+  archive copies — zero dangling references.
+- **Maps refreshed**: README docs map (honesty-law row added, ADR index
+  corrected to D1–D35), `docs/TASKS.md` verification block (i18n 1662,
+  tracker next-free 115), issues/README next-free line + master-index row.
+- **Verification**: tracker:verify PASS · mission:reconcile no-drift ·
+  verify exit 0 (392/2 todo) · i18n 1662=1662 · browser smoke clean.
+
 ## [ISSUE-113] — 2026-11-19 — Landing review pass 3: ultra-short copy + visual-first sections (CLOSED)
 
 - **Reviewed by a 2-agent team** (user directive: "review with agents and

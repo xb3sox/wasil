@@ -192,7 +192,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           {NAV_ITEMS.map((item) => {
             const active = activeId === item.id;
             return (
-              // Real anchors (UX-RESEARCH §6.5 / O5): href="#id" makes every
+              // Real anchors (docs/archive/UX-RESEARCH.md §6.5 / O5): href="#id" makes every
               // section deep-linkable — middle-click, cmd-click and the no-JS
               // fallback all use native hash navigation. Plain left-clicks are
               // still intercepted for the smooth scroll + focus handoff

@@ -31,9 +31,10 @@ Unit tests are pure; integration tests invoke route handlers as direct function 
 | Doc | Purpose |
 |---|---|
 | `AGENTS.md` | **AI-agent entry point** — stack, commands, sandbox law, conventions (shared standard; `CLAUDE.md` points to it) |
-| `docs/decisions/DECISIONS.md` | Decision log (ADR-style, indexed D1–D28; root stub keeps old links alive) |
+| `docs/decisions/DECISIONS.md` | Decision log (ADR-style, indexed D1–D35; root stub keeps old links alive) |
 | `docs/TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
 | `docs/CHANGELOG.md` | Changelog (Keep-a-Changelog style) + standing verification results |
+| `docs/marketing-honesty.md` | Binding marketing honesty law — claim table (WhatsApp/payments/ZATCA/PDPL/testimonials/stats) + standing rules |
 | `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |
 | `docs/runbooks/` | Production runbooks — 5 scenarios (server-down, memory-pressure, gateway-5xx, db-locked-migration, rollback) |
 | `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots |

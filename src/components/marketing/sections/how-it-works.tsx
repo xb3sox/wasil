@@ -177,7 +177,7 @@ function PublishMock() {
 export function HowItWorks() {
   const { t } = useI18n();
   return (
-    /* Contrast band (DESIGN-DECISIONS §1.1): full bg-muted + border-y
+    /* Contrast band (docs/archive/DESIGN-DECISIONS.md §1.1): full bg-muted + border-y
        hairlines — REV-B #2: the old /40 tint was imperceptible in light
        mode, so the paper→band→paper alternation read as one long paper run.
        A MAJOR beat in the page rhythm (kept at py-20/28 while neighbors

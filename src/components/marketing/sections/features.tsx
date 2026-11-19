@@ -34,7 +34,8 @@ import { fmtNumber } from "@/lib/format";
 import { IconTile, LangPill, Reveal, SECTION_WRAP, SectionHead, SourceChips, TILE_SURFACE } from "./shared";
 
 // Show-tile surface for the two "show, don't tell" tiles (outcomes funnel +
-// bilingual demo): the rare .feature-ring decoration (DESIGN-DECISIONS §1.1 —
+// bilingual demo): the rare .feature-ring decoration (docs/archive/
+// DESIGN-DECISIONS.md §1.1 —
 // hero-adjacent showcase tiles only; 2 of 6 tiles here keeps it rare). The
 // utility paints its own 1px transparent border + card fill via `background`,
 // so TILE_SURFACE's `border bg-card` pair must NOT be layered on top of it.

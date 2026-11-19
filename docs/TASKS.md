@@ -76,11 +76,11 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 - [x] Automated regression suite (ISSUE-031): vitest, green via `bun run test`
 
 ## Verification (executed)
-- `bun run verify` → exit 0: 392 passed, 2 todo (vitest; refreshed 2026-11-18 with ISSUE-110: playground-isolation, mission-route matrix, funnel-events suites — original run recorded 139; FINAL-QA re-verified after funnel-truth + demo-labeling + touch-target fixes)
+- `bun run verify` → exit 0: 392 passed, 2 todo (vitest; refreshed 2026-11-19 with ISSUE-110/113 suites — original run recorded 139; ISSUE-114 re-verified after docs streamline)
 - `bunx tsc --noEmit` → 0 errors (project code)
 - `bun run lint` → 0 errors (20 pre-existing warnings: no-console in scripts + 2 known)
-- `bun run i18n:check` → 1649 AR = 1649 EN (FINAL-QA added toast.demoChip pair, 2026-11-18)
-- `bun run tracker:verify` → PASS (109 index rows, next-free ISSUE-111; ISSUE-108/109 rows repaired in ISSUE-110)
+- `bun run i18n:check` → 1662 AR = 1662 EN (ISSUE-113 copy compression, 2026-11-19; re-verified untouched in ISSUE-114)
+- `bun run tracker:verify` → PASS (110 index rows incl. ISSUE-114, next-free ISSUE-115; ISSUE-108/109 rows repaired in ISSUE-110, dups removed in ISSUE-114)
 - API E2E (curl, rounds 1–10): auth/demo-login/me, agents CRUD, knowledge, conversations + handoff, leads, appointments, analytics, usage, billing, channels + WhatsApp simulate, audit, onboarding → all 200 with correct tenant scoping
 - Streaming E2E: widget + playground SSE — Arabic delta streaming char-perfect
 - Browser E2E (Agent Browser): ISSUE-110 pass (audit/mission-110/, 25 evidence files) — landing AR 375/1440, widget AR chrome, login 44px fields, wizard draft-resume golden path, analytics journey card (AR+EN), leads single-control rows, honest billing banner, inbox copy-aria + 44px note switch, Mission Control platform-admin gating + bidi token, toast top-center; FINAL-QA pass (audit/final-qa/) — dual-agent audit (zero P0s), demo chip AR/EN desktop + mobile drawer, analytics caption AR/EN light/dark/mobile, 375px inbox chat/details 44px touch targets DOM-verified with zero overflow, widget handshake → conversation_started live emission verified end-to-end; earlier pass: landing → demo login → onboarding → inbox takeover → playground → analytics → channels → mobile (390px) → sign-out

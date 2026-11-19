@@ -9,8 +9,8 @@
 // pausable marquee retired with them (nothing moves → the WCAG 2.2.2
 // pause machinery is no longer needed, and the motion budget calms down).
 //
-// Honesty law (UX-RESEARCH §2): stat values stay TEXTUAL capability facts —
-// no count-up, no fabricated traction numerals.
+// Honesty law (docs/marketing-honesty.md): stat values stay TEXTUAL
+// capability facts — no count-up, no fabricated traction numerals.
 
 import { Clock, Languages, MousePointerClick, Timer } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
@@ -34,7 +34,8 @@ const FACTS = [
 export function ProofBand() {
   const { t } = useI18n();
   return (
-    /* Contrast band rhythm (DESIGN-DECISIONS §1.1): one bg-muted/40 band
+    /* Contrast band rhythm (docs/archive/DESIGN-DECISIONS.md §1.1): one
+       bg-muted/40 band
        between the paper hero and the features section, bordered with
        hairlines; the hero's own fade line hands off at the top edge. A
        strip, not a full section — py-10/12 keeps it one glance tall. */

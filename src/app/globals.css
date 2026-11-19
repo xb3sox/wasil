@@ -251,7 +251,7 @@
   [dir="rtl"] .flip-rtl {
     transform: scaleX(-1);
   }
-  /* Marketing redesign (DESIGN-DECISIONS §1.1): one rare decoration for
+  /* Marketing redesign (docs/archive/DESIGN-DECISIONS.md §1.1): one rare decoration for
      hero-adjacent showcase tiles — a 1px gradient ring built from brand
      tokens (color-mix, no new hue). Purely presentational; reduced-motion
      irrelevant (no animation). */

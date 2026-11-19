@@ -106,5 +106,5 @@ grep -n "D1[0-9]\|D[1-9]" DECISIONS.md | tail -5   # ADR log current
   issue; a false go is a failure. Checklist is the single source future gates
   re-run — keep it regenerable from this issue's text.
 - Related: everything. Directly aggregates 004, 009, 011, 012, 013, 014, 016,
-  021, 025, 031, 032, 033, 034; read `REPOSITORY_ASSESSMENT.md` do-not-regress
+  021, 025, 031, 032, 033, 034; read `docs/archive/REPOSITORY_ASSESSMENT.md` do-not-regress
   list before judging item 4.

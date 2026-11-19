@@ -14,8 +14,8 @@ import { openDemoWidget } from "./sections/shared";
 // promise (trustReady), the bilingual differentiator (trustBilingual), the
 // no-code mechanism (trustNoCode). trustNoCard is DROPPED here — it repeats
 // verbatim in FinalCta; trial/pricing facts are owned by the proof band and
-// the pricing section (no duplicate adjacency, UX-RESEARCH §6.3). Dict keys
-// stay untouched.
+// the pricing section (no duplicate adjacency, docs/archive/UX-RESEARCH.md
+// §6.3). Dict keys stay untouched.
 const TRUST_KEYS = [
   "landing.trustReady",
   "landing.trustBilingual",
@@ -100,9 +100,11 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 ? // Arabic: glyph density earns the xl 6xl step-up (still ~3
                   // lines) but NOT the 7xl step — at 72px it stacks 4-5 lines
                   // in the lg column. Leading stays loose: tightening would
-                  // collide diacritics (390px AR wrap audit, UX-RESEARCH §6).
+                  // collide diacritics (390px AR wrap audit, docs/archive/
+                  // UX-RESEARCH.md §6).
                   "leading-[1.35] tracking-normal xl:text-6xl"
-                : // W1 display scale (DESIGN-DECISIONS §1.1): EN takes the full
+                : // W1 display scale (docs/archive/DESIGN-DECISIONS.md §1.1):
+                  // EN takes the full
                   // 4xl→7xl staircase — text-pretty + the smaller text-base
                   // sub keep the CTAs inside the first screen at lg/xl.
                   "leading-[1.15] tracking-tight lg:text-6xl xl:text-7xl",
