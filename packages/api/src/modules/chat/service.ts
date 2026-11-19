@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
-import { asc, and, desc, eq, inArray } from "@workspace/db";
+import { and, asc, desc, eq, inArray, ne, sql } from "@workspace/db";
 import {
   agent,
   agentRelease,
@@ -12,7 +12,10 @@ import {
   dataSource,
   documentChunk,
   message,
+  messageFeedback,
   messageSource,
+  organization,
+  unresolvedInquiry,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -37,6 +40,7 @@ import {
 } from "./refusal-guard";
 
 import type { TraceSpanInput } from "../core/contracts";
+import type { AgentBusinessHours } from "@workspace/db/schema";
 
 type AgentRow = typeof agent.$inferSelect;
 
@@ -255,6 +259,234 @@ export async function getEnrichedConversationMessages(input: {
   }));
 }
 
+const PROMPT_VARIABLE_REGEX = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
+const BUILTIN_PROMPT_VARIABLES = new Set(["company_name"]);
+
+const WEEKDAY_TO_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+const DEFAULT_OUT_OF_HOURS_MESSAGE =
+  "We are currently outside of business hours. Please leave your contact details and we will follow up soon.";
+
+export function extractPromptVariables(template: string): string[] {
+  const seen = new Set<string>();
+  const matches = template.matchAll(PROMPT_VARIABLE_REGEX);
+  for (const match of matches) {
+    const key = match[1];
+    if (key) {
+      seen.add(key);
+    }
+  }
+  return [...seen];
+}
+
+export function findUnknownPromptVariables(
+  template: string,
+  variables?: Record<string, string> | null,
+): string[] {
+  const nonEmptyKeys = Object.entries(variables ?? {})
+    .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
+    .map(([key]) => key);
+  const defined = new Set([...BUILTIN_PROMPT_VARIABLES, ...nonEmptyKeys]);
+  return extractPromptVariables(template).filter((key) => !defined.has(key));
+}
+
+export function interpolatePromptVariables(
+  template: string,
+  variables: Record<string, string | undefined>,
+): string {
+  return template.replaceAll(PROMPT_VARIABLE_REGEX, (full, key: string) => {
+    const value = variables[key]?.trim();
+    return typeof value === "string" && value.length > 0 ? value : full;
+  });
+}
+
+function parseHHMM(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours === 24 && minutes === 0) {
+    return 24 * 60;
+  }
+  if (
+    !Number.isInteger(hours) ||
+    !Number.isInteger(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return null;
+  }
+  return hours * 60 + minutes;
+}
+
+export function evaluateBusinessHours(
+  businessHours: AgentBusinessHours | null | undefined,
+  now: Date = new Date(),
+): { isOpen: boolean; outOfHoursMessage?: string } {
+  if (!businessHours || !businessHours.enabled) {
+    return { isOpen: true };
+  }
+
+  const outOfHoursMessage =
+    businessHours.outOfHoursMessage?.trim() || DEFAULT_OUT_OF_HOURS_MESSAGE;
+
+  if (businessHours.schedule.length === 0) {
+    return { isOpen: false, outOfHoursMessage };
+  }
+
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: businessHours.timezone || "UTC",
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  } catch {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: "UTC",
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  }
+
+  const parts = formatter.formatToParts(now);
+  const weekdayLabel = parts.find((p) => p.type === "weekday")?.value ?? "Mon";
+  const rawHour = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+
+  const dayOfWeek = WEEKDAY_TO_INDEX[weekdayLabel] ?? 1;
+  const currentMinutes = hour * 60 + minute;
+
+  const isWithinSlot = businessHours.schedule.some((slot) => {
+    if (slot.dayOfWeek !== dayOfWeek) return false;
+    const startMin = parseHHMM(slot.startTime);
+    const endMin = parseHHMM(slot.endTime);
+    if (startMin === null || endMin === null || startMin >= endMin) {
+      return false;
+    }
+    return currentMinutes >= startMin && currentMinutes < endMin;
+  });
+
+  if (isWithinSlot) {
+    return { isOpen: true };
+  }
+
+  return { isOpen: false, outOfHoursMessage };
+}
+
+export async function recordUnresolvedInquiry(input: {
+  workspaceId: string;
+  agentId: string;
+  conversationId: string;
+  question: string;
+}): Promise<void> {
+  const trimmed = input.question.trim();
+  if (trimmed.length === 0) return;
+
+  const normalizedQuestion = trimmed
+    .toLowerCase()
+    .replaceAll(/\s+/g, " ")
+    .slice(0, 500);
+  const sampleQuestion = trimmed.slice(0, 1000);
+  const now = new Date();
+
+  await db
+    .insert(unresolvedInquiry)
+    .values({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      normalizedQuestion,
+      sampleQuestion,
+      occurrenceCount: 1,
+      lastConversationId: input.conversationId,
+      status: "open",
+      lastSeenAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [unresolvedInquiry.agentId, unresolvedInquiry.normalizedQuestion],
+      set: {
+        occurrenceCount: sql`${unresolvedInquiry.occurrenceCount} + 1`,
+        sampleQuestion,
+        lastConversationId: input.conversationId,
+        status: "open",
+        resolvedSourceId: null,
+        lastSeenAt: now,
+      },
+    });
+}
+
+export const messageFeedbackInputSchema = z.object({
+  rating: z.enum(["up", "down"]),
+  comment: z.string().trim().max(1000).optional(),
+});
+
+export async function submitMessageFeedback(input: {
+  workspaceId: string;
+  agentId: string;
+  conversationId: string;
+  messageId: string;
+  rating: "up" | "down";
+  comment?: string;
+}) {
+  const [msg] = await db
+    .select({ id: message.id })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(message.id, input.messageId),
+        eq(conversation.id, input.conversationId),
+        eq(conversation.workspaceId, input.workspaceId),
+        eq(conversation.agentId, input.agentId),
+        ne(message.senderType, "visitor"),
+      ),
+    )
+    .limit(1);
+
+  if (!msg) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "Message not found",
+    });
+  }
+
+  const [saved] = await db
+    .insert(messageFeedback)
+    .values({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      rating: input.rating,
+      comment: input.comment ?? null,
+    })
+    .onConflictDoUpdate({
+      target: [messageFeedback.messageId],
+      set: {
+        rating: input.rating,
+        comment: input.comment ?? null,
+      },
+    })
+    .returning();
+
+  return saved;
+}
+
 export async function executeGroundedChatTurn(input: {
   foundAgent: AgentRow;
   workspaceId: string;
@@ -266,6 +498,7 @@ export async function executeGroundedChatTurn(input: {
   minScoreThreshold?: number;
   messages: Array<z.infer<typeof incomingMessageSchema>>;
   abortSignal?: AbortSignal;
+  currentTime?: Date;
 }): Promise<Response> {
   const start = Date.now();
   const activeVersion = await resolveActiveVersion(input.foundAgent);
@@ -397,6 +630,27 @@ export async function executeGroundedChatTurn(input: {
     content: latestUserMessage.content,
   });
 
+  if (existingStatus !== "escalated") {
+    const businessHoursCheck = evaluateBusinessHours(
+      input.foundAgent.businessHours,
+      input.currentTime,
+    );
+    if (!businessHoursCheck.isOpen) {
+      const outOfHoursText =
+        businessHoursCheck.outOfHoursMessage ?? DEFAULT_OUT_OF_HOURS_MESSAGE;
+      await db.insert(message).values({
+        conversationId: convId,
+        senderType: "agent",
+        content: outOfHoursText,
+      });
+      const res = createStaticStreamResponse(outOfHoursText);
+      res.headers.set("X-Conversation-Id", convId);
+      res.headers.set("X-Visitor-Token", visitorToken);
+      res.headers.set("X-Out-Of-Hours", "true");
+      return res;
+    }
+  }
+
   if (existingStatus === "escalated") {
     const [mapping] = await db
       .select()
@@ -474,47 +728,75 @@ export async function executeGroundedChatTurn(input: {
   });
 
   if (refusal.shouldRefuse) {
-    const res = createStaticStreamResponse(refusal.refusalText, async () => {
-      await db.insert(message).values({
-        conversationId: convId,
-        senderType: "agent",
-        content: refusal.refusalText,
-        isRefusal: true,
-        latencyMs: Date.now() - start,
-      });
-      const totalDurationMs = Date.now() - start;
-      dispatchSpanNonBlocking(traceProvider, {
-        workspaceId: input.workspaceId,
-        traceId,
-        spanName: "guardrail.evaluate",
-        agentId: input.foundAgent.id,
-        input: { query: latestUserMessage.content },
-        output: { refused: true, reason: refusal.reason },
-        durationMs: totalDurationMs,
-      });
-      dispatchSpanNonBlocking(traceProvider, {
-        workspaceId: input.workspaceId,
-        traceId,
-        spanName: "chat.request",
-        agentId: input.foundAgent.id,
-        input: {
-          conversationId: convId,
-          query: latestUserMessage.content,
-        },
-        output: { refused: true },
-        durationMs: totalDurationMs,
-      });
+    const totalDurationMs = Date.now() - start;
+    await db.insert(message).values({
+      conversationId: convId,
+      senderType: "agent",
+      content: refusal.refusalText,
+      isRefusal: true,
+      latencyMs: totalDurationMs,
     });
+    if (refusal.reason === "no_grounded_chunks") {
+      await recordUnresolvedInquiry({
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+        conversationId: convId,
+        question: latestUserMessage.content,
+      });
+    }
+    dispatchSpanNonBlocking(traceProvider, {
+      workspaceId: input.workspaceId,
+      traceId,
+      spanName: "guardrail.evaluate",
+      agentId: input.foundAgent.id,
+      input: { query: latestUserMessage.content },
+      output: { refused: true, reason: refusal.reason },
+      durationMs: totalDurationMs,
+    });
+    dispatchSpanNonBlocking(traceProvider, {
+      workspaceId: input.workspaceId,
+      traceId,
+      spanName: "chat.request",
+      agentId: input.foundAgent.id,
+      input: {
+        conversationId: convId,
+        query: latestUserMessage.content,
+      },
+      output: { refused: true },
+      durationMs: totalDurationMs,
+    });
+    const res = createStaticStreamResponse(refusal.refusalText);
     res.headers.set("X-Conversation-Id", convId);
     res.headers.set("X-Visitor-Token", visitorToken);
     res.headers.set("X-Refusal", "true");
     return res;
   }
 
-  const systemInstructions = buildGroundedSystemPrompt({
-    baseInstructions:
-      activeVersion?.systemPrompt ??
+  const [orgRow] = await db
+    .select({ name: organization.name })
+    .from(organization)
+    .where(eq(organization.id, input.workspaceId))
+    .limit(1);
+
+  const customVars = Object.fromEntries(
+    Object.entries(input.foundAgent.promptVariables ?? {}).filter(
+      ([, val]) => typeof val === "string" && val.trim().length > 0,
+    ),
+  );
+
+  const mergedVariables: Record<string, string | undefined> = {
+    ...customVars,
+    company_name: orgRow?.name ?? "our company",
+  };
+
+  const interpolatedBaseInstructions = interpolatePromptVariables(
+    activeVersion?.systemPrompt ??
       "You are a helpful customer support assistant.",
+    mergedVariables,
+  );
+
+  const systemInstructions = buildGroundedSystemPrompt({
+    baseInstructions: interpolatedBaseInstructions,
     refusalPhrase,
     chunks: retrieval.chunks,
   });
@@ -543,6 +825,14 @@ export async function executeGroundedChatTurn(input: {
     }) => {
       const normalizedText = text.trim();
       const isModelRefusal = normalizedText === refusalPhrase.trim();
+      if (isModelRefusal) {
+        await recordUnresolvedInquiry({
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          conversationId: convId,
+          question: latestUserMessage.content,
+        });
+      }
       const cited = isModelRefusal
         ? []
         : extractCitedIndices(text, retrieval.chunks.length);

@@ -151,8 +151,10 @@ export function createDeterministicModelGateway(): IModelGateway {
         parsed.systemInstructions,
       );
       const excerpt = unescapeXmlText(match?.[1]?.trim() ?? "");
+      const answerMatch = /\nAnswer:\s*([\s\S]+)/.exec(excerpt);
+      const targetText = (answerMatch?.[1] ?? excerpt).trim();
       const snippet =
-        excerpt.split(/(?<=[.!?])\s+/)[0] ?? excerpt.slice(0, 220);
+        targetText.split(/(?<=[.!?])\s+/)[0] ?? targetText.slice(0, 220);
       const answerText = snippet
         ? `Based on the available sources: ${snippet} [1]`
         : "I could not verify that from the available sources.";

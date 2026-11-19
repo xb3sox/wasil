@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import * as z from "zod";
 
 import { and, asc, eq, ne, sql } from "@workspace/db";
 import { dataSource, documentChunk, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
+import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
@@ -20,6 +23,7 @@ import type {
 const MAX_ATTEMPTS = 3;
 const EMBEDDING_BATCH_SIZE = 100;
 const DB_INSERT_BATCH_SIZE = 200;
+export const MAX_SOURCES_PER_AGENT = 50;
 
 const claimedJobRowSchema = z.object({
   id: z.string(),
@@ -110,6 +114,7 @@ export async function processSourceIngestion(
   }
 
   const wasAlreadyReady = source.status === "ready" && source.totalChunks > 0;
+  const previousHash = source.contentHash;
   const expectedDims = embedder.getDimensions();
   if (source.embeddingDimensions !== expectedDims) {
     const errMsg = `Embedding dimension mismatch: expected ${source.embeddingDimensions}, got ${expectedDims}`;
@@ -175,6 +180,33 @@ export async function processSourceIngestion(
         ? "text-embedding-3-small"
         : "deterministic-test-1536"
       : source.embeddingModel;
+
+    if (
+      wasAlreadyReady &&
+      parsed.contentHash === previousHash &&
+      source.embeddingModel === expectedModel &&
+      source.embeddingDimensions === expectedDims
+    ) {
+      await db
+        .update(dataSource)
+        .set({ status: "ready", lastSyncedAt: new Date() })
+        .where(eq(dataSource.id, source.id));
+
+      if (input.jobId) {
+        await db
+          .update(ingestionJob)
+          .set({ status: "completed", completedAt: new Date() })
+          .where(eq(ingestionJob.id, input.jobId));
+      }
+
+      return {
+        sourceId: source.id,
+        status: "ready",
+        deduplicated: true,
+        totalChunks: source.totalChunks,
+        totalTokens: source.totalTokens,
+      };
+    }
 
     const [duplicate] = await db
       .select()
@@ -494,4 +526,144 @@ export async function claimAndProcessNextJob(
     },
     deps,
   );
+}
+
+export async function ingestInlineKnowledgeSource(input: {
+  workspaceId: string;
+  agentId: string;
+  sourceId?: string;
+  type: "text" | "qa" | "file";
+  name: string;
+  contentType: string;
+  content: string;
+  syncSchedule?: "manual" | "hourly" | "daily" | "weekly";
+  extraMetadata?: Record<string, unknown>;
+  deleteOnFailure?: boolean;
+}) {
+  const workspaceId = assertWorkspaceId(input.workspaceId);
+  const contentBuffer = Buffer.from(input.content, "utf8");
+  const incomingHash = createHash("sha256").update(contentBuffer).digest("hex");
+
+  let targetSourceId: string;
+  let statusCode: 200 | 201 = 201;
+  let overrideMeta: SourceOverrideMetadata | undefined;
+
+  if (input.sourceId) {
+    const [existing] = await db
+      .select()
+      .from(dataSource)
+      .where(
+        and(
+          eq(dataSource.id, input.sourceId),
+          eq(dataSource.workspaceId, workspaceId),
+          eq(dataSource.agentId, input.agentId),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new HttpException(HttpStatusCode.NOT_FOUND, {
+        code: "error.not_found",
+        message: "Source not found",
+      });
+    }
+
+    const [activeJob] = await db
+      .select({ id: ingestionJob.id })
+      .from(ingestionJob)
+      .where(
+        and(
+          eq(ingestionJob.sourceId, existing.id),
+          eq(ingestionJob.status, "processing"),
+        ),
+      )
+      .limit(1);
+
+    if (existing.status === "indexing" || activeJob) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "knowledge.already_indexing",
+        message: "Source is already indexing",
+      });
+    }
+
+    overrideMeta = {
+      name: input.name,
+      type: input.type,
+      contentType: input.contentType,
+      sizeBytes: contentBuffer.byteLength,
+    };
+    targetSourceId = existing.id;
+    statusCode = 200;
+  } else {
+    const existingSources = await db
+      .select({ id: dataSource.id })
+      .from(dataSource)
+      .where(
+        and(
+          eq(dataSource.workspaceId, workspaceId),
+          eq(dataSource.agentId, input.agentId),
+        ),
+      );
+
+    if (existingSources.length >= MAX_SOURCES_PER_AGENT) {
+      throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+        code: "knowledge.source_limit_reached",
+        message: `Maximum ${MAX_SOURCES_PER_AGENT} sources per agent in MVP`,
+      });
+    }
+
+    targetSourceId = generateId();
+    const placeholderHash = createHash("sha256")
+      .update(`${workspaceId}:${targetSourceId}:${incomingHash}`)
+      .digest("hex");
+
+    await db.insert(dataSource).values({
+      id: targetSourceId,
+      workspaceId,
+      agentId: input.agentId,
+      type: input.type,
+      name: input.name,
+      status: "pending",
+      contentHash: placeholderHash,
+      syncSchedule: input.syncSchedule,
+      metadata: {
+        contentType: input.contentType,
+        sizeBytes: contentBuffer.byteLength,
+        inline: true,
+        ...input.extraMetadata,
+      },
+    });
+  }
+
+  const [job] = await db
+    .insert(ingestionJob)
+    .values({
+      workspaceId,
+      sourceId: targetSourceId,
+      idempotencyKey: `${targetSourceId}:${incomingHash}:${Date.now()}`,
+      status: "processing",
+      attempts: 1,
+      startedAt: new Date(),
+    })
+    .returning();
+
+  const outcome = await processSourceIngestion({
+    workspaceId,
+    sourceId: targetSourceId,
+    jobId: job?.id,
+    fileBuffer: contentBuffer,
+    retryOnFailure: false,
+    overrideMeta,
+  });
+
+  if (input.deleteOnFailure && !input.sourceId && outcome.status !== "ready") {
+    await db.delete(dataSource).where(eq(dataSource.id, targetSourceId));
+  }
+
+  return {
+    sourceId: targetSourceId,
+    jobId: job?.id,
+    statusCode,
+    outcome,
+  };
 }

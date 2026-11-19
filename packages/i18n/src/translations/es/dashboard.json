@@ -129,6 +129,22 @@
     "escalateError": "No se pudo conectar con soporte en este momento.",
     "hostedEmpty": "Haz una pregunta para comenzar.",
     "hostedMessageLabel": "Mensaje de soporte",
-    "hostedMessagePlaceholder": "Escribe un mensaje..."
+    "hostedMessagePlaceholder": "Escribe un mensaje...",
+    "analyticsTitle": "Analítica operativa",
+    "resolutionRate": "Tasa de resolución",
+    "escalationRate": "Tasa de escalamiento",
+    "avgLatency": "Latencia media",
+    "p95Latency": "Latencia p95",
+    "totalCost": "Costo estimado",
+    "totalLeads": "Leads capturados",
+    "openInquiries": "Consultas abiertas",
+    "inquiriesTitle": "Consultas sin resolver",
+    "inquiriesEmpty": "No hay consultas sin resolver por ahora.",
+    "resolveToQa": "Agregar al conocimiento",
+    "answerPlaceholder": "Escribe la respuesta verificada...",
+    "inquiryResolved": "Respuesta Q&A agregada al conocimiento del agente.",
+    "inquiryResolveError": "No se pudo agregar la respuesta al conocimiento.",
+    "analyticsError": "No se pudo cargar la analítica operativa.",
+    "inquiriesError": "No se pudieron cargar las consultas sin resolver."
   }
 }

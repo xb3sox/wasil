@@ -29,6 +29,17 @@ export interface AgentBranding {
   showPoweredBy?: boolean;
 }
 
+export interface AgentBusinessHours {
+  enabled: boolean;
+  timezone: string;
+  schedule: Array<{
+    dayOfWeek: number; // 0 (Sunday) .. 6 (Saturday)
+    startTime: string; // "HH:MM"
+    endTime: string; // "HH:MM"
+  }>;
+  outOfHoursMessage?: string;
+}
+
 export const agentStatusEnum = pgEnum("agent_status", [
   "draft",
   "active",
@@ -56,6 +67,8 @@ export const agent = pgTable(
     currentReleaseId: text(),
     branding: jsonb().$type<AgentBranding>(),
     suggestedPrompts: jsonb().$type<string[]>(),
+    businessHours: jsonb().$type<AgentBusinessHours>(),
+    promptVariables: jsonb().$type<Record<string, string>>(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()

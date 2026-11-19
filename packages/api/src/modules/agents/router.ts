@@ -1,13 +1,22 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
-import { and, desc, eq } from "@workspace/db";
+import { and, desc, eq, sql } from "@workspace/db";
 import {
   agent,
   agentRelease,
   agentVersion,
+  aiCostEvent,
   allowedDomain,
   auditEvent,
+  conversation,
+  dataSource,
+  documentChunk,
+  lead,
+  message,
+  messageFeedback,
+  organization,
+  unresolvedInquiry,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -19,10 +28,21 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
-import { DEFAULT_REFUSAL_PHRASE } from "../chat/refusal-guard";
+import { createDefaultModelGateway } from "../chat/model-gateway";
+import { buildGroundedSystemPrompt } from "../chat/prompt-builder";
+import {
+  createGroundingRefusalGuard,
+  DEFAULT_REFUSAL_PHRASE,
+} from "../chat/refusal-guard";
 import { chatRouter } from "../chat/router";
-import { assertAgentInWorkspace } from "../chat/service";
+import {
+  assertAgentInWorkspace,
+  findUnknownPromptVariables,
+  interpolatePromptVariables,
+} from "../chat/service";
+import { ingestInlineKnowledgeSource } from "../knowledge/indexer";
 import { knowledgeRouter } from "../knowledge/router";
+import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 
 const createAgentSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -53,6 +73,73 @@ const agentBrandingSchema = z.object({
   showPoweredBy: z.boolean().optional(),
 });
 
+function isValidIanaTimezone(timezone: string): boolean {
+  try {
+    return (
+      Intl.DateTimeFormat("en-US", { timeZone: timezone }).resolvedOptions()
+        .timeZone.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseSlotMinutes(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours === 24 && minutes === 0) return 24 * 60;
+  if (
+    !Number.isInteger(hours) ||
+    !Number.isInteger(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return null;
+  }
+  return hours * 60 + minutes;
+}
+
+function isValidTimeSlot(startTime: string, endTime: string): boolean {
+  const startMin = parseSlotMinutes(startTime);
+  const endMin = parseSlotMinutes(endTime);
+  return startMin !== null && endMin !== null && startMin < endMin;
+}
+
+const promptVariablesRecordSchema = z.record(
+  z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/),
+  z.string().trim().min(1).max(500),
+);
+
+const agentBusinessHoursSchema = z.object({
+  enabled: z.boolean(),
+  timezone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .default("UTC")
+    .refine((tz) => isValidIanaTimezone(tz), "Invalid IANA timezone"),
+  schedule: z
+    .array(
+      z
+        .object({
+          dayOfWeek: z.number().int().min(0).max(6),
+          startTime: z.string().regex(/^\d{2}:\d{2}$/),
+          endTime: z.string().regex(/^\d{2}:\d{2}$/),
+        })
+        .refine(
+          (slot) => isValidTimeSlot(slot.startTime, slot.endTime),
+          "startTime must be valid HH:MM before endTime",
+        ),
+    )
+    .max(21),
+  outOfHoursMessage: z.string().trim().max(500).optional(),
+});
+
 const updateAgentSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   description: z.string().trim().max(500).optional(),
@@ -65,6 +152,29 @@ const updateAgentSchema = z.object({
     .array(z.string().trim().min(1).max(160))
     .max(6)
     .optional(),
+  businessHours: agentBusinessHoursSchema.optional(),
+  promptVariables: promptVariablesRecordSchema.optional(),
+});
+
+const onboardingWizardSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(64)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug must be lowercase kebab-case"),
+  description: z.string().trim().max(500).optional(),
+  systemPrompt: z.string().trim().min(1).max(10_000).optional(),
+  promptVariables: promptVariablesRecordSchema.optional(),
+  sourceName: z.string().trim().min(1).max(200),
+  sourceContent: z.string().trim().min(1).max(500_000),
+  testQuestion: z.string().trim().min(1).max(500),
+});
+
+const resolveInquiryQaSchema = z.object({
+  answer: z.string().trim().min(1).max(7500),
+  question: z.string().trim().min(1).max(500).optional(),
 });
 
 const addAllowedDomainSchema = z.object({
@@ -82,6 +192,16 @@ const addAllowedDomainSchema = z.object({
 
 const publishReleaseSchema = z.object({
   changelog: z.string().trim().max(500).optional(),
+  runRegressionGate: z.boolean().optional(),
+  evaluationSamples: z
+    .array(
+      z.object({
+        question: z.string().trim().min(1).max(500),
+        expectedSubstring: z.string().trim().min(1).max(500).optional(),
+      }),
+    )
+    .max(25)
+    .optional(),
 });
 
 export const agentsRouter = new Hono()
@@ -164,6 +284,236 @@ export const agentsRouter = new Hono()
       return c.json({ agent: created, version: v1 }, 201);
     },
   )
+  .post(
+    "/onboarding",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { agent: ["create"], knowledge: ["create"] },
+      })(c, next),
+    validate("json", onboardingWizardSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+      const start = Date.now();
+
+      const effectiveSystemPrompt =
+        body.systemPrompt ??
+        "You are a helpful customer support assistant. Answer strictly from verified sources.";
+
+      const unknownVariables = findUnknownPromptVariables(
+        effectiveSystemPrompt,
+        body.promptVariables,
+      );
+      if (unknownVariables.length > 0) {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "agent.unknown_prompt_variable",
+          message: `Unknown prompt variables: ${unknownVariables.join(", ")}`,
+        });
+      }
+
+      const [existing] = await db
+        .select({ id: agent.id })
+        .from(agent)
+        .where(
+          and(eq(agent.workspaceId, workspaceId), eq(agent.slug, body.slug)),
+        )
+        .limit(1);
+
+      if (existing) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "agent.slug_conflict",
+          message: "An agent with this slug already exists in this workspace",
+        });
+      }
+
+      const agentId = generateId();
+      const { createdAgent, firstVersion } = await db.transaction(
+        async (tx) => {
+          const [insertedAgent] = await tx
+            .insert(agent)
+            .values({
+              id: agentId,
+              workspaceId,
+              name: body.name,
+              slug: body.slug,
+              description: body.description,
+              status: "draft",
+              promptVariables: body.promptVariables,
+            })
+            .returning();
+
+          const [insertedVersion] = await tx
+            .insert(agentVersion)
+            .values({
+              agentId,
+              versionNumber: 1,
+              systemPrompt: effectiveSystemPrompt,
+              refusalPhrase: DEFAULT_REFUSAL_PHRASE,
+              createdBy: userId,
+            })
+            .returning();
+
+          return { createdAgent: insertedAgent, firstVersion: insertedVersion };
+        },
+      );
+
+      if (!createdAgent || !firstVersion) {
+        throw new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+          code: "error.general",
+          message: "Failed to initialize onboarding agent",
+        });
+      }
+
+      let sourceId = "";
+      let ingestion: Awaited<
+        ReturnType<typeof ingestInlineKnowledgeSource>
+      >["outcome"];
+      let retrievedChunksCount = 0;
+      let grounded = false;
+      let testAnswer = "";
+      let costMetrics: {
+        promptTokens: number;
+        completionTokens: number;
+        estimatedCostUsd: number;
+      } | null = null;
+
+      try {
+        const ingested = await ingestInlineKnowledgeSource({
+          workspaceId,
+          agentId: createdAgent.id,
+          type: "text",
+          name: body.sourceName,
+          contentType: "text/plain",
+          content: body.sourceContent,
+          deleteOnFailure: true,
+        });
+        sourceId = ingested.sourceId;
+        ingestion = ingested.outcome;
+
+        if (ingestion.status !== "ready") {
+          throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+            code: "knowledge.ingestion_failed",
+            message:
+              ingestion.errorMessage ??
+              "Failed to ingest onboarding knowledge source",
+          });
+        }
+
+        const retrieval = await retrieveWorkspaceChunks({
+          workspaceId,
+          agentId: createdAgent.id,
+          query: body.testQuestion,
+        });
+        retrievedChunksCount = retrieval.chunks.length;
+
+        const refusal = createGroundingRefusalGuard().evaluate({
+          query: body.testQuestion,
+          chunks: retrieval.chunks,
+          refusalPhrase: firstVersion.refusalPhrase,
+        });
+
+        grounded = !refusal.shouldRefuse && retrieval.chunks.length > 0;
+
+        if (refusal.shouldRefuse) {
+          testAnswer = refusal.refusalText;
+        } else {
+          const [orgRow] = await db
+            .select({ name: organization.name })
+            .from(organization)
+            .where(eq(organization.id, workspaceId))
+            .limit(1);
+
+          const customVars = Object.fromEntries(
+            Object.entries(body.promptVariables ?? {}).filter(
+              ([, val]) => val.trim().length > 0,
+            ),
+          );
+
+          const interpolatedPrompt = interpolatePromptVariables(
+            firstVersion.systemPrompt,
+            {
+              ...customVars,
+              company_name: orgRow?.name ?? "our company",
+            },
+          );
+
+          const stream = await createDefaultModelGateway().streamText({
+            workspaceId,
+            agentId: createdAgent.id,
+            model: firstVersion.modelName,
+            temperature: firstVersion.temperature,
+            maxTokens: firstVersion.maxTokens,
+            systemInstructions: buildGroundedSystemPrompt({
+              baseInstructions: interpolatedPrompt,
+              refusalPhrase: firstVersion.refusalPhrase,
+              chunks: retrieval.chunks,
+            }),
+            messages: [{ role: "user", content: body.testQuestion }],
+          });
+
+          for await (const chunk of stream.textStream) {
+            testAnswer += chunk;
+          }
+          const metrics = await stream.getMetrics();
+          costMetrics = {
+            promptTokens: metrics.promptTokens,
+            completionTokens: metrics.completionTokens,
+            estimatedCostUsd: metrics.estimatedCostUsd,
+          };
+        }
+      } catch (error) {
+        await db.delete(agent).where(eq(agent.id, createdAgent.id));
+        throw error;
+      }
+
+      const timeToFirstAnswerMs = Math.max(1, Date.now() - start);
+
+      await db.transaction(async (tx) => {
+        if (costMetrics) {
+          await tx.insert(aiCostEvent).values({
+            workspaceId,
+            agentId: createdAgent.id,
+            model: firstVersion.modelName,
+            promptTokens: costMetrics.promptTokens,
+            completionTokens: costMetrics.completionTokens,
+            estimatedCostUsd: String(costMetrics.estimatedCostUsd),
+          });
+        }
+
+        await tx.insert(auditEvent).values({
+          workspaceId,
+          actorType: "user",
+          actorId: userId,
+          action: "agent.onboarding_completed",
+          resourceType: "agent",
+          resourceId: createdAgent.id,
+          diff: {
+            sourceId,
+            totalChunks: ingestion.totalChunks,
+            timeToFirstAnswerMs,
+          },
+        });
+      });
+
+      return c.json(
+        {
+          agent: createdAgent,
+          version: firstVersion,
+          ingestion,
+          testTurn: {
+            question: body.testQuestion,
+            answer: testAnswer,
+            retrievedChunks: retrievedChunksCount,
+            grounded,
+          },
+          timeToFirstAnswerMs,
+        },
+        201,
+      );
+    },
+  )
   .get(
     "/:agentId",
     (c, next) =>
@@ -222,6 +572,38 @@ export const agentsRouter = new Hono()
 
       const found = await assertAgentInWorkspace(workspaceId, agentId);
 
+      if (body.promptVariables !== undefined && found.currentReleaseId) {
+        const [liveRelease] = await db
+          .select({ versionId: agentRelease.versionId })
+          .from(agentRelease)
+          .where(
+            and(
+              eq(agentRelease.id, found.currentReleaseId),
+              eq(agentRelease.agentId, found.id),
+            ),
+          )
+          .limit(1);
+        if (liveRelease) {
+          const [liveVersion] = await db
+            .select({ systemPrompt: agentVersion.systemPrompt })
+            .from(agentVersion)
+            .where(eq(agentVersion.id, liveRelease.versionId))
+            .limit(1);
+          if (liveVersion) {
+            const missingLiveVars = findUnknownPromptVariables(
+              liveVersion.systemPrompt,
+              body.promptVariables,
+            );
+            if (missingLiveVars.length > 0) {
+              throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+                code: "agent.unknown_prompt_variable",
+                message: `Cannot remove prompt variables still required by the active release: ${missingLiveVars.join(", ")}`,
+              });
+            }
+          }
+        }
+      }
+
       const { updated, newVersion } = await db.transaction(async (tx) => {
         const [updatedAgent] = await tx
           .update(agent)
@@ -239,6 +621,14 @@ export const agentsRouter = new Hono()
               body.suggestedPrompts !== undefined
                 ? body.suggestedPrompts
                 : found.suggestedPrompts,
+            businessHours:
+              body.businessHours !== undefined
+                ? body.businessHours
+                : found.businessHours,
+            promptVariables:
+              body.promptVariables !== undefined
+                ? body.promptVariables
+                : found.promptVariables,
           })
           .where(eq(agent.id, found.id))
           .returning();
@@ -314,6 +704,111 @@ export const agentsRouter = new Hono()
         });
       }
 
+      const unknownVariables = findUnknownPromptVariables(
+        latestVersion.systemPrompt,
+        found.promptVariables,
+      );
+      if (unknownVariables.length > 0) {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "agent.unknown_prompt_variable",
+          message: `Unknown prompt variables: ${unknownVariables.join(", ")}`,
+        });
+      }
+
+      let prevVersion: typeof agentVersion.$inferSelect | undefined;
+      if (found.currentReleaseId) {
+        const [prevRelease] = await db
+          .select({ versionId: agentRelease.versionId })
+          .from(agentRelease)
+          .where(
+            and(
+              eq(agentRelease.id, found.currentReleaseId),
+              eq(agentRelease.agentId, found.id),
+            ),
+          )
+          .limit(1);
+        if (prevRelease) {
+          const [matchedPrevVersion] = await db
+            .select()
+            .from(agentVersion)
+            .where(eq(agentVersion.id, prevRelease.versionId))
+            .limit(1);
+          prevVersion = matchedPrevVersion;
+        }
+      }
+
+      const diff = {
+        previousVersionNumber: prevVersion?.versionNumber ?? null,
+        currentVersionNumber: latestVersion.versionNumber,
+        systemPromptChanged: prevVersion
+          ? prevVersion.systemPrompt !== latestVersion.systemPrompt
+          : true,
+        modelChanged: prevVersion
+          ? prevVersion.modelName !== latestVersion.modelName
+          : false,
+        temperatureChanged: prevVersion
+          ? prevVersion.temperature !== latestVersion.temperature
+          : false,
+        refusalPhraseChanged: prevVersion
+          ? prevVersion.refusalPhrase !== latestVersion.refusalPhrase
+          : false,
+      };
+
+      const samples = body.evaluationSamples ?? [];
+      const gateExecuted =
+        Boolean(body.runRegressionGate) || samples.length > 0;
+      let groundingScore: number | null = null;
+
+      if (samples.length > 0) {
+        let passedCount = 0;
+        const refusalGuard = createGroundingRefusalGuard();
+        for (const sample of samples) {
+          const retrieval = await retrieveWorkspaceChunks({
+            workspaceId,
+            agentId: found.id,
+            query: sample.question,
+          });
+          const refusal = refusalGuard.evaluate({
+            query: sample.question,
+            chunks: retrieval.chunks,
+            refusalPhrase: latestVersion.refusalPhrase,
+          });
+          const hasChunks =
+            !refusal.shouldRefuse && retrieval.chunks.length > 0;
+          const expectedLower = sample.expectedSubstring?.toLowerCase();
+          const matchesExpected = expectedLower
+            ? retrieval.chunks.some((chunk) =>
+                chunk.content.toLowerCase().includes(expectedLower),
+              )
+            : true;
+          if (hasChunks && matchesExpected) {
+            passedCount += 1;
+          }
+        }
+        groundingScore = Number((passedCount / samples.length).toFixed(4));
+      } else if (body.runRegressionGate) {
+        const [hasChunk] = await db
+          .select({ id: documentChunk.id })
+          .from(documentChunk)
+          .innerJoin(dataSource, eq(dataSource.id, documentChunk.sourceId))
+          .where(
+            and(
+              eq(documentChunk.workspaceId, workspaceId),
+              eq(documentChunk.agentId, found.id),
+              eq(dataSource.status, "ready"),
+            ),
+          )
+          .limit(1);
+        groundingScore = hasChunk ? 1 : 0;
+      }
+
+      if (gateExecuted && (groundingScore ?? 0) < 0.95) {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "agent.regression_gate_failed",
+          message: `Regression gate failed: grounding score ${groundingScore ?? 0} is below 0.95 threshold`,
+        });
+      }
+
       const release = await db.transaction(async (tx) => {
         const [createdRelease] = await tx
           .insert(agentRelease)
@@ -344,13 +839,32 @@ export const agentsRouter = new Hono()
           action: "agent.publish",
           resourceType: "agent",
           resourceId: found.id,
-          diff: { releaseId: createdRelease.id, versionId: latestVersion.id },
+          diff: {
+            releaseId: createdRelease.id,
+            versionId: latestVersion.id,
+            diff,
+            groundingScore,
+          },
         });
 
         return createdRelease;
       });
 
-      return c.json({ release }, 201);
+      return c.json(
+        {
+          release,
+          diff,
+          evaluation: gateExecuted
+            ? {
+                executed: true,
+                groundingScore,
+                threshold: 0.95,
+                passed: true,
+              }
+            : null,
+        },
+        201,
+      );
     },
   )
   .delete(
@@ -482,6 +996,285 @@ export const agentsRouter = new Hono()
       }
 
       return c.json({ deleted: true, domainId: deleted.id });
+    },
+  )
+  .get(
+    "/:agentId/inquiries",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const statusParam = c.req.query("status");
+      const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      const statusFilter =
+        statusParam === "open" ||
+        statusParam === "resolved" ||
+        statusParam === "dismissed"
+          ? statusParam
+          : undefined;
+
+      const inquiries = await db
+        .select()
+        .from(unresolvedInquiry)
+        .where(
+          statusFilter
+            ? and(
+                eq(unresolvedInquiry.workspaceId, workspaceId),
+                eq(unresolvedInquiry.agentId, found.id),
+                eq(unresolvedInquiry.status, statusFilter),
+              )
+            : and(
+                eq(unresolvedInquiry.workspaceId, workspaceId),
+                eq(unresolvedInquiry.agentId, found.id),
+              ),
+        )
+        .orderBy(
+          desc(unresolvedInquiry.occurrenceCount),
+          desc(unresolvedInquiry.lastSeenAt),
+        )
+        .limit(100);
+
+      return c.json({ inquiries });
+    },
+  )
+  .post(
+    "/:agentId/inquiries/:inquiryId/resolve-qa",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["create"] },
+      })(c, next),
+    validate("json", resolveInquiryQaSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const inquiryId = c.req.param("inquiryId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [inquiry] = await db
+        .select()
+        .from(unresolvedInquiry)
+        .where(
+          and(
+            eq(unresolvedInquiry.id, inquiryId),
+            eq(unresolvedInquiry.workspaceId, workspaceId),
+            eq(unresolvedInquiry.agentId, found.id),
+          ),
+        )
+        .limit(1);
+
+      if (!inquiry) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Unresolved inquiry not found",
+        });
+      }
+
+      const qaQuestion = body.question ?? inquiry.sampleQuestion;
+      const qaPayload = JSON.stringify([
+        { question: qaQuestion, answer: body.answer },
+      ]);
+
+      const { sourceId, outcome: ingestion } =
+        await ingestInlineKnowledgeSource({
+          workspaceId,
+          agentId: found.id,
+          sourceId:
+            inquiry.status === "resolved" && inquiry.resolvedSourceId
+              ? inquiry.resolvedSourceId
+              : undefined,
+          type: "qa",
+          name: `Q&A: ${qaQuestion.slice(0, 80)}`,
+          contentType: "application/x-qa+json",
+          content: qaPayload,
+          extraMetadata: { inquiryId: inquiry.id },
+          deleteOnFailure: true,
+        });
+
+      if (ingestion.status !== "ready") {
+        throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+          code: "knowledge.ingestion_failed",
+          message:
+            ingestion.errorMessage ??
+            "Failed to ingest Q&A pair for inquiry resolution",
+        });
+      }
+
+      const updatedInquiry = await db.transaction(async (tx) => {
+        const [savedInquiry] = await tx
+          .update(unresolvedInquiry)
+          .set({
+            status: "resolved",
+            resolvedSourceId: sourceId,
+          })
+          .where(eq(unresolvedInquiry.id, inquiry.id))
+          .returning();
+
+        await tx.insert(auditEvent).values({
+          workspaceId,
+          actorType: "user",
+          actorId: userId,
+          action: "inquiry.resolved_to_knowledge",
+          resourceType: "unresolved_inquiry",
+          resourceId: inquiry.id,
+          diff: { sourceId },
+        });
+
+        return savedInquiry;
+      });
+
+      return c.json(
+        {
+          inquiry: updatedInquiry,
+          sourceId,
+          ingestion,
+        },
+        201,
+      );
+    },
+  )
+  .get(
+    "/:agentId/analytics",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [[convAgg], [msgAgg], [costAgg], [leadAgg], [fbAgg], [openAgg]] =
+        await Promise.all([
+          db
+            .select({
+              totalConversations: sql<number>`COUNT(*)::int`,
+              escalatedConversations: sql<number>`COUNT(*) FILTER (WHERE ${conversation.status} = 'escalated')::int`,
+            })
+            .from(conversation)
+            .where(
+              and(
+                eq(conversation.workspaceId, workspaceId),
+                eq(conversation.agentId, found.id),
+              ),
+            ),
+          db
+            .select({
+              totalAgentMessages: sql<number>`COUNT(*)::int`,
+              refusalCount: sql<number>`COUNT(*) FILTER (WHERE ${message.isRefusal})::int`,
+              avgLatencyMs: sql<number>`COALESCE(ROUND(AVG(${message.latencyMs}) FILTER (WHERE ${message.latencyMs} IS NOT NULL))::int, 0)`,
+              p95LatencyMs: sql<number>`COALESCE((PERCENTILE_DISC(0.95) WITHIN GROUP (ORDER BY ${message.latencyMs}) FILTER (WHERE ${message.latencyMs} IS NOT NULL))::int, 0)`,
+            })
+            .from(message)
+            .innerJoin(
+              conversation,
+              eq(conversation.id, message.conversationId),
+            )
+            .where(
+              and(
+                eq(conversation.workspaceId, workspaceId),
+                eq(conversation.agentId, found.id),
+                eq(message.senderType, "agent"),
+              ),
+            ),
+          db
+            .select({
+              totalPromptTokens: sql<number>`COALESCE(SUM(${aiCostEvent.promptTokens}), 0)::int`,
+              totalCompletionTokens: sql<number>`COALESCE(SUM(${aiCostEvent.completionTokens}), 0)::int`,
+              totalEstimatedCostUsd: sql<number>`COALESCE(SUM(${aiCostEvent.estimatedCostUsd}::numeric), 0)::float8`,
+            })
+            .from(aiCostEvent)
+            .where(
+              and(
+                eq(aiCostEvent.workspaceId, workspaceId),
+                eq(aiCostEvent.agentId, found.id),
+              ),
+            ),
+          db
+            .select({ totalLeads: sql<number>`COUNT(*)::int` })
+            .from(lead)
+            .where(
+              and(
+                eq(lead.workspaceId, workspaceId),
+                eq(lead.agentId, found.id),
+              ),
+            ),
+          db
+            .select({
+              thumbsUp: sql<number>`COUNT(*) FILTER (WHERE ${messageFeedback.rating} = 'up')::int`,
+              thumbsDown: sql<number>`COUNT(*) FILTER (WHERE ${messageFeedback.rating} = 'down')::int`,
+            })
+            .from(messageFeedback)
+            .where(
+              and(
+                eq(messageFeedback.workspaceId, workspaceId),
+                eq(messageFeedback.agentId, found.id),
+              ),
+            ),
+          db
+            .select({ openInquiries: sql<number>`COUNT(*)::int` })
+            .from(unresolvedInquiry)
+            .where(
+              and(
+                eq(unresolvedInquiry.workspaceId, workspaceId),
+                eq(unresolvedInquiry.agentId, found.id),
+                eq(unresolvedInquiry.status, "open"),
+              ),
+            ),
+        ]);
+
+      const totalConversations = convAgg?.totalConversations ?? 0;
+      const escalatedConversations = convAgg?.escalatedConversations ?? 0;
+      const resolvedConversations = totalConversations - escalatedConversations;
+      const resolutionRate =
+        totalConversations > 0
+          ? Number((resolvedConversations / totalConversations).toFixed(4))
+          : null;
+      const escalationRate =
+        totalConversations > 0
+          ? Number((escalatedConversations / totalConversations).toFixed(4))
+          : 0;
+
+      const thumbsUp = fbAgg?.thumbsUp ?? 0;
+      const thumbsDown = fbAgg?.thumbsDown ?? 0;
+      const totalFeedback = thumbsUp + thumbsDown;
+      const satisfactionRate =
+        totalFeedback > 0
+          ? Number((thumbsUp / totalFeedback).toFixed(4))
+          : null;
+
+      return c.json({
+        analytics: {
+          totalConversations,
+          resolvedConversations,
+          escalatedConversations,
+          resolutionRate,
+          escalationRate,
+          totalAgentMessages: msgAgg?.totalAgentMessages ?? 0,
+          refusalCount: msgAgg?.refusalCount ?? 0,
+          avgLatencyMs: msgAgg?.avgLatencyMs ?? 0,
+          p95LatencyMs: msgAgg?.p95LatencyMs ?? 0,
+          totalPromptTokens: costAgg?.totalPromptTokens ?? 0,
+          totalCompletionTokens: costAgg?.totalCompletionTokens ?? 0,
+          totalEstimatedCostUsd: Number(
+            (costAgg?.totalEstimatedCostUsd ?? 0).toFixed(6),
+          ),
+          totalLeads: leadAgg?.totalLeads ?? 0,
+          feedback: {
+            thumbsUp,
+            thumbsDown,
+            satisfactionRate,
+          },
+          openInquiries: openAgg?.openInquiries ?? 0,
+        },
+      });
     },
   )
   .route("/:agentId/sources", knowledgeRouter)

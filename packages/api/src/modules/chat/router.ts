@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 
 import { and, desc, eq } from "@workspace/db";
-import { conversation } from "@workspace/db/schema";
+import { conversation, lead, messageFeedback } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
@@ -15,6 +15,8 @@ import {
   executeGroundedChatTurn,
   extractCitedIndices,
   getEnrichedConversationMessages,
+  messageFeedbackInputSchema,
+  submitMessageFeedback,
 } from "./service";
 
 export { extractCitedIndices };
@@ -142,5 +144,80 @@ export const chatRouter = new Hono()
         messages: body.messages,
         abortSignal: c.req.raw.signal,
       });
+    },
+  )
+  .get(
+    "/leads",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const rows = await db
+        .select()
+        .from(lead)
+        .where(
+          and(eq(lead.workspaceId, workspaceId), eq(lead.agentId, agentId)),
+        )
+        .orderBy(desc(lead.createdAt))
+        .limit(100);
+
+      return c.json({ leads: rows });
+    },
+  )
+  .get(
+    "/feedback",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const rows = await db
+        .select()
+        .from(messageFeedback)
+        .where(
+          and(
+            eq(messageFeedback.workspaceId, workspaceId),
+            eq(messageFeedback.agentId, agentId),
+          ),
+        )
+        .orderBy(desc(messageFeedback.createdAt))
+        .limit(100);
+
+      return c.json({ feedback: rows });
+    },
+  )
+  .post(
+    "/conversations/:conversationId/messages/:messageId/feedback",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    validate("json", messageFeedbackInputSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const conversationId = c.req.param("conversationId") ?? "";
+      const messageId = c.req.param("messageId") ?? "";
+      const body = c.req.valid("json");
+
+      const saved = await submitMessageFeedback({
+        workspaceId,
+        agentId,
+        conversationId,
+        messageId,
+        rating: body.rating,
+        comment: body.comment,
+      });
+
+      return c.json({ feedback: saved }, 200);
     },
   );

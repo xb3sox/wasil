@@ -3,6 +3,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   real,
@@ -20,7 +21,7 @@ import {
 } from "../lib/zod";
 import { agent } from "./agents";
 import { organization } from "./auth";
-import { documentChunk } from "./knowledge";
+import { dataSource, documentChunk } from "./knowledge";
 
 import type * as z from "zod";
 
@@ -41,6 +42,14 @@ export const messageSenderTypeEnum = pgEnum("message_sender_type", [
   "visitor",
   "agent",
   "human",
+]);
+
+export const feedbackRatingEnum = pgEnum("feedback_rating", ["up", "down"]);
+
+export const unresolvedInquiryStatusEnum = pgEnum("unresolved_inquiry_status", [
+  "open",
+  "resolved",
+  "dismissed",
 ]);
 
 export const conversation = pgTable(
@@ -154,6 +163,95 @@ export const webhookDelivery = pgTable(
   ],
 );
 
+export const lead = pgTable(
+  "lead",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    conversationId: text().references(() => conversation.id, {
+      onDelete: "set null",
+    }),
+    visitorId: text().notNull(),
+    name: text(),
+    email: text().notNull(),
+    phone: text(),
+    company: text(),
+    metadata: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    index("lead_workspace_agent_idx").on(t.workspaceId, t.agentId),
+    index("lead_conversation_idx").on(t.conversationId),
+  ],
+);
+
+export const messageFeedback = pgTable(
+  "message_feedback",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    conversationId: text()
+      .notNull()
+      .references(() => conversation.id, { onDelete: "cascade" }),
+    messageId: text()
+      .notNull()
+      .references(() => message.id, { onDelete: "cascade" }),
+    rating: feedbackRatingEnum().notNull(),
+    comment: text(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("message_feedback_message_idx").on(t.messageId),
+    index("message_feedback_workspace_agent_idx").on(t.workspaceId, t.agentId),
+  ],
+);
+
+export const unresolvedInquiry = pgTable(
+  "unresolved_inquiry",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    normalizedQuestion: text().notNull(),
+    sampleQuestion: text().notNull(),
+    occurrenceCount: integer().notNull().default(1),
+    lastConversationId: text().references(() => conversation.id, {
+      onDelete: "set null",
+    }),
+    status: unresolvedInquiryStatusEnum().notNull().default("open"),
+    resolvedSourceId: text().references(() => dataSource.id, {
+      onDelete: "set null",
+    }),
+    lastSeenAt: timestamp().notNull().defaultNow(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("unresolved_inquiry_agent_question_idx").on(
+      t.agentId,
+      t.normalizedQuestion,
+    ),
+    index("unresolved_inquiry_workspace_agent_idx").on(
+      t.workspaceId,
+      t.agentId,
+      t.status,
+    ),
+  ],
+);
+
 export const conversationRelations = relations(
   conversation,
   ({ many, one }) => ({
@@ -198,6 +296,22 @@ export const selectMessageSchema = createSelectSchema(message);
 export const insertMessageSourceSchema = createInsertSchema(messageSource);
 export const selectMessageSourceSchema = createSelectSchema(messageSource);
 
+export const insertLeadSchema = createInsertSchema(lead);
+export const selectLeadSchema = createSelectSchema(lead);
+
+export const insertMessageFeedbackSchema = createInsertSchema(messageFeedback);
+export const selectMessageFeedbackSchema = createSelectSchema(messageFeedback);
+
+export const insertUnresolvedInquirySchema =
+  createInsertSchema(unresolvedInquiry);
+export const selectUnresolvedInquirySchema =
+  createSelectSchema(unresolvedInquiry);
+
 export type SelectConversation = z.infer<typeof selectConversationSchema>;
 export type SelectMessage = z.infer<typeof selectMessageSchema>;
 export type SelectMessageSource = z.infer<typeof selectMessageSourceSchema>;
+export type SelectLead = z.infer<typeof selectLeadSchema>;
+export type SelectMessageFeedback = z.infer<typeof selectMessageFeedbackSchema>;
+export type SelectUnresolvedInquiry = z.infer<
+  typeof selectUnresolvedInquirySchema
+>;

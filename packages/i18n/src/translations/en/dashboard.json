@@ -129,6 +129,22 @@
     "escalateError": "Unable to connect to support right now.",
     "hostedEmpty": "Ask a question to get started.",
     "hostedMessageLabel": "Support message",
-    "hostedMessagePlaceholder": "Write a message..."
+    "hostedMessagePlaceholder": "Write a message...",
+    "analyticsTitle": "Operational Analytics",
+    "resolutionRate": "Resolution Rate",
+    "escalationRate": "Escalation Rate",
+    "avgLatency": "Avg Latency",
+    "p95Latency": "p95 Latency",
+    "totalCost": "Estimated Cost",
+    "totalLeads": "Captured Leads",
+    "openInquiries": "Open Inquiries",
+    "inquiriesTitle": "Unresolved Inquiries",
+    "inquiriesEmpty": "No unresolved inquiries right now.",
+    "resolveToQa": "Add to Knowledge",
+    "answerPlaceholder": "Write verified answer...",
+    "inquiryResolved": "Added Q&A answer to agent knowledge.",
+    "inquiryResolveError": "Failed to add answer to knowledge.",
+    "analyticsError": "Failed to load operational analytics.",
+    "inquiriesError": "Failed to load unresolved inquiries."
   }
 }

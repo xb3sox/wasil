@@ -6,7 +6,9 @@ import { and, eq } from "@workspace/db";
 import {
   agent,
   allowedDomain,
+  auditEvent,
   conversation,
+  lead,
   organization,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -17,10 +19,13 @@ import { env } from "../../env";
 import { localize, validate } from "../../middleware";
 import { onError } from "../../utils/on-error";
 import {
+  evaluateBusinessHours,
   executeConversationEscalation,
   executeGroundedChatTurn,
   getEnrichedConversationMessages,
   incomingMessageSchema,
+  messageFeedbackInputSchema,
+  submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
 
@@ -37,6 +42,20 @@ const widgetEscalateSchema = z.object({
     .default("user_request"),
   visitorEmail: z.string().email().optional(),
   visitorName: z.string().trim().max(120).optional(),
+});
+
+const widgetLeadSchema = z.object({
+  email: z.string().trim().email(),
+  name: z.string().trim().min(1).max(120).optional(),
+  phone: z.string().trim().max(40).optional(),
+  company: z.string().trim().max(120).optional(),
+  metadata: z
+    .record(
+      z.string().max(64),
+      z.union([z.string().max(500), z.number(), z.boolean(), z.null()]),
+    )
+    .refine((obj) => Object.keys(obj).length <= 20, "Maximum 20 metadata keys")
+    .optional(),
 });
 
 function getAppOrigin(): string | null {
@@ -220,6 +239,7 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
       showPoweredBy: true,
     },
     suggestedPrompts: found.suggestedPrompts ?? [],
+    businessHoursStatus: evaluateBusinessHours(found.businessHours),
   };
 }
 
@@ -233,6 +253,7 @@ export const widgetRouter = new Hono()
         "X-Visitor-Token",
         "X-Escalated",
         "X-Refusal",
+        "X-Out-Of-Hours",
         "X-Retrieved-Chunks",
       ],
       maxAge: 3600,
@@ -429,5 +450,138 @@ export const widgetRouter = new Hono()
       });
 
       return c.json(result, 200);
+    },
+  )
+  .post(
+    "/:agentId/conversations/:conversationId/leads",
+    validate("json", widgetLeadSchema),
+    async (c) => {
+      const agentId = c.req.param("agentId") ?? "";
+      const conversationId = c.req.param("conversationId") ?? "";
+      const body = c.req.valid("json");
+      const found = await getActiveAgentOrThrow(agentId);
+
+      await assertWidgetOriginAllowed(
+        found.id,
+        c.req.method,
+        c.req.header("origin"),
+        c.req.header("referer"),
+      );
+
+      const conv = await requireWidgetConversationAuth({
+        foundAgent: found,
+        conversationId,
+        visitorToken: c.req.header("x-visitor-token"),
+      });
+
+      if (conv.status === "closed") {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "chat.conversation_closed",
+          message: "Conversation is closed",
+        });
+      }
+
+      const normalizedEmail = body.email.toLowerCase();
+
+      const { savedLead, isUpdate } = await db.transaction(async (tx) => {
+        const [existingLead] = await tx
+          .select()
+          .from(lead)
+          .where(
+            and(
+              eq(lead.workspaceId, found.workspaceId),
+              eq(lead.conversationId, conv.id),
+              eq(lead.email, normalizedEmail),
+            ),
+          )
+          .limit(1);
+
+        if (existingLead) {
+          const [updated] = await tx
+            .update(lead)
+            .set({
+              name: body.name ?? existingLead.name,
+              phone: body.phone ?? existingLead.phone,
+              company: body.company ?? existingLead.company,
+              metadata: body.metadata ?? existingLead.metadata,
+            })
+            .where(eq(lead.id, existingLead.id))
+            .returning();
+          return { savedLead: updated, isUpdate: true };
+        }
+
+        const [inserted] = await tx
+          .insert(lead)
+          .values({
+            workspaceId: found.workspaceId,
+            agentId: found.id,
+            conversationId: conv.id,
+            visitorId: conv.visitorId,
+            email: normalizedEmail,
+            name: body.name,
+            phone: body.phone,
+            company: body.company,
+            metadata: body.metadata,
+          })
+          .returning();
+
+        await tx
+          .update(conversation)
+          .set({ leadCaptured: true })
+          .where(eq(conversation.id, conv.id));
+
+        if (inserted) {
+          await tx.insert(auditEvent).values({
+            workspaceId: found.workspaceId,
+            actorType: "system",
+            action: "lead.captured",
+            resourceType: "lead",
+            resourceId: inserted.id,
+            diff: {
+              conversationId: conv.id,
+              hasCompany: Boolean(body.company),
+            },
+          });
+        }
+
+        return { savedLead: inserted, isUpdate: false };
+      });
+
+      return c.json({ lead: savedLead }, isUpdate ? 200 : 201);
+    },
+  )
+  .post(
+    "/:agentId/conversations/:conversationId/messages/:messageId/feedback",
+    validate("json", messageFeedbackInputSchema),
+    async (c) => {
+      const agentId = c.req.param("agentId") ?? "";
+      const conversationId = c.req.param("conversationId") ?? "";
+      const messageId = c.req.param("messageId") ?? "";
+      const body = c.req.valid("json");
+      const found = await getActiveAgentOrThrow(agentId);
+
+      await assertWidgetOriginAllowed(
+        found.id,
+        c.req.method,
+        c.req.header("origin"),
+        c.req.header("referer"),
+      );
+
+      const conv = await requireWidgetConversationAuth({
+        foundAgent: found,
+        conversationId,
+        visitorToken: c.req.header("x-visitor-token"),
+      });
+
+      const saved = await submitMessageFeedback({
+        workspaceId: found.workspaceId,
+        agentId: found.id,
+        conversationId: conv.id,
+        messageId,
+        rating: body.rating,
+        comment: body.comment,
+      });
+
+      return c.json({ feedback: saved }, 200);
     },
   );

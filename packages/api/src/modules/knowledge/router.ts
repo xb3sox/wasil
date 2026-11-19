@@ -3,7 +3,12 @@ import { createHash } from "node:crypto";
 import * as z from "zod";
 
 import { and, desc, eq } from "@workspace/db";
-import { dataSource, ingestionJob } from "@workspace/db/schema";
+import {
+  auditEvent,
+  dataSource,
+  documentChunk,
+  ingestionJob,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
@@ -17,13 +22,14 @@ import {
   validate,
 } from "../../middleware";
 import { assertAgentInWorkspace } from "../chat/service";
-import { processSourceIngestion } from "./indexer";
+import {
+  ingestInlineKnowledgeSource,
+  MAX_SOURCES_PER_AGENT,
+  processSourceIngestion,
+} from "./indexer";
 import { createPgVectorStore } from "./vector-store";
 
-import type { SourceOverrideMetadata } from "./indexer";
-
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const MAX_SOURCES_PER_AGENT = 50;
 
 const supportedUploadContentTypes = z.enum([
   "application/pdf",
@@ -39,6 +45,8 @@ const uploadUrlInputSchema = z.object({
   sizeBytes: z.number().int().positive().max(MAX_FILE_BYTES),
 });
 
+const syncScheduleValueSchema = z.enum(["manual", "hourly", "daily", "weekly"]);
+
 const inlineSourceInputSchema = z.object({
   name: z.string().trim().min(1).max(255),
   type: z.enum(["text", "qa", "file"]).default("text"),
@@ -53,6 +61,16 @@ const inlineSourceInputSchema = z.object({
     .default("text/plain"),
   content: z.string().trim().min(1).max(500_000),
   sourceId: z.string().min(1).max(128).optional(),
+  syncSchedule: syncScheduleValueSchema.optional(),
+});
+
+const updateScheduleInputSchema = z.object({
+  syncSchedule: syncScheduleValueSchema.nullable(),
+});
+
+const resyncSourceInputSchema = z.object({
+  content: z.string().trim().min(1).max(500_000).optional(),
+  purged: z.boolean().optional(),
 });
 
 function sanitizeFilename(filename: string): string {
@@ -171,97 +189,259 @@ export const knowledgeRouter = new Hono()
 
       await assertAgentInWorkspace(workspaceId, agentId);
 
-      const contentBuffer = Buffer.from(body.content, "utf8");
-      const incomingHash = createHash("sha256")
-        .update(contentBuffer)
-        .digest("hex");
+      const { jobId, statusCode, outcome } = await ingestInlineKnowledgeSource({
+        workspaceId,
+        agentId,
+        sourceId: body.sourceId,
+        type: body.type,
+        name: body.name,
+        contentType: body.contentType,
+        content: body.content,
+        syncSchedule: body.syncSchedule,
+      });
 
-      let targetSourceId: string;
-      let statusCode: 200 | 201 = 201;
-      let overrideMeta: SourceOverrideMetadata | undefined;
+      return c.json(
+        {
+          jobId,
+          ...outcome,
+        },
+        outcome.status === "ready" ? statusCode : 422,
+      );
+    },
+  )
+  .patch(
+    "/:sourceId/schedule",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["sync"] },
+      })(c, next),
+    validate("json", updateScheduleInputSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const sourceId = c.req.param("sourceId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
 
-      if (body.sourceId) {
-        const [existing] = await db
-          .select()
-          .from(dataSource)
-          .where(
-            and(
-              eq(dataSource.id, body.sourceId),
-              eq(dataSource.workspaceId, workspaceId),
-              eq(dataSource.agentId, agentId),
-            ),
-          )
-          .limit(1);
+      await assertAgentInWorkspace(workspaceId, agentId);
 
-        if (!existing) {
-          throw new HttpException(HttpStatusCode.NOT_FOUND, {
-            code: "error.not_found",
-            message: "Source not found",
+      const [existing] = await db
+        .select()
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.id, sourceId),
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Source not found",
+        });
+      }
+
+      const [updated] = await db.transaction(async (tx) => {
+        const rows = await tx
+          .update(dataSource)
+          .set({ syncSchedule: body.syncSchedule })
+          .where(eq(dataSource.id, existing.id))
+          .returning();
+
+        await tx.insert(auditEvent).values({
+          workspaceId,
+          actorType: "user",
+          actorId: userId,
+          action: "knowledge.schedule_updated",
+          resourceType: "data_source",
+          resourceId: existing.id,
+          diff: { syncSchedule: body.syncSchedule },
+        });
+
+        return rows;
+      });
+
+      return c.json({ source: updated });
+    },
+  )
+  .post(
+    "/:sourceId/resync",
+    (c, next) =>
+      enforceOrganizationPermission({
+        organizationId: c.req.param("id"),
+        permissions: { knowledge: ["sync"] },
+      })(c, next),
+    validate("json", resyncSourceInputSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const sourceId = c.req.param("sourceId") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+
+      await assertAgentInWorkspace(workspaceId, agentId);
+
+      const [source] = await db
+        .select()
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.id, sourceId),
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        )
+        .limit(1);
+
+      if (!source) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+          message: "Source not found",
+        });
+      }
+
+      const [activeJob] = await db
+        .select({ id: ingestionJob.id })
+        .from(ingestionJob)
+        .where(
+          and(
+            eq(ingestionJob.sourceId, source.id),
+            eq(ingestionJob.status, "processing"),
+          ),
+        )
+        .limit(1);
+
+      if (source.status === "indexing" || activeJob) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "knowledge.already_indexing",
+          message: "Source is already indexing",
+        });
+      }
+
+      if (body.purged) {
+        await db.transaction(async (tx) => {
+          await tx
+            .delete(documentChunk)
+            .where(
+              and(
+                eq(documentChunk.workspaceId, workspaceId),
+                eq(documentChunk.sourceId, source.id),
+              ),
+            );
+
+          await tx
+            .update(dataSource)
+            .set({
+              status: "ready",
+              totalChunks: 0,
+              totalTokens: 0,
+              contentHash: `purged:${Date.now()}`,
+              lastSyncedAt: new Date(),
+            })
+            .where(eq(dataSource.id, source.id));
+
+          await tx.insert(auditEvent).values({
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action: "knowledge.source_purged",
+            resourceType: "data_source",
+            resourceId: source.id,
           });
-        }
+        });
 
-        const [activeJob] = await db
-          .select({ id: ingestionJob.id })
-          .from(ingestionJob)
-          .where(
-            and(
-              eq(ingestionJob.sourceId, existing.id),
-              eq(ingestionJob.status, "processing"),
-            ),
-          )
-          .limit(1);
+        return c.json({
+          sourceId: source.id,
+          status: "ready" as const,
+          purged: true,
+          totalChunks: 0,
+        });
+      }
 
-        if (existing.status === "indexing" || activeJob) {
-          throw new HttpException(HttpStatusCode.CONFLICT, {
-            code: "knowledge.already_indexing",
-            message: "Source is already indexing",
-          });
-        }
-
-        overrideMeta = {
-          name: body.name,
-          type: body.type,
-          contentType: body.contentType,
-          sizeBytes: contentBuffer.byteLength,
-        };
-        targetSourceId = existing.id;
-        statusCode = 200;
-      } else {
-        const existingSources = await db
-          .select({ id: dataSource.id })
-          .from(dataSource)
-          .where(
-            and(
-              eq(dataSource.workspaceId, workspaceId),
-              eq(dataSource.agentId, agentId),
-            ),
-          );
-
-        if (existingSources.length >= MAX_SOURCES_PER_AGENT) {
+      if (body.content) {
+        if (
+          source.type === "file" &&
+          (source.metadata?.contentType === "application/pdf" ||
+            source.name.toLowerCase().endsWith(".pdf"))
+        ) {
           throw new HttpException(HttpStatusCode.BAD_REQUEST, {
-            code: "knowledge.source_limit_reached",
-            message: `Maximum ${MAX_SOURCES_PER_AGENT} sources per agent in MVP`,
+            code: "knowledge.invalid_inline_resync",
+            message:
+              "Binary PDF sources cannot be resynced with inline text content",
           });
         }
 
-        targetSourceId = generateId();
-        const placeholderHash = createHash("sha256")
-          .update(`${workspaceId}:${targetSourceId}:${incomingHash}`)
+        const contentBuffer = Buffer.from(body.content, "utf8");
+        const incomingHash = createHash("sha256")
+          .update(contentBuffer)
           .digest("hex");
 
-        await db.insert(dataSource).values({
-          id: targetSourceId,
+        if (incomingHash === source.contentHash && source.status === "ready") {
+          await db
+            .update(dataSource)
+            .set({ lastSyncedAt: new Date() })
+            .where(eq(dataSource.id, source.id));
+
+          return c.json({
+            sourceId: source.id,
+            status: "ready" as const,
+            unchanged: true,
+            totalChunks: source.totalChunks,
+          });
+        }
+
+        const [job] = await db
+          .insert(ingestionJob)
+          .values({
+            workspaceId,
+            sourceId: source.id,
+            idempotencyKey: `${source.id}:${incomingHash}:${Date.now()}`,
+            status: "processing",
+            attempts: 1,
+            startedAt: new Date(),
+          })
+          .returning();
+
+        const resolvedContentType =
+          typeof source.metadata?.contentType === "string" &&
+          source.metadata.contentType.length > 0
+            ? source.metadata.contentType
+            : source.type === "qa"
+              ? "application/x-qa+json"
+              : "text/plain";
+
+        const outcome = await processSourceIngestion({
           workspaceId,
-          agentId,
-          type: body.type,
-          name: body.name,
-          status: "pending",
-          contentHash: placeholderHash,
-          metadata: {
-            contentType: body.contentType,
+          sourceId: source.id,
+          jobId: job?.id,
+          fileBuffer: contentBuffer,
+          retryOnFailure: false,
+          overrideMeta: {
+            name: source.name,
+            type: source.type,
+            contentType: resolvedContentType,
             sizeBytes: contentBuffer.byteLength,
-            inline: true,
           },
+        });
+
+        return c.json(
+          {
+            jobId: job?.id,
+            unchanged: false,
+            ...outcome,
+          },
+          outcome.status === "ready" ? 200 : 422,
+        );
+      }
+
+      if (!source.storagePath) {
+        throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+          code: "knowledge.resync_content_required",
+          message: "Content or storage path is required to resync",
         });
       }
 
@@ -269,8 +449,8 @@ export const knowledgeRouter = new Hono()
         .insert(ingestionJob)
         .values({
           workspaceId,
-          sourceId: targetSourceId,
-          idempotencyKey: `${targetSourceId}:${incomingHash}:${Date.now()}`,
+          sourceId: source.id,
+          idempotencyKey: `${source.id}:${source.contentHash}:${Date.now()}`,
           status: "processing",
           attempts: 1,
           startedAt: new Date(),
@@ -279,19 +459,18 @@ export const knowledgeRouter = new Hono()
 
       const outcome = await processSourceIngestion({
         workspaceId,
-        sourceId: targetSourceId,
+        sourceId: source.id,
         jobId: job?.id,
-        fileBuffer: contentBuffer,
         retryOnFailure: false,
-        overrideMeta,
       });
 
       return c.json(
         {
           jobId: job?.id,
+          unchanged: outcome.deduplicated,
           ...outcome,
         },
-        outcome.status === "ready" ? statusCode : 422,
+        outcome.status === "ready" ? 200 : 422,
       );
     },
   )

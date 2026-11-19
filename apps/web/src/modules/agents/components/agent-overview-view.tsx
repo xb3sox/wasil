@@ -18,6 +18,8 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
+import { AgentOperationalPanel } from "./agent-operational-panel";
+
 const overviewSchema = z.object({
   agent: z.object({
     id: z.string(),
@@ -120,6 +122,7 @@ export function AgentOverviewView({ agentId }: { agentId: string }) {
             {t("agents.playground")}
           </Button>
         </div>
+        <AgentOperationalPanel agentId={agentId} />
       </CardContent>
     </Card>
   );
