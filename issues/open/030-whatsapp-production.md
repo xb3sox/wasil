@@ -13,7 +13,7 @@ milestone: "v1.0-readiness"
 The WhatsApp channel ships with fail-closed webhook verification and a simulate
 path, but live traffic requires Meta app review, a production phone number, and
 approved message templates. No Meta credentials exist in this environment
-(TASKS.md blocked list). This issue prepares the full production package and
+(docs/archive/TASKS.md blocked list). This issue prepares the full production package and
 codes everything verifiable without credentials, so approval is the only
 remaining step.
 

@@ -3,7 +3,7 @@
 Release-facing changelog (Keep a Changelog format). All notable changes to
 this project are documented here; sections are cut into GitHub Releases when
 a `vX.Y.Z` tag lands (see `.github/workflows/release.yml` and the
-[version-bump discipline](./CONTRIBUTING.md#releases--version-bump)).
+[version-bump discipline](./README.md#releases--version-bump)).
 
 Round-by-round engineering mission history (pre-ISSUE-131) is frozen in
 [docs/archive/CHANGELOG.md](./docs/archive/CHANGELOG.md) (newest first, per-issue
@@ -14,6 +14,16 @@ and per issue.
 ## [Unreleased]
 
 ### Documentation
+- **Docs core-consolidation round 2 (ISSUE-132, ADR D40):** live doc tree
+  22 → 12 markdown files. The root `SECURITY.md` absorbs the threat model
+  (§1–§8 numbering preserved — code-comment citations stay valid);
+  `QUALITY_BASELINE.md` gains §7 observability (health probes + Sentry); the
+  7-file `docs/runbooks/` folder merges into a single `RUNBOOKS.md`;
+  `CONTRIBUTING.md` folds into `README.md` (workflow + PR rules + releases,
+  anchor preserved); the completed v1 scope record `TASKS.md` freezes to
+  `docs/archive/` (supersedes D39's keep clause). Eleven originals archived
+  whole; ~50 live refs re-pointed (incl. 4 src code comments, 2 script
+  headers, help-center AR+EN FAQ copy, 7 open issues).
 - **Docs core-merge (ISSUE-131, ADR D39):** active docs tree 26 → 17 files.
   `CONSTITUTION.md` absorbs the marketing-honesty law (new article A11) and the
   Definition of Done (§7) — one law doc; `SECURITY_THREAT_MODEL.md` §8 absorbs

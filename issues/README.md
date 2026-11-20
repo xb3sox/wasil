@@ -24,7 +24,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-132`.** Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files (pre-131 digest log frozen at `docs/archive/CHANGELOG.md`), and the pre-slim digest blob is retrievable at commit 41294c5.
+- **Next free ID: `ISSUE-133`.** Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files (pre-131 digest log frozen at `docs/archive/CHANGELOG.md`), and the pre-slim digest blob is retrievable at commit 41294c5.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
 ## Frontmatter schema (every file, no exceptions)
@@ -83,6 +83,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
+| ISSUE-132 | in-progress | 132-docs-core-consolidation-round-2.md | Docs core-consolidation round 2: root SECURITY absorbs THREAT_MODEL (§1–8 preserved), QUALITY_BASELINE +§7 observability, runbooks/ 7→1 RUNBOOKS.md, CONTRIBUTING→README (anchor kept), TASKS frozen to archive (supersedes D39 keep clause), 11 originals archived, ~50 live refs re-pointed | EP1 | medium | ISSUE-131 |
 | ISSUE-131 | closed | 131-docs-core-merge-pass.md | Docs core-merge pass: CONSTITUTION absorbs DoD (§7) + honesty law (A11), THREAT_MODEL §8 embed policy, OBSERVABILITY merge, QUALITY_BASELINE consolidates 5 audit docs (appendable addenda for 127/128), single root CHANGELOG (192KB digest log frozen to archive), DECISIONS flattened + D39, 10 originals archived, ~35 live refs re-pointed | EP1 | medium | ISSUE-129 |
 | ISSUE-130 | closed | 130-docs-naming-organization-pass.md | Docs naming + organization pass: 18 live docs renamed to UPPERCASE_SNAKE (git mv, case-only), docs/README.md = single docs-map index (README table slims to pointer), dead docs/issues tombstone deleted, every live path ref updated (AGENTS, README, scripts, src comments, ci.yml, perf-budgets.json, open issues, DECISIONS, state AG-1); archive/yaml/tracker excluded by contract | EP1 | medium | ISSUE-129 |
 | ISSUE-129 | closed | 129-documentation-architecture-pass.md | Documentation architecture pass: truth-sync (ADR D1–D38, README, proxy wording), phantom-bug errata (ISSUE-004 ci.yml [m display artifact — byte-proven), runbook move + stub/CODEOWNERS deletes + archive index, tracker slim 106→35KB | EP1 | medium | — |
@@ -157,7 +158,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 | ISSUE-017 | closed | 017-multi-instance-state-audit.md | Multi-instance shared-state audit: docs/archive/multi-instance-audit.md (archived ISSUE-114; state inventory, single-instance assumptions, scale-out… | EP4 | medium | ISSUE-010 |
 | ISSUE-018 | closed | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
 | ISSUE-019 | closed | 019-sentry-wiring-alert-policy.md | Sentry wiring + alert policy: SENTRY_RELEASE (git sha) wired server + BOTH client boundaries (error.tsx + global-error.tsx); CI sourcemap upload step… | EP5 | medium | ISSUE-018 |
-| ISSUE-020 | closed | 020-health-endpoint-uptime.md | Health endpoint depth + uptime: /api/health carries checks (db liveness; deep AI check additive, off by default), probe contract now in OBSERVABILITY.md §1… | EP5 | medium | — |
+| ISSUE-020 | closed | 020-health-endpoint-uptime.md | Health endpoint depth + uptime: /api/health carries checks (db liveness; deep AI check additive, off by default), probe contract now in QUALITY_BASELINE.md §7.1… | EP5 | medium | — |
 | ISSUE-021 | closed | 021-production-runbooks.md | Production runbooks (5 scenarios) | EP5 | high | — |
 | ISSUE-022 | closed | 022-i18n-parity-ci.md | i18n AR/EN parity CI + server messages — RE-CLOSED with real CI claim: `bun run i18n:check` wired in package.json + dedicated ci.yml step in verify… | EP6 | medium | ISSUE-004 |
 | ISSUE-023 | closed | 023-accessibility-audit.md | Accessibility audit + fixes: axe 0 critical/serious on landing/dashboard/public chat, keyboard flows, focus-visible grammar, contrast both… | EP6 | high | — |

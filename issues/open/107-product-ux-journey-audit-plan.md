@@ -60,7 +60,7 @@ Every HIGH/MEDIUM finding, resolved this cycle (AR+EN dicts in lockstep; parity
 **Consolidation (DONE, closes RSK-6):** legacy `docs/issues/` mirror (drifted 30/32)
 → `docs/archive/2026-11-17-backlog-mirror-001-039/` + tombstone README; 21 agent-ctx
 records → `docs/archive/agent-ctx-2026-11/` (6 byte-identical deleted); dead root
-`PROGRESS.md` archived; docs/TASKS.md stale 139-test line, constitution "D1–D25",
+`PROGRESS.md` archived; docs/archive/TASKS.md (frozen) stale 139-test line, constitution "D1–D25",
 multi-instance-audit "ISSUE-010 (open)" all corrected; RSK-6 closed in
 mission/state.json with history event. Active doc surface ≈ halved; tracker +
 reconcile tooling verified untouched.

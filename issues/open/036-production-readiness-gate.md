@@ -24,7 +24,7 @@ must be visible, not hidden. Runs last (wave 5).
   container-level verification unknowable in sandbox). Every
   sandbox-resolvable item is green with linked evidence.
 - No readiness checklist or gate exists; readiness claims live scattered across
-  TASKS.md/CHANGELOG.md prose. DECISIONS.md (D1-D19) holds the ADR log that the
+  docs/archive/TASKS.md (frozen v1 record) + root CHANGELOG prose. DECISIONS.md (D1-D19) holds the ADR log that the
   gate cross-checks. Verified verification stack available to the gate:
   `bun run lint`, `bun run typecheck`, `bun run test` (landed),
   `scripts/load-validate.sh`, curl E2E rounds, health probe — plus CI build
@@ -54,7 +54,8 @@ links (PR URLs, command output, CI run links):
    025); secrets/`.env.example` audit clean (ISSUE-011); guard/CSRF posture
    intact (do-not-regress list).
 5. **Backups drill evidence** — ISSUE-016 restore drill output.
-6. **Runbooks exist** — ISSUE-021's five scenarios present in docs.
+6. **Runbooks exist** — ISSUE-021's six playbooks in `docs/RUNBOOKS.md`
+   (single file, merged ISSUE-132).
 7. **API contract published** — ISSUE-033 `docs/api/` linked from README.
 8. **External-blocker status table** — ISSUE-027-030 each marked `blocked` or
    `ready` with the exact missing prerequisite (credentials/approval/legal).

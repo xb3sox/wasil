@@ -40,7 +40,7 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
         },
         {
           q: "كيف أربط واتساب؟",
-          a: "«القنوات» ← واتساب: أدخل رقم الهاتف بالصيغة الدولية واسم العرض (اختياري)، ثم اضغط «ربط». للربط الحقيقي عبر Meta Cloud API يُضبط رابط الويب هوك https://نطاقك/api/webhooks/whatsapp ورمز التحقق من متغيرات البيئة عند النشر — التفاصيل في دليل CONTRIBUTING.",
+          a: "«القنوات» ← واتساب: أدخل رقم الهاتف بالصيغة الدولية واسم العرض (اختياري)، ثم اضغط «ربط». للربط الحقيقي عبر Meta Cloud API يُضبط رابط الويب هوك https://نطاقك/api/webhooks/whatsapp ورمز التحقق من متغيرات البيئة عند النشر — التفاصيل في ملف README للمستودع.",
         },
       ],
     },
@@ -124,7 +124,7 @@ export const HELP_CATEGORIES: Record<"ar" | "en", HelpCategory[]> = {
         },
         {
           q: "How do I connect WhatsApp?",
-          a: "Channels → WhatsApp: enter the phone number in international format and an optional display name, then press Connect. For the real Meta Cloud API integration the webhook URL https://your-domain/api/webhooks/whatsapp and the verify token are configured via environment variables at deploy time — see CONTRIBUTING for details.",
+          a: "Channels → WhatsApp: enter the phone number in international format and an optional display name, then press Connect. For the real Meta Cloud API integration the webhook URL https://your-domain/api/webhooks/whatsapp and the verify token are configured via environment variables at deploy time — see the repository README for details.",
         },
       ],
     },

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Wasil AI restore (ISSUE-016): verify the bundle manifest, restore the DB to
 # an EXPLICIT target (never the live DB) and secrets to a scratch dir.
-# Runbook: docs/runbooks/BACKUP_RESTORE_RUNBOOK.md
+# Runbook: docs/RUNBOOKS.md#backup_restore_runbook
 #
 # Usage: scripts/restore.sh <bundle-dir> --target-db <path> --secrets-dir <path>
 set -euo pipefail

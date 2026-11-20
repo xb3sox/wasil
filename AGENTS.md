@@ -1,11 +1,11 @@
 # AGENTS.md — Wasil AI (واصل AI)
 
 Shared guidance for every AI coding agent (and human) in this repo. **Read this file
-first**, then `README.md` (quick start) and `docs/README.md` (docs map — single index).
-One source of truth per topic: why →
+first**, then `README.md` (quick start, workflow, releases) and `docs/README.md` (docs
+map — single index). One source of truth per topic: why →
 `docs/DECISIONS.md` · binding law & precedence → `docs/CONSTITUTION.md` ·
-product scope → `docs/TASKS.md` · what changed → root `CHANGELOG.md` · work items →
-`issues/`.
+product scope (v1 record, frozen) → `docs/archive/TASKS.md` · what changed →
+root `CHANGELOG.md` · work items → `issues/`.
 
 ## Stack (do not swap without an ADR)
 
@@ -32,7 +32,7 @@ product scope → `docs/TASKS.md` · what changed → root `CHANGELOG.md` · wor
 
 Conflicts resolve by precedence: (1) sandbox/platform/security laws (D18–D23, guard
 matrix, CSP) → (2) explicit user requirements & approvals → (3) project invariants
-(`issues/README.md` invariants, ADRs D1–D38) → (4) `docs/CONSTITUTION.md` articles →
+(`issues/README.md` invariants, ADRs D1–D40) → (4) `docs/CONSTITUTION.md` articles →
 (5) scoped instructions (this file's sections, issue scopes) → (6) general agent
 preferences. Never silently weaken security, user requirements, or working
 functionality — `[[ESCALATE]]` unresolved conflicts. Approval gates (build, destructive
@@ -146,9 +146,9 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 
 | Need | File |
 |---|---|
-| Human setup & quick start | `README.md` · `CONTRIBUTING.md` |
-| Why X is the way it is | `docs/DECISIONS.md` (ADR D1–D39, indexed) |
-| Product scope / milestones | `docs/TASKS.md` |
+| Human setup, workflow & releases | `README.md` (folded from `CONTRIBUTING.md`, ISSUE-132) |
+| Why X is the way it is | `docs/DECISIONS.md` (ADR D1–D40, indexed) |
+| Product scope (v1 record, frozen) | `docs/archive/TASKS.md` (live work items → `issues/`) |
 | Changelog / status | root `CHANGELOG.md` (digests in `issues/closed/**`) |
 | Roadmap, waves, agent contract | `issues/README.md` |
 | History (frozen) | `docs/archive/` |

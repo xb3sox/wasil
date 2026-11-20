@@ -11,7 +11,7 @@ milestone: "v1.0-readiness"
 
 ## Overview
 Saudi law requires ZATCA-compliant e-invoicing for paid subscriptions. Legal/tax
-review is pending (TASKS.md:61,91 mark this `[B]`) and the UI still displays
+review is pending (docs/archive/TASKS.md:61,91 mark this `[B]`) and the UI still displays
 draft notices. This issue cannot reach "done" without a reviewed spec **and**
 ZATCA sandbox credentials — so the deliverable is a decision-recorded phase
 scope, the smallest compliant implementation behind that decision, and an
@@ -51,7 +51,7 @@ explicit blocked-items list for anything credential-gated.
 4. Invoice data model extension must not break the ISSUE-027 webhook reconcile
    path (additive fields only).
 5. Every deliverable blocked on credentials/legal is listed explicitly in the PR
-   (TASKS.md blocked-list style) — no silent partials.
+   (archive TASKS.md blocked-list style) — no silent partials.
 
 ## Implementation Constraints
 - Hard gate: no live ZATCA credentials or signed-off spec in this environment —

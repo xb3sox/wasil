@@ -149,7 +149,7 @@ DOCUMENT → DELIVER** — every non-trivial task, in order:
 - **Prohibited:** Editing the DB file directly; schema drift (changing Prisma types
   without the migration discussion); running data-destructive commands to "fix" a
   failing test.
-- **Enforcement:** Runbooks (`docs/runbooks/DB_LOCKED_MIGRATION.md`, `ROLLBACK.md`);
+- **Enforcement:** Runbooks (`docs/RUNBOOKS.md` §DB_LOCKED_MIGRATION, §ROLLBACK);
   backup/restore scripts (drill-measured RTO ≈ 1 min, D22); `.gitignore` on runtime
   state.
 - **Verification:** `git status` clean of runtime artifacts; backup manifest exists
@@ -177,7 +177,7 @@ DOCUMENT → DELIVER** — every non-trivial task, in order:
   (ESLint `no-console: warn` — instrumentation boot logs, server operational logs,
   `public/widget.js`); inventing metrics, SLOs, or uptime numbers; hiding errors from
   logs.
-- **Enforcement:** ESLint no-console (warn); logger funnels; `docs/OBSERVABILITY.md`;
+- **Enforcement:** ESLint no-console (warn); logger funnels; `docs/QUALITY_BASELINE.md` §7;
   watchdog scripts for the sandbox memory SLO.
 - **Verification:** log lines in `dev.log` carry `ts/level/msg/requestId`; DORA
   section below states exactly what is and is not measured.
@@ -259,7 +259,7 @@ Only measurable facts may be reported; never fabricate metrics.
 | Change failure rate | closed issues with RCA verdicts (e.g. ISSUE-094/096 publish failures) — counted from tracker, not estimated |
 | Failed-deployment recovery time | recorded per incident where evidence exists (e.g. watchdog swap ~7s dark window) |
 | Regression suite health | `bun run test` summary line (300 passed / 2 todo at adoption) |
-| Not instrumented (say so, don't estimate) | CI-based deployment metrics (no CI runner in sandbox), uptime percentiles beyond `docs/OBSERVABILITY.md` §1, code-coverage percentage |
+| Not instrumented (say so, don't estimate) | CI-based deployment metrics (no CI runner in sandbox), uptime percentiles beyond `docs/QUALITY_BASELINE.md` §7.1, code-coverage percentage |
 
 ## 6. Amendments
 

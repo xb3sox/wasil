@@ -13,7 +13,7 @@ milestone: "v1.0-readiness"
 Billing (Starter/Growth/Business in SAR) currently runs sandbox-labeled only: the
 Stripe client is lazy and inert without `STRIPE_SECRET_KEY`, and the UI shows a
 sandbox banner. Live revenue requires a Saudi PSP with Mada/Apple Pay settlement
-(candidates per TASKS.md:60: Moyasar / PayTabs / Tap). No live credentials exist
+(candidates per docs/archive/TASKS.md:60: Moyasar / PayTabs / Tap). No live credentials exist
 in this environment, so the integration must land as a tested adapter behind
 `PAYMENTS_PROVIDER` and be verified with PSP **test keys** only.
 
@@ -58,7 +58,7 @@ in this environment, so the integration must land as a tested adapter behind
    in both modes (quota 429s unchanged).
 5. Test-mode E2E: subscribe → pay (test key) → entitlements unlock → webhook
    reconcile. If credentials stay unavailable, ship the adapter + document the
-   blocked E2E step explicitly in the PR (TASKS.md blocked-list style).
+   blocked E2E step explicitly in the PR (archive TASKS.md blocked-list style).
 
 ## Implementation Constraints
 - No live PSP credentials in the sandbox — never fake them; test keys or nothing.

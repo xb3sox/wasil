@@ -27,6 +27,48 @@ bun run test     # vitest regression suite — no server needed
 ```
 Unit tests are pure; integration tests invoke route handlers as direct function calls against a throwaway SQLite DB (`db/test-vitest.db`, pushed by `prisma db push` in globalSetup, deleted on teardown — `next/headers`/`after()` are shimmed at the module boundary, AI SDK is stubbed). Run via `bun run test` — NOT bun's built-in `bun test` runner. CI runs lint + typecheck + tests + build on every push/PR.
 
+## Development workflow
+
+1. Pick (or file) a work item in [`issues/`](./issues/README.md) — read its
+   `depends_on` and *Do Not Modify* scope first. Before your first contribution,
+   read [`AGENTS.md`](./AGENTS.md) — stack, commands, and the sandbox memory law
+   (`next build` beside the dev server = kernel OOM).
+2. Branch from `main`: `feat/NNN-slug` or `fix/NNN-slug`.
+3. Conventional commits: `feat|fix|docs|test|refactor|perf|chore|ci: <subject>`.
+4. Before opening a PR — all green, no exceptions:
+
+```bash
+bun run test       # vitest regression suite
+bun run lint
+bun run typecheck
+```
+
+5. PRs: small, focused diffs (one logical change); describe *why*, not just
+   *what*; link the issue file. UI changes: screenshots for both locales,
+   44px touch targets, sticky-footer layout rules (the PR template carries the
+   checklist, including Arabic **and** English strings for user-facing copy).
+
+## Releases & version bump
+
+Releases are tag-driven: the `v*.*.*` tag is the only path to a published
+image (`.github/workflows/release.yml` builds the Dockerfile, smoke-tests
+`/api/health`, pushes `ghcr.io` under `X.Y.Z` / `X.Y` / sha, and cuts a
+GitHub Release with generated notes).
+
+1. Bump `"version"` in `package.json` inside the release PR (e.g. `1.0.0` →
+   `1.0.1`), move the top entry of [`CHANGELOG.md`](./CHANGELOG.md) from
+   `## [Unreleased]` to `## [1.0.1] - YYYY-MM-DD`, merge to `main`.
+2. Tag the merged main: `git tag v1.0.1 && git push origin v1.0.1` —
+   never tag a commit that is not on `main`, and never bump the version in the
+   same PR as the change it releases.
+
+## Reporting bugs & suggesting features
+
+- External reports: the GitHub issue forms (`.github/ISSUE_TEMPLATE/`).
+- Internal roadmap: the local tracker [`issues/`](./issues/README.md) — filing
+  workflow and sync rules in its README.
+- Security issues: **never** in public issues — [`SECURITY.md`](./SECURITY.md).
+
 ## Documentation
 **`docs/README.md` is the single docs map** — every live doc with a one-line purpose
 and the naming policy (markdown = UPPERCASE_SNAKE; machine specs, archive and tracker
@@ -35,13 +77,13 @@ types excluded). Entry points:
 | Entry | Purpose |
 |---|---|
 | `AGENTS.md` | **AI-agent entry point** — stack, commands, sandbox law, conventions (shared standard; `CLAUDE.md` points to it) |
-| `docs/README.md` | Docs map — full index: CONSTITUTION · DECISIONS (ADRs) · TASKS · CHANGELOG (root) · QUALITY_BASELINE · SECURITY_THREAT_MODEL · OBSERVABILITY · runbooks/ · api/ |
+| `docs/README.md` | Docs map — full index: CONSTITUTION · DECISIONS (ADRs) · CHANGELOG (root) · QUALITY_BASELINE (incl. §7 observability) · SECURITY (root: policy + threat model) · RUNBOOKS · api/ |
 | `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |
 | `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots (never edited) |
 | `.env.example` | Annotated env variable list |
 
 ## Community & governance
-`LICENSE` (proprietary) · `CONTRIBUTING.md` (setup + workflow) · `SECURITY.md` (disclosure policy) · `.github/CODEOWNERS` · `.github/PULL_REQUEST_TEMPLATE.md` · `.github/ISSUE_TEMPLATE/` (bug & feature forms) · `.github/dependabot.yml` · `.github/workflows/ci.yml`.
+`LICENSE` (proprietary) · `SECURITY.md` (disclosure policy + threat model) · `.github/CODEOWNERS` · `.github/PULL_REQUEST_TEMPLATE.md` · `.github/ISSUE_TEMPLATE/` (bug & feature forms) · `.github/dependabot.yml` · `.github/workflows/ci.yml`. Development workflow, PR rules, and the release/version-bump discipline live in this README (folded from `CONTRIBUTING.md` by ISSUE-132).
 
 ## Project structure
 ```
@@ -60,9 +102,9 @@ prisma/schema.prisma    # SQLite schema (dev db at db/custom.db)
 scripts/               # dev-watchdog.sh (sandbox self-healing), serve-production.sh,
                        #   load-validate.sh, seed.ts (db:seed), backup/restore,
                        #   i18n/perf/tracker/mission registry tooling
-docs/                  # README (docs map) · CONSTITUTION · DECISIONS · TASKS ·
-                        #   QUALITY_BASELINE · SECURITY_THREAT_MODEL · OBSERVABILITY ·
-                        #   runbooks/ · api/ · archive/
+docs/                  # README (docs map) · CONSTITUTION · DECISIONS ·
+                        #   QUALITY_BASELINE (incl. §7 observability) ·
+                        #   RUNBOOKS · api/ · archive/
 ```
 
 ## Production deployment (Docker)
