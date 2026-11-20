@@ -1,13 +1,14 @@
 import "server-only";
 import { parseJson } from "./json";
+import { LABEL_COLORS } from "@/lib/types";
 import type {
-  ApiKey, AppointmentRequest, AuditEvent, ChannelConnection, Conversation, Message,
+  ApiKey, AppointmentRequest, AuditEvent, ChannelConnection, Conversation, ConversationLabel, Label, Message,
   Invite, KnowledgeSource, Lead, Membership, Notification, Organization, UsageRecord, User,
   WebhookEndpoint,
 } from "@prisma/client";
 import type {
   AgentActions, AgentDTO, AgentPurpose, AgentStatus, ApiKeyDTO, AppointmentDTO, AuditDTO,
-  ChannelDTO, ConversationDTO, KnowledgeSourceDTO, LeadDTO, MessageDTO, NotificationDTO, ResponseLength, Role, Tone,
+  ChannelDTO, ConversationDTO, KnowledgeSourceDTO, LabelColor, LabelDTO, LeadDTO, MessageDTO, NotificationDTO, ResponseLength, Role, Tone,
   UsageRecordDTO, WebhookEndpointDTO, WidgetConfig, TeamMemberDTO,
 } from "@/lib/types";
 type PrismaAgent = {
@@ -83,6 +84,7 @@ type PrismaConversation = Conversation & {
   agent?: { name: string } | null;
   contact?: { id: string; name: string | null; phone: string | null; email: string | null } | null;
   assignedTo?: { id: string; name: string } | null;
+  labels?: (ConversationLabel & { label: Label })[];
   messages?: { content: string }[];
   _count?: { messages: number };
 };
@@ -95,14 +97,27 @@ export function toConversationDTO(c: PrismaConversation): ConversationDTO {
     contactPhone: c.contact?.phone ?? null, contactEmail: c.contact?.email ?? null,
     channel: c.channel as ConversationDTO["channel"], status: c.status as ConversationDTO["status"],
     handlingMode: c.handlingMode as ConversationDTO["handlingMode"],
+    // Rows created before ISSUE-122 carry NULL priority — degrade to NORMAL.
+    priority: (c.priority as ConversationDTO["priority"]) ?? "NORMAL",
     assignedUserId: c.assignedUserId, assignedUserName: c.assignedTo?.name ?? null,
     visitorId: c.visitorId, escalationReason: c.escalationReason, title: c.title,
+    labels: (c.labels ?? []).map((j) => toLabelDTO(j.label)),
     // Handoff summary + ISO-serialized timestamp — the inbox renders instant
     // context for staff who just took over (or opened) the thread.
     aiSummary: c.aiSummary, aiSummaryAt: c.aiSummaryAt?.toISOString() ?? null,
     lastMessagePreview: last ? last.content.slice(0, 140) : null,
     lastMessageAt: c.lastMessageAt.toISOString(),
     messageCount: c._count?.messages, createdAt: c.createdAt.toISOString(),
+  };
+}
+
+export function toLabelDTO(l: Label): LabelDTO {
+  return {
+    id: l.id, name: l.name,
+    // Unknown/legacy color keys degrade to primary instead of rendering an
+    // empty var() (a deleted token key would otherwise paint invisible chips).
+    color: (LABEL_COLORS as readonly string[]).includes(l.color) ? (l.color as LabelColor) : "primary",
+    createdAt: l.createdAt.toISOString(),
   };
 }
 

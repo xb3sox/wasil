@@ -41,6 +41,7 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 - [x] Chat pane: visitor/AI/agent/note/system bubbles, citations, WhatsApp-sim badges
 - [x] Handoff: escalation reasons, takeover (suspends AI), resume AI, resolve, assign-to-me
 - [x] Internal notes (never sent to customers), lead panel, appointment panel per conversation
+- [x] Inbox collaboration v1 (ISSUE-122): org label taxonomy [create/apply/remove, 7 token colors, 50/org + 10/conv caps, manager delete], conversation priorities [URGENT/HIGH/NORMAL/LOW + flag glyphs + server filter], assign-to-member/unassign [least-privilege assignees endpoint, VIEWER excluded, cross-org ids rejected] — all org-scoped, audited, AR+EN, RTL
 
 ### SLICE F — WhatsApp integration
 - [x] Cloud API webhook route (GET verify handshake + POST ingestion, idempotent by provider message id, HMAC signature validation when `WHATSAPP_APP_SECRET` set)
@@ -77,17 +78,18 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 - [x] Automated regression suite (ISSUE-031): vitest, green via `bun run test`
 
 ## Verification (executed)
-- `bun run verify` → exit 0: 423 passed, 2 todo (vitest; refreshed 2026-11-20 with ISSUE-121 retrieval-eval suite [397 → 423, +26: golden/miss/IDF-trap/before-after]; original run recorded 139)
+- `bun run verify` → exit 0: 441 passed, 2 todo (vitest; refreshed 2026-11-20 with ISSUE-122 inbox-collab suite [423 → 441, +18: labels/priority/assignee happy paths, cross-org + role matrix rejections, caps, cascades, server filters]; earlier refresh ISSUE-121 retrieval-eval suite [397 → 423, +26])
 - `bunx tsc --noEmit` → 0 errors (project code)
 - `bun run lint` → 0 errors (20 pre-existing warnings: no-console in scripts + 2 known)
-- `bun run i18n:check` → 1662 AR = 1662 EN (ISSUE-113 copy compression, 2026-11-19; re-verified untouched in ISSUE-114/118/119)
-- `bun run tracker:verify` → PASS (121 index rows incl. ISSUE-121, next-free ISSUE-122)
+- `bun run i18n:check` → 1698 AR = 1698 EN (ISSUE-122 inbox collaboration strings, 2026-11-20; re-verified untouched since ISSUE-113 compression baseline)
+- `bun run tracker:verify` → PASS (122 index rows incl. ISSUE-122, next-free ISSUE-123)
 - API E2E (curl, rounds 1–10): auth/demo-login/me, agents CRUD, knowledge, conversations + handoff, leads, appointments, analytics, usage, billing, channels + WhatsApp simulate, audit, onboarding → all 200 with correct tenant scoping
 - Streaming E2E: widget + playground SSE — Arabic delta streaming char-perfect
 - Browser E2E (Agent Browser): ISSUE-110 pass (audit/mission-110/, 25 evidence files) — landing AR 375/1440, widget AR chrome, login 44px fields, wizard draft-resume golden path, analytics journey card (AR+EN), leads single-control rows, honest billing banner, inbox copy-aria + 44px note switch, Mission Control platform-admin gating + bidi token, toast top-center; FINAL-QA pass (audit/final-qa/) — dual-agent audit (zero P0s), demo chip AR/EN desktop + mobile drawer, analytics caption AR/EN light/dark/mobile, 375px inbox chat/details 44px touch targets DOM-verified with zero overflow, widget handshake → conversation_started live emission verified end-to-end; earlier pass: landing → demo login → onboarding → inbox takeover → playground → analytics → channels → mobile (390px) → sign-out
 - AI quality: grounded prices (450/120/890 SAR) match knowledge verbatim; EN query → EN answer; lead directive → lead row; missing-info → honest fallback
 - ISSUE-119 closeout QA: EN Accept-Language negotiation live post middleware→proxy rename (lang=en/ltr + cookie, zero AR flash), billing renewal date Gregorian in AR+EN ("1 ديسمبر 2026" / "1 December 2026" — was Hijri in browsers), overflow CLEAN 375+1440, zero page/console errors (audit/issue-119-*.png ×5)
 - ISSUE-121 QA: live DB reindex to bm25-v1 verified (8/8 chunks, integer TF); widget golden paths post-migration — AR "كم سعر الشحن داخل الرياض؟" → grounded 20 ريالًا/24س with 6 inbox citations; EN "how much is shipping to my address in Riyadh?" → grounded 20 SAR via bilingual expansion; zero errors (audit/issue-121-*.png ×5)
+- ISSUE-122 QA: inbox collaboration golden paths — label create "شكوى عاجلة" (red swatch) → apply → chip+dots visible in row accessible name; priority عاجل → flag glyph + toast; assign to نورة → toast + "(أنت)" on self + VIEWER excluded; server filters (priority/label → exactly 1 thread, unassigned excludes assigned); AR+EN light+dark, 375 mobile NO-OVERFLOW w/ details via ⋯ menu, zero console errors (audit/issue-122-*.png ×10)
 
 ## Blocked (external prerequisites)
 - [B] TurboStarter Core Kit (license/repo unavailable in sandbox) → equivalent foundation implemented (see DECISIONS.md D1)

@@ -14,6 +14,13 @@ export type KnowledgeStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED";
 export type Channel = "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND";
 export type ConversationStatus = "OPEN" | "AI_HANDLING" | "ESCALATED" | "HUMAN_HANDLING" | "WAITING" | "RESOLVED";
 export type HandlingMode = "AI" | "HUMAN";
+/** Staff triage priority (ISSUE-122) — NORMAL is the backfilled default. */
+export type Priority = "URGENT" | "HIGH" | "NORMAL" | "LOW";
+export const PRIORITIES: Priority[] = ["URGENT", "HIGH", "NORMAL", "LOW"];
+/** Theme-token keys a Label color may take — rendered via color-mix() over
+ *  var(--key); never raw CSS colors (AGENTS.md styling law). */
+export const LABEL_COLORS = ["primary", "destructive", "warning", "success", "chart-1", "chart-3", "chart-5"] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
 export type SenderType = "VISITOR" | "AI" | "AGENT" | "NOTE" | "SYSTEM";
 
 export type LeadStatus = "NEW" | "QUALIFIED" | "CONTACTED" | "CONVERTED" | "LOST";
@@ -279,11 +286,14 @@ export interface ConversationDTO {
   channel: Channel;
   status: ConversationStatus;
   handlingMode: HandlingMode;
+  priority: Priority;
   assignedUserId?: string | null;
   assignedUserName?: string | null;
   visitorId?: string | null;
   escalationReason?: string | null;
   title?: string | null;
+  /** Applied triage labels (org taxonomy, ISSUE-122) — list order = creation order. */
+  labels?: LabelDTO[];
   /** AI handoff summary (Chatbase-parity) — generated on takeover or on demand. */
   aiSummary?: string | null;
   aiSummaryAt?: string | null;
@@ -291,6 +301,22 @@ export interface ConversationDTO {
   lastMessageAt: string;
   messageCount?: number;
   createdAt: string;
+}
+
+/** Org label taxonomy row (ISSUE-122). */
+export interface LabelDTO {
+  id: string;
+  name: string;
+  color: LabelColor;
+  createdAt: string;
+}
+
+/** Acting-assignee candidate (ISSUE-122): id + display name ONLY — a
+ *  least-privilege split from the ADMIN-gated /api/team payload (no emails,
+ *  no roles, no invite state). VIEWERs are excluded — they cannot act. */
+export interface AssigneeDTO {
+  id: string;
+  name: string;
 }
 
 export interface LeadDTO {

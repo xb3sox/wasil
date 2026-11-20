@@ -11,13 +11,13 @@ import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { useDebounced } from "@/lib/hooks";
-import type { ConversationDTO, LeadStatus } from "@/lib/types";
+import type { ConversationDTO, LabelColor, LeadStatus, Priority } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { InboxChatPane } from "./inbox-chat-pane";
 import { InboxDetailsPane } from "./inbox-details-pane";
 import { InboxListPane } from "./inbox-list-pane";
-import type { ChannelFilter, StatusFilter } from "./inbox-shared";
+import type { AssigneeFilter, ChannelFilter, PriorityFilter, StatusFilter } from "./inbox-shared";
 
 // ── main view ─────────────────────────────────────────────────────────────────
 
@@ -52,6 +52,32 @@ export function InboxView() {
   const dq = useDebounced(q, 300);
   const [statusF, setStatusF] = React.useState<StatusFilter>("ALL");
   const [channelF, setChannelF] = React.useState<ChannelFilter>("ALL");
+  // ISSUE-122 triage filters (server-side, indexed — see the list route).
+  const [priorityF, setPriorityF] = React.useState<PriorityFilter>("ALL");
+  const [assigneeF, setAssigneeF] = React.useState<AssigneeFilter>("ALL");
+  const [labelF, setLabelF] = React.useState<string>("ALL");
+
+  // Current user — powers the "(you)" suffix + toast naming in the assignee
+  // select, and the assign-to-me quick action stays one tap.
+  const me = useApp((s) => s.user);
+  const canManager = can(activeRole, "AGENT_MANAGER");
+
+  // Org label taxonomy — read by the filter chips + the details editor.
+  const labelsQ = useQuery({
+    queryKey: ["labels"],
+    queryFn: () => api.labels.list(),
+    // VIEWER cannot read labels (SUPPORT_AGENT gate) — skip instead of 403ing.
+    enabled: canAgent,
+  });
+  const labels = React.useMemo(() => labelsQ.data?.labels ?? [], [labelsQ.data]);
+
+  // Acting-member candidates for the assign control (id + name only).
+  const assigneesQ = useQuery({
+    queryKey: ["assignees"],
+    queryFn: () => api.conversations.assignees(),
+    enabled: canAgent,
+  });
+  const assignees = React.useMemo(() => assigneesQ.data?.assignees ?? [], [assigneesQ.data]);
 
   // Polling bails out after repeated failures — a dead endpoint must not be
   // hammered every 4s forever (focus/invalidation refetches resume it).
@@ -61,14 +87,19 @@ export function InboxView() {
   const convs = useInfiniteQuery({
     // Channel filtering is client-side only (WHATSAPP has no server param and
     // WIDGET is filtered below) so all channel filters share one cache.
+    // Priority/assignee/label ARE server params (ISSUE-122) — they join the
+    // cache key so a filter change resets pagination to page 1.
     // Infinite pages power the "load more" button — a filter/search change
     // forms a new key, which resets pagination back to page 1 and refetches
     // fresh automatically.
-    queryKey: ["conversations", { status: statusF, q: dq }],
+    queryKey: ["conversations", { status: statusF, q: dq, priority: priorityF, assignee: assigneeF, label: labelF }],
     queryFn: ({ pageParam }) =>
       api.conversations.listPage({
         status: statusF === "ALL" ? undefined : statusF,
         q: dq || undefined,
+        priority: priorityF === "ALL" ? undefined : priorityF,
+        assignedUserId: assigneeF === "ALL" ? undefined : assigneeF,
+        labelId: labelF === "ALL" ? undefined : labelF,
         offset: pageParam,
       }),
     initialPageParam: 0,
@@ -130,6 +161,47 @@ export function InboxView() {
     if (id) qc.invalidateQueries({ queryKey: ["conversation", id] });
     qc.invalidateQueries({ queryKey: ["conversations"] });
   };
+
+  // ISSUE-122 — triage metadata mutation (priority / assignee / labels).
+  // The toast text is chosen by the caller (it knows which field changed and
+  // the new value, e.g. the assignee's display name).
+  const metaMut = useMutation({
+    mutationFn: (v: {
+      id: string;
+      data: { priority?: Priority; assignedUserId?: string | null; labelIds?: string[] };
+      ok: string;
+    }) => api.conversations.update(v.id, v.data),
+    onSuccess: (_d, v) => {
+      invalidateConv(v.id);
+      toast.success(v.ok);
+    },
+    onError: (err) =>
+      toast.error(t("common.error"), { description: errorMessage(err) }),
+  });
+
+  const labelCreateMut = useMutation({
+    mutationFn: (v: { name: string; color: LabelColor }) => api.labels.create(v),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["labels"] });
+      toast.success(t("inbox.toastLabelCreated"));
+    },
+    onError: (err) =>
+      toast.error(t("common.error"), { description: errorMessage(err) }),
+  });
+
+  const labelDeleteMut = useMutation({
+    mutationFn: (id: string) => api.labels.remove(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["labels"] });
+      // Threads still carrying the deleted label in cache need a refetch so
+      // the dots/chips disappear on already-rendered rows.
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+      qc.invalidateQueries({ queryKey: ["conversation"] });
+      toast.success(t("inbox.toastLabelDeleted"));
+    },
+    onError: (err) =>
+      toast.error(t("common.error"), { description: errorMessage(err) }),
+  });
 
   const actionMut = useMutation({
     mutationFn: (v: { id: string; action: "takeover" | "resumeAi" | "resolve" | "assign"; ok: string }) => {
@@ -357,6 +429,13 @@ export function InboxView() {
         setStatusF={setStatusF}
         channelF={channelF}
         setChannelF={setChannelF}
+        priorityF={priorityF}
+        setPriorityF={setPriorityF}
+        assigneeF={assigneeF}
+        setAssigneeF={setAssigneeF}
+        labelF={labelF}
+        setLabelF={setLabelF}
+        labels={labels}
         convs={convs}
         list={list}
         selectedId={selectedId}
@@ -398,10 +477,17 @@ export function InboxView() {
         leadsQ={leadsQ}
         apptsQ={apptsQ}
         canAgent={canAgent}
+        canManager={canManager}
         actionMut={actionMut}
         summaryMut={summaryMut}
         leadCreateMut={leadCreateMut}
         leadStatusMut={leadStatusMut}
+        metaMut={metaMut}
+        labels={labels}
+        labelCreateMut={labelCreateMut}
+        labelDeleteMut={labelDeleteMut}
+        assignees={assignees}
+        me={me}
       />
     </div>
   );

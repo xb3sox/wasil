@@ -70,6 +70,12 @@ export const core = {
       DISCONNECTED: "غير متصل",
       ERROR: "خطأ",
     },
+    priority: {
+      URGENT: "عاجل",
+      HIGH: "مهم",
+      NORMAL: "عادي",
+      LOW: "منخفض",
+    },
     nav: {
       overview: "نظرة عامة",
       agents: "الوكلاء",
@@ -373,6 +379,12 @@ export const core = {
       CONNECTED: "Connected",
       DISCONNECTED: "Disconnected",
       ERROR: "Error",
+    },
+    priority: {
+      URGENT: "Urgent",
+      HIGH: "High",
+      NORMAL: "Normal",
+      LOW: "Low",
     },
     nav: {
       overview: "Overview",

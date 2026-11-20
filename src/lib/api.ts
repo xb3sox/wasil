@@ -4,8 +4,8 @@ import { readUiLang } from "./store";
 import type { MissionSnapshot } from "./mission/schema";
 import type {
   AgentDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
-  ApiKeyDTO, ChannelDTO, Citation, ContactDTO, ContactDetailDTO, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LeadDTO,
-  MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlatformOverview, PlanId, TeamMemberDTO,
+  ApiKeyDTO, AssigneeDTO, ChannelDTO, Citation, ContactDTO, ContactDetailDTO, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LabelColor, LabelDTO, LeadDTO,
+  MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlatformOverview, PlanId, Priority, TeamMemberDTO,
   UsageRecordDTO, UsageSummary, WebhookEndpointDTO, WebhookEvent,
 } from "./types";
 import type { BillingMode } from "./plans";
@@ -203,12 +203,15 @@ export function streamChat(
 // `offset` is the number of rows already received (row-count cursor).
 // Conversations, leads and appointments all honor it; knowledge GET has no
 // offset yet, so its hasMore is informational until load-more lands there.
-const listConversationsPage = (params?: { status?: string; channel?: string; agentId?: string; q?: string; offset?: number }) => {
+const listConversationsPage = (params?: { status?: string; channel?: string; agentId?: string; q?: string; priority?: string; assignedUserId?: string; labelId?: string; offset?: number }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
   if (params?.channel) sp.set("channel", params.channel);
   if (params?.agentId) sp.set("agentId", params.agentId);
   if (params?.q) sp.set("q", params.q);
+  if (params?.priority) sp.set("priority", params.priority);
+  if (params?.assignedUserId) sp.set("assignedUserId", params.assignedUserId);
+  if (params?.labelId) sp.set("labelId", params.labelId);
   if (params?.offset) sp.set("offset", String(params.offset));
   const qs = sp.toString();
   return get<{ conversations: ConversationDTO[]; hasMore: boolean }>(`/api/conversations${qs ? `?${qs}` : ""}`);
@@ -357,10 +360,22 @@ export const api = {
     takeover: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/takeover`),
     resumeAi: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resume-ai`),
     resolve: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resolve`),
+    /** Staff triage metadata (ISSUE-122): any subset of priority / assignee /
+     *  labels. `labelIds` is a replace-set; `assignedUserId: null` unassigns. */
+    update: (id: string, data: { priority?: Priority; assignedUserId?: string | null; labelIds?: string[] }) =>
+      patch<ConversationDTO>(`/api/conversations/${id}`, data),
+    /** Acting-member candidates for the assign control (id + name only). */
+    assignees: () => get<{ assignees: AssigneeDTO[] }>("/api/conversations/assignees"),
     /** Regenerate (or backfill) the persisted AI summary — 502s surface the server's Arabic message. */
     summary: (id: string) => post<{ summary: string; at: string }>(`/api/conversations/${id}/summary`),
     /** AI-drafted reply for the composer — 409 (Arabic) while AI_HANDLING/RESOLVED. */
     suggestReply: (id: string) => post<{ draft: string }>(`/api/conversations/${id}/suggest-reply`),
+  },
+  labels: {
+    list: () => get<{ labels: LabelDTO[] }>("/api/labels"),
+    create: (data: { name: string; color?: LabelColor }) => post<LabelDTO>("/api/labels", data),
+    update: (id: string, data: { name?: string; color?: LabelColor }) => patch<LabelDTO>(`/api/labels/${id}`, data),
+    remove: (id: string) => del<{ ok: true }>(`/api/labels/${id}`),
   },
   leads: {
     /** @deprecated array view — use {@link listPage} when wiring load-more. */

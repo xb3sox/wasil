@@ -32,7 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
 import { Avatar, destructiveDialogAction, EmptyState, ErrRetry, Spinner, StatusBadge } from "@/components/shared/ui-bits";
-import { ChannelIcon, channelLabelKey, contactTitle } from "./inbox-shared";
+import { ChannelIcon, LabelDots, PriorityFlag, channelLabelKey, contactTitle } from "./inbox-shared";
 
 // Composer auto-grow ceiling — 5 rows of text-sm (5 × 20px lines + 16px padding).
 const COMPOSER_MAX_H = 116;
@@ -166,6 +166,17 @@ export function InboxChatPane({
                     ) : (
                       <span className="truncate">{t(channelLabelKey(conv.channel))}</span>
                     )}
+                    {/* ISSUE-122: triage signals ride the header meta line too —
+                        the person replying shouldn't have to open details to see
+                        they're in an urgent labeled thread. */}
+                    <LabelDots
+                      labels={conv.labels}
+                      a11y={t("inbox.labelDotsA11y", { names: (conv.labels ?? []).map((l) => l.name).join("، ") })}
+                    />
+                    <PriorityFlag
+                      priority={conv.priority}
+                      label={t("inbox.prioritySr", { name: t(`priority.${conv.priority ?? "NORMAL"}`) })}
+                    />
                     {/* ISSUE-095: status rides the meta line (was a header-level
                         pill that, with the action buttons, overflowed the
                         3-pane header at 1280px — actions painted under the

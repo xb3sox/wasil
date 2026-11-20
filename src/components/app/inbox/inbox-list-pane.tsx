@@ -7,7 +7,7 @@ import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query
 import { errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { fmtRelative } from "@/lib/format";
-import type { ConversationDTO } from "@/lib/types";
+import type { ConversationDTO, LabelDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, MessageSquare, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,8 +24,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, EmptyState, ErrRetry, Spinner, STATUS_DOT } from "@/components/shared/ui-bits";
 import {
-  ChannelIcon, STATUS_FILTERS, channelLabelKey, contactTitle,
-  type ChannelFilter, type StatusFilter,
+  ChannelIcon, LabelDots, PriorityFlag, STATUS_FILTERS, channelLabelKey, contactTitle, labelStyle,
+  type AssigneeFilter, type ChannelFilter, type PriorityFilter, type StatusFilter,
 } from "./inbox-shared";
 
 // Envelope of api.conversations.listPage — shapes the convs prop type.
@@ -53,6 +53,13 @@ export function InboxListPane({
   setStatusF,
   channelF,
   setChannelF,
+  priorityF,
+  setPriorityF,
+  assigneeF,
+  setAssigneeF,
+  labelF,
+  setLabelF,
+  labels,
   convs,
   list,
   selectedId,
@@ -65,12 +72,21 @@ export function InboxListPane({
   setStatusF: React.Dispatch<React.SetStateAction<StatusFilter>>;
   channelF: ChannelFilter;
   setChannelF: React.Dispatch<React.SetStateAction<ChannelFilter>>;
+  priorityF: PriorityFilter;
+  setPriorityF: React.Dispatch<React.SetStateAction<PriorityFilter>>;
+  assigneeF: AssigneeFilter;
+  setAssigneeF: React.Dispatch<React.SetStateAction<AssigneeFilter>>;
+  labelF: string;
+  setLabelF: React.Dispatch<React.SetStateAction<string>>;
+  labels: LabelDTO[];
   convs: UseInfiniteQueryResult<InfiniteData<ConversationsPage, unknown>, unknown>;
   list: ConversationDTO[];
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
   const { t, lang } = useI18n();
+  const anyTriageFilter =
+    priorityF !== "ALL" || assigneeF !== "ALL" || labelF !== "ALL";
   return (
     /* ── Pane 1: conversation list ─────────────────────────────────────── */
     <aside
@@ -135,6 +151,68 @@ export function InboxListPane({
             </SelectContent>
           </Select>
         </div>
+        {/* ISSUE-122 triage filters — server-side, so they paginate correctly
+            (unlike the client-side channel filter above). Two selects keep the
+            existing geometry; the label chips below stay one-tap toggles. */}
+        <div className="grid grid-cols-2 gap-2">
+          <Select value={priorityF} onValueChange={(v) => setPriorityF(v as PriorityFilter)}>
+            <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterPriority")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">{t("inbox.priorityAll")}</SelectItem>
+              {(["URGENT", "HIGH", "NORMAL", "LOW"] as const).map((p) => (
+                <SelectItem key={p} value={p}>
+                  {t(`priority.${p}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={assigneeF} onValueChange={(v) => setAssigneeF(v as AssigneeFilter)}>
+            <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterAssignee")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">{t("inbox.assigneeAll")}</SelectItem>
+              <SelectItem value="me">{t("inbox.assigneeMe")}</SelectItem>
+              <SelectItem value="none">{t("inbox.notAssigned")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {labels.length > 0 ? (
+          // Label chip filter row — one-tap toggle per label. Chips carry the
+          // label's token color (labelStyle) so filtering reads like tagging.
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("inbox.labelsSection")}>
+            {labels.map((l) => {
+              const active = labelF === l.id;
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setLabelF(active ? "ALL" : l.id)}
+                  className={cn(
+                    "min-h-11 rounded-full px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-7",
+                    active ? "font-semibold" : "opacity-80 hover:opacity-100",
+                  )}
+                  style={labelStyle(l.color)}
+                >
+                  {l.name}
+                </button>
+              );
+            })}
+            {labelF !== "ALL" ? (
+              <button
+                type="button"
+                onClick={() => setLabelF("ALL")}
+                className="inline-flex min-h-11 items-center gap-0.5 rounded-full px-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-7"
+                aria-label={t("inbox.clearFilters")}
+              >
+                <X className="size-3" aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {channelF !== "ALL" && convs.hasNextPage ? (
           // Honesty note: the server has no channel param — channel filtering
           // is client-side over the pages loaded so far, so unloaded pages
@@ -169,7 +247,7 @@ export function InboxListPane({
             />
           </div>
         ) : list.length === 0 ? (
-          statusF !== "ALL" || channelF !== "ALL" || q.trim() ? (
+          statusF !== "ALL" || channelF !== "ALL" || anyTriageFilter || q.trim() ? (
             // Filtered empty (ISSUE-107): name the cause and offer the escape —
             // leads/contacts/appointments already differentiate; inbox didn't.
             <div className="p-3">
@@ -183,6 +261,9 @@ export function InboxListPane({
                     onClick={() => {
                       setStatusF("ALL");
                       setChannelF("ALL");
+                      setPriorityF("ALL");
+                      setAssigneeF("ALL");
+                      setLabelF("ALL");
                       setQ("");
                     }}
                   >
@@ -265,6 +346,17 @@ export function InboxListPane({
                             ) : (
                               <span className="truncate">{t(channelLabelKey(c.channel))}</span>
                             )}
+                            {/* ISSUE-122: applied label dots + priority flag ride
+                                the meta line — dense but decorative, names live
+                                in sr-only text. */}
+                            <LabelDots
+                              labels={c.labels}
+                              a11y={t("inbox.labelDotsA11y", { names: (c.labels ?? []).map((l) => l.name).join("، ") })}
+                            />
+                            <PriorityFlag
+                              priority={c.priority}
+                              label={t("inbox.prioritySr", { name: t(`priority.${c.priority ?? "NORMAL"}`) })}
+                            />
                             {c.status === "ESCALATED" && (
                               <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
                             )}

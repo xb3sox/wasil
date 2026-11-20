@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toConversationDTO } from "@/lib/server/serialize";
-import { API_ERROR_CODES } from "@/lib/types";
+import { API_ERROR_CODES, PRIORITIES } from "@/lib/types";
 
 // Page size + one extra row so `hasMore` can be derived without a count query.
 const PAGE_SIZE = 100;
@@ -21,6 +21,11 @@ export async function GET(req: NextRequest) {
         channel: z.string().max(40).optional(),
         agentId: z.string().max(64).optional(),
         q: z.string().max(120).optional(),
+        // ISSUE-122 triage filters — server-side (indexed), unlike the
+        // client-side channel filter: "me" | "none" | a member id.
+        priority: z.enum(PRIORITIES).optional(),
+        assignedUserId: z.string().max(64).optional(),
+        labelId: z.string().max(64).optional(),
         // Row-count cursor for the inbox "load more" button (see listPage()).
         offset: z.coerce.number().int().min(0).max(100000).optional(),
       })
@@ -29,10 +34,13 @@ export async function GET(req: NextRequest) {
         channel: sp.get("channel") ?? undefined,
         agentId: sp.get("agentId") ?? undefined,
         q: sp.get("q") ?? undefined,
+        priority: sp.get("priority") ?? undefined,
+        assignedUserId: sp.get("assignedUserId") ?? undefined,
+        labelId: sp.get("labelId") ?? undefined,
         offset: sp.get("offset") ?? undefined,
       });
     if (!parsed.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "معايير تصفية غير صالحة", 400);
-    const { status, channel, agentId, q, offset } = parsed.data;
+    const { status, channel, agentId, q, priority, assignedUserId, labelId, offset } = parsed.data;
 
     // ISSUE-110 phase 1: PLAYGROUND threads are internal tests — the live
     // inbox excludes them unless the caller EXPLICITLY asks for the channel.
@@ -44,12 +52,27 @@ export async function GET(req: NextRequest) {
         : { channel }
       : { channel: { not: "PLAYGROUND" } };
 
+    const assigneeWhere =
+      assignedUserId === "me"
+        ? { assignedUserId: ctx.userId }
+        : assignedUserId === "none"
+          ? { assignedUserId: null }
+          : assignedUserId
+            ? { assignedUserId }
+            : {};
+
     const rows = await db.conversation.findMany({
       where: {
         orgId: ctx.orgId,
         ...(status ? { status } : {}),
         ...channelWhere,
         ...(agentId ? { agentId } : {}),
+        ...(priority ? { priority } : {}),
+        ...assigneeWhere,
+        // Join-row filter: only THIS org's conversations can carry this org's
+        // label joins, so a foreign labelId simply matches nothing (honest
+        // empty result, no leak).
+        ...(labelId ? { labels: { some: { labelId } } } : {}),
         ...(q
           ? {
               OR: [
@@ -64,6 +87,7 @@ export async function GET(req: NextRequest) {
         agent: { select: { name: true } },
         contact: { select: { id: true, name: true, phone: true, email: true } },
         assignedTo: { select: { id: true, name: true } },
+        labels: { include: { label: true }, orderBy: { label: { createdAt: "asc" } } },
         messages: { orderBy: { createdAt: "desc" }, take: 1, select: { content: true } },
         _count: { select: { messages: true } },
       },

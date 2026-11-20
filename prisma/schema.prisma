@@ -102,6 +102,7 @@ model Organization {
   apiKeys       ApiKey[]
   webhooks      WebhookEndpoint[]
   notifications Notification[]
+  labels        Label[]
 }
 
 model Membership {
@@ -270,6 +271,10 @@ model Conversation {
   channel          String   @default("WIDGET") // WIDGET | WHATSAPP | WHATSAPP_SIM | PLAYGROUND
   status           String   @default("AI_HANDLING") // OPEN | AI_HANDLING | ESCALATED | HUMAN_HANDLING | WAITING | RESOLVED
   handlingMode     String   @default("AI") // AI | HUMAN
+  // Staff triage signal (ISSUE-122): URGENT rows sort to the top of attention
+  // via the flag glyph + destructive tint; NOT a sort key (lastMessageAt
+  // stays the list order — freshness wins over priority for v1).
+  priority         String   @default("NORMAL") // URGENT | HIGH | NORMAL | LOW
   assignedUserId   String?
   visitorId        String?
   // Server-generated capability token binding a widget visitor to THIS thread.
@@ -297,8 +302,10 @@ model Conversation {
   messages     Message[]
   leads        Lead[]
   appointments AppointmentRequest[]
+  labels       ConversationLabel[]
 
   @@index([orgId, status, lastMessageAt])
+  @@index([orgId, priority]) // ISSUE-122: priority filter on the inbox list
   @@index([orgId, lastMessageAt]) // R3 (PF-2): inbox page ORDER BY lastMessageAt with only orgId constrained — [orgId, status, ...] can't serve it (temp B-tree per page)
   @@index([agentId])
   @@index([visitorId])
@@ -329,6 +336,46 @@ model Message {
 
   @@index([conversationId, createdAt])
   @@index([orgId, createdAt]) // analytics counts + series bucketing scan by org+time
+}
+
+// ───────────────────────── Labels (inbox triage taxonomy) ─────────────────────────
+
+// Org-scoped label taxonomy (ISSUE-122). `color` is a THEME TOKEN key, never
+// a raw CSS color — the UI renders chips via color-mix() over var(--key) so
+// dark mode + WCAG contrast come from the token system for free.
+model Label {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String
+  color     String   @default("primary") // primary | destructive | warning | success | chart-1 | chart-3 | chart-5
+  createdAt DateTime @default(now())
+
+  org           Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  conversations ConversationLabel[]
+
+  // One name per org — the apply-endpoint arbitrates duplicate creation
+  // races with P2002 → 409 instead of silently forking the taxonomy.
+  @@unique([orgId, name])
+  @@index([orgId])
+}
+
+// Join table (explicit, not implicit m2m): SQLite + Prisma implicit m2m
+// cannot carry the orgId denormalization the tenant-isolation suite pins,
+// and cascade paths must flow BOTH ways (org → conversation → join,
+// org → label → join) which explicit relations make verifiable.
+model ConversationLabel {
+  conversationId String
+  labelId        String
+  // Denormalized tenant key: every query filters orgId first (guard matrix);
+  // also lets the isolation tests assert no cross-org join row can hide.
+  orgId          String
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  label        Label        @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, labelId])
+  @@index([orgId])
+  @@index([labelId])
 }
 
 // ───────────────────────── Leads & Appointments ─────────────────────────

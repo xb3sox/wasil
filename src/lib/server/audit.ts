@@ -43,6 +43,12 @@ export const AUDIT_ACTIONS = {
   CONVERSATION_RESOLVE: "conversation.resolve",
   CONVERSATION_ASSIGN: "conversation.assign",
   CONVERSATION_RATE: "conversation.rate",
+  // ISSUE-122 inbox collaboration v1
+  CONVERSATION_PRIORITY_SET: "conversation.priority_set",
+  CONVERSATION_LABELS_SET: "conversation.labels_set",
+  LABEL_CREATE: "label.create",
+  LABEL_UPDATE: "label.update",
+  LABEL_DELETE: "label.delete",
   LEAD_CREATE: "lead.create",
   LEAD_UPDATE: "lead.update",
   LEAD_DELETE: "lead.delete",

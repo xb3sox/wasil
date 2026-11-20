@@ -71,6 +71,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         agent: { select: { name: true } },
         contact: { select: { id: true, name: true, phone: true, email: true } },
         assignedTo: { select: { id: true, name: true } },
+        labels: { include: { label: true }, orderBy: { label: { createdAt: "asc" } } },
         _count: { select: { messages: true } },
       },
     });

@@ -1,3 +1,43 @@
+## [ISSUE-122] — 2026-11-20 — Inbox collaboration v1: labels, priorities, assign-to-member (CLOSED)
+
+- **Labels (org taxonomy)**: new `Label` + `ConversationLabel` models (explicit
+  join, denormalized `orgId`, composite PK, dual cascade) with a 50-labels-per-org
+  cap and 10-per-conversation cap. Colors are THEME TOKEN keys (7 options)
+  rendered via `color-mix(in oklab, var(--token) 14%)` — dark mode and contrast
+  come from the token system; unknown keys degrade to primary. Roles: create +
+  apply/remove = SUPPORT_AGENT; rename/recolor/delete = AGENT_MANAGER (delete
+  cascades join rows, conversations untouched). Duplicate names race-resolve
+  via the unique constraint (P2002 → 409).
+- **Priorities**: `Conversation.priority` URGENT/HIGH/NORMAL/LOW (backfilled
+  NORMAL). Signal, not sort: list order stays freshness (lastMessageAt); the
+  flag glyph (destructive/warning tint) rides list rows + chat header with
+  sr-only labels.
+- **Assign-to-member**: `PATCH /api/conversations/[id]` accepts
+  `assignedUserId` (member-of-org + acting-role validated — foreign ids 400,
+  VIEWERs 400, null unassigns) alongside `priority` and `labelIds`
+  (replace-set, deduped, org-scoped whole-reject). New
+  `GET /api/conversations/assignees` projects id+name ONLY (least-privilege
+  split from the ADMIN-gated /api/team; VIEWERs excluded). The existing
+  assign-to-me quick action is untouched.
+- **Server-side triage filters**: the inbox list honors `priority`,
+  `assignedUserId=me|none|<id>`, and `labelId` (indexed) — pagination-safe,
+  unlike the legacy client-side channel filter. UI: priority + assignee
+  selects, one-tap label chip row, row/header decorations (label dots ≤3 with
+  "+n" overflow, priority flag), details-pane editors (assignee select with
+  "(أنت)" self marker, priority select, label picker popover with create +
+  manager two-tap delete), 44px mobile touch targets throughout.
+- **Audit trail**: `conversation.priority_set`, `conversation.labels_set`,
+  `conversation.assign` (now with assignee metadata), `label.create/update/delete`.
+- **Verified**: `bun run verify` 441 passed / 2 todo (423 + 18 new
+  `tests/integration/inbox-collab.test.ts`), i18n 1698=1698 (+38−2), tsc clean,
+  lint 0 errors; browser golden paths AR+EN, light+dark, 375/1440 — label
+  create→apply, priority عاجل, assign to نورة, all three filters, zero console
+  errors (audit/issue-122-*.png ×10). QA also caught and fixed a missing
+  `inbox.labelAdd` dict key (raw-key render) before close.
+- **Deferred honestly**: per-user assignment notifications (Notification model
+  is org-wide), priority-as-sort-key (freshness order kept), teams/round-robin
+  (separate roadmap row).
+
 ## [ISSUE-121] — 2026-11-20 — AI foundation: BM25/IDF retrieval + eval harness + provider/params fixes (CLOSED)
 
 - **BM25/IDF retrieval (D36)**: replaced the IDF-less TF-cosine engine
