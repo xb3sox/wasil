@@ -12,11 +12,11 @@ const alertVariants = cva(
           "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
         /* Project extensions kept across the preset migration — auth feedback,
            appointments and billing banners use semantic alert states. */
-        info: "border-primary/30 bg-primary/10 text-primary *:data-[slot=alert-description]:text-primary/90 *:[svg]:text-current",
+        info: "border-primary/30 bg-primary/10 text-primary *:data-[slot=alert-description]:text-primary *:[svg]:text-current",
         warning:
-          "border-warning/30 bg-warning/10 text-warning *:data-[slot=alert-description]:text-warning/90 *:[svg]:text-current",
+          "border-warning/30 bg-warning/10 text-warning *:data-[slot=alert-description]:text-warning *:[svg]:text-current",
         success:
-          "border-success/30 bg-success/10 text-success *:data-[slot=alert-description]:text-success/90 *:[svg]:text-current",
+          "border-success/30 bg-success/10 text-success *:data-[slot=alert-description]:text-success *:[svg]:text-current",
       },
     },
     defaultVariants: {

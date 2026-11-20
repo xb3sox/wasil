@@ -169,13 +169,16 @@ export function CommandPaletteTrigger({ onOpen }: { onOpen: () => void }) {
     <button
       type="button"
       onClick={onOpen}
-      aria-label={t("cmd.open")}
       aria-keyshortcuts="Meta+K Control+K"
       className="flex min-h-10 items-center gap-2 rounded-lg border bg-muted/40 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-9"
     >
       <Search className="size-4 shrink-0" aria-hidden />
       <span className="hidden md:inline">{t("cmd.placeholder")}</span>
-      {/* dir=ltr pins ⌘K — bidi scrambles the ⌘/K order inside RTL layout. */}
+      {/* dir=ltr pins ⌘K — bidi scrambles the ⌘/K order inside RTL layout.
+          No aria-label on the trigger: the rendered content (placeholder +
+          ⌘K) IS the accessible name — any custom label without the visible
+          ⌘K trips label-content-name-mismatch (ISSUE-128); the shortcut is
+          also carried by aria-keyshortcuts. */}
       <Kbd className="hidden md:inline-flex" dir="ltr">⌘K</Kbd>
     </button>
   );

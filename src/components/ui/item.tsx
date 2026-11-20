@@ -7,8 +7,11 @@ import { Separator } from "@/components/ui/separator"
 
 function ItemGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
+    // No role="list" — Item renders a plain div (used inside dropdown menus,
+    // sheets and cards where list semantics are wrong, and a role="list"
+    // without listitem children trips axe aria-required-children). Lists that
+    // need semantics use a real <ul> (ISSUE-128).
     <div
-      role="list"
       data-slot="item-group"
       className={cn(
         "group/item-group flex w-full flex-col gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2",

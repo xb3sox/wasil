@@ -37,6 +37,17 @@ and per issue.
   re-pointed; verification digests now land in closed issue files.
 
 ### Security
+- **a11y re-run with in-repo runners (ISSUE-128):** the §3 re-run contract
+  is executable again — `scripts/a11y/{axe-audit,axe-auth,icon-sweep}.mjs`
+  (ESM, Playwright + axe-core devDeps, real-form login). The axe 4.14 scan
+  surfaced 7 violation classes; all fixed (kit ItemGroup `role="list"`
+  removal, hero mock composer input→div, label-content-name-mismatch on
+  language toggles + ⌘K trigger + leads rows, `role="img"` on Recharts
+  pie Cells, stat-card sparkline aria-hidden removal, contrast: kit tabs
+  `foreground/60`→`muted-foreground`, alert descriptions /90→full, chat
+  share-page gray-400→gray-500). Re-scan: **0 violations, light + dark, all
+  28 surface-runs; 0 unnamed icon buttons on 14 surfaces**; VLM-verified
+  screenshots (audit/issue-128/) + impeccable zero detections.
 - **Endpoint re-triage (ISSUE-127):** all 14 API routes added since the
   2026-11-13 triage classified — **zero unauthenticated mutation surfaces**;
   `QUALITY_BASELINE.md` §4 now covers 100/100 routes (dated addendum,

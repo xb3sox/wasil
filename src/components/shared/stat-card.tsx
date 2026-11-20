@@ -62,9 +62,11 @@ export function StatCard({
         )}
         {hint ? <CardDescription className="mt-1 text-xs">{hint}</CardDescription> : null}
         {showSpark && spark ? (
-          /* Decorative trend — the KPI value above carries the meaning, so
-              the whole sparkline is aria-hidden. */
-          <div dir="ltr" aria-hidden className="mt-2">
+          /* Decorative trend — the KPI value above carries the meaning. NOT
+             aria-hidden: Recharts' internal tabindex="-1" layers under an
+             aria-hidden wrapper trip axe aria-hidden-focus; the unlabeled
+             layers are silent when exposed (ISSUE-128). */
+          <div dir="ltr" className="mt-2">
             <ChartContainer
               config={{ v: { label: spark.label, color: spark.color ?? "var(--chart-1)" } }}
               className="aspect-auto h-10 w-full"

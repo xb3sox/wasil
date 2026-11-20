@@ -456,7 +456,7 @@ export function OverviewView() {
                       <PieChart>
                         <Pie data={channelData} dataKey="value" nameKey="label" innerRadius={55} outerRadius={82} paddingAngle={3} strokeWidth={0} cornerRadius={6}>
                           {channelData.map((d) => (
-                            <Cell key={d.key} fill={d.fill} aria-label={d.label} />
+                            <Cell key={d.key} fill={d.fill} role="img" aria-label={d.label} />
                           ))}
                         </Pie>
                         <ChartTooltip wrapperStyle={tipDir} content={<ChartTooltipContent hideLabel />} />

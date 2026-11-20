@@ -73,7 +73,7 @@ export function ChatMessages({
   const timeOf = (m: ChatMsg) => {
     const time = formatMsgTime(m.createdAt, rtl);
     return time ? (
-      <span className={`px-1 text-2xs leading-none ${CHROME.placeholder}`} dir="auto">
+      <span className={`px-1 text-2xs leading-none ${CHROME.muted}`} dir="auto">
         {time}
       </span>
     ) : null;

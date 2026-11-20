@@ -70,19 +70,24 @@ same-commit justification.
 
 **Method:** the sandbox `@axe-core/cli` cannot run (no Chrome for Selenium);
 the equivalent engine runs headless via Playwright + the project's
-`node_modules/axe-core` injected inline. **Runner-script status (ISSUE-129):**
-the original runners lived outside the repo (`/home/z/.scripts-tmp/`) and no
-longer exist — recreate them inside the repo (`scripts/a11y/`) and re-run:
-**ISSUE-128 (open)**.
+`axe-core` injected inline. **Runner scripts (ISSUE-128, in-repo):**
+`scripts/a11y/{axe-audit,axe-auth,icon-sweep}.mjs` (+ `_lib.mjs`) — ESM,
+run with plain `node`; devDependencies `playwright` + `axe-core`; browsers
+via `bunx playwright install chromium` once per machine
+(`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` in CI — the a11y suite does not run
+there). Memory law (D18b): first-hit route compilation raises dev-server
+RSS — scan dashboard views in batches of ≤4 and let the watchdog settle
+between batches; `A11Y_SETTLE=2500` avoids transient contrast hits on
+surfaces with entrance animations (the hero's FloatBadge fade).
 
 ```bash
-# Preserved procedure (paths recreated by ISSUE-128):
-node scripts/a11y/axe-audit.js http://localhost:3000            # landing
-node scripts/a11y/axe-auth.js workspace-admin@wasil.ai demo1234 "/" "/?view=inbox" "/?view=agents" "/?view=settings" "/?view=channels" "/?view=knowledge" "/?view=leads" "/?view=appointments" "/?view=analytics" "/?view=billing"
-node scripts/a11y/axe-audit.js http://localhost:3000/login
-node scripts/a11y/axe-audit.js http://localhost:3000/help
-node scripts/a11y/axe-audit.js http://localhost:3000/chat/public-demo
-node scripts/a11y/icon-sweep.js                                 # icon-button labels
+node scripts/a11y/axe-audit.mjs http://localhost:3000            # landing
+node scripts/a11y/axe-auth.mjs workspace-admin@wasil.ai demo1234 "/" "/?view=inbox" "/?view=agents" "/?view=settings" "/?view=channels" "/?view=knowledge" "/?view=leads" "/?view=appointments" "/?view=analytics" "/?view=billing"
+node scripts/a11y/axe-audit.mjs http://localhost:3000/login
+node scripts/a11y/axe-audit.mjs http://localhost:3000/help
+node scripts/a11y/axe-audit.mjs http://localhost:3000/chat/public-demo
+node scripts/a11y/icon-sweep.mjs workspace-admin@wasil.ai demo1234 # icon-button labels
+# dark mode: prefix A11Y_DARK=1 (theme-aware surfaces)
 ```
 
 **Status (2026-11-13 scan — pre-dates the ISSUE-116–126 wave):**
@@ -121,6 +126,48 @@ double-ring. Revisit at the next focus-CSS pass.
 
 _New dated results sections append below this line; never edit recorded
 results._
+
+**Addendum — 2026-11-21 full re-run (ISSUE-128, runners now in-repo).**
+First scan post-ISSUE-116–126 wave and axe 4.14 surfaced 7 violation
+classes across the matrix; all fixed in the same issue, then re-scanned
+clean:
+
+| Surface | Light (WCAG 2.x A/AA) | Dark |
+|---|---|---|
+| `/` landing (AR-RTL SSR) | **0** violations | **0** |
+| `/login` · `/help` · `/chat/public-demo` | **0** each | **0** each |
+| All 10 dashboard views (`/?view=*`) | **0** each | **0** each |
+| Icon-only button sweep (14 surfaces) | **0** unnamed | — |
+
+**Total: 0 critical/serious, light + dark, all surfaces, axe 4.14**
+(runner: `scripts/a11y/*.mjs`). Fixes that landed (all in ISSUE-128):
+
+- `aria-required-children` (critical): kit `ItemGroup` dropped `role="list"`
+  (plain div — Item is used inside dropdown menus where list semantics are
+  wrong; real lists use `<ul>`).
+- `nested-interactive`: hero chat mock's composer `<input readOnly
+  tabIndex={-1}>` under the `role="img"` mock → plain div (pure chrome).
+- `label-content-name-mismatch`: language toggles (marketing header, login,
+  chat header) compose `aria-label` as `${visibleText} — ${description}`;
+  the ⌘K command-palette trigger drops its custom label (rendered content
+  IS the name — a custom label without the visible ⌘K trips the rule);
+  leads-table row buttons drop `aria-label` (name = row text; dead
+  `leads.viewAria` dict keys removed both locales).
+- `aria-prohibited-attr`: Recharts pie `Cell`s gain `role="img"` beside
+  `aria-label` (overview + analytics).
+- `aria-hidden-focus`: stat-card sparkline wrapper no longer `aria-hidden`
+  (Recharts' internal `tabindex="-1"` layers under aria-hidden trip the
+  rule; unlabeled silent layers are harmless exposed).
+- `color-contrast`: kit tabs inactive trigger `text-foreground/60` →
+  `text-muted-foreground`; kit alert descriptions `…/90` → full semantic
+  color (info/warning/success); chat share page status line + timestamps
+  `gray-400` → `gray-500` (fixed-light palette).
+- Landing hero FloatBadge mid-fade contrast hit = scan-timing artifact
+  (documented in the runner header: `A11Y_SETTLE=2500`).
+
+Visual QA (audit/issue-128/): settings tabs light+dark, billing alert
+light+dark, chat header, landing hero — VLM-reviewed intact/aligned;
+impeccable detector: zero detections on all 13 changed files.
 
 ## 4. Security endpoint triage (ISSUE-012 · re-triage — ISSUE-127)
 

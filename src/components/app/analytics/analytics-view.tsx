@@ -747,7 +747,7 @@ export function AnalyticsView() {
                   <ChartTooltip cursor={false} wrapperStyle={tipDir} content={<ChartTooltipContent hideLabel />} />
                   <Pie data={leadStatusData} dataKey="count" nameKey="key" innerRadius={62} outerRadius={96} paddingAngle={3} strokeWidth={0} cornerRadius={6}>
                     {leadStatusData.map((s) => (
-                      <Cell key={s.key} fill={s.fill} aria-label={s.label} />
+                      <Cell key={s.key} fill={s.fill} role="img" aria-label={s.label} />
                     ))}
                     <Label
                       content={({ viewBox }) => {

@@ -392,19 +392,18 @@ export function HeroChat() {
           {typing ? <TypingBubble side={typing} /> : null}
         </div>
 
-        {/* Mock composer (decorative) — a real readonly input gives the
-            honest hover/selection affordance (I-beam cursor) instead of
-            fake text; the container stays aria-hidden and the input stays
-            out of the Tab order. */}
+        {/* Mock composer (decorative) — pure chrome under the role="img"
+            mock; the whole strip is aria-hidden and nothing inside is
+            focusable (ISSUE-128). */}
         <div className="border-t p-3" aria-hidden>
           <div className="flex items-center gap-2 rounded-full border bg-muted/40 ps-4 pe-1.5 py-1.5">
-            <input
-              type="text"
-              readOnly
-              value={t("landing.chatInputPh")}
-              tabIndex={-1}
-              className="min-w-0 flex-1 cursor-text truncate border-0 bg-transparent text-sm text-muted-foreground outline-none"
-            />
+            {/* ISSUE-128: a real <input> (even readOnly + tabIndex={-1}) under
+                the role="img" mock tripped axe nested-interactive — the mock
+                composer is pure chrome, so the "field" is a plain div with the
+                same look (I-beam cursor kept for the hover affordance). */}
+            <div className="min-w-0 flex-1 cursor-text truncate text-sm text-muted-foreground">
+              {t("landing.chatInputPh")}
+            </div>
             <span className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
               <SendHorizontal className="size-4 flip-rtl" />
             </span>

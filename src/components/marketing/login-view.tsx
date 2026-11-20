@@ -81,7 +81,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
             <button
               type="button"
               onClick={() => setLang(lang === "ar" ? "en" : "ar")}
-              aria-label={t("landing.a11yLang")}
+              aria-label={`${t("landing.langBtn")} — ${t("landing.a11yLang")}`}
               className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               {t("landing.langBtn")}

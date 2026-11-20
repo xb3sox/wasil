@@ -109,7 +109,6 @@ export function LeadsTable({
                 onSelectLead(lead);
               }}
               className="flex items-center gap-2.5 text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 rounded-md"
-              aria-label={`${t("biz.leads.viewAria")}: ${lead.name}`}
             >
               <Avatar name={lead.name} />
               <span className="min-w-0">

@@ -249,7 +249,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
             variant="ghost"
             size="sm"
             className="h-11 px-3 font-bold sm:h-9"
-            aria-label={t("landing.a11yLang")}
+            aria-label={`${t("landing.langBtn")} — ${t("landing.a11yLang")}`}
             onClick={() => setLang(lang === "ar" ? "en" : "ar")}
           >
             {t("landing.langBtn")}
