@@ -7,7 +7,8 @@ const securityHeaders = [
   // HSTS is a no-op over plain HTTP but future-proofs HTTPS deployments.
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
   // NOTE: no CSP here — ISSUE-009 moved the Content-Security-Policy header to
-  // src/middleware.ts + src/lib/csp.ts (per-request nonce + 'strict-dynamic'
+  // src/proxy.ts (formerly middleware.ts, renamed per the Next 16 convention —
+  // ISSUE-119) + src/lib/csp.ts (per-request nonce + 'strict-dynamic'
   // in prod; pinned by tests/unit/csp.test.ts). Keeping a second CSP in this
   // list made the middleware-removed/narrowed failure mode silently fall back
   // to 'unsafe-inline' — one source of truth only. Also no

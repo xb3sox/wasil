@@ -1,6 +1,6 @@
 /**
  * CSP builder (ISSUE-009) — single source for the Content-Security-Policy
- * header, consumed by src/middleware.ts (which owns the header now) and
+ * header, consumed by src/proxy.ts (which owns the header now) and
  * pinned by tests/unit/csp.test.ts.
  *
  * Shape (verbatim policy from the old next.config.ts headers() entry):

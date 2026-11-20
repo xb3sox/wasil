@@ -13,8 +13,15 @@ export function dateLocale(lang: string): string {
   return lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB";
 }
 
-// NOTE: full-DATE formatters below deliberately do NOT use dateLocale() — they
-// pin `ca-gregory` because ar-SA's default calendar is islamic-umalqura (a bare
+/** Intl locale tag for FULL dates — Gregorian calendar PINNED: a bare ar-SA
+ *  tag resolves to islamic-umalqura and renders Hijri (ISSUE-119: the billing
+ *  renewal date shipped Hijri this way before the helper existed). */
+export function gregorianLocale(lang: string): string {
+  return lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB";
+}
+
+// NOTE: full-DATE formatters below deliberately use gregorianLocale() — NOT
+// dateLocale() — because ar-SA's default calendar is islamic-umalqura (a bare
 // ar-SA tag renders Hijri dates). dateLocale() is only for calendar-agnostic
 // formatting (time-of-day) and EN day-first dates.
 
@@ -33,7 +40,7 @@ export function fmtCost(n: number, lang: string): string {
 
 export function fmtDate(d: string | Date, lang: string): string {
   const date = typeof d === "string" ? new Date(d) : d;
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", {
+  return new Intl.DateTimeFormat(gregorianLocale(lang), {
     timeZone: RIYADH,
     day: "numeric",
     month: "short",
@@ -43,7 +50,7 @@ export function fmtDate(d: string | Date, lang: string): string {
 
 export function fmtDateTime(d: string | Date, lang: string): string {
   const date = typeof d === "string" ? new Date(d) : d;
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", {
+  return new Intl.DateTimeFormat(gregorianLocale(lang), {
     timeZone: RIYADH,
     day: "numeric",
     month: "short",
@@ -83,7 +90,7 @@ export { riyadhDayKey } from "./tz";
 
 export function fmtDayLabel(dayKey: string, lang: string): string {
   const d = new Date(`${dayKey}T12:00:00+03:00`);
-  return new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB", { day: "numeric", month: "short" }).format(d);
+  return new Intl.DateTimeFormat(gregorianLocale(lang), { day: "numeric", month: "short" }).format(d);
 }
 
 export function percent(n: number): string {

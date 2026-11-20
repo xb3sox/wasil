@@ -24,7 +24,8 @@ function wantsEnglish(request: NextRequest): boolean {
 }
 
 /**
- * Per-request CSP nonce middleware (ISSUE-009).
+ * Per-request CSP nonce proxy (ISSUE-009; renamed middleware→proxy per the
+ * Next.js 16 convention — ISSUE-119).
  *
  * Generates a fresh 128-bit nonce per request, builds the CSP via
  * src/lib/csp.ts, and sets it BOTH on the request headers (Next.js reads the
@@ -47,9 +48,9 @@ function wantsEnglish(request: NextRequest): boolean {
  *
  * Matcher covers every app page and API route; only Next's immutable static
  * assets are excluded (they execute nothing themselves, and skipping them
- * keeps the middleware off the hot asset path).
+ * keeps the proxy off the hot asset path).
  */
-export async function middleware(request: NextRequest) {
+export default async function proxy(request: NextRequest) {
   // 16 random bytes → base64: 128 bits of entropy (issue req 1). Web Crypto
   // getRandomValues is the edge-runtime-safe source.
   const bytes = new Uint8Array(16);
@@ -87,6 +88,6 @@ export const config = {
   ],
 };
 
-// Locally verify the middleware file parses + the CSP contract holds:
+// Locally verify the proxy file parses + the CSP contract holds:
 //   bun -e 'import("./src/lib/csp.ts").then(m => console.log(m.buildCsp("TESTNONCE")))'
 

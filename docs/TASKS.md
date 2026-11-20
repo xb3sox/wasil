@@ -76,15 +76,16 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 - [x] Automated regression suite (ISSUE-031): vitest, green via `bun run test`
 
 ## Verification (executed)
-- `bun run verify` → exit 0: 392 passed, 2 todo (vitest; refreshed 2026-11-19 with ISSUE-110/113 suites — original run recorded 139; ISSUE-114 re-verified after docs streamline)
+- `bun run verify` → exit 0: 397 passed, 2 todo (vitest; refreshed 2026-11-20 with ISSUE-119 format-locale suite [392 → 393 ISSUE-118 logger test → 397]; original run recorded 139; ISSUE-114 re-verified after docs streamline)
 - `bunx tsc --noEmit` → 0 errors (project code)
 - `bun run lint` → 0 errors (20 pre-existing warnings: no-console in scripts + 2 known)
-- `bun run i18n:check` → 1662 AR = 1662 EN (ISSUE-113 copy compression, 2026-11-19; re-verified untouched in ISSUE-114)
-- `bun run tracker:verify` → PASS (110 index rows incl. ISSUE-114, next-free ISSUE-115; ISSUE-108/109 rows repaired in ISSUE-110, dups removed in ISSUE-114)
+- `bun run i18n:check` → 1662 AR = 1662 EN (ISSUE-113 copy compression, 2026-11-19; re-verified untouched in ISSUE-114/118/119)
+- `bun run tracker:verify` → PASS (119 index rows incl. ISSUE-119, next-free ISSUE-120; ISSUE-108/109 rows repaired in ISSUE-110, dups removed in ISSUE-114)
 - API E2E (curl, rounds 1–10): auth/demo-login/me, agents CRUD, knowledge, conversations + handoff, leads, appointments, analytics, usage, billing, channels + WhatsApp simulate, audit, onboarding → all 200 with correct tenant scoping
 - Streaming E2E: widget + playground SSE — Arabic delta streaming char-perfect
 - Browser E2E (Agent Browser): ISSUE-110 pass (audit/mission-110/, 25 evidence files) — landing AR 375/1440, widget AR chrome, login 44px fields, wizard draft-resume golden path, analytics journey card (AR+EN), leads single-control rows, honest billing banner, inbox copy-aria + 44px note switch, Mission Control platform-admin gating + bidi token, toast top-center; FINAL-QA pass (audit/final-qa/) — dual-agent audit (zero P0s), demo chip AR/EN desktop + mobile drawer, analytics caption AR/EN light/dark/mobile, 375px inbox chat/details 44px touch targets DOM-verified with zero overflow, widget handshake → conversation_started live emission verified end-to-end; earlier pass: landing → demo login → onboarding → inbox takeover → playground → analytics → channels → mobile (390px) → sign-out
 - AI quality: grounded prices (450/120/890 SAR) match knowledge verbatim; EN query → EN answer; lead directive → lead row; missing-info → honest fallback
+- ISSUE-119 closeout QA: EN Accept-Language negotiation live post middleware→proxy rename (lang=en/ltr + cookie, zero AR flash), billing renewal date Gregorian in AR+EN ("1 ديسمبر 2026" / "1 December 2026" — was Hijri in browsers), overflow CLEAN 375+1440, zero page/console errors (audit/issue-119-*.png ×5)
 
 ## Blocked (external prerequisites)
 - [B] TurboStarter Core Kit (license/repo unavailable in sandbox) → equivalent foundation implemented (see DECISIONS.md D1)

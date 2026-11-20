@@ -8,7 +8,7 @@ import { api, errorMessage } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { PLANS, planOf, type BillingMode, type PlanDef } from "@/lib/plans";
-import { dateLocale, fmtCost, fmtDateTime, fmtNumber, fmtSAR } from "@/lib/format";
+import { fmtCost, fmtDateTime, fmtNumber, fmtSAR, gregorianLocale } from "@/lib/format";
 import { DataTable } from "@/components/shared/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import { ErrRetry, PageHeader, SectionCard, Spinner, UsageMeter } from "@/components/shared/ui-bits";
@@ -126,7 +126,9 @@ export function BillingView() {
       const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Riyadh", year: "numeric", month: "numeric" }).formatToParts(new Date());
       const y = Number(parts.find((p) => p.type === "year")?.value);
       const m = Number(parts.find((p) => p.type === "month")?.value); // 1-based
-      return new Intl.DateTimeFormat(dateLocale(lang), {
+      // gregorianLocale (NOT dateLocale): year+month+day is a FULL date and a
+      // bare ar-SA tag would render it Hijri — ISSUE-119 fix.
+      return new Intl.DateTimeFormat(gregorianLocale(lang), {
         timeZone: "Asia/Riyadh",
         year: "numeric",
         month: "long",
