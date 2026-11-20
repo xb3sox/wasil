@@ -1,3 +1,35 @@
+## [ISSUE-124] — 2026-11-20 — Agent version rollback + diff UI (CLOSED)
+
+- **Version history APIs**: `GET /api/agents/[id]/versions` (index — summary
+  rows only, desc) and `GET /api/agents/[id]/versions/[version]` (the parsed
+  snapshot DTO; malformed → 400, missing → 404, corrupt snapshot → 500). The
+  AgentVersion rows every publish already minted finally have a read surface.
+- **Rollback**: `POST /api/agents/[id]/rollback {version}` — forward-only
+  history (restoring version N mints snapshot N+1, so "undo the undo" is just
+  another rollback and audit never lies about what was served when);
+  config-only restore (a PAUSED agent stays PAUSED — status is operational
+  state); idempotent no-op when the live config already matches the target
+  (the publish GATE-1 symmetry, via the shared diff engine); the same P2002
+  read-retry arbitration as publish; stored snapshots are re-validated with
+  `validateForPublish` before they can flow back into a live agent; audited
+  as `agent.rollback {fromVersion, restoredTo, newVersion}`.
+- **Pure diff engine**: `src/lib/agent-diff.ts` — one law for two consumers
+  (the history UI renders what restoring changes; the rollback route uses an
+  empty diff as its no-op guard). Identity/status/version/timestamps are
+  never diffs; null/""/undefined all compare as unset; JSON key order never
+  registers as a change (stable stringify).
+- **Version-history dialog**: an outline "الإصدارات" button in the agent
+  workspace header opens a wide dialog — version listbox (v-badge, Gregorian
+  timestamp, "الحالي" chip on latest) → per-field diff against the live
+  config (labels reuse existing i18n keys; enum values localized; JSON blobs
+  as `dir="ltr"` monospace; RTL-correct arrow) → gated restore with an
+  AlertDialog whose copy states the restore is saved as a new version →
+  toast + list refresh to the minted version. A "تعديلات غير منشورة" chip
+  surfaces draft drift on the latest snapshot.
+- **Verification**: 465 passed / 2 todo (+17), i18n 1733 = 1733 (+16), tsc 0
+  errors, lint 0 errors; browser QA AR golden path with DB cross-check, EN,
+  375 mobile (zero overflow), dark, zero console errors.
+
 ## [ISSUE-123] — 2026-11-20 — Analytics truth: FRT, grounded rate, appointment funnel, staff table (CLOSED)
 
 - **First-response time (FRT)**: `/api/analytics/overview` now ships

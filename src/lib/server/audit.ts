@@ -35,6 +35,7 @@ export const AUDIT_ACTIONS = {
   AGENT_ARCHIVE: "agent.archive",
   AGENT_DELETE: "agent.delete",
   AGENT_DUPLICATE: "agent.duplicate",
+  AGENT_ROLLBACK: "agent.rollback",
   KNOWLEDGE_ADD: "knowledge.add",
   KNOWLEDGE_DELETE: "knowledge.delete",
   KNOWLEDGE_REPROCESS: "knowledge.reprocess",

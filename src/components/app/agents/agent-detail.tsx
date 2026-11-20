@@ -20,6 +20,7 @@ import { ActionsTab } from "@/components/app/agents/agent-actions-tab";
 import { ChannelsTab } from "@/components/app/agents/agent-channels-tab";
 import { SettingsTab } from "@/components/app/agents/agent-settings-tab";
 import { SourceManager } from "@/components/app/agents/source-manager";
+import { VersionHistory } from "@/components/app/agents/version-history";
 import { Playground } from "@/components/app/agents/playground";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -336,6 +337,12 @@ export function AgentDetail() {
                 {t("agents.menuResume")}
               </GatedButton>
             ) : null}
+
+            {/* Version history (ISSUE-124) — snapshots exist only after the
+                first publish, so the button is most useful on ACTIVE agents,
+                but stays available on every status (a rolled-back-then-paused
+                agent still has history worth inspecting). */}
+            <VersionHistory agent={agent} canManage={canManage} invalidate={invalidateAgent} />
 
             {canManage ? (
               <DropdownMenu>

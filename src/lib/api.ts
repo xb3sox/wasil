@@ -3,7 +3,7 @@
 import { readUiLang } from "./store";
 import type { MissionSnapshot } from "./mission/schema";
 import type {
-  AgentDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
+  AgentDTO, AgentVersionSummaryDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
   ApiKeyDTO, AssigneeDTO, ChannelDTO, Citation, ContactDTO, ContactDetailDTO, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LabelColor, LabelDTO, LeadDTO,
   MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlatformOverview, PlanId, Priority, TeamMemberDTO,
   UsageRecordDTO, UsageSummary, WebhookEndpointDTO, WebhookEvent,
@@ -328,6 +328,9 @@ export const api = {
     pause: (id: string) => post<AgentDTO>(`/api/agents/${id}/pause`),
     resume: (id: string) => post<AgentDTO>(`/api/agents/${id}/resume`),
     archive: (id: string) => post<AgentDTO>(`/api/agents/${id}/archive`),
+    versions: (id: string) => get<AgentVersionSummaryDTO[]>(`/api/agents/${id}/versions`),
+    version: (id: string, version: number) => get<AgentDTO>(`/api/agents/${id}/versions/${version}`),
+    rollback: (id: string, version: number) => post<AgentDTO>(`/api/agents/${id}/rollback`, { version }),
     stats: (id: string) =>
       get<{ conversations30d: number; messages30d: number; escalations30d: number; leads30d: number; appointments30d: number; coverage: number }>(
         `/api/agents/${id}/stats`,

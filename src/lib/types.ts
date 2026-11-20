@@ -151,6 +151,12 @@ export interface AgentDTO {
   updatedAt: string;
 }
 
+/** Version-history index row (GET /api/agents/[id]/versions — ISSUE-124). */
+export interface AgentVersionSummaryDTO {
+  version: number;
+  publishedAt: string;
+}
+
 export interface AgentActions {
   captureLead?: boolean;
   appointmentBooking?: boolean;

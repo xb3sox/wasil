@@ -330,6 +330,7 @@ export const ops = {
           archive: "أرشفة وكيل",
           duplicate: "نسخ وكيل",
           delete: "حذف وكيل",
+          rollback: "استعادة إصدار وكيل",
         },
         knowledge: {
           create: "إضافة مصدر معرفة",
@@ -698,6 +699,7 @@ export const ops = {
           archive: "Agent archived",
           duplicate: "Agent duplicated",
           delete: "Agent deleted",
+          rollback: "Agent version restored",
         },
         knowledge: {
           create: "Knowledge source added",
