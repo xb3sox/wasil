@@ -57,6 +57,16 @@ EMBEDDING whole, reword honesty self-reference); (8) slices A–J correction.
 - [x] `bun run verify` exit 0 (docs-only pass; no build — D18b)
 
 ## Verification (executed 2026-11-20)
-- Dead-path sweep: see issue close-out in tracker index + commit message.
-- `bun run verify` → exit 0: lint 0 errors · tsc 0 · 512 passed / 2 todo
-  (54 files) — evidence pasted in the closing commit.
+- Dead-path sweep (live scope; exempt sets untouched: `issues/closed/**`,
+  `docs/archive/**`, `mission/state.json`): zero live references to removed
+  paths — remaining hits are intentional provenance notes only (CONSTITUTION
+  A11/§7 absorption lines, THREAT_MODEL §8 header, DECISIONS D39 record,
+  open-036:21 history line).
+- `bun run tracker:verify` → **INDEX VERIFICATION: PASS** (files: 148, unique
+  IDs: 131, index rows: 131, next-free: ISSUE-132).
+- `bun run lint` → **0 errors** / 20 warnings (pre-existing baseline).
+- `bun run typecheck` → exit 0.
+- `bun run test` → **Test Files 53 passed | 1 skipped (54); Tests 512 passed |
+  2 todo (514)** — matches QUALITY_BASELINE §1 as written.
+- Merge commit `0b8088c` passed the full pre-commit `bun run verify` gate.
+  No build run (D18b OOM law).

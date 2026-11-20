@@ -13,6 +13,19 @@ and per issue.
 
 ## [Unreleased]
 
+### Documentation
+- **Docs core-merge (ISSUE-131, ADR D39):** active docs tree 26 → 17 files.
+  `CONSTITUTION.md` absorbs the marketing-honesty law (new article A11) and the
+  Definition of Done (§7) — one law doc; `SECURITY_THREAT_MODEL.md` §8 absorbs
+  the widget embed/loader policy; `OBSERVABILITY.md` merges probes + Sentry
+  policy; `QUALITY_BASELINE.md` consolidates the five audit docs (tests, perf
+  budgets, a11y re-run contract, endpoint triage, traceability, readiness
+  gate) with append-only addenda for ISSUE-127/128; the 192KB
+  `docs/CHANGELOG.md` digest log froze into `docs/archive/` — the root
+  changelog is now the single changelog; `docs/DECISIONS.md` flattened from
+  `decisions/`. Ten superseded originals archived whole; ~35 live refs
+  re-pointed; verification digests now land in closed issue files.
+
 Seed baseline for the first `v1.0.0` tag — highlights from the conventional
 commit history (full per-round detail in the frozen
 [archive/CHANGELOG.md](./docs/archive/CHANGELOG.md) and the closed issue files).
