@@ -4,7 +4,7 @@
 typically boot-time 500s (the D19 class of failure) or a bad artifact. Covers three
 rollback surfaces: environment, standalone artifact, database. Backup/restore drill and
 scripts: **ISSUE-016**. Tagged releases & GHCR: **ISSUE-005**. Config bootstrap facts:
-**D19** in [`../decisions/DECISIONS.md`](../decisions/DECISIONS.md).
+**D19** in [`../DECISIONS.md`](../DECISIONS.md).
 
 ## Symptoms
 

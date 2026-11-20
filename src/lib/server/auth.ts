@@ -149,7 +149,7 @@ export async function createSession(userId: string, userAgent?: string | null): 
  * httpOnly cookie is unreadable to script. The embedded-preview iframe case
  * is covered by the same-origin gateway (one origin serves the app and the
  * iframe shell, relative-path fetches only — eslint-gated), so cookies are
- * first-party there. See docs/decisions/DECISIONS.md D30 and
+ * first-party there. See docs/DECISIONS.md D30 and
  * docs/SECURITY_THREAT_MODEL.md §4.
  *
  * `fromCookie` remains in the return shape so the sliding refresh knows a

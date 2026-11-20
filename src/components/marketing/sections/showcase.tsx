@@ -10,7 +10,7 @@
    API=muted/60) so the two columns read as one system. REV-C R4: this
    section is now purely channels — the security chips moved down to the
    pricing flank, where they answer the price objection at its peak.
-   Honesty law (docs/MARKETING_HONESTY.md): showRow2Desc keeps the WhatsApp sandbox
+   Honesty law (docs/CONSTITUTION.md A11): showRow2Desc keeps the WhatsApp sandbox
    disclosure verbatim (and its LED stays muted, never green), the
    WhatsApp card carries a sampleCaption chip, the API fragment shows only
    real endpoint/event shapes (no secrets), and no metrics/uptime/traction

@@ -35,7 +35,7 @@ types excluded). Entry points:
 | Entry | Purpose |
 |---|---|
 | `AGENTS.md` | **AI-agent entry point** — stack, commands, sandbox law, conventions (shared standard; `CLAUDE.md` points to it) |
-| `docs/README.md` | Docs map — full index: CONSTITUTION · DECISIONS (ADRs) · TASKS · CHANGELOG · runbooks/ · observability/ · api/ · audits |
+| `docs/README.md` | Docs map — full index: CONSTITUTION · DECISIONS (ADRs) · TASKS · CHANGELOG (root) · QUALITY_BASELINE · SECURITY_THREAT_MODEL · OBSERVABILITY · runbooks/ · api/ |
 | `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |
 | `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots (never edited) |
 | `.env.example` | Annotated env variable list |
@@ -60,8 +60,9 @@ prisma/schema.prisma    # SQLite schema (dev db at db/custom.db)
 scripts/               # dev-watchdog.sh (sandbox self-healing), serve-production.sh,
                        #   load-validate.sh, seed.ts (db:seed), backup/restore,
                        #   i18n/perf/tracker/mission registry tooling
-docs/                  # README (docs map) · CONSTITUTION · decisions/ (DECISIONS) ·
-                        #   TASKS · CHANGELOG · runbooks/ · observability/ · api/ · archive/
+docs/                  # README (docs map) · CONSTITUTION · DECISIONS · TASKS ·
+                        #   QUALITY_BASELINE · SECURITY_THREAT_MODEL · OBSERVABILITY ·
+                        #   runbooks/ · api/ · archive/
 ```
 
 ## Production deployment (Docker)
@@ -76,11 +77,11 @@ Recommended: `REDIS_URL` (only for multi-instance rate limiting), `CRON_SECRET`,
 Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
 
 **Go/no-go:** before any deploy, re-run the readiness gate —
-`docs/READINESS_CHECKLIST.md` (ISSUE-036; machine state: `mission/state.json`
+`docs/QUALITY_BASELINE.md` §6 (ISSUE-036; machine state: `mission/state.json`
 via `/api/mission`).
 
 ## Sandbox dev-ops (self-healing watchdog)
-The 4GB sandbox kernel OOM-kills the dev server when memory grows past ~1.85GB, so two measured defenses hold the line (full rationale, tuning evidence and incident log: `docs/decisions/DECISIONS.md` D18/D18a/D18b):
+The 4GB sandbox kernel OOM-kills the dev server when memory grows past ~1.85GB, so two measured defenses hold the line (full rationale, tuning evidence and incident log: `docs/DECISIONS.md` D18/D18a/D18b):
 1. **Root cause** — `next.config.ts` caps Turbopack caches at 512MB (`turbopackMemoryLimit`; `:3000` serves the prebuilt standalone artifact via `scripts/serve-production.sh`, so no V8 heap cap is needed).
 2. **Backstop** — `scripts/dev-watchdog.sh` polls health + anonymous memory every 15s (guard 1.72GB, 45s post-restart grace, 120s backoff, rotates to `dev.log.1`, pre-warms hot routes → ~16s recovery).
 

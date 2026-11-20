@@ -10,7 +10,7 @@ rg -n "turbopackMemoryLimit" next.config.ts
 ```
 
 Rationale, tuning evidence, incident history: D18 / D18a / D18b in
-[`../decisions/DECISIONS.md`](../decisions/DECISIONS.md).
+[`../DECISIONS.md`](../DECISIONS.md).
 
 ## The law (D18b, binding)
 

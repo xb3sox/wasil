@@ -64,7 +64,7 @@ jobs:
       # ISSUE-024: first-load JS budget gate — gzip-measured from the build
       # artifacts (Next 16 Turbopack has no per-route size table). A PR that
       # breaches a budget fails here; budget moves must update
-      # docs/PERF_BASELINE.md in the same PR.
+      # docs/QUALITY_BASELINE.md in the same PR.
       - name: Perf budgets (first-load JS)
         run: bun run perf:budget
 

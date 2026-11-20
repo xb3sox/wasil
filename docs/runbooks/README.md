@@ -19,7 +19,7 @@ read them from their single source of truth before acting.
 - **Read-only first.** All diagnosis commands here are safe to run anytime. Actions that
   stop/restart processes are marked **[operator]** and are never auto-run.
 - Sandbox law: **never run `next build` while the dev server is up** — see D18b in
-  [`../decisions/DECISIONS.md`](../decisions/DECISIONS.md) (D18 = memory caps + watchdog,
+  [`../DECISIONS.md`](../DECISIONS.md) (D18 = memory caps + watchdog,
   D18a = tuning evidence, D18b = incident addenda, D19 = production config gate).
 - Escalate (stop and hand to a human) instead of improvising when: restarts loop, data
   loss is suspected, or a command here fails unexpectedly.

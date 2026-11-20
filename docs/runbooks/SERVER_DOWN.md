@@ -3,7 +3,7 @@
 **Scenario:** the Next.js server process is gone or not answering; the gateway surfaces
 "Internal Server Error". Expected self-healing: the watchdog detects death within one
 poll interval and performs a controlled, pre-warmed restart (~16s to warm). Facts and
-constants: see D18/D18b in [`../decisions/DECISIONS.md`](../decisions/DECISIONS.md) and
+constants: see D18/D18b in [`../DECISIONS.md`](../DECISIONS.md) and
 the header of `scripts/dev-watchdog.sh` (authoritative for its own semantics).
 
 ## Symptoms

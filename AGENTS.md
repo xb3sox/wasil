@@ -3,8 +3,8 @@
 Shared guidance for every AI coding agent (and human) in this repo. **Read this file
 first**, then `README.md` (quick start) and `docs/README.md` (docs map — single index).
 One source of truth per topic: why →
-`docs/decisions/DECISIONS.md` · binding law & precedence → `docs/CONSTITUTION.md` ·
-product scope → `docs/TASKS.md` · what changed → `docs/CHANGELOG.md` · work items →
+`docs/DECISIONS.md` · binding law & precedence → `docs/CONSTITUTION.md` ·
+product scope → `docs/TASKS.md` · what changed → root `CHANGELOG.md` · work items →
 `issues/`.
 
 ## Stack (do not swap without an ADR)
@@ -147,8 +147,8 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 | Need | File |
 |---|---|
 | Human setup & quick start | `README.md` · `CONTRIBUTING.md` |
-| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D38, indexed) |
+| Why X is the way it is | `docs/DECISIONS.md` (ADR D1–D39, indexed) |
 | Product scope / milestones | `docs/TASKS.md` |
-| Changelog / status | `docs/CHANGELOG.md` |
+| Changelog / status | root `CHANGELOG.md` (digests in `issues/closed/**`) |
 | Roadmap, waves, agent contract | `issues/README.md` |
 | History (frozen) | `docs/archive/` |

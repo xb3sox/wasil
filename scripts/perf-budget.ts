@@ -16,13 +16,13 @@
  *
  * The top-N heaviest chunks are printed for debuggability.
  * Per-route attribution is NOT available from Turbopack artifacts today —
- * documented in docs/PERF_BASELINE.md as an honest limitation; when Next
+ * documented in docs/QUALITY_BASELINE.md as an honest limitation; when Next
  * restores a per-route client manifest (or builds move off Turbopack),
  * extend this script rather than bypassing it.
  *
  * Exit codes: 0 = within budget · 1 = breach (or missing build artifacts).
  *
- * Baseline + budget rationale: docs/PERF_BASELINE.md — a PR that moves a
+ * Baseline + budget rationale: docs/QUALITY_BASELINE.md — a PR that moves a
  * budget MUST update that doc in the same commit (rule, not code).
  */
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
@@ -98,7 +98,7 @@ console.log(`  heaviest chunks (top ${n}):`);
 for (const s of sized.slice(0, n)) console.log(`        ${s.kb.toFixed(1).padStart(8)} KB  ${rel(s.f)}`);
 
 if (sharedRootKB > budgets.sharedRootBudgetKB || totalClientKB > budgets.totalClientBudgetKB) {
-  console.error("perf-budget: breach — see docs/PERF_BASELINE.md before moving any budget (moving one REQUIRES updating that doc in the same PR).");
+  console.error("perf-budget: breach — see docs/QUALITY_BASELINE.md before moving any budget (moving one REQUIRES updating that doc in the same PR).");
   process.exit(1);
 }
 console.log("perf-budget: OK — within budget.");

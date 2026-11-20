@@ -1,7 +1,7 @@
 # Wasil AI — واصل AI — TASKS.md
 
 Saudi-first Arabic AI-agent SaaS platform. **Product-scope checklist** — statuses: `[x]` done+verified, `[~]` done (verified via API/browser), `[B]` blocked (external), `[ ]` not implemented.
-Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix history in `docs/archive/` · decisions in `docs/decisions/DECISIONS.md` · changelog in `docs/CHANGELOG.md`.
+Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix history in `docs/archive/` · decisions in `docs/DECISIONS.md` · changelog in the root `CHANGELOG.md`.
 
 ## P0 — Vertical slices
 

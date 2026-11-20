@@ -38,7 +38,7 @@ function wantsEnglish(request: NextRequest): boolean {
  * frame-ancestors: opt-in via EMBED_FRAME_ANCESTORS — ABSENT by default
  * because the platform preview panel embeds this app cross-origin
  * (measured: 'self' broke the live preview). Policy record:
- * docs/EMBEDDING.md.
+ * docs/SECURITY_THREAT_MODEL.md §8.
  *
  * Language negotiation (global readiness): on a visitor's FIRST page view
  * (no wasil_lang cookie) an English Accept-Language gets `wasil_lang=en`

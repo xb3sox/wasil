@@ -105,7 +105,7 @@ Mechanical, zero-risk, each independently verifiable:
 5. **i18n terminology unification** — one glossary for workspace/business/brand
    nouns across all 18 dicts (currently bridged, not unified).
 6. **A11y R2 sweep** — axe-core run over all views + focus-trap audit of the 4
-   sheets; feeds docs/A11Y_AUDIT.md R2 section.
+   sheets; feeds the a11y addenda in docs/QUALITY_BASELINE.md §3.
 7. **Test-pin debt (explicitly deferred per sandbox no-test-code instruction):**
    invite-accept route pins (success/expired/wrong-email/cap/already-member),
    account-view gating pin, export-status pin — first items for the next test window.

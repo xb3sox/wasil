@@ -10,7 +10,7 @@
    mini-card (label row, then the ✓ Wasil / − others compact lines).
 
    Honesty laws: every Wasil phrase is a verified platform fact
-   (docs/SECURITY_ENDPOINT_AUDIT.md, src/lib/plans.ts); the "others" phrases
+   (docs/QUALITY_BASELINE.md §4, src/lib/plans.ts); the "others" phrases
    describe category-level patterns published on global platforms' own sites
    — no named-competitor claims. Screen readers get the column name as an
    sr-only prefix per cell, so the matrix semantics survive without a table. */

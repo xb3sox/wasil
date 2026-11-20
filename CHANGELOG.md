@@ -5,15 +5,17 @@ this project are documented here; sections are cut into GitHub Releases when
 a `vX.Y.Z` tag lands (see `.github/workflows/release.yml` and the
 [version-bump discipline](./CONTRIBUTING.md#releases--version-bump)).
 
-Round-by-round engineering mission history lives in
-[docs/CHANGELOG.md](./docs/CHANGELOG.md) (newest first) with frozen evidence
-snapshots in `docs/archive/` — that file records *how* work was verified;
-this file records *what* shipped, per release.
+Round-by-round engineering mission history (pre-ISSUE-131) is frozen in
+[docs/archive/CHANGELOG.md](./docs/archive/CHANGELOG.md) (newest first, per-issue
+verification digests). Since ISSUE-131, per-issue digests live in the closed
+issue files (`issues/closed/`); this file records *what* shipped — per release
+and per issue.
 
 ## [Unreleased]
 
 Seed baseline for the first `v1.0.0` tag — highlights from the conventional
-commit history (full per-round detail in [docs/CHANGELOG.md](./docs/CHANGELOG.md)).
+commit history (full per-round detail in the frozen
+[archive/CHANGELOG.md](./docs/archive/CHANGELOG.md) and the closed issue files).
 
 ### Features
 - **Public website**: research-first premium redesign — new section spine
