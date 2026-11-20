@@ -95,6 +95,24 @@ rg -n "docs/runbooks|SECURITY_THREAT_MODEL|docs/OBSERVABILITY|docs/TASKS|CONTRIB
 - [x] tracker:verify PASS; verify suite green; no build run
 - [x] 11 superseded originals archived whole (git mv renames)
 
+## Verification (executed 2026-11-21)
+
+- Dead-path sweep (live scope; exempt sets untouched: `issues/closed/**`,
+  `docs/archive/**`, `mission/state.json`): 12 remaining hits, all justified
+  provenance/narrative (AGENTS/README fold notes, RUNBOOKS + QUALITY_BASELINE
+  + SECURITY absorption headers, CHANGELOG Unreleased entries for 131/132,
+  DECISIONS D39/D40 bodies).
+- `bun run tracker:verify` → **INDEX VERIFICATION: PASS** (files: 149, unique
+  IDs: 132, index rows: 132, next-free: ISSUE-133).
+- `bun run lint` → **0 errors** / 20 warnings (pre-existing baseline).
+- `bun run typecheck` → exit 0.
+- `bun run test` → **Test Files 53 passed | 1 skipped (54); Tests 512 passed |
+  2 todo (514)** — matches QUALITY_BASELINE §1 as written.
+- `bun run i18n:check` → **OK — 1743 AR keys, 1743 EN keys, parity clean**
+  (help-faq AR+EN FAQ re-point safe, as designed).
+- Work commit `620108b` passed the full pre-commit `bun run verify` gate.
+  No build run (D18b OOM law).
+
 ## Context & Hints for AI Agents
 
 Live doc set after this pass: README · AGENTS · CLAUDE · CHANGELOG · SECURITY
