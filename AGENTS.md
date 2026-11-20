@@ -24,7 +24,7 @@ root `CHANGELOG.md` · work items → `issues/`.
 | Dev server | `bun run dev` (port 3000; tail `dev.log` for errors) |
 | Tests | `bun run test` — vitest regression suite. **Never `bun test`** (wrong runner) |
 | Lint / types | `bun run lint` · `bun run typecheck` |
-| Verify all | `bun run verify` — lint + typecheck + test (~35s, 512 tests); the pre-commit gate |
+| Verify all | `bun run verify` — lint + typecheck + test (~35s, 530 tests); the pre-commit gate |
 | Fresh DB | `bun run db:push && bun run db:seed` |
 | Load/memory check | `scripts/load-validate.sh` (dev server must be up) |
 

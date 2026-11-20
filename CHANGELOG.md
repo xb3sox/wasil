@@ -36,6 +36,16 @@ and per issue.
   `decisions/`. Ten superseded originals archived whole; ~35 live refs
   re-pointed; verification digests now land in closed issue files.
 
+### Security
+- **Endpoint re-triage (ISSUE-127):** all 14 API routes added since the
+  2026-11-13 triage classified — **zero unauthenticated mutation surfaces**;
+  `QUALITY_BASELINE.md` §4 now covers 100/100 routes (dated addendum,
+  routes 87–100). Five previously-unpinned routes (team invite accept,
+  conversation rating, agent retrain, contacts, platform funnels) gained
+  regression pins (`tests/integration/retriage-pins.test.ts`, +18 — suite
+  512 → 530), including the invite-replay fail-close contract (a burned
+  invite re-accept is an honest 404, never a second membership mint).
+
 Seed baseline for the first `v1.0.0` tag — highlights from the conventional
 commit history (full per-round detail in the frozen
 [archive/CHANGELOG.md](./docs/archive/CHANGELOG.md) and the closed issue files).

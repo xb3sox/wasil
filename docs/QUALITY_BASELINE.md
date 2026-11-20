@@ -11,11 +11,12 @@ endpoint-triage rows, ISSUE-128 appends dated a11y results. Live machine state:
 
 ## 1. Test suite (ISSUE-031)
 
-- **Current (2026-11-20, ISSUE-129 stamp 05ad252):** `bun run verify` exit 0 —
-  **Test Files 53 passed | 1 skipped (54); Tests 512 passed | 2 todo (514)** —
+- **Current (2026-11-21, ISSUE-127):** `bun run verify` exit 0 —
+  **Test Files 54 passed | 1 skipped (55); Tests 530 passed | 2 todo (532)** —
   including the ISSUE-121–126 wave (BM25 + eval harness, inbox collaboration,
   analytics truth, agent rollback, knowledge-gap mining, durable job queue +
-  outbox). Evidence: `mission/state.json` GATE-03.
+  outbox) and the ISSUE-127 endpoint re-triage pins (+18:
+  `tests/integration/retriage-pins.test.ts`). Evidence: `mission/state.json` GATE-03.
 - Pin-extension rule: touching auth, tenancy, quota, SSRF, or webhook behavior
   **extends the regression pins in the same change** (constitution §7, A7).
 - Never raw `bun test`; never delete/focus tests to get green.
@@ -124,13 +125,11 @@ results._
 ## 4. Security endpoint triage (ISSUE-012 · re-triage — ISSUE-127)
 
 Every route accepting payloads from callers outside the authenticated
-dashboard session. **86 of 100 `route.ts` files triaged (2026-11-13)**; the
-untriaged remainder are session/CSRF-guarded dashboard routes (`guard.ts`
-D15, org scoping server-side only) plus routes added after the triage
-(job-queue/outbox era + mission surfaces — **unaudited: re-triage filed as
-ISSUE-127**). **Conclusion (2026-11-13 triage): zero endpoints mutate state on
-unverified payloads.** Companion: root `SECURITY.md` — threat model §1–§8
-(trust boundaries; it does not duplicate this table).
+dashboard session. **100 of 100 `route.ts` files triaged** — 86 on
+2026-11-13; the 14 added since re-triaged 2026-11-21 (addendum below).
+**Conclusion (2026-11-13 triage, reaffirmed 2026-11-21): zero endpoints
+mutate state on unverified payloads.** Companion: root `SECURITY.md` — threat
+model §1–§8 (trust boundaries; it does not duplicate this table).
 
 **Raw-body requirement (binding on all future webhooks):** signatures are
 computed over the **exact received bytes** — `await req.text()` into a
@@ -163,6 +162,31 @@ drift harmless) — Redis unification is ISSUE-010/017.
 
 _New verified triage rows append below this line with a date stamp; never
 edit recorded rows._
+
+**Addendum — 2026-11-21 re-triage (ISSUE-127): routes 87–100.** All 14 route
+files added since the 2026-11-13 triage (git `--diff-filter=A` archaeology:
+commits 053a934, 1c5bb44, d082f38, 6ef3424, fbe3fc8, 6b8dd37, 07b1b07),
+classified against the same external-payload bar. **Zero new unauthenticated
+mutation surfaces** — every route sits behind the T1 dashboard-session
+boundary (`requireAuth`/`requireUser`/`requirePlatformAdmin` + CSRF proof
+D15 + server-side org scoping). Five routes the re-triage found without
+direct regression pins gained them: `tests/integration/retriage-pins.test.ts`
+(+18 tests — access matrices, tenant isolation, validation, and the
+invite-replay fail-close on `/api/team/accept`: a burned invite re-accept is
+an honest 404, never a second membership mint).
+
+| Endpoint | Caller | Credential mechanism | Verdict / action |
+|---|---|---|---|
+| `POST /api/team/accept` (ISSUE-107) | Signed-in invitee | Session + invite token hash-at-rest (`sha256Field`); email-binding (forwarded token → 403); plan cap; 10/h rate limit; burned-invite replay → 404 | Verified fail-closed; **pinned** |
+| `POST /api/conversations/[id]/rate` | Staff | SUPPORT_AGENT session + org-scope + zod; AI-messages-only rule | Verified; **pinned** |
+| `POST /api/agents/[id]/retrain` | Managers | AGENT_MANAGER session + org-scope + `kadd` 20/min; URL re-fetch SSRF-guarded (`fetchPublicPage`) | Verified; **pinned** |
+| `GET /api/contacts` | Staff | SUPPORT_AGENT session + org-scope; bounded search/pagination params | Verified; **pinned** |
+| `GET /api/platform/funnels` (ISSUE-110 P7) | Platform staff | `requirePlatformAdmin`; read-only; demo orgs excluded | Verified; **pinned** |
+| `GET /api/mission` (ISSUE-098) | Platform staff | `requirePlatformAdmin`; read-only snapshot, `no-store`; no route mutations (state via repo + reconcile) | Verified; pinned (`mission-route.test.ts`) |
+| `GET/POST /api/labels` · `PATCH/DELETE /api/labels/[id]` (ISSUE-122) | Staff / managers | SUPPORT_AGENT / AGENT_MANAGER sessions + org-scope + zod + 50/org cap + P2002→409 | Verified; pinned (`inbox-collab.test.ts`) |
+| `GET /api/conversations/assignees` (ISSUE-122) | Staff | SUPPORT_AGENT session + org-scope; least-privilege id+name projection, VIEWER excluded | Verified; pinned (`inbox-collab.test.ts`) |
+| `GET /api/agents/[id]/versions` + `/[version]` · `POST /api/agents/[id]/rollback` (ISSUE-124) | Managers | AGENT_MANAGER session + org-scope; stored-snapshot re-validation (`validateForPublish`); P2002 retry arbitration | Verified; pinned (`agent-rollback.test.ts`) |
+| `GET` · `DELETE /api/auth/sessions(/[id])` (ISSUE-046) | The user themselves | `requireUser`; rate-limited; revoke scoped `{id,userId}`; no `tokenHash` exposure | Verified; pinned (`session-management.test.ts`) |
 
 ## 5. Traceability — philosophies → controls → evidence
 
@@ -204,7 +228,8 @@ runner observation (sandbox has none), coverage %, uptime percentiles
 > `mission-compute.test.ts` + `mission-route.test.ts`) · ISSUE-129 (D1–D38;
 > suite 54 files / 512 passed / 2 todo; CSP single-sourced `src/proxy.ts`
 > post-ISSUE-119 rename) · ISSUE-131 (this consolidation; ADR D39; A11
-> marketing-honesty article added).
+> marketing-honesty article added) · ISSUE-127 (§4 re-triage addendum —
+> routes 87–100; suite 55 files / 530 passed / 2 todo).
 
 ## 6. Production readiness gate (ISSUE-036 — living gate surface)
 
@@ -213,8 +238,8 @@ re-runs from ISSUE-036's text. Machine state: `mission/state.json` (11 gates,
 D28) via `/api/mission`. **An unchecked box is a valid, honest gate outcome —
 a false go is a failure.**
 
-**Baseline: 2026-11-17 (counts refreshed 2026-11-20): verify exit 0 (54
-files, 512 passed / 2 todo) · `/api/health` 200 · readiness 6/10 mandatory
+**Baseline: 2026-11-17 (counts refreshed 2026-11-21): verify exit 0 (55
+files, 530 passed / 2 todo) · `/api/health` 200 · readiness 6/10 mandatory
 gates · verdict: NO-GO.**
 
 - [ ] **1. CI green incl. build (ISSUE-004)** — ⬜ UNKNOWABLE HERE: workflows
