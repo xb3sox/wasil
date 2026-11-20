@@ -301,6 +301,136 @@ export async function GET(req: NextRequest) {
     ]);
     const unanswered = { escalations: escalatedNow, unresolved: unresolvedNow };
 
+    // ── ISSUE-123: first-response time (FRT) ──
+    // Cohort = conversations CREATED in range (same denominator as `convs`).
+    // Per conversation: first VISITOR message → first AI/staff reply strictly
+    // AFTER it — the strict-after rule excludes the AI greeting that opens a
+    // widget thread before the visitor asks anything (a naive MIN() over AI
+    // messages would return the greeting and fabricate a near-zero FRT).
+    // Delta computed SQL-side (INTEGER ms → REAL seconds) so no BigInt crosses
+    // the boundary — same law as the COUNT(*) queries above.
+    const frtRows = await db.$queryRawUnsafe<{ secs: number }[]>(
+      `WITH fv AS (
+         SELECT m."conversationId" AS cid, MIN(m."createdAt") AS t
+         FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId"
+         WHERE m."orgId" = ? AND c."channel" != 'PLAYGROUND'
+           AND c."createdAt" >= ? AND c."createdAt" <= ? AND m."senderType" = 'VISITOR'
+         GROUP BY m."conversationId"
+       ),
+       fr AS (
+         SELECT m."conversationId" AS cid, MIN(m."createdAt") AS t
+         FROM "Message" m JOIN fv ON fv.cid = m."conversationId"
+         WHERE m."senderType" IN ('AI','AGENT') AND m."createdAt" > fv.t
+         GROUP BY m."conversationId"
+       )
+       SELECT (fr.t - fv.t) / 1000.0 AS secs FROM fv JOIN fr ON fr.cid = fv.cid`,
+      ctx.orgId, start, end,
+    );
+    const frtVals = frtRows.map((r) => Number(r.secs)).sort((a, b) => a - b);
+    const responseTime: AnalyticsOverview["responseTime"] = frtVals.length
+      ? {
+          avgSeconds: Math.round((frtVals.reduce((a, b) => a + b, 0) / frtVals.length) * 10) / 10,
+          medianSeconds:
+            Math.round(
+              (frtVals.length % 2
+                ? frtVals[(frtVals.length - 1) / 2]
+                : (frtVals[frtVals.length / 2 - 1] + frtVals[frtVals.length / 2]) / 2) * 10,
+            ) / 10,
+          measured: frtVals.length,
+        }
+      : { avgSeconds: null, medianSeconds: null, measured: 0 };
+
+    // ── ISSUE-123: grounded-answer quality ──
+    // An AI answer is "cited" when its persisted meta carries a non-empty
+    // citations array (chat-engine writes citations: [] when retrieval found
+    // nothing). CASE guards the JSON walk: json_extract RAISES on malformed
+    // JSON, so json_valid is checked first inside the CASE — a hand-edited
+    // row can never 500 the analytics overview.
+    const [aiAnswers, ungroundedRows] = await Promise.all([
+      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", createdAt: { gte: start, lte: end }, conversation: { channel: { not: "PLAYGROUND" } } } }),
+      db.$queryRawUnsafe<{ n: number | bigint }[]>(
+        `SELECT COUNT(*) AS n FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId"
+         WHERE m."orgId" = ? AND c."channel" != 'PLAYGROUND' AND m."senderType" = 'AI'
+           AND m."createdAt" >= ? AND m."createdAt" <= ?
+           AND CASE
+             WHEN m."meta" IS NULL OR json_valid(m."meta") = 0 THEN 1
+             WHEN json_extract(m."meta", '$.citations') IS NULL THEN 1
+             WHEN json_array_length(json_extract(m."meta", '$.citations')) = 0 THEN 1
+             ELSE 0
+           END = 1`,
+        ctx.orgId, start, end,
+      ),
+    ]);
+    const ungrounded = Number(ungroundedRows[0]?.n ?? 0);
+    const groundedAnswers: AnalyticsOverview["groundedAnswers"] = {
+      total: aiAnswers,
+      grounded: Math.max(0, aiAnswers - ungrounded),
+      ungrounded,
+      ratePct: aiAnswers === 0 ? null : Math.round((Math.max(0, aiAnswers - ungrounded) * 100) / aiAnswers),
+    };
+
+    // ── ISSUE-123: appointment lifecycle funnel ──
+    // Zero-filled in funnel order (REQUESTED → CONFIRMED → COMPLETED, with
+    // CANCELLED/REJECTED as exits) so the UI renders a stable funnel; the
+    // relation filter mirrors totals.appointments exactly — the five counts
+    // always sum to the headline number.
+    const APPT_FUNNEL = ["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED", "REJECTED"] as const;
+    const apptStatusGroups = await db.appointmentRequest.groupBy({
+      by: ["status"],
+      where: { orgId: ctx.orgId, createdAt: { gte: start, lte: end }, conversation: { channel: { not: "PLAYGROUND" } } },
+      _count: { _all: true },
+    });
+    const apptCountOf = new Map(apptStatusGroups.map((g) => [g.status, g._count._all]));
+    const appointmentsByStatus: AnalyticsOverview["appointmentsByStatus"] = APPT_FUNNEL.map((status) => ({
+      status,
+      count: apptCountOf.get(status) ?? 0,
+    }));
+
+    // ── ISSUE-123: staff activity ──
+    // replies = senderType AGENT (customer-visible staff messages; NOTE rows
+    // are internal and excluded) in range. assignedOpen is point-in-time
+    // workload (not-RESOLVED, currently assigned) — intentionally NOT
+    // range-scoped: it answers "what is on this member's plate now".
+    const [members, staffMsgRows, assignedGroups] = await Promise.all([
+      db.membership.findMany({
+        where: { orgId: ctx.orgId },
+        select: { userId: true, role: true, user: { select: { name: true } } },
+        orderBy: { createdAt: "asc" },
+      }),
+      db.$queryRawUnsafe<{ uid: string | null; n: number | bigint; convs: number | bigint }[]>(
+        `SELECT m."senderRef" AS uid, COUNT(*) AS n, COUNT(DISTINCT m."conversationId") AS convs
+         FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId"
+         WHERE m."orgId" = ? AND c."channel" != 'PLAYGROUND' AND m."senderType" = 'AGENT'
+           AND m."createdAt" >= ? AND m."createdAt" <= ?
+         GROUP BY m."senderRef"`,
+        ctx.orgId, start, end,
+      ),
+      db.conversation.groupBy({
+        by: ["assignedUserId"],
+        where: { orgId: ctx.orgId, channel: { not: "PLAYGROUND" }, status: { not: "RESOLVED" }, assignedUserId: { not: null } },
+        _count: { _all: true },
+      }),
+    ]);
+    const staffMsgOf = new Map(
+      staffMsgRows.filter((r) => r.uid).map((r) => [r.uid as string, { n: Number(r.n), convs: Number(r.convs) }]),
+    );
+    const assignedOf = new Map(
+      assignedGroups.filter((g) => g.assignedUserId).map((g) => [g.assignedUserId as string, g._count._all]),
+    );
+    const staff: AnalyticsOverview["staff"] = members
+      .map((m) => {
+        const act = staffMsgOf.get(m.userId);
+        return {
+          userId: m.userId,
+          name: m.user.name,
+          role: m.role,
+          replies: act?.n ?? 0,
+          conversations: act?.convs ?? 0,
+          assignedOpen: assignedOf.get(m.userId) ?? 0,
+        };
+      })
+      .sort((a, b) => b.replies - a.replies || a.name.localeCompare(b.name));
+
     // ── Product journey funnel (ISSUE-110 phase 7) ──
     // Lifetime (not range-scoped) — this is the org's setup/growth progress,
     // not a period metric. One grouped query over the org's funnel events;
@@ -332,6 +462,7 @@ export async function GET(req: NextRequest) {
       series, byChannel, leadsByStatus, agents: agentRows,
       usage,
       csat, topics, unanswered, journey,
+      responseTime, groundedAnswers, appointmentsByStatus, staff,
     };
     return jsonOk(overview);
   } catch (e) {

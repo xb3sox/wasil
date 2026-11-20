@@ -97,6 +97,23 @@ export function percent(n: number): string {
   return `${Math.round(n * 100)}%`;
 }
 
+/** Compact duration for KPI readouts (ISSUE-123 FRT): Latin digits in Arabic
+ *  (pinned standard) — "42 ث" / "3 د 12 ث" / "2 س 05 د"; EN "42s"/"3m 12s"/"2h 05m". */
+export function fmtDuration(totalSeconds: number, lang: string): string {
+  const s = Math.max(0, Math.round(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (lang === "ar") {
+    if (h > 0) return `${fmtNumber(h, lang)} س ${fmtNumber(m, lang)} د`;
+    if (m > 0) return `${fmtNumber(m, lang)} د ${fmtNumber(sec, lang)} ث`;
+    return `${fmtNumber(sec, lang)} ث`;
+  }
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m ${String(sec).padStart(2, "0")}s`;
+  return `${sec}s`;
+}
+
 /** Text direction for a chat bubble based on content. */
 export function textDirection(text: string): "rtl" | "ltr" {
   const arabic = (text.match(/[\u0600-\u06FF]/g) ?? []).length;

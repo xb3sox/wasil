@@ -476,6 +476,46 @@ export interface AnalyticsOverview {
     firstLiveConversation: string | null;
     upgradeCompleted: string | null;
   };
+  /**
+   * ISSUE-123 — first-response latency. Cohort = conversations created in
+   * range (non-PLAYGROUND); per conversation, first VISITOR message → first
+   * AI-or-staff reply strictly AFTER it (the AI greeting that opens a widget
+   * thread precedes the question and never counts). Nulls when no
+   * conversation in the cohort got a reply yet (honest-empty law).
+   */
+  responseTime?: {
+    avgSeconds: number | null;
+    medianSeconds: number | null;
+    measured: number;
+  };
+  /**
+   * ISSUE-123 — retrieval-quality signal: AI answers in range whose persisted
+   * meta carries a non-empty citations array. ratePct is null at zero answers.
+   * The ungrounded counter is the input ISSUE-125 (knowledge-gap mining)
+   * builds on; this field ships only the aggregate.
+   */
+  groundedAnswers?: {
+    total: number;
+    grounded: number;
+    ungrounded: number;
+    ratePct: number | null;
+  };
+  /** ISSUE-123 — appointment lifecycle funnel, zero-filled in funnel order. */
+  appointmentsByStatus?: { status: string; count: number }[];
+  /**
+   * ISSUE-123 — per-member activity. replies = customer-visible staff
+   * messages (senderType AGENT, NOTE excluded) in range; conversations =
+   * distinct threads they replied in; assignedOpen = point-in-time workload
+   * (not-RESOLVED threads currently assigned), NOT range-scoped.
+   */
+  staff?: {
+    userId: string;
+    name: string;
+    role: string;
+    replies: number;
+    conversations: number;
+    assignedOpen: number;
+  }[];
 }
 
 export interface TeamMemberDTO {

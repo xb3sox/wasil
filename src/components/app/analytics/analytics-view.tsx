@@ -21,8 +21,8 @@ import { arSA } from "date-fns/locale/ar-SA";
 import { enUS } from "date-fns/locale/en-US";
 import type { DateRange } from "react-day-picker";
 import {
-  Bot, CalendarDays, CheckCircle2, Coins, Download, FlaskConical, MessageSquare, MessagesSquare,
-  Target, ThumbsDown, ThumbsUp, UserPlus, Users,
+  Bot, BookOpenCheck, CalendarDays, CheckCircle2, Coins, Download, FlaskConical, MessageSquare, MessagesSquare,
+  Target, ThumbsDown, ThumbsUp, Timer, UserPlus, Users,
 } from "lucide-react";
 import type { AnalyticsRange, AnalyticsOverview } from "@/lib/types";
 import { buildChartConfig, perEntryConfig, chartToken } from "@/lib/chart-config";
@@ -33,7 +33,7 @@ import {
 } from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
-import { fmtCost, fmtDate, fmtDayLabel, fmtNumber, percent } from "@/lib/format";
+import { fmtCost, fmtDate, fmtDayLabel, fmtDuration, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, UsageMeter } from "@/components/shared/ui-bits";
 import { StatCard } from "@/components/shared/stat-card";
 import { DataTable } from "@/components/shared/data-table";
@@ -49,6 +49,18 @@ import { cn } from "@/lib/utils";
 
 /** Agent-performance row type (same shape the API ships) for the DataTable. */
 type AgentPerf = AnalyticsOverview["agents"][number];
+
+/** Staff-activity row type (ISSUE-123) for the team DataTable. */
+type StaffPerf = NonNullable<AnalyticsOverview["staff"]>[number];
+
+// Role badges reuse the settings dictionary's labels (single source).
+const ROLE_LABEL: Record<string, string> = {
+  OWNER: "st.roleOwner",
+  ADMIN: "st.roleAdmin",
+  AGENT_MANAGER: "st.roleAgentManager",
+  SUPPORT_AGENT: "st.roleSupportAgent",
+  VIEWER: "st.roleViewer",
+};
 
 const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
 
@@ -164,6 +176,13 @@ export function AnalyticsView() {
     { key: "conversations", label: t("an.colConversations"), color: "var(--chart-1)" },
   ]);
   const usage = data?.usage;
+  // ISSUE-123 — analytics-truth additions (optional payload fields; every
+  // consumer below is null-safe so a cached older response still renders).
+  const responseTime = data?.responseTime;
+  const grounded = data?.groundedAnswers;
+  const apptFunnel = data?.appointmentsByStatus ?? [];
+  const totalAppts = apptFunnel.reduce((n, s) => n + s.count, 0);
+  const staffRows = data?.staff ?? [];
 
   // Agent-performance columns (ISSUE-101 B3b DataTable contract): numeric
   // columns are sortable + end-aligned via column meta; the coverage bar
@@ -215,6 +234,50 @@ export function AnalyticsView() {
             <span className="w-10 text-end text-xs tabular-nums text-muted-foreground">{percent(row.original.coverage)}</span>
           </div>
         ),
+      },
+    ],
+    [t, lang],
+  );
+
+  // Staff-activity columns (ISSUE-123) — same DataTable contract as the
+  // agents table: sortable end-aligned numerics, dir=auto names, role badge.
+  const staffColumns = useMemo<ColumnDef<StaffPerf, unknown>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        id: "member",
+        meta: { label: t("an.colMember") },
+        header: () => t("an.colMember"),
+        cell: ({ row }) => (
+          <span className="font-medium" dir="auto">{row.original.name}</span>
+        ),
+      },
+      {
+        accessorKey: "role",
+        meta: { label: t("an.colRole") },
+        header: () => t("an.colRole"),
+        enableSorting: false,
+        cell: ({ row }) => (
+          <Badge variant="outline" className="text-xs">{t(ROLE_LABEL[row.original.role] ?? "st.roleViewer")}</Badge>
+        ),
+      },
+      {
+        accessorKey: "replies",
+        meta: { label: t("an.colReplies"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colReplies"),
+        cell: ({ getValue }) => fmtNumber(Number(getValue()), lang),
+      },
+      {
+        accessorKey: "conversations",
+        meta: { label: t("an.colStaffConvs"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colStaffConvs"),
+        cell: ({ getValue }) => fmtNumber(Number(getValue()), lang),
+      },
+      {
+        accessorKey: "assignedOpen",
+        meta: { label: t("an.colAssignedOpen"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colAssignedOpen"),
+        cell: ({ getValue }) => fmtNumber(Number(getValue()), lang),
       },
     ],
     [t, lang],
@@ -362,6 +425,36 @@ export function AnalyticsView() {
           loading={analytics.isLoading && !data}
           tone="primary"
         />
+        {/* ISSUE-123 — FRT: first visitor message → first reply after it.
+            "—" (never a fake 0s) when no conversation in range got a reply. */}
+        <StatCard
+          label={t("an.kpiFrt")}
+          value={responseTime && responseTime.measured > 0 ? fmtDuration(responseTime.avgSeconds ?? 0, lang) : "—"}
+          hint={
+            responseTime && responseTime.measured > 0
+              ? pluralAr(responseTime.measured, {
+                  one: t("an.frtMeasuredOne"),
+                  few: t("an.frtMeasuredFew", { n: fmtNumber(responseTime.measured, lang) }),
+                  many: t("an.frtMeasuredMany", { n: fmtNumber(responseTime.measured, lang) }),
+                })
+              : t("an.frtNone")
+          }
+          icon={Timer}
+          loading={analytics.isLoading && !data}
+        />
+        {/* ISSUE-123 — cited-answer rate: AI answers carrying ≥1 knowledge
+            citation. Same honest-null grammar as resolution rate. */}
+        <StatCard
+          label={t("an.kpiGrounded")}
+          value={grounded && grounded.total > 0 ? `${fmtNumber(grounded.ratePct ?? 0, lang)}%` : "—"}
+          hint={
+            grounded && grounded.total > 0
+              ? t("an.groundedOf", { n: fmtNumber(grounded.grounded, lang), total: fmtNumber(grounded.total, lang) })
+              : t("an.kpiGroundedHint")
+          }
+          icon={BookOpenCheck}
+          loading={analytics.isLoading && !data}
+        />
       </div>
 
       {/* CSAT + trending topics — optional overview fields, rendered only once
@@ -441,6 +534,43 @@ export function AnalyticsView() {
           )}
         </SectionCard>
       </div>
+
+      {/* ISSUE-123 — appointment lifecycle funnel: journey-card grammar
+          (dot + label + count chips). Exit statuses carry the destructive
+          dot; zero-count steps stay visible but muted — the funnel shape is
+          stable across periods. */}
+      <SectionCard title={t("an.apptTitle")}>
+        {analytics.isLoading && !data ? (
+          <Skeleton className="h-14 w-full rounded-lg" />
+        ) : totalAppts === 0 ? (
+          <EmptyState compact title={t("an.apptEmpty")} />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
+              {apptFunnel.map((s, i) => {
+                const isExit = s.status === "CANCELLED" || s.status === "REJECTED";
+                const reached = s.count > 0;
+                return (
+                  <li key={s.status} className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={cn("size-2 shrink-0 rounded-full", reached ? (isExit ? "bg-destructive" : "bg-primary") : "bg-border")}
+                      aria-hidden
+                    />
+                    <span className={cn("text-sm", reached ? "font-medium" : "text-muted-foreground")}>
+                      {t(`status.${s.status}`)}
+                    </span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{fmtNumber(s.count, lang)}</span>
+                    {i < apptFunnel.length - 1 ? (
+                      <span className="ms-1 text-muted-foreground/50" aria-hidden>·</span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="text-xs text-muted-foreground">{t("an.apptNote")}</p>
+          </div>
+        )}
+      </SectionCard>
 
       {/* Product journey funnel (ISSUE-110 phase 7) — the org's lifetime
           setup/growth progress from the funnel events. Informational only
@@ -637,6 +767,24 @@ export function AnalyticsView() {
           bodyClassName="max-h-96 overflow-y-auto"
           caption={t("an.agentsTitle")}
         />
+      </SectionCard>
+
+      {/* Staff activity (ISSUE-123) — replies in range + current workload.
+          Zero-activity members stay visible (honest zeros, not hidden rows). */}
+      <SectionCard title={t("an.staffTitle")} contentClassName="p-0">
+        <DataTable
+          className="p-4"
+          columns={staffColumns}
+          data={staffRows}
+          loading={analytics.isLoading && !data}
+          emptyTitle={t("an.noStaff")}
+          emptyIcon={Users}
+          pageSize={0}
+          stickyHeader
+          bodyClassName="max-h-96 overflow-y-auto"
+          caption={t("an.staffTitle")}
+        />
+        <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">{t("an.staffNote")}</p>
       </SectionCard>
 
       {/* Usage panel — the whole card is gated so lesser roles never see an

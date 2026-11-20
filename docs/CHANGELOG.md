@@ -1,3 +1,41 @@
+## [ISSUE-123] — 2026-11-20 — Analytics truth: FRT, grounded rate, appointment funnel, staff table (CLOSED)
+
+- **First-response time (FRT)**: `/api/analytics/overview` now ships
+  `responseTime { avgSeconds, medianSeconds, measured }`. Cohort =
+  conversations created in the selected range (non-PLAYGROUND); per
+  conversation, first VISITOR message → first AI-or-staff reply strictly
+  AFTER it — the strict-after rule excludes the AI greeting that opens
+  widget threads before the visitor asks anything. SQL-side CTE computes the
+  delta (INTEGER ms → REAL seconds) so no BigInt crosses the boundary.
+  Honest nulls when nothing in range was answered (never a fake 0s).
+- **Cited-answer rate**: `groundedAnswers { total, grounded, ungrounded,
+  ratePct }` — AI answers whose persisted `meta.citations` is non-empty.
+  `json_valid` CASE-guard means a malformed meta row counts as ungrounded
+  instead of 500ing the overview. This is the aggregate input ISSUE-125
+  (knowledge-gap mining) builds on.
+- **Appointment lifecycle funnel**: `appointmentsByStatus`, zero-filled in
+  funnel order (REQUESTED → CONFIRMED → COMPLETED, with CANCELLED/REJECTED
+  exits); relation filter mirrors `totals.appointments` so the five counts
+  always sum to the headline number.
+- **Staff performance table**: `staff[]` per member — replies
+  (senderType AGENT, range-scoped; internal NOTEs excluded), distinct
+  conversations replied in, and `assignedOpen` (point-in-time not-RESOLVED
+  workload, intentionally not range-scoped). Zero-activity members stay
+  visible with honest zeros; sorted replies-desc.
+- **UI**: two new KPI StatCards (FRT via new `fmtDuration()` — Arabic
+  ث/د/س units with Latin digits; hint uses the `pluralAr` 3-form grammar;
+  cited-answers card follows the resolution-rate honest-null grammar), an
+  appointment-funnel card in the journey-chip grammar (destructive exit
+  dots), and a staff DataTable (role badges reuse `st.role*` labels,
+  sortable end-aligned numerics, capped scroll, scope caption).
+- **D12a ADR retraction**: DECISIONS.md D12 claimed pdf-parse v2 / mammoth
+  parsing that was never installed. Index row corrected + D12a addendum
+  added (marketing-honesty law); file ingestion remains ISSUE-129.
+- **Verification**: 448 passed / 2 todo (+7 analytics-truth integration
+  suite); i18n 1717 = 1717 (+19); tsc 0; lint 0 errors; browser QA AR+EN
+  light+dark 1440 + AR 375 mobile (scrollWidth 375, zero overflow, zero
+  errors) — evidence `audit/issue-123-*.png` ×4.
+
 ## [ISSUE-122] — 2026-11-20 — Inbox collaboration v1: labels, priorities, assign-to-member (CLOSED)
 
 - **Labels (org taxonomy)**: new `Label` + `ConversationLabel` models (explicit

@@ -18,7 +18,7 @@ New entries append D20+; superseded entries stay (see D18 → D18a/D18b extend-c
 | D9 | WhatsApp: real webhook contract + sandbox simulator, no fake live mode |
 | D10 | Idempotent demo data strategy (realistic seeded workspace) |
 | D11 | i18n: compile-time Arabic-first dictionaries, logical CSS everywhere |
-| D12 | File parsing: pdf-parse v2 / mammoth / SSRF-guarded URL fetcher |
+| D12 | Knowledge ingestion — RETRACTED IN PART by D12a: only the SSRF-guarded URL fetcher + TEXT/FAQ shipped; pdf-parse/mammoth never installed |
 | D13 | In-memory sliding-window rate limiting (Redis-swappable interface) |
 | D14 | Widget capability tokens: hash-at-rest + echo-verify handshake |
 | D15 | CSRF: same-origin proof inside the auth guard (all cookie routes) |
@@ -95,6 +95,10 @@ New entries append D20+; superseded entries stay (see D18 → D18a/D18b extend-c
 ## D12 — File parsing
 - **Decision:** `pdf-parse` v2 (`PDFParse.getText()`), `mammoth` for DOCX, plain read for TXT/MD/CSV/JSON; SSRF-guarded fetcher (protocol/host blocklist, 10s timeout, 2MB cap, HTML→text extraction).
 - **Consequence:** Scanned/image-only PDFs surface a clear Arabic error instead of silently ingesting garbage.
+
+## D12a — File-parsing retraction (ISSUE-123)
+- **Decision:** Retract D12's parser claims — they described an intended design, not shipped reality. What exists: TEXT/FAQ sources plus the SSRF-guarded URL fetcher with same-origin crawl (`src/lib/server/{page-fetch,crawler,ingest}.ts`). `pdf-parse`/`mammoth` were never installed (see `package.json`); no upload route exists. ISSUE-121 already corrected TASKS.md's copy of this claim; this entry corrects the ADR index, which still over-claimed. File ingestion (TXT/MD/CSV + PDF/DOCX) remains planned as ISSUE-129 (the ISSUE-015 remainder).
+- **Consequence:** DECISIONS.md no longer states a capability the product does not have (marketing-honesty law). The parser dependency choice (library weight vs. runtime constraints) moves to ISSUE-129's own ADR at implementation time.
 
 ## D13 — Rate limiting
 - **Decision:** In-memory sliding-window limiter (login, demo login, widget sessions, widget messages).
