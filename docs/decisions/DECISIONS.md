@@ -9,7 +9,7 @@ New entries append D20+; superseded entries stay (see D18 → D18a/D18b extend-c
 |---|---|
 | D1 | Equivalent sandbox stack instead of TurboStarter Core Kit (external blocker, honest record) |
 | D2 | Single-route SPA shell; all product surfaces behind `/` |
-| D3 | SQLite + in-process TF-IDF retrieval (no external vector DB) |
+| D3 | SQLite + in-process lexical retrieval (TF-IDF → BM25/IDF via D36; no external vector DB) |
 | D4 | Streaming SSE pipeline shared by playground/widget/WhatsApp |
 | D5 | Layered prompt security; deterministic authorization outside the model |
 | D6 | Handoff semantics: `status` separated from `handlingMode` |
@@ -42,6 +42,9 @@ New entries append D20+; superseded entries stay (see D18 → D18a/D18b extend-c
 | D33 | Container lifecycle policy is env-gated (ENABLE_DRAIN); dev/sandbox default stays log-only |
 | D34 | shadcn preset re-apply (bJMSkkrY): kit structure wins, project contracts re-merged, majors accepted |
 | D35 | Mission Control v2: risk registry + agent registry + trend telemetry + live surfaces (additive schema) |
+| D36 | Retrieval engine v2: BM25/IDF now, eval-harness-first law, pgvector swap criteria (ISSUE-121) |
+| D37 | — (reserved, never issued — ISSUE-120 deferred-ADR slot; the numbering gap is deliberate) |
+| D38 | Durable job queue + transactional outbox: at-least-once async work, SQLite v1 (ISSUE-126) |
 
 ## D1 — Foundation: equivalent stack instead of TurboStarter Core Kit
 - **Decision:** Build the platform on the sandbox-provided Next.js 16 (App Router) + TypeScript + Tailwind 4 + shadcn/ui + Prisma/SQLite + TanStack Query + z-ai-web-dev-sdk.

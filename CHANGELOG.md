@@ -32,6 +32,19 @@ commit history (full per-round detail in [docs/CHANGELOG.md](./docs/CHANGELOG.md
   and CSP pins (ISSUE-025).
 - **Help & onboarding**: help center corpus single-sourced (ISSUE-049),
   FAQ search with synonyms and deep links (ISSUE-026).
+- **AI & retrieval**: BM25/IDF retrieval with a 26-case bilingual eval
+  harness (ISSUE-121, D36); knowledge-gap mining merged via Arabic
+  normalization (ISSUE-125); agent version history with diff + rollback
+  (ISSUE-124).
+- **Inbox & analytics**: collaboration v1 — labels, priorities,
+  per-conversation assignment (ISSUE-122); measured-truth analytics — FRT,
+  grounded-answer rate, appointment funnel, staff table (ISSUE-123).
+- **Reliability**: durable job queue + transactional outbox for
+  at-least-once async work (ISSUE-126, D38); vendored shadcn/tailwind CSS
+  after the dependency purge (ISSUE-116 hotfix).
+- **Positioning**: Arabic/English global-readiness passes — Gregorian
+  billing dates (Hijri-rendering fix), Next 16 `proxy.ts` rename
+  (ISSUE-117–119).
 
 ### Engineering system
 - Project constitution (`docs/constitution.md`): priority ladder, risk-tiered
@@ -43,12 +56,16 @@ commit history (full per-round detail in [docs/CHANGELOG.md](./docs/CHANGELOG.md
   `mission:reconcile --with-tests` (ISSUE-098–100, 102).
 
 ### Continuous integration
-- ci.yml hardened: corrupted push branch filter fixed (`branches: ain]` never
-  matched — CI had silently never run on main pushes), workflow concurrency
-  cancel-in-progress, lockfile-keyed bun cache, test job, e2e-smoke job
-  (build → seeded SQLite → boot standalone → login → 12 warm targets,
-  fail on non-2xx), standalone artifact upload, bun pinned 1.3.14
-  (ISSUE-004).
+- ci.yml hardened: workflow concurrency cancel-in-progress, lockfile-keyed bun
+  cache, test job, e2e-smoke job (build → seeded SQLite → boot standalone →
+  login → 12 warm targets, fail on non-2xx), standalone artifact upload, bun
+  pinned 1.3.14 (ISSUE-004). *Errata (ISSUE-129, 2026-11-20): the originally
+  reported "corrupted push branch filter (`branches: ain]`)" was a phantom —
+  byte-level archaeology (`git cat-file` + `od` on every ci.yml blob) shows
+  the file has read `branches: [main]` since creation; the "corruption" was
+  a terminal display layer consuming `[m` as an ANSI reset, rendering
+  `[main]` as `ain]`. Push-CI has never run for the actual reason that no
+  origin remote exists yet.*
 - AR/EN dictionary parity enforced in CI (`bun run i18n:check`, 1398 keys
   both sides) with server-message inventory (ISSUE-022).
 

@@ -10,7 +10,7 @@
 
 ## Verification (all green before merge)
 
-- [ ] `bun run test` — regression suite passes (138+ tests)
+- [ ] `bun run test` — regression suite passes
 - [ ] `bun run lint`
 - [ ] `bun run typecheck`
 - [ ] No `next build` was run while the dev server was up (sandbox law, DECISIONS D18b)

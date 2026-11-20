@@ -158,3 +158,17 @@ bun run lint && bun run typecheck                      # repo stays clean
   change still pays full install.
 - The smoke login depends on the seeded demo owner password staying
   `demo1234` (F-03 forbids force-resetting it on seed — currently stable).
+
+## Errata (ISSUE-129, 2026-11-20) — the branch-filter "bug" was a phantom
+Byte-level archaeology (`git cat-file -p <rev>:… | od -c` on every blob that
+ever touched ci.yml, plus `git log -S`) shows **no committed version of
+ci.yml ever contained `branches: ain]`** — line 5 has read
+`branches: [main]` since the file's creation (f1e7597). The "corruption"
+was a display artifact: ANSI-aware terminal rendering consumes the `[m`
+in `[main]` as a reset code, displaying `ain]`. Step 1 above was therefore
+a no-op on a phantom diagnosis (the js-yaml evidence in the same close —
+`branches: ["main"]` — was correct all along). "CI never ran on main
+pushes" remains true only because no origin remote exists yet. The
+hardening items (concurrency, cache, test/e2e-smoke jobs, toolchain pins)
+are real and verified. Recorded to prevent recurrence; see the byte-truth
+rule in AGENTS.md.

@@ -18,10 +18,10 @@ When instructions conflict, obey the highest applicable level and stop:
 1. **System / platform / security requirements** — sandbox laws (port 3000, never
    `next build` beside the dev server — D18b, gateway single-port contract, memory
    watchdog D18), security invariants (`issues/README.md` §Do-not-regress), CSP
-   (`next.config.ts`).
+   (`src/lib/csp.ts` + `src/proxy.ts`).
 2. **Explicit user requirements and approvals** — the user's current instruction and
    any approval granted for it (§4 approval matrix).
-3. **Existing project invariants** — DECISIONS.md ADRs D1–D35 (indexed in `docs/decisions/DECISIONS.md`), guard matrix
+3. **Existing project invariants** — DECISIONS.md ADRs D1–D38 (indexed in `docs/decisions/DECISIONS.md`), guard matrix
    (`src/lib/server/guard.ts`), directive-token contract, regression pins.
 4. **This constitution** — articles A1–A10 below.
 5. **Scoped agent instructions** — AGENTS.md sections, issue *Do Not Modify* scopes,

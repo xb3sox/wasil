@@ -23,7 +23,7 @@ product scope → `docs/TASKS.md` · what changed → `docs/CHANGELOG.md` · wor
 | Dev server | `bun run dev` (port 3000; tail `dev.log` for errors) |
 | Tests | `bun run test` — vitest regression suite. **Never `bun test`** (wrong runner) |
 | Lint / types | `bun run lint` · `bun run typecheck` |
-| Verify all | `bun run verify` — lint + typecheck + test (~30s); the pre-commit gate |
+| Verify all | `bun run verify` — lint + typecheck + test (~35s, 512 tests); the pre-commit gate |
 | Fresh DB | `bun run db:push && bun run db:seed` |
 | Load/memory check | `scripts/load-validate.sh` (dev server must be up) |
 
@@ -31,7 +31,7 @@ product scope → `docs/TASKS.md` · what changed → `docs/CHANGELOG.md` · wor
 
 Conflicts resolve by precedence: (1) sandbox/platform/security laws (D18–D23, guard
 matrix, CSP) → (2) explicit user requirements & approvals → (3) project invariants
-(`issues/README.md` invariants, ADRs D1–D35) → (4) `docs/constitution.md` articles →
+(`issues/README.md` invariants, ADRs D1–D38) → (4) `docs/constitution.md` articles →
 (5) scoped instructions (this file's sections, issue scopes) → (6) general agent
 preferences. Never silently weaken security, user requirements, or working
 functionality — `[[ESCALATE]]` unresolved conflicts. Approval gates (build, destructive
@@ -55,6 +55,11 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 - API routes follow existing patterns: JSON helpers in `src/lib/server/http.ts` /
   `json.ts`, auth via `src/lib/server/auth.ts` (tenant guard on every data route).
 - Do not touch: `.zscripts/` (platform infra), `db/custom.db`, `upload/` (runtime).
+- **Byte-truth rule (ISSUE-129):** ANSI-aware terminal rendering can consume
+  `[m`-class sequences inside file content — YAML `branches: [main]` displays
+  as `ain]`. Before diagnosing "corrupted" content, verify bytes with
+  `grep -c`, `od -c`, or the file reader (phantom-bug precedent: ISSUE-004's
+  branch-filter "fix", corrected by ISSUE-129).
 - `docs/archive/` is frozen history — never edit it.
 - i18n: 18 dict modules in `src/lib/i18n/dicts/` — new user-facing strings go in BOTH
   `ar` + `en`; `t()` falls back to Arabic.
@@ -141,7 +146,7 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 | Need | File |
 |---|---|
 | Human setup & quick start | `README.md` · `CONTRIBUTING.md` |
-| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D35, indexed) |
+| Why X is the way it is | `docs/decisions/DECISIONS.md` (ADR D1–D38, indexed) |
 | Product scope / milestones | `docs/TASKS.md` |
 | Changelog / status | `docs/CHANGELOG.md` |
 | Roadmap, waves, agent contract | `issues/README.md` |

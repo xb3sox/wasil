@@ -19,7 +19,7 @@ Demo accounts (only when `DEMO_MODE=true`, password `demo1234`):
 `demo@wasil.ai` (owner) · `workspace-admin@wasil.ai` · `manager@wasil.ai` · `noura@wasil.ai` (agent) · `viewer@wasil.ai` · `platform@wasil.ai` (platform ops).
 
 ## Scripts
-`dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `test` · `db:push` · `db:generate` · `db:migrate` · `db:seed` · `db:reset` (`postinstall` runs `prisma generate`).
+`dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `test` · `verify` (lint+typecheck+test) · `i18n:check` · `perf:budget` · `mission:reconcile` · `tracker:verify` · `registry:build` · `db:push` · `db:generate` · `db:migrate` · `db:seed` · `db:reset` (`postinstall` runs `prisma generate`).
 
 ## Tests
 ```bash
@@ -31,35 +31,42 @@ Unit tests are pure; integration tests invoke route handlers as direct function 
 | Doc | Purpose |
 |---|---|
 | `AGENTS.md` | **AI-agent entry point** — stack, commands, sandbox law, conventions (shared standard; `CLAUDE.md` points to it) |
-| `docs/decisions/DECISIONS.md` | Decision log (ADR-style, indexed D1–D35; root stub keeps old links alive) |
+| `docs/constitution.md` | Binding engineering constitution — precedence ladder, approval gates, ten articles |
+| `docs/decisions/DECISIONS.md` | Decision log (ADR-style, indexed D1–D38; `docs/decisions/` is canonical) |
 | `docs/TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
 | `docs/CHANGELOG.md` | Changelog (Keep-a-Changelog style) + standing verification results |
 | `docs/marketing-honesty.md` | Binding marketing honesty law — claim table (WhatsApp/payments/ZATCA/PDPL/testimonials/stats) + standing rules |
 | `docs/api/` | Published API contract — `public-v1.yaml` + `widget.yaml` (OpenAPI) |
+| `docs/definition-of-done.md` · `docs/traceability-matrix.md` · `docs/readiness-checklist.md` | DoD protocol · philosophy→control mapping · production go/no-go gate |
+| `docs/security-threat-model.md` · `docs/security-endpoint-audit.md` | Security trust boundaries · external-payload route triage |
+| `docs/a11y-audit.md` · `docs/perf-baseline.md` · `docs/embedding.md` · `docs/observability/` | Accessibility evidence · JS budgets & baseline · widget embed policy · Sentry/uptime contracts |
 | `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |
-| `docs/runbooks/` | Production runbooks — 5 scenarios (server-down, memory-pressure, gateway-5xx, db-locked-migration, rollback) |
+| `docs/runbooks/` | Production runbooks — 6 scenarios (server-down, memory-pressure, gateway-5xx, db-locked-migration, rollback, backup-restore) |
 | `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots |
 | `.env.example` | Annotated env variable list |
 
 ## Community & governance
-`LICENSE` (proprietary) · `CONTRIBUTING.md` (setup + workflow) · `SECURITY.md` (disclosure policy) · `CODEOWNERS` · `.github/PULL_REQUEST_TEMPLATE.md` · `.github/ISSUE_TEMPLATE/` (bug & feature forms) · `.github/dependabot.yml` · `.github/workflows/ci.yml`.
+`LICENSE` (proprietary) · `CONTRIBUTING.md` (setup + workflow) · `SECURITY.md` (disclosure policy) · `.github/CODEOWNERS` · `.github/PULL_REQUEST_TEMPLATE.md` · `.github/ISSUE_TEMPLATE/` (bug & feature forms) · `.github/dependabot.yml` · `.github/workflows/ci.yml`.
 
 ## Project structure
 ```
 src/
-  app/                  # App Router: / (SPA shell), /chat/[publicId] public widget,
+  app/                  # App Router: / (SSR landing + signed-in app shell),
+                        #   /chat/[publicId] public widget,
                         #   /help (Help Center), /legal, error/loading states, /api/*
   components/ui/        # shadcn/ui primitives (RTL-aware: logical ps-/pe-/start-/end-)
   components/app/       # Product views (dashboard views, auth panel, widget client)
   components/shared/    # Cross-view pieces (chat bubble, shared widgets)
   lib/i18n/             # Compile-time ar/en dictionaries — Arabic-first, t() falls back to ar
   lib/server/           # Auth/sessions, config (Zod-validated env), rate limiting,
-                        #   RAG retrieval (TF-IDF in-process), billing, chat engine
+                        #   RAG retrieval (BM25/IDF in-process, D36), billing, chat engine
   lib/                  # Client API helpers, plans, shared types, utils
 prisma/schema.prisma    # SQLite schema (dev db at db/custom.db)
-scripts/               # dev-watchdog.sh (sandbox self-healing), load-validate.sh, seed.ts
-                       #   (db:seed — idempotent demo workspace)
-docs/                  # decisions/ (ADRs) · TASKS · CHANGELOG · runbooks/ · archive/
+scripts/               # dev-watchdog.sh (sandbox self-healing), serve-production.sh,
+                       #   load-validate.sh, seed.ts (db:seed), backup/restore,
+                       #   i18n/perf/tracker/mission registry tooling
+docs/                  # constitution · decisions/ (ADRs) · TASKS · CHANGELOG ·
+                        #   runbooks/ · observability/ · api/ · archive/ (frozen)
 ```
 
 ## Production deployment (Docker)

@@ -30,8 +30,9 @@ for the app itself. Decision records included.
 ## Framing policy (frame-ancestors)
 
 **Decision: frame-ancestors is OPT-IN via `EMBED_FRAME_ANCESTORS`; default
-UNSET (embeddable by design).** Middleware CSP, `src/lib/csp.ts` — the single
-CSP writer since ISSUE-009.
+UNSET (embeddable by design).** Proxy CSP (`src/proxy.ts`, renamed from
+middleware.ts in ISSUE-119), `src/lib/csp.ts` — the single CSP writer since
+ISSUE-009.
 
 - **Measured correction (2026-11-07):** the initial ISSUE-025 decision
   (`frame-ancestors 'self'` globally) **broke the deployment platform's live
@@ -53,7 +54,7 @@ CSP writer since ISSUE-009.
 - **Why CSP and not X-Frame-Options:** XFO `SAMEORIGIN` is behaviorally
   equivalent today but deprecated, can't express per-path/per-origin
   policies, and would add a second header writer next to the CSP. One
-  header, one enforcement point (the middleware).
+  header, one enforcement point (the proxy, `src/proxy.ts`).
 
 ## postMessage stance
 
