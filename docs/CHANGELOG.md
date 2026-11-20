@@ -1,3 +1,35 @@
+## [ISSUE-129] — 2026-11-20 — Documentation architecture pass (CLOSED)
+
+- **Phantom-bug errata (headline finding):** ISSUE-004's "corrupted push
+  branch filter (`branches: ain]`)" never existed — byte-level archaeology
+  (`git cat-file` + `od` on every ci.yml blob; `git log -S`) shows
+  `branches: [main]` since file creation. The false diagnosis came from the
+  terminal display layer consuming `[m` as an ANSI reset, rendering
+  `[main]` as `ain]` — it fooled ISSUE-004's author and two 2026-11-20
+  review agents before byte-proof caught it. Errata recorded in the root
+  CHANGELOG + issue-004; **byte-truth rule** added to AGENTS.md.
+- **Truth-sync:** ADR range D1–D38 everywhere (AGENTS, constitution, README,
+  readiness-checklist, traceability-matrix); DECISIONS index gains D36 +
+  D37-tombstone + D38 rows + D3→D36 retrieval note; README gains the full
+  18-script list, BM25/IDF stack wording, SSR-landing structure, and
+  docs-table rows (constitution, DoD/security/a11y groups); proxy-rename
+  wording fixed (embedding, constitution, traceability, .env.example);
+  EMAIL_FROM documented; PR template de-numbered; perf drift note
+  (1033.3 → 1083.7 KB measured by EV-21-1, ~6% headroom left); endpoint
+  audit honest cutoff (86/100 triaged); a11y runner-scripts annotated dead.
+- **Structure:** backup-restore runbook moved into `docs/runbooks/` (6th
+  scenario) + all inbound refs (state.json, scripts, readiness, index);
+  root `DECISIONS.md`/`TASKS.md` redirect stubs + duplicate root CODEOWNERS
+  deleted (zero inbound links, `.github/` canonical); `docs/archive/README.md`
+  created (frozen-history index).
+- **Tracker slim:** `issues/README.md` master-index digests → one-liners
+  (106 KB → 35 KB, −67%); full closed-issue digests remain in the issue
+  files + this changelog; pre-slim blob retrievable at commit `41294c5`;
+  `tracker:verify` PASS at every step (129 rows, next-free ISSUE-130).
+- **Follow-ups filed:** ISSUE-127 (endpoint re-triage), ISSUE-128 (a11y
+  runners in-repo).
+- verify 512/2 todo (54 files) · tracker PASS · mission reconcile + stamp.
+
 ## [ISSUE-126] — 2026-11-20 — Durable job queue + transactional outbox (CLOSED)
 
 - **Numbering note (R-2 M-2)**: the Stage-0 roadmap's "128" queue slot

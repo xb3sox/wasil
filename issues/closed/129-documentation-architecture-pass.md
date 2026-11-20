@@ -28,12 +28,20 @@ per-issue digests remain in the issue files + `docs/CHANGELOG.md`).
 
 ## Done when
 - [x] Commit A — core docs truth-synced
-- [ ] Commit B — secondary docs + structure + follow-ups filed
-- [ ] Commit C — `issues/README.md` ≤ ~35 KB, `tracker:verify` PASS with
-      129 rows + next-free `ISSUE-130`, CHANGELOG entry, stamp advanced
-- [ ] No `[m`-class display artifact survives as a "fact" anywhere (byte-truth
+- [x] Commit B — secondary docs + structure + follow-ups filed
+- [x] Commit C — `issues/README.md` 35 KB (from 106 KB, −67%), `tracker:verify`
+      PASS with 129 rows + next-free `ISSUE-130`, CHANGELOG entry, stamp advanced
+- [x] No `[m`-class display artifact survives as a "fact" anywhere (byte-truth
       rule added to AGENTS.md)
 
-## Verification
-- `bun run tracker:verify` PASS · `bun run mission:reconcile --with-tests` ·
-  pre-commit `bun run verify` green on every commit
+## Verification (executed 2026-11-20)
+- `bun run tracker:verify` — **PASS** after every mutation (146 files, 129
+  unique IDs, 129 index rows, next-free ISSUE-130).
+- `bun run verify` (pre-commit gate, every commit) — lint 0 errors · tsc 0 ·
+  **512 passed / 2 todo (54 files)**.
+- Headline finding: ISSUE-004's "corrupted branch filter" was a phantom —
+  every committed ci.yml blob reads `branches: [main]` (byte-proven via
+  `git cat-file` + `od` + `git log -S`); the false diagnosis came from the
+  terminal display layer consuming `[m` as an ANSI reset. Errata recorded in
+  CHANGELOG + issue-004; byte-truth rule added to AGENTS.md.
+- Pre-slim digest blob retrievable at commit `41294c5`.
