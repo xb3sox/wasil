@@ -95,7 +95,15 @@ export interface ValidAgentConfig {
   usageLimitMessages?: number | null;
 }
 
-/** Publish requires valid configuration (spec §7). */
+/** Publish requires valid configuration (spec §7).
+ *
+ * R-1 review F1 (ISSUE-125): the blobs are validated TOO, not just the six
+ * scalars — publish and rollback both re-validate configs that round-tripped
+ * through JSON (snapshots), and a hand-corrupted snapshot with an unbounded
+ * `appointmentServices`, >3 `customActions`, or oversize widget strings must
+ * not flow back into the live agent row bypassing the PATCH zod bounds.
+ * Bounds mirror the PATCH route exactly: agentActionsSchema /
+ * agentWidgetConfigSchema + allowedOrigins (array ≤20 × string ≤200). */
 export function validateForPublish(agent: ValidAgentConfig): string[] {
   const errors: string[] = [];
   if (!agent.name?.trim()) errors.push("اسم الوكيل مطلوب");
@@ -104,6 +112,15 @@ export function validateForPublish(agent: ValidAgentConfig): string[] {
   if (!["PROFESSIONAL", "FRIENDLY", "CONCISE", "SAUDI"].includes(agent.tone)) errors.push("النبرة غير صالحة");
   if (!["CONCISE", "BALANCED", "DETAILED"].includes(agent.responseLength)) errors.push("طول الرد غير صالح");
   if (agent.temperature < 0 || agent.temperature > 1) errors.push("درجة الإبداع غير صالحة");
+  if (!agentActionsSchema.safeParse(agent.actions).success) errors.push("إجراءات الوكيل غير صالحة");
+  if (!agentWidgetConfigSchema.safeParse(agent.widgetConfig).success) errors.push("إعدادات الويدجت غير صالحة");
+  if (
+    !Array.isArray(agent.allowedOrigins) ||
+    agent.allowedOrigins.length > 20 ||
+    agent.allowedOrigins.some((o) => typeof o !== "string" || o.length > 200)
+  ) {
+    errors.push("النطاقات المسموحة غير صالحة");
+  }
   return errors;
 }
 

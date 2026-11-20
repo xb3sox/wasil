@@ -324,7 +324,10 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
     mode: "AI" | "HUMAN";
     assigned?: boolean;
     escalationReason?: string;
-    msgs: [sender: "VISITOR" | "AI" | "AGENT" | "SYSTEM" | "NOTE", text: string][];
+    // ISSUE-125: optional per-message meta override — gap-bearing AI rows
+    // carry citations:[] (± escalationReason key) instead of the default
+    // cited meta, mirroring exactly what chat-engine persists live.
+    msgs: [sender: "VISITOR" | "AI" | "AGENT" | "SYSTEM" | "NOTE", text: string, meta?: string][];
   }
 
   const convSpecs: ConvSpec[] = [
@@ -403,6 +406,48 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
         ["AI", "حياك الله تركي! الدفع عند الاستلام متاح داخل الرياض فقط برسوم 15 ريال. لجدة نقبل مدى وفيزا وماستركارد وApple Pay، والشحن 30 ريال ويوصل خلال 2-3 أيام."],
       ],
     },
+    // ISSUE-125 — knowledge-gap demo rows: questions the seeded KB cannot
+    // answer (gift cards / commercial registration appear in NO seeded
+    // source). The gift-card question repeats with orthographic variants
+    // (hamza seat, ta-marbuta, trailing question mark) so the analytics gap
+    // surface demonstrates normalization grouping — one merged row, count 3,
+    // split 1 escalated + 2 ungrounded. Meta mirrors live chat-engine rows.
+    {
+      daysAgo: 9, channel: "WIDGET", agentId: agent1.id, contactName: null, visitor: "v-g1a2", status: "AI_HANDLING", mode: "AI",
+      msgs: [
+        ["SYSTEM", "بدأت محادثة جديدة من ويدجت الموقع"],
+        ["VISITOR", "هل عندكم بطاقات هدايا إلكترونية؟"],
+        ["AI", "حياك الله! ما عندي معلومة مؤكدة عن بطاقات الهدايا الإلكترونية حاليًا، وبتأكد لك من فريق المتجر أول ما يتاح.", JSON.stringify({ citations: [], tokens: 42 })],
+      ],
+    },
+    {
+      daysAgo: 6, channel: "WIDGET", agentId: agent1.id, contactName: "نوف العنود", phone: "+966501112233", visitor: "v-g3b7", status: "ESCALATED", mode: "AI",
+      escalationReason: "المعلومة غير متوفرة في قاعدة المعرفة",
+      msgs: [
+        ["SYSTEM", "بدأت محادثة جديدة من ويدجت الموقع"],
+        ["VISITOR", "هل عندكم بطاقات هدآيا الكترونيه؟"],
+        ["AI", "أهلًا نوف! هذي المعلومة غير متوفرة عندي حاليًا — سأحولك الآن لأحد زملائنا من الفريق لخدمتك بشكل أفضل.", JSON.stringify({ citations: [], tokens: 38, escalationReason: "INSUFFICIENT_INFO" })],
+        ["SYSTEM", "تم تحويل المحادثة لموظف: المعلومة غير متوفرة في قاعدة المعرفة"],
+      ],
+    },
+    {
+      daysAgo: 4, channel: "WHATSAPP_SIM", agentId: agent2.id, contactName: "ماجد القحطاني", phone: "+966512223344", visitor: null, status: "ESCALATED", mode: "AI",
+      escalationReason: "المعلومة غير متوفرة في قاعدة المعرفة",
+      msgs: [
+        ["SYSTEM", "محادثة واتساب واردة"],
+        ["VISITOR", "وش رقم السجل التجاري عندكم للفاتورة؟"],
+        ["AI", "حياك الله ماجد! رقم السجل التجاري غير متوفر عندي — سأحولك الآن لأحد زملائنا من الفريق لخدمتك بشكل أفضل.", JSON.stringify({ citations: [], tokens: 35, escalationReason: "INSUFFICIENT_INFO" })],
+        ["SYSTEM", "تم تحويل المحادثة لموظف: المعلومة غير متوفرة في قاعدة المعرفة"],
+      ],
+    },
+    {
+      daysAgo: 3, channel: "WIDGET", agentId: agent1.id, contactName: null, visitor: "v-g9c4", status: "AI_HANDLING", mode: "AI",
+      msgs: [
+        ["SYSTEM", "بدأت محادثة جديدة من ويدجت الموقع"],
+        ["VISITOR", "هل عندكم بطاقات هدايا إلكترونية"],
+        ["AI", "مرحبًا! ما أقدر أؤكد لك توفرها الآن — أقدر أسجل رقمك ويرد عليك الفريق بتفاصيل بطاقات الهدايا؟", JSON.stringify({ citations: [], tokens: 45 })],
+      ],
+    },
   ];
 
   const convIds: string[] = [];
@@ -421,13 +466,20 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
     });
     convIds.push(conv.id);
     let i = 0;
-    for (const [sender, text] of spec.msgs) {
+    for (const [sender, text, metaOverride] of spec.msgs) {
       const at = new Date(created.getTime() + i * 90_000);
       await db.message.create({
         data: {
           conversationId: conv.id, orgId: org.id, senderType: sender, content: text,
           deliveryStatus: "SENT",
-          meta: sender === "AI" ? JSON.stringify({ citations: [{ sourceId: k2.id, title: "سياسة الشحن والتوصيل", idx: 0, score: 0.42 }], tokens: Math.ceil(text.length / 3) }) : sender === "AGENT" ? JSON.stringify({ note: false }) : null,
+          meta:
+            metaOverride !== undefined
+              ? metaOverride
+              : sender === "AI"
+                ? JSON.stringify({ citations: [{ sourceId: k2.id, title: "سياسة الشحن والتوصيل", idx: 0, score: 0.42 }], tokens: Math.ceil(text.length / 3) })
+                : sender === "AGENT"
+                  ? JSON.stringify({ note: false })
+                  : null,
           createdAt: at,
         },
       });

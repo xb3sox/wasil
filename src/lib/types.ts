@@ -233,6 +233,12 @@ export interface MessageMeta {
   tokens?: number;
   simulation?: boolean;
   escalated?: boolean;
+  /** Raw ESCALATION_REASONS key (ISSUE-125) — the model's own handoff cause
+   * for THIS reply, language-independent (the conversation-level
+   * escalationReason column stores the localized label and is overwritten by
+   * later escalations; this per-message key is what knowledge-gap mining
+   * aggregates). */
+  escalationReason?: string;
   leadFields?: string[];
   note?: boolean;
   direction?: "rtl" | "ltr";
@@ -522,6 +528,26 @@ export interface AnalyticsOverview {
     conversations: number;
     assignedOpen: number;
   }[];
+  /**
+   * ISSUE-125 — knowledge-gap mining: visitor questions the knowledge base
+   * failed to answer, ranked by frequency. Signals: ESCALATED = the model
+   * declared INSUFFICIENT_INFO (meta.escalationReason); UNGROUNDED = a
+   * delivered AI answer with empty/absent meta.citations. Questions are
+   * grouped under the shared Arabic-normalization law (rag.normalizeArabic)
+   * so orthographic variants merge. `capped` = the 1000-row candidate scan
+   * bound was hit (items still rank the most recent signals).
+   */
+  knowledgeGaps?: {
+    items: {
+      question: string;
+      count: number;
+      escalated: number;
+      ungrounded: number;
+      lastAskedAt: string;
+      conversationId: string;
+    }[];
+    capped: boolean;
+  };
 }
 
 export interface TeamMemberDTO {

@@ -21,7 +21,7 @@ import { arSA } from "date-fns/locale/ar-SA";
 import { enUS } from "date-fns/locale/en-US";
 import type { DateRange } from "react-day-picker";
 import {
-  Bot, BookOpenCheck, CalendarDays, CheckCircle2, Coins, Download, FlaskConical, MessageSquare, MessagesSquare,
+  Bot, BookOpenCheck, BookX, CalendarDays, CheckCircle2, Coins, Download, ExternalLink, FlaskConical, MessageSquare, MessagesSquare,
   Target, ThumbsDown, ThumbsUp, Timer, UserPlus, Users,
 } from "lucide-react";
 import type { AnalyticsRange, AnalyticsOverview } from "@/lib/types";
@@ -33,7 +33,7 @@ import {
 } from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
-import { fmtCost, fmtDate, fmtDayLabel, fmtDuration, fmtNumber, percent } from "@/lib/format";
+import { fmtCost, fmtDate, fmtDateTime, fmtDayLabel, fmtDuration, fmtNumber, percent } from "@/lib/format";
 import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, UsageMeter } from "@/components/shared/ui-bits";
 import { StatCard } from "@/components/shared/stat-card";
 import { DataTable } from "@/components/shared/data-table";
@@ -52,6 +52,7 @@ type AgentPerf = AnalyticsOverview["agents"][number];
 
 /** Staff-activity row type (ISSUE-123) for the team DataTable. */
 type StaffPerf = NonNullable<AnalyticsOverview["staff"]>[number];
+type GapRow = NonNullable<AnalyticsOverview["knowledgeGaps"]>["items"][number];
 
 // Role badges reuse the settings dictionary's labels (single source).
 const ROLE_LABEL: Record<string, string> = {
@@ -73,6 +74,8 @@ const RANGES: { key: Exclude<AnalyticsRange["key"], "custom">; labelKey: string 
 export function AnalyticsView() {
   const { t, lang } = useI18n();
   const activeRole = useApp((s) => s.activeRole);
+  // ISSUE-125: gap rows deep-link into the asking thread (inbox selection).
+  const navigate = useApp((s) => s.navigate);
   // Demo-workspace honesty (final-audit fix): charts built from seeded demo
   // data carry a visible sample-data caption — KPIs must never read as a real
   // business's performance.
@@ -183,6 +186,7 @@ export function AnalyticsView() {
   const apptFunnel = data?.appointmentsByStatus ?? [];
   const totalAppts = apptFunnel.reduce((n, s) => n + s.count, 0);
   const staffRows = data?.staff ?? [];
+  const gaps = data?.knowledgeGaps;
 
   // Agent-performance columns (ISSUE-101 B3b DataTable contract): numeric
   // columns are sortable + end-aligned via column meta; the coverage bar
@@ -281,6 +285,69 @@ export function AnalyticsView() {
       },
     ],
     [t, lang],
+  );
+
+  // Knowledge-gap columns (ISSUE-125) — same DataTable contract: sortable
+  // end-aligned numerics; the question is dir=auto (visitor script) with a
+  // truncating cell + title fallback; last-asked renders Gregorian (repo
+  // date law); the row action deep-links into the asking inbox thread.
+  const gapColumns = useMemo<ColumnDef<GapRow, unknown>[]>(
+    () => [
+      {
+        accessorKey: "question",
+        id: "question",
+        meta: { label: t("an.colQuestion") },
+        header: () => t("an.colQuestion"),
+        cell: ({ row }) => (
+          <span className="block max-w-[220px] truncate font-medium sm:max-w-[380px]" dir="auto" title={row.original.question}>
+            {row.original.question}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "count",
+        meta: { label: t("an.colGapCount"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colGapCount"),
+        cell: ({ getValue }) => fmtNumber(Number(getValue()), lang),
+      },
+      {
+        accessorKey: "escalated",
+        meta: { label: t("an.colGapEscalated"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colGapEscalated"),
+        cell: ({ getValue }) => fmtNumber(Number(getValue()), lang),
+      },
+      {
+        accessorKey: "ungrounded",
+        meta: { label: t("an.colGapUngrounded"), th: "text-end", td: "text-end tabular-nums" },
+        header: () => t("an.colGapUngrounded"),
+        cell: ({ getValue }) => fmtNumber(Number(getValue()), lang),
+      },
+      {
+        accessorKey: "lastAskedAt",
+        id: "lastAsked",
+        meta: { label: t("an.colLastAsked"), th: "text-end", td: "text-end whitespace-nowrap" },
+        header: () => t("an.colLastAsked"),
+        cell: ({ getValue }) => fmtDateTime(String(getValue()), lang),
+      },
+      {
+        id: "open",
+        meta: { label: t("an.gapsOpen") },
+        header: () => <span className="sr-only">{t("an.gapsOpen")}</span>,
+        enableSorting: false,
+        cell: ({ row }) => (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-9"
+            aria-label={t("an.gapsOpen")}
+            onClick={() => navigate("inbox", { conversationId: row.original.conversationId })}
+          >
+            <ExternalLink className="size-4" aria-hidden />
+          </Button>
+        ),
+      },
+    ],
+    [t, lang, navigate],
   );
 
   // shadcn chart configs — labels follow the UI language, colors resolve via
@@ -534,6 +601,29 @@ export function AnalyticsView() {
           )}
         </SectionCard>
       </div>
+
+      {/* ISSUE-125 — knowledge gaps: the questions the knowledge base fails
+          to answer, ranked by frequency. The actionable partner of the
+          cited-answers KPI above — it tells the operator what to write next.
+          Row action deep-links into the most recent asking thread. */}
+      <SectionCard title={t("an.gapsTitle")} contentClassName="p-0">
+        <DataTable
+          className="p-4"
+          columns={gapColumns}
+          data={gaps?.items ?? []}
+          loading={analytics.isLoading && !data}
+          emptyTitle={t("an.gapsEmpty")}
+          emptyIcon={BookX}
+          pageSize={0}
+          stickyHeader
+          bodyClassName="max-h-96 overflow-y-auto"
+          caption={t("an.gapsTitle")}
+        />
+        <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+          {t("an.gapsNote")}
+          {gaps?.capped ? ` · ${t("an.gapsCapped")}` : ""}
+        </p>
+      </SectionCard>
 
       {/* ISSUE-123 — appointment lifecycle funnel: journey-card grammar
           (dot + label + count chips). Exit statuses carry the destructive

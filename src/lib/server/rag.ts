@@ -210,7 +210,7 @@ export const EMBEDDING_MODEL = "bm25-v1";
  * so the golden set scores with the EXACT production query pipeline.
  */
 export const BILINGUAL_EXPANSION: Record<string, string[]> = {
-  shipping: ["شحن", "توصيل", "توصيل"],
+  shipping: ["شحن", "توصيل"],
   delivery: ["توصيل", "شحن"],
   price: ["سعر", "اسعار", "أسعار", "كم", "ريال"],
   prices: ["سعر", "اسعار", "أسعار"],
@@ -245,7 +245,12 @@ export const BILINGUAL_EXPANSION: Record<string, string[]> = {
   address: ["عنوان", "موقع"],
 };
 
-function expandQueryTokens(text: string): string[] {
+/** Production query pipeline: tokenize (Arabic-normalized) + bilingual
+ *  expansion. Exported (ISSUE-125, R-1 review F4) so the retrieval eval
+ *  harness scores with the EXACT production path instead of re-implementing
+ *  it — a re-implementation could silently diverge, the failure mode D36's
+ *  eval-harness-first law exists to prevent. */
+export function expandQueryTokens(text: string): string[] {
   const base = tokenize(text);
   const extra: string[] = [];
   const lower = text.toLowerCase();

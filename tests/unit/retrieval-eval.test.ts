@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BILINGUAL_EXPANSION, bm25Scores, buildEmbedding, cosine, tokenize } from "@/lib/server/rag";
+import { bm25Scores, buildEmbedding, cosine, expandQueryTokens } from "@/lib/server/rag";
 
 /**
  * Retrieval evaluation harness (ISSUE-121, D36 — the eval-harness-first law).
@@ -106,22 +106,19 @@ const MISSES: { q: string; note: string }[] = [
   { q: "هل تبيعون سيارات مستعملة؟", note: "adjacent-domain trap" },
 ];
 
-// ─── Harness plumbing (mirrors retrieve()'s query pipeline exactly) ───
+// ─── Harness plumbing ───
+// ISSUE-125 (R-1 review F4): the harness imports the PRODUCTION query
+// pipeline (expandQueryTokens) instead of re-implementing it — the golden
+// set can no longer silently diverge from retrieve()'s actual behavior
+// (D36 eval-harness-first law).
 
 const DOCS = CORPUS.map((d) => {
   const { vector, terms } = buildEmbedding(d.text);
   return { id: d.id, tf: vector, length: terms };
 });
 
-function queryTokensOf(query: string): string[] {
-  const base = tokenize(query);
-  const extra: string[] = [];
-  const lower = query.toLowerCase();
-  for (const [en, ar] of Object.entries(BILINGUAL_EXPANSION)) {
-    if (lower.includes(en)) extra.push(...ar);
-  }
-  return [...base, ...extra];
-}
+/** The production query pipeline, imported — see F4 note above. */
+const queryTokensOf = expandQueryTokens;
 
 const PRODUCTION_MIN_SCORE = 0.3; // retrieve() default (BM25 scale)
 

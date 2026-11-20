@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
@@ -120,12 +121,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (valid !== next.length) {
           throw new HttpError(API_ERROR_CODES.VALIDATION, "أحد التصنيفات المحددة غير موجود", 400);
         }
-        await db.$transaction([
-          db.conversationLabel.deleteMany({ where: { conversationId: id } }),
-          db.conversationLabel.createMany({
-            data: next.map((labelId) => ({ conversationId: id, labelId, orgId: ctx.orgId })),
-          }),
-        ]);
+        // R-1 review F3 (ISSUE-125): a label deleted between the org-count
+        // validation above and this insert surfaces as FK P2003 — a clean 400
+        // (same copy as the foreign-label path), not a 500. Defense-in-depth;
+        // the deterministic foreign-label rejection is test-pinned.
+        try {
+          await db.$transaction([
+            db.conversationLabel.deleteMany({ where: { conversationId: id } }),
+            db.conversationLabel.createMany({
+              data: next.map((labelId) => ({ conversationId: id, labelId, orgId: ctx.orgId })),
+            }),
+          ]);
+        } catch (err) {
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") {
+            throw new HttpError(API_ERROR_CODES.VALIDATION, "أحد التصنيفات المحددة غير موجود", 400);
+          }
+          throw err;
+        }
         const names = next.length
           ? (await db.label.findMany({ where: { id: { in: next } }, select: { name: true } })).map((l) => l.name)
           : [];

@@ -4,6 +4,7 @@ import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { riyadhDayKey } from "@/lib/tz";
 import { getEntitlements, currentPeriodStart } from "@/lib/server/usage";
+import { mineKnowledgeGaps } from "@/lib/server/knowledge-gaps";
 import type { AnalyticsOverview } from "@/lib/types";
 
 /** Product-journey funnel events (ISSUE-110 phase 7) — lifetime org journey steps. */
@@ -346,11 +347,16 @@ export async function GET(req: NextRequest) {
     // nothing). CASE guards the JSON walk: json_extract RAISES on malformed
     // JSON, so json_valid is checked first inside the CASE — a hand-edited
     // row can never 500 the analytics overview.
+    // ISSUE-125 (R-1 review F2): FAILED partial replies are excluded from the
+    // denominator — a mid-stream provider failure is a delivery failure, not
+    // an ungrounded "answer"; counting it depressed the cited-rate on
+    // provider incidents. SENT/DELIVERED/PENDING rows keep the old semantics.
     const [aiAnswers, ungroundedRows] = await Promise.all([
-      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", createdAt: { gte: start, lte: end }, conversation: { channel: { not: "PLAYGROUND" } } } }),
+      db.message.count({ where: { orgId: ctx.orgId, senderType: "AI", deliveryStatus: { not: "FAILED" }, createdAt: { gte: start, lte: end }, conversation: { channel: { not: "PLAYGROUND" } } } }),
       db.$queryRawUnsafe<{ n: number | bigint }[]>(
         `SELECT COUNT(*) AS n FROM "Message" m JOIN "Conversation" c ON c."id" = m."conversationId"
          WHERE m."orgId" = ? AND c."channel" != 'PLAYGROUND' AND m."senderType" = 'AI'
+           AND m."deliveryStatus" != 'FAILED'
            AND m."createdAt" >= ? AND m."createdAt" <= ?
            AND CASE
              WHEN m."meta" IS NULL OR json_valid(m."meta") = 0 THEN 1
@@ -368,6 +374,12 @@ export async function GET(req: NextRequest) {
       ungrounded,
       ratePct: aiAnswers === 0 ? null : Math.round((Math.max(0, aiAnswers - ungrounded) * 100) / aiAnswers),
     };
+
+    // ── ISSUE-125: knowledge-gap mining ──
+    // Which questions the knowledge base fails to answer (INSUFFICIENT_INFO
+    // escalations + ungrounded delivered answers), grouped under the shared
+    // Arabic-normalization law, ranked by frequency. capped = scan bound hit.
+    const knowledgeGaps = await mineKnowledgeGaps(ctx.orgId, start, end);
 
     // ── ISSUE-123: appointment lifecycle funnel ──
     // Zero-filled in funnel order (REQUESTED → CONFIRMED → COMPLETED, with
@@ -463,6 +475,7 @@ export async function GET(req: NextRequest) {
       usage,
       csat, topics, unanswered, journey,
       responseTime, groundedAnswers, appointmentsByStatus, staff,
+      knowledgeGaps,
     };
     return jsonOk(overview);
   } catch (e) {

@@ -256,4 +256,61 @@ describe("POST /api/agents/[id]/rollback — restore", () => {
     expect((await jsonOf<AgentDTO>(res)).version).toBe(4);
     expect(await db.agentVersion.count({ where: { agentId: agent.id } })).toBe(3);
   });
+
+  // ISSUE-125 (R-1 review F1): validateForPublish now re-validates the blobs,
+  // so a hand-corrupted snapshot with zod-bypassing content (unbounded
+  // appointmentServices / >3 customActions / oversize widget strings /
+  // oversize allowedOrigins) can never flow back into the live agent row.
+  it("a corrupted snapshot blob is rejected before restore — live row untouched, no version minted", async () => {
+    const { org, token } = await seedManager();
+    const agent = await seedAgent(org.id, { status: "DRAFT" });
+    await publishReq(agent.id, token, org.id); // v2 (valid)
+
+    // Hand-corrupt the minted snapshot: 60 appointment services — the PATCH
+    // route caps this at 50, and this blob is injected into the LLM prompt.
+    const row = await db.agentVersion.findUnique({
+      where: { agentId_version: { agentId: agent.id, version: 2 } },
+    });
+    const snap = parseJson<AgentDTO | null>(row!.snapshot, null)!;
+    snap.actions = { ...snap.actions, appointmentServices: Array.from({ length: 60 }, (_, i) => `خدمة ${i}`) };
+    await db.agentVersion.update({
+      where: { agentId_version: { agentId: agent.id, version: 2 } },
+      data: { snapshot: JSON.stringify(snap) },
+    });
+    await db.agent.update({ where: { id: agent.id }, data: { name: "اسم حي مختلف" } });
+
+    const res = await rollbackReq(agent.id, token, org.id, { version: 2 });
+    expect(res.status).toBe(500); // corrupt server-side state, same law as unparsable JSON
+    const body = await jsonOf<{ message?: string }>(res);
+    expect(body.message).toContain("لقطة غير صالحة");
+
+    // Live row untouched; no v3 minted.
+    const live = await db.agent.findUnique({ where: { id: agent.id } });
+    expect(live?.name).toBe("اسم حي مختلف");
+    expect(live?.version).toBe(2);
+    expect(await db.agentVersion.count({ where: { agentId: agent.id } })).toBe(1);
+  });
+
+  it("an oversize allowedOrigins snapshot is rejected the same way (blob bound, not just actions)", async () => {
+    const { org, token } = await seedManager();
+    const agent = await seedAgent(org.id, { status: "DRAFT" });
+    await publishReq(agent.id, token, org.id); // v2
+
+    const row = await db.agentVersion.findUnique({
+      where: { agentId_version: { agentId: agent.id, version: 2 } },
+    });
+    const snap = parseJson<AgentDTO | null>(row!.snapshot, null)!;
+    snap.allowedOrigins = Array.from({ length: 25 }, (_, i) => `evil-${i}.example.com`);
+    await db.agentVersion.update({
+      where: { agentId_version: { agentId: agent.id, version: 2 } },
+      data: { snapshot: JSON.stringify(snap) },
+    });
+    await db.agent.update({ where: { id: agent.id }, data: { name: "لا تستعده" } });
+
+    const res = await rollbackReq(agent.id, token, org.id, { version: 2 });
+    expect(res.status).toBe(500);
+    const live = await db.agent.findUnique({ where: { id: agent.id } });
+    expect(live?.name).toBe("لا تستعده");
+    expect(await db.agentVersion.count({ where: { agentId: agent.id } })).toBe(1);
+  });
 });

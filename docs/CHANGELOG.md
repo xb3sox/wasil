@@ -1,3 +1,55 @@
+## [ISSUE-125] — 2026-11-20 — Knowledge-gap mining + R-1 review hygiene (CLOSED)
+
+- **Per-message escalation key**: `MessageMeta.escalationReason` — the raw,
+  language-independent `ESCALATION_REASONS` key stamped on the AI reply's meta
+  at persist time (chat-engine resolves `reasonKey` right after
+  `parseDirectives` and reuses it for the conversation transition). The
+  conversation-level localized label was mining-hostile (language-dependent,
+  overwritten by later escalations); analytics events were best-effort only.
+- **Gap mining engine**: `src/lib/server/knowledge-gaps.ts` — bounded SQL
+  fetch of gap candidate rows (ungrounded OR `INSUFFICIENT_INFO`, delivered
+  only, non-PLAYGROUND, question-paired via correlated subquery on the
+  `[conversationId, createdAt]` index, 1000-row scan cap, greeting-like rows
+  dropped) + pure `groupGapRows` grouping over `normalizeGapKey` — the SAME
+  Arabic-normalization law retrieval uses (D36): hamza seats, tashkeel,
+  tatweel, ta-marbuta, case and punctuation fold so orthographic variants of
+  one question merge into a single ranked item (most-recent variant +
+  conversation displayed).
+- **Surface**: analytics overview payload += `knowledgeGaps {items, capped}`
+  (top 20 by count; escalated/ungrounded split; honest `capped` flag when the
+  scan bound is hit). New "الفجوات المعرفية / Knowledge gaps" card in the
+  analytics view — DataTable grammar of the staff table (sortable end-aligned
+  numerics, dir=auto questions with truncation + title, Gregorian last-asked)
+  with a row action that deep-links into the asking inbox thread
+  (`navigate("inbox", {conversationId})`).
+- **R-1 review F2 (folded)**: `groundedAnswers` denominator no longer counts
+  FAILED partial AI replies — a mid-stream provider failure is a delivery
+  failure, not an ungrounded "answer". Same filter in the gap scan.
+- **R-1 review F1 (folded)**: `validateForPublish` now re-validates the blobs
+  — `agentActionsSchema` + `agentWidgetConfigSchema` + the `allowedOrigins`
+  bound (≤20 × ≤200, mirroring PATCH) — so a hand-corrupted snapshot (or any
+  config round-tripping through stored JSON) can never bypass the PATCH zod
+  bounds on publish or rollback.
+- **R-1 review F3 (folded)**: label-delete TOCTOU in
+  `PATCH /api/conversations/[id]` surfaces as a clean 400 (P2003 catch)
+  instead of a 500 — defense-in-depth on the test-pinned foreign-label path.
+- **R-1 review F4/F5 (folded)**: `expandQueryTokens` exported from `rag.ts`
+  and imported by the retrieval eval harness (the golden set can no longer
+  silently diverge from the production query pipeline — D36's core promise);
+  duplicate "توصيل" expansion term removed.
+- **Demo dataset**: 4 gap-bearing conversations (the gift-card question in 3
+  orthographic variants → one merged row count 3 split 1 escalated + 2
+  ungrounded; a commercial-registration escalation) with per-message meta
+  overrides mirroring live rows; live demo org refreshed via the established
+  cascade-delete → self-heal re-seed procedure.
+- **Verification**: 486 passed / 2 todo (+21: 10 unit mining primitives, 9
+  integration gap pins, 2 rollback blob-bounds pins), i18n 1743 = 1743
+  (+10), tsc 0 errors, lint 0 errors; browser QA EN+AR light+dark 1440, AR
+  mobile 375 scrollWidth=375 zero-overflow, deep-link golden path into the
+  inbox thread, cited KPI coherence (11/15), zero page/console errors;
+  VLM dark-card review triaged (alignment claim disproven by computed
+  styles; remaining nits are app-wide DataTable conventions).
+
 ## [ISSUE-124] — 2026-11-20 — Agent version rollback + diff UI (CLOSED)
 
 - **Version history APIs**: `GET /api/agents/[id]/versions` (index — summary

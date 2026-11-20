@@ -342,6 +342,17 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     }
 
     const { lead: parsedLead, appointment, escalate, escalateReason } = parseDirectives(full);
+    // ISSUE-125: the model's handoff cause for THIS reply as the raw,
+    // language-independent key. Stamped on the AI message meta below (the
+    // knowledge-gap mining surface) and reused by the escalation transition.
+    // Computed whenever the directive was emitted — sandbox included: the
+    // flag describes the reply itself, and PLAYGROUND threads are excluded at
+    // query time like every other live metric.
+    const reasonKey = escalate
+      ? escalateReason && ESCALATION_LABELS[escalateReason]
+        ? escalateReason
+        : ESCALATION_REASONS.CUSTOMER_REQUEST
+      : undefined;
     const actions: AgentActions = agentDto.actions ?? {};
 
     // Anti-fabrication: only honor [[LEAD]] whose captured fields were actually
@@ -385,6 +396,7 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
           meta: JSON.stringify({
             citations, tokens: usage.outputTokens,
             leadFields: actions.captureLead ? LEAD_FIELDS : undefined,
+            escalationReason: reasonKey,
           } satisfies MessageMeta),
         },
       });
@@ -477,9 +489,9 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     if (escalate && !isSandbox) {
       // Conditional transition — a human who took over mid-turn must never be
       // clobbered back to ESCALATED by an in-flight machine reply.
-      const reasonKey =
-        escalateReason && ESCALATION_LABELS[escalateReason] ? escalateReason : ESCALATION_REASONS.CUSTOMER_REQUEST;
-      const [arLabel, enLabel] = ESCALATION_LABELS[reasonKey];
+      // reasonKey was resolved right after parseDirectives (ISSUE-125) — the
+      // AI message meta already carries it.
+      const [arLabel, enLabel] = ESCALATION_LABELS[reasonKey!];
       const esc = await db.conversation.updateMany({
         where: { id: conversation.id, handlingMode: "AI", status: { not: "ESCALATED" } },
         data: { status: "ESCALATED", escalationReason: lang === "en" ? enLabel : arLabel },
