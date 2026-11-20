@@ -18,7 +18,7 @@ WhatsApp, legal sign-offs) may legitimately keep the gate red, and that outcome
 must be visible, not hidden. Runs last (wave 5).
 
 ## Current State & Identified Gap
-- 2026-11-17: gate artifact `docs/readiness-checklist.md` created — verdict
+- 2026-11-17: gate artifact `docs/READINESS_CHECKLIST.md` created — verdict
   **NO-GO** (BLK-1 platform deploy hop critical; PSP/ZATCA/PDPL/WhatsApp live,
   Postgres staging, object storage blocked externally; CI observation +
   container-level verification unknowable in sandbox). Every
@@ -32,7 +32,7 @@ must be visible, not hidden. Runs last (wave 5).
 
 ## Target Files & Path Scope
 **Create:**
-- `docs/readiness-checklist.md` — the gate artifact generated from this issue
+- `docs/READINESS_CHECKLIST.md` — the gate artifact generated from this issue
   (checkbox table with evidence links, maintained going forward).
 **Modify:**
 - `README.md` — link the checklist from the deployment section.
@@ -42,7 +42,7 @@ must be visible, not hidden. Runs last (wave 5).
   workflows (fixes belong in their own issues), other issues' scope.
 
 ## Detailed Technical Requirements
-The checklist (`docs/readiness-checklist.md`) must contain, each with evidence
+The checklist (`docs/READINESS_CHECKLIST.md`) must contain, each with evidence
 links (PR URLs, command output, CI run links):
 1. **CI green incl. build** — ISSUE-004's workflow passing on main (build runs
    in CI only, never locally — D18b).
@@ -77,12 +77,12 @@ links (PR URLs, command output, CI run links):
 bun run lint && bun run typecheck && bun test
 curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health   # 200
 bash scripts/load-validate.sh   # per its own output contract (memory/A_fail)
-ls docs/readiness-checklist.md docs/api/ && git grep -c "\[ \]" docs/readiness-checklist.md
+ls docs/READINESS_CHECKLIST.md docs/api/ && git grep -c "\[ \]" docs/READINESS_CHECKLIST.md
 grep -n "D1[0-9]\|D[1-9]" DECISIONS.md | tail -5   # ADR log current
 ```
 
 ## Acceptance Criteria
-- [x] `docs/readiness-checklist.md` exists with all 10 sections and evidence
+- [x] `docs/READINESS_CHECKLIST.md` exists with all 10 sections and evidence
       links or explicit red status per item. (2026-11-17: all 10 sections;
       verdict NO-GO with named blockers — honest red outcome.)
 - [ ] CI run (ISSUE-004) green incl. build on the gating commit.

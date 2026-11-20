@@ -1,8 +1,9 @@
 # AGENTS.md — Wasil AI (واصل AI)
 
 Shared guidance for every AI coding agent (and human) in this repo. **Read this file
-first**, then `README.md` (docs map). One source of truth per topic: why →
-`docs/decisions/DECISIONS.md` · binding law & precedence → `docs/constitution.md` ·
+first**, then `README.md` (quick start) and `docs/README.md` (docs map — single index).
+One source of truth per topic: why →
+`docs/decisions/DECISIONS.md` · binding law & precedence → `docs/CONSTITUTION.md` ·
 product scope → `docs/TASKS.md` · what changed → `docs/CHANGELOG.md` · work items →
 `issues/`.
 
@@ -27,15 +28,15 @@ product scope → `docs/TASKS.md` · what changed → `docs/CHANGELOG.md` · wor
 | Fresh DB | `bun run db:push && bun run db:seed` |
 | Load/memory check | `scripts/load-validate.sh` (dev server must be up) |
 
-## Constitution & precedence (docs/constitution.md — binding)
+## Constitution & precedence (docs/CONSTITUTION.md — binding)
 
 Conflicts resolve by precedence: (1) sandbox/platform/security laws (D18–D23, guard
 matrix, CSP) → (2) explicit user requirements & approvals → (3) project invariants
-(`issues/README.md` invariants, ADRs D1–D38) → (4) `docs/constitution.md` articles →
+(`issues/README.md` invariants, ADRs D1–D38) → (4) `docs/CONSTITUTION.md` articles →
 (5) scoped instructions (this file's sections, issue scopes) → (6) general agent
 preferences. Never silently weaken security, user requirements, or working
 functionality — `[[ESCALATE]]` unresolved conflicts. Approval gates (build, destructive
-data ops, security-sensitive changes, new dependencies): `docs/constitution.md` §4.
+data ops, security-sensitive changes, new dependencies): `docs/CONSTITUTION.md` §4.
 One-time per clone: `git config core.hooksPath .githooks` — enables the pre-commit
 `bun run verify` gate (escape hatch + rollback: `.githooks/README.md`).
 

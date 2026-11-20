@@ -4,7 +4,7 @@
 # Strategy: scheduled verified file-copy via `VACUUM INTO` (bun:sqlite — the
 # sandbox has no sqlite3 CLI and no daemons are allowed). VACUUM INTO is safe
 # against a live WAL database and yields a compacted, self-contained file.
-# Runbook: docs/runbooks/backup-restore-runbook.md
+# Runbook: docs/runbooks/BACKUP_RESTORE_RUNBOOK.md
 #
 # Usage: scripts/backup.sh [out-root]   (default ./backups; BACKUP_KEEP=7)
 # The bundle contains .env/.auth-secret — secrets. Keep the target encrypted

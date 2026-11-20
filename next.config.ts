@@ -14,7 +14,7 @@ const securityHeaders = [
   // to 'unsafe-inline' — one source of truth only. Also no
   // X-Frame-Options / frame-ancestors — the app is intentionally embeddable
   // (preview panel + customer widget previews; opt-in via EMBED_FRAME_ANCESTORS,
-  // docs/embedding.md).
+  // docs/EMBEDDING.md).
 ];
 
 const nextConfig: NextConfig = {

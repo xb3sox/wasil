@@ -22,7 +22,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-130`.** Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files + `docs/CHANGELOG.md`, and the pre-slim digest blob is retrievable at commit 41294c5.
+- **Next free ID: `ISSUE-131`.** Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files + `docs/CHANGELOG.md`, and the pre-slim digest blob is retrievable at commit 41294c5.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
 ## Frontmatter schema (every file, no exceptions)
@@ -81,6 +81,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
+| ISSUE-130 | closed | 130-docs-naming-organization-pass.md | Docs naming + organization pass: 18 live docs renamed to UPPERCASE_SNAKE (git mv, case-only), docs/README.md = single docs-map index (README table slims to pointer), dead docs/issues tombstone deleted, every live path ref updated (AGENTS, README, scripts, src comments, ci.yml, perf-budgets.json, open issues, DECISIONS, state AG-1); archive/yaml/tracker excluded by contract | EP1 | medium | ISSUE-129 |
 | ISSUE-129 | closed | 129-documentation-architecture-pass.md | Documentation architecture pass: truth-sync (ADR D1–D38, README, proxy wording), phantom-bug errata (ISSUE-004 ci.yml [m display artifact — byte-proven), runbook move + stub/CODEOWNERS deletes + archive index, tracker slim 106→35KB | EP1 | medium | — |
 | ISSUE-128 | open | 128-a11y-rerun-runners.md | a11y audit re-run — recreate the Playwright+axe runner scripts inside the repo (originals lived at /home/z/.scripts-tmp, deleted); re-scan all… | EP4 | medium | ISSUE-023 |
 | ISSUE-127 | open | 127-endpoint-retriage.md | Security endpoint re-triage — classify the ~14 route.ts files added since the 2026-11-13 triage (86→100; job-queue/outbox era + mission surfaces)… | EP3 | high | ISSUE-012 |
@@ -113,7 +114,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 | ISSUE-101 | closed | 101-shadcn-full-registry-adoption.md | shadcn/ui full-registry adoption plan of record COMPLETE — B1–B3/B3b (re-land wave) + B5 sidebar kit | EP9 | high | ISSUE-044, ISSUE-053, ISSUE-055 |
 | ISSUE-099 | closed | 099-mission-control-hardening.md | Mission Control hardened (D28): RELEASE LAW machine-enforced — readyForRelease requires ALL THREE (all mandatory gates pass, zero open… | EP1 | high | ISSUE-098 |
 | ISSUE-098 | closed | 098-mission-control.md | Mission Control implemented end-to-end (D27): persistent repo state `mission/state.json` (11 areas / 31 milestones / 7 blockers / 11 gates… | EP1 | high | ISSUE-097 |
-| ISSUE-097 | closed | 097-ai-engineering-constitution.md | AI Engineering Constitution implemented (not docs-only): `docs/constitution.md` = 6-level precedence ladder + DISCOVER→…→DELIVER workflow with risk… | EP1 | high | — |
+| ISSUE-097 | closed | 097-ai-engineering-constitution.md | AI Engineering Constitution implemented (not docs-only): `docs/CONSTITUTION.md` = 6-level precedence ladder + DISCOVER→…→DELIVER workflow with risk… | EP1 | high | — |
 | ISSUE-096 | closed | 096-publish-rebuild-diagnostic.md | User re-published 16:44 — build failed in-sandbox without artifact (watchdog log). | EP4 | critical | ISSUE-094 |
 | ISSUE-095 | closed | 095-inbox-three-pane-overflow.md | Measured audit of production artifact found: at 1280 the chat header min-content (376–404px: status pill + Resume AI + Resolve + avatar) overflowed… | EP6 | high | ISSUE-092, ISSUE-094 |
 | ISSUE-094 | closed | 094-publish-link-500-full-chain-rca.md | "fix root cause of publish link not working (wasil.space-z.ai)": external URL = instant stable 500 on all paths (no warmup — no healthy backend… | EP4 | critical | ISSUE-071 |
@@ -140,12 +141,12 @@ the authoritative status list (re-verified line-by-line against the folders in I
 | ISSUE-004 | closed | 004-harden-ci.md | Harden CI: branch-filter bug fixed (`branches: ain]` → `[main]` — CI never triggered on push before); workflow concurrency cancel-in-progress… | EP1 | high | ISSUE-031 |
 | ISSUE-005 | closed | 005-release-flow.md | Release flow: tag-triggered release.yml (v*.*.* → Buildx build → container smoke /api/health 2xx on throwaway SQLite → GHCR push X.Y.Z/X.Y/sha →… | EP1 | medium | ISSUE-002 |
 | ISSUE-006 | closed | 006-agents-md.md | AGENTS.md onboarding for autonomous agents | EP2 | high | — |
-| ISSUE-007 | closed | 007-definition-of-done.md | Definition of Done + verification protocol: docs/definition-of-done.md live (evidence = paste-ready command output; load-validate skip rule; D18b… | EP2 | high | — |
+| ISSUE-007 | closed | 007-definition-of-done.md | Definition of Done + verification protocol: docs/DEFINITION_OF_DONE.md live (evidence = paste-ready command output; load-validate skip rule; D18b… | EP2 | high | — |
 | ISSUE-008 | closed | 008-consolidate-docs.md | Consolidate docs/ + ADR index | EP2 | medium | ISSUE-001 |
 | ISSUE-009 | closed | 009-csp-nonce-middleware.md | CSP nonce via middleware: src/middleware.ts generates a per-request nonce and builds the CSP | EP3 | high | — |
 | ISSUE-010 | closed | 010-shared-rate-limiting.md | Unify rate limiting; Redis adapter via config — closed | EP3 | high | — |
 | ISSUE-011 | closed | 011-security-md-dependabot.md | SECURITY.md + Dependabot | EP3 | high | — |
-| ISSUE-012 | closed | 012-webhook-signature-replay-audit.md | Webhook audit + replay tolerance: docs/security-endpoint-audit.md (86 routes triaged, zero unverified mutation, raw-body rule), WhatsApp… | EP3 | critical | — |
+| ISSUE-012 | closed | 012-webhook-signature-replay-audit.md | Webhook audit + replay tolerance: docs/SECURITY_ENDPOINT_AUDIT.md (86 routes triaged, zero unverified mutation, raw-body rule), WhatsApp… | EP3 | critical | — |
 | ISSUE-013 | closed | 013-session-auth-hardening.md | Session/auth hardening review — closed | EP3 | high | — |
 | ISSUE-014 | open | 014-postgres-migrations.md | Prisma migrations baseline + Postgres path | EP4 | high | — |
 | ISSUE-015 | open | 015-object-storage-knowledge.md | Object storage for knowledge files | EP4 | medium | ISSUE-014 |
@@ -153,7 +154,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 | ISSUE-017 | closed | 017-multi-instance-state-audit.md | Multi-instance shared-state audit: docs/archive/multi-instance-audit.md (archived ISSUE-114; state inventory, single-instance assumptions, scale-out… | EP4 | medium | ISSUE-010 |
 | ISSUE-018 | closed | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
 | ISSUE-019 | closed | 019-sentry-wiring-alert-policy.md | Sentry wiring + alert policy: SENTRY_RELEASE (git sha) wired server + BOTH client boundaries (error.tsx + global-error.tsx); CI sourcemap upload step… | EP5 | medium | ISSUE-018 |
-| ISSUE-020 | closed | 020-health-endpoint-uptime.md | Health endpoint depth + uptime: /api/health carries checks (db liveness; deep AI check additive, off by default), docs/observability/uptime.md… | EP5 | medium | — |
+| ISSUE-020 | closed | 020-health-endpoint-uptime.md | Health endpoint depth + uptime: /api/health carries checks (db liveness; deep AI check additive, off by default), docs/observability/UPTIME.md… | EP5 | medium | — |
 | ISSUE-021 | closed | 021-production-runbooks.md | Production runbooks (5 scenarios) | EP5 | high | — |
 | ISSUE-022 | closed | 022-i18n-parity-ci.md | i18n AR/EN parity CI + server messages — RE-CLOSED with real CI claim: `bun run i18n:check` wired in package.json + dedicated ci.yml step in verify… | EP6 | medium | ISSUE-004 |
 | ISSUE-023 | closed | 023-accessibility-audit.md | Accessibility audit + fixes: axe 0 critical/serious on landing/dashboard/public chat, keyboard flows, focus-visible grammar, contrast both… | EP6 | high | — |
@@ -250,7 +251,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 - Reconcile cross-checks tracker refs + commit pins and flags drift; `--with-tests`
   runs the regression suite and demotes verified→implemented when it fails
   (auto-reopen of previously verified work).
-- Human approval gates for production release live in `docs/constitution.md` §4 —
+- Human approval gates for production release live in `docs/CONSTITUTION.md` §4 —
   GATE failures block release by law, not by dashboard color.
 
 ## Do-not-regress invariants (binding on every issue)

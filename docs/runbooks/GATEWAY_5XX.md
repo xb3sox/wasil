@@ -29,8 +29,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:81/
 | Case | Direct health | Gateway | Meaning | Go to |
 |---|---|---|---|---|
 | (a) | **200** | **5xx** | App healthy → gateway path broken | this runbook, Action 1 |
-| (b) | **503** (`checks.db:"down"`) | 5xx | App up, dependency (DB) down | [`db-locked-migration.md`](./db-locked-migration.md) |
-| (c) | **000 / refused** | 5xx | Process dead | [`server-down.md`](./server-down.md) |
+| (b) | **503** (`checks.db:"down"`) | 5xx | App up, dependency (DB) down | [`DB_LOCKED_MIGRATION.md`](./DB_LOCKED_MIGRATION.md) |
+| (c) | **000 / refused** | 5xx | Process dead | [`SERVER_DOWN.md`](./SERVER_DOWN.md) |
 
 ## Action
 

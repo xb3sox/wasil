@@ -47,7 +47,7 @@ commit history (full per-round detail in [docs/CHANGELOG.md](./docs/CHANGELOG.md
   (ISSUE-117–119).
 
 ### Engineering system
-- Project constitution (`docs/constitution.md`): priority ladder, risk-tiered
+- Project constitution (`docs/CONSTITUTION.md`): priority ladder, risk-tiered
   verification table, approval gates (§4), honest DORA contract (§5);
   `bun run verify` = lint + typecheck + test with a git pre-commit hook
   (ISSUE-097).

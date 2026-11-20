@@ -1,5 +1,5 @@
 {
-  "_comment": "ISSUE-024 budgets (gzip KB, measured from .next build artifacts). Moving a budget REQUIRES updating docs/perf-baseline.md in the same PR (rule, not code). Baselines recorded 2026-11-16 from a production build on this toolchain — see docs/perf-baseline.md for method + rationale.",
+  "_comment": "ISSUE-024 budgets (gzip KB, measured from .next build artifacts). Moving a budget REQUIRES updating docs/PERF_BASELINE.md in the same PR (rule, not code). Baselines recorded 2026-11-16 from a production build on this toolchain — see docs/PERF_BASELINE.md for method + rationale.",
   "_units": "gzip-compressed KB. sharedRoot = chunks every app-router route pays (build-manifest.json rootMainFiles + polyfill). totalClient = all .js under .next/static/chunks (any route's regression trips this gate).",
   "sharedRootBudgetKB": 190,
   "totalClientBudgetKB": 1150,

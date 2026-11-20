@@ -11,7 +11,7 @@ github: ""
 # ISSUE-127 — Security endpoint re-triage (routes 87–100)
 
 ## Overview
-`docs/security-endpoint-audit.md` triaged 86 routes on 2026-11-13; the repo
+`docs/SECURITY_ENDPOINT_AUDIT.md` triaged 86 routes on 2026-11-13; the repo
 now has 100 `route.ts` files. The ~14 routes added since (job-queue/outbox
 era, mission surfaces) have never been classified against the
 external-payload threat model. Filed by ISSUE-129 as an honest cutoff
@@ -26,7 +26,7 @@ instead of silent staleness.
 4. Extend regression pins for any new external-payload mutation lacking one.
 
 ## Done when
-- [ ] Every current route file is classified in `docs/security-endpoint-audit.md`
+- [ ] Every current route file is classified in `docs/SECURITY_ENDPOINT_AUDIT.md`
 - [ ] Any new external-payload mutation has a named credential + regression pin
 - [ ] Header counts match reality; tracker row + CHANGELOG updated
 

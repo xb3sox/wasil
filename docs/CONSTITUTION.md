@@ -53,7 +53,7 @@ DOCUMENT → DELIVER** — every non-trivial task, in order:
 | IMPLEMENT | Minimal, incremental, reviewable diffs. One concern per change. Conventional commits; commit often (sandbox memory law). |
 | TEST | Risk-based (table below). Never write tests that don't run; never delete/focus-skip tests to get green. |
 | REVIEW | Inspect your own diff before claiming done; for risky changes, a second reviewer (subagent or human) reviews the diff. |
-| VERIFY | Run the checks, paste the **exact commands + raw outputs** (evidence protocol, `docs/definition-of-done.md`). Never claim unexecuted checks passed. |
+| VERIFY | Run the checks, paste the **exact commands + raw outputs** (evidence protocol, `docs/DEFINITION_OF_DONE.md`). Never claim unexecuted checks passed. |
 | DOCUMENT | Issue checkboxes → CHANGELOG entry → ADR if an architectural choice was made. |
 | DELIVER | Short report: what changed + status, verification results, next step. No walls of text. |
 
@@ -149,7 +149,7 @@ DOCUMENT → DELIVER** — every non-trivial task, in order:
 - **Prohibited:** Editing the DB file directly; schema drift (changing Prisma types
   without the migration discussion); running data-destructive commands to "fix" a
   failing test.
-- **Enforcement:** Runbooks (`docs/runbooks/db-locked-migration.md`, `rollback.md`);
+- **Enforcement:** Runbooks (`docs/runbooks/DB_LOCKED_MIGRATION.md`, `ROLLBACK.md`);
   backup/restore scripts (drill-measured RTO ≈ 1 min, D22); `.gitignore` on runtime
   state.
 - **Verification:** `git status` clean of runtime artifacts; backup manifest exists
@@ -187,7 +187,7 @@ DOCUMENT → DELIVER** — every non-trivial task, in order:
   styling laws ISSUE-045, motion law ISSUE-082, registry block vetting, RTL logical
   properties, i18n AR+EN parity). Interactive surfaces: keyboard-reachable,
   `:focus-visible` intact, icon-only buttons carry `aria-label`, axe-clean
-  (`docs/a11y-audit.md` method). Touch targets ≥ 44px on mobile; footers sticky via
+  (`docs/A11Y_AUDIT.md` method). Touch targets ≥ 44px on mobile; footers sticky via
   `min-h-screen flex flex-col` + `mt-auto`.
 - **Prohibited:** Physical direction utilities (`pl/pr/ml/mr`) in layout code; raw
   palette colors / `dark:` overrides outside documented exceptions; new ambient
@@ -232,7 +232,7 @@ Only measurable facts may be reported; never fabricate metrics.
 | Change failure rate | closed issues with RCA verdicts (e.g. ISSUE-094/096 publish failures) — counted from tracker, not estimated |
 | Failed-deployment recovery time | recorded per incident where evidence exists (e.g. watchdog swap ~7s dark window) |
 | Regression suite health | `bun run test` summary line (300 passed / 2 todo at adoption) |
-| Not instrumented (say so, don't estimate) | CI-based deployment metrics (no CI runner in sandbox), uptime percentiles beyond `docs/observability/uptime.md`, code-coverage percentage |
+| Not instrumented (say so, don't estimate) | CI-based deployment metrics (no CI runner in sandbox), uptime percentiles beyond `docs/observability/UPTIME.md`, code-coverage percentage |
 
 ## 6. Amendments
 
@@ -243,5 +243,5 @@ tightened immediately under incident response but require the paper trail within
 same task.
 
 Related: `AGENTS.md` (daily entry) · `issues/README.md` (agent contract + invariants) ·
-`docs/definition-of-done.md` (evidence protocol) · `docs/decisions/DECISIONS.md`
-(ADRs) · `docs/traceability-matrix.md` (philosophy → article → control → evidence).
+`docs/DEFINITION_OF_DONE.md` (evidence protocol) · `docs/decisions/DECISIONS.md`
+(ADRs) · `docs/TRACEABILITY_MATRIX.md` (philosophy → article → control → evidence).

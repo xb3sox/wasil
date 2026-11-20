@@ -2,7 +2,7 @@
 
 Issue-scoped security review record (ISSUE-013). Every claim cites `file:line`
 against the code that shipped with this document; the cited lines are the
-evidence, not aspiration. Companion documents: `docs/security-endpoint-audit.md`
+evidence, not aspiration. Companion documents: `docs/SECURITY_ENDPOINT_AUDIT.md`
 (ISSUE-012 external-payload surface), `docs/decisions/DECISIONS.md` (ADRs,
 including D30 — bearer-fallback removal).
 
@@ -123,7 +123,7 @@ are listed in §7 (no recovery codes), not in this checklist.
 ## 6. Public unauthenticated surface
 
 Audited endpoint-by-endpoint in **ISSUE-012** —
-`docs/security-endpoint-audit.md` (86 route files triaged 2026-11-13; verdict:
+`docs/SECURITY_ENDPOINT_AUDIT.md` (86 route files triaged 2026-11-13; verdict:
 zero endpoints mutate state on unverified payloads; table covers Stripe
 webhook, WhatsApp webhook, `/api/v1/messages` API keys, widget routes, cron,
 and the read-only anonymous endpoints). That document remains the source of

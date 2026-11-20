@@ -3,7 +3,7 @@
 > Extracted from the ISSUE-104 research (`docs/archive/UX-RESEARCH.md` §2) so the
 > rule survives the archived spec. Every marketing surface (landing, pricing,
 > comparison, showcase, JSON-LD) must respect this table. Code comments cite this
-> file as `docs/marketing-honesty.md`.
+> file as `docs/MARKETING_HONESTY.md`.
 
 | Claim area | Reality | Required language |
 |---|---|---|

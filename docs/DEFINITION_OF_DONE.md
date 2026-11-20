@@ -9,14 +9,14 @@ tooling: machine enforcement lives in CI (ISSUE-004/024), not here.
 - [ ] `bun run lint` — 0 errors · `bun run typecheck` — exit 0.
 - [ ] Shortcut: `bun run verify` runs lint + typecheck + test in one command and is
       what the pre-commit hook (`.githooks/`, install: `git config core.hooksPath
-      .githooks`) enforces — see `docs/constitution.md` A2/A7.
+      .githooks`) enforces — see `docs/CONSTITUTION.md` A2/A7.
 - [ ] `bun test` green — invoke as **`bun run test`** (raw `bun test` is not the repo's
       runner). Mandatory since ISSUE-031. Extend regression pins when touching auth,
       tenancy, quota, SSRF, or webhook behavior.
 - [ ] Targeted browser check of every touched surface — name the routes, verify AR + EN,
       RTL intact, no console errors.
 - [ ] Accessibility: touched interactive surfaces stay axe-clean (0 critical/serious —
-      method + waivers in `docs/a11y-audit.md`) and keyboard-reachable (global
+      method + waivers in `docs/A11Y_AUDIT.md`) and keyboard-reachable (global
       `:focus-visible` never suppressed; icon-only buttons keep `aria-label`).
 - [ ] `scripts/load-validate.sh` run when the change touches server memory or hot paths —
       pass = anon steady ≤1.6GB, no unexplained deaths, all core routes 2xx. Thresholds

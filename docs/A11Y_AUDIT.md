@@ -170,5 +170,5 @@ All remaining work completed:
   resolve), chat send — recorded above with per-stop focus evidence.
 - ✅ Dark-mode axe scans — 0 critical/serious on all 12 theme-aware surfaces.
 - ✅ ISSUE-007 DoD a11y bullet — added to the issue's Technical Requirements
-  (the `docs/definition-of-done.md` deliverable does not exist yet; 007 is
+  (the `docs/DEFINITION_OF_DONE.md` deliverable does not exist yet; 007 is
   still open, so its owner bakes the bullet in when creating the file).

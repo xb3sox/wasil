@@ -7,12 +7,12 @@ read them from their single source of truth before acting.
 
 | Runbook | Scenario | Typical severity |
 |---|---|---|
-| [`server-down.md`](./server-down.md) | App unreachable / process dead, watchdog recovery | SEV2 (self-heals ≤ ~16s) |
-| [`memory-pressure.md`](./memory-pressure.md) | Anon-memory guard trips, kernel OOM risk | SEV2 → SEV3 if looping |
-| [`gateway-5xx.md`](./gateway-5xx.md) | 5xx through the gateway — which layer is broken | SEV3 |
-| [`db-locked-migration.md`](./db-locked-migration.md) | SQLite locked / migration interrupted | SEV2 |
-| [`rollback.md`](./rollback.md) | Bad deploy, env change, or config bootstrap failure | SEV1–SEV2 |
-| [`backup-restore-runbook.md`](./backup-restore-runbook.md) | Backup & restore (D22: VACUUM INTO bundle + manifest + drill) | SEV1 (data recovery) |
+| [`SERVER_DOWN.md`](./SERVER_DOWN.md) | App unreachable / process dead, watchdog recovery | SEV2 (self-heals ≤ ~16s) |
+| [`MEMORY_PRESSURE.md`](./MEMORY_PRESSURE.md) | Anon-memory guard trips, kernel OOM risk | SEV2 → SEV3 if looping |
+| [`GATEWAY_5XX.md`](./GATEWAY_5XX.md) | 5xx through the gateway — which layer is broken | SEV3 |
+| [`DB_LOCKED_MIGRATION.md`](./DB_LOCKED_MIGRATION.md) | SQLite locked / migration interrupted | SEV2 |
+| [`ROLLBACK.md`](./ROLLBACK.md) | Bad deploy, env change, or config bootstrap failure | SEV1–SEV2 |
+| [`BACKUP_RESTORE_RUNBOOK.md`](./BACKUP_RESTORE_RUNBOOK.md) | Backup & restore (D22: VACUUM INTO bundle + manifest + drill) | SEV1 (data recovery) |
 
 ## Ground rules
 

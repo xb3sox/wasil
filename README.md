@@ -28,21 +28,16 @@ bun run test     # vitest regression suite — no server needed
 Unit tests are pure; integration tests invoke route handlers as direct function calls against a throwaway SQLite DB (`db/test-vitest.db`, pushed by `prisma db push` in globalSetup, deleted on teardown — `next/headers`/`after()` are shimmed at the module boundary, AI SDK is stubbed). Run via `bun run test` — NOT bun's built-in `bun test` runner. CI runs lint + typecheck + tests + build on every push/PR.
 
 ## Documentation
-| Doc | Purpose |
+**`docs/README.md` is the single docs map** — every live doc with a one-line purpose
+and the naming policy (markdown = UPPERCASE_SNAKE; machine specs, archive and tracker
+types excluded). Entry points:
+
+| Entry | Purpose |
 |---|---|
 | `AGENTS.md` | **AI-agent entry point** — stack, commands, sandbox law, conventions (shared standard; `CLAUDE.md` points to it) |
-| `docs/constitution.md` | Binding engineering constitution — precedence ladder, approval gates, ten articles |
-| `docs/decisions/DECISIONS.md` | Decision log (ADR-style, indexed D1–D38; `docs/decisions/` is canonical) |
-| `docs/TASKS.md` | Product-scope checklist (slices, verified status, external blockers) |
-| `docs/CHANGELOG.md` | Changelog (Keep-a-Changelog style) + standing verification results |
-| `docs/marketing-honesty.md` | Binding marketing honesty law — claim table (WhatsApp/payments/ZATCA/PDPL/testimonials/stats) + standing rules |
-| `docs/api/` | Published API contract — `public-v1.yaml` + `widget.yaml` (OpenAPI) |
-| `docs/definition-of-done.md` · `docs/traceability-matrix.md` · `docs/readiness-checklist.md` | DoD protocol · philosophy→control mapping · production go/no-go gate |
-| `docs/security-threat-model.md` · `docs/security-endpoint-audit.md` | Security trust boundaries · external-payload route triage |
-| `docs/a11y-audit.md` · `docs/perf-baseline.md` · `docs/embedding.md` · `docs/observability/` | Accessibility evidence · JS budgets & baseline · widget embed policy · Sentry/uptime contracts |
+| `docs/README.md` | Docs map — full index: CONSTITUTION · DECISIONS (ADRs) · TASKS · CHANGELOG · runbooks/ · observability/ · api/ · audits |
 | `issues/` | Local markdown issue tracker + production-readiness roadmap (`open/`·`in-progress/`·`closed/`, waves, agent contract — see `issues/README.md`) |
-| `docs/runbooks/` | Production runbooks — 6 scenarios (server-down, memory-pressure, gateway-5xx, db-locked-migration, rollback, backup-restore) |
-| `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots |
+| `docs/archive/` | Frozen history: session log, build notes, early assessment/matrix snapshots (never edited) |
 | `.env.example` | Annotated env variable list |
 
 ## Community & governance
@@ -65,8 +60,8 @@ prisma/schema.prisma    # SQLite schema (dev db at db/custom.db)
 scripts/               # dev-watchdog.sh (sandbox self-healing), serve-production.sh,
                        #   load-validate.sh, seed.ts (db:seed), backup/restore,
                        #   i18n/perf/tracker/mission registry tooling
-docs/                  # constitution · decisions/ (ADRs) · TASKS · CHANGELOG ·
-                        #   runbooks/ · observability/ · api/ · archive/ (frozen)
+docs/                  # README (docs map) · CONSTITUTION · decisions/ (DECISIONS) ·
+                        #   TASKS · CHANGELOG · runbooks/ · observability/ · api/ · archive/
 ```
 
 ## Production deployment (Docker)
@@ -81,7 +76,7 @@ Recommended: `REDIS_URL` (only for multi-instance rate limiting), `CRON_SECRET`,
 Set a load-balancer/uptime check on `GET /api/health` (DB probe, 200/503).
 
 **Go/no-go:** before any deploy, re-run the readiness gate —
-`docs/readiness-checklist.md` (ISSUE-036; machine state: `mission/state.json`
+`docs/READINESS_CHECKLIST.md` (ISSUE-036; machine state: `mission/state.json`
 via `/api/mission`).
 
 ## Sandbox dev-ops (self-healing watchdog)

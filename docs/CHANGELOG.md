@@ -1,3 +1,25 @@
+## [ISSUE-130] — 2026-11-20 — Docs naming + organization pass (CLOSED)
+
+- **Naming (owner directive "lower case instead of caps"):** 18 live markdown
+  docs renamed to `UPPERCASE_SNAKE_CASE` via `git mv` (10 docs root, 6
+  runbooks, 2 observability). Already-CAPS files unchanged (CHANGELOG, TASKS,
+  DECISIONS, READMEs); contracts excluded: `api/*.yaml` machine specs,
+  `archive/**` frozen by law, `issues/**` tracker filename contract.
+- **Organization:** `docs/README.md` created as the single docs map (every
+  live doc + purpose + naming policy); root README docs table slimmed to
+  entry-point pointers (no-duplication law D27); dead `docs/issues/`
+  tombstone deleted (zero inbound refs; pointer duties absorbed).
+- **Ref integrity:** 31 live files updated — AGENTS.md, README, tracker
+  one-liners + prose (4th-col text only; parser reads 3 columns),
+  scripts/{perf-budget.ts,backup.sh,restore.sh}, perf-budgets.json, ci.yml,
+  next.config.ts, src comments (proxy/csp/auth + 3 marketing sections),
+  DECISIONS ADR bodies, renamed docs' cross-refs, open issues 036/107/127/
+  128, mission/state.json AG-1 active ref. Historical records untouched:
+  closed issues, dated changelog entries, state.json EV-*/history/RSK-6.
+- **Verification:** plan agent-reviewed pre-execution (verdict MODIFY → 5
+  changes adopted); scoped greps prove zero live old-path references;
+  `bun run verify` exit 0 (512 passed / 2 todo); no build (D18b).
+
 ## [ISSUE-129] — 2026-11-20 — Documentation architecture pass (CLOSED)
 
 - **Phantom-bug errata (headline finding):** ISSUE-004's "corrupted push

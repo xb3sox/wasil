@@ -9,7 +9,7 @@
 // pausable marquee retired with them (nothing moves → the WCAG 2.2.2
 // pause machinery is no longer needed, and the motion budget calms down).
 //
-// Honesty law (docs/marketing-honesty.md): stat values stay TEXTUAL
+// Honesty law (docs/MARKETING_HONESTY.md): stat values stay TEXTUAL
 // capability facts — no count-up, no fabricated traction numerals.
 
 import { Clock, Languages, MousePointerClick, Timer } from "lucide-react";

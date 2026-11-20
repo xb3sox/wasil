@@ -22,7 +22,7 @@
  *   set EMBED_FRAME_ANCESTORS="'self'" (or "'none'", or an origin list) in
  *   environments that can guarantee no cross-origin platform embed;
  *   leave unset (default) to stay embeddable. Policy record:
- *   docs/embedding.md.
+ *   docs/EMBEDDING.md.
  */
 export function buildCsp(nonce: string): string {
   const isProd = process.env.NODE_ENV === "production";

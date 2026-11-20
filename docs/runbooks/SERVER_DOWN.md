@@ -42,7 +42,7 @@ process → watchdog itself is down (go to Action step 2).
    ```
 3. **Escalate instead of acting** if `dev-watchdog.log` shows 3+ restarts in 10 minutes
    (backoff engaged) — that is a looping crash, not a one-off death → follow
-   [`memory-pressure.md`](./memory-pressure.md).
+   [`MEMORY_PRESSURE.md`](./MEMORY_PRESSURE.md).
 
 ## Verify
 
@@ -56,4 +56,4 @@ pgrep -af next-server                                                        # e
 
 - `dev.log.1` = the log of the boot that died (watchdog v5.0 rotation); `dev.log` = current boot.
 - Kernel OOM involvement: `dmesg | rg -i "killed process" | tail -5` → if present,
-  continue with [`memory-pressure.md`](./memory-pressure.md).
+  continue with [`MEMORY_PRESSURE.md`](./MEMORY_PRESSURE.md).

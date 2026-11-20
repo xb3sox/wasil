@@ -150,7 +150,7 @@ export async function createSession(userId: string, userAgent?: string | null): 
  * is covered by the same-origin gateway (one origin serves the app and the
  * iframe shell, relative-path fetches only — eslint-gated), so cookies are
  * first-party there. See docs/decisions/DECISIONS.md D30 and
- * docs/security-threat-model.md §4.
+ * docs/SECURITY_THREAT_MODEL.md §4.
  *
  * `fromCookie` remains in the return shape so the sliding refresh knows a
  * cookie re-write is meaningful (it always is now, but the flag keeps the
