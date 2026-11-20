@@ -1,6 +1,6 @@
 # Runbooks — Wasil AI
 
-Operator playbooks for the five recurring failure scenarios. Each follows the fixed
+Operator playbooks for the six recurring failure scenarios. Each follows the fixed
 skeleton **Symptoms → Diagnosis → Action → Verify**; every step is a runnable command or
 an observable check. Constants (watchdog guard, caps) are **cited, never restated** —
 read them from their single source of truth before acting.
@@ -12,6 +12,7 @@ read them from their single source of truth before acting.
 | [`gateway-5xx.md`](./gateway-5xx.md) | 5xx through the gateway — which layer is broken | SEV3 |
 | [`db-locked-migration.md`](./db-locked-migration.md) | SQLite locked / migration interrupted | SEV2 |
 | [`rollback.md`](./rollback.md) | Bad deploy, env change, or config bootstrap failure | SEV1–SEV2 |
+| [`backup-restore-runbook.md`](./backup-restore-runbook.md) | Backup & restore (D22: VACUUM INTO bundle + manifest + drill) | SEV1 (data recovery) |
 
 ## Ground rules
 

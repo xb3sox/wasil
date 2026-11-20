@@ -1,10 +1,13 @@
 # Security Endpoint Audit — external-payload surface (ISSUE-012)
 
 Every route accepting payloads from callers outside the authenticated dashboard
-session. **86 `route.ts` files triaged** (2026-11-13; the remaining ~79 are
-session/CSRF-guarded dashboard routes — `guard.ts` D15, org scoping resolved
-server-side only). **Conclusion: zero endpoints mutate state on unverified
-payloads.** Every mutating endpoint names a credential below.
+session. **86 of 100 `route.ts` files triaged** (2026-11-13; the untriaged
+remainder are session/CSRF-guarded dashboard routes — `guard.ts` D15, org
+scoping resolved server-side only — plus routes added after the triage:
+job-queue/outbox era + mission surfaces, **unaudited — re-triage filed as
+ISSUE-127**). **Conclusion (as of the 2026-11-13 triage): zero endpoints
+mutate state on unverified payloads.** Every mutating endpoint names a
+credential below.
 
 ## Raw-body requirement (binding on all future webhooks)
 

@@ -1691,7 +1691,7 @@
       "at": "2026-11-12T12:00:00.000Z",
       "actor": "ISSUE-016",
       "event": "Backup/restore drill: RPO 6h, restore 9ms, boot-to-health 3s (D22)",
-      "ref": "docs/backup-restore-runbook.md"
+      "ref": "docs/runbooks/backup-restore-runbook.md"
     },
     {
       "at": "2026-11-15T22:12:00.000Z",

@@ -50,6 +50,16 @@ gate instead.
 | `sharedRootBudgetKB` | **190 KB** | 159.0 | +19.5%: absorbs React/Next framework churn and root-layout client additions; tight enough that adding a heavyweight client dep to the root layout turns CI red. |
 | `totalClientBudgetKB` | **1150 KB** | 1033.3 | +11.3% (~117 KB ≈ one medium feature chunk): room for real feature work, catches anything grosser (a heavyweight chart/editor dep, an un-tree-shaken icon barrel, accidental double-loading). |
 
+### Drift note (2026-11-20, ISSUE-129)
+
+`mission/state.json` EV-21-1 (2026-11-17, commit `24b4723`) measured the
+client tree at **1083.7 KB** gzip — ~50 KB above this 2026-11-16 baseline
+(the ISSUE-116–126 feature wave landed between measurements). Effective
+headroom vs the 1150 KB ceiling is now ~6%, not the +11.3% recorded above.
+Re-measure and re-baseline at the next platform publish (D18b forbids
+sandbox builds); if the trend continues, move the budget only with a
+same-commit justification per the rule at the top of this file.
+
 ## Lab metrics (LCP / INP / CLS) — recorded procedure, numbers pending
 
 The spec's lab metrics need a throttled browser profile against a production

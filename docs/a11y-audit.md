@@ -10,10 +10,11 @@ commands below after any UI change on a scanned surface.
 The sandbox `@axe-core/cli` cannot run (no Chrome binary for Selenium); the
 equivalent engine runs headless via Playwright + the project's own
 `node_modules/axe-core` injected as an inline script (CSP `script-src` allows
-`'unsafe-inline'`). Runner scripts live outside the repo
-(`/home/z/.scripts-tmp/axe-audit.js` — public pages;
-`axe-auth.js` — authenticated dashboard pages; seeds session by logging in as
-`workspace-admin@wasil.ai` through the real form).
+`'unsafe-inline'`). **Runner-script status (2026-11-20, ISSUE-129): the
+original runners lived outside the repo at `/home/z/.scripts-tmp/` and no
+longer exist — the commands below are the preserved procedure, not runnable
+paths. Recreate the runners inside the repo (e.g. `scripts/a11y/`) and
+re-run the audit: ISSUE-128.**
 
 ```bash
 node /home/z/.scripts-tmp/axe-audit.js http://localhost:3000            # landing

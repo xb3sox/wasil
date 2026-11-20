@@ -9,9 +9,9 @@
 > (`docs/definition-of-done.md`); delivery state successor: `mission/state.json`
 > (traceability: `docs/traceability-matrix.md`).
 >
-> **Baseline (2026-11-17, sandbox):** HEAD `24b4723` clean · verify exit 0
-> (38 files, **371 passed** / 2 todo) · `/api/health` 200 · readiness **6/10
-> mandatory gates** · **verdict: NO-GO** — named blockers below.
+> **Baseline (2026-11-17; counts refreshed 2026-11-20 — ISSUE-129):** verify
+> exit 0 (54 files, **512 passed** / 2 todo) · `/api/health` 200 · readiness
+> **6/10 mandatory gates** · **verdict: NO-GO** — named blockers below.
 
 ## 1. CI green incl. build (ISSUE-004) — ⬜ UNKNOWABLE HERE
 
@@ -26,10 +26,12 @@
 
 ## 2. Test suite green (ISSUE-031) — ✅ PASS
 
-- `bun run verify` exit 0, 2026-11-16: **Test Files 38 passed | 1 skipped (39);
-  Tests 371 passed | 2 todo (373)** — includes the preset radix-nova re-apply
-  (D34) and marketing hero fixes. Evidence: `mission/state.json` EV-15-1/EV-15-2
-  (pins `87c677e`, `24b4723`), GATE-03.
+- `bun run verify` exit 0, 2026-11-20: **Test Files 53 passed | 1 skipped (54);
+  Tests 512 passed | 2 todo (514)** — includes the ISSUE-121–126 feature wave
+  (BM25 retrieval + eval harness, inbox collaboration, analytics truth, agent
+  rollback, knowledge-gap mining, durable job queue + outbox). Evidence:
+  `mission/state.json` GATE-03 (EV-15-1/15-2 pin the 2026-11-16 371-test run;
+  suite growth since is that wave).
 
 ## 3. Load-validate green (D18/D18b memory law) — ✅ PASS (last run 2026-11-16)
 
@@ -47,8 +49,9 @@
 ## 4. Security checklist (ISSUE-012/013/009/025/011) — ✅ PASS
 
 - **Webhooks** (ISSUE-012): `docs/security-endpoint-audit.md` — 86 routes
-  triaged, zero unverified-payload mutations; WhatsApp replay pins
-  (`tests/integration/whatsapp-replay.test.ts`).
+  triaged (2026-11-13), zero unverified-payload mutations; routes added since
+  (job-queue/outbox era) are unaudited — re-triage filed as ISSUE-127;
+  WhatsApp replay pins (`tests/integration/whatsapp-replay.test.ts`).
 - **Auth cookies** (ISSUE-013): **D30** — bearer fallback removed, cookie-only
   session; threat model `docs/security-threat-model.md` §3–5; regression pins in
   `tests/integration/session-management.test.ts`.
@@ -63,13 +66,13 @@
 ## 5. Backups drill evidence (ISSUE-016) — ✅ PASS
 
 - D22 drill: restore **9ms**, boot-to-health **3s**, RPO 6h
-  (`docs/backup-restore-runbook.md`, GATE-08, EV-26-1).
+  (`docs/runbooks/backup-restore-runbook.md`, GATE-08, EV-26-1).
 
 ## 6. Runbooks exist (ISSUE-021) — ✅ PASS
 
 - `docs/runbooks/`: server-down, gateway-5xx, db-locked-migration,
-  memory-pressure, rollback (+ index). Production runbook values (URLs) land
-  with the deploy hop (GATE-06).
+  memory-pressure, rollback, backup-restore (+ index). Production runbook
+  values (URLs) land with the deploy hop (GATE-06).
 
 ## 7. API contract published (ISSUE-033) — ✅ PASS
 
@@ -90,9 +93,9 @@
 
 ## 9. DECISIONS entries (ADR log) — ✅ PASS
 
-- `docs/decisions/DECISIONS.md`: **D1–D35** — every architectural change in the
-  backlog has an ADR; latest D35 (Mission Control v2: risk registry + agent
-  registry + trend telemetry, 2026-11-17).
+- `docs/decisions/DECISIONS.md`: **D1–D38** (D37 reserved-never-issued) —
+  every architectural change in the backlog has an ADR; latest D38 (durable
+  job queue + transactional outbox, ISSUE-126).
 
 ## 10. Type/lint strictness + container hardening (ISSUE-032/034) — ✅ PASS (harness) / ⬜ UNVERIFIED (container)
 
@@ -121,6 +124,11 @@
 | GATE-11 Revenue & messaging | yes | **fail** | §8 (027/030) |
 
 **Readiness: 6/10 mandatory gates pass.**
+
+> **Refresh note (2026-11-20, ISSUE-129):** counts above re-measured (54 test
+> files / 512 passed); gate statuses re-read from `mission/state.json` —
+> unchanged (6 pass / 2 fail / 2 unverified). Follow-ups filed: ISSUE-127
+> (route re-triage), ISSUE-128 (a11y re-run runners). Verdict stands.
 
 ## Verdict — **NO-GO** (honest, per ISSUE-036's own law)
 
