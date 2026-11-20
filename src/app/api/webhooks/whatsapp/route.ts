@@ -1,13 +1,14 @@
-import { NextRequest, after } from "next/server";
+import { NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { jsonError } from "@/lib/server/http";
 import { sha256Field, decryptField } from "@/lib/server/crypto";
-import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engine";
+import { resolveWhatsAppConversation } from "@/lib/server/chat-engine";
+import { enqueueJob } from "@/lib/server/jobs/enqueue";
 import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
-import { logError, logWarn } from "@/lib/server/logger";
+import { logError } from "@/lib/server/logger";
 import { isStaleWaTimestamp, markReplaySeen } from "@/lib/server/webhook-replay";
 
 /**
@@ -18,6 +19,16 @@ import { isStaleWaTimestamp, markReplaySeen } from "@/lib/server/webhook-replay"
  * plus replay tolerance (ISSUE-012): stale timestamp envelopes are acked but
  * not acted on, and a seen-id cache absorbs redelivery bursts inside the
  * tolerance window — webhook-replay.ts.
+ *
+ * ISSUE-126 (D38): AI turns are DURABLE JOBS, not in-process after() drains.
+ * Meta requires a fast 200 ack (it retries non-200s, not slow 200s), and a
+ * crash between the ack and the end of the up-to-60s generation used to
+ * silently lose the visitor's answer — Meta believed it delivered. The turn
+ * now lands in the Job queue (a single indexed insert) and the worker pokes
+ * within ~50ms, so answer latency stays near the after() behavior while the
+ * turn itself survives crashes and retries with backoff. Redelivery races
+ * stay absorbed by the providerMessageId unique (engine find-or-create +
+ * handler pre-check make re-execution a no-op).
  *
  * LIVE STATUS: signature validation uses WHATSAPP_APP_SECRET; POSTs without it
  * are refused with 503 (WEBHOOK_NOT_CONFIGURED) — unsigned ingestion is never
@@ -86,22 +97,12 @@ interface WaPayload {
 }
 
 export async function POST(req: NextRequest) {
-  // AI turn drains are DEFERRED until after the 200 response is sent (see
-  // `after` below): Meta requires a fast ack and retries non-200s with
-  // backoff, so the up-to-60s generation must never delay the response.
-  // Redeliveries while a drain is still queued are absorbed by the
-  // providerMessageId unique constraint (the losing insert P2002s and is
-  // skipped), so deferral stays idempotent. Registered BEFORE any work so the
-  // queued turns also drain on the error exit path.
-  const deferredTurns: Array<() => Promise<void>> = [];
-  after(async () => {
-    // Sequential (not Promise.all) so multi-message payloads keep their chat
-    // order inside the conversation.
-    for (const drain of deferredTurns) {
-      await drain();
-    }
-  });
-
+  // AI turns are DURABLE JOBS (ISSUE-126/D38): the 200 ack goes out
+  // immediately (Meta contract); the worker executes each turn within ~a
+  // tick of its enqueue (the enqueue pokes it). A crash after the ack no
+  // longer loses the visitor's answer — the job row survives, the stalled
+  // run is recovered by the visibility timeout, and re-execution is a no-op
+  // via the providerMessageId unique (engine find-or-create).
   try {
     // NOTE: no global IP-keyed rate limit here — every tenant's deliveries
     // arrive from Meta's shared egress pool, so one IP bucket throttled the
@@ -220,37 +221,24 @@ export async function POST(req: NextRequest) {
             // backstop for everything past the window.
             if (markReplaySeen(msg.id)) continue;
 
-            // runChatTurn is an async GENERATOR — it must be drained to execute.
-            // (A bare `await runChatTurn(...)` resolves immediately and the whole
-            // turn silently never runs.) Quota checks, idempotency conflicts and
-            // per-turn failures surface as error events or throws — isolated by
-            // the per-turn catch below. The drain itself runs AFTER the 200 via
-            // `after()`; payload order is preserved by draining sequentially.
-            const turn = {
+            // runChatTurn is an async GENERATOR — the JOB HANDLER drains it
+            // (jobs/handlers.ts chat.turn). Enqueue order is payload order:
+            // sequential inserts in this loop mint monotonic job ids, and the
+            // worker claims FIFO, so multi-message payloads keep their chat
+            // order inside the conversation.
+            await enqueueJob({
               orgId: conn.orgId,
-              agentId: agent.id,
-              conversationId,
-              channel: "WHATSAPP" as const,
-              message: msg.text.body,
-              contactId: contact.id,
-              visitorId: null,
-              waMessageId: msg.id,
-              stream: false,
-            };
-            deferredTurns.push(async () => {
-              try {
-                for await (const ev of runChatTurn(turn)) {
-                  if (ev.type === "error") {
-                    logWarn("[wa-webhook] turn error", { code: ev.code, message: ev.message });
-                  }
-                }
-              } catch (msgErr) {
-                // Concurrent Meta retries can race the unique providerMessageId —
-                // the losing insert throws and must not fail the whole webhook.
-                const code = (msgErr as { code?: string })?.code;
-                if (code === "P2002") return;
-                logError("[wa-webhook] message failed", { err: msgErr });
-              }
+              type: "chat.turn",
+              payload: {
+                orgId: conn.orgId,
+                agentId: agent.id,
+                conversationId,
+                channel: "WHATSAPP",
+                message: msg.text.body,
+                contactId: contact.id,
+                visitorId: null,
+                waMessageId: msg.id,
+              },
             });
           } catch (msgErr) {
             // Concurrent Meta retries can race the unique providerMessageId —
@@ -263,8 +251,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // (Turn drains run via the `after()` hook registered above — the 200 is
-    // flushed to Meta first, then the queued turns execute in payload order.)
+    // (AI turns run as durable jobs — enqueued above; the worker pokes
+    // within ~50ms of each insert and executes them FIFO.)
 
     // Always 200 quickly — Meta retries on non-200
     return Response.json({ received: true });

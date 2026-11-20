@@ -103,6 +103,8 @@ model Organization {
   webhooks      WebhookEndpoint[]
   notifications Notification[]
   labels        Label[]
+  jobs          Job[]
+  outboxEvents  OutboxEvent[]
 }
 
 model Membership {
@@ -541,6 +543,70 @@ model Notification {
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId, readAt, createdAt])
+}
+
+// ───────────────────── Durable job queue + outbox (ISSUE-126, D38) ──────
+
+// At-least-once async work, durable across crashes. Producers append rows
+// (ideally in the SAME transaction as the business change they depend on —
+// see enqueueJob({ tx })); the in-process worker (jobs/worker.ts, booted from
+// instrumentation.ts) claims atomically, executes, retries with exponential
+// backoff and dead-letters after maxAttempts. Stalled RUNNING rows (crashed
+// mid-run) return to PENDING via the visibility-timeout recovery.
+//
+// id is APP-MINTED with a monotonic prefix (enqueue.ts monotonicJobId):
+// createdAt has only millisecond precision, so two jobs enqueued in the same
+// loop iteration can tie — the claim scan orders by id and a lexicographically
+// monotonic id makes FIFO airtight (multi-message WhatsApp payload order).
+model Job {
+  id          String    @id
+  orgId       String? // null = platform-scoped job (no tenant)
+  type        String // jobs/types.ts JOB_TYPES — handler registry key
+  payload     String // JSON — zod-validated by the handler at execution time
+  status      String    @default("PENDING") // PENDING | RUNNING | DONE | DEAD
+  attempts    Int       @default(0) // incremented at CLAIM — executions, not failures
+  maxAttempts Int       @default(5)
+  runAt       DateTime  @default(now()) // eligibility gate — backoff pushes this forward
+  lockedAt    DateTime? // claim time — visibility-timeout recovery scans this
+  lockedBy    String? // worker instance id (pid + nonce)
+  lastError   String? // most recent failure reason (truncated)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  finishedAt  DateTime?
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt]) // claim scan: PENDING + due
+  @@index([status, lockedAt]) // stalled recovery: RUNNING + stale lock
+  @@index([orgId, createdAt])
+}
+
+// Transactional outbox (D38): org-facing webhook events are PERSISTED FIRST
+// and delivered by the worker's dispatcher — a crash between the business
+// commit and delivery can no longer silently drop the event (the pre-126
+// emitWebhooks was fire-and-forget HTTP with zero retries). The webhook body
+// `id` is this row's id, CONSTANT across retry passes, so receivers can
+// dedupe redeliveries of the same logical event.
+//
+// deliveredAt semantics = "removed from queue": set when delivered OR when
+// dispatch attempts are exhausted (dead-letter) — the distinction is
+// lastError (null = clean, set = dead-letter note). Undelivered + due rows
+// are the dispatcher's only scan surface.
+model OutboxEvent {
+  id            String    @id @default(cuid())
+  orgId         String
+  event         String // lead.created | conversation.escalated | appointment.created | …
+  payload       String // JSON data block
+  attempts      Int       @default(0) // dispatch passes
+  maxAttempts   Int       @default(5)
+  nextAttemptAt DateTime  @default(now()) // backoff gate for failed dispatch passes
+  deliveredAt   DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([deliveredAt, nextAttemptAt]) // dispatcher scan: undelivered + due
 }
 
 // ───────────────────────── Channels ─────────────────────────

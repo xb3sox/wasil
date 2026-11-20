@@ -80,7 +80,7 @@ Production-readiness backlog lives in `issues/` (gate = ISSUE-036) · fix histor
 - [x] Automated regression suite (ISSUE-031): vitest, green via `bun run test`
 
 ## Verification (executed)
-- `bun run verify` → exit 0: 486 passed, 2 todo (vitest; refreshed 2026-11-20 with ISSUE-125 knowledge-gap suites [465 → 486, +21: 10 unit mining primitives, 9 integration gap pins, 2 rollback blob-bounds pins]; earlier refreshes: ISSUE-124 agent-rollback [448 → 465, +17], ISSUE-123 analytics-truth [441 → 448, +7], ISSUE-122 inbox-collab [423 → 441, +18], ISSUE-121 retrieval-eval [397 → 423, +26])
+- `bun run verify` → exit 0: 512 passed, 2 todo (vitest; refreshed 2026-11-20 with ISSUE-126 durable-queue suites [486 → 512, +26: 14 job-queue semantics, 7 outbox dispatch, 5 real-handler chat.turn/summary]; WA routing/replay suites now drive runWorkerTick instead of after-drains; earlier refreshes: ISSUE-125 knowledge-gap [465 → 486, +21], ISSUE-124 agent-rollback [448 → 465, +17], ISSUE-123 analytics-truth [441 → 448, +7], ISSUE-122 inbox-collab [423 → 441, +18], ISSUE-121 retrieval-eval [397 → 423, +26])
 - `bunx tsc --noEmit` → 0 errors (project code)
 - `bun run lint` → 0 errors (20 pre-existing warnings: no-console in scripts + 2 known)
 - `bun run i18n:check` → 1743 AR = 1743 EN (ISSUE-125 knowledge-gaps strings [+10: gaps card title/note/empty/capped + 5 column labels + open action], 2026-11-20; earlier: ISSUE-124 version-history strings [+16])

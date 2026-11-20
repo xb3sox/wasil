@@ -81,41 +81,63 @@ export interface WebhookPayload {
 }
 
 /**
- * Signs and delivers an org event to every matching active webhook endpoint.
- * Fire-and-forget: a slow/failed receiver must never block the business
- * action that triggered it. Consecutive failures auto-deactivate an endpoint
- * at WEBHOOK_MAX_FAILS so dead URLs stop accumulating delivery cost.
+ * Enqueues an org event for delivery — ISSUE-126 (D38) transactional outbox.
+ *
+ * The event is PERSISTED FIRST (OutboxEvent row) and delivered by the
+ * worker's dispatcher (outbox.ts): a crash between the business commit and
+ * delivery can no longer silently drop the event, and failed dispatches
+ * retry with backoff. The pre-126 implementation was fire-and-forget HTTP
+ * with zero retries — any crash, timeout or deploy killed the event.
+ *
+ * Still fire-and-forget for callers (returns void, insert is logged on
+ * failure): the loss window is now one LOCAL indexed insert, not an HTTP
+ * round-trip. Same-transaction writes are available to callers that hold a
+ * tx by inserting the row directly (documented in D38 as the follow-up for
+ * the chat-engine call sites).
  */
 export function emitWebhooks(orgId: string, event: string, data: Record<string, unknown>): void {
-  void (async () => {
-    try {
-      const endpoints = await db.webhookEndpoint.findMany({
-        where: { orgId, active: true },
-      });
-      const matching = endpoints.filter((e) => {
-        try {
-          return (JSON.parse(e.events) as string[]).includes(event);
-        } catch {
-          return false;
-        }
-      });
-      await Promise.all(matching.map((endpoint) => deliver(orgId, endpoint, event, data)));
-    } catch (err) {
-      logError("[webhooks] emit failed", { err });
-    }
-  })();
+  // nextAttemptAt is passed EXPLICITLY (not left to the schema default): the
+  // Prisma-engine-evaluated default and a later query timestamp can collide
+  // at the same millisecond boundary, which the dispatcher's lte scan then
+  // misses. A JS-side Date is unambiguous, and the worker always runs ≥50ms
+  // behind the insert (poke debounce) anyway.
+  void db.outboxEvent
+    .create({
+      data: { orgId, event, payload: JSON.stringify(data), nextAttemptAt: new Date() },
+    })
+    .catch((err) => logError("[outbox] enqueue failed", { err }));
 }
 
-async function deliver(
+/** Endpoint shape deliverToEndpoint needs (subset of WebhookEndpoint). */
+export interface WebhookTarget {
+  id: string;
+  url: string;
+  secret: string;
+  failCount: number;
+}
+
+/**
+ * One signed delivery to one endpoint + failCount bookkeeping. Exported for
+ * the outbox dispatcher (jobs/outbox path) — same signing-time decryption,
+ * SSRF-guarded fetch, auto-quarantine and OBS-5 warn semantics as the
+ * pre-126 fire-and-forget path, byte-for-byte.
+ *
+ * `deliveryId` is the OutboxEvent row id on dispatched events (stable
+ * across retry passes so receivers can dedupe) and a fresh random id for
+ * manual test pings.
+ */
+export async function deliverToEndpoint(
   orgId: string,
-  endpoint: { id: string; url: string; secret: string; failCount: number },
+  endpoint: WebhookTarget,
   event: string,
   data: Record<string, unknown>,
-): Promise<void> {
+  deliveryId: string,
+  eventCreatedAt: Date,
+): Promise<number> {
   const body = JSON.stringify({
     event,
-    id: randomBytes(12).toString("hex"),
-    createdAt: new Date().toISOString(),
+    id: deliveryId,
+    createdAt: eventCreatedAt.toISOString(),
     data,
   });
   // Secret is encrypted at rest — decrypt ONLY here, in-memory, at signing
@@ -160,7 +182,7 @@ async function deliver(
       },
     });
     // OBS-5 (audit): auto-quarantine was silent — ops only noticed dead
-    // delivery when customers asked why integrations stopped. emitWebhooks
+    // delivery when customers asked why integrations stopped. dispatch
     // selects ACTIVE endpoints only, so this fires exactly once per endpoint
     // at the crossing (WEBHOOK_MAX_FAILS) delivery.
     if (failCount >= WEBHOOK_MAX_FAILS) {
@@ -174,6 +196,7 @@ async function deliver(
   } catch {
     /* best-effort bookkeeping */
   }
+  return status;
 }
 
 // ───────────────────────── In-app notifications ─────────────────────────

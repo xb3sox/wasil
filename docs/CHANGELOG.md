@@ -1,3 +1,35 @@
+## [ISSUE-126] — 2026-11-20 — Durable job queue + transactional outbox (CLOSED)
+
+- **Numbering note (R-2 M-2)**: the Stage-0 roadmap's "128" queue slot
+  shipped as ISSUE-126 — tracker next-free IDs win over roadmap table
+  numbers; recorded in the audit doc and the issue file.
+- **D38 ADR** (`docs/decisions/DECISIONS.md`): at-least-once job semantics
+  (attempts at claim, 5s×2ⁿ⁻¹ backoff cap 10min, maxAttempts → DEAD DLQ,
+  PermanentJobError immediate dead-letter, 5-minute visibility timeout for
+  crashed RUNNING rows) + outbox semantics (persist-first, stable row-id
+  delivery identity for receiver-side dedupe, all-failed-only retry
+  30s×2ⁿ⁻¹ cap 15min, deliveredAt = "removed from queue").
+- **Schema**: `Job` (app-minted monotonic ids — FIFO airtight inside one
+  millisecond, the multi-message WhatsApp payload-order law) + `OutboxEvent`
+  (backoff-gated dispatcher scan), both org-cascaded with covering indexes;
+  db:push applied to the live and test DBs.
+- **Migrated surfaces**: WhatsApp AI turns (post-ack `after()` drains →
+  `chat.turn` jobs — a crash after Meta's 200 can no longer lose the
+  visitor's answer); takeover auto-summary (best-effort `after()` →
+  in-transaction `conversation.summary` enqueue); `emitWebhooks`
+  (fire-and-forget HTTP → persist-first outbox; all call sites unchanged).
+- **Engine**: visitor message is find-or-create by `providerMessageId` —
+  a crashed attempt's partial work is resumed, not duplicated (partial
+  failure recovery pinned by test).
+- **Worker**: in-process poller from `instrumentation.ts` (3s interval +
+  debounced ~50ms enqueue poke, `JOBS_DISABLED=1` kill-switch, never-
+  overlapping ticks); retention sweeper prunes DONE jobs 7d / DEAD 30d /
+  delivered outbox 7d.
+- **Verification**: 512 passed / 2 todo (+26), i18n 1743=1743, tracker PASS;
+  live browser golden path — takeover → in-tx job → worker → real Arabic AI
+  summary rendered in the details pane; widget grounded+cited reply intact;
+  375 zero-overflow; zero console/page errors.
+
 ## [ISSUE-125] — 2026-11-20 — Knowledge-gap mining + R-1 review hygiene (CLOSED)
 
 - **Per-message escalation key**: `MessageMeta.escalationReason` — the raw,

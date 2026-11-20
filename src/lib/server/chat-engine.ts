@@ -195,13 +195,36 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
     // losing the customer's text on the exact threads a human is about to
     // answer (previously the HUMAN_HANDLING guard returned before the insert
     // and the message was silently dropped).
-    const visitorMsg = await db.message.create({
-      data: {
-        conversationId: conversation.id, orgId, senderType: "VISITOR", content: message,
-        deliveryStatus: "SENT", providerMessageId: params.waMessageId ?? null,
-        meta: JSON.stringify({ simulation: channel === "WHATSAPP_SIM" }),
-      },
-    });
+    //
+    // ISSUE-126 (D38): WhatsApp turns may be RE-EXECUTED by the job queue (a
+    // crash between this insert and generation, or a delivery replay) —
+    // find-or-create by providerMessageId keeps the row unique WITHOUT
+    // failing the retry: the earlier attempt's partial work is resumed, not
+    // duplicated. Widget/playground/API turns carry no provider id — the
+    // plain create path is byte-for-byte the previous behavior.
+    let visitorMsg = params.waMessageId
+      ? await db.message.findFirst({ where: { providerMessageId: params.waMessageId } })
+      : null;
+    if (visitorMsg && visitorMsg.conversationId !== conversation.id) {
+      // Redelivered turn whose message row lives on another thread — the
+      // only reachable source is a cascade race during retention. Continue
+      // on the thread that OWNS the message so the reply cannot strand.
+      // (Non-streaming WhatsApp turns: the pre-lock meta event is not
+      // consumed by the caller; widget turns never enter this branch.)
+      const owner = await db.conversation.findFirst({
+        where: { id: visitorMsg.conversationId, orgId },
+      });
+      if (owner) conversation = owner;
+    }
+    if (!visitorMsg) {
+      visitorMsg = await db.message.create({
+        data: {
+          conversationId: conversation.id, orgId, senderType: "VISITOR", content: message,
+          deliveryStatus: "SENT", providerMessageId: params.waMessageId ?? null,
+          meta: JSON.stringify({ simulation: channel === "WHATSAPP_SIM" }),
+        },
+      });
+    }
     // Inbound activity must reorder the thread in the inbox even when the AI
     // never replies (human-handling / provider-failure paths used to leave it stale).
     await db.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });

@@ -4,7 +4,7 @@ import { POST as whatsappPOST } from "@/app/api/webhooks/whatsapp/route";
 import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
 import { db } from "@/lib/db";
 import { buildRequest, callRoute, seedAgent, seedOrg, uniq } from "./helpers";
-import { drainAfterCallbacks } from "../setup/next-context";
+import { runWorkerTick } from "@/lib/server/jobs/worker";
 
 /**
  * ISSUE-012 integration suite — WhatsApp webhook REPLAY TOLERANCE
@@ -20,7 +20,8 @@ import { drainAfterCallbacks } from "../setup/next-context";
  *    dedupe are the documented backstops.
  * Chat engine mocked at the module boundary (ISSUE-031 constraint: AI calls
  * never exercised); signature verification, tenant routing and the seen-cache
- * all run REAL.
+ * all run REAL. ISSUE-126: turns are durable jobs — the drain became a worker
+ * tick (runWorkerTick executes the enqueued chat.turn jobs).
  */
 
 const chat = vi.hoisted(() => ({
@@ -98,7 +99,7 @@ describe("WhatsApp webhook — replay tolerance (ISSUE-012, webhook-replay.ts)",
       }),
     );
     expect(res.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
     expect(chat.runChatTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -119,7 +120,7 @@ describe("WhatsApp webhook — replay tolerance (ISSUE-012, webhook-replay.ts)",
       }),
     );
     expect(res.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
 
     expect(chat.runChatTurn).not.toHaveBeenCalled();
     // no state change — no contact continuity row for the stale sender
@@ -144,7 +145,7 @@ describe("WhatsApp webhook — replay tolerance (ISSUE-012, webhook-replay.ts)",
     expect(res1.status).toBe(200);
     const res2 = await postSigned(raw); // redelivery — cache hit, skipped before any lookup
     expect(res2.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
 
     expect(chat.runChatTurn).toHaveBeenCalledTimes(1);
   });
@@ -168,7 +169,7 @@ describe("WhatsApp webhook — replay tolerance (ISSUE-012, webhook-replay.ts)",
     expect(res.status).toBe(200);
     const res2 = await postSigned(garbage);
     expect(res2.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
 
     expect(chat.runChatTurn).toHaveBeenCalledTimes(2);
   });

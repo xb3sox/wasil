@@ -1,12 +1,11 @@
-import { NextRequest, after } from "next/server";
+import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { handleApiError, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
 import { toConversationDTO } from "@/lib/server/serialize";
-import { generateConversationSummary } from "@/lib/server/summary";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { createNotifications, emitWebhooks } from "@/lib/server/integrations";
-import { logError } from "@/lib/server/logger";
+import { enqueueJob } from "@/lib/server/jobs/enqueue";
 import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 
@@ -17,7 +16,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     const conv = await db.conversation.findUnique({ where: { id } });
     if (!conv || conv.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "المحادثة غير موجودة", 404);
 
-    // F-07 (audit): the takeover is three writes that must land together — a
+    // F-07 (audit): the takeover is four writes that must land together — a
     // partial commit (HUMAN mode without the join notice, or a notice without
     // the inbox bump) would leave the thread half-taken-over.
     //
@@ -27,6 +26,13 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     // path rolls back cleanly. Reassignment between staff on an active human
     // thread is ALLOWED by design (lead steals/absorbs a thread); RESOLVED is
     // the only terminal state the API refuses to resurrect.
+    //
+    // ISSUE-126 (D38): the auto handoff summary is enqueued INSIDE this
+    // transaction — the business change and the job land atomically, so a
+    // crash after commit can no longer lose the summary (the pre-126
+    // best-effort after() died with the process). Takeover latency stays at
+    // its DB-transaction cost; the worker pokes within ~50ms of commit and
+    // generates the summary without blocking the response.
     await db.$transaction(async (tx) => {
       const claim = await tx.conversation.updateMany({
         where: { id, orgId: ctx.orgId, status: { not: "RESOLVED" } },
@@ -45,6 +51,12 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       // otherwise the inbox (sorted by lastMessageAt) buries the thread a human
       // just took over.
       await tx.conversation.update({ where: { id }, data: { lastMessageAt: new Date() } });
+      await enqueueJob({
+        tx,
+        orgId: ctx.orgId,
+        type: "conversation.summary",
+        payload: { orgId: ctx.orgId, conversationId: id },
+      });
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id });
     // Funnel event (ISSUE-110 phase 7): staff accepted the handoff — the
@@ -52,18 +64,8 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     await emitAnalyticsEvent({ orgId: ctx.orgId, agentId: conv.agentId, eventType: "handoff_accepted", entityRef: id, metadata: { takenOverBy: ctx.userName } });
     createNotifications(ctx.orgId, [{ type: "ESCALATION", title: `${ctx.userName} استلم محادثة`, body: "تم إيقاف الردود الآلية لهذه المحادثة", resourceRef: id }]);
     emitWebhooks(ctx.orgId, "conversation.escalated", { conversationId: id, reason: "HUMAN_TAKEOVER", takenOverBy: ctx.userName });
-
-    // Chatbase-parity: auto handoff summary AFTER the takeover commits. `after()`
-    // runs post-response, so takeover latency stays at its DB-transaction cost;
-    // the full try/catch guarantees the takeover NEVER fails because of it — a
-    // summary is context enrichment, not part of the takeover contract.
-    after(async () => {
-      try {
-        await generateConversationSummary(id);
-      } catch (err) {
-        logError("[takeover] auto-summary failed", { err });
-      }
-    });
+    // (Auto summary runs as a durable job — enqueued inside the transaction
+    // above; the worker generates it post-commit without blocking the 200.)
 
     const fresh = await db.conversation.findUnique({
       where: { id },

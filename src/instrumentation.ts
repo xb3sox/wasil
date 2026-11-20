@@ -76,6 +76,15 @@ export async function register(): Promise<void> {
   if (typeof timer.unref === "function") timer.unref();
   installLifecycleHandlers(logger, { timers: [timer] });
   setTimeout(() => void tick(), BOOT_DELAY_MS).unref?.();
+
+  // ISSUE-126 (D38): durable job queue + outbox dispatcher worker. Same
+  // poller model as the retention sweep (proven here since ISSUE-034): a 3s
+  // unref'd interval + a debounced poke channel from enqueueJob, so fresh
+  // jobs run within ~50ms instead of a full interval. JOBS_DISABLED=1 boots
+  // a web-only instance. Fully inert in tests (never imported — suites drive
+  // runWorkerTick() explicitly against the throwaway DB).
+  const { startJobWorker } = await import("@/lib/server/jobs/worker");
+  startJobWorker();
 }
 
 /**

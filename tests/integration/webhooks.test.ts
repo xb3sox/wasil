@@ -3,7 +3,6 @@ import { GET as waVerifyGET, POST as whatsappPOST } from "@/app/api/webhooks/wha
 import { POST as billingWebhookPOST } from "@/app/api/billing/webhook/route";
 import { WHATSAPP_APP_SECRET, STRIPE_WEBHOOK_SECRET } from "@/lib/server/config";
 import { buildRequest, callRoute, jsonOf, uniqueIp } from "./helpers";
-import { drainAfterCallbacks } from "../setup/next-context";
 import { createHmac } from "node:crypto";
 
 /**
@@ -89,7 +88,6 @@ describe("WhatsApp webhook — X-Hub-Signature-256 gate (webhooks/whatsapp/route
       { scopeHeaders: {} },
     );
     expect(res.status).toBe(401);
-    await drainAfterCallbacks(); // after() is registered BEFORE the gate
   });
 
   it("rejects a WRONG signature with 401 — fail closed (line 119)", async () => {
@@ -107,7 +105,6 @@ describe("WhatsApp webhook — X-Hub-Signature-256 gate (webhooks/whatsapp/route
       { scopeHeaders: {} },
     );
     expect(res.status).toBe(401);
-    await drainAfterCallbacks();
   });
 
   it("accepts a VALID signature and fast-acks message-free payloads with 200", async () => {
@@ -122,7 +119,7 @@ describe("WhatsApp webhook — X-Hub-Signature-256 gate (webhooks/whatsapp/route
     );
     expect(res.status).toBe(200);
     await expect(jsonOf(res)).resolves.toEqual({ received: true });
-    await drainAfterCallbacks(); // no deferred turns — payload carried no messages
+    // ISSUE-126: no deferred work — message-free payloads enqueue zero jobs.
   });
 });
 

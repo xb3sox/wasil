@@ -4,10 +4,13 @@ import { POST as whatsappPOST } from "@/app/api/webhooks/whatsapp/route";
 import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
 import { db } from "@/lib/db";
 import { buildRequest, callRoute, jsonOf, seedAgent, seedOrg, uniq } from "./helpers";
-import { drainAfterCallbacks } from "../setup/next-context";
+import { runWorkerTick } from "@/lib/server/jobs/worker";
 
 /**
  * ISSUE-031 integration suite — WhatsApp inbound TENANT ROUTING.
+ * ISSUE-126: AI turns are durable jobs now — the drained after() callbacks
+ * became worker ticks (runWorkerTick executes the enqueued chat.turn jobs
+ * FIFO; the mocked chat-engine module is what the job handler sees).
  * Pins webhooks/whatsapp/route.ts:138-150: the tenant is resolved ONLY via
  * the promoted, indexed `phoneNumberId` column. The route's own comment
  * (route.ts:139-143) records the historical bug class: a "newest connection"
@@ -92,7 +95,7 @@ describe("WhatsApp webhook — tenant routing via phone_number_id (webhooks/what
     const resB = await postSigned(waPayload({ phoneNumberId: pnB, from: "966501110002", waMessageId: uniq("wamid") }));
     expect(resB.status).toBe(200);
 
-    await drainAfterCallbacks(); // both after() drains, payload order kept
+    await runWorkerTick(); // executes the enqueued chat.turn jobs, payload order kept
 
     expect(chat.runChatTurn).toHaveBeenCalledTimes(2);
     const turnA = chat.runChatTurn.mock.calls[0][0] as { orgId: string; channel: string; contactId: string };
@@ -118,7 +121,7 @@ describe("WhatsApp webhook — tenant routing via phone_number_id (webhooks/what
     const res = await postSigned(waPayload({ from: "966501110003", waMessageId: uniq("wamid") }));
     expect(res.status).toBe(200);
     await expect(jsonOf(res)).resolves.toEqual({ received: true });
-    await drainAfterCallbacks();
+    await runWorkerTick();
 
     // If the explicit-skip (route.ts:145) regressed into any fallback, a turn
     // would fire here — the historical misrouting bug.
@@ -140,7 +143,7 @@ describe("WhatsApp webhook — tenant routing via phone_number_id (webhooks/what
 
     const res = await postSigned(waPayload({ phoneNumberId: uniq("pn_unknown"), from: "966501110004", waMessageId: uniq("wamid") }));
     expect(res.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
 
     expect(chat.runChatTurn).not.toHaveBeenCalled();
     expect(await db.contact.count({ where: { phone: "+966501110004" } })).toBe(0);

@@ -101,7 +101,7 @@ exists; queue v1 is SQLite-backed — swap when multi-node), Langfuse/OTel
   recall ceiling).
 - D37 (with 126): procedures safety model — validated steps, approval gate,
   execution audit.
-- D38 (with 128): queue/outbox contract, DLQ, at-least-once semantics.
+- D38 (with 128): queue/outbox contract, DLQ, at-least-once semantics. [Renumbered: the roadmap's "128" slot shipped as ISSUE-126 — tracker next-free IDs win over roadmap table numbers; recorded in the 126 index row.]
 - D39 (with 014): Postgres migration runbook (migrations baseline first,
   cut-over second).
 

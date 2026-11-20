@@ -5,7 +5,7 @@ import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
 import { markReplaySeen, isStaleWaTimestamp, resetReplayCacheForTests, REPLAY_WINDOW_SEC } from "@/lib/server/webhook-replay";
 import { db } from "@/lib/db";
 import { buildRequest, callRoute, jsonOf, seedAgent, seedOrg, uniq } from "./helpers";
-import { drainAfterCallbacks } from "../setup/next-context";
+import { runWorkerTick } from "@/lib/server/jobs/worker";
 
 /**
  * ISSUE-012 integration suite — webhook replay tolerance + seen-id cache.
@@ -88,7 +88,7 @@ describe("WhatsApp webhook — replay tolerance + seen-id cache (ISSUE-012)", ()
     const res = await postSigned(raw);
     expect(res.status).toBe(200);
     await expect(jsonOf(res)).resolves.toEqual({ received: true });
-    await drainAfterCallbacks();
+    await runWorkerTick();
     expect(chat.runChatTurn).not.toHaveBeenCalled();
   });
 
@@ -97,7 +97,7 @@ describe("WhatsApp webhook — replay tolerance + seen-id cache (ISSUE-012)", ()
     const raw = waPayload({ phoneNumberId: pnId, from: "966502220002", waMessageId: uniq("wamid"), timestamp: String(freshSec) });
     const res = await postSigned(raw);
     expect(res.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
     expect(chat.runChatTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -105,7 +105,7 @@ describe("WhatsApp webhook — replay tolerance + seen-id cache (ISSUE-012)", ()
     const raw = waPayload({ phoneNumberId: pnId, from: "966502220003", waMessageId: uniq("wamid") });
     const res = await postSigned(raw);
     expect(res.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
     expect(chat.runChatTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -116,7 +116,7 @@ describe("WhatsApp webhook — replay tolerance + seen-id cache (ISSUE-012)", ()
 
     const first = await postSigned(raw);
     expect(first.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
     expect(chat.runChatTurn).toHaveBeenCalledTimes(1);
 
     // Identical redelivery — valid HMAC (same bytes), inside the tolerance
@@ -124,7 +124,7 @@ describe("WhatsApp webhook — replay tolerance + seen-id cache (ISSUE-012)", ()
     const second = await postSigned(raw);
     expect(second.status).toBe(200);
     await expect(jsonOf(second)).resolves.toEqual({ received: true });
-    await drainAfterCallbacks();
+    await runWorkerTick();
     expect(chat.runChatTurn).toHaveBeenCalledTimes(1); // NOT 2
   });
 
@@ -147,7 +147,7 @@ describe("WhatsApp webhook — replay tolerance + seen-id cache (ISSUE-012)", ()
     const raw = waPayload({ phoneNumberId: pnId, from: "966502220005", waMessageId, timestamp: String(freshSec) });
     const res = await postSigned(raw);
     expect(res.status).toBe(200);
-    await drainAfterCallbacks();
+    await runWorkerTick();
     expect(chat.runChatTurn).not.toHaveBeenCalled();
   });
 });

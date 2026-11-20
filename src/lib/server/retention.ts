@@ -40,6 +40,8 @@ export interface SweepResult {
   emailTokens: number;
   sessions: number;
   invitesExpired: number;
+  jobsPruned: number;
+  outboxPruned: number;
   durationMs: number;
 }
 
@@ -67,6 +69,8 @@ async function sweep(): Promise<SweepResult> {
     emailTokens: 0,
     sessions: 0,
     invitesExpired: 0,
+    jobsPruned: 0,
+    outboxPruned: 0,
     durationMs: 0,
   };
 
@@ -128,6 +132,23 @@ async function sweep(): Promise<SweepResult> {
   result.sessions = sessions.count;
   result.invitesExpired = invites.count;
 
+  // ISSUE-126 (D38): queue hygiene — completed jobs and delivered outbox
+  // events are operational residue, not business data. DONE rows prune at
+  // 7d; DEAD rows (the DLQ) are kept 30d for ops inspection; outbox rows
+  // follow deliveredAt (set for delivered AND dead-lettered events).
+  const DAY = 24 * 3600 * 1000;
+  const jobsDone = await db.job.deleteMany({
+    where: { status: "DONE", finishedAt: { lt: new Date(Date.now() - 7 * DAY) } },
+  });
+  const jobsDead = await db.job.deleteMany({
+    where: { status: "DEAD", finishedAt: { lt: new Date(Date.now() - 30 * DAY) } },
+  });
+  const outbox = await db.outboxEvent.deleteMany({
+    where: { deliveredAt: { lt: new Date(Date.now() - 7 * DAY) } },
+  });
+  result.jobsPruned = jobsDone.count + jobsDead.count;
+  result.outboxPruned = outbox.count;
+
   result.durationMs = Date.now() - started;
   if (
     result.conversations ||
@@ -139,7 +160,9 @@ async function sweep(): Promise<SweepResult> {
     result.analyticsEvents ||
     result.emailTokens ||
     result.sessions ||
-    result.invitesExpired
+    result.invitesExpired ||
+    result.jobsPruned ||
+    result.outboxPruned
   ) {
     logInfo("[retention] sweep", { result });
   }
