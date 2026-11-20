@@ -15,7 +15,7 @@ including D30 — bearer-fallback removal).
 | T3 | Webhook providers (Stripe, Meta) → API | Payloads are hostile until proven. Raw-byte HMAC signatures verified before parsing; 1 MB cap before buffering; replay tolerance (ISSUE-012). | `billing/webhook/route.ts`, `webhooks/whatsapp/route.ts`, `webhook-replay.ts` |
 | T4 | External API consumers → `/api/v1/messages` | Bearer `wasil_` API keys — hashed lookup, org + scope + suspension gate (`integrations.ts`, ISSUE-012). Separate credential family from dashboard sessions; unaffected by D30. | `integrations.ts` |
 | T5 | Internal jobs (cron) → API | Timing-safe `CRON_SECRET` compare; 404 on mismatch; disabled in production without a secret. | `cron/retention/route.ts:29-33` |
-| T6 | Preview iframe ↔ app | The embedded preview iframe is the SAME ORIGIN as the API: one gateway serves the app and the panel, all client fetches are relative paths (eslint-gated, D26 Gate 2), so iframe cookies are first-party. Consequence for session transport: §4. | gateway + `src/middleware.ts` |
+| T6 | Preview iframe ↔ app | The embedded preview iframe is the SAME ORIGIN as the API: one gateway serves the app and the panel, all client fetches are relative paths (eslint-gated, D26 Gate 2), so iframe cookies are first-party. Consequence for session transport: §4. | gateway + `src/proxy.ts` |
 
 ## 2. Session lifecycle
 
@@ -135,9 +135,9 @@ not duplicate it.
 | Residual | Why it stands | Tracked |
 |---|---|---|
 | No MFA recovery codes | Lost-device recovery = email password reset (§5 row 4), which requires mailbox access; recovery codes would add an offline second path | Future hardening |
-| CSP coverage is ISSUE-009's scope | Nonce-based CSP shipped there (`src/middleware.ts:33-37`); this model records, does not re-audit | ISSUE-009 |
+| CSP coverage is ISSUE-009's scope | Nonce-based CSP shipped there (`src/proxy.ts` (renamed from middleware.ts, ISSUE-119)); this model records, does not re-audit | ISSUE-009 |
 | Rate limits are ISSUE-010's scope | Login/reset/2FA/transfer limits exist per-route (`ratelimit-async.ts`); a global limit posture review belongs to ISSUE-010 | ISSUE-010 |
-| Login response body still carries the raw session token once | Response-shape compatibility; client no longer persists it (§4 residual 4) | Follow-up cleanup |
+| ~~Login response body still carries the raw session token~~ | RESOLVED (D30/ISSUE-115): login/register/demo-login return no token — httpOnly cookie only | Closed |
 | Cross-origin embedding (CHIPS) unsupported | Same-origin gateway covers the shipped preview; cross-origin embedders need cookie partitioning — new ADR (§4 residual 4) | Conditional ADR |
 | Bearer tokens remain valid for `/api/v1/*` API keys | Separate credential family (T4) with its own hashing/scoping — deliberately out of dashboard-session scope | ISSUE-012 |
 | Test-suite cookie shim mirrors (not runs) real Next cookie parsing | `tests/setup/next-context.ts:42-64` seeds the jar from the `cookie` header exactly like production parsing for the hex tokens used; exotic cookie values are not exercised | Acceptable |

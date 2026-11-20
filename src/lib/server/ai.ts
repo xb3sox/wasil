@@ -1,17 +1,14 @@
 import "server-only";
-import { chatCompleteStream, getZaiClient, type ChatMessage } from "./ai-provider";
+import { chatCompleteStream, type ChatMessage } from "./ai-provider";
 import { citationsOf, type RetrievedChunk } from "./rag";
 import { logError } from "./logger";
 import type { AgentDTO, MessageMeta, WidgetConfig, AgentActions, SseErrorCode } from "@/lib/types";
 
 /**
- * ZAI SDK client accessor — retained for existing consumers (summary.ts).
- * The lazy singleton lives in ai-provider.ts so the provider layer and this
- * accessor share one client instance.
+ * The zai() SDK accessor that used to live here was removed in ISSUE-121 —
+ * summary.ts (its last consumer) now routes through ai-provider.ts, so every
+ * completion in the app goes through the one adapter (breaker/retry/timeouts).
  */
-export async function zai() {
-  return getZaiClient();
-}
 
 export function detectLanguage(text: string): "ar" | "en" | "mixed" {
   const arabic = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
@@ -166,15 +163,31 @@ export interface AgentTurnContext {
   stream: boolean;
 }
 
-// Forwarded to OpenAI-compatible providers only; the zai payload is kept
-// byte-identical to the legacy call (which carried no temperature).
-const CHAT_TEMPERATURE = 0.7;
+// Fallback generation temperature when an agent carries no usable value.
+// ISSUE-121: the agent's OWN temperature (schema default 0.4, set in the
+// wizard and publish-validated) is now honored — it was stored but never
+// read, so every turn silently ran at the 0.7 below. Existing agents move
+// 0.7 → 0.4: better groundedness for support answers, and the value the
+// UI has been showing all along. Forwarded to OpenAI-compatible providers;
+// the zai payload stays byte-identical (legacy parity, ai-provider.ts).
+const CHAT_TEMPERATURE_FALLBACK = 0.7;
+
+function generationParams(agent: { temperature: number; model: string }): { temperature: number; model?: string } {
+  const t = Number(agent.temperature);
+  const temperature = Number.isFinite(t) && t >= 0 && t <= 2 ? t : CHAT_TEMPERATURE_FALLBACK;
+  // "auto" (the wizard default) → undefined → global AI_CHAT_MODEL. A
+  // concrete model is honored by OpenAI-compatible providers; the zai
+  // sandbox SDK ignores it (single platform model).
+  const model = agent.model && agent.model !== "auto" ? agent.model : undefined;
+  return { temperature, model };
+}
 
 // Resilience (60s establishment/idle timeouts, retries with backoff, circuit
 // breaker) now lives in ai-provider.ts around every completion call.
 
 export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<StreamEvent> {
   const system = buildSystemPrompt(ctx);
+  const { temperature, model } = generationParams(ctx.agent);
   // The system prompt travels as a 'system' message; ai-provider.ts maps it to
   // the role each provider expects ('assistant' first message for the zai SDK,
   // legacy parity) followed by conversation history and the new user message.
@@ -201,7 +214,8 @@ export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<Strea
       const teardown = new AbortController();
       const pumping = chatCompleteStream({
         messages,
-        temperature: CHAT_TEMPERATURE,
+        temperature,
+        model,
         signal: teardown.signal,
         onDelta: (d) => {
           pending.push(d);
@@ -240,7 +254,7 @@ export async function* runAgentTurn(ctx: AgentTurnContext): AsyncGenerator<Strea
       }
       if (failure) throw failure;
     } else {
-      const result = await chatCompleteStream({ messages, temperature: CHAT_TEMPERATURE });
+      const result = await chatCompleteStream({ messages, temperature, model });
       full = result.text;
       if (!full) throw new Error("empty completion");
       // emit in word chunks for a smooth typing feel

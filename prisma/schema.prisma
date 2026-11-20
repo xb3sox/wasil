@@ -198,7 +198,7 @@ model KnowledgeSource {
   id              String    @id @default(cuid())
   orgId           String
   agentId         String?
-  type            String // PDF | TXT | MD | DOCX | URL | FAQ | TEXT
+  type            String // URL | FAQ | TEXT (creatable today; PDF/DOCX/file types reserved for ISSUE-015)
   title           String
   location        String? // url or file reference
   status          String    @default("PENDING") // PENDING | PROCESSING | READY | FAILED
@@ -224,8 +224,8 @@ model KnowledgeChunk {
   agentId   String?
   idx       Int
   content   String
-  embedding String // JSON: sparse TF-IDF vector {term: weight}
-  embeddingModel String @default("tfidf-v1") // retrieval engine version — chunks with a stale model are skipped by retrieve() and re-embedded by reindexOrgStale
+  embedding String // JSON: bm25-v1 raw term-frequency map {term: count} (tfidf-v1 stored L2-normalized floats)
+  embeddingModel String @default("bm25-v1") // retrieval engine version — chunks with a stale model are skipped by retrieve() and re-embedded by reindexOrgStale (tfidf-v1 → bm25-v1, ISSUE-121)
   terms     Int      @default(0)
   hash      String
   createdAt DateTime @default(now())

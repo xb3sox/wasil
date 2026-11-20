@@ -26,6 +26,8 @@ describe("retrieve (rag.ts) — per-agent vector cache key", () => {
 
     const contentA = "عقد إيجار عقاري سنوي بدفعة شهرية ثابتة";
     const contentB = "بوليصة تأمين سيارات شاملة ضد الحوادث";
+    const embA = buildEmbedding(contentA);
+    const embB = buildEmbedding(contentB);
     await db.knowledgeChunk.create({
       data: {
         sourceId: srcA.id,
@@ -33,7 +35,8 @@ describe("retrieve (rag.ts) — per-agent vector cache key", () => {
         agentId: agentA.id,
         idx: 0,
         content: contentA,
-        embedding: JSON.stringify(buildEmbedding(contentA).vector),
+        embedding: JSON.stringify(embA.vector),
+        terms: embA.terms,
         hash: uniq("hashA"),
       },
     });
@@ -44,7 +47,8 @@ describe("retrieve (rag.ts) — per-agent vector cache key", () => {
         agentId: agentB.id,
         idx: 0,
         content: contentB,
-        embedding: JSON.stringify(buildEmbedding(contentB).vector),
+        embedding: JSON.stringify(embB.vector),
+        terms: embB.terms,
         hash: uniq("hashB"),
       },
     });

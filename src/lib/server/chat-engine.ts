@@ -237,7 +237,9 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       return;
     }
 
-    const retrieved = await retrieve(orgId, agentId, message, 6, 0.05);
+    // minScore follows retrieve()'s BM25 default (0.3): filters common-term
+    // noise while passing any rare/intersecting term match (ISSUE-121).
+    const retrieved = await retrieve(orgId, agentId, message, 6);
     const citations = citationsOf(retrieved);
     yield { type: "meta", conversationId: conversation.id, sources: citations };
 

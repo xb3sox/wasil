@@ -103,15 +103,15 @@ describe("chunkText (rag.ts:57)", () => {
   });
 });
 
-describe("buildEmbedding + cosine (rag.ts:76,90)", () => {
-  it("produces an L2-normalized sparse vector", () => {
+describe("buildEmbedding + cosine (rag.ts) — bm25-v1 contract (ISSUE-121)", () => {
+  it("produces RAW term-frequency counts (bm25-v1 storage format)", () => {
     const { vector, terms } = buildEmbedding("متجر عطور متجر فاخر");
-    const norm = Math.sqrt(Object.values(vector).reduce((s, v) => s + v * v, 0));
-    expect(norm).toBeCloseTo(1, 5);
-    expect(terms).toBeGreaterThan(0);
+    expect(vector["متجر"]).toBe(2); // raw count, NOT L2-normalized
+    expect(vector["عطور"]).toBe(1);
+    expect(terms).toBe(4);
   });
 
-  it("scores identical content at 1", () => {
+  it("scores identical content at 1 (cosine normalizes internally)", () => {
     const a = buildEmbedding("عروض العطور الفاخرة في المتجر");
     const b = buildEmbedding("عروض العطور الفاخرة في المتجر");
     expect(cosine(a.vector, b.vector)).toBeCloseTo(1, 5);

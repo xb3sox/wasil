@@ -70,6 +70,10 @@ export interface ChatCompleteOptions {
   messages: ChatMessage[];
   temperature: number;
   maxTokens?: number;
+  /** Per-call model override (ISSUE-121: Agent.model). "auto"/empty → the
+   *  global AI_CHAT_MODEL. Honored by OpenAI-compatible providers; the zai
+   *  sandbox SDK serves its single platform model and ignores it. */
+  model?: string;
   /** Cooperative cancellation; aborting surfaces as a TIMEOUT-class AIProviderError. */
   signal?: AbortSignal;
   /** Called once per streamed content delta, in arrival order. */
@@ -92,8 +96,8 @@ const BREAKER_FAILURE_THRESHOLD = 5; // consecutive failed attempts → open
 const BREAKER_OPEN_MS = 60_000; // open → half-open cooldown
 
 // ─────────────────────── ZAI client singleton ─────────────────────────
-// Moved verbatim from ai.ts (same lazy pattern, same client instance shared
-// with the exported zai() accessor so legacy consumers keep working).
+// Lazy singleton — the ONLY SDK client in the app (the old ai.ts zai()
+// accessor was removed in ISSUE-121; every completion goes through here).
 
 let _zai: Awaited<ReturnType<typeof ZAI.create>> | null = null;
 export async function getZaiClient() {
@@ -395,7 +399,7 @@ async function openaiAttempt(o: ChatCompleteOptions): Promise<ChatCompleteResult
   const base = (AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   const url = `${base}/chat/completions`;
   const body: Record<string, unknown> = {
-    model: AI_CHAT_MODEL || "gpt-4o-mini",
+    model: o.model || AI_CHAT_MODEL || "gpt-4o-mini",
     messages: o.messages, // "system" role passes through unchanged for OpenAI-compatible APIs
     temperature: o.temperature,
     stream: true,

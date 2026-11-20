@@ -3,7 +3,8 @@ import { logError } from "./logger";
 import { db } from "@/lib/db";
 import { HttpError } from "./http";
 import { retrieve, type RetrievedChunk } from "./rag";
-import { detectLanguage, zai } from "./ai";
+import { chatCompleteStream } from "./ai-provider";
+import { detectLanguage } from "./ai";
 import { API_ERROR_CODES } from "@/lib/types";
 
 /**
@@ -83,10 +84,15 @@ export function pickVisitorQuery(visitorContents: string[]): string {
 }
 
 /**
- * Thin wrapper over the z-ai chat completion using the exact calling pattern
- * of runAgentTurn (system prompt as the first 'assistant' message, thinking
- * disabled). Returns "" on any provider failure — callers own the failure
- * contract (502 for routes, silent catch inside after()).
+ * Provider-adapter completion (ISSUE-121 fix). Previously this called the
+ * z-ai SDK directly — bypassing ai-provider.ts — so under AI_PROVIDER=openai
+ * summaries/suggested-replies still hit the sandbox SDK with no circuit
+ * breaker, retries, or timeouts. Now every completion in the app goes
+ * through the one adapter. Non-streaming (no onDelta). Note: the adapter
+ * does not forward temperature/maxTokens to the zai SDK (documented
+ * byte-parity stance) — low summary temperatures apply to
+ * OpenAI-compatible providers. Returns "" on any provider failure —
+ * callers own the failure contract (502 for routes, silent catch in after()).
  */
 export async function chatComplete(opts: {
   system: string;
@@ -95,17 +101,15 @@ export async function chatComplete(opts: {
   temperature: number;
 }): Promise<string> {
   try {
-    const client = await zai();
-    const completion = await client.chat.completions.create({
+    const result = await chatCompleteStream({
       messages: [
-        { role: "assistant", content: opts.system },
+        { role: "system", content: opts.system },
         { role: "user", content: opts.user },
-      ] as never,
-      thinking: { type: "disabled" },
+      ],
       temperature: opts.temperature,
-      max_tokens: opts.maxTokens,
-    } as never);
-    return (completion.choices?.[0]?.message?.content ?? "").trim();
+      maxTokens: opts.maxTokens,
+    });
+    return result.text.trim();
   } catch (err) {
     logError("[summary] completion failed", { err });
     return "";

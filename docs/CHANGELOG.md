@@ -1,3 +1,49 @@
+## [ISSUE-121] — 2026-11-20 — AI foundation: BM25/IDF retrieval + eval harness + provider/params fixes (CLOSED)
+
+- **BM25/IDF retrieval (D36)**: replaced the IDF-less TF-cosine engine
+  (`tfidf-v1`) with Okapi BM25 (`bm25-v1`, k1=1.2/b=0.75, probabilistic IDF)
+  over the same Arabic normalization + bilingual expansion. Rare discriminative
+  terms now outrank corpus-common ones — the exact failure mode the old scorer
+  had. Live DB migrated via the reindex route (8/8 chunks, integer TF vectors
+  verified); citation "تطابق %" normalized to a bounded 0–100 scale.
+- **Retrieval eval harness (the D36 law)**: `tests/unit/retrieval-eval.test.ts`
+  — 17 golden queries (MSA, Saudi/Gulf dialect وش/وين/أبغى, tashkeel/tatweel
+  stress, EN→AR expansion, EN direct) at 17/17 hit@1, 3 must-MISS queries
+  blocked by the threshold, BM25 core unit pins, and a before/after legacy
+  comparison including an engineered IDF trap where legacy picks the wrong
+  document and BM25 picks the right one. Every future retrieval change gates
+  on this suite.
+- **Provider-correctness bug fixed**: `summary.ts` called the z-ai SDK
+  directly, bypassing `ai-provider.ts` — under `AI_PROVIDER=openai`,
+  handoff summaries and suggested replies hit the sandbox SDK with no circuit
+  breaker/retries/timeouts. All completions now go through the one adapter;
+  the redundant `zai()` accessor deleted.
+- **Agent generation params now real**: `Agent.temperature`/`model` were
+  stored + publish-validated but never read (hardcoded 0.7) — now honored
+  (clamped 0–2; "auto" model → global default; concrete models honored by
+  OpenAI-compatible providers). Existing agents move to their stored 0.4 —
+  the value the wizard has displayed all along.
+- **Honesty fixes**: TASKS.md SLICE-C no longer claims pdf-parse/mammoth
+  parsers that don't exist (file upload remains ISSUE-015); schema type
+  comment corrected; threat-model §7 stale rows resolved (D30 token claim,
+  middleware→proxy path); issue-014 model count 21→22.
+- **Verified**: `bun run verify` 423 passed / 2 todo (397 + 26 new), tsc
+  clean, lint 0 errors; live golden paths after reindex — AR "كم سعر الشحن
+  داخل الرياض؟" → grounded "20 ريالًا خلال 24 ساعة" with 6 citations in the
+  inbox, EN "how much is shipping to my address in Riyadh?" → grounded "20
+  SAR" via bilingual expansion; zero page/console errors, no overflow
+  (audit/issue-121-*.png ×5).
+
+## [ISSUE-120] — 2026-11-20 — Upgrade mission Stage 0: audit + roadmap (CLOSED)
+
+- 3 parallel read-only audit agents (AI intelligence · product capabilities ·
+  infrastructure & security) produced evidence-backed existing-vs-missing
+  matrices against the user's Chatbase-class upgrade mission. Verdict:
+  preserve the modular monolith; gaps are additive. Full deliverable in
+  `issues/closed/120-upgrade-mission-stage0-audit.md` — architecture
+  assessment, feature matrix, ranked tech debt + security risks, staged
+  roadmap (ISSUE-121…131 + existing open issues), recommended ADRs (D36
+  written; D37–D39 deferred to their issues), dependency/migration plan.
 ## [ISSUE-118] — 2026-11-19 — Global positioning pass 2: full-site excellence (CLOSED)
 
 - **Hero ↔ live-demo coherence (priority 1)**: the hero mock's shipping

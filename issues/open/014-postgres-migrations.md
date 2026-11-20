@@ -17,7 +17,7 @@ a committed migrations baseline, an env-switchable datasource (sqlite|postgres),
 a proven sqlite→pg data migration, and SQLite kept as the sandbox default.
 
 ## Current State & Identified Gap
-- `prisma/schema.prisma`: `provider = "sqlite"`, 21 models, orgId composite indexes;
+- `prisma/schema.prisma`: `provider = "sqlite"`, 22 models, orgId composite indexes;
   header comment documents JSON-as-String (SQLite limitation) via `src/lib/server/json.ts`.
 - `package.json` already has `db:migrate` (`prisma migrate dev`) and `db:reset`, but they
   cannot work meaningfully until a baseline exists; `db:push --accept-data-loss` is the
@@ -44,7 +44,7 @@ a proven sqlite→pg data migration, and SQLite kept as the sandbox default.
   deploy script for CI/prod shape.
 - `.env.example` — DATABASE_URL variants for both providers.
 **Do Not Modify:**
-- Model definitions, relations, or indexes (21 models stay byte-equivalent), the running
+- Model definitions, relations, or indexes (22 models stay byte-equivalent), the running
   dev DB (`db/custom.db` — never destructive against it), `src/lib/db.ts`,
   `scripts/dev-watchdog.sh`, ISSUE-004's `ci.yml` (coordinate the matrix there).
 
