@@ -117,7 +117,7 @@ export function AgentsView() {
         actions={
           canManage ? (
             <Button className="min-h-11 sm:min-h-9" onClick={() => setWizardOpen(true)}>
-              <Plus className="size-4" aria-hidden />
+              <Plus aria-hidden />
               {t("agents.newAgent")}
             </Button>
           ) : (
@@ -125,7 +125,7 @@ export function AgentsView() {
               <TooltipTrigger asChild>
                 <span tabIndex={-1} className="inline-block rounded-md">
                   <Button disabled className="min-h-11 sm:min-h-9">
-                    <Plus className="size-4" aria-hidden />
+                    <Plus aria-hidden />
                     {t("agents.newAgent")}
                   </Button>
                 </span>
@@ -209,7 +209,7 @@ export function AgentsView() {
             action={
               canManage ? (
                 <Button onClick={() => setWizardOpen(true)}>
-                  <Plus className="size-4" aria-hidden />
+                  <Plus aria-hidden />
                   {t("agents.newAgent")}
                 </Button>
               ) : undefined
@@ -356,7 +356,7 @@ function AgentCard({
                   aria-label={t("common.actions")}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <Ellipsis className="size-4" aria-hidden />
+                  <Ellipsis aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
@@ -402,7 +402,7 @@ function AgentCard({
               <TooltipTrigger asChild>
                 <span tabIndex={-1} className="inline-block rounded-md">
                   <Button variant="ghost" size="icon" className="size-11 sm:size-9" disabled aria-label={t("common.actions")}>
-                    <Ellipsis className="size-4" aria-hidden />
+                    <Ellipsis aria-hidden />
                   </Button>
                 </span>
               </TooltipTrigger>

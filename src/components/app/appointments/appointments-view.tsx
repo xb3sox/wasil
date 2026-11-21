@@ -259,7 +259,7 @@ export function AppointmentsView() {
                   title={t("biz.leads.openConversation")}
                   onClick={() => openConversation(a.conversationId as string)}
                 >
-                  <MessageSquare className="size-4 flip-rtl" aria-hidden />
+                  <MessageSquare className="flip-rtl" aria-hidden />
                 </Button>
               ) : null}
               {canAgent && transitions.length > 0 ? (
@@ -271,7 +271,7 @@ export function AppointmentsView() {
                       className="size-11 sm:size-9"
                       aria-label={`${t("biz.appointments.viewAria")} — ${a.service}`}
                     >
-                      <Ellipsis className="size-4" aria-hidden />
+                      <Ellipsis aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-44">
@@ -339,7 +339,7 @@ export function AppointmentsView() {
             aria-label={t("common.close")}
             onClick={dismissHint}
           >
-            <X className="size-4" aria-hidden />
+            <X aria-hidden />
           </Button>
         </Alert>
       ) : null}
@@ -534,7 +534,7 @@ function ApptSheetBody({
                     disabled={pending}
                     onClick={() => onTransition(s)}
                   >
-                    <ActionIcon status={s} className="size-4" />
+                    <ActionIcon status={s} />
                     {transitionLabel(s, t)}
                   </Button>
                 );
@@ -561,7 +561,7 @@ function ApptSheetBody({
             className="w-full"
             onClick={() => onOpenConversation(appt.conversationId as string)}
           >
-            <MessageSquare className="size-4 flip-rtl" aria-hidden />
+            <MessageSquare className="flip-rtl" aria-hidden />
             {t("biz.leads.openConversation")}
           </Button>
         </div>

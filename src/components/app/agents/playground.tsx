@@ -216,7 +216,7 @@ export function Playground({
                         title={t("agents.pgCopy")}
                         aria-label={t("agents.pgCopy")}
                       >
-                        <Copy className="size-3.5" aria-hidden />
+                        <Copy aria-hidden />
                       </Button>
                     </div>
                   </MessageScrollerItem>
@@ -270,7 +270,7 @@ export function Playground({
           <Tooltip>
             <TooltipTrigger asChild>
               <Button type="button" variant="ghost" size="icon" onClick={reset} className="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-9" aria-label={t("agents.pgNew")}>
-                <RotateCcw className="size-4" aria-hidden />
+                <RotateCcw aria-hidden />
               </Button>
             </TooltipTrigger>
             <TooltipContent>{t("agents.pgNew")}</TooltipContent>
@@ -297,12 +297,12 @@ export function Playground({
               title={t("agents.pgStop")}
               className="size-11 shrink-0 sm:size-9"
             >
-              <Square className="size-4" aria-hidden />
+              <Square aria-hidden />
               <span className="sr-only">{t("agents.pgStop")}</span>
             </Button>
           ) : (
             <Button type="button" size="icon" onClick={() => send()} disabled={!input.trim()} aria-label={t("agents.pgSend")} className="size-11 sm:size-9 shrink-0">
-              <SendHorizontal className="flip-rtl size-4" aria-hidden />
+              <SendHorizontal className="flip-rtl" aria-hidden />
               <span className="sr-only">{t("agents.pgSend")}</span>
             </Button>
           )}

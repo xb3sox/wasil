@@ -342,7 +342,7 @@ export function AnalyticsView() {
             aria-label={t("an.gapsOpen")}
             onClick={() => navigate("inbox", { conversationId: row.original.conversationId })}
           >
-            <ExternalLink className="size-4" aria-hidden />
+            <ExternalLink aria-hidden />
           </Button>
         ),
       },
@@ -379,7 +379,7 @@ export function AnalyticsView() {
                 disabled={exporting}
                 title={t("exports.exportHint")}
               >
-                {exporting ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
+                {exporting ? <Spinner className="size-4" /> : <Download aria-hidden />}
                 {t("exports.exportCsv")}
               </Button>
             ) : null}

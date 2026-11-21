@@ -171,7 +171,7 @@ export function InboxDetailsPane({
                       {summaryMut.isPending && summaryMut.variables === conv.id ? (
                         <Spinner className="size-3.5" />
                       ) : (
-                        <RotateCcw className="size-3.5" aria-hidden />
+                        <RotateCcw aria-hidden />
                       )}
                     </Button>
                   </TooltipTrigger>
@@ -213,7 +213,7 @@ export function InboxDetailsPane({
                   aria-label={t("chat.copyMessage")}
                   title={t("chat.copyMessage")}
                 >
-                  <Copy className="size-3.5" aria-hidden />
+                  <Copy aria-hidden />
                 </Button>
               </div>
             )}
@@ -247,7 +247,7 @@ export function InboxDetailsPane({
                   aria-label={t("chat.copyMessage")}
                   title={t("chat.copyMessage")}
                 >
-                  <Copy className="size-3.5" aria-hidden />
+                  <Copy aria-hidden />
                 </Button>
               </div>
             )}
@@ -647,7 +647,7 @@ function LabelPicker({
                             onDelete(l.id);
                           }}
                         >
-                          <Check className="size-4" aria-hidden />
+                          <Check aria-hidden />
                         </Button>
                         <Button
                           variant="ghost"
@@ -657,7 +657,7 @@ function LabelPicker({
                           aria-label={t("common.cancel")}
                           onClick={() => setConfirmDeleteId(null)}
                         >
-                          <X className="size-4" aria-hidden />
+                          <X aria-hidden />
                         </Button>
                       </span>
                     ) : (
@@ -670,7 +670,7 @@ function LabelPicker({
                         title={t("inbox.labelDelete")}
                         onClick={() => setConfirmDeleteId(l.id)}
                       >
-                        <Trash2 className="size-3.5" aria-hidden />
+                        <Trash2 aria-hidden />
                       </Button>
                     )
                   ) : null}

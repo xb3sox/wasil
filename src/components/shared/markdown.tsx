@@ -113,7 +113,8 @@ export function Markdown({
     <div
       className={cn(
         // Vertical rhythm between blocks; text color inherits the bubble.
-        "space-y-2 break-words text-inherit",
+        // Flex gap (ISSUE-045 law: gap-*, never space-y-*).
+        "flex flex-col gap-2 break-words text-inherit",
         "[&_a]:underline [&_a]:underline-offset-2",
         // Headings demoted to chat scale — never larger than body+2.
         "[&_h1]:text-base [&_h1]:font-bold [&_h2]:text-base [&_h2]:font-bold",

@@ -137,15 +137,16 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
   const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
 
   // CSS-swapped icons: both render, the class decides which shows — click uses
-  // resolvedTheme so the "system" choice flips to its opposite too.
+  // resolvedTheme so the "system" choice flips to its opposite too. No size-*
+  // on the icons (ISSUE-075): Button auto-sizes svg children to size-4.
   const themeIcons = (
     <>
-      <Sun className="size-4.5 dark:hidden" />
-      <Moon className="hidden size-4.5 dark:block" />
+      <Sun className="dark:hidden" />
+      <Moon className="hidden dark:block" />
     </>
   );
   // Same footprint placeholder shown pre-hydration (no icon flash/mismatch).
-  const themePlaceholder = <span className="size-4.5" aria-hidden />;
+  const themePlaceholder = <span className="size-4" aria-hidden />;
 
   const scrollTop = () => {
     // Covers the longest smooth glide (header→faq) so the header never
@@ -287,7 +288,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                 className="size-11 sm:size-9 lg:hidden"
                 aria-label={t("landing.a11yMainNav")}
               >
-                <Menu className="size-5" aria-hidden />
+                <Menu aria-hidden />
               </Button>
             </SheetTrigger>
             <SheetContent side={lang === "ar" ? "right" : "left"} className="w-80">

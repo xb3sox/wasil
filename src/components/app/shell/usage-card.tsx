@@ -97,7 +97,7 @@ export function UsageCard({
               onClick={onUpgrade}
               className="mt-2 w-full justify-center gap-1.5 border-warning/40 text-warning hover:bg-warning/10 hover:text-warning"
             >
-              <ArrowUpCircle className="size-3.5" aria-hidden />
+              <ArrowUpCircle aria-hidden />
               {t("usage.upgrade")}
             </Button>
           )}

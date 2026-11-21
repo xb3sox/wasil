@@ -495,7 +495,7 @@ export function InboxChatPane({
                           {suggestMut.isPending && suggestMut.variables === selectedId ? (
                             <Spinner className="size-4" />
                           ) : (
-                            <WandSparkles className="size-4" aria-hidden />
+                            <WandSparkles aria-hidden />
                           )}
                         </Button>
                       </TooltipTrigger>

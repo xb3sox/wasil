@@ -151,7 +151,7 @@ export default async function HelpPage() {
         <a
           href="mailto:support@wasil.ai"
           dir="ltr"
-          className="inline-block min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline sm:min-h-0"
+          className="inline-block min-h-11 font-medium text-primary underline-offset-4 hover:underline sm:min-h-0"
         >
           support@wasil.ai
         </a>

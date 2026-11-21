@@ -85,8 +85,11 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
                     <div className="flex items-center md:order-2 md:justify-center md:px-2 md:py-4">
                       <p className="text-xs font-medium text-muted-foreground">{t(row.labelKey)}</p>
                     </div>
-                    {/* Wasil cell — leading column in both locales. */}
-                    <div className="flex items-center gap-2 rounded-lg bg-primary/[0.035] px-3 py-2.5 dark:bg-primary/[0.06] md:order-1 md:rounded-none md:px-4 md:py-4">
+                    {/* Wasil cell — leading column in both locales. Single
+                        primary/[0.035] tint in BOTH themes (flat token law,
+                        ISSUE-045: no dark: color overrides — same grammar as
+                        final-cta's [0.04] panel). */}
+                    <div className="flex items-center gap-2 rounded-lg bg-primary/[0.035] px-3 py-2.5 md:order-1 md:rounded-none md:px-4 md:py-4">
                       {/* sr-only column name keeps the matrix semantics for
                           screen readers (no table element). */}
                       <span className="sr-only">{`${t("landing.cmpColWasil")}: `}</span>

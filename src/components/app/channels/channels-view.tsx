@@ -222,13 +222,13 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
                   disabled={!snippet}
                   onClick={copySnippet}
                 >
-                  <Copy className="size-4" aria-hidden />
+                  <Copy aria-hidden />
                 </Button>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <Button onClick={preview} disabled={!agent}>
-                  <MonitorPlay className="size-4" aria-hidden />
+                  <MonitorPlay aria-hidden />
                   {t("ch.preview")}
                 </Button>
               </div>

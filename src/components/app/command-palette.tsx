@@ -24,6 +24,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
+import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { can, useApp } from "@/lib/store";
 import { GROUP_LABEL, NAV, type NavItem } from "./shell/nav-config";
@@ -162,17 +163,20 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   );
 }
 
-/** Topbar trigger — outline button with the ⌘K hint (icon-only on mobile). */
+/** Topbar trigger — kit outline Button with the ⌘K hint (icon-only on mobile).
+ *  Was a hand-rolled <button> with a ring-2 focus ring; the kit Button owns
+ *  the focus ring (ring-3), transitions and svg auto-sizing now (ISSUE-075). */
 export function CommandPaletteTrigger({ onOpen }: { onOpen: () => void }) {
   const { t } = useI18n();
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
       onClick={onOpen}
       aria-keyshortcuts="Meta+K Control+K"
-      className="flex min-h-10 items-center gap-2 rounded-lg border bg-muted/40 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-9"
+      className="min-h-10 gap-2 bg-muted/40 px-2.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground sm:min-h-9"
     >
-      <Search className="size-4 shrink-0" aria-hidden />
+      <Search aria-hidden />
       <span className="hidden md:inline">{t("cmd.placeholder")}</span>
       {/* dir=ltr pins ⌘K — bidi scrambles the ⌘/K order inside RTL layout.
           No aria-label on the trigger: the rendered content (placeholder +
@@ -180,7 +184,7 @@ export function CommandPaletteTrigger({ onOpen }: { onOpen: () => void }) {
           ⌘K trips label-content-name-mismatch (ISSUE-128); the shortcut is
           also carried by aria-keyshortcuts. */}
       <Kbd className="hidden md:inline-flex" dir="ltr">⌘K</Kbd>
-    </button>
+    </Button>
   );
 }
 

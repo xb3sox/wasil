@@ -31,7 +31,7 @@ export function ChatHeader({
       <header className="shrink-0 bg-white">
         <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
           <div
-            className="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white"
+            className="flex size-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white"
             style={{ backgroundColor: config.color }}
             aria-hidden
           >
@@ -44,7 +44,7 @@ export function ChatHeader({
                 the dot is decorative brand tint, the copy is neutral AI-assisted. */}
             <p className={`flex items-center gap-1.5 text-xs ${CHROME.muted}`}>
               <span
-                className="inline-block h-1.5 w-1.5 rounded-full"
+                className="inline-block size-1.5 rounded-full"
                 style={{ backgroundColor: config.color }}
                 aria-hidden
               />
@@ -58,9 +58,9 @@ export function ChatHeader({
             disabled={!canDownload}
             aria-label={strings.saveTranscript}
             title={strings.saveTranscript}
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${CHROME.muted} transition-colors ${CHROME.hover} ${CHROME.hoverMuted} disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent`}
+            className={`flex size-11 shrink-0 items-center justify-center rounded-full ${CHROME.muted} transition-colors ${CHROME.hover} ${CHROME.hoverMuted} disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent`}
           >
-            <DownloadIcon className="h-[18px] w-[18px]" />
+            <DownloadIcon className="size-[18px]" />
             <span className="sr-only">{strings.saveTranscript}</span>
           </button>
           <button

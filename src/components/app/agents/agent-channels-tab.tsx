@@ -288,13 +288,13 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
                     onClick={() => removePrompt(i)}
                     aria-label={t("common.remove")}
                   >
-                    <X className="size-4" aria-hidden />
+                    <X aria-hidden />
                   </Button>
                 </div>
               ))}
             </div>
             <Button type="button" variant="outline" size="sm" onClick={addPrompt} disabled={prompts.length >= MAX_PROMPTS}>
-              <Plus className="size-4" aria-hidden />
+              <Plus aria-hidden />
               {t("widgetCfg.addPrompt")}
             </Button>
           </div>
@@ -408,7 +408,7 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
         title={t("agents.chEmbed")}
         actions={
           <Button variant="outline" size="sm" onClick={() => void copySnippet()}>
-            <Copy className="size-4" aria-hidden />
+            <Copy aria-hidden />
             {copied ? t("common.copied") : t("agents.chCopy")}
           </Button>
         }
@@ -448,7 +448,7 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
                     onClick={() => setOrigins((prev) => prev.filter((_, j) => j !== i))}
                     aria-label={t("common.remove")}
                   >
-                    <X className="size-4" aria-hidden />
+                    <X aria-hidden />
                   </Button>
                 </div>
                 {/* Inline error on the OFFENDING row (was a detached loop below). */}
@@ -466,7 +466,7 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
               disabled={origins.length >= 20}
               onClick={() => setOrigins((prev) => [...prev, { id: newRowId(), value: "" }])}
             >
-              <Plus className="size-4" aria-hidden />
+              <Plus aria-hidden />
               {t("agents.originsAdd")}
             </Button>
             <Button onClick={saveOrigins} disabled={!canManage || originsMut.isPending || (!originsDirty && origins.length > 0)}>

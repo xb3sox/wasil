@@ -318,7 +318,7 @@ export function SourceManager({
                 <span className="min-w-0 truncate">
                   {(agentsQ.data ?? []).find((a) => a.id === agentFilter)?.name ?? t("agents.smAllAgents")}
                 </span>
-                <ChevronsUpDown className="size-4 text-muted-foreground shrink-0" aria-hidden />
+                <ChevronsUpDown className="text-muted-foreground shrink-0" aria-hidden />
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
@@ -360,7 +360,7 @@ export function SourceManager({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="sm">
-                <Plus className="size-4" aria-hidden />
+                <Plus aria-hidden />
                 {t("agents.smAdd")}
               </Button>
             </DropdownMenuTrigger>
@@ -384,7 +384,7 @@ export function SourceManager({
             <TooltipTrigger asChild>
               <span tabIndex={-1} className="inline-block rounded-md">
                 <Button size="sm" disabled>
-                  <Plus className="size-4" aria-hidden />
+                  <Plus aria-hidden />
                   {t("agents.smAdd")}
                 </Button>
               </span>

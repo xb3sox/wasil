@@ -8,6 +8,7 @@ import { ArrowLeft, MailCheck } from "lucide-react";
 import { toast } from "sonner";
 import { AuthPanel, type AuthDeepLink } from "@/components/app/auth-panel";
 import { BrandMark } from "@/components/shared/brand-mark";
+import { Button } from "@/components/ui/button";
 import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { currentYear } from "./sections/shared";
@@ -78,14 +79,18 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
             </Link>
           </div>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
+            {/* Kit Button ghost — same grammar as the site-header's language
+                toggle (the identical control on the landing surface); local
+                text-muted-foreground keeps the quiet header-row hierarchy. */}
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setLang(lang === "ar" ? "en" : "ar")}
               aria-label={`${t("landing.langBtn")} — ${t("landing.a11yLang")}`}
-              className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="h-11 px-2 text-sm font-bold text-muted-foreground"
             >
               {t("landing.langBtn")}
-            </button>
+            </Button>
             <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label={t("brand")}>
               <BrandMark size={32} rounded="rounded-lg" />
             </Link>
@@ -118,14 +123,13 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
                   {acceptState === "done" ? (
                     <p className="text-sm font-medium text-success" role="status">{t("auth.inviteAccepted")}</p>
                   ) : (
-                    <button
-                      type="button"
+                    <Button
                       onClick={() => void acceptInvite()}
                       disabled={acceptState === "busy"}
-                      className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60 sm:min-h-10"
+                      className="min-h-11 w-full px-4 font-semibold sm:h-10"
                     >
                       {t("auth.inviteAcceptCta")}
-                    </button>
+                    </Button>
                   )}
                 </div>
               ) : (

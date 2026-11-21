@@ -191,7 +191,7 @@ export function HelpView() {
             <Accordion type="single" collapsible className="divide-y rounded-xl border bg-card">
               {hits.map(({ cat, faq }, i) => (
                 <AccordionItem key={i} value={`hit-${i}`} className="border-b-0">
-                  <p className="px-4 pt-3 text-3xs uppercase tracking-wide text-muted-foreground">
+                  <p className="px-4 pt-3 text-3xs uppercase tracking-wide text-muted-foreground rtl:tracking-normal">
                     {cat.title}
                   </p>
                   <AccordionTrigger className="px-4 pb-3.5 pt-1.5 text-start text-sm font-semibold hover:no-underline">

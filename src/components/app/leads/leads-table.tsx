@@ -212,7 +212,7 @@ export function LeadsTable({
                 disabled={deleteMut.isPending}
                 onClick={() => onRequestDelete(row.original)}
               >
-                <Trash2 className="size-4" aria-hidden />
+                <Trash2 aria-hidden />
               </Button>
             </div>
           ) : (

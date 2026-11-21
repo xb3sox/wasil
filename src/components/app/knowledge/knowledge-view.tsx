@@ -67,7 +67,7 @@ export function KnowledgeView() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button size="sm">
-          <Plus className="size-4" aria-hidden />
+          <Plus aria-hidden />
           {t("agents.smAdd")}
         </Button>
       </DropdownMenuTrigger>
@@ -184,7 +184,7 @@ function ReindexButton() {
   });
   const btn = (
     <Button variant="outline" size="sm" onClick={() => reindexMut.mutate()} disabled={reindexMut.isPending}>
-      {reindexMut.isPending ? <Spinner className="size-4" /> : <RefreshCcwDot className="size-4" aria-hidden />}
+      {reindexMut.isPending ? <Spinner className="size-4" /> : <RefreshCcwDot aria-hidden />}
       {t("agents.knReindex")}
     </Button>
   );

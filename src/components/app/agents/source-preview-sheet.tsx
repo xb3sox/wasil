@@ -95,7 +95,7 @@ export function SourcePreviewSheet({ previewId, onClose }: { previewId: string |
                     aria-label={`${t("agents.smCopyChunk")} ${fmtNumber(c.idx + 1, lang)}`}
                     title={t("agents.smCopyChunk")}
                   >
-                    <Copy className="size-3.5" aria-hidden />
+                    <Copy aria-hidden />
                   </Button>
                 </div>
                 <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{c.content}</p>

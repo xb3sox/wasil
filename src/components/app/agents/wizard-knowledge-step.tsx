@@ -176,7 +176,7 @@ export function KnowledgeStep({
                   onClick={() => onRemove(s.key)}
                   aria-label={t("common.remove")}
                 >
-                  <X className="size-3.5" aria-hidden />
+                  <X aria-hidden />
                 </Button>
               </li>
             ))}

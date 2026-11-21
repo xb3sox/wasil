@@ -44,7 +44,7 @@ function MeterError({ label, onRetry, retryText }: { label: string; onRetry: () 
     <div className="flex items-center justify-between gap-2 text-xs text-destructive" role="alert">
       <span className="min-w-0 truncate font-medium">{label}</span>
       <Button variant="outline" size="sm" className="h-11 px-2 sm:h-9" onClick={onRetry}>
-        <RefreshCw className="size-3" aria-hidden />
+        <RefreshCw aria-hidden />
         {retryText}
       </Button>
     </div>

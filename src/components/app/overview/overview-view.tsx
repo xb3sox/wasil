@@ -233,7 +233,7 @@ export function OverviewView() {
               </span>
               {canToggleChecklist ? (
                 <Button variant="ghost" size="icon" className="size-11 text-muted-foreground sm:size-9" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
-                  <EyeOff className="size-4" />
+                  <EyeOff aria-hidden />
                 </Button>
               ) : null}
             </div>
@@ -244,7 +244,7 @@ export function OverviewView() {
           </div>
           {allDone ? (
             <p className="flex items-center gap-2 py-2 text-sm font-medium text-success">
-              <CheckCircle2 className="size-5 fill-success/20 text-success" />
+              <CheckCircle2 className="size-5 fill-success/20 text-success" aria-hidden />
               {t("ov.allDone")}
             </p>
           ) : (
@@ -332,7 +332,7 @@ export function OverviewView() {
               <div className="flex flex-col items-center gap-2 sm:flex-row">
                 {can(activeRole, "AGENT_MANAGER") ? (
                   <Button onClick={() => navigate("agents")}>
-                    <Bot className="size-4" aria-hidden />
+                    <Bot aria-hidden />
                     {t("ov.heroCta")}
                   </Button>
                 ) : null}
@@ -343,7 +343,7 @@ export function OverviewView() {
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button variant="outline" disabled={seed.isPending}>
-                        {seed.isPending ? <Spinner className="size-4" /> : <Sparkles className="size-4" aria-hidden />}
+                        {seed.isPending ? <Spinner className="size-4" /> : <Sparkles aria-hidden />}
                         {t("ov.heroSeed")}
                       </Button>
                     </AlertDialogTrigger>
@@ -527,7 +527,7 @@ export function OverviewView() {
                     title={t("ov.noConversations")}
                     action={
                       <Button size="sm" onClick={() => navigate("inbox")}>
-                        <Inbox className="size-4" aria-hidden />
+                        <Inbox aria-hidden />
                         {t("ov.openInbox")}
                       </Button>
                     }

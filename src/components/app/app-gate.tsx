@@ -82,7 +82,7 @@ export function AppGate({ fallback }: { fallback?: React.ReactNode }) {
           <h2 className="mt-4 text-lg font-bold">{t("me.errorTitle")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{t("me.errorDesc")}</p>
           <Button className="mt-4" onClick={() => void refetch()}>
-            <RefreshCw className="size-4" aria-hidden />
+            <RefreshCw aria-hidden />
             {t("common.retry")}
           </Button>
         </div>

@@ -129,7 +129,7 @@ export function DataTab() {
             <TooltipTrigger asChild>
               <span tabIndex={-1} className="inline-block rounded-md">
                 <Button disabled>
-                  <Download className="size-4" aria-hidden />
+                  <Download aria-hidden />
                   {t("st.exportBtn")}
                 </Button>
               </span>
@@ -167,7 +167,7 @@ export function DataTab() {
           >
             <AlertDialogTrigger asChild>
               <Button variant="destructive">
-                <Trash2 className="size-4" aria-hidden />
+                <Trash2 aria-hidden />
                 {t("st.dangerConfirm")}
               </Button>
             </AlertDialogTrigger>
@@ -262,7 +262,7 @@ export function DataTab() {
                 <TooltipTrigger asChild>
                   <span tabIndex={-1} className="inline-block rounded-md">
                     <Button variant="destructive" disabled>
-                      <Trash2 className="size-4" aria-hidden />
+                      <Trash2 aria-hidden />
                       {t("st.dangerConfirm")}
                     </Button>
                   </span>

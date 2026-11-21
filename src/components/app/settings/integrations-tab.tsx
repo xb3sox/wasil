@@ -60,10 +60,10 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
             }
           }}
         >
-          <Copy className="size-4" aria-hidden />
+          <Copy aria-hidden />
         </Button>
         <Button variant="ghost" size="icon" className="size-11 sm:size-9" aria-label={t("common.close")} onClick={onDismiss}>
-          <X className="size-4" aria-hidden />
+          <X aria-hidden />
         </Button>
       </div>
       <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-primary">
@@ -259,7 +259,7 @@ export function IntegrationsTab() {
               ) : null}
             </Field>
             <Button type="submit" disabled={createKey.isPending}>
-              {createKey.isPending ? <Spinner /> : <KeyRound className="size-4" aria-hidden />}
+              {createKey.isPending ? <Spinner /> : <KeyRound aria-hidden />}
               {t("integrations.createKey")}
             </Button>
           </form>
@@ -327,7 +327,7 @@ export function IntegrationsTab() {
                               size="sm"
                               className="self-start text-muted-foreground hover:text-destructive sm:self-auto"
                             >
-                              <X className="size-3.5" aria-hidden />
+                              <X aria-hidden />
                               {t("integrations.revoke")}
                             </Button>
                           </AlertDialogTrigger>
@@ -367,7 +367,7 @@ export function IntegrationsTab() {
           <Dialog open={whOpen} onOpenChange={closeWh}>
             <DialogTrigger asChild>
               <Button size="sm" className="min-h-11 sm:min-h-8">
-                <Webhook className="size-4" aria-hidden />
+                <Webhook aria-hidden />
                 {t("integrations.addWebhook")}
               </Button>
             </DialogTrigger>
@@ -524,7 +524,7 @@ export function IntegrationsTab() {
                       onClick={() => openEditWebhook(w)}
                       aria-label={t("integrations.editWebhook")}
                     >
-                      <Pencil className="size-4" aria-hidden />
+                      <Pencil aria-hidden />
                     </Button>
                     <Button
                       variant="ghost"
@@ -536,7 +536,7 @@ export function IntegrationsTab() {
                       {testWebhook.isPending && testWebhook.variables === w.id ? (
                         <Spinner className="size-3.5" />
                       ) : (
-                        <Zap className="size-3.5" aria-hidden />
+                        <Zap aria-hidden />
                       )}
                       {t("integrations.test")}
                     </Button>
@@ -548,7 +548,7 @@ export function IntegrationsTab() {
                           className="size-11 text-muted-foreground hover:text-destructive sm:size-9"
                           aria-label={t("integrations.deleteWebhook")}
                         >
-                          <Trash2 className="size-4" aria-hidden />
+                          <Trash2 aria-hidden />
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>

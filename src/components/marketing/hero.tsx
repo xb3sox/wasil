@@ -97,7 +97,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 ? // Arabic: glyph density earns the xl step-up; leading
                   // stays loose so diacritics never collide.
                   "leading-[1.35] tracking-normal lg:text-5xl xl:text-6xl"
-                : "leading-[1.15] tracking-tight lg:text-[3.375rem] xl:text-[3.75rem]",
+                : "leading-[1.15] tracking-tight lg:text-[3.375rem] xl:text-6xl",
             )}
             style={{ animationDelay: "0.08s" }}
           >

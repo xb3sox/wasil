@@ -221,11 +221,8 @@ export function NightBand() {
                 24/7
               </p>
               <h2
-                className={cn(
-                  "mt-3 text-3xl font-bold text-balance md:text-4xl",
-                  // Same AR type-scale law as SectionHead's h2.
-                  isAr && "tracking-tight rtl:tracking-normal",
-                )}
+                // Same AR type-scale law as SectionHead's h2.
+                className="mt-3 text-3xl font-bold text-balance tracking-tight md:text-4xl rtl:tracking-normal"
                 style={{ color: "var(--night-ink)" }}
               >
                 {t("landing.nightTitle")}
@@ -248,7 +245,13 @@ export function NightBand() {
                       type="button"
                       className="flex w-full items-center gap-4 rounded-lg px-1.5 py-0.5 text-start transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--night-teal)]"
                       style={{
-                        background: active === i ? "oklch(0.75 0.1 185 / 0.07)" : "transparent",
+                        // Night-teal hover tint — token via color-mix (ISSUE-045
+                        // law: no hardcoded color literals), alpha-matched to the
+                        // old inline oklch(0.75 0.1 185 / 0.07).
+                        background:
+                          active === i
+                            ? "color-mix(in oklab, var(--night-teal) 7%, transparent)"
+                            : "transparent",
                       }}
                       onMouseEnter={() => setActive(i)}
                       onMouseLeave={() => setActive(null)}
@@ -261,7 +264,8 @@ export function NightBand() {
                         className="shrink-0 rounded-md px-2 py-1 font-mono text-xs font-bold tabular-nums"
                         style={{
                           color: "var(--night-teal)",
-                          background: "oklch(0.75 0.1 185 / 0.1)",
+                          // Token-derived chip tint (same color-mix law).
+                          background: "color-mix(in oklab, var(--night-teal) 10%, transparent)",
                         }}
                       >
                         {m.at}

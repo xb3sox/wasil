@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/message-scroller";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Marker, MarkerContent } from "@/components/ui/marker";
+import { Spinner } from "@/components/ui/spinner";
 import { Markdown } from "@/components/shared/markdown";
 import { CHROME } from "./chat-chrome";
 import { ThumbIcon, TypingDots } from "./chat-icons";
@@ -172,12 +173,12 @@ export function ChatMessages({
                           disabled={!!m.rating}
                           aria-pressed={m.rating === "UP"}
                           onClick={() => onRate(m.key, m.serverId!, "UP")}
-                          className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:cursor-default sm:h-9 sm:w-9 ${
+                          className={`flex size-11 items-center justify-center rounded-full transition-colors disabled:cursor-default sm:size-9 ${
                             m.rating === "UP" ? CHROME.onBrand : `${CHROME.placeholder} ${CHROME.hover} ${CHROME.hoverSecondary}`
                           }`}
                           style={m.rating === "UP" ? { backgroundColor: config.color } : undefined}
                         >
-                          <ThumbIcon className="h-3.5 w-3.5" />
+                          <ThumbIcon className="size-3.5" />
                         </button>
                         <button
                           type="button"
@@ -186,12 +187,12 @@ export function ChatMessages({
                           disabled={!!m.rating}
                           aria-pressed={m.rating === "DOWN"}
                           onClick={() => onRate(m.key, m.serverId!, "DOWN")}
-                          className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:cursor-default sm:h-9 sm:w-9 ${
+                          className={`flex size-11 items-center justify-center rounded-full transition-colors disabled:cursor-default sm:size-9 ${
                             m.rating === "DOWN" ? CHROME.onBrand : `${CHROME.placeholder} ${CHROME.hover} ${CHROME.hoverSecondary}`
                           }`}
                           style={m.rating === "DOWN" ? { backgroundColor: config.color } : undefined}
                         >
-                          <ThumbIcon down className="h-3.5 w-3.5" />
+                          <ThumbIcon down className="size-3.5" />
                         </button>
                       </div>
                     )}
@@ -217,7 +218,7 @@ export function ChatMessages({
                             rows={2}
                             maxLength={500}
                             dir="auto"
-                            className={`min-h-11 w-full resize-none rounded-xl border px-3 py-2 text-sm leading-relaxed outline-none ${CHROME.border} ${CHROME.fieldBg} ${CHROME.heading} placeholder:text-gray-500 focus:border-gray-300 focus:ring-2 focus:ring-gray-200`}
+                            className={`min-h-11 w-full resize-none rounded-xl border px-3 py-2 text-base leading-relaxed outline-none ${CHROME.border} ${CHROME.fieldBg} ${CHROME.heading} ${CHROME.fieldPlaceholder} ${CHROME.fieldFocus} ${CHROME.fieldRing}`}
                           />
                           <button
                             type="button"
@@ -227,10 +228,10 @@ export function ChatMessages({
                             style={{ backgroundColor: config.color }}
                           >
                             {notePending.has(m.key) ? (
-                              <span
-                                className="size-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white"
-                                aria-hidden
-                              />
+                              // Kit Spinner (Loader2) — the same glyph every
+                              // pending button in the product shows; the old
+                              // hand-rolled border-ring was the one outlier.
+                              <Spinner className="size-3.5" aria-hidden />
                             ) : null}
                             {strings.send}
                           </button>

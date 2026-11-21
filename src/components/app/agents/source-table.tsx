@@ -91,7 +91,7 @@ function SourceTitleCell({ source, onPreview }: { source: KnowledgeSourceDTO; on
         <div className="mt-2">
           <StatusBadge status={source.status} />
         </div>
-        <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+        <div className="mt-2 flex flex-col gap-0.5 text-xs text-muted-foreground">
           {/* Size + updated lines reuse the table's size/updated column logic. */}
           <p className="tabular-nums">
             {typeof source.charCount === "number"
@@ -237,14 +237,14 @@ export function SourceTable({
                   aria-label={t("agents.smReprocess")}
                   title={t("agents.smReprocess")}
                 >
-                  <RotateCcw className="size-4" aria-hidden />
+                  <RotateCcw aria-hidden />
                 </Button>
               ) : null}
               {canManage ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" className="size-11 sm:size-9" aria-label={t("common.actions")}>
-                      <Ellipsis className="size-4" aria-hidden />
+                      <Ellipsis aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-40">
@@ -268,7 +268,7 @@ export function SourceTable({
                   <TooltipTrigger asChild>
                     <span tabIndex={-1} className="inline-block rounded-md">
                       <Button variant="ghost" size="icon" className="size-11 sm:size-9" disabled aria-label={t("common.actions")}>
-                        <Ellipsis className="size-4" aria-hidden />
+                        <Ellipsis aria-hidden />
                       </Button>
                     </span>
                   </TooltipTrigger>

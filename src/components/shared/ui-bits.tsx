@@ -347,7 +347,10 @@ export function TableSkeleton({
   ariaLabel?: string;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border bg-card" aria-busy="true">
+    // Radius matches the DataTable scroll wrapper (rounded-lg) — the skeleton
+    // swaps in/out of the SAME slot as the loaded table, so a larger corner
+    // read as a radius jump on settle (ISSUE-107 P2-1 companion fix).
+    <div className="overflow-hidden rounded-lg border bg-card" aria-busy="true">
       <Table aria-label={ariaLabel}>
         <TableHeader>
           <TableRow>

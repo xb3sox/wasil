@@ -151,15 +151,14 @@ export function ContactsView() {
         ) : null}
       </div>
 
-      {/* Search — kit InputGroup (ISSUE-101 B1); the 44px mobile group height
-          is preserved via min-h-11 + a h-full input (clear chip refocuses the
-          query only — focus stays on the field). */}
-      <InputGroup className="max-w-sm min-h-11 sm:h-9">
+      {/* Search — kit InputGroup (ISSUE-101 B1) with default kit geometry
+          (same as leads/agents/inbox/help search boxes — the kit owns the
+          box, no per-view height override). */}
+      <InputGroup className="max-w-sm">
         <InputGroupAddon align="inline-start">
           <Search aria-hidden />
         </InputGroupAddon>
         <InputGroupInput
-          className="h-full"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={t("contacts.searchPh")}
@@ -452,7 +451,7 @@ function ContactSheetBody({
                           onClick={() => onOpenConversation(conv.id)}
                           aria-label={`${t("contacts.openInInbox")}: ${conv.title || ""}`}
                         >
-                          <Inbox className="size-4" aria-hidden />
+                          <Inbox aria-hidden />
                           <span className="hidden sm:inline">{t("contacts.openInInbox")}</span>
                         </Button>
                       </div>

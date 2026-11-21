@@ -166,7 +166,7 @@ export function LeadsView() {
               disabled={exporting || leads.length === 0}
               title={t("exports.exportHint")}
             >
-              {exporting ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden />}
+              {exporting ? <Spinner className="size-4" /> : <Download aria-hidden />}
               {t("exports.exportCsv")}
             </Button>
             {canAgent && (

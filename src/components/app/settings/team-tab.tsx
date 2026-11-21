@@ -143,7 +143,7 @@ export function TeamTab() {
           <Dialog open={inviteOpen} onOpenChange={closeInvite}>
             <DialogTrigger asChild>
               <Button size="sm" className="min-h-11 sm:min-h-8">
-                <UserPlus className="size-4" aria-hidden />
+                <UserPlus aria-hidden />
                 {t("st.invite")}
               </Button>
             </DialogTrigger>
@@ -173,7 +173,7 @@ export function TeamTab() {
                           }
                         }}
                       >
-                        <Copy className="size-4" />
+                        <Copy aria-hidden />
                       </Button>
                     </div>
                     {/* kbd hint — the copy button is not the only path. */}
@@ -341,7 +341,7 @@ export function TeamTab() {
                                 aria-label={t("st.transferAction")}
                                 title={t("st.transferAction")}
                               >
-                                <KeyRound className="size-4" aria-hidden />
+                                <KeyRound aria-hidden />
                               </Button>
                             </AlertDialogTrigger>
                             <AlertDialogContent>
@@ -366,7 +366,7 @@ export function TeamTab() {
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-destructive sm:size-9" aria-label={t("st.removeMember")}>
-                              <Trash2 className="size-4" aria-hidden />
+                              <Trash2 aria-hidden />
                             </Button>
                           </AlertDialogTrigger>
                           <AlertDialogContent>
@@ -441,7 +441,7 @@ export function TeamTab() {
                           className="text-muted-foreground hover:text-destructive"
                           disabled={revoke.isPending}
                         >
-                          <X className="size-3.5" aria-hidden />
+                          <X aria-hidden />
                           {t("st.revoke")}
                         </Button>
                       </AlertDialogTrigger>

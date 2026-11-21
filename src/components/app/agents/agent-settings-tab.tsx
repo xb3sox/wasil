@@ -209,7 +209,7 @@ export function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyCh
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button variant="destructive" size="sm" className="mt-3" disabled={!canManage || removeMut.isPending}>
-              {removeMut.isPending ? <Spinner /> : <Trash2 className="size-4" aria-hidden />}
+              {removeMut.isPending ? <Spinner /> : <Trash2 aria-hidden />}
               {t("agents.dangerDelete")}
             </Button>
           </AlertDialogTrigger>

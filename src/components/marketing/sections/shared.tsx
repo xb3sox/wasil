@@ -136,7 +136,6 @@ export function SectionHead({
   title,
   sub,
   align = "center",
-  variant: _variant = "pill",
 }: {
   eyebrow: string;
   title: string;
@@ -144,11 +143,6 @@ export function SectionHead({
   /** "start" = editorial layouts (showcase, proof band) — head reads from the
       inline-start edge; "center" is the classic stacked-section head. */
   align?: "center" | "start";
-  /** ACCEPTED BUT IGNORED (ISSUE-127 P9 minimal pass): every section now
-      shares ONE head grammar — the typographic eyebrow below. Kept in the
-      type so existing `variant="editorial"` call sites stay valid while
-      they are cleaned up; remove once no caller passes it. */
-  variant?: "pill" | "editorial";
 }) {
   const { lang } = useI18n();
   return (
@@ -169,12 +163,10 @@ export function SectionHead({
       <p className={cn("text-primary", lang === "ar" ? "text-xs font-bold" : "telemetry")}>
         {eyebrow}
       </p>
-      <h2
-        className={cn(
-          "mt-3 text-3xl font-bold text-balance md:text-4xl",
-          lang === "ar" && "rtl:tracking-normal tracking-tight",
-        )}
-      >
+      {/* tracking-tight pairs with rtl:tracking-normal on every display
+          heading page-wide (hero h1, final-cta h2, StatTile values, legal
+          h1) — the AR branch keeps natural glyph spacing in RTL. */}
+      <h2 className="mt-3 text-3xl font-bold text-balance tracking-tight md:text-4xl rtl:tracking-normal">
         {title}
       </h2>
       {sub ? (

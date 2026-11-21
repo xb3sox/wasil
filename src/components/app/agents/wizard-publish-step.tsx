@@ -115,7 +115,7 @@ export function WizardPublishStep({
                 aria-label={t("agents.copyLink")}
                 title={t("agents.copyLink")}
               >
-                <Copy className="size-3.5" aria-hidden />
+                <Copy aria-hidden />
               </Button>
             </ItemActions>
           </Item>
@@ -127,7 +127,7 @@ export function WizardPublishStep({
       {/* Optional next step (ISSUE-107 P2-7) — the guided WhatsApp linking
           lives in Channels; the sandbox state is disclosed there. */}
       <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={onConnectWhatsApp}>
-        <MessageCircle className="size-4" aria-hidden />
+        <MessageCircle aria-hidden />
         {t("agents.pubConnectWa")}
       </Button>
     </div>

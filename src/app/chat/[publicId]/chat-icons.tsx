@@ -33,7 +33,7 @@ export function TypingDots({ color }: { color: string }) {
   return (
     <span className="flex items-center gap-1 py-1" aria-hidden>
       {[0, 1, 2].map((i) => (
-        <span key={i} className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: color, opacity: 0.55 }} />
+        <span key={i} className="typing-dot size-2 rounded-full" style={{ backgroundColor: color, opacity: 0.55 }} />
       ))}
     </span>
   );

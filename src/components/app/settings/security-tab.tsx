@@ -127,7 +127,7 @@ export function SecurityTab() {
                   aria-label={t("authfix.sessRevoke")}
                   disabled={revokeM.isPending && revokeM.variables === row.original.id}
                 >
-                  <Trash2 className="size-4" aria-hidden />
+                  <Trash2 aria-hidden />
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
@@ -273,7 +273,7 @@ export function SecurityTab() {
               <p className="text-sm text-muted-foreground">{t("authfix.verifyDesc")}</p>
             </div>
             <Button variant="outline" size="sm" disabled={resendBusy} onClick={resendVerification} className="shrink-0">
-              {resendBusy ? <Spinner className="size-3.5" /> : <MailCheck className="size-3.5" />}
+              {resendBusy ? <Spinner className="size-3.5" /> : <MailCheck />}
               {t("authfix.verifyResend")}
             </Button>
           </div>
@@ -417,7 +417,7 @@ export function SecurityTab() {
                       toast.error(t("common.error"), { description: t("agents.clipboardFail") });
                     }
                   }}>
-                    <Copy className="size-4" aria-hidden />
+                    <Copy aria-hidden />
                   </Button>
                 </div>
               </div>

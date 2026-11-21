@@ -118,13 +118,13 @@ export default function ChatClient({
     [config.color, isVeryLight],
   );
   const assistantBorder = useMemo(
-    () => (isVeryLight ? "#e5e7eb" : `color-mix(in srgb, ${config.color} 24%, #ffffff)`),
+    () => (isVeryLight ? CHROME.assistantHairline : `color-mix(in srgb, ${config.color} 24%, #ffffff)`),
     [config.color, isVeryLight],
   );
   const safeConfig = useMemo<SharePageConfig>(
     () =>
       isVeryLight
-        ? { ...config, color: `color-mix(in srgb, ${config.color} 40%, #111827)` }
+        ? { ...config, color: `color-mix(in srgb, ${config.color} 40%, ${CHROME.brandDarkMix})` }
         : config,
     [config, isVeryLight],
   );

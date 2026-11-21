@@ -106,7 +106,7 @@ export function NotificationsBell({
                     {Array.from({ length: 3 }).map((_, i) => (
                       <div key={i} className="flex items-start gap-2.5 px-1 py-2">
                         <Skeleton className="mt-0.5 size-7 shrink-0 rounded-lg" />
-                        <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                           <Skeleton className="h-3.5 w-3/4" />
                           <Skeleton className="h-3 w-full" />
                           <Skeleton className="h-2.5 w-1/3" />

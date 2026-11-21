@@ -4,6 +4,7 @@
 // Streaming and state live in the parent.
 
 import * as React from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { CHROME } from "./chat-chrome";
 import { SendIcon, UsersIcon } from "./chat-icons";
 import type { SessionInfo, SharePageConfig } from "./chat-session";
@@ -74,7 +75,7 @@ export function ChatComposer({
                 <button
                   type="button"
                   onClick={onReconnect}
-                  className="rounded-full border border-amber-200 bg-white px-3 py-1 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${CHROME.warningButton}`}
                 >
                   {strings.reconnect}
                 </button>
@@ -141,7 +142,7 @@ export function ChatComposer({
                     disabled={!session || sending}
                     // Focus ring picks up the agent's brand color through the
                     // ring-color custom property — always visible, never placeholder-only.
-                    className={`max-h-28 min-h-11 flex-1 resize-none rounded-2xl ${CHROME.border} ${CHROME.fieldBg} px-4 py-2.5 text-base leading-relaxed ${CHROME.heading} outline-none transition-colors placeholder:text-gray-500 ${CHROME.fieldFocus} focus:ring-2 disabled:opacity-60`}
+                    className={`max-h-28 min-h-11 flex-1 resize-none rounded-2xl ${CHROME.border} ${CHROME.fieldBg} px-4 py-2.5 text-base leading-relaxed ${CHROME.heading} outline-none transition-colors ${CHROME.fieldPlaceholder} ${CHROME.fieldFocus} focus:ring-2 disabled:opacity-60`}
                     style={{ "--tw-ring-color": config.color } as React.CSSProperties}
                     dir="auto"
                   />
@@ -156,15 +157,13 @@ export function ChatComposer({
                   type="submit"
                   aria-label={strings.send}
                   disabled={!session || sending || !input.trim()}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-white transition-opacity disabled:opacity-40"
                   style={{ backgroundColor: config.color }}
                 >
-                  {/* WAVE-D: in-flight turns swap the glyph for a CSS spinner. */}
+                  {/* WAVE-D: in-flight turns swap the glyph for the kit Spinner
+                      (Loader2) — the same pending-button glyph as the app. */}
                   {sending ? (
-                    <span
-                      className="size-5 animate-spin rounded-full border-2 border-white/40 border-t-white"
-                      aria-hidden
-                    />
+                    <Spinner className="size-5" aria-hidden />
                   ) : (
                     <SendIcon className="size-5 flip-rtl" />
                   )}

@@ -64,12 +64,14 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
         {/* Trial banner (REV-C R2) — replaces the TRIAL card. One honest
             line (14 days, no card, then pick — matching faqA6 exactly); the
             soft primary tint keeps it subordinate to the ladder below.
+            Single [0.04] tint in BOTH themes (flat token law, ISSUE-045 —
+            final-cta's identical panel grammar carries no dark: override).
             The banner's own "Start free" button is gone (ISSUE-127 P9):
             its label duplicated this line's "14 days free" AND the hero's
             primary CTA — the ladder's card CTAs directly below carry the
             signup action, so the strip now reads as a disclosure, not a
             second decision row. */}
-        <Reveal className="mt-10 flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/[0.04] px-6 py-5 dark:bg-primary/10">
+        <Reveal className="mt-10 flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/[0.04] px-6 py-5">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <Timer className="size-5" aria-hidden />
           </span>

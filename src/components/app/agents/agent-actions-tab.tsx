@@ -270,7 +270,7 @@ export function ActionsTab({ agent, canManage, invalidate, onDirtyChange }: { ag
               onClick={addCa}
               disabled={!canManage || customActions.length >= MAX_CUSTOM_ACTIONS}
             >
-              <Plus className="size-4" aria-hidden />
+              <Plus aria-hidden />
               {t("wactions.caAdd")}
             </Button>
             {customActions.length >= MAX_CUSTOM_ACTIONS ? (
@@ -397,7 +397,7 @@ function CustomActionCard({
           disabled={!canManage}
           aria-label={t("wactions.caDelete")}
         >
-          <Trash2 className="size-4" aria-hidden />
+          <Trash2 aria-hidden />
         </Button>
       </div>
       {/* Collapsed metadata — method · host · trigger-keyword count. */}
@@ -510,14 +510,14 @@ function CustomActionCard({
                     onClick={() => removeHeaderRow(i)}
                     aria-label={t("wactions.caRemoveHeader")}
                   >
-                    <X className="size-4" aria-hidden />
+                    <X aria-hidden />
                   </Button>
                 </div>
                 {errors?.headers?.[i] ? <FieldError id={`${draft.id}-header-${i}-error`} k={errors.headers[i] === "key" ? "wactions.errHeaderKey" : "wactions.errHeaderValue"} /> : null}
               </div>
             ))}
             <Button type="button" variant="outline" size="sm" onClick={addHeaderRow} disabled={draft.headerRows.length >= MAX_HEADER_ROWS}>
-              <Plus className="size-4" aria-hidden />
+              <Plus aria-hidden />
               {t("wactions.caAddHeader")}
             </Button>
           </div>

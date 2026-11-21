@@ -268,7 +268,7 @@ export function AgentDetail() {
         </Breadcrumb>
         <div className="flex flex-wrap items-start gap-3">
           <Button variant="ghost" size="icon" className="-ms-2 shrink-0" onClick={() => navigate("agents")} aria-label={t("common.back")}>
-            <ArrowLeft className="flip-rtl size-4" aria-hidden />
+            <ArrowLeft className="flip-rtl" aria-hidden />
           </Button>
           <IconChip icon={Icon} size="lg" className="rounded-xl" />
           <div className="min-w-0 flex-1">
@@ -288,7 +288,7 @@ export function AgentDetail() {
                     title={t("agents.sharePage")}
                     aria-label={t("agents.sharePage")}
                   >
-                    <ExternalLink className="size-3.5 flip-rtl" aria-hidden />
+                    <ExternalLink className="flip-rtl" aria-hidden />
                   </a>
                 </Button>
                 <Button
@@ -299,7 +299,7 @@ export function AgentDetail() {
                   aria-label={t("agents.copyLink")}
                   title={t("agents.copyLink")}
                 >
-                  {linkCopied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+                  {linkCopied ? <Check aria-hidden /> : <Copy aria-hidden />}
                 </Button>
               </span>
             </div>
@@ -309,7 +309,7 @@ export function AgentDetail() {
           <div className="flex flex-wrap items-center gap-2">
             {agent.status === "DRAFT" ? (
               <GatedButton allowed={canManage} busy={statusMut.isPending} label={t("agents.noPermission")} onClick={() => statusMut.mutate("publish")}>
-                {statusMut.isPending ? <Spinner /> : <Rocket className="size-4" aria-hidden />}
+                {statusMut.isPending ? <Spinner /> : <Rocket aria-hidden />}
                 {t("agents.publish")}
               </GatedButton>
             ) : null}
@@ -321,19 +321,19 @@ export function AgentDetail() {
                 stay outline and the overflow menu is ghost. */}
             {agent.status === "ACTIVE" ? (
               <GatedButton allowed={canManage} busy={statusMut.isPending} label={t("agents.noPermission")} onClick={() => statusMut.mutate("publish")}>
-                {statusMut.isPending ? <Spinner /> : <Rocket className="size-4" aria-hidden />}
+                {statusMut.isPending ? <Spinner /> : <Rocket aria-hidden />}
                 {t("agents.publishUpdate")}
               </GatedButton>
             ) : null}
             {agent.status === "ACTIVE" ? (
               <GatedButton allowed={canManage} busy={statusMut.isPending} variant="outline" label={t("agents.noPermission")} onClick={() => statusMut.mutate("pause")}>
-                <Pause className="size-4" aria-hidden />
+                <Pause aria-hidden />
                 {t("agents.menuPause")}
               </GatedButton>
             ) : null}
             {agent.status === "PAUSED" ? (
               <GatedButton allowed={canManage} busy={statusMut.isPending} variant="outline" label={t("agents.noPermission")} onClick={() => statusMut.mutate("resume")}>
-                <Play className="size-4" aria-hidden />
+                <Play aria-hidden />
                 {t("agents.menuResume")}
               </GatedButton>
             ) : null}
@@ -350,7 +350,7 @@ export function AgentDetail() {
                   {/* QA S2: ghost (not outline) — the overflow menu must not
                       compete with the filled Publish action for attention. */}
                   <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-foreground sm:size-9" aria-label={t("common.actions")}>
-                    <Ellipsis className="size-4" aria-hidden />
+                    <Ellipsis aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44">
@@ -377,7 +377,7 @@ export function AgentDetail() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground" disabled aria-label={t("common.actions")}>
-                    <Ellipsis className="size-4" aria-hidden />
+                    <Ellipsis aria-hidden />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>{t("agents.noPermission")}</TooltipContent>

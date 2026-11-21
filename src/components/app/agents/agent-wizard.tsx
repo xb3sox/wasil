@@ -492,7 +492,7 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                   {t("common.finish")}
                 </Button>
                 <Button onClick={() => { void publish(); }} disabled={publishing || !created || creating}>
-                  {publishing ? <Spinner /> : <Rocket className="size-4" aria-hidden />}
+                  {publishing ? <Spinner /> : <Rocket aria-hidden />}
                   {t("agents.publish")}
                 </Button>
               </>

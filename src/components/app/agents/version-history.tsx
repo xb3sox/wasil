@@ -70,7 +70,7 @@ export function VersionHistory({ agent, canManage, invalidate }: {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
-          <History className="size-4" aria-hidden />
+          <History aria-hidden />
           {t("agents.vhButton")}
         </Button>
       </DialogTrigger>
@@ -223,7 +223,7 @@ function VersionHistoryBody({ agent, canManage, invalidate }: {
               disabled={rollbackMut.isPending}
               onClick={() => setConfirmV(selected)}
             >
-              {rollbackMut.isPending ? <Spinner /> : <RotateCcw className="size-4" aria-hidden />}
+              {rollbackMut.isPending ? <Spinner /> : <RotateCcw aria-hidden />}
               {t("agents.vhRollback", { version: selected })}
             </Button>
           ) : null}
