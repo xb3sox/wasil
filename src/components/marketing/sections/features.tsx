@@ -200,13 +200,23 @@ export function Features() {
             </article>
           </Reveal>
 
-          {/* ── No-code setup ── */}
+          {/* ── No-code setup ── the embed mock: source picker chips, then
+              the one-line script tag the customer actually pastes (the real
+              deploy step — widget.js on any site). Fills the tile to its
+              siblings' density (VLM audit: chips alone read empty). */}
           <Reveal delay={0.05}>
             <article className={cn(TILE_SURFACE, "flex flex-col p-6")}>
               <IconTile icon={Wand2} />
               <h3 className="mt-4 text-lg font-bold">{t("landing.feature3Title")}</h3>
-              <div className="mt-auto pt-5">
+              <div className="mt-auto flex flex-col gap-3 pt-5">
                 <SourceChips />
+                <div dir="ltr" className="flex flex-col gap-1.5">
+                  <div className="overflow-x-auto rounded-xl border bg-muted/40 px-3.5 py-2.5 font-mono text-2xs leading-5 text-muted-foreground">
+                    <span className="text-primary/70">&lt;script</span> src="/widget.js" data-agent="…" defer
+                    <span className="text-primary/70">&gt;&lt;/script&gt;</span>
+                  </div>
+                  <p className="px-1 text-2xs font-medium text-foreground/60">{t("landing.bentoEmbedCaption")}</p>
+                </div>
               </div>
             </article>
           </Reveal>

@@ -215,6 +215,9 @@ export const marketing = {
       bentoSrcQa: "أسئلة وأجوبة ×12",
       bentoSrcText: "نص مباشر",
       bentoSrcAdd: "أضف مصدرًا",
+      // Embed mock caption — frames the one-line script as the tile's only
+      // "code" (teaching is no-code; deploy is one paste).
+      bentoEmbedCaption: "السطر الوحيد الذي ستلصقه",
       bentoPermAppts: "طلبات المواعيد",
       bentoPermLead: "جمع بيانات العميل",
       bentoPermMktg: "رسائل تسويقية",
@@ -630,6 +633,7 @@ export const marketing = {
       bentoSrcQa: "Q&A ×12",
       bentoSrcText: "Pasted text",
       bentoSrcAdd: "Add source",
+      bentoEmbedCaption: "The only line you'll paste",
       bentoPermAppts: "Appointment requests",
       bentoPermLead: "Collect lead details",
       bentoPermMktg: "Marketing messages",
