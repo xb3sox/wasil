@@ -148,6 +148,23 @@
   --sidebar-accent-foreground: oklch(0.35 0.06 195);
   --sidebar-border: oklch(0.905 0.008 100);
   --sidebar-ring: oklch(0.49 0.082 195 / 0.7);
+  /* ── Night band surface (ISSUE-127, The Living Instrument) ────────────
+     The sanctioned second surface: an ink-navy "dark room" printed from the
+     ink hue the paper theme already owns (252), NOT a second theme. The
+     values are constant across the light/dark toggle on purpose — the night
+     band is a cinematic set piece (the one dark room on the page), so it
+     reads identically in both modes. Brand teal is lifted one step
+     (--night-teal ≈ the dark-mode primary) so accents stay AA on ink. */
+  --night-0: oklch(0.205 0.03 252);
+  --night-1: oklch(0.235 0.032 252);
+  --night-2: oklch(0.29 0.03 250);
+  --night-line: oklch(0.45 0.028 250 / 0.55);
+  --night-ink: oklch(0.93 0.008 100);
+  /* 0.775L (VLM round): dial numerals + the disclosure caption measured
+     borderline on navy at 0.74 — lifted one step to clear 4.5:1 at micro
+     sizes while staying a dim secondary, not a second ink. */
+  --night-dim: oklch(0.775 0.014 110);
+  --night-teal: oklch(0.75 0.1 185);
 }
 
 .dark {
@@ -334,6 +351,108 @@
     .animate-in-up,
     .typing-dot,
     .animate-pulse {
+      animation: none !important;
+    }
+  }
+  /* ── The Living Instrument (ISSUE-127) ─────────────────────────────────
+     Precision-engineering kit for the hero console, the proof rail and the
+     calibration motion family. All colors derive from theme tokens via
+     color-mix — nothing new enters the palette. */
+
+  /* Instrument frame: hairline border with real material depth — a crisp
+     contact shadow plus one broad teal-lit wash (the audit's "cards read
+     pasted" verdict came from 100% soft, directionless shadows). */
+  .instrument {
+    background: var(--card);
+    border: 1px solid color-mix(in oklab, var(--foreground) 17%, transparent);
+    box-shadow:
+      0 1px 2px color-mix(in oklab, var(--foreground) 9%, transparent),
+      0 32px 80px -36px color-mix(in oklab, var(--primary) 26%, transparent);
+  }
+  /* Registration ticks — the console's corner brackets (viewfinder grammar).
+     Eight gradient strokes pinned to the four physical corners; corner
+     marks are direction-neutral, so RTL needs no mirror. */
+  .instrument-ticks {
+    --tick-len: 13px;
+    --tick-w: 1.5px;
+    /* 45% foreground: structural weight — faint ticks read as clipped
+       decoration, not as the frame's registration marks (VLM round 1). */
+    --tick-c: color-mix(in oklab, var(--foreground) 45%, transparent);
+    background-image:
+      linear-gradient(var(--tick-c), var(--tick-c)),
+      linear-gradient(var(--tick-c), var(--tick-c)),
+      linear-gradient(var(--tick-c), var(--tick-c)),
+      linear-gradient(var(--tick-c), var(--tick-c)),
+      linear-gradient(var(--tick-c), var(--tick-c)),
+      linear-gradient(var(--tick-c), var(--tick-c)),
+      linear-gradient(var(--tick-c), var(--tick-c)),
+      linear-gradient(var(--tick-c), var(--tick-c));
+    background-repeat: no-repeat;
+    background-size:
+      var(--tick-len) var(--tick-w), var(--tick-w) var(--tick-len),
+      var(--tick-len) var(--tick-w), var(--tick-w) var(--tick-len),
+      var(--tick-len) var(--tick-w), var(--tick-w) var(--tick-len),
+      var(--tick-len) var(--tick-w), var(--tick-w) var(--tick-len);
+    background-position:
+      left top, left top,
+      right top, right top,
+      left bottom, left bottom,
+      right bottom, right bottom;
+  }
+  /* Telemetry type — code-grammar micro text for instrument readouts.
+     Latin/code runs only (LAT · SRC · LANG, webhook lines): the tracking
+     would break Arabic joining, so Arabic labels never take this class. */
+  .telemetry {
+    font-family: var(--font-geist-mono);
+    font-size: var(--text-2xs);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Calibration motion family — hairline rules draw, content settles.
+     Center origins keep every draw direction-free (identical in RTL/LTR). */
+  .animate-rule-draw {
+    transform-origin: center;
+    animation: rule-draw 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .animate-settle {
+    animation: settle 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .animate-ticker-in {
+    animation: ticker-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes rule-draw {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.992);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes ticker-in {
+    from {
+      opacity: 0;
+      transform: translateY(7px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .animate-rule-draw,
+    .animate-settle,
+    .animate-ticker-in {
       animation: none !important;
     }
   }

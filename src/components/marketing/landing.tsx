@@ -11,9 +11,9 @@ import { SiteHeader } from "./site-header";
 import { ProofBand } from "./sections/proof-band";
 import { Features } from "./sections/features";
 import { HowItWorks } from "./sections/how-it-works";
-import { Solutions } from "./sections/solutions";
+import { NightBand } from "./sections/night-band";
 import { Showcase } from "./sections/showcase";
-import { Testimonials } from "./sections/testimonials";
+import { ProductTruth } from "./sections/product-truth";
 import { Comparison } from "./sections/comparison";
 import { Pricing } from "./sections/pricing";
 import { Faq } from "./sections/faq";
@@ -61,21 +61,21 @@ export function Landing() {
 
       {/* focus-visible:outline-none — the skip link hands focus here; the
           outline ring on a full-page element renders as a giant frame. */}
-      {/* New spine (ISSUE-108, competitor-informed journey — R1 consensus
-          order): hook → proof strip → value bento → mechanism + product mock
-          → verticals → channels showcase → mid-page testimonials → edge
-          (comparison) → price → objections (FAQ) → close. Proof splits: the
-          strip under the hero carries the capability facts; the disclosed
-          persona quotes re-seed trust mid-page (Testimonials). Strict
-          paper/muted band alternation page-wide. */}
+      {/* ISSUE-127 spine (The Living Instrument — 11 sections): hook →
+          proof strip → capability bento → mechanism → the dark room (night
+          band: 24/7 on an hour dial) → channels → product truth (real UI
+          grammar replaces persona testimonials; verticals section retired)
+          → edge (comparison) → price → objections (FAQ) → close. Strict
+          paper/muted band alternation, with the ink band framed by the two
+          muted bands around it. */}
       <main id="main" tabIndex={-1} className="flex-1 focus-visible:outline-none">
         <Hero onAuth={openAuth} />
         <ProofBand />
         <Features />
         <HowItWorks />
-        <Solutions onAuth={openAuth} />
+        <NightBand />
         <Showcase />
-        <Testimonials />
+        <ProductTruth />
         <Comparison onAuth={openAuth} />
         <Pricing onAuth={openAuth} />
         <Faq />

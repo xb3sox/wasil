@@ -37,12 +37,12 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://wasil.ai";
 
 /**
  * Metadata follows the saved UI language (wasil_lang cookie, same source as
- * the lang/dir on <html>) — an EN visitor previously shared the Arabic title.
- * Falls back to Arabic (the product's primary market).
+ * the lang/dir on <html>). ISSUE-127: the default presentation is EN-first
+ * (global from day one); Arabic stays first-class via the saved choice.
  */
 export async function generateMetadata(): Promise<Metadata> {
   const saved = (await cookies()).get("wasil_lang")?.value;
-  const lang: "ar" | "en" = saved === "en" ? "en" : "ar";
+  const lang: "ar" | "en" = saved === "ar" ? "ar" : "en";
   const m = marketing[lang].landing;
   return {
     metadataBase: new URL(SITE_URL),
@@ -89,7 +89,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const saved = (await cookies()).get("wasil_lang")?.value;
-  const lang: "ar" | "en" = saved === "en" ? "en" : "ar";
+  const lang: "ar" | "en" = saved === "ar" ? "ar" : "en";
   return (
     <html
       lang={lang}

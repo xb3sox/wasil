@@ -4,7 +4,7 @@
 // owner starts from a realistic draft instead of a blank page. Everything is
 // editable afterward — templates are starting points, not fixed behavior.
 //
-// Bilingual strings live inline (like TRUST_QUOTES on the landing) because
+// Bilingual strings live inline (like the landing's locale-invariant specimens) because
 // t() resolves strings only, and the i18n parity test only covers dict keys.
 
 import type { AgentPurpose } from "./types";

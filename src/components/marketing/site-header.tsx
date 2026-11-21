@@ -27,10 +27,11 @@ import { prefersReducedMotion, scrollToSection } from "./sections/shared";
 
 // Single source of truth for the landing anchors — the footer maps its
 // product column from this export too (WAVE-F: the two lists used to drift).
+// ISSUE-127: the verticals (Solutions) section retired from the homepage —
+// its anchor left the nav with it.
 export const NAV_ITEMS = [
   { id: "features", key: "landing.navFeatures" },
   { id: "how", key: "landing.navHow" },
-  { id: "solutions", key: "landing.navSolutions" },
   { id: "comparison", key: "landing.navCompare" },
   { id: "pricing", key: "landing.navPricing" },
   { id: "faq", key: "landing.navFaq" },

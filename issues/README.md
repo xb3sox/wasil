@@ -24,7 +24,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-133`.** Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files (pre-131 digest log frozen at `docs/archive/CHANGELOG.md`), and the pre-slim digest blob is retrievable at commit 41294c5.
+- **Next free ID: `ISSUE-134`.** Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files (pre-131 digest log frozen at `docs/archive/CHANGELOG.md`), and the pre-slim digest blob is retrievable at commit 41294c5.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
 ## Frontmatter schema (every file, no exceptions)
@@ -84,6 +84,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
 | ISSUE-132 | closed | 132-docs-core-consolidation-round-2.md | Docs core-consolidation round 2: root SECURITY absorbs THREAT_MODEL (§1–8 preserved), QUALITY_BASELINE +§7 observability, runbooks/ 7→1 RUNBOOKS.md, CONTRIBUTING→README (anchor kept), TASKS frozen to archive (supersedes D39 keep clause), 11 originals archived, ~50 live refs re-pointed | EP1 | medium | ISSUE-131 |
+| ISSUE-133 | open | 133-global-brand-transformation.md | Global brand transformation — The Living Instrument: Living Console hero (real SSE ask input), night band, product truth band, calibration motion; P1-P3 done (this branch), P4 video / P5 dashboard polish / P6 QA pending | EP8 | high | — |
 | ISSUE-131 | closed | 131-docs-core-merge-pass.md | Docs core-merge pass: CONSTITUTION absorbs DoD (§7) + honesty law (A11), THREAT_MODEL §8 embed policy, OBSERVABILITY merge, QUALITY_BASELINE consolidates 5 audit docs (appendable addenda for 127/128), single root CHANGELOG (192KB digest log frozen to archive), DECISIONS flattened + D39, 10 originals archived, ~35 live refs re-pointed | EP1 | medium | ISSUE-129 |
 | ISSUE-130 | closed | 130-docs-naming-organization-pass.md | Docs naming + organization pass: 18 live docs renamed to UPPERCASE_SNAKE (git mv, case-only), docs/README.md = single docs-map index (README table slims to pointer), dead docs/issues tombstone deleted, every live path ref updated (AGENTS, README, scripts, src comments, ci.yml, perf-budgets.json, open issues, DECISIONS, state AG-1); archive/yaml/tracker excluded by contract | EP1 | medium | ISSUE-129 |
 | ISSUE-129 | closed | 129-documentation-architecture-pass.md | Documentation architecture pass: truth-sync (ADR D1–D38, README, proxy wording), phantom-bug errata (ISSUE-004 ci.yml [m display artifact — byte-proven), runbook move + stub/CODEOWNERS deletes + archive index, tracker slim 106→35KB | EP1 | medium | — |

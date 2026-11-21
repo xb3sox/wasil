@@ -1,23 +1,21 @@
 "use client";
-// Landing hero — headline, CTAs, trust chips, and the animated chat mock.
+// Landing hero — The Living Instrument (ISSUE-127). Left: mono eyebrow →
+// 3-line H1 → sub → dual CTAs → plain-text trust row. Right: ONE instrument
+// (hero-console.tsx) replacing the old 3-card chat stack — the page's single
+// ambient moment now lives inside a precision frame with a WORKING input.
 
+import * as React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, MessageCircle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { HeroChat } from "./hero-chat";
+import { HeroConsole } from "./hero-console";
 import { openDemoWidget } from "./sections/shared";
 
-// Proof chips under the CTAs — exactly three. ISSUE-117 swap: the old trio
-// (5-minute / bilingual / no-code) duplicated the facts band DIRECTLY below
-// (fact1 "5 دقائق", fact3 "عربي + إنجليزي") — adjacent-adjacent repetition,
-// the exact violation the no-duplicate-adjacency law exists for. The new
-// trio is the canonical SaaS objection set (price-to-try / skill / cost):
-// no-card (FinalCta's far-bottom repeat is a funnel bookend, not adjacency),
-// no-code (unique), free trial (owned mid-page by the pricing banner only).
-// Dict keys stay untouched.
+// Plain-text trust row — composed from the canonical trio (no chip chrome:
+// the audit's "chips compete with CTAs" verdict; text reads as metadata,
+// not as a second decision row).
 const TRUST_KEYS = [
   "landing.trustNoCard",
   "landing.trustNoCode",
@@ -28,21 +26,44 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
   const reduce = useReducedMotion();
+  const sectionRef = React.useRef<HTMLElement | null>(null);
+
+  // Intentional fold fade-bleed (ISSUE-127 mobile mandate): while the hero
+  // still crosses the fold, a paper-colored veil fades the viewport's bottom
+  // edge so the console sinks into the page instead of being hard-sliced
+  // mid-element. Disengages (+96px early) once the hero's end clears the
+  // fold, so the proof band and the console's input are never veiled.
+  const [foldVeil, setFoldVeil] = React.useState(false);
+  React.useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const r = el.getBoundingClientRect();
+      setFoldVeil(r.bottom > window.innerHeight + 96);
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
 
   return (
-    <section id="top" className="relative scroll-mt-24 overflow-hidden">
-      {/* Decorative background — static token-colored grid lines (.grid-pattern
-          in globals.css: border-derived lines, 44px cells, same radial mask
-          the old animated squares used). Replaced the pulsing-squares block
-          (ISSUE-089): the hero's ONE ambient moment is the scripted chat
-          demo below — 6 concurrent loops broke the page's own
-          one-motion-moment law. */}
+    <section id="top" ref={sectionRef} className="relative scroll-mt-24 overflow-hidden">
+      {/* Decorative background — token-colored grid lines (.grid-pattern in
+          globals.css). Kept from the pre-127 hero: the quiet engineering
+          substrate the instrument sits on. */}
       <div aria-hidden className="grid-pattern pointer-events-none absolute inset-0" />
-      {/* Spotlight beam — premium light-source moment (pattern re-derived
-          from smoothui header-5, re-skinned: brand token via color-mix
-          instead of violet rgba, theme-adaptive, works in light AND dark).
-          Centered + symmetric = direction-free in RTL. Entrance only; under
-          reduced-motion it stays static at the resting opacity. */}
+      {/* Spotlight beam — the light-source moment; centered + symmetric so it
+          reads identically in RTL and LTR. Entrance only. */}
       <motion.div
         aria-hidden
         initial={reduce ? { opacity: 0.55 } : { opacity: 0, scaleX: 0.55 }}
@@ -56,69 +77,62 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           WebkitMaskImage: "linear-gradient(to bottom, black, transparent 92%)",
         }}
       />
-      {/* Blur blobs live in a clipped containment layer so they can never
-          bleed past the hero onto the proof band — one overflow boundary
-          instead of relying on the section's own paint order. ISSUE-108: a
-          third ground-level blob deepens the teal mesh (gradient-craft
-          backdrop v2 — token colors only, still theme-adaptive). */}
+      {/* Teal mesh — clipped containment layer (one overflow boundary). */}
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl" />
         <div className="absolute top-40 end-[5%] size-72 rounded-full bg-accent/40 blur-3xl" />
         <div className="absolute -bottom-24 start-[30%] size-80 rounded-full bg-primary/[0.07] blur-3xl" />
       </div>
 
-      {/* ISSUE-108 D36b: the hero joins the page-wide 6xl content spine
-          (was 7xl — the only section wider than every other; equal-edges law). */}
-      <div className="relative mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-12 px-4 pb-12 pt-10 sm:px-6 md:pb-14 md:pt-14 lg:grid-cols-2">
+      {/* Page-wide 6xl content spine (equal-edges law). Asymmetric columns
+          (ISSUE-127): the copy column carries the display headline and earns
+          the wider share — measured fits: "for your customers" ≈ 590px at
+          60px, so the H1's 3-line law needs ~600px+ at the xl cap; the
+          instrument frame stays compact at 0.82fr. */}
+      <div className="relative mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-10 px-4 pb-14 pt-10 sm:px-6 md:pb-16 md:pt-14 lg:grid-cols-[1.18fr_0.82fr] lg:gap-12">
         <div className="text-center lg:text-start">
-          {/* Live-status pill (pattern from the registry conversion heroes):
-              solid success dot. The animate-ping loop was dropped with the
-              hero's other ambient loops (ISSUE-089) — the chat demo is the
-              single motion moment. */}
-          <Badge
-            variant="secondary"
-            className="animate-in-up gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold shadow-sm ring-1 ring-border/60"
+          {/* Mono eyebrow — the bilingual product truth (a capability, not an
+              origin). Latin takes the telemetry treatment; Arabic keeps its
+              natural spacing (tracking would break glyph joining). The lead
+              mark is a filled tick (registration-mark grammar), not a hairline
+              rule — a stray line read as an artifact (VLM round 2). */}
+          <p
+            className={cn(
+              "animate-in-up flex items-center justify-center gap-2.5 text-primary lg:justify-start",
+              isAr ? "text-xs font-bold" : "telemetry",
+            )}
           >
-            <span aria-hidden className="relative flex size-2">
-              <span className="relative inline-flex size-2 rounded-full bg-success" />
-            </span>
+            <span aria-hidden className="h-3 w-[3px] rounded-[1px] bg-primary" />
             {t("landing.heroBadge")}
-          </Badge>
+          </p>
 
-          {/* QA S3 — deterministic accessible name: the inline `{" "}` keeps
-              the visual gap, but name-from-contents across the text node +
-              accent span still got read joined ("…24/7بالعربية…") by the a11y
-              tree. aria-label wins over contents, so the SR name is ALWAYS
-              the two phrases joined by one explicit space. Identical copy to
-              what is rendered — no SR/visual mismatch. */}
+          {/* QA S3 — deterministic accessible name: aria-label wins over
+              contents so the SR name is ALWAYS the two phrases joined by one
+              explicit space (identical to the rendered copy). */}
           <h1
             aria-label={`${t("landing.heroTitle1")} ${t("landing.heroTitle2")}`}
             className={cn(
-              // text-pretty (not balance): balance's even-line spreading
-              // could break the accent phrase mid-phrase at 375; pretty only
-              // avoids orphans, keeping heroTitle2 on one line.
+              // text-pretty (not balance): pretty only avoids orphans.
+              // 3-line law (ISSUE-127): heroTitle2 renders as a BLOCK — the
+              // accent phrase always leads its own line, so title1 wraps to
+              // at most 2 lines and the H1 never exceeds 3 at any
+              // breakpoint (measured against the 1.18fr copy column:
+              // "employee — 24/7" and "for your customers" each hold one
+              // line at these caps).
               "animate-in-up mt-4 text-4xl font-bold text-pretty sm:text-5xl",
               isAr
-                ? // Arabic: glyph density earns the xl 6xl step-up (still ~3
-                  // lines) but NOT the 7xl step — at 72px it stacks 4-5 lines
-                  // in the lg column. Leading stays loose: tightening would
-                  // collide diacritics (390px AR wrap audit, docs/archive/
-                  // UX-RESEARCH.md §6).
-                  "leading-[1.35] tracking-normal xl:text-6xl"
-                : // W1 display scale (docs/archive/DESIGN-DECISIONS.md §1.1):
-                  // EN takes the full
-                  // 4xl→7xl staircase — text-pretty + the smaller text-base
-                  // sub keep the CTAs inside the first screen at lg/xl.
-                  "leading-[1.15] tracking-tight lg:text-6xl xl:text-7xl",
+                ? // Arabic: glyph density earns the xl step-up (still ≤3
+                  // lines); leading stays loose so diacritics never collide.
+                  "leading-[1.35] tracking-normal lg:text-5xl xl:text-6xl"
+                : "leading-[1.15] tracking-tight lg:text-[3.375rem] xl:text-[3.75rem]",
             )}
             style={{ animationDelay: "0.08s" }}
           >
             {t("landing.heroTitle1")}{" "}
-            {/* Accent phrase: static two-tone gradient (.gradient-text —
-                paint-only, glyph shaping intact, theme-adaptive via
-                color-mix). The panning sheen animation was removed with
-                the hero's ambient loops (ISSUE-089). */}
-            <span className="gradient-text">{t("landing.heroTitle2")}</span>
+            {/* Accent phrase — static two-tone gradient (.gradient-text —
+                paint-only, glyph shaping intact, theme-adaptive). block:
+                always leads its own line (see the 3-line-law note above). */}
+            <span className="gradient-text block">{t("landing.heroTitle2")}</span>
           </h1>
 
           <p
@@ -135,27 +149,24 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             className="animate-in-up mt-6 flex flex-wrap items-center justify-center gap-3 lg:justify-start"
             style={{ animationDelay: "0.24s" }}
           >
+            {/* Press physics (ISSUE-127 calibration): CTAs respond to PRESS,
+                not float — active scale + shadow settle replace the hover
+                lift. */}
             <Button
               size="lg"
-              className="h-12 rounded-full px-8 text-base shadow-lg shadow-primary/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30"
+              className="h-12 rounded-full px-8 text-base shadow-lg shadow-primary/25 transition active:scale-[0.97] active:shadow-md active:shadow-primary/20"
               onClick={() => onAuth("signup")}
             >
               {t("landing.ctaStart")}
-              {/* No size class — Button auto-sizes svg icons. */}
               <ArrowRight className="flip-rtl" aria-hidden />
             </Button>
             {/* "Try the agent" opens the embedded public demo widget that
-                floats on this page — it used to open the auth dialog instead,
-                which was both surprising (wrong target) and redundant (the
-                widget was right there). Uses the shared launcher from
-                sections/shared (the final CTA's secondary button mirrors
-                this one, WAVE-F); falls back to the SIGN-UP form if the
-                widget hasn't booted (blocked script, slow network) — a try
-                intent must not dead-end on the sign-in form. */}
+                floats on this page; falls back to the SIGN-UP form if the
+                widget hasn't booted (a try intent must not dead-end). */}
             <Button
               size="lg"
               variant="outline"
-              className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm"
+              className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm transition hover:border-primary/40 hover:bg-card hover:shadow-sm active:scale-[0.97]"
               onClick={() => openDemoWidget(onAuth)}
             >
               <MessageCircle aria-hidden />
@@ -163,41 +174,52 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             </Button>
           </div>
 
-          {/* Glass trust pills — three chips on one composited backdrop
-              layer (WAVE-F). Mobile: 2-col grid where the widest chip (the
-              setup promise) spans both columns — a centered 1-over-2 pyramid,
-              never a ragged wrap; sm+: one nowrap centered row (no 3+1 wrap
-              at 1440); lg: pinned to the inline start with the copy. */}
+          {/* Plain-text trust row — one quiet line of metadata under the
+              decision row. Mobile wraps as centered text (no chip borders to
+              break mid-wrap); lg pins inline-start with the copy. */}
           <ul
-            className="animate-in-up mx-auto mt-7 grid w-fit max-w-full grid-cols-2 items-center justify-items-center gap-2 rounded-3xl p-2 backdrop-blur sm:flex sm:flex-nowrap sm:justify-center lg:mx-0 lg:justify-start"
+            className="animate-in-up mx-auto mt-6 flex w-fit max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground lg:mx-0 lg:justify-start"
             style={{ animationDelay: "0.32s" }}
           >
             {TRUST_KEYS.map((key, i) => (
-              <li
-                key={key}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground",
-                  i === 0 && "col-span-2",
-                )}
-              >
-                <Check className="size-3.5 text-primary" aria-hidden />
+              <li key={key} className="flex items-center gap-1.5">
+                {i > 0 ? (
+                  <span aria-hidden className="me-3 text-border">
+                    ·
+                  </span>
+                ) : null}
+                <Check className="size-3.5 shrink-0 text-primary" aria-hidden />
                 {t(key)}
               </li>
             ))}
           </ul>
         </div>
 
-        <div className="animate-in-up" style={{ animationDelay: "0.28s" }}>
-          <HeroChat />
+        {/* The Living Console — the hero's single visual anchor. Mobile:
+            pe on the inner frame reserves the floating demo-widget zone so
+            the send control never sits under the FAB (ISSUE-127 clearance). */}
+        <div className="animate-in-up mx-auto w-full max-w-md lg:max-w-lg" style={{ animationDelay: "0.28s" }}>
+          <HeroConsole />
         </div>
       </div>
 
-      {/* Hairline fade that hands off to the proof band (symmetric, so the
-          same line reads identically in RTL and LTR). */}
+      {/* Hairline fade that hands off to the proof band (symmetric — reads
+          identically in RTL and LTR). */}
       <div
         aria-hidden
         className="relative mx-auto h-px max-w-6xl bg-gradient-to-r from-transparent via-border/80 to-transparent"
       />
+
+      {/* The fold veil — see the state hook above. Mobile only. Steeper
+          two-stop gradient (via-60%): the launcher zone at the bottom must
+          sit over fully-faded paper, never over legible transcript text
+          (VLM mobile round: the returns-policy chip peeked through). */}
+      {foldVeil ? (
+        <div
+          aria-hidden
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-28 bg-gradient-to-b from-transparent via-background/60 to-background lg:hidden"
+        />
+      ) : null}
     </section>
   );
 }

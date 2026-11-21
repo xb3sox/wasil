@@ -19,12 +19,13 @@ import { buildLandingJsonLd } from "@/lib/server/seo";
  *    before: the gate's me query resolves signed-out and renders the landing.
  *
  * The UI language follows the wasil_lang cookie (same source as lang/dir on
- * <html> in layout.tsx) — no flash either way.
+ * <html> in layout.tsx) — no flash either way. ISSUE-127: EN-first default
+ * for first-time visitors; AR renders for saved-AR visitors.
  */
 export default async function Page() {
   const jar = await cookies();
   const saved = jar.get("wasil_lang")?.value;
-  const initialLang: "ar" | "en" = saved === "en" ? "en" : "ar";
+  const initialLang: "ar" | "en" = saved === "ar" ? "ar" : "en";
   const hasSessionCookie = Boolean(jar.get(SESSION_COOKIE)?.value);
   const jsonLd = buildLandingJsonLd(initialLang);
 

@@ -129,7 +129,7 @@ export function Showcase() {
               status dot are aria-hidden decoration, and the mock holds no
               focusable elements. Stagger geometry is mirror-safe: overlap is
               vertical (-mt) plus logical ms-auto, rotations pair with rtl
-              mirrors like hero-chat does. */}
+              mirrors like hero-console does. */}
           <Reveal delay={0.07} className="relative mx-auto mt-2 w-full max-w-md lg:mt-0 lg:max-w-none">
             <div
               aria-hidden
@@ -179,7 +179,7 @@ export function Showcase() {
                 exchange is the section's OWN pair (showWidgetQ/A — a
                 payment-methods question, globally legible per ISSUE-117),
                 NOT the features bento's Dammam sample (ISSUE-108 dedupe),
-                keeping the citation chip grammar from hero-chat. */}
+                keeping the citation chip grammar from hero-console. */}
             <div className="feature-ring relative z-10 -mt-8 ms-auto w-[88%] rotate-1 rounded-2xl shadow-xl rtl:-rotate-1">
               <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3">
                 {/* Solid dot — no pulse; the page's ambient budget is spent

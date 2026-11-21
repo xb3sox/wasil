@@ -155,7 +155,7 @@ export function Features() {
                     </div>
                   ))}
                 </div>
-                <p className="mt-3 text-end text-xs text-muted-foreground">
+                <p className="mt-3 text-end text-xs font-medium text-foreground/60">
                   {t("landing.chartLast7")} · {t("landing.sampleCaption")}
                 </p>
               </div>
@@ -326,7 +326,7 @@ export function Features() {
                     <Receipt className="size-3.5 text-primary" aria-hidden />
                     {t("landing.bentoBillChip")}
                   </span>
-                  <p className="mt-2 text-2xs text-muted-foreground">{t("landing.sampleCaption")}</p>
+                  <p className="mt-2 text-2xs font-medium text-foreground/60">{t("landing.sampleCaption")}</p>
                 </div>
               </div>
             </article>

@@ -27,9 +27,15 @@ export const marketing = {
       a11yMainNav: "تنقل الصفحة الرئيسية",
 
       // ── Hero ───────────────────────────────────────────────────────
-      heroBadge: "من السعودية إلى العالم 🌍",
-      heroTitle1: "وظّف موظفًا ذكيًا لعملائك 24/7",
-      heroTitle2: "بالعربية الفصحى والإنجليزية",
+      // ISSUE-127 global repositioning: the eyebrow states the product's
+      // bilingual truth (a capability, not an origin) — regional identity
+      // (“من السعودية إلى العالم”) is retired from every marketing surface.
+      heroBadge: "واصل · مصمّم للعربية والإنجليزية",
+      // 3-line law (ISSUE-127): the old pair stacked 4 lines with an orphan
+      // ("لعملائك 24/7"). The bilingual claim moved up to the eyebrow; the
+      // highlight now lands on the customer-service promise itself.
+      heroTitle1: "وظّف موظفًا ذكيًا يعمل 24/7",
+      heroTitle2: "في خدمة عملائك",
       heroSub:
         "يرد من قاعدة معرفتك، يجمع العملاء المحتملين، يحجز المواعيد، ويسلّم لفريقك.",
       ctaStart: "ابدأ مجانًا",
@@ -80,6 +86,72 @@ export const marketing = {
       heroEchoWaQ: "وصلني تأكيد الطلب؟",
       heroEchoWaA: "بالتأكيد! طلبك رقم 1042 قيد التجهيز — يوصلك غدًا.",
       heroEchoToast: "موعد جديد — غدًا 4:30 م",
+
+      // ── The Living Console (ISSUE-127 hero instrument) ───────────────
+      // Frame a11y + controls.
+      consoleAria: "لوحة تشغيل وكيل واصل — عرض حي",
+      consoleLiveLabel: "مباشر",
+      consolePauseA11y: "إيقاف الحركة مؤقتًا",
+      consolePlayA11y: "تشغيل الحركة",
+      // Scripted transcript — LOCALE-INVARIANT specimens (both render in both
+      // trees, like the bento language specimens): one AR exchange + one EN
+      // exchange, each grounded in the SAME knowledge the live public-demo
+      // agent serves (demo.ts: shipping + returns FAQs), so the script
+      // previews answers “جرّب الوكيل مباشرة” will really give (ISSUE-118
+      // coherence). Two DIFFERENT knowledge sources — the payments Q&A stays
+      // unique to the Showcase mock.
+      consoleArQ: "كم رسوم الشحن داخل الرياض؟",
+      consoleArA: "شحن الرياض 20 ر.س والتوصيل خلال 24 ساعة — مجانًا فوق 300 ر.س.",
+      consoleArCite: "سياسة الشحن",
+      consoleEnQ: "Can I return a perfume?",
+      consoleEnA: "Within 7 days of delivery, unopened — refund to your payment method in 5-10 business days.",
+      consoleEnCite: "Returns policy",
+      // Transcript tags — tiny language/speaker markers per block.
+      consoleTagAr: "عربي",
+      consoleTagYou: "أنت",
+      consoleTagAgent: "الوكيل",
+      // The WORKING input — real messages hit the public-demo session API.
+      consoleAskPh: "اسأل الوكيل عن الشحن أو الإرجاع…",
+      consoleAskSend: "إرسال",
+      // Scripted-vs-real distinction (honesty law): the note lives ON the
+      // input so the boundary is unmissable before the first send.
+      consoleNoteScript: "المحادثة أعلاه عرض مبرمج — رسائلك تذهب إلى الوكيل الحقيقي.",
+      consoleLiveChip: "رد حقيقي",
+      consoleErr: "تعذر الاتصال بالوكيل — حاول مجددًا",
+      // Session counters (tabular) — localized labels, mono values.
+      consoleCountReplies: "ردود",
+      consoleCountEvents: "أحداث",
+      consoleCountLang: "لغتان",
+
+      // ── Night band (ISSUE-127 — the 24/7 dark room, no geography) ───
+      nightTitle: "وكيلك يجيب بينما العالم نائم",
+      nightSub: "في الثانية فجرًا أو عصر الجمعة: ردّ فوري من مصادرك، والتقاط للعملاء المحتملين — وفريقك يستلم صباحًا.",
+      // Overnight timeline moments (tabular times are code-grammar, dir=ltr).
+      nightT1: "سؤال شحن أُجيب من المصدر",
+      nightT2: "عميل محتمل التُقطت بياناته",
+      nightT3: "موعد صباحي حُجز وتأكد",
+      // Honesty law: the timeline is illustrative behavior, not customer data.
+      nightNote: "تسلسل توضيحي لسلوك الوكيل على مدار الساعة — وليس بيانات عملاء.",
+      nightDialAria: "قرص الساعات — نشاط الوكيل على مدار اليوم",
+      nightNow: "الآن",
+
+      // ── Product truth band (ISSUE-127 — replaces persona testimonials) ──
+      ptEyebrow: "من المنتج مباشرة",
+      ptTitle: "واجهة حقيقية — بلا ممثلين",
+      ptSub: "كل قطاعة أدناه من قواعد المنتج نفسه، لا سياق مصطنع ولا شهادات مدفوعة.",
+      ptA1Title: "إجابة موثّقة بالمصدر",
+      // Unique-copy law: the console specimens own shipping (AR) + returns
+      // (EN) — this artifact draws on the store-about source instead.
+      ptA1Q: "متى دوام المتجر؟",
+      ptA1A: "السبت إلى الخميس من 10 صباحًا حتى 11 مساءً، والجمعة من 4 عصرًا.",
+      ptA1Cite: "نبذة عن المتجر",
+      ptA2Title: "تسليم بشري بنقرة",
+      // The real takeover state (bentoPaused grammar, stated as product truth).
+      ptA2State: "توقّف الذكاء — موظفك يرد الآن",
+      ptA3Title: "تكامل مع أنظمتك",
+      ptA3Body: "‏Webhooks لحظية عند كل عميل محتمل وتسليم وموعد — عبر API عام.",
+      // Disclosure (honesty law): real UI grammar, sample data, no testimonials.
+      ptNote: "واجهات المنتج الحقيقية ببيانات تجريبية — لا شهادات عملاء.",
 
       // ── Facts band (product capabilities — not traction claims) ────
       fact1Value: "5 دقائق",
@@ -345,7 +417,8 @@ export const marketing = {
       footerPrivacy: "الخصوصية",
       footerTerms: "الشروط والأحكام",
       footerHelp: "المساعدة",
-      footerRights: "واصل AI — صُنع في السعودية",
+      // ISSUE-127: de-regionalized — the footer states the brand, not a place.
+      footerRights: "واصل AI",
       footerTop: "العودة للأعلى",
       // Real contact used by the pricing enterprise mailto — reused verbatim.
       footerContact: "تواصل معنا",
@@ -400,11 +473,13 @@ export const marketing = {
       a11yMainNav: "Landing page navigation",
 
       // ── Hero ───────────────────────────────────────────────────────
-      heroBadge: "From Saudi Arabia to the world 🌍",
-      // Kept ≤ ~64 chars total so the H1 wraps to ≤3 lines at the EN 48px cap
-      // (AR carries the longer, richer phrasing at its larger step-up).
-      heroTitle1: "Hire an AI employee — 24/7",
-      heroTitle2: "in Arabic & English",
+      // ISSUE-127 global repositioning — see the AR twin above.
+      heroBadge: "Wasil · Built for Arabic & English",
+      // 3-line law (ISSUE-127): the bilingual claim moved to the eyebrow;
+      // the highlight lands on the customer-service promise (≤3 lines at the
+      // EN display cap, em-dash kept mid-phrase so it never starts a line).
+      heroTitle1: "Hire an AI employee —\u00A024/7",
+      heroTitle2: "for your customers",
       heroSub:
         "Answers from your knowledge, captures leads, books appointments, hands off when needed.",
       ctaStart: "Start free",
@@ -443,6 +518,56 @@ export const marketing = {
       heroEchoWaQ: "Did my order go through?",
       heroEchoWaA: "Yes! Order 1042 is being prepared — it arrives tomorrow.",
       heroEchoToast: "New appointment — tomorrow 4:30 PM",
+
+      // ── The Living Console (ISSUE-127 hero instrument) ───────────────
+      // See the AR twin above for the full rationale (invariant specimens,
+      // demo-knowledge alignment, scripted/live boundary).
+      consoleAria: "Wasil agent console — live display",
+      consoleLiveLabel: "Live",
+      consolePauseA11y: "Pause motion",
+      consolePlayA11y: "Resume motion",
+      consoleArQ: "كم رسوم الشحن داخل الرياض؟",
+      consoleArA: "شحن الرياض 20 ر.س والتوصيل خلال 24 ساعة — مجانًا فوق 300 ر.س.",
+      consoleArCite: "سياسة الشحن",
+      consoleEnQ: "Can I return a perfume?",
+      consoleEnA: "Within 7 days of delivery, unopened — refund to your payment method in 5-10 business days.",
+      consoleEnCite: "Returns policy",
+      consoleTagAr: "عربي",
+      consoleTagYou: "You",
+      consoleTagAgent: "Agent",
+      consoleAskPh: "Ask about shipping or returns…",
+      consoleAskSend: "Send",
+      consoleNoteScript: "The exchange above is scripted — your messages go to the live agent.",
+      consoleLiveChip: "Live reply",
+      consoleErr: "Couldn't reach the agent — try again",
+      consoleCountReplies: "replies",
+      consoleCountEvents: "events",
+      consoleCountLang: "languages",
+
+      // ── Night band (ISSUE-127 — see the AR twin) ────────────────────
+      nightTitle: "Your agent answers while the world sleeps",
+      nightSub: "At 2 a.m. or Friday afternoon: instant replies from your sources, leads captured overnight — waiting for your team in the morning.",
+      nightT1: "Shipping question answered from source",
+      nightT2: "Lead captured with details",
+      nightT3: "Morning appointment booked",
+      nightNote: "Illustrative around-the-clock behavior — not customer data.",
+      nightDialAria: "Hour dial — agent activity through the day",
+      nightNow: "Now",
+
+      // ── Product truth band (ISSUE-127 — replaces persona testimonials) ──
+      ptEyebrow: "Straight from the product",
+      ptTitle: "Real interface, no actors",
+      ptSub: "Every piece below is the product's own UI grammar — no staged quotes, no paid testimonials.",
+      ptA1Title: "Answers cite their source",
+      // Unique-copy law — see the AR twin.
+      ptA1Q: "What are your opening hours?",
+      ptA1A: "Saturday to Thursday, 10 a.m. until 11 p.m.; Fridays from 4 p.m.",
+      ptA1Cite: "Store profile",
+      ptA2Title: "Human takeover, one click",
+      ptA2State: "AI paused — your teammate replies now",
+      ptA3Title: "Events reach your systems",
+      ptA3Body: "Instant webhooks on every lead, handoff, and appointment — over a public API.",
+      ptNote: "Real product UI on sample data — not customer testimonials.",
 
       // ── Facts band ─────────────────────────────────────────────────
       fact1Value: "5 minutes",
@@ -678,7 +803,8 @@ export const marketing = {
       footerPrivacy: "Privacy",
       footerTerms: "Terms of Service",
       footerHelp: "Help",
-      footerRights: "Wasil AI — Made in Saudi Arabia",
+      // ISSUE-127: de-regionalized — see the AR twin.
+      footerRights: "Wasil AI",
       footerTop: "Back to top",
       // Real contact used by the pricing enterprise mailto — reused verbatim.
       footerContact: "Contact us",
@@ -716,57 +842,6 @@ export const marketing = {
     },
   },
 } as const;
-
-// ── TrustStrip quotes ─────────────────────────────────────────────────
-// Illustrative persona quotes, disclosed in-product via landing.trustNote
-// ("أمثلة توضيحية" — presenting them unlabeled is a compliance risk). Kept
-// as a typed bilingual export instead of t() keys: t() resolves strings
-// only, and this is the one landing surface whose copy is an array. The
-// ar/en structure mirrors the dict contract so parity is mechanical —
-// every entry must exist in BOTH locales. Four entries — one per Solutions
-// vertical (e-com / real estate / clinic / consulting), each a distinct
-// story (REV-C R1 dedupe: the café after-hours and logistics quotes
-// repeated stories the featured quote already tells).
-export type TrustQuote = {
-  quote: { ar: string; en: string };
-  name: { ar: string; en: string };
-  role: { ar: string; en: string };
-};
-
-export const TRUST_QUOTES: TrustQuote[] = [
-  {
-    quote: {
-      ar: "أصبح الوكيل يجيب فورًا عن أسئلة الشحن والمنتجات — وفريقنا يتفرغ للطلبات.",
-      en: "The agent now answers shipping and product questions instantly — our team focuses on orders.",
-    },
-    name: { ar: "أبو فهد", en: "Abu Fahad" },
-    role: { ar: "صاحب متجر إلكتروني", en: "E-commerce store owner" },
-  },
-  {
-    quote: {
-      ar: "يجيب بالعربية بشكل طبيعي، ويؤهّل العملاء ويحجز المعاينات مباشرة.",
-      en: "It speaks Arabic naturally, qualifies leads, and books viewings on the spot.",
-    },
-    name: { ar: "سعود ع.", en: "Saud O." },
-    role: { ar: "مدير عمليات عقارية", en: "Real-estate operations manager" },
-  },
-  {
-    quote: {
-      ar: "المرضى يحجزون دون انتظار، والتسليم للموظفة يتم بسلاسة عند الحاجة.",
-      en: "Patients book without waiting, and handoff to our staff is seamless.",
-    },
-    name: { ar: "د. نورة ق.", en: "Dr. Noura Q." },
-    role: { ar: "مديرة عيادة", en: "Clinic manager" },
-  },
-  {
-    quote: {
-      ar: "الاستشارات تُحجز من الموقع مباشرة — والرد فوري في أي وقت.",
-      en: "Consultations book straight from the website — with instant replies, any hour.",
-    },
-    name: { ar: "منى ع.", en: "Mona O." },
-    role: { ar: "مديرة مكتب استشارات", en: "Consulting office manager" },
-  },
-];
 
 // ── Shared FAQ key list ───────────────────────────────────────────────
 // The FAQ pairs the landing renders (sections/faq.tsx) AND the FAQPage

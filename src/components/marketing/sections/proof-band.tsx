@@ -46,20 +46,28 @@ export function ProofBand() {
               cells with hairlines between rows (divide-y), lg runs them as
               border-separated columns (first cell flush at the inline start,
               last flush at the end). Logical border-s throughout, so the
-              dividers flip with the reading direction. */}
+              dividers flip with the reading direction. ISSUE-127: each cell
+              leads with a mono index readout (01–04) — the proof strip joins
+              the instrument language instead of reading as generic template
+              furniture (VLM round 1). */}
           <div className="flex flex-col divide-y divide-border/60 lg:flex-row lg:divide-y-0">
-            {FACTS.map((fact) => (
+            {FACTS.map((fact, i) => (
               <div
                 key={fact.valueKey}
                 className="py-4 lg:flex-1 lg:border-s lg:border-border/60 lg:px-8 lg:py-2 lg:first:border-s-0 lg:first:ps-0 lg:last:pe-0"
               >
-                <StatTile
-                  icon={fact.icon}
-                  value={t(fact.valueKey)}
-                  label={t(fact.labelKey)}
-                  tintVar={fact.tintVar}
-                  variant="rail"
-                />
+                <div className="flex items-start gap-3">
+                  <span dir="ltr" aria-hidden className="telemetry pt-2 text-primary/60">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <StatTile
+                    icon={fact.icon}
+                    value={t(fact.valueKey)}
+                    label={t(fact.labelKey)}
+                    tintVar={fact.tintVar}
+                    variant="rail"
+                  />
+                </div>
               </div>
             ))}
           </div>

@@ -151,6 +151,7 @@ export function SectionHead({
   variant?: "pill" | "editorial";
 }) {
   const { lang } = useI18n();
+  const reduce = useReducedMotion();
   return (
     <Reveal
       className={cn(
@@ -160,6 +161,22 @@ export function SectionHead({
           : "text-start",
       )}
     >
+      {/* Calibration signature (ISSUE-127): a short hairline that DRAWS
+          above every section head — the motion language's alternative to a
+          uniform fade-up. Centered origin = direction-free (identical in
+          RTL/LTR); whileInView-synced so below-fold sections draw as they
+          enter, and static under reduced motion. */}
+      <motion.span
+        aria-hidden
+        initial={reduce ? undefined : { scaleX: 0 }}
+        whileInView={reduce ? undefined : { scaleX: 1 }}
+        viewport={{ once: true, amount: 0.4 }}
+        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+        className={cn(
+          "mb-4 block h-px w-10 bg-primary/45",
+          align === "center" ? "mx-auto" : "",
+        )}
+      />
       {variant === "editorial" ? (
         <p className="text-xs font-bold uppercase tracking-widest text-primary rtl:tracking-normal">
           {eyebrow}

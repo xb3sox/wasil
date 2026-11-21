@@ -1,6 +1,6 @@
 ---
 name: "Global brand transformation — The Living Console hero, motion system, HyperFrames video, app polish"
-id: "ISSUE-127"
+id: "ISSUE-133"
 labels: ["epic:global-redesign", "ui", "motion", "video", "priority:high"]
 depends_on: []
 assignees: ["agent"]
@@ -8,7 +8,7 @@ milestone: "v1.0-global"
 github: ""
 ---
 
-# ISSUE-127 — Global brand transformation (Living Console)
+# ISSUE-133 — Global brand transformation (Living Console)
 
 ## Problem
 
@@ -27,18 +27,18 @@ The landing is competent but templated (VLM audit 2026-11-21, AR+EN, desktop+390
 
 ## Scope (authorized by user, 2026-11-21 "WORLD-CLASS PRODUCT TRANSFORMATION")
 
-- [ ] P1: EN-first default presentation (cookie fallback ar→en; AR stays first-class)
-- [ ] P1: Global copy pass — heroBadge + hero story de-regionalized (dict)
-- [ ] P2: globals.css — ink-navy surface tokens, hairline/tick/annotation utilities,
+- [x] P1: EN-first default presentation (cookie fallback ar→en; AR stays first-class)
+- [x] P1: Global copy pass — heroBadge + hero story de-regionalized (dict)
+- [x] P2: globals.css — ink-navy surface tokens, hairline/tick/annotation utilities,
       calibration keyframes (A11: no count-up numerals — stays banned)
-- [ ] P2: Hero — The Living Console: instrument frame (corner ticks, telemetry bar,
+- [x] P2: Hero — The Living Console: instrument frame (corner ticks, telemetry bar,
       streaming event ticker), scripted bilingual story + REAL interactive input
       (public-demo widget session API, SSE; scripted/live clearly badged),
       mobile fold fade-bleed, FAB clearance fix, 3-line headline law both langs
-- [ ] P2: Homepage — proof strip tabular restyle, rhythm fixes, NEW night band
+- [x] P2: Homepage — proof strip tabular restyle, rhythm fixes, NEW night band
       (24/7 cinematic, ink-navy, no geography), Product Truth band replaces
       testimonials (real UI grammar; A11 disclosures preserved), contrast lifts
-- [ ] P3: Calibration motion system — variant reveals per key section, press
+- [x] P3: Calibration motion system — variant reveals per key section, press
       physics, ≤1 ambient loop/screen, reduced-motion static
 - [ ] P4: HyperFrames (Apache-2.0, verified npm 0.9.72 + node24 + ffmpeg7) —
       V1 hero loop ≤1.5MB, V2 45-60s product film (real recordings composited),

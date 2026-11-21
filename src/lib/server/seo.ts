@@ -24,7 +24,7 @@ function siteUrl(): string {
 // so FAQPage schema always matches the visible content. ISSUE-108: Q6 (free
 // trial) joined the rendered accordion long ago but was missing here — the
 // schema now carries the full six.
-// (FAQ_KEYS lives at the bottom of dicts/marketing.ts, next to TRUST_QUOTES.)
+// (FAQ_KEYS lives at the bottom of dicts/marketing.ts.)
 
 // The PAID plans the landing renders (sections/pricing.tsx). ENTERPRISE is
 // deliberately excluded — "by quotation" is not a schema.org Offer with a
