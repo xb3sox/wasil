@@ -27,25 +27,21 @@ import { useReducedMotion } from "framer-motion";
 import {
   BookOpen,
   Check,
-  FlaskConical,
-  Link2,
   Lock,
   MessageCircle,
   Pause,
-  PenLine,
   Play,
   Rocket,
-  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { GlyphStep, LangPill, Reveal, SECTION_WRAP, SectionHead, SourceChips } from "./shared";
 
-const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
-  { icon: PenLine, titleKey: "landing.howStep1Title", descKey: "landing.howStep1Desc" },
-  { icon: Link2, titleKey: "landing.howStep2Title", descKey: "landing.howStep2Desc" },
-  { icon: FlaskConical, titleKey: "landing.howStep3Title", descKey: "landing.howStep3Desc" },
-  { icon: Rocket, titleKey: "landing.howStep4Title", descKey: "landing.howStep4Desc" },
+const STEPS: { titleKey: string; descKey: string }[] = [
+  { titleKey: "landing.howStep1Title", descKey: "landing.howStep1Desc" },
+  { titleKey: "landing.howStep2Title", descKey: "landing.howStep2Desc" },
+  { titleKey: "landing.howStep3Title", descKey: "landing.howStep3Desc" },
+  { titleKey: "landing.howStep4Title", descKey: "landing.howStep4Desc" },
 ];
 
 /* One chapter every 2.8s — a quiet loop, not a slideshow rush. */
@@ -231,17 +227,21 @@ function TourFilm({ hold }: { hold: number | null }) {
     return () => io.disconnect();
   }, []);
 
-  // The loop — one chapter per CHAPTER_MS. Every dep change (pause, hold,
-  // view flip, static switch) clears the pending timer, so no advance can
-  // outlive its cause; unpause/mouse-leave resume from the current
-  // chapter, not from the top.
+  // The loop — one chapter per CHAPTER_MS. `active` in the dep array is
+  // what re-arms the timer: each advance changes `active`, the effect
+  // re-runs, and the next chapter's countdown starts (without it the loop
+  // advanced exactly once per dep change — caught in orchestrator
+  // verification). Every dep change (pause, hold, view flip, static
+  // switch, advance) clears the pending timer, so no advance can outlive
+  // its cause; unpause/mouse-leave resume from the current chapter, not
+  // from the top.
   React.useEffect(() => {
     if (staticSheet || paused || hold !== null || !inView) return;
     const id = window.setTimeout(() => {
       setActive((a) => (a + 1) % CHAPTERS.length);
     }, CHAPTER_MS);
     return () => window.clearTimeout(id);
-  }, [staticSheet, paused, hold, inView]);
+  }, [staticSheet, paused, hold, inView, active]);
 
   // Hover-hold commits the held chapter into the loop position so that
   // mouse-leave resumes FROM the held chapter (no snap-back to wherever
@@ -301,8 +301,11 @@ function TourFilm({ hold }: { hold: number | null }) {
           {/* Cross-fade stack — every chapter renders in the same grid
               cell; inactive ones fade out and drop from the a11y tree
               (invisible). The frame's height never changes (tallest
-              chapter from first paint), so the fade is opacity-only. */}
-          <div className="grid p-4 sm:p-5">
+              chapter from first paint), so the fade is opacity-only;
+              items-center balances the shorter chapters inside the
+              chapter-4-sized cell (VLM: top-aligned read as dead space
+              below — a film frame centers its slide). */}
+          <div className="grid items-center p-4 sm:p-5">
             {CHAPTERS.map(({ key, Comp }, i) => (
               <div
                 key={key}
@@ -385,10 +388,11 @@ export function HowItWorks() {
                   delay={i * 0.07}
                   className="max-lg:absolute max-lg:-start-4 max-lg:top-0"
                 >
-                  <div className="flex items-center gap-3">
-                    <GlyphStep index={i + 1} className="rounded-full bg-muted p-1" />
-                    <step.icon className="size-4.5 text-muted-foreground" aria-hidden />
-                  </div>
+                  {/* Chip only (P10 VLM pass ×2): the step ICON beside the
+                      numbered chip read as a redundant second glyph — the
+                      number carries the sequence, the title carries the
+                      meaning. */}
+                  <GlyphStep index={i + 1} className="rounded-full bg-muted p-1" />
                 </Reveal>
                 {/* mt-12 clears the absolutely-anchored chip below lg;
                     lg:mt-3 tightens under the in-flow chip. -start-4 juts

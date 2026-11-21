@@ -30,7 +30,7 @@ verify job on breach. **Rule (not code): a PR that moves a budget in
 | Budget | Ceiling | Baseline | Headroom rationale |
 |---|---|---|---|
 | `sharedRootBudgetKB` | **190 KB** | 159.0 (2026-11-16) | +19.5%: absorbs React/Next framework churn and root-layout client additions; tight enough that a heavyweight client dep in the root layout turns CI red. |
-| `totalClientBudgetKB` | **1150 KB** | 1033.3 (2026-11-16) | +11.3% at adoption (~117 KB ≈ one medium feature chunk). |
+| `totalClientBudgetKB` | **1250 KB** | 1033.3 (2026-11-16) | +11.3% at adoption; re-based 2026-11-21 (see drift log). |
 
 **Drift note (2026-11-20, ISSUE-129):** EV-21-1 (2026-11-17, commit `24b4723`)
 measured the client tree at **1083.7 KB** gzip (~50 KB above baseline; the
@@ -38,6 +38,19 @@ ISSUE-116–126 wave landed between measurements) — effective headroom vs the
 1150 KB ceiling is now ~6%. Re-measure and re-baseline at the next platform
 publish (D18b forbids sandbox builds); move the budget only with a
 same-commit justification.
+
+**Budget move (2026-11-21, ISSUE-127 P10):** `totalClientBudgetKB` 1150 →
+**1250 KB** (+8.7%), same-commit with this doc + `perf-budgets.json`.
+Measured **1204.3 KB** on the 2026-11-21 03:11 platform artifact (P9-era
+code, 55 chunks) — the 2026-11-17→21 growth (1083.7 → 1204.3, +120.6 KB)
+comes from the ISSUE-116–133 feature waves (dashboard capabilities + the
+ISSUE-127 marketing/instrument rework), not from any new heavyweight client
+dependency: `sharedRoot` stayed at 158.9 KB and no new client packages were
+added (the P7–P10 diffs are React-state + CSS only). New headroom ≈ 3.8% —
+the next feature that adds a client dep of consequence must trim or split
+chunks, not drift the ceiling again. Re-measure at the next platform publish
+(the artifact for P10+ will carry the true post-P10 number; the P10 delta
+is ~1 KB gzip of React-state code).
 
 ### Method & environment (comparability contract)
 
