@@ -46,10 +46,17 @@ The landing is competent but templated (VLM audit 2026-11-21, AR+EN, desktop+390
       public/media/hero-console-loop.mp4 (9.1s, 866x1006, 144KB, frame VLM 9/10).
       HyperFrames remains the pipeline for V2 (45-60s film), V3 (feature loops),
       V4 (social cutdowns) — pending, documented.
-- [ ] P5: Dashboard shared-component polish (stat-card, empty states) — zero
-      business-logic change
-- [ ] P6: QA — verify + tracker:verify + i18n:check + browser matrix (AR-RTL +
-      EN, light+dark, 390px) + VLM passes + perf:budget
+- [x] P5: Dashboard polish — StatCard tone hairline (2.5px top accent for
+      primary/warning/success KPIs; default unruled). Zero business-logic change;
+      VLM 8/10 on the agent KPI row
+- [x] P6: QA — bun run verify green (lint 0 errors / typecheck / 530 tests);
+      tracker:verify PASS; axe-core 0 violations (landing light + dark, agents
+      surface); browser matrix: 320/390/768/1024/1440 zero horizontal overflow,
+      AR-RTL + EN, dark mode VLM 9/10; VLM scores: hero EN 9.1, mobile fold 8,
+      AR hero 8.7, night band 9, product truth 8.5, OG 8.5, V1 frame 9,
+      dashboard KPIs 8. LIMITATION: perf:budget requires build artifacts —
+      blocked in sandbox by law D18b (CI owns it); LCP/CLS/INP numbers deferred
+      to CI. V2-V4 videos pending on the HyperFrames pipeline.
 
 ## Do NOT modify
 
