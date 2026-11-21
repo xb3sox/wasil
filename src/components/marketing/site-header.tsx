@@ -232,8 +232,10 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
         </nav>
 
         {/* Actions cluster — lg:gap-3 (Quick-Wins): the 1.5 gap crowded the
-            sign-in/CTA pair against the toggles once the nav is visible. */}
-        <div className="flex items-center gap-1.5 lg:gap-3">
+            sign-in/CTA pair against the toggles once the nav is visible.
+            gap-1 under sm: at 390px the 4-control cluster (theme/lang/CTA/
+            hamburger) overflowed the row by 11px and clipped the hamburger. */}
+        <div className="flex items-center gap-1 sm:gap-1.5 lg:gap-3">
           <Button
             variant="ghost"
             size="icon"
@@ -266,7 +268,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
               44px touch target on mobile; desktop relaxes to h-9 px-4 so the
               CTA doesn't outweigh its compact ghost siblings (WAVE-F). */}
           <Button
-            className="h-11 rounded-full px-4 font-bold sm:h-9 sm:px-4"
+            className="h-11 rounded-full px-3 font-bold sm:h-9 sm:px-4"
             onClick={() => onAuth("signup")}
           >
             {t("landing.navStart")}
