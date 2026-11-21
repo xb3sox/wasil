@@ -37,7 +37,24 @@ export function StatCard({
   const gradientId = React.useId().replace(/:/g, "");
   const showSpark = !loading && !!spark && spark.data.length > 1;
   return (
-    <Card className="card-hover gap-1 rounded-xl px-4 py-4 shadow-none">
+    /* ISSUE-133 P5 (Living Instrument extension): KPI cards carry a 2.5px
+       tone hairline on the top edge — the same accent-rule grammar the
+       landing's console uses for its zones. Default stays unruled (the KPI
+       grid reads quiet; only tonal cards signal). overflow-hidden clips
+       the rule to the rounded corners. Purely presentational. */
+    <Card className="card-hover relative gap-1 overflow-hidden rounded-xl px-4 py-4 shadow-none">
+      {tone !== "default" ? (
+        <span
+          aria-hidden
+          className={
+            tone === "primary"
+              ? "absolute inset-x-0 top-0 h-[2.5px] bg-primary/60"
+              : tone === "warning"
+                ? "absolute inset-x-0 top-0 h-[2.5px] bg-warning/60"
+                : "absolute inset-x-0 top-0 h-[2.5px] bg-success/60"
+          }
+        />
+      ) : null}
       {/* CardHeader is a CSS grid — the old `flex-row justify-between` classes
           were dead (display:grid wins), stacking label and icon vertically and
           leaving every KPI card tall with dead horizontal space (ISSUE-093).
