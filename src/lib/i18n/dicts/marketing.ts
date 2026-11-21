@@ -236,6 +236,9 @@ export const marketing = {
       howStep3Desc: "ساحة تجربة فورية — تأكد قبل عملائك.",
       howStep4Title: "انشره على قنواتك",
       howStep4Desc: "سطر كود واحد لموقعك — وواتساب بخطوات موجّهة.",
+      // Tour frame (ISSUE-127 P10 film): the region label for the
+      // consolidated product film below the rail.
+      howFilmAria: "جولة المنتج — أربع خطوات حتى يعمل وكيلك",
 
       // ── How-it-works product mock (wizard + playground) ──────────
       howMockNameLabel: "اسم النشاط",
@@ -648,6 +651,8 @@ export const marketing = {
       howStep3Desc: "Instant playground — verify answers first.",
       howStep4Title: "Publish to your channels",
       howStep4Desc: "One line of code. WhatsApp in guided steps.",
+      // Tour frame (ISSUE-127 P10 film) — see the AR twin above.
+      howFilmAria: "Product tour — four steps to your live agent",
 
       // ── How-it-works product mock (wizard + playground) ──────────
       howMockNameLabel: "Business name",

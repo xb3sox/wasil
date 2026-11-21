@@ -1,22 +1,29 @@
 "use client";
 
-/* ── How it works — the build rail with per-step micro-mocks ───────
-   ISSUE-108 made this a split layout (4 step cards + one big BuilderMock);
-   the audit still read it as "7 tiles, 5 long text runs". Now the steps are
-   a CONNECTED RAIL (REV-D): on lg the four steps run in one band with a
-   hairline passing behind the numbered chips (their bg-muted padding ring
-   masks the line — visible only in the gaps); below lg each step hangs off
-   its own inline-start vertical rail (border-s + ps-6) with the chip
-   anchored ON the rail. Each step carries a micro-mock of that step's
-   actual surface — builder form, boxed source picker, grounded-answer
-   verification, site+widget. The mocks are the only boxed surfaces; the
-   retired BuilderMock's content is distributed across them. ISSUE-127 P9
-   retired the mocks' own wayfinding chrome — the builder strip's badge +
-   4-dot step counter and the playground's "Step 3 of 4" caption duplicated
-   the numbered rail's sequence (their dict keys, howMockBadge /
-   howMockStep, now render nowhere). Static by law (ISSUE-089) — mocks and
-   the rail line show, never play. */
+/* ── How it works — the build rail + the tour frame (P10 film) ──────
+   ISSUE-108 made this a split layout; REV-D connected the steps into
+   a RAIL: on lg the four steps run in one band with a hairline passing
+   behind the numbered chips (their bg-muted padding ring masks the
+   line — visible only in the gaps); below lg each step hangs off its
+   own inline-start vertical rail (border-s + ps-6) with the chip
+   anchored ON the rail. ISSUE-127 P9 retired the mocks' own
+   wayfinding chrome (badge + step counters).
+   ISSUE-127 P10 (the film program): the four per-step micro-mocks are
+   consolidated into ONE auto-playing tour frame below the rail — the
+   section's single film surface (four boxes become one frame; the rail
+   is text-only now). The chapters carry the retired mocks' inner
+   content verbatim — real product grammar, including the WhatsApp
+   sandbox line + muted dot (honesty law).
+   Static by law (ISSUE-089), amended by the P10 film program: the tour
+   frame is the section's ONE sanctioned motion — a quiet CHAPTER_MS
+   loop, in-view gated (IntersectionObserver ~25%), pausable (WCAG
+   2.2.2), and fully static under prefers-reduced-motion (a contact
+   sheet). The rail itself stays static; hovering a rail step holds the
+   matching chapter in the frame (hover-hold linkage, the same pattern
+   as showcase / night-band). */
 
+import * as React from "react";
+import { useReducedMotion } from "framer-motion";
 import {
   BookOpen,
   Check,
@@ -24,10 +31,13 @@ import {
   Link2,
   Lock,
   MessageCircle,
+  Pause,
   PenLine,
+  Play,
   Rocket,
   type LucideIcon,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { GlyphStep, LangPill, Reveal, SECTION_WRAP, SectionHead, SourceChips } from "./shared";
 
@@ -38,16 +48,20 @@ const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
   { icon: Rocket, titleKey: "landing.howStep4Title", descKey: "landing.howStep4Desc" },
 ];
 
-/** Step 1 micro-mock — the builder form: two fields, one filled and one
- *  FOCUSED (ring + a static 1px caret). The old chrome strip ("Agent
- *  builder" badge + 4-dot step counter) is gone (ISSUE-127 P9): the
- *  counter duplicated the numbered rail's sequence and the badge
- *  duplicated the step title. Field labels sit at text-xs — the REV-B
- *  #3d legibility floor (Arabic micro-copy below 12px reads as noise). */
-function BuilderFormMock() {
+/* One chapter every 2.8s — a quiet loop, not a slideshow rush. */
+const CHAPTER_MS = 2800;
+
+/** Chapter 1 — the builder form: two fields, one filled and one FOCUSED
+ *  (ring + a static 1px caret). P10 refactor: the old mock's boxed chrome
+ *  (rounded-xl border bg-background wrapper) is stripped — the tour frame
+ *  is the box now — while the field rows, labels, and caret stay exactly
+ *  as they were (real product grammar). Field labels sit at text-xs —
+ *  the REV-B #3d legibility floor (Arabic micro-copy below 12px reads
+ *  as noise). */
+function BuilderChapter() {
   const { t } = useI18n();
   return (
-    <div className="flex flex-col gap-2 rounded-xl border bg-background p-3">
+    <div className="flex flex-col gap-2">
       <div className="rounded-lg border bg-card px-2.5 py-1.5">
         <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockNameLabel")}</p>
         <p className="mt-0.5 truncate text-xs font-medium">{t("landing.howMockNameValue")}</p>
@@ -64,15 +78,15 @@ function BuilderFormMock() {
   );
 }
 
-/** Step 2 micro-mock — the knowledge-source picker, BOXED to match the
- *  other step mocks (builder form / browser chrome grammar). The tiny
- *  header reuses the planQSources capability string ("مصادر معرفة" /
- *  "sources") — the real picker's own label; SourceChips itself stays the
- *  shared primitive (the features bento renders it unboxed). */
-function SourcesMock() {
+/** Chapter 2 — the knowledge-source picker. P10 refactor: the boxed
+ *  chrome is stripped (the frame is the box); the tiny header keeps the
+ *  planQSources capability string ("مصادر معرفة" / "sources") — the real
+ *  picker's own label — and SourceChips stays the shared primitive (the
+ *  features bento renders it unboxed). */
+function SourcesChapter() {
   const { t } = useI18n();
   return (
-    <div className="rounded-xl border bg-background p-3">
+    <div>
       <p className="text-2xs font-semibold text-muted-foreground">{t("landing.planQSources")}</p>
       <div className="mt-2.5">
         <SourceChips />
@@ -81,18 +95,17 @@ function SourcesMock() {
   );
 }
 
-/** Step 3 micro-mock — the playground's VALUE, not another bubble pair
- *  (REV-B #3: the page ran 8 chat-bubble exchanges across 7 surfaces — the
- *  grammar must stay scarce). The bilingual pill (shared with the features
- *  bento), then a grounded-answer verification row carrying the citation
- *  chip (the same chip grammar as the hero's cite): the OUTCOME of a
- *  playground session, shown without restaging the chat itself. The old
- *  "Step 3 of 4" caption is gone (ISSUE-127 P9) — the numbered rail owns
- *  the sequence. */
-function PlaygroundMock() {
+/** Chapter 3 — the playground's VALUE, not another bubble pair (REV-B
+ *  #3: chat-bubble grammar stays scarce). The bilingual pill (shared
+ *  with the features bento), then a grounded-answer verification row
+ *  carrying the citation chip (the same chip grammar as the hero's
+ *  cite): the OUTCOME of a playground session. P10 refactor: the old
+ *  primary-tinted box wrapper went with the rest of the chrome; the
+ *  contents are untouched. */
+function PlaygroundChapter() {
   const { t } = useI18n();
   return (
-    <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
+    <div>
       <LangPill />
       <div className="mt-3 flex flex-col gap-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold">
@@ -108,13 +121,15 @@ function PlaygroundMock() {
   );
 }
 
-/** Step 4 micro-mock — the site + widget: a mini browser (chrome bar with
- *  a locked URL pill, wireframe content bars — the skeuomorphic window
- *  dots are gone, ISSUE-127 P9) with the widget launcher pinned at the
- *  bottom-end corner; publish-ready state + the honest WhatsApp sandbox
- *  chip below. Arabic micro-copy sits at text-xs (REV-B #3d floor); the
- *  URL pill is a Latin dir=ltr run, so text-2xs is enough for it. */
-function PublishMock() {
+/** Chapter 4 — the site + widget: a mini browser (chrome bar with a
+ *  locked URL pill, wireframe content bars) with the widget launcher
+ *  pinned at the bottom-end corner; publish-ready state + the honest
+ *  WhatsApp sandbox line below. P10 refactor: nothing stripped — this
+ *  mock's outer wrapper never carried section chrome (the browser box
+ *  IS product grammar); the sandbox line + muted dot stay verbatim
+ *  (honesty law). Arabic micro-copy sits at text-xs (REV-B #3d floor);
+ *  the URL pill is a Latin dir=ltr run, so text-2xs is enough for it. */
+function PublishChapter() {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-2">
@@ -156,8 +171,165 @@ function PublishMock() {
   );
 }
 
+/* The film's four chapters, in rail order (step 1 → 4). */
+const CHAPTERS: { key: string; Comp: React.ComponentType }[] = [
+  { key: "builder", Comp: BuilderChapter },
+  { key: "sources", Comp: SourcesChapter },
+  { key: "playground", Comp: PlaygroundChapter },
+  { key: "publish", Comp: PublishChapter },
+];
+
+/* ── The tour frame (ISSUE-127 P10) — the section's single film surface.
+   One instrument frame (the hero console's `.instrument` family): a
+   header row of 4 progress segments + a mono chapter counter + the
+   pause control (hero-console grammar, WCAG 2.2.2), and a cross-fade
+   stack — ALL four chapters occupy the same grid cell (col-start-1
+   row-start-1), so the frame is sized by the TALLEST chapter from
+   first paint: zero CLS, nothing can clip, both locales safe. The loop
+   advances one chapter per CHAPTER_MS, ONLY while the frame is in view
+   (~25% IntersectionObserver), unpaused, and not reduced-motion; a
+   hovered rail step holds its chapter (the `hold` prop) and mouse-leave
+   resumes from it. Under prefers-reduced-motion the frame is a static
+   contact sheet: no chrome controls, no stacking — the four chapters in
+   flow, all visible. */
+function TourFilm({ hold }: { hold: number | null }) {
+  const { t } = useI18n();
+  const reduce = useReducedMotion();
+
+  // Hydration-safe reduced-motion switch (the hero console's settle-guard
+  // pattern): framer's useReducedMotion can resolve on the FIRST client
+  // render while the server rendered with false — branching the layout on
+  // it directly would mismatch. So the server render and the first client
+  // render BOTH emit the animated layout (identical bytes); the static
+  // contact-sheet flip happens one commit later, here.
+  const [staticSheet, setStaticSheet] = React.useState(false);
+  React.useEffect(() => {
+    if (reduce) setStaticSheet(true);
+  }, [reduce]);
+
+  const [active, setActive] = React.useState(0);
+  const [paused, setPaused] = React.useState(false);
+  const [inView, setInView] = React.useState(false);
+  const frameRef = React.useRef<HTMLDivElement | null>(null);
+
+  // In-view gating: timers run only while the frame is actually on
+  // screen; off-screen the current chapter simply holds.
+  React.useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setInView(true); // ancient browser — run the film ungated
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) setInView(entry.isIntersecting);
+      },
+      { threshold: 0.25 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  // The loop — one chapter per CHAPTER_MS. Every dep change (pause, hold,
+  // view flip, static switch) clears the pending timer, so no advance can
+  // outlive its cause; unpause/mouse-leave resume from the current
+  // chapter, not from the top.
+  React.useEffect(() => {
+    if (staticSheet || paused || hold !== null || !inView) return;
+    const id = window.setTimeout(() => {
+      setActive((a) => (a + 1) % CHAPTERS.length);
+    }, CHAPTER_MS);
+    return () => window.clearTimeout(id);
+  }, [staticSheet, paused, hold, inView]);
+
+  // Hover-hold commits the held chapter into the loop position so that
+  // mouse-leave resumes FROM the held chapter (no snap-back to wherever
+  // the loop was when the hover started). Ignored while paused — the
+  // pause wins.
+  React.useEffect(() => {
+    if (hold !== null && !paused && !staticSheet) setActive(hold);
+  }, [hold, paused, staticSheet]);
+
+  // The displayed chapter: the held one while a rail step is hovered (and
+  // the film is playing); otherwise the loop position.
+  const shown = hold !== null && !paused && !staticSheet ? hold : active;
+
+  return (
+    <div
+      ref={frameRef}
+      role="region"
+      aria-label={t("landing.howFilmAria")}
+      className="instrument relative mx-auto mt-10 w-full max-w-md overflow-hidden rounded-xl lg:max-w-lg"
+    >
+      {staticSheet ? (
+        /* Static contact sheet (reduced motion): the frame without its
+           chrome — the four chapters stacked in flow, all visible. */
+        <div className="flex flex-col gap-4 p-4 sm:p-5">
+          {CHAPTERS.map(({ key, Comp }) => (
+            <Comp key={key} />
+          ))}
+        </div>
+      ) : (
+        <>
+          {/* Header — segments + mono counter + pause, mirroring the hero
+              console's telemetry bar. The segments are the only progress
+              affordance; the counter is the readable one (dir=ltr,
+              tabular). */}
+          <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2.5">
+            <div aria-hidden className="flex max-w-24 flex-1 items-center gap-2">
+              {CHAPTERS.map(({ key }, i) => (
+                <span
+                  key={key}
+                  className={cn("h-1 flex-1 rounded-full", i <= shown ? "bg-primary" : "bg-border")}
+                />
+              ))}
+            </div>
+            <span dir="ltr" className="telemetry text-muted-foreground">
+              {String(shown + 1).padStart(2, "0")}/{String(CHAPTERS.length).padStart(2, "0")}
+            </span>
+            <button
+              type="button"
+              aria-pressed={paused}
+              aria-label={paused ? t("landing.consolePlayA11y") : t("landing.consolePauseA11y")}
+              onClick={() => setPaused((p) => !p)}
+              className="ms-auto flex size-7 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {paused ? <Play className="size-3.5" aria-hidden /> : <Pause className="size-3.5" aria-hidden />}
+            </button>
+          </div>
+          {/* Cross-fade stack — every chapter renders in the same grid
+              cell; inactive ones fade out and drop from the a11y tree
+              (invisible). The frame's height never changes (tallest
+              chapter from first paint), so the fade is opacity-only. */}
+          <div className="grid p-4 sm:p-5">
+            {CHAPTERS.map(({ key, Comp }, i) => (
+              <div
+                key={key}
+                className={cn(
+                  "col-start-1 row-start-1 transition-opacity duration-300 ease-out",
+                  i === shown ? "opacity-100" : "pointer-events-none invisible opacity-0",
+                )}
+              >
+                <Comp />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function HowItWorks() {
   const { t } = useI18n();
+  // Hover-hold linkage (P10; the showcase / night-band pattern): hovering
+  // a rail step steers the tour frame to that chapter and holds it;
+  // mouse-leave resumes the loop. Hover-only on purpose — the steps are
+  // informational, not operable, so no tabIndex (a focus stop would
+  // advertise a false affordance that does nothing on Enter). The frame
+  // ignores the hold while paused (the pause wins).
+  const [hold, setHold] = React.useState<number | null>(null);
   return (
     /* Contrast band (docs/archive/DESIGN-DECISIONS.md §1.1): full bg-muted + border-y
        hairlines — REV-B #2: the old /40 tint was imperceptible in light
@@ -174,17 +346,18 @@ export function HowItWorks() {
             start-aligned) breaks the pill+H2 monotony of seven sections. */}
         <SectionHead
           align="start"
-          variant="editorial"
           eyebrow={t("landing.howEyebrow")}
           title={t("landing.howTitle")}
         />
-        {/* The build rail: four steps, each with its boxed micro-mock.
-            md pairs 2×2; lg runs 4-across so the whole mechanism reads in
-            one band — and only lg gets the horizontal hairline (a single
-            absolute line cannot follow the 2-row md grid). Below lg every
-            step hangs off its own inline-start vertical rail instead, so
-            the sequence stays connected at every breakpoint. The hairline
-            is STATIC — no draw-in (motion law). */}
+        {/* The build rail: four TEXT-ONLY steps (the micro-mocks moved
+            into the tour frame below — P10). md pairs 2×2; lg runs
+            4-across so the whole mechanism reads in one band — and only
+            lg gets the horizontal hairline (a single absolute line cannot
+            follow the 2-row md grid). Below lg every step hangs off its
+            own inline-start vertical rail instead, so the sequence stays
+            connected at every breakpoint. The hairline is STATIC — no
+            draw-in (motion law). Hovering a step holds its chapter in the
+            tour frame (P10 linkage). */}
         <div className="relative mt-10">
           {/* lg hairline — sits 20px from the top (the chip-ring center) and
               runs BEHIND the chips: the li's paint after it, and each chip's
@@ -198,6 +371,8 @@ export function HowItWorks() {
             {STEPS.map((step, i) => (
               <li
                 key={step.titleKey}
+                onMouseEnter={() => setHold(i)}
+                onMouseLeave={() => setHold(null)}
                 className="flex flex-col border-s border-border/60 ps-6 lg:border-s-0 lg:ps-0"
               >
                 {/* Chip row — its own Reveal, DIRECT li child: below lg it
@@ -219,20 +394,16 @@ export function HowItWorks() {
                     lg:mt-3 tightens under the in-flow chip. -start-4 juts
                     16px into the wrap's own 16px mobile padding — flush
                     with the 375px edge, never past it. */}
-                <Reveal delay={i * 0.07} className="flex h-full flex-col">
+                <Reveal delay={i * 0.07}>
                   <h3 className="mt-12 text-base font-bold md:text-lg lg:mt-3">{t(step.titleKey)}</h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
-                  <div className="mt-4">
-                    {i === 0 ? <BuilderFormMock /> : null}
-                    {i === 1 ? <SourcesMock /> : null}
-                    {i === 2 ? <PlaygroundMock /> : null}
-                    {i === 3 ? <PublishMock /> : null}
-                  </div>
                 </Reveal>
               </li>
             ))}
           </ol>
         </div>
+        {/* The tour frame — the section's single film surface (P10). */}
+        <TourFilm hold={hold} />
       </div>
     </section>
   );
