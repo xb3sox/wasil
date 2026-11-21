@@ -6,7 +6,6 @@ import * as React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { FileText, Globe, MessageCircleQuestion, Plus, type LucideIcon } from "lucide-react";
 import { IconChip } from "@/components/shared/ui-bits";
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 
@@ -137,7 +136,7 @@ export function SectionHead({
   title,
   sub,
   align = "center",
-  variant = "pill",
+  variant: _variant = "pill",
 }: {
   eyebrow: string;
   title: string;
@@ -145,13 +144,13 @@ export function SectionHead({
   /** "start" = editorial layouts (showcase, proof band) — head reads from the
       inline-start edge; "center" is the classic stacked-section head. */
   align?: "center" | "start";
-  /** "editorial" swaps the Badge pill for a typographic eyebrow — a second
-      head grammar so the page's sections stop sharing one look (the pill
-      variant stays the default for classic stacked sections). */
+  /** ACCEPTED BUT IGNORED (ISSUE-127 P9 minimal pass): every section now
+      shares ONE head grammar — the typographic eyebrow below. Kept in the
+      type so existing `variant="editorial"` call sites stay valid while
+      they are cleaned up; remove once no caller passes it. */
   variant?: "pill" | "editorial";
 }) {
   const { lang } = useI18n();
-  const reduce = useReducedMotion();
   return (
     <Reveal
       className={cn(
@@ -161,32 +160,15 @@ export function SectionHead({
           : "text-start",
       )}
     >
-      {/* Calibration signature (ISSUE-127): a short hairline that DRAWS
-          above every section head — the motion language's alternative to a
-          uniform fade-up. Centered origin = direction-free (identical in
-          RTL/LTR); whileInView-synced so below-fold sections draw as they
-          enter, and static under reduced motion. */}
-      <motion.span
-        aria-hidden
-        initial={reduce ? undefined : { scaleX: 0 }}
-        whileInView={reduce ? undefined : { scaleX: 1 }}
-        viewport={{ once: true, amount: 0.4 }}
-        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-        className={cn(
-          "mb-4 block h-px w-10 bg-primary/45",
-          align === "center" ? "mx-auto" : "",
-        )}
-      />
-      {variant === "editorial" ? (
-        <p className="text-xs font-bold uppercase tracking-widest text-primary rtl:tracking-normal">
-          {eyebrow}
-        </p>
-      ) : (
-        /* shadcn Badge with the `soft` variant — was a hand-rolled chip span. */
-        <Badge variant="soft" className="rounded-full px-3 py-1 font-bold">
-          {eyebrow}
-        </Badge>
-      )}
+      {/* Minimal pass (ISSUE-127 P9, VLM audit): the Badge pill and the
+          hairline draw above every heading are RETIRED — both read as
+          decoration stacked on content that already labels itself. ONE
+          eyebrow grammar page-wide: Latin takes the telemetry treatment
+          (the same mono instrument grammar as the hero/night eyebrows);
+          Arabic keeps its natural spacing (tracking breaks glyph joining). */}
+      <p className={cn("text-primary", lang === "ar" ? "text-xs font-bold" : "telemetry")}>
+        {eyebrow}
+      </p>
       <h2
         className={cn(
           "mt-3 text-3xl font-bold text-balance md:text-4xl",

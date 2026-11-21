@@ -5,8 +5,12 @@
    mechanism (How it works) and the channels (Showcase). Constant across the
    theme toggle — a cinematic surface, not a mode. NO geography: the motif is
    a 24-hour dial (universal instrument grammar), with the agent's activity
-   plotted on the night arc. Static by law — the Living Console in the hero
-   owns the page's single ambient moment (ISSUE-082). */
+   plotted on the night arc. Static by law, with ONE sanctioned exception
+   (ISSUE-127 P9): the dial's "now" hand sweeps the dial once per 60s —
+   the band's single quiet motion, a chronograph-second tick (linear, no
+   easing, no glow; fully static under prefers-reduced-motion). The Living
+   Console in the hero remains the page's primary ambient moment
+   (ISSUE-082). */
 
 import * as React from "react";
 import { useI18n } from "@/lib/i18n";
@@ -22,7 +26,8 @@ const MOMENTS = [
   { at: "04:52", key: "landing.nightT3", hour: 4 + 52 / 60 },
 ] as const;
 
-/* The dial's "now" marker — parked mid-night-arc (02:24). */
+/* The dial's "now" marker — parked mid-night-arc (02:24). The P9 sweep
+   rotates this hand around the dial once per 60s (see the marker block). */
 const NOW_HOUR = 2 + 24 / 60;
 
 const CX = 160;
@@ -113,17 +118,43 @@ function HourDial({ active }: { active: number | null }) {
           </g>
         );
       })}
-      {/* The "now" marker — a hairline spoke + tick, static. */}
-      <line
-        x1={nowInner.x}
-        y1={nowInner.y}
-        x2={nowOuter.x}
-        y2={nowOuter.y}
-        stroke="var(--night-ink)"
-        strokeWidth="2"
-        strokeLinecap="round"
+      {/* The "now" marker — a hairline spoke + dot, parked at 02:24.
+          ISSUE-127 P9 (the band's one sanctioned motion): the hand sweeps
+          the dial center once per 60s, like a clock's second hand —
+          linear (no easing bounce), no glow, stopped dead under
+          prefers-reduced-motion. Pure CSS on static markup (no JS clock,
+          no Date()), so SSR and client emit identical bytes and hydration
+          is exact. transform-box: view-box resolves the origin against
+          the viewBox, so the rotation holds at any rendered SVG size. */}
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
+.night-now-sweep {
+  transform-box: view-box;
+  transform-origin: ${CX}px ${CY}px;
+  animation: night-now-sweep 60s linear infinite;
+}
+@keyframes night-now-sweep {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .night-now-sweep { animation: none; }
+}`,
+        }}
       />
-      <circle cx={now.x} cy={now.y} r="2.5" fill="var(--night-ink)" />
+      <g className="night-now-sweep">
+        <line
+          x1={nowInner.x}
+          y1={nowInner.y}
+          x2={nowOuter.x}
+          y2={nowOuter.y}
+          stroke="var(--night-ink)"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+        <circle cx={now.x} cy={now.y} r="2.5" fill="var(--night-ink)" />
+      </g>
       {/* Center readout. */}
       <text
         x={CX}

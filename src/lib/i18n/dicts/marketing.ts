@@ -144,7 +144,6 @@ export const marketing = {
       // ── Product truth band (ISSUE-127 — replaces persona testimonials) ──
       ptEyebrow: "من المنتج مباشرة",
       ptTitle: "واجهة حقيقية — بلا ممثلين",
-      ptSub: "كل قطاعة أدناه من قواعد المنتج نفسه، لا سياق مصطنع ولا شهادات مدفوعة.",
       ptA1Title: "إجابة موثّقة بالمصدر",
       // Unique-copy law: the console specimens own shipping (AR) + returns
       // (EN) — this artifact draws on the store-about source instead.
@@ -227,7 +226,6 @@ export const marketing = {
       bentoPaused: "الذكاء متوقف مؤقتًا",
       bentoUsageLabel: "رسائل هذا الشهر",
       bentoUsageOf: "من {n}",
-      bentoBillChip: "فاتورة واضحة",
 
       // ── How it works ───────────────────────────────────────────────
       howStep1Title: "أنشئ وكيلك",
@@ -240,8 +238,6 @@ export const marketing = {
       howStep4Desc: "سطر كود واحد لموقعك — وواتساب بخطوات موجّهة.",
 
       // ── How-it-works product mock (wizard + playground) ──────────
-      howMockBadge: "معالج إنشاء الوكيل",
-      howMockStep: "الخطوة 3 من 4 — التجربة",
       howMockNameLabel: "اسم النشاط",
       howMockNameValue: "متجر الريف للتجهيزات",
       howMockGoalLabel: "هدف الوكيل",
@@ -570,7 +566,6 @@ export const marketing = {
       // ── Product truth band (ISSUE-127 — replaces persona testimonials) ──
       ptEyebrow: "Straight from the product",
       ptTitle: "Real interface, no actors",
-      ptSub: "Every piece below is the product's own UI grammar — no staged quotes, no paid testimonials.",
       ptA1Title: "Answers cite their source",
       // Unique-copy law — see the AR twin.
       ptA1Q: "What are your opening hours?",
@@ -643,7 +638,6 @@ export const marketing = {
       bentoPaused: "AI paused",
       bentoUsageLabel: "Messages this month",
       bentoUsageOf: "of {n}",
-      bentoBillChip: "Clear invoice",
 
       // ── How it works ───────────────────────────────────────────────
       howStep1Title: "Create your agent",
@@ -656,8 +650,6 @@ export const marketing = {
       howStep4Desc: "One line of code. WhatsApp in guided steps.",
 
       // ── How-it-works product mock (wizard + playground) ──────────
-      howMockBadge: "Agent builder",
-      howMockStep: "Step 3 of 4 — testing",
       howMockNameLabel: "Business name",
       howMockNameValue: "Al Reef Supplies Store",
       howMockGoalLabel: "Agent goal",

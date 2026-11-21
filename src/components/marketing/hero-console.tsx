@@ -8,9 +8,24 @@
    speaks). The scripted exchange is disclosed next to the input
    (consoleNoteScript) so the scripted/live boundary is never in doubt.
 
+   The hero film (ISSUE-127 P9): the scripted transcript loops as the
+   page's ~8s product film — exchange 1 reveals at 0.6s, exchange 2 at
+   2.0s, the settled pair holds ~5.5s, a 0.45s soft fade-out
+   (.animate-script-out) clears the blocks, and the cycle restarts from
+   the hidden state (cycle++ re-keys the blocks so animate-settle
+   re-entrances). The loop runs ONLY while there are no live turns: the
+   first real visitor message stops it permanently for the session — the
+   script settles at both exchanges and never resets, because the
+   transcript is now theirs (a reset under their message would read as
+   data loss). The pause control freezes the film at the settled
+   transcript; unpausing resumes the cycle on schedule (the pending
+   reveal timers no-op; the next fade + reset arrive on cycle time).
+   prefers-reduced-motion: no loop — the fully static settled transcript
+   (both exchanges visible), as before.
+
    Motion law: this frame IS the page's single ambient moment (ISSUE-082).
-   The ticker + scripted reveals are pausable (WCAG 2.2.2 — the telemetry
-   bar carries an explicit pause control) and fully static under
+   The film + ticker are pausable (WCAG 2.2.2 — the telemetry bar carries
+   an explicit pause control) and fully static under
    prefers-reduced-motion. User-initiated sends are always live.
 */
 
@@ -42,6 +57,16 @@ const TICKER_INTERVAL_MS = 3400;
 const TICKER_VISIBLE = 3;
 // Two-step settle: grounded answer first, then the lead-capture follow-up.
 const SCRIPTED_REVEAL_MS = [600, 2000] as const;
+// Hero-film cycle (ISSUE-127 P9): after exchange 2 lands at 2.0s, hold the
+// settled pair, soft-fade the scripted blocks, then restart from the
+// hidden state. 2.0s + 5.5s hold + 0.45s fade + 50ms fully-dark tail =
+// one 8.0s cycle. SCRIPT_FADE_MS is coupled to the .animate-script-out
+// duration in globals.css — keep them in lockstep.
+const SCRIPT_HOLD_MS = 5500;
+const SCRIPT_FADE_MS = 450;
+const SCRIPT_RESET_TAIL_MS = 50;
+const SCRIPT_CYCLE_MS =
+  SCRIPTED_REVEAL_MS[1] + SCRIPT_HOLD_MS + SCRIPT_FADE_MS + SCRIPT_RESET_TAIL_MS;
 
 /** One user-initiated exchange in the transcript. */
 interface LiveTurn {
@@ -219,15 +244,20 @@ export function HeroConsole() {
       ];
 
   // Scripted reveal: 0 → hidden, 1 → grounded answer, 2 → + lead capture.
-  // Reduced motion (or a paused start) skips straight to the settled
-  // transcript.
-  const [scriptStep, setScriptStep] = React.useState(animate ? 0 : 2);
+  // Always initialized to 0 — deterministic across SSR and hydration (no
+  // matchMedia read in the render path); reduced motion settles to 2 via
+  // the guard effect below. `cycle` counts hero-film replays and keys the
+  // scripted blocks so each restart re-triggers the animate-settle
+  // entrance; `fading` drives the soft fade-out that precedes the reset.
+  const [scriptStep, setScriptStep] = React.useState(0);
+  const [cycle, setCycle] = React.useState(0);
+  const [fading, setFading] = React.useState(false);
   const [paused, setPaused] = React.useState(false);
 
   // Telemetry state — session-scoped, honest: counters tick only when the
   // frame actually renders a reply or streams an event.
   const [ticker, setTicker] = React.useState<{ line: string; at: string }[]>([]);
-  const [replies, setReplies] = React.useState(animate ? 0 : 2);
+  const [replies, setReplies] = React.useState(0);
   const [events, setEvents] = React.useState(0);
   const [latency, setLatency] = React.useState<number | null>(null);
 
@@ -242,19 +272,48 @@ export function HeroConsole() {
 
   const tickerTick = React.useRef(0);
 
-  // Scripted reveals — one-shot timeouts; each landed reply ticks the
-  // counter (the frame really did render it). Math.max guards a pause and
-  // unpause cycle from replaying an already-shown block (no flicker).
+  // The hero-film loop (ISSUE-127 P9) — one timeout schedule per cycle:
+  // reveal the grounded answer (0.6s), the lead-capture follow-up (2.0s),
+  // hold the settled pair, soft-fade both blocks out (0.45s), then reset
+  // to the hidden state and bump `cycle` so the remounted blocks re-run
+  // their animate-settle entrance. Runs ONLY while no live turn exists;
+  // every dep change (pause, reduced-motion flip, first live turn, cycle
+  // bump) clears the whole schedule — no timer can outlive its cycle.
   React.useEffect(() => {
-    if (!animate || paused) return;
+    if (!animate || paused || turns.length > 0) return;
     const timers = SCRIPTED_REVEAL_MS.map((ms, i) =>
       window.setTimeout(() => {
         setScriptStep((s) => Math.max(s, i + 1));
         setReplies((r) => Math.min(r + 1, 2));
       }, ms),
     );
+    timers.push(
+      window.setTimeout(() => setFading(true), SCRIPTED_REVEAL_MS[1] + SCRIPT_HOLD_MS),
+      window.setTimeout(() => {
+        setFading(false);
+        setScriptStep(0);
+        setCycle((c) => c + 1);
+      }, SCRIPT_CYCLE_MS),
+    );
     return () => timers.forEach(clearTimeout);
-  }, [animate, paused]);
+  }, [animate, paused, turns.length, cycle]);
+
+  // Settle guard — whenever the loop is INACTIVE, the scripted transcript
+  // must present its settled two-exchange form, never a partial, faded, or
+  // empty frame: (a) reduced motion — useReducedMotion() can resolve after
+  // the first render, which would otherwise strand the always-0 initial
+  // state empty with the loop disabled; (b) pause — the film freezes at
+  // the settled transcript; (c) the first live turn — the script settles
+  // for good above the visitor's message and never resets (the loop stays
+  // stopped for the session). The replies bump keeps the counter honest
+  // with the two exchanges the settle actually renders; the loop's Math.min
+  // cap keeps replays from ever inflating it.
+  React.useEffect(() => {
+    if (animate && !paused && turns.length === 0) return;
+    setScriptStep((s) => Math.max(s, 2));
+    setReplies((r) => Math.max(r, 2));
+    setFading(false);
+  }, [animate, paused, turns.length]);
 
   // Ticker — the ambient loop. Explicitly pausable; static (3 pre-seeded
   // lines, no interval) under reduced motion or pause.
@@ -437,27 +496,38 @@ export function HeroConsole() {
       <div
         ref={feedRef}
         className="scroll-slim flex h-[248px] flex-col gap-5 overflow-y-auto px-4 py-4 sm:h-[272px]"
-        aria-live="polite"
+        aria-live={turns.length > 0 ? "polite" : "off"}
         aria-busy={busy}
       >
-        {script.map((ex, i) =>
-          scriptStep >= i + 1 ? (
-            <div
-              key={ex.time}
-              className={cn(animate && !paused && "animate-settle")}
-              style={animate && !paused && i > 0 ? { animationDelay: "0.12s" } : undefined}
-            >
-              <Exchange
-                q={ex.q}
-                qDir={ex.qDir}
-                a={ex.a}
-                cites={ex.cites}
-                tag={ex.tag}
-                time={ex.time}
-              />
-            </div>
-          ) : null,
-        )}
+        {/* Scripted film blocks — the wrapper carries the loop's fade-out
+            class (opacity only: the fixed-height frame never shifts) and
+            preserves the transcript's gap-5 rhythm; the cycle-suffixed
+            keys remount the blocks on every replay so the animate-settle
+            entrance re-runs. The region stays aria-live="off" until the
+            visitor's own turns need announcements — the looping film is
+            ambient repetition, not news, and must not spam AT users
+            (WCAG 2.2.2 spirit; the content itself stays readable in the
+            DOM either way). */}
+        <div className={cn("flex flex-col gap-5", fading && "animate-script-out")}>
+          {script.map((ex, i) =>
+            scriptStep >= i + 1 ? (
+              <div
+                key={`${ex.time}-c${cycle}`}
+                className={cn(animate && !paused && "animate-settle")}
+                style={animate && !paused && i > 0 ? { animationDelay: "0.12s" } : undefined}
+              >
+                <Exchange
+                  q={ex.q}
+                  qDir={ex.qDir}
+                  a={ex.a}
+                  cites={ex.cites}
+                  tag={ex.tag}
+                  time={ex.time}
+                />
+              </div>
+            ) : null,
+          )}
+        </div>
         {turns.map((turn) => (
           <Exchange
             key={turn.id}

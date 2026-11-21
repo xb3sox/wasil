@@ -565,3 +565,23 @@ html[lang="en"] {
   --font-wasil: var(--font-inter), var(--font-plex-sans-arabic), ui-sans-serif,
     system-ui, -apple-system, "Segoe UI", sans-serif;
 }
+
+/* ── ISSUE-127 P9 hero loop — the film's fade-reset ──────────────────────
+   HeroConsole (src/components/marketing/hero-console.tsx) loops its
+   scripted transcript as the page's ~8s hero film: reveal (animate-settle)
+   → hold → this soft fade-out → remount. Opacity only — no transform, no
+   height change — so the fixed-height transcript frame never shifts. The
+   0.45s duration is coupled to SCRIPT_FADE_MS in hero-console.tsx; the
+   global reduced-motion blanket above neutralizes it, and the component
+   never applies the class while motion is off. */
+@keyframes script-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.animate-script-out {
+  animation: script-out 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}

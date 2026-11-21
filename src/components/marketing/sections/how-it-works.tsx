@@ -10,13 +10,15 @@
    anchored ON the rail. Each step carries a micro-mock of that step's
    actual surface — builder form, boxed source picker, grounded-answer
    verification, site+widget. The mocks are the only boxed surfaces; the
-   retired BuilderMock's content is distributed across them (no orphaned
-   dict keys). Static by law (ISSUE-089) — mocks and the rail line show,
-   never play. */
+   retired BuilderMock's content is distributed across them. ISSUE-127 P9
+   retired the mocks' own wayfinding chrome — the builder strip's badge +
+   4-dot step counter and the playground's "Step 3 of 4" caption duplicated
+   the numbered rail's sequence (their dict keys, howMockBadge /
+   howMockStep, now render nowhere). Static by law (ISSUE-089) — mocks and
+   the rail line show, never play. */
 
 import {
   BookOpen,
-  Bot,
   Check,
   FlaskConical,
   Link2,
@@ -26,7 +28,6 @@ import {
   Rocket,
   type LucideIcon,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { GlyphStep, LangPill, Reveal, SECTION_WRAP, SectionHead, SourceChips } from "./shared";
 
@@ -37,37 +38,27 @@ const STEPS: { icon: LucideIcon; titleKey: string; descKey: string }[] = [
   { icon: Rocket, titleKey: "landing.howStep4Title", descKey: "landing.howStep4Desc" },
 ];
 
-/** Step 1 micro-mock — the builder form: chrome strip (badge + 4-dot
- *  progress, step 3 active — the wizard's live step) over two fields: one
- *  filled, one FOCUSED (ring + a static 1px caret). Every label resolves
- *  from the howMock* dict keys; field labels sit at text-xs — the REV-B
+/** Step 1 micro-mock — the builder form: two fields, one filled and one
+ *  FOCUSED (ring + a static 1px caret). The old chrome strip ("Agent
+ *  builder" badge + 4-dot step counter) is gone (ISSUE-127 P9): the
+ *  counter duplicated the numbered rail's sequence and the badge
+ *  duplicated the step title. Field labels sit at text-xs — the REV-B
  *  #3d legibility floor (Arabic micro-copy below 12px reads as noise). */
 function BuilderFormMock() {
   const { t } = useI18n();
   return (
-    <div className="overflow-hidden rounded-xl border bg-background">
-      <div className="flex items-center gap-2 border-b border-border/60 bg-muted/40 px-3 py-2">
-        <Bot className="size-3.5 shrink-0 text-primary" aria-hidden />
-        <p className="min-w-0 truncate text-2xs font-bold">{t("landing.howMockBadge")}</p>
-        <span className="ms-auto flex shrink-0 items-center gap-1" aria-hidden>
-          {[0, 1, 2, 3].map((d) => (
-            <span key={d} className={cn("size-1.5 rounded-full", d < 3 ? "bg-primary" : "bg-border")} />
-          ))}
-        </span>
+    <div className="flex flex-col gap-2 rounded-xl border bg-background p-3">
+      <div className="rounded-lg border bg-card px-2.5 py-1.5">
+        <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockNameLabel")}</p>
+        <p className="mt-0.5 truncate text-xs font-medium">{t("landing.howMockNameValue")}</p>
       </div>
-      <div className="flex flex-col gap-2 p-3">
-        <div className="rounded-lg border bg-card px-2.5 py-1.5">
-          <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockNameLabel")}</p>
-          <p className="mt-0.5 truncate text-xs font-medium">{t("landing.howMockNameValue")}</p>
-        </div>
-        <div className="rounded-lg border bg-card px-2.5 py-1.5 ring-2 ring-primary/30">
-          <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockGoalLabel")}</p>
-          <p className="mt-0.5 flex items-center gap-1 text-xs font-medium">
-            {t("landing.howMockGoalValue")}
-            {/* Static caret — a focus affordance without motion. */}
-            <span aria-hidden className="inline-block h-3.5 w-px self-stretch bg-primary" />
-          </p>
-        </div>
+      <div className="rounded-lg border bg-card px-2.5 py-1.5 ring-2 ring-primary/30">
+        <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockGoalLabel")}</p>
+        <p className="mt-0.5 flex items-center gap-1 text-xs font-medium">
+          {t("landing.howMockGoalValue")}
+          {/* Static caret — a focus affordance without motion. */}
+          <span aria-hidden className="inline-block h-3.5 w-px self-stretch bg-primary" />
+        </p>
       </div>
     </div>
   );
@@ -92,21 +83,17 @@ function SourcesMock() {
 
 /** Step 3 micro-mock — the playground's VALUE, not another bubble pair
  *  (REV-B #3: the page ran 8 chat-bubble exchanges across 7 surfaces — the
- *  grammar must stay scarce). Current-step caption + the bilingual pill
- *  (shared with the features bento), then a grounded-answer verification
- *  row carrying the citation chip (the same chip grammar as the hero's
- *  cite): the OUTCOME of a playground session, shown without restaging the
- *  chat itself. */
+ *  grammar must stay scarce). The bilingual pill (shared with the features
+ *  bento), then a grounded-answer verification row carrying the citation
+ *  chip (the same chip grammar as the hero's cite): the OUTCOME of a
+ *  playground session, shown without restaging the chat itself. The old
+ *  "Step 3 of 4" caption is gone (ISSUE-127 P9) — the numbered rail owns
+ *  the sequence. */
 function PlaygroundMock() {
   const { t } = useI18n();
   return (
     <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-2xs font-semibold text-muted-foreground">{t("landing.howMockStep")}</p>
-      </div>
-      <div className="mt-2.5">
-        <LangPill />
-      </div>
+      <LangPill />
       <div className="mt-3 flex flex-col gap-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold">
           <Check className="size-3.5 shrink-0 text-success" aria-hidden />
@@ -122,22 +109,17 @@ function PlaygroundMock() {
 }
 
 /** Step 4 micro-mock — the site + widget: a mini browser (chrome bar with
- *  window dots + a locked URL pill, wireframe content bars) with the widget
- *  launcher pinned at the bottom-end corner; publish-ready state + the
- *  honest WhatsApp sandbox chip below. Arabic micro-copy sits at text-xs
- *  (REV-B #3d floor); the URL pill is a Latin dir=ltr run, so text-2xs is
- *  enough for it. */
+ *  a locked URL pill, wireframe content bars — the skeuomorphic window
+ *  dots are gone, ISSUE-127 P9) with the widget launcher pinned at the
+ *  bottom-end corner; publish-ready state + the honest WhatsApp sandbox
+ *  chip below. Arabic micro-copy sits at text-xs (REV-B #3d floor); the
+ *  URL pill is a Latin dir=ltr run, so text-2xs is enough for it. */
 function PublishMock() {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-2">
       <div className="relative overflow-hidden rounded-xl border bg-background pb-8">
-        <div className="flex items-center gap-1.5 border-b border-border/60 bg-muted/40 px-3 py-2">
-          <span className="flex shrink-0 items-center gap-1" aria-hidden>
-            <span className="size-1.5 rounded-full bg-border" />
-            <span className="size-1.5 rounded-full bg-border" />
-            <span className="size-1.5 rounded-full bg-border" />
-          </span>
+        <div className="flex items-center border-b border-border/60 bg-muted/40 px-3 py-2">
           <span
             dir="ltr"
             className="mx-auto flex items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-2xs text-muted-foreground"

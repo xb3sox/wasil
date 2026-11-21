@@ -3,12 +3,12 @@
 /* ── FAQ — split layout with a sticky help card ──────────────────── */
 
 import Link from "next/link";
-import { LifeBuoy, Timer } from "lucide-react";
+import { LifeBuoy } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { FAQ_KEYS } from "@/lib/i18n/dicts/marketing";
-import { IconTile, Reveal, SECTION_WRAP, SectionHead } from "./shared";
+import { Reveal, SECTION_WRAP, SectionHead } from "./shared";
 
 // ISSUE-109 A1-19: the FAQ pairs come from the shared FAQ_KEYS export in the
 // marketing dict (suffix keys — prefixed with "landing." at render time), so
@@ -64,28 +64,24 @@ export function Faq() {
             </Accordion>
           </Reveal>
           {/* Help card (REV-B #8) — the escape hatch promoted from a bare
-              bottom block into a side card: faqSub introduces the /help CTA
-              directly above it (O4 conversion cadence), and the trustReady
-              fact is re-homed here from the final CTA where it stacked
-              duplicated. lg:sticky sits on the grid item (this Reveal) so
-              the card can travel the accordion's height; lg:items-start on
-              the grid keeps the item content-high for that travel. */}
+              bottom block into a side card: faqSub introduces the /help CTA.
+              ISSUE-127 P9 collapsed the stacked chrome (IconTile chip +
+              divider + 5-minute line — three elements saying "help") into
+              one quiet composition: small inline icon, one line, one CTA.
+              The 5-minute fact stays in the hero's trust row, so nothing
+              is lost page-wide. lg:sticky sits on the grid item (this
+              Reveal) so the card can travel the accordion's height;
+              lg:items-start on the grid keeps the item content-high for
+              that travel. */}
           <Reveal delay={0.06} className="mt-8 lg:sticky lg:top-24 lg:mt-0">
-            <div className="flex flex-col gap-4 rounded-2xl border bg-card p-6">
-              <IconTile icon={LifeBuoy} />
-              <p className="text-sm font-semibold">{t("landing.faqSub")}</p>
-              {/* No icon inside the button — the IconTile directly above
-                  already carries the LifeBuoy glyph; a second one would
-                  read as a stutter in a 300px card. */}
+            <div className="flex flex-col gap-3 rounded-2xl border bg-card p-6">
+              <p className="flex items-center gap-2 text-sm font-semibold">
+                <LifeBuoy className="size-4 shrink-0 text-primary" aria-hidden />
+                {t("landing.faqSub")}
+              </p>
               <Button variant="outline" className="h-11 w-full rounded-full px-5 font-semibold" asChild>
                 <Link href="/help">{t("nav.help")}</Link>
               </Button>
-              <div className="border-t border-border/70" />
-              {/* The 5-minute setup fact — one quiet line, timer-led. */}
-              <p className="flex items-center gap-2 text-sm font-medium">
-                <Timer className="size-4 shrink-0 text-primary" aria-hidden />
-                {t("landing.trustReady")}
-              </p>
             </div>
           </Reveal>
         </div>

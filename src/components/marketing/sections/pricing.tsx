@@ -62,26 +62,25 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
           title={t("landing.pricingTitle")}
         />
         {/* Trial banner (REV-C R2) — replaces the TRIAL card. One honest
-            line (14 days, no card, then pick — matching faqA6 exactly) +
-            one CTA; the soft primary tint keeps it subordinate to the
-            ladder below. */}
-        <Reveal className="mt-10 flex flex-col items-start justify-between gap-4 rounded-2xl border border-primary/20 bg-primary/[0.04] px-6 py-5 dark:bg-primary/10 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Timer className="size-5" aria-hidden />
-            </span>
-            <p className="text-sm font-semibold md:text-base">{t("landing.pricingTrialHead")}</p>
-          </div>
-          <Button className="h-11 shrink-0 rounded-full px-6" onClick={() => onAuth("signup")}>
-            {t("landing.ctaStart")}
-          </Button>
+            line (14 days, no card, then pick — matching faqA6 exactly); the
+            soft primary tint keeps it subordinate to the ladder below.
+            The banner's own "Start free" button is gone (ISSUE-127 P9):
+            its label duplicated this line's "14 days free" AND the hero's
+            primary CTA — the ladder's card CTAs directly below carry the
+            signup action, so the strip now reads as a disclosure, not a
+            second decision row. */}
+        <Reveal className="mt-10 flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/[0.04] px-6 py-5 dark:bg-primary/10">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <Timer className="size-5" aria-hidden />
+          </span>
+          <p className="text-sm font-semibold md:text-base">{t("landing.pricingTrialHead")}</p>
         </Reveal>
-        {/* pt-3.5: headroom for the popular badge (absolute -top-3.5) so the
-            adjacent card tops stay visually aligned (WAVE-F audit). The row
-            gap clears the 14px badge overhang at every breakpoint — 2px at
-            390px (gap-4, single column), 10px from md up (gap-6, two/three
-            columns). */}
-        <div className="mt-6 grid items-stretch gap-4 pt-3.5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
+        {/* ISSUE-127 P9: the "Recommended" pick is a plain-text label in
+            the plan-name row — the old absolute -top-3.5 badge pill overhung
+            the card frame and pushed the row out of alignment. Every card
+            now shares one header line, so the tops align structurally and
+            no pt-3.5 headroom hack is needed. */}
+        <div className="mt-6 grid items-stretch gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
           {PLAN_KEYS.map((key, i) => {
             const plan = PLANS[key];
             const popular = Boolean(plan.popular);
@@ -100,111 +99,102 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 // ladder never orphans a half-width card; xl restores 1/3.
                 className={cn("h-full", key === "BUSINESS" && "md:col-span-2 xl:col-span-1")}
               >
-                <div className="relative h-full">
-                  {popular ? (
-                    <div aria-hidden className="absolute inset-x-0 -top-3.5 z-10 flex justify-center">
-                      {/* shadcn Badge (default variant) + rounded-full — was a
-                          hand-rolled span with the same tokens (ISSUE-078). */}
-                      <Badge className="rounded-full px-3.5 py-1 text-xs font-bold shadow-md">
-                        {t("landing.popularBadge")}
-                      </Badge>
-                    </div>
-                  ) : null}
-                  {/* GROWTH earns the feature-ring gradient border (the rare
-                      decoration, hero-adjacent showcase surfaces only) — it
-                      paints its own border + fill, so TILE_SURFACE's
-                      border/bg pair must NOT layer on top. REV-B #10: the
-                      popular card carries the primary CTA, so hover lift
-                      feedback is honest affordance (motion-safe per the
-                      motion law). */}
-                  <article
-                    className={cn(
-                      "relative flex h-full flex-col rounded-2xl p-6",
-                      popular
-                        ? "feature-ring shadow-xl shadow-primary/20 transition-all motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-2xl motion-safe:hover:shadow-primary/25"
-                        : TILE_SURFACE,
-                    )}
-                  >
+                {/* GROWTH earns the feature-ring gradient border (the rare
+                    decoration, hero-adjacent showcase surfaces only) — it
+                    paints its own border + fill, so TILE_SURFACE's
+                    border/bg pair must NOT layer on top. REV-B #10: the
+                    popular card carries the primary CTA, so hover lift
+                    feedback is honest affordance (motion-safe per the
+                    motion law). */}
+                <article
+                  className={cn(
+                    "flex h-full flex-col rounded-2xl p-6",
+                    popular
+                      ? "feature-ring shadow-xl shadow-primary/20 transition-all motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-2xl motion-safe:hover:shadow-primary/25"
+                      : TILE_SURFACE,
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
                     <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
-                    {/* GROWTH accent — a token-gradient hairline under the plan
-                        name; the ring + badge + shadow carry the rest. */}
+                    {/* Plain-text pick (ISSUE-127 P9) — replaces the badge
+                        pill and the gradient hairline that sat under the
+                        name; the feature-ring + primary CTA carry the rest
+                        of the card's emphasis. Readable text (the old badge
+                        was aria-hidden) — the pick now reaches SRs too. */}
                     {popular ? (
-                      <span
-                        aria-hidden
-                        className="mt-2 h-1 w-12 rounded-full bg-gradient-to-r from-transparent via-primary/60 to-transparent"
-                      />
+                      <span className="text-xs font-bold text-primary">{t("landing.popularBadge")}</span>
                     ) : null}
-                    {/* Price at the 4xl step (5xl on md+ where cards have
-                        room) — a pricing card's numeral is the conversion
-                        surface (ISSUE-089 audit). tracking-tight pairs with
-                        rtl:tracking-normal per the type-scale law; the row
-                        wraps instead of clipping the widest figure in the
-                        xl 3-col grid. All ladder plans are paid — the old
-                        TRIAL free-price branch is gone (REV-C R2). */}
-                    <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5">
-                      <span className="text-4xl font-bold tracking-tight tabular-nums whitespace-nowrap md:text-5xl rtl:tracking-normal">
-                        {fmtSAR(plan.priceSAR, lang)}
-                      </span>
-                      <span className="text-sm font-medium text-muted-foreground">
-                        {t("landing.priceUnit")}
-                      </span>
-                    </p>
-                    {/* Feature checklist — the plan's numeric limits lead the
-                        list (agents / messages / sources / members straight
-                        from plans.ts, honesty law), so the card carries each
-                        number exactly once. */}
-                    <ul className="mt-5 flex flex-col gap-2.5 border-t border-border/70 pt-4">
-                      {prevName ? (
-                        <li className="flex items-start gap-2 text-sm">
-                          <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                          <span className="font-semibold text-foreground">
-                            {t("landing.planEscalation", { plan: prevName })}
-                          </span>
-                        </li>
-                      ) : null}
-                      {/* Quick-Wins: at most 5 feature rows per card — the
-                          landing card scans, the full list lives in-app
-                          (Billing/plan picker). plans.ts is NOT trimmed. */}
-                      {features.slice(0, 5).map((f) => (
-                        <li key={f} className="flex items-start gap-2 text-sm">
-                          <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                          <span className="leading-relaxed text-muted-foreground">{f}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    {/* Pill geometry — the page's primary conversion CTAs are
-                        rounded-full; CTA cluster pinned with mt-auto so
-                        buttons align across cards (ISSUE-108). BUSINESS
-                        routes to the real sales mailbox — the label must not
-                        lie. */}
-                    {key === "BUSINESS" ? (
-                      <div className="mt-auto pt-6">
-                        {/* Honesty bridge (ISSUE-107, QA S6): BUSINESS is also
-                            manageable in-app (Billing view) — the landing card
-                            must not imply sales is the only path. States plan
-                            MANAGEMENT only; paid activation is not available
-                            server-side yet and is never promised here. */}
-                        <p className="mb-2 text-center text-xs text-muted-foreground">{t("landing.pricingSelfServe")}</p>
-                        <a
-                          href="mailto:sales@wasil.ai"
-                          className={buttonVariants({ variant: "outline", className: "h-11 w-full rounded-full font-bold" })}
-                        >
-                          {ctaLabel}
-                        </a>
-                      </div>
-                    ) : (
-                      <div className="mt-auto pt-6">
-                        <Button
-                          variant={popular ? "default" : "outline"}
-                          className="h-11 w-full rounded-full font-bold"
-                          onClick={() => onAuth("signup")}
-                        >
-                          {ctaLabel}
-                        </Button>
-                      </div>
-                    )}
-                  </article>
-                </div>
+                  </div>
+                  {/* Price at the 4xl step (5xl on md+ where cards have
+                      room) — a pricing card's numeral is the conversion
+                      surface (ISSUE-089 audit). tracking-tight pairs with
+                      rtl:tracking-normal per the type-scale law; the row
+                      wraps instead of clipping the widest figure in the
+                      xl 3-col grid. All ladder plans are paid — the old
+                      TRIAL free-price branch is gone (REV-C R2). */}
+                  <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5">
+                    <span className="text-4xl font-bold tracking-tight tabular-nums whitespace-nowrap md:text-5xl rtl:tracking-normal">
+                      {fmtSAR(plan.priceSAR, lang)}
+                    </span>
+                    <span className="text-sm font-medium text-muted-foreground">
+                      {t("landing.priceUnit")}
+                    </span>
+                  </p>
+                  {/* Feature checklist — the plan's numeric limits lead the
+                      list (agents / messages / sources / members straight
+                      from plans.ts, honesty law), so the card carries each
+                      number exactly once. */}
+                  <ul className="mt-5 flex flex-col gap-2.5 border-t border-border/70 pt-4">
+                    {prevName ? (
+                      <li className="flex items-start gap-2 text-sm">
+                        <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                        <span className="font-semibold text-foreground">
+                          {t("landing.planEscalation", { plan: prevName })}
+                        </span>
+                      </li>
+                    ) : null}
+                    {/* Quick-Wins: at most 5 feature rows per card — the
+                        landing card scans, the full list lives in-app
+                        (Billing/plan picker). plans.ts is NOT trimmed. */}
+                    {features.slice(0, 5).map((f) => (
+                      <li key={f} className="flex items-start gap-2 text-sm">
+                        <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                        <span className="leading-relaxed text-muted-foreground">{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {/* Pill geometry — the page's primary conversion CTAs are
+                      rounded-full; CTA cluster pinned with mt-auto so
+                      buttons align across cards (ISSUE-108). BUSINESS
+                      routes to the real sales mailbox — the label must not
+                      lie. */}
+                  {key === "BUSINESS" ? (
+                    <div className="mt-auto pt-6">
+                      {/* Honesty bridge (ISSUE-107, QA S6): BUSINESS is also
+                          manageable in-app (Billing view) — the landing card
+                          must not imply sales is the only path. States plan
+                          MANAGEMENT only; paid activation is not available
+                          server-side yet and is never promised here. */}
+                      <p className="mb-2 text-center text-xs text-muted-foreground">{t("landing.pricingSelfServe")}</p>
+                      <a
+                        href="mailto:sales@wasil.ai"
+                        className={buttonVariants({ variant: "outline", className: "h-11 w-full rounded-full font-bold" })}
+                      >
+                        {ctaLabel}
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="mt-auto pt-6">
+                      <Button
+                        variant={popular ? "default" : "outline"}
+                        className="h-11 w-full rounded-full font-bold"
+                        onClick={() => onAuth("signup")}
+                      >
+                        {ctaLabel}
+                      </Button>
+                    </div>
+                  )}
+                </article>
               </Reveal>
             );
           })}

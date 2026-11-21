@@ -18,8 +18,6 @@ import {
   Headphones,
   Languages,
   Megaphone,
-  MessageSquare,
-  Receipt,
   ShieldCheck,
   Sparkles,
   Target,
@@ -45,30 +43,27 @@ const SHOW_TILE = "h-full rounded-2xl feature-ring";
  *  honesty caption renders under the funnel; values mirror the retired chart's
  *  128/34/12 so nothing new is being asserted). Bars grow from the inline
  *  start at decreasing widths — the shape IS the "every conversation ends in
- *  a result" story, direction-safe in both RTL and LTR. */
+ *  a result" story, direction-safe in both RTL and LTR. No per-tier icons
+ *  (ISSUE-127 P9): they echoed the tier labels the chips already carry. */
 const FUNNEL: {
-  icon: LucideIcon;
   value: number;
   labelKey: string;
   width: string;
   fill: string;
 }[] = [
   {
-    icon: MessageSquare,
     value: 128,
     labelKey: "landing.metricConvos",
     width: "100%",
     fill: "color-mix(in oklch, var(--primary) 22%, transparent)",
   },
   {
-    icon: Target,
     value: 34,
     labelKey: "landing.metricLeads",
     width: "58%",
     fill: "color-mix(in oklch, var(--primary) 48%, transparent)",
   },
   {
-    icon: CalendarCheck,
     value: 12,
     labelKey: "landing.metricAppts",
     width: "34%",
@@ -148,7 +143,6 @@ export function Features() {
                         />
                       </div>
                       <span className="flex shrink-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs font-semibold">
-                        <tier.icon className="size-3.5 text-primary" aria-hidden />
                         <span className="tabular-nums">{fmtNumber(tier.value, lang)}</span>
                         <span className="text-muted-foreground">{t(tier.labelKey)}</span>
                       </span>
@@ -332,10 +326,9 @@ export function Features() {
                       {t("landing.bentoUsageOf", { n: fmtNumber(5000, lang) })}
                     </span>
                   </p>
-                  <span className="mt-3 flex w-fit items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-2xs font-semibold">
-                    <Receipt className="size-3.5 text-primary" aria-hidden />
-                    {t("landing.bentoBillChip")}
-                  </span>
+                  {/* bentoBillChip retired (ISSUE-127 P9) — a "clear
+                      invoice" chip told what the tile's gauge already
+                      shows; the sample-data caption stays (honesty law). */}
                   <p className="mt-2 text-2xs font-medium text-foreground/60">{t("landing.sampleCaption")}</p>
                 </div>
               </div>

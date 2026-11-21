@@ -41,11 +41,10 @@ export function ProductTruth() {
     // comparison below is muted — this stays the quiet paper beat).
     <section className="py-14 md:py-20">
       <div className={SECTION_WRAP}>
-        <SectionHead
-          eyebrow={t("landing.ptEyebrow")}
-          title={t("landing.ptTitle")}
-          sub={t("landing.ptSub")}
-        />
+        {/* No SectionHead sub (ISSUE-127 P9): ptSub repeated the honesty
+            note below the grid almost verbatim — ptNote stays because it
+            alone discloses the SAMPLE DATA (honesty law). */}
+        <SectionHead eyebrow={t("landing.ptEyebrow")} title={t("landing.ptTitle")} />
         <div className="mt-8 grid gap-4 md:gap-6 lg:grid-cols-3">
           {/* ── Artifact 1 — the grounded answer ── transcript grammar
               straight from the console: question, cited answer. */}
@@ -77,12 +76,14 @@ export function ProductTruth() {
           <Reveal variant="scale" delay={0.07}>
             <article className={cn(TILE_SURFACE, "flex h-full flex-col gap-4 p-6")}>
               <ArtifactHead icon={UserCheck} title={t("landing.ptA2Title")} />
+              {/* The two state pills sit adjacent — the decorative hairline
+                  that bridged them is gone (ISSUE-127 P9); the state line
+                  below spells the transition. */}
               <div className="flex items-center gap-2.5">
                 <span className="flex items-center gap-1.5 rounded-full border bg-muted px-3 py-1.5 text-xs font-semibold text-muted-foreground">
                   <Bot className="size-3.5 shrink-0" aria-hidden />
                   {t("landing.bentoBotTag")}
                 </span>
-                <span aria-hidden className="h-px flex-1 bg-border" />
                 <span className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground">
                   <UserCheck className="size-3.5 shrink-0" aria-hidden />
                   {t("landing.bentoHumanTag")}
@@ -113,10 +114,13 @@ export function ProductTruth() {
               <p className={cn("text-sm text-muted-foreground", isAr ? "leading-loose" : "leading-relaxed")}>
                 {t("landing.ptA3Body")}
               </p>
+              {/* Flattened (ISSUE-127 P9): the stream keeps its muted inset
+                  tint but drops its own border — a bordered panel inside the
+                  bordered card read as double chrome. */}
               <div
                 dir="ltr"
                 aria-hidden
-                className="mt-auto flex flex-col gap-1.5 rounded-xl border bg-muted/40 p-3.5 font-mono text-2xs leading-4 text-muted-foreground"
+                className="mt-auto flex flex-col gap-1.5 rounded-xl bg-muted/40 p-3.5 font-mono text-2xs leading-4 text-muted-foreground"
               >
                 {EVENT_LINES.map((line, i) => (
                   <p key={line} className="flex items-baseline gap-2">
