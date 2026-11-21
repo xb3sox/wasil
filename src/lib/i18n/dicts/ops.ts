@@ -151,7 +151,11 @@ export const ops = {
       meterMessages: "الرسائل",
       meterAgents: "الوكلاء",
       meterKnowledge: "مصادر المعرفة",
-      popular: "الأكثر شيوعًا",
+      // ISSUE-118 twin (dict parity): the landing retired the popularity claim
+      // ("الأكثر اختيارًا" → "الموصى به") because it implies customer traction
+      // the page admits it doesn't have — the billing view's badge is the SAME
+      // claim on the GROWTH card and must not reintroduce it.
+      popular: "الموصى به",
       activate: "التفعيل",
       confirmTitle: "تفعيل خطة {name}؟",
       confirmDesc: "بيئة تجريبية — لن يُخصم أي مبلغ الآن ويمكنك تغيير الخطة في أي وقت.",
@@ -537,7 +541,9 @@ export const ops = {
       meterMessages: "Messages",
       meterAgents: "Agents",
       meterKnowledge: "Knowledge sources",
-      popular: "Most popular",
+      // ISSUE-118 twin — see the AR comment above: "Most popular" implies
+      // traction; the editorial pick ("Recommended") is the honest wording.
+      popular: "Recommended",
       activate: "Activate",
       confirmTitle: "Activate the {name} plan?",
       confirmDesc: "Billing is a sandbox — nothing is charged now; change plans anytime.",

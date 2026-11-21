@@ -473,17 +473,26 @@ export function AgentWizard({ open, onClose }: { open: boolean; onClose: () => v
                 {t("common.previous")}
               </Button>
             ) : null}
-            {step < 4 ? (
-              <Button onClick={() => { void next(); }} disabled={creating}>
-                {creating ? <Spinner /> : null}
-                {t("common.next")}
+            {step === 4 ? (
+              // Exit without publishing — the DRAFT is already persisted, so
+              // this is a safe early exit (outline; Next stays the single
+              // primary). No `created` = creation failed — Finish would
+              // silently discard the whole draft; the retry card is the only
+              // way forward.
+              <Button variant="outline" onClick={finish} disabled={creating || !!createError}>
+                {t("common.finish")}
               </Button>
             ) : null}
-            {step === 4 ? (
-              // No `created` = creation failed — Finish would silently discard
-              // the whole draft; the retry card is the only way forward.
-              <Button onClick={finish} disabled={creating || !!createError}>
-                {t("common.finish")}
+            {step < 5 ? (
+              // step < 5 (not < 4): the preview step advances to the publish
+              // summary — the step indicator advertises it ("Publish", 6 of 6)
+              // and WizardPublishStep + publish() exist for it, but the footer
+              // only offered Finish, leaving step 5 unreachable dead UI
+              // (regression of the issue-101 B3 fix). At step 4 a failed
+              // creation blocks Next too — the retry card is the only way on.
+              <Button onClick={() => { void next(); }} disabled={creating || (step === 4 && !!createError)}>
+                {creating ? <Spinner /> : null}
+                {t("common.next")}
               </Button>
             ) : null}
             {step === 5 ? (

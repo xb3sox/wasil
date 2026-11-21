@@ -360,13 +360,13 @@ export function AppShell() {
           {/* Legal links (ISSUE-046.4): the footer pins them to the sidebar
               foot; hidden on the icon rail where text links cannot fit. */}
           <div className="flex items-center gap-2 px-1 text-2xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-            <a href="/legal/privacy" className="transition-colors hover:text-foreground">
+            <a href="/legal/privacy" className="rounded-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
               {t("landing.footerPrivacy")}
             </a>
             <span aria-hidden="true" className="text-border">
               ·
             </span>
-            <a href="/legal/terms" className="transition-colors hover:text-foreground">
+            <a href="/legal/terms" className="rounded-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
               {t("landing.footerTerms")}
             </a>
           </div>
