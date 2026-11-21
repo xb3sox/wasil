@@ -24,7 +24,6 @@ import {
   SendHorizontal,
   type LucideIcon,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import {
   Item,
   ItemContent,
@@ -35,7 +34,7 @@ import {
 } from "@/components/ui/item";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
+import { Reveal, SECTION_WRAP, SectionHead } from "./shared";
 
 // Channel rows — titles reuse the capability dict keys (capWidget/capApi)
 // absorbed from the capabilities band; row 2's description is the pinned
@@ -123,71 +122,28 @@ export function Showcase() {
             </Reveal>
           </div>
 
-          {/* Product mock — layered stack, STATIC (motion law: Reveal
-              entrances only; no loops/shimmer/ping). The fragments are real
-              text doubling as illustration + spec; only the glow and the
-              status dot are aria-hidden decoration, and the mock holds no
-              focusable elements. Stagger geometry is mirror-safe: overlap is
-              vertical (-mt) plus logical ms-auto, rotations pair with rtl
-              mirrors like hero-console does. */}
+          {/* Product mock — MINIMAL (user mandate: less detail, clean):
+              ONE flat widget card + one flat API fragment. The old 3-layer
+              rotated stack (WA back card, skeleton bars, footer chips) read
+              busy; the channel rows on the left already carry WA + status,
+              so the mock shows only the flagship surface. Static (motion
+              law), no focusable elements. */}
           <Reveal delay={0.07} className="relative mx-auto mt-2 w-full max-w-md lg:mt-0 lg:max-w-none">
-            <div
-              aria-hidden
-              className="absolute -inset-x-2 top-8 bottom-6 rounded-[2.5rem] bg-primary/10 blur-2xl"
-            />
+            <div aria-hidden className="absolute -inset-x-2 top-6 bottom-4 rounded-[2rem] bg-primary/10 blur-2xl" />
 
-            {/* Back layer — WhatsApp channel card. REV-C R4 bubble de-dup:
-                the old sample thread (showWaQ/A) put a second bubble
-                exchange on the page (the Solutions e-commerce tab owns the
-                one on this stretch); the card body is now CHANNEL STATUS —
-                a sandbox status dot and skeleton preview bars that suggest
-                a conversation without text. The header keeps the
-                sampleCaption chip, so the illustrative-data disclosure
-                stays visible (honesty law). */}
-            <div className={cn(TILE_SURFACE, "relative z-0 w-[92%] -rotate-1 shadow-sm rtl:rotate-1")}>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/70 px-4 py-3">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <MessageCircle className="size-4" aria-hidden />
-                </span>
-                <p className="min-w-0 flex-1 truncate text-sm font-bold">{t("landing.showRow2Title")}</p>
-                <span className="shrink-0 rounded-full border bg-background/60 px-2.5 py-1 text-xs text-muted-foreground">
-                  {t("landing.sampleCaption")}
-                </span>
-              </div>
-              {/* pb-10 reserves the overlap band (front card rises -mt-8) so
-                  the widget card only ever covers card padding, never text. */}
-              <div className="flex flex-col gap-2 p-4 pb-10">
-                {/* Status row — muted dot, NEVER success green: WhatsApp is
-                    sandbox (a green dot would claim a live integration the
-                    product does not have yet — honesty law). */}
-                <p className="flex items-center gap-2 text-xs font-semibold">
-                  <span className="size-2 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />
-                  {t("landing.floatWhatsapp")}
-                </p>
-                {/* Skeleton preview bars — decorative (aria-hidden): a
-                    conversation preview without bubble text. */}
-                <div aria-hidden className="mt-1 flex flex-col gap-2">
-                  <span className="h-2 w-2/3 rounded bg-muted" />
-                  <span className="h-2 w-1/2 rounded bg-muted" />
-                </div>
-              </div>
-            </div>
-
-            {/* Front layer — website widget card. feature-ring is the one
-                rare decoration (hero-adjacent showcase tiles only); it
-                paints its own card surface, so no bg-card here. The demo
-                exchange is the section's OWN pair (showWidgetQ/A — a
-                payment-methods question, globally legible per ISSUE-117),
-                NOT the features bento's Dammam sample (ISSUE-108 dedupe),
-                keeping the citation chip grammar from hero-console. */}
-            <div className="feature-ring relative z-10 -mt-8 ms-auto w-[88%] rotate-1 rounded-2xl shadow-xl rtl:-rotate-1">
+            {/* The widget card — feature-ring (hero-adjacent showcase
+                surface), flat. The demo exchange is the section's OWN pair
+                (showWidgetQ/A — a payment-methods question, globally legible
+                per ISSUE-117), keeping the citation chip grammar from
+                hero-console. */}
+            <div className="feature-ring relative z-10 rounded-2xl shadow-xl">
               <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3">
                 {/* Solid dot — no pulse; the page's ambient budget is spent
                     on the hero demo (ISSUE-082/§1.2). */}
                 <span className="size-2 rounded-full bg-success" aria-hidden />
                 <p className="text-sm font-bold">{t("landing.capWidget")}</p>
               </div>
-              <div className="flex flex-col gap-2.5 p-4">
+              <div className="flex flex-col gap-2.5 p-4 pb-5">
                 <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
                   {t("landing.showWidgetQ")}
                 </p>
@@ -199,8 +155,7 @@ export function Showcase() {
                   </span>
                 </div>
               </div>
-              {/* Mock composer — decorative (aria-hidden, spans only: nothing
-                  in the mock joins the Tab order). */}
+              {/* Mock composer — decorative (aria-hidden, spans only). */}
               <div aria-hidden className="border-t border-border/70 p-3">
                 <div className="flex items-center gap-2 rounded-full border bg-muted/40 ps-4 pe-1.5 py-1.5">
                   <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
@@ -211,28 +166,15 @@ export function Showcase() {
                   </span>
                 </div>
               </div>
-              {/* Footer mini-chips — real product capabilities (dict keys). */}
-              <div className="flex flex-wrap gap-2 border-t border-border/70 px-4 py-2.5">
-                <Badge variant="soft" className="h-6 rounded-full px-2.5 text-2xs">
-                  {t("landing.capAppts")}
-                </Badge>
-                <Badge variant="soft" className="h-6 rounded-full px-2.5 text-2xs">
-                  {t("landing.capHandoff")}
-                </Badge>
-              </div>
             </div>
 
-            {/* Flat bottom layer — the API fragment, pulled INTO the stack:
-                REAL shipped shapes only (the public endpoint
-                src/app/api/v1/messages, the documented key prefix, a real
-                webhook event — lead.created), inline-start aligned, w-[76%],
-                NO rotation, dir="ltr" (code is direction-neutral inside RTL
-                copy). No secrets/values. The three layers stagger
-                deliberately: WA back (rotated, start), widget front (rotated,
-                end), API fragment flat (start). */}
+            {/* Flat API fragment — REAL shipped shapes only (the public
+                endpoint src/app/api/v1/messages, the documented key prefix,
+                a real webhook event — lead.created), dir="ltr" (code is
+                direction-neutral inside RTL copy). No secrets/values. */}
             <div
               dir="ltr"
-              className="relative z-20 mt-4 w-[76%] rounded-xl border bg-muted/60 p-3 font-mono text-xs leading-relaxed shadow-md"
+              className="relative z-20 mt-4 w-[80%] rounded-xl border bg-muted/60 p-3 font-mono text-xs leading-relaxed shadow-md"
             >
               <p className="font-semibold text-foreground">POST /api/v1/messages</p>
               <p className="text-muted-foreground">Authorization: Bearer wasil_…</p>

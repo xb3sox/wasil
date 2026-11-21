@@ -8,7 +8,7 @@
    emotional peak. Static by law — bubbles and the typing-dots beat never
    animate (the hero chat owns the motion budget). */
 
-import { MessageCircle, SendHorizontal, User } from "lucide-react";
+import { MessageCircle, SendHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShimmerButton } from "@/components/ui/shimmer-button";
 import { cn } from "@/lib/utils";
@@ -49,7 +49,10 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
               <h2 className="text-3xl font-bold text-balance tracking-tight md:text-5xl rtl:tracking-normal">{t("landing.finalTitle")}</h2>
 
               {/* The closing exchange — centered, mirror-safe (bubbles use
-                  the established logical-corner grammar). */}
+                  the established logical-corner grammar). MINIMAL (user
+                  mandate): the reply-caption + typing-dots framing is gone —
+                  the two bubbles alone close the conversation, the CTAs
+                  speak for themselves. */}
               <div className="mx-auto mt-7 flex w-fit max-w-xs flex-col items-center gap-2.5">
                 <p className="w-fit max-w-full rounded-2xl rounded-es-md border bg-card px-4 py-2 text-sm leading-relaxed shadow-sm">
                   {t("landing.finalChatQ")}
@@ -59,22 +62,10 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 </p>
               </div>
 
-              {/* The reply framing — the caption + resting typing dots set
-                  up the CTA as the visitor's next message. */}
-              <p className="mt-7 flex items-center justify-center gap-1.5 text-2xs font-semibold text-muted-foreground">
-                <User className="size-3.5" aria-hidden />
-                {t("landing.finalYours")}
-              </p>
-              <div aria-hidden className="mt-2 flex items-center justify-center gap-1.5">
-                <span className="size-1.5 rounded-full bg-muted-foreground/40" />
-                <span className="size-1.5 rounded-full bg-muted-foreground/70" />
-                <span className="size-1.5 rounded-full bg-muted-foreground" />
-              </div>
-
               {/* ShimmerButton (vendored @magicui, ISSUE-085): the send icon
                   completes the composer framing — the button IS the visitor's
                   reply. Hover-only sweep reads as feedback. */}
-              <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <ShimmerButton
                   shimmerSize="0.25em"
                   className="h-12 px-8 text-base shadow-lg shadow-primary/25"
