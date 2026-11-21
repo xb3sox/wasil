@@ -290,7 +290,7 @@ export function OverviewView() {
                       <a
                         href={`/help#help-cat-${STEP_HELP_CAT[step.key] ?? "start"}`}
                         target="_blank"
-                        rel="noopener"
+                        rel="noopener noreferrer"
                         className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-9"
                         aria-label={`${labelKey ? t(labelKey) : step.key} — ${t("nav.help")}`}
                       >

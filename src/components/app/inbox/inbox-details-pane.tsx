@@ -231,7 +231,7 @@ export function InboxDetailsPane({
                   <a
                     href={`https://wa.me/${waDigits}`}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="flex size-11 shrink-0 items-center justify-center rounded-lg text-success transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-7"
                     aria-label="WhatsApp"
                     title="WhatsApp"

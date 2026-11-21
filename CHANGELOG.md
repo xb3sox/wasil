@@ -13,6 +13,27 @@ and per issue.
 
 ## [Unreleased]
 
+### Changed
+- **Global brand transformation — rounds P13–P15 (ISSUE-133):** closing
+  polish wave of the Living Instrument redesign (P9–P12 round history with
+  commit hashes in the issue file). Each round verified: lint 0 errors /
+  typecheck / 530 tests / browser E2E.
+  - **Added (P14) — hero background restored + polished:** `.hero-grid`
+    hairline substrate, spotlight beam (entrance-only 1.2s, reduced-motion
+    static settle) and a single primary wash — token colors, `aria-hidden`,
+    RTL-safe; also fixed the old never-painting beam (conic 180deg→0deg had
+    aimed the wedge off-element).
+  - **Changed (P13) — design-system consistency sweep:** 3 expert agents,
+    126 fixes across 50 files — tracking law unified on h2s (EN+AR); 92
+    button-icons normalized to kit auto-scale; `dark:` color overrides
+    removed; chat share page moved to kit Spinner + CHROME tokens; contacts
+    search geometry unified; command-palette trigger moved to kit Button.
+  - **Fixed (P15) — links/content/journeys audit:** 0 broken links
+    (live-verified census); billing GROWTH badge "Most popular" →
+    "Recommended" (honesty wording, AR+EN); agent-wizard step-5 publish
+    summary was unreachable (Next now advances; Finish demoted to outline
+    early-exit); sidebar legal links gained the canonical focus rings.
+
 ### Documentation
 - **Docs core-consolidation round 2 (ISSUE-132, ADR D40):** live doc tree
   22 → 12 markdown files. The root `SECURITY.md` absorbs the threat model

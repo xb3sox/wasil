@@ -53,7 +53,7 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 py-10 sm:px-6 sm:py-14">
-      <Link href="/" className="mb-8 inline-flex items-center gap-2 self-start text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
+      <Link href="/" className="mb-8 inline-flex items-center gap-2 self-start rounded-sm text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <BrandMark size={28} rounded="rounded-lg" />
         {/* F-12: brand follows the UI language */}
         {lang === "en" ? "Wasil AI" : "واصل AI"}

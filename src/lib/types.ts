@@ -239,7 +239,6 @@ export interface MessageMeta {
    * later escalations; this per-message key is what knowledge-gap mining
    * aggregates). */
   escalationReason?: string;
-  leadFields?: string[];
   note?: boolean;
   direction?: "rtl" | "ltr";
 }

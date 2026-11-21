@@ -73,7 +73,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
       <div className="mt-2 flex items-center gap-4 text-sm">
         <Link
           href="/"
-          className="font-semibold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          className="rounded-sm font-semibold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {c.backHome}
         </Link>
@@ -82,7 +82,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
         </span>
         <a
           href="mailto:support@wasil.ai"
-          className="font-semibold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          className="rounded-sm font-semibold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {c.support}
         </a>

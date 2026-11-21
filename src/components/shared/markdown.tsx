@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 /** Chat links always open in a new tab so the conversation stays on screen. */
 const linkComponents = {
   a: ({ children, href }) => (
-    <a href={href} target="_blank" rel="noreferrer">
+    <a href={href} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   ),

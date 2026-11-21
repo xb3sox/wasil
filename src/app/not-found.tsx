@@ -45,7 +45,7 @@ export default async function NotFound() {
       <div className="mt-2 flex items-center gap-4 text-sm">
         <Link
           href="/help"
-          className="font-semibold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          className="rounded-sm font-semibold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {c.help}
         </Link>
@@ -54,7 +54,7 @@ export default async function NotFound() {
         </span>
         <Link
           href="/"
-          className="font-semibold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          className="rounded-sm font-semibold text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {c.home}
         </Link>

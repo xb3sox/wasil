@@ -42,8 +42,6 @@ export interface ChatEngineParams {
   precomputedEntitlements?: Entitlements;
 }
 
-const LEAD_FIELDS = ["name", "phone", "email"];
-
 /** Localized labels for the escalation reason enum (inbox displays these). */
 const ESCALATION_LABELS: Record<string, [string, string]> = {
   [ESCALATION_REASONS.CUSTOMER_REQUEST]: ["طلب العميل التحدث مع موظف", "Customer requested a human"],
@@ -418,7 +416,6 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
           deliveryStatus: "SENT",
           meta: JSON.stringify({
             citations, tokens: usage.outputTokens,
-            leadFields: actions.captureLead ? LEAD_FIELDS : undefined,
             escalationReason: reasonKey,
           } satisfies MessageMeta),
         },

@@ -102,7 +102,7 @@ export default async function HelpPage() {
     <main className="mx-auto w-full max-w-3xl px-4 py-10 sm:py-14">
       {/* The real platform mark (BrandMark, ISSUE-048/DS-01); size unified at
           28 with the legal pages (WAVE-F). */}
-      <Link href="/" className="mb-8 inline-flex items-center gap-2.5 self-start text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground">
+      <Link href="/" className="mb-8 inline-flex items-center gap-2.5 self-start rounded-sm text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <BrandMark size={28} rounded="rounded-lg" />
         {/* F-12: brand follows the UI language */}
         {lang === "en" ? "Wasil AI" : "واصل AI"}
@@ -151,7 +151,7 @@ export default async function HelpPage() {
         <a
           href="mailto:support@wasil.ai"
           dir="ltr"
-          className="inline-block min-h-11 font-medium text-primary underline-offset-4 hover:underline sm:min-h-0"
+          className="inline-block min-h-11 rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-0"
         >
           support@wasil.ai
         </a>

@@ -58,6 +58,62 @@ The landing is competent but templated (VLM audit 2026-11-21, AR+EN, desktop+390
       blocked in sandbox by law D18b (CI owns it); LCP/CLS/INP numbers deferred
       to CI. V2-V4 videos pending on the HyperFrames pipeline.
 
+## Round history — P9→P15 (2026-11-21)
+
+Commit messages carry the user's external "ISSUE-127" tag — same epic. Every
+round verified: lint 0 errors · typecheck clean · 530 tests green · browser
+E2E (EN+AR desktop + 390px mobile); per-round extras noted, no unexecuted
+checks claimed.
+
+- [x] **P9** `de12120` — minimal clean pass: ONE typographic eyebrow grammar
+      page-wide (Badge pill + hairline draw retired); proof/how-it-works/
+      product-truth/comparison/pricing/faq/features/showcase decluttered;
+      hero transcript loops as the 8s film (stops on first live turn,
+      reduced-motion static); night-band now-marker sweeps 60s/rev; showcase
+      channel hover steers the mock. VLM 6→7-9/10.
+- [x] **P10** `8b0467a` — HyperFrames V2 tour film: How It Works' four static
+      micro-mocks → ONE auto-playing frame (progress segments, pause control
+      WCAG 2.2.2, zero-CLS stacked chapters, in-view-only advance, hover-hold;
+      reduced-motion = static contact sheet). Gates + browser pass re-run in
+      P10b.
+- [x] **P10b** `4cb2f83` — tour-film fixes (loop re-arm dep-array bug — now
+      verified cycling across wraps; chapters centered; rail icons retired)
+      + gates: i18n 1785/1785 · LCP 548ms · CLS 0 · TTFB 24ms · step-desc
+      contrast 7.8:1 · totalClient budget 1150→1250 re-baselined per the
+      doc's own procedure (no new client deps).
+- [x] **P11** `8d634ed` — flat-surface completion pass: aurora/glow/shimmer/
+      card-hover removed site-wide; ShimmerButton + marquee deleted; real
+      bugs fixed (below-lg step-chip anchoring, guaranteed-403 viewer
+      queries, billing pill overlap); 29 dead i18n keys swept (parity
+      1756/1756); watchdog RSS guard recalibrated 1.8→2.75GB.
+- [x] **P12** `35fcec5` — final QA gates + 390px header overflow fix (row
+      overflowed 11px, clipped the hamburger): LCP 672ms · CLS 0.017 · axe
+      0 violations · 0 horizontal overflow EN/AR · RTL mirroring verified ·
+      6 VLM flags = 6 false positives (DOM/live-measured).
+- [x] **P13** `fed1421` — design-system consistency sweep: 3 expert agents,
+      126 fixes / 50 files — tracking law unified on h2s (+rtl:tracking-
+      normal); 92 button-icons → kit auto-scale (ISSUE-075; 4 feature-icon
+      tier exceptions preserved); dark: color overrides removed (ISSUE-045
+      law); chat share page on kit Spinner + CHROME tokens; contacts search
+      geometry unified; command-palette trigger → kit Button. E2E: landing
+      390px, dark comparison, login → Mission Control, chat share, AR RTL.
+- [x] **P14** `b2fed22` — hero background restored + polished (user request):
+      .hero-grid substrate + spotlight beam (entrance-only 1.2s,
+      reduced-motion static settle) + single primary wash; fixed the old
+      never-painting conic bug (from 180deg→0deg — the wedge had aimed away
+      from the element). scrollWidth 1440/1440/390 · VLM 8.5/10 light ·
+      dark/AR/mobile pixel-profiled smooth.
+- [x] **P15** `286ed95` — links/content/journeys audit: 0 broken links
+      (~30-href census, live-verified); billing GROWTH badge "Most popular"
+      → "Recommended" (ISSUE-118 honesty wording, AR+EN); wizard step-5
+      publish reachability fixed (Next advances step<5; Finish at step 4
+      demoted to outline early-exit); sidebar legal focus rings; pricing
+      single-source + trial/SAR claims verified. 3 design notes queued for
+      triage.
+
+Issue stays open: V2 45-60s film (+ V3/V4) on the HyperFrames pipeline per
+the P4 note, and approval-gated items remain.
+
 ## Do NOT modify
 
 - Business logic, auth, billing, quotas, widget API contracts
