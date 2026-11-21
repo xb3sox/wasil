@@ -76,3 +76,4 @@ db/.auth-secret
 
 # watchdog runtime pid (ISSUE-067 self-arm)
 dev-watchdog.pid
+.zscreens/

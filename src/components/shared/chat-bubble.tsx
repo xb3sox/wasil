@@ -160,11 +160,16 @@ export function ChatBubble({
 
   return (
     /* The Message primitive already carries the named group (group/message) —
-       the footer's hover reveal targets it (WAVE-D per-message affordances). */
+       the footer's hover reveal targets it (WAVE-D per-message affordances).
+       justify-start in BOTH branches: align="end" flips the row with
+       flex-row-reverse, which also flips main-start to the inline END — so
+       justify-start is what packs the end row flush against its edge.
+       (justify-end packed the content's max-w-[85%] slack at the end edge,
+       insetting staff rows ~15%−36px off the edge in either direction.) */
     <Message
       align={isVisitor ? "start" : "end"}
       dir={dir}
-      className={isVisitor ? "justify-start" : "justify-end"}
+      className="justify-start"
     >
       <MessageAvatar
         aria-hidden
@@ -268,7 +273,11 @@ export function ChatBubble({
 
 export function TypingDots({ label }: { label?: string }) {
   return (
-    <Message align="end" dir="auto" className="w-fit justify-end" aria-live="polite">
+    /* self-end (not justify-end): the w-fit row sits in the scroller's
+       flex-col, so aligning ITSELF to the inline end is what lands the
+       indicator on the AI side — justify-end is a no-op on a content-sized
+       row and left the dots on the visitor side in both directions. */
+    <Message align="end" dir="auto" className="w-fit self-end" aria-live="polite">
       <MessageAvatar
         aria-hidden
         className="mt-1 size-7 shrink-0 min-w-0 self-start bg-primary/10 text-primary"

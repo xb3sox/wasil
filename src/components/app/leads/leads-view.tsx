@@ -170,7 +170,7 @@ export function LeadsView() {
               {t("exports.exportCsv")}
             </Button>
             {canAgent && (
-              <Button size="sm" onClick={() => setAddOpen(true)}>
+              <Button size="sm" className="min-h-11 sm:min-h-8" onClick={() => setAddOpen(true)}>
                 <Plus aria-hidden />
                 {t("biz.leads.addManual")}
               </Button>

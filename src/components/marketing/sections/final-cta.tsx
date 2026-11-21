@@ -19,8 +19,11 @@ import { openDemoWidget, Reveal, SECTION_WRAP } from "./shared";
 
 export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
+  /* No border-t: Faq (bg-muted band) directly precedes and its border-b
+     already draws this joint — stacking both made the only 2px line on an
+     otherwise 1px-joint page. */
   return (
-    <section className="border-t border-border/60 py-16 md:py-20">
+    <section className="py-16 md:py-20">
       <div className={SECTION_WRAP}>
         <Reveal>
           <div className="rounded-3xl border border-primary/15 bg-primary/[0.04] px-6 py-14 text-center md:py-20">

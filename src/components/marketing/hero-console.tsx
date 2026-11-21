@@ -556,7 +556,7 @@ export function HeroConsole() {
             </p>
           ))}
         </div>
-        <div aria-hidden className="mt-1.5 flex items-baseline gap-3 border-t border-border/50 pt-1.5 text-2xs text-muted-foreground">
+        <div aria-hidden className="mt-1.5 flex items-baseline gap-3 border-t border-border/70 pt-1.5 text-2xs text-muted-foreground">
           <span className="flex items-baseline gap-1.5">
             <span className="font-mono text-sm font-bold tabular-nums text-foreground">{String(replies).padStart(2, "0")}</span>
             {t("landing.consoleCountReplies")}

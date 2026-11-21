@@ -447,7 +447,7 @@ function WhatsappCard({ canAdmin, channelsQ }: { canAdmin: boolean; channelsQ: U
                     </Button>
                   </RoleGated>
                   {lastConversationId ? (
-                    <Button size="sm" variant="outline" onClick={() => navigate("inbox", { conversationId: lastConversationId })}>
+                    <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" onClick={() => navigate("inbox", { conversationId: lastConversationId })}>
                       {t("ch.openInbox")}
                     </Button>
                   ) : null}

@@ -204,7 +204,7 @@ export function SettingsTab({ agent, canManage, canDelete, invalidate, onDirtyCh
           is hidden entirely below ADMIN rather than rendered disabled. */}
       {canDelete ? (
       <section className="rounded-xl border border-destructive/30 bg-destructive/10 p-4" aria-label={t("agents.dangerTitle")}>
-        <h2 className="text-sm font-bold text-destructive">{t("agents.dangerTitle")}</h2>
+        <h2 className="text-sm font-semibold text-destructive">{t("agents.dangerTitle")}</h2>
         <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">{t("agents.dangerDesc")}</p>
         <AlertDialog>
           <AlertDialogTrigger asChild>

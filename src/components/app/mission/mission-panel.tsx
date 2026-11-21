@@ -122,7 +122,7 @@ const TASK_ICON: Record<TaskStatus, { icon: LucideIcon; cls: string; key: string
   blocked: { icon: XCircle, cls: "text-destructive", key: "mission.task.blocked" },
   "not-started": { icon: Circle, cls: "text-muted-foreground", key: "mission.task.notStarted" },
   unknown: { icon: HelpCircle, cls: "text-muted-foreground", key: "mission.task.unknown" },
-  "n-a": { icon: Minus, cls: "text-muted-foreground/60", key: "mission.task.na" },
+  "n-a": { icon: Minus, cls: "text-muted-foreground/50", key: "mission.task.na" },
 };
 
 const EV_ICON: Record<"pass" | "fail" | "partial", { icon: LucideIcon; cls: string }> = {

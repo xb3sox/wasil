@@ -344,8 +344,13 @@ export function InboxChatPane({
                           <div
                             key={i}
                             className={cn(
+                              // justify-start in BOTH branches — under
+                              // flex-row-reverse the main-start flips to the
+                              // inline END, so the staff skeleton packs on
+                              // the same side as the real end-aligned rows
+                              // (justify-end packed it at the start side).
                               "flex items-start gap-2",
-                              visitor ? "justify-start" : "flex-row-reverse justify-end",
+                              visitor ? "justify-start" : "flex-row-reverse justify-start",
                             )}
                           >
                             <Skeleton

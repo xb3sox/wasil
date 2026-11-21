@@ -4,10 +4,13 @@
    ISSUE-108 made this a split layout; REV-D connected the steps into
    a RAIL: on lg the four steps run in one band with a hairline passing
    behind the numbered chips (their bg-muted padding ring masks the
-   line — visible only in the gaps); below lg each step hangs off its
-   own inline-start vertical rail (border-s + ps-6) with the chip
-   anchored ON the rail. ISSUE-127 P9 retired the mocks' own
-   wayfinding chrome (badge + step counters).
+   line — visible only in the gaps); below lg the sequence stays
+   connected by ONE continuous inline-start vertical rail on the
+   container (a single line through all four steps — the old per-li
+   border-s fragments read as broken at every gap, VLM), with each
+   chip anchored ON the rail; md–lg (2×2) keeps the per-cell rails.
+   ISSUE-127 P9 retired the mocks' own wayfinding chrome (badge + step
+   counters).
    ISSUE-127 P10 (the film program): the four per-step micro-mocks are
    consolidated into ONE auto-playing tour frame below the rail — the
    section's single film surface (four boxes become one frame; the rail
@@ -58,13 +61,13 @@ function BuilderChapter() {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-2">
-      <div className="rounded-lg border bg-card px-2.5 py-1.5">
+      <div className="rounded-lg border bg-card px-3 py-2.5">
         <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockNameLabel")}</p>
-        <p className="mt-0.5 truncate text-xs font-medium">{t("landing.howMockNameValue")}</p>
+        <p className="mt-1 truncate text-xs font-medium">{t("landing.howMockNameValue")}</p>
       </div>
-      <div className="rounded-lg border bg-card px-2.5 py-1.5 ring-2 ring-primary/30">
+      <div className="rounded-lg border bg-card px-3 py-2.5 ring-2 ring-primary/30">
         <p className="text-xs font-medium text-muted-foreground">{t("landing.howMockGoalLabel")}</p>
-        <p className="mt-0.5 flex items-center gap-1 text-xs font-medium">
+        <p className="mt-1 flex items-center gap-1 text-xs font-medium">
           {t("landing.howMockGoalValue")}
           {/* Static caret — a focus affordance without motion. */}
           <span aria-hidden className="inline-block h-3.5 w-px self-stretch bg-primary" />
@@ -119,17 +122,21 @@ function PlaygroundChapter() {
 
 /** Chapter 4 — the site + widget: a mini browser (chrome bar with a
  *  locked URL pill, wireframe content bars) with the widget launcher
- *  pinned at the bottom-end corner; publish-ready state + the honest
- *  WhatsApp sandbox line below. P10 refactor: nothing stripped — this
- *  mock's outer wrapper never carried section chrome (the browser box
- *  IS product grammar); the sandbox line + muted dot stay verbatim
- *  (honesty law). Arabic micro-copy sits at text-xs (REV-B #3d floor);
- *  the URL pill is a Latin dir=ltr run, so text-2xs is enough for it. */
+ *  pinned at the bottom-end corner; publish-ready state below. Polish
+ *  pass: the honest WhatsApp sandbox line moved INSIDE the browser, into
+ *  the band the pb-8 launcher reservation used to leave empty — it is the
+ *  widget launcher's own status, so the browser footer is its product-true
+ *  slot, and the chapter (the tallest one, which sizes the whole tour
+ *  frame's fixed cell) drops ~50px: every other chapter's centered
+ *  letterboxing tightens with it (VLM: the old cell read as a dead zone
+ *  above short chapters). String, icon, and muted dot stay verbatim
+ *  (honesty law); Arabic keeps text-xs (REV-B #3d floor); the URL pill is
+ *  a Latin dir=ltr run, so text-2xs is enough for it. */
 function PublishChapter() {
   const { t } = useI18n();
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative overflow-hidden rounded-xl border bg-background pb-8">
+      <div className="relative overflow-hidden rounded-xl border bg-background">
         <div className="flex items-center border-b border-border/60 bg-muted/40 px-3 py-2">
           <span
             dir="ltr"
@@ -139,13 +146,20 @@ function PublishChapter() {
             {t("landing.heroUrlPill")}
           </span>
         </div>
-        <div className="flex flex-col gap-2 p-3" aria-hidden>
+        <div className="flex flex-col gap-2 p-3 pb-1" aria-hidden>
           <span className="h-2 w-2/3 rounded bg-muted" />
           <span className="h-2 w-1/2 rounded bg-muted" />
-          <span className="h-2 w-3/5 rounded bg-muted" />
         </div>
-        {/* Widget launcher — pinned with logical end inset; the reserved
-            pb-8 keeps it clear of the wireframe bars. Flat by law. */}
+        {/* Sandbox status — the launcher's own line, in the browser footer
+            band; pe-12 clears the pinned launcher (40px + breathing). */}
+        <p className="flex items-center gap-1.5 px-3 pb-2.5 pe-12 text-xs text-muted-foreground">
+          <MessageCircle className="size-3 shrink-0 text-primary" aria-hidden />
+          {t("landing.floatWhatsapp")}
+          {/* Muted dot — sandbox state, never success green (honesty law). */}
+          <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />
+        </p>
+        {/* Widget launcher — pinned with logical end inset over the footer
+            band. Flat by law. */}
         <span
           aria-hidden
           className="absolute bottom-2 end-2 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground"
@@ -156,12 +170,6 @@ function PublishChapter() {
       <p className="flex items-center gap-1.5 rounded-lg border border-success/25 bg-success/10 px-2.5 py-1.5 text-xs font-semibold text-success">
         <Rocket className="size-3 shrink-0" aria-hidden />
         {t("landing.howMockPubState")}
-      </p>
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <MessageCircle className="size-3 shrink-0 text-primary" aria-hidden />
-        {t("landing.floatWhatsapp")}
-        {/* Muted dot — sandbox state, never success green (honesty law). */}
-        <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/60" aria-hidden />
       </p>
     </div>
   );
@@ -178,16 +186,17 @@ const CHAPTERS: { key: string; Comp: React.ComponentType }[] = [
 /* ── The tour frame (ISSUE-127 P10) — the section's single film surface.
    One instrument frame (the hero console's `.instrument` family): a
    header row of 4 progress segments + a mono chapter counter + the
-   pause control (hero-console grammar, WCAG 2.2.2), and a cross-fade
-   stack — ALL four chapters occupy the same grid cell (col-start-1
-   row-start-1), so the frame is sized by the TALLEST chapter from
-   first paint: zero CLS, nothing can clip, both locales safe. The loop
-   advances one chapter per CHAPTER_MS, ONLY while the frame is in view
-   (~25% IntersectionObserver), unpaused, and not reduced-motion; a
-   hovered rail step holds its chapter (the `hold` prop) and mouse-leave
-   resumes from it. Under prefers-reduced-motion the frame is a static
-   contact sheet: no chrome controls, no stacking — the four chapters in
-   flow, all visible. */
+   active step's title (polish pass — maps the film back to the rail)
+   + the pause control (hero-console grammar, WCAG 2.2.2), and a
+   cross-fade stack — ALL four chapters occupy the same grid cell
+   (col-start-1 row-start-1), so the frame is sized by the TALLEST
+   chapter from first paint: zero CLS, nothing can clip, both locales
+   safe. The loop advances one chapter per CHAPTER_MS, ONLY while the
+   frame is in view (~25% IntersectionObserver), unpaused, and not
+   reduced-motion; a hovered rail step holds its chapter (the `hold`
+   prop) and mouse-leave resumes from it. Under prefers-reduced-motion
+   the frame is a static contact sheet: no chrome controls, no
+   stacking — the four chapters in flow, all visible. */
 function TourFilm({ hold }: { hold: number | null }) {
   const { t } = useI18n();
   const reduce = useReducedMotion();
@@ -275,7 +284,15 @@ function TourFilm({ hold }: { hold: number | null }) {
           {/* Header — segments + mono counter + pause, mirroring the hero
               console's telemetry bar. The segments are the only progress
               affordance; the counter is the readable one (dir=ltr,
-              tabular). */}
+              tabular). Polish pass: the ACTIVE STEP TITLE rides beside the
+              counter (hidden below sm — there the 1-col rail already sits
+              directly above the frame), naming the chapter the film is on:
+              the counter alone read as a second, competing progress system
+              with no visible mapping back to the rail (4 VLM rounds). It
+              swaps with the chapter state like the counter does — part of
+              the film, not new motion. text-xs keeps Arabic above the
+              REV-B #3d micro-copy floor; truncate guards the longest EN
+              title at the sm cap. */}
           <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-2.5">
             <div aria-hidden className="flex max-w-24 flex-1 items-center gap-2">
               {CHAPTERS.map(({ key }, i) => (
@@ -288,6 +305,9 @@ function TourFilm({ hold }: { hold: number | null }) {
             <span dir="ltr" className="telemetry text-muted-foreground">
               {String(shown + 1).padStart(2, "0")}/{String(CHAPTERS.length).padStart(2, "0")}
             </span>
+            <p className="hidden min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground sm:block">
+              {t(STEPS[shown].titleKey)}
+            </p>
             <button
               type="button"
               aria-pressed={paused}
@@ -356,12 +376,27 @@ export function HowItWorks() {
             into the tour frame below — P10). md pairs 2×2; lg runs
             4-across so the whole mechanism reads in one band — and only
             lg gets the horizontal hairline (a single absolute line cannot
-            follow the 2-row md grid). Below lg every step hangs off its
-            own inline-start vertical rail instead, so the sequence stays
-            connected at every breakpoint. The hairline is STATIC — no
-            draw-in (motion law). Hovering a step holds its chapter in the
-            tour frame (P10 linkage). */}
+            follow the 2-row md grid). Below md every step hangs off ONE
+            continuous inline-start rail on this container instead, so
+            the sequence stays connected at every breakpoint (the
+            per-li borders it replaced broke at every grid gap). Both
+            hairlines are STATIC — no draw-in (motion law). Hovering a
+            step holds its chapter in the tour frame (P10 linkage). */}
         <div className="relative mt-10">
+          {/* Below-md vertical rail — ONE continuous line (was: per-li
+              border-s, which fragmented at every gap-y). Geometry: the
+              chip anchor sits at -start-4 and the chip is 40px wide
+              (size-8 + p-1 ring), so its center lands 4px (start-1) from
+              the li's start edge — the line runs dead through every
+              chip center, masked by each chip's bg-muted ring. It starts
+              at chip 1's vertical center (top-[20px]) and runs to the
+              bottom of the last step's description. Only below md: the
+              md 2×2 grid keeps its per-cell rails, lg gets the
+              horizontal hairline below. */}
+          <span
+            aria-hidden
+            className="absolute bottom-0 start-1 top-[20px] hidden w-px bg-border max-md:block"
+          />
           {/* lg hairline — sits 20px from the top (the chip-ring center) and
               runs BEHIND the chips: the li's paint after it, and each chip's
               bg-muted ring (passed at the GlyphStep call site) masks the
@@ -370,13 +405,13 @@ export function HowItWorks() {
             aria-hidden
             className="absolute start-5 top-[20px] hidden h-px bg-border lg:block lg:end-[calc(25%-2.1875rem)]"
           />
-          <ol className="grid gap-x-5 gap-y-8 md:grid-cols-2 lg:grid-cols-4">
+          <ol className="grid gap-x-5 gap-y-6 md:grid-cols-2 md:gap-y-8 lg:grid-cols-4">
             {STEPS.map((step, i) => (
               <li
                 key={step.titleKey}
                 onMouseEnter={() => setHold(i)}
                 onMouseLeave={() => setHold(null)}
-                className="relative flex flex-col border-s border-border/60 ps-6 lg:border-s-0 lg:ps-0"
+                className="relative flex flex-col ps-6 md:border-s md:border-border/60 lg:border-s-0 lg:ps-0"
               >
                 {/* Chip row — its own Reveal, DIRECT li child: below lg it
                     anchors absolutely onto the rail (-start-4, top-0), and
@@ -395,12 +430,15 @@ export function HowItWorks() {
                   <GlyphStep index={i + 1} className="rounded-full bg-muted p-1" />
                 </Reveal>
                 {/* mt-12 clears the absolutely-anchored chip below lg;
-                    lg:mt-3 tightens under the in-flow chip. -start-4 juts
-                    16px into the wrap's own 16px mobile padding — flush
-                    with the 375px edge, never past it. */}
+                    lg:mt-3 tightens under the in-flow chip. The chip anchor
+                    (-start-4) juts 16px into the wrap's own 16px mobile
+                    padding — flush with the 375px edge, never past it. */}
                 <Reveal delay={i * 0.07}>
                   <h3 className="mt-12 text-base font-bold md:text-lg lg:mt-3">{t(step.titleKey)}</h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
+                  {/* text-balance — 4-across columns are narrow enough that
+                      plain wrap left one-word orphans ("…guided steps.");
+                      balance evens the two lines (Arabic included). */}
+                  <p className="mt-1.5 text-balance text-sm leading-relaxed text-muted-foreground">{t(step.descKey)}</p>
                 </Reveal>
               </li>
             ))}
