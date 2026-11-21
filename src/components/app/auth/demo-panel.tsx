@@ -68,7 +68,7 @@ export function DemoPanel({
                 setDemoRole(acct.role);
                 onDemoLogin(acct.role, acct.landing).finally(() => setDemoRole(null));
               }}
-              className="group flex min-h-[52px] items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 text-start transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 active:scale-[0.99]"
+              className="group flex min-h-[52px] items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 text-start transition-all hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 active:scale-[0.99]"
             >
               <IconChip
                 icon={demoRole === acct.role ? Spinner : RoleIcon}

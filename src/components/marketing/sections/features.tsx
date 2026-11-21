@@ -81,7 +81,8 @@ const PERMS: { icon: LucideIcon; key: string; on: boolean }[] = [
 
 /** Pure-CSS toggle — decorative (role="img" on the panel), static, and
  *  mirror-safe: the knob slides toward the inline end via translate-x with
- *  an rtl: mirror (physical translate, logical intent). */
+ *  an rtl: mirror (physical translate, logical intent). Flat by law — the
+ *  knob's bg-background reads on both track tints without a shadow. */
 function PermSwitch({ on }: { on: boolean }) {
   return (
     <span
@@ -93,7 +94,7 @@ function PermSwitch({ on }: { on: boolean }) {
     >
       <span
         className={cn(
-          "size-4 rounded-full bg-background shadow-sm",
+          "size-4 rounded-full bg-background",
           on && "translate-x-4 rtl:-translate-x-4",
         )}
       />
@@ -256,7 +257,7 @@ export function Features() {
               <div className="mt-auto flex flex-col gap-3 pt-5">
                 <div className="flex items-center gap-3">
                   <div className="flex flex-col items-center gap-1.5">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
+                    <span className="flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
                       <Sparkles className="size-4.5" aria-hidden />
                     </span>
                     <span className="text-2xs font-bold">{t("landing.bentoBotTag")}</span>

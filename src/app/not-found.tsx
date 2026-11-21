@@ -28,14 +28,7 @@ export default async function NotFound() {
   const lang: "ar" | "en" = saved === "en" ? "en" : "ar";
   const c = COPY[lang];
   return (
-    /* relative + overflow-hidden: the soft blob behind the card must never
-       create horizontal scroll (WAVE-F). */
-    <main className="relative flex min-h-dvh flex-col items-center justify-center gap-2 overflow-hidden bg-background px-4 text-center">
-      {/* Soft brand halo — depth without a bitmap, clipped by the main. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute left-1/2 top-1/2 size-[28rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/5 blur-3xl"
-      />
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-background px-4 text-center">
       <BrandMark size={56} rounded="rounded-2xl" className="mb-3" />
       {/* The 404 numeral is the page's one display moment — stepped up to the
           static two-tone gradient the hero accent uses (WAVE-F). */}

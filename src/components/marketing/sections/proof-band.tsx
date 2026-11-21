@@ -22,13 +22,15 @@ import { Reveal, SECTION_WRAP, StatTile } from "./shared";
 // between the hero and the features (an editorial strip, not tiles). Full
 // mobile rows also retire the documented ISSUE-081 ~170px-card overflow on
 // the bilingual fact. No heading: the facts are self-describing and the
-// section stays a quiet strip. REV-B #5: each fact keeps its distinct
-// --chart-N token (tintVar) so the row still scans as four proofs.
+// section stays a quiet strip. Flat-surface pass: the per-fact --chart-N
+// icon tints retired too — bare multi-hue icons on a single-accent page
+// read as color drift (flagged in two independent design reviews); the
+// value + label typography carries each cell (see the P9 note below).
 const FACTS = [
-  { icon: Timer, valueKey: "landing.fact1Value", labelKey: "landing.fact1Label", tintVar: "--chart-2" },
-  { icon: Clock, valueKey: "landing.fact2Value", labelKey: "landing.fact2Label", tintVar: "--chart-3" },
-  { icon: Languages, valueKey: "landing.fact3Value", labelKey: "landing.fact3Label", tintVar: "--chart-4" },
-  { icon: MousePointerClick, valueKey: "landing.fact4Value", labelKey: "landing.fact4Label", tintVar: "--chart-5" },
+  { icon: Timer, valueKey: "landing.fact1Value", labelKey: "landing.fact1Label" },
+  { icon: Clock, valueKey: "landing.fact2Value", labelKey: "landing.fact2Label" },
+  { icon: Languages, valueKey: "landing.fact3Value", labelKey: "landing.fact3Label" },
+  { icon: MousePointerClick, valueKey: "landing.fact4Value", labelKey: "landing.fact4Label" },
 ] as const;
 
 export function ProofBand() {
@@ -60,7 +62,6 @@ export function ProofBand() {
                   icon={fact.icon}
                   value={t(fact.valueKey)}
                   label={t(fact.labelKey)}
-                  tintVar={fact.tintVar}
                   variant="rail"
                 />
               </div>

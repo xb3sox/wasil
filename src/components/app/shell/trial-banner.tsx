@@ -28,7 +28,7 @@ export function TrialBanner({
           <div
             role={banner.tone === "destructive" ? "alert" : "status"}
             className={cn(
-              "animate-in fade-in slide-in-from-top-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm duration-300 sm:px-6",
+              "animate-in fade-in slide-in-from-top-2 flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm duration-200 sm:px-6",
               banner.tone === "destructive"
                 ? "border-destructive/30 bg-destructive/10 text-destructive"
                 : "border-warning/30 bg-warning/10 text-warning",

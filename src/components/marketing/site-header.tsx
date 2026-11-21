@@ -1,13 +1,15 @@
 "use client";
-// Sticky glass header — brand, anchor navigation, language + theme toggles, and
+// Sticky header — brand, anchor navigation, language + theme toggles, and
 // auth CTAs. Mobile users get the same anchors via a hamburger + Sheet
 // (direction-aware side).
 //
-// Scroll chrome (WAVE-F): one rAF-throttled listener drives the glass
-// intensification, hide-on-scroll-down / reveal-on-scroll-up, and the
-// reading-progress hairline. The hairline is written ref-first via
-// style.setProperty (zero re-renders per frame); scroll-spy moved to an
-// IntersectionObserver (no per-frame getBoundingClientRect loops).
+// Scroll chrome (WAVE-F): one rAF-throttled listener drives the scrolled
+// hairline, hide-on-scroll-down / reveal-on-scroll-up, and the
+// reading-progress hairline. The bar is solid bg-background (flat law); the
+// scrolled state is one clean mechanism — the bottom hairline fades in.
+// The progress hairline is written ref-first via style.setProperty (zero
+// re-renders per frame); scroll-spy moved to an IntersectionObserver (no
+// per-frame getBoundingClientRect loops).
 
 import * as React from "react";
 import { Menu, Moon, Sun } from "lucide-react";
@@ -167,8 +169,8 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
   return (
     <header
       className={cn(
-        "glass sticky top-0 z-50 border-b transition-[transform,box-shadow] duration-300",
-        scrolled && "shadow-lg shadow-foreground/5",
+        "sticky top-0 z-50 border-b border-transparent bg-background transition-[transform,border-color] duration-300",
+        scrolled && "border-border/60",
         hidden ? "-translate-y-full" : "translate-y-0",
       )}
     >
@@ -185,7 +187,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
           className="flex shrink-0 items-center gap-2.5 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {/* Real platform logo — was a hand-rolled Sparkles chip (ISSUE-048). */}
-          <BrandMark size={36} className="shadow-sm" />
+          <BrandMark size={36} />
           <span className="text-lg font-bold tracking-tight rtl:tracking-normal">{t("brand")}</span>
         </button>
 
@@ -369,7 +371,7 @@ export function SiteHeader({ onAuth }: { onAuth: (intent?: "signup") => void }) 
       <div aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
         <div
           ref={hairlineRef}
-          className="h-full w-full origin-left bg-gradient-to-r from-primary via-primary to-accent transition-transform duration-150 ease-out rtl:origin-right"
+          className="h-full w-full origin-left bg-primary transition-transform duration-150 ease-out rtl:origin-right"
           style={{ transform: "scaleX(0)" }}
         />
       </div>

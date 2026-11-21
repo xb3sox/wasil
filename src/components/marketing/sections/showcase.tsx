@@ -10,7 +10,7 @@
    (widget=primary, WA=primary/10, API=muted/60) so the two columns read
    as one system.
    Row→mock linkage (ISSUE-127 P9): hovering the widget or API row puts a
-   brief ring+shadow emphasis on its surface (~200ms ease-out, no glow, no
+   brief ring emphasis on its surface (~200ms ease-out, no shadow, no
    scale); hovering the WhatsApp row dims the whole mock to ~60% — the
    honest "not live yet" gesture (WA has had no live surface here since
    P8 removed its layer). Hover-only on purpose: the rows are
@@ -120,16 +120,16 @@ export function Showcase() {
                     </ItemContent>
                     {row.status === "live" ? (
                       /* Success LED — the widget channel ships live (the
-                         demo widget on this very page). */
+                         demo widget on this very page). Flat dot, no halo. */
                       <span className="flex shrink-0 items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-success ring-4 ring-success/10" aria-hidden />
+                        <span className="size-2 rounded-full bg-success" aria-hidden />
                         <span className="sr-only">{t("landing.chatAgentStatus")}</span>
                       </span>
                     ) : row.status === "sandbox" ? (
                       /* Muted LED — NEVER success green: WhatsApp is sandbox
                          until Meta approval; the subtitle says it verbatim. */
                       <span className="flex shrink-0 items-center gap-1.5">
-                        <span className="size-2 rounded-full bg-muted-foreground/60 ring-4 ring-muted-foreground/10" aria-hidden />
+                        <span className="size-2 rounded-full bg-muted-foreground/60" aria-hidden />
                         <span className="sr-only">{t("landing.floatWhatsapp")}</span>
                       </span>
                     ) : null}
@@ -144,18 +144,10 @@ export function Showcase() {
               rotated stack (WA back card, skeleton bars, footer chips) read
               busy; the channel rows on the left already carry WA + status,
               so the mock shows only the flagship surface. P9 linkage: the
-              hovered row on the left steers a ~200ms ease-out emphasis
+              hovered row on the left steers a ~200ms ease-out ring emphasis
               (widget/API rows) or the WA dim — the section's only motion,
               hover-driven; no focusable elements (nothing is operable). */}
           <Reveal delay={0.07} className="relative mx-auto mt-2 w-full max-w-md lg:mt-0 lg:max-w-none">
-            <div
-              aria-hidden
-              className={cn(
-                "absolute -inset-x-2 top-6 bottom-4 rounded-[2rem] bg-primary/10 blur-2xl transition-opacity duration-200 ease-out",
-                active === 1 && "opacity-60",
-              )}
-            />
-
             {/* The widget card — feature-ring (hero-adjacent showcase
                 surface), flat. The demo exchange is the section's OWN pair
                 (showWidgetQ/A — a payment-methods question, globally legible
@@ -164,9 +156,9 @@ export function Showcase() {
             <div
               className={cn(
                 "feature-ring relative z-10 rounded-2xl transition-[box-shadow,opacity] duration-200 ease-out",
-                // Widget row hovered → brief ring + one shadow step up
-                // (no glow, no scale jump).
-                active === 0 ? "shadow-2xl ring-1 ring-primary/40" : "shadow-xl",
+                // Widget row hovered → a brief primary ring steps up (no
+                // shadow, no scale jump).
+                active === 0 ? "ring-1 ring-primary/40" : "ring-1 ring-transparent",
                 // WhatsApp row hovered → the whole mock dims (honest:
                 // WA has no live surface in this mock).
                 active === 1 && "opacity-60",
@@ -179,10 +171,10 @@ export function Showcase() {
                 <p className="text-sm font-bold">{t("landing.capWidget")}</p>
               </div>
               <div className="flex flex-col gap-2.5 p-4 pb-5">
-                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed shadow-sm">
+                <p className="w-fit max-w-[85%] rounded-2xl rounded-es-md border bg-card px-3.5 py-2 text-sm leading-relaxed">
                   {t("landing.showWidgetQ")}
                 </p>
-                <div className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground shadow-sm">
+                <div className="ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
                   {t("landing.showWidgetA")}
                   <span className="mt-2 flex w-fit items-center gap-1 rounded-md bg-accent px-2 py-1 text-2xs font-semibold text-accent-foreground">
                     <BookOpen className="size-3" aria-hidden />
@@ -211,9 +203,9 @@ export function Showcase() {
               dir="ltr"
               className={cn(
                 "relative z-20 mt-4 w-[80%] rounded-xl border bg-muted/60 p-3 font-mono text-xs leading-relaxed transition-[box-shadow,opacity] duration-200 ease-out",
-                // API row hovered → the same brief ring + shadow step the
+                // API row hovered → the same brief primary ring the
                 // widget card gets.
-                active === 2 ? "shadow-lg ring-1 ring-primary/40" : "shadow-md",
+                active === 2 ? "ring-1 ring-primary/40" : "ring-1 ring-transparent",
                 active === 1 && "opacity-60",
               )}
             >

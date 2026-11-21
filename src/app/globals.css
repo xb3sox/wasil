@@ -54,16 +54,6 @@
   /* Micro-type scale for metadata/eyebrow text — replaces ad-hoc text-[10px]/[11px] */
   --text-3xs: 0.625rem;
   --text-2xs: 0.6875rem;
-  /* Shimmer button animations (vendored @magicui/shimmer-button, ISSUE-085).
-     Registered via the --animate-* theme namespace (the Tailwind 4 way) so
-     variant forms like group-hover:animate-shimmer-slide compile; plain
-     @utility/@layer classes can't take variants here. The sweep is hover-gated
-     at the component — interaction feedback, not a second ambient loop on the
-     FinalCta surface (ISSUE-082 motion law). --speed/--shimmer-color come from
-     the component's inline style; cqw/cqh resolve against its
-     [container-type:size] spark layer. */
-  --animate-shimmer-slide: shimmer-slide var(--speed, 3s) ease-in-out infinite alternate;
-  --animate-spin-around: spin-around calc(var(--speed, 3s) * 2) infinite linear;
   /* Radix accordion expand/collapse (ISSUE-035): the classes were carried over
      from the TW3 kit but their keyframes were lost in the TW4 CSS-first move —
      the animation silently no-oped while the unread tailwind.config.ts (now
@@ -252,17 +242,8 @@
     scrollbar-width: thin;
     scrollbar-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent) transparent;
   }
-  .glass {
-    backdrop-filter: blur(14px) saturate(1.4);
-    background: color-mix(in oklch, var(--background) 78%, transparent);
-  }
-  .card-hover {
-    transition: box-shadow 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
-  }
-  .card-hover:hover {
-    box-shadow: 0 8px 30px -12px color-mix(in oklch, var(--foreground) 18%, transparent);
-    border-color: color-mix(in oklch, var(--primary) 35%, var(--border));
-  }
+  /* (.glass + .card-hover retired with the flat-surface mandate — backdrop
+     blur and hover shadow-lifts have no remaining call sites.) */
   /* Direction-aware icon flip for RTL
      (.text-balance removed — Tailwind 4 ships its own text-balance utility;
      the custom duplicate shadowed nothing and only confused searches.) */
@@ -284,13 +265,6 @@
           color-mix(in oklch, var(--primary) 22%, transparent)
         )
         border-box;
-  }
-  .grid-pattern {
-    background-image:
-      linear-gradient(to right, color-mix(in oklch, var(--border) 60%, transparent) 1px, transparent 1px),
-      linear-gradient(to bottom, color-mix(in oklch, var(--border) 60%, transparent) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 75%);
   }
   .animate-in-up {
     animation: in-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -359,15 +333,13 @@
      calibration motion family. All colors derive from theme tokens via
      color-mix — nothing new enters the palette. */
 
-  /* Instrument frame: hairline border with real material depth — a crisp
-     contact shadow plus one broad teal-lit wash (the audit's "cards read
-     pasted" verdict came from 100% soft, directionless shadows). */
+  /* Instrument frame: hairline border with a crisp 1px contact shadow for
+     material grounding. The broad teal-lit wash retired with the
+     flat-surface mandate — a colored glow reads as decoration, not depth. */
   .instrument {
     background: var(--card);
     border: 1px solid color-mix(in oklab, var(--foreground) 17%, transparent);
-    box-shadow:
-      0 1px 2px color-mix(in oklab, var(--foreground) 9%, transparent),
-      0 32px 80px -36px color-mix(in oklab, var(--primary) 26%, transparent);
+    box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 9%, transparent);
   }
   /* Registration ticks — the console's corner brackets (viewfinder grammar).
      Eight gradient strokes pinned to the four physical corners; corner
@@ -458,54 +430,15 @@
   }
 }
 
-/* ── Aurora band: RETIRED (ISSUE-107) — the aurora-drift infinite loop was a
-   second ambient motion moment on the landing page, against ISSUE-082's law
-   ("hero owns the single ambient moment"). The blobs remain as static
-   bg-primary/15 + bg-accent/25 glows in final-cta.tsx; keyframes removed. ── */
-
-/* ── Shimmer button (vendored @magicui/shimmer-button, ISSUE-085) ────────────
-   Keyframes for the --animate-* theme tokens above; see that block for the
-   full rationale (hover-gated sweep, motion law). */
-@keyframes shimmer-slide {
-  to {
-    transform: translate(calc(100cqw - 100%), 0);
-  }
-}
-@keyframes spin-around {
-  0% {
-    transform: translateZ(0) rotate(0);
-  }
-  15% {
-    transform: translateZ(0) rotate(0);
-  }
-  35% {
-    transform: translateZ(0) rotate(90deg);
-  }
-  65% {
-    transform: translateZ(0) rotate(270deg);
-  }
-  85% {
-    transform: translateZ(0) rotate(360deg);
-  }
-  100% {
-    transform: translateZ(0) rotate(360deg);
-  }
-}
-/* Reduced-motion guard — attribute-substring selectors catch every Tailwind
-   variant form (group-hover:animate-* included); !important + importance
-   ordering beats the variant rules. The global blanket below is the second
-   belt. */
-@media (prefers-reduced-motion: reduce) {
-  [class*="animate-shimmer"],
-  [class*="animate-spin-around"] {
-    animation: none !important;
-  }
-}
+/* ── Aurora band: RETIRED (ISSUE-107, then fully in the flat-surface pass) —
+   the aurora-drift loop went first; the static bg-primary/15 + bg-accent/25
+   blobs it left behind in final-cta.tsx (and the hero's spotlight/mesh) were
+   removed with the flat-surface mandate. Keyframes stay deleted. ── */
 
 /* ── Global reduced-motion blanket (WCAG 2.3.3 / 2.2 AA companion) ──────────
    The per-utility guards above cover the custom keyframes; this rule catches
    everything else — Radix data-[state=open] fades, tw-animate-css entrances,
-   card-hover lifts and transitions — so OS-level "reduce motion" calms the
+   hover transitions — so OS-level "reduce motion" calms the
    whole app instead of only the four classes that remembered to opt out.
    Transitions are zeroed too: reduced-motion users get state changes without
    travel. Non-motion properties (opacity of static UI) are untouched. */

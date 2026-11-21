@@ -59,11 +59,12 @@ export default async function AgentSharePage({ params }: PageParams) {
         className="flex min-h-dvh items-center justify-center bg-background p-6"
       >
         {/* R3 (FE-4): D20 grants the share page rounded-2xl p-6 (rounded-3xl
-            p-8 is reserved for the marketing CTA band). */}
-        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+            p-8 is reserved for the marketing CTA band). Flat by law — the
+            border carries the card. */}
+        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 text-center">
           {/* Real platform mark — was an inline-hex "و" glyph chip (brand drift). */}
           <div className="mx-auto mb-4 flex justify-center">
-            <BrandMark size={56} rounded="rounded-2xl" className="shadow-sm" />
+            <BrandMark size={56} rounded="rounded-2xl" />
           </div>
           <h1 className="text-lg font-semibold text-foreground">{dict.notAvailable}</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{dict.notAvailableDesc}</p>

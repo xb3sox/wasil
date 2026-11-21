@@ -105,12 +105,14 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
           )}
         </article>
         {/* Sticky side chip (lg+) — the Terms↔Privacy cross-link stays one
-            glance/one click away while reading long legal copy. */}
+            glance/one click away while reading long legal copy. The
+            translucent bg + blur are functional here: body text scrolls
+            beneath the sticky chip and must stay readable through it. */}
         <aside className="hidden w-44 shrink-0 lg:block">
           <div className="sticky top-6">
             <Link
               href={otherHref}
-              className="flex w-full items-center justify-center gap-1.5 rounded-full border bg-card/90 px-3.5 py-2 text-xs font-semibold shadow-sm backdrop-blur-sm transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="flex w-full items-center justify-center gap-1.5 rounded-full border bg-card/90 px-3.5 py-2 text-xs font-semibold backdrop-blur-sm transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <Scale className="size-3.5" aria-hidden />
               {otherLabel}

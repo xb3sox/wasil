@@ -49,10 +49,15 @@ PROJECT=/home/z/my-project
 # still answered with a correct 308 → /, only the log noise was wrong).
 URL=http://localhost:3000
 STANDALONE=$PROJECT/.next/standalone/server.js
-# Prod idles ~300MB; 1GB catches leaks with a wide margin. Legacy dev keeps
-# the D18 calibration (kernel kill observed at anon 1.848GB).
+# Prod idles ~300MB; 1GB catches leaks with a wide margin. Legacy dev limit
+# recalibrated 2026-11-21 (flat-surface session): the D18 1.803GB number was
+# a restart LOOP against a 4GB cgroup (verified /sys/fs/cgroup/memory.max =
+# 4GiB) — dev's Turbopack cache legitimately grows past it while route after
+# route compiles, and every guard trip blanks the preview for ~60s. 2.75GB
+# anon keeps ~1.2GB headroom for chrome/python/agent tooling and still
+# catches a runaway before the cgroup OOM would.
 PROD_RSS_LIMIT_KB=${PROD_RSS_LIMIT_KB:-1048576}
-DEV_RSS_LIMIT_KB=${DEV_RSS_LIMIT_KB:-1803366}
+DEV_RSS_LIMIT_KB=${DEV_RSS_LIMIT_KB:-2883584}
 BACKOFF_SEC=${BACKOFF_SEC:-120}
 # An abandoned build dir (build died before tarring) stops counting as
 # "pending" after this window so it can never wedge coordination.

@@ -13,7 +13,7 @@ import { SecurityTab } from "./security-tab";
 export function AccountView() {
   const { t } = useI18n();
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <PageHeader title={t("auth.accountSettings")} subtitle={t("auth.accountSettingsDesc")} />
       <SecurityTab />
     </div>

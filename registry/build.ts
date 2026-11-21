@@ -29,26 +29,10 @@ interface CatalogEntry {
 
 // Catalog: self-contained blocks carrying our provenance + RTL/reduced-motion
 // adaptations. Keep it small and honest — only components reusable outside
-// this repo's context belong here.
-const CATALOG: CatalogEntry[] = [
-  {
-    name: "marquee",
-    file: "src/components/ui/marquee.tsx",
-    description:
-      "WASIL marquee — vendored @magicui/marquee (MIT), pure CSS infinite ticker with RTL reverse contract and pauseOnHover.",
-    dependencies: [],
-    docs: "RTL: pass `reverse` in RTL containers (keyframes translateX physically). Reduced motion: consumer-owned — render a static fallback instead of the ticker.",
-  },
-  {
-    name: "shimmer-button",
-    file: "src/components/ui/shimmer-button.tsx",
-    description:
-      "WASIL shimmer-button — vendored @magicui (MIT), token colors (primary/primary-foreground + color-mix glows), hover-gated sweep (motion-law safe), keyframes shipped via --animate-* theme tokens (documented in source header).",
-    dependencies: [],
-    registryDependencies: ["utils"],
-    docs: "Copy the shimmer-slide/spin-around @keyframes + the --animate-shimmer-slide/--animate-spin-around @theme tokens from globals.css (block marked 'Shimmer button') — the --animate-* theme namespace is required so the component's group-hover:animate-* variants compile. Sweep runs on hover only by design; pass shimmerColor/background to override tokens.",
-  },
-];
+// this repo's context belong here. (The vendored @magicui marquee +
+// shimmer-button items were retired with their components — flat-surface
+// mandate; nothing in the app imports them anymore.)
+const CATALOG: CatalogEntry[] = [];
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 

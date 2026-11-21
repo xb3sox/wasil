@@ -78,7 +78,7 @@ function CopyCodeButton({ label }: { label: string }) {
       onClick={handleCopy}
       aria-label={label}
       title={label}
-      className="absolute end-1 top-1 flex size-11 items-center justify-center rounded-lg border bg-card/80 text-muted-foreground backdrop-blur transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-7"
+      className="absolute end-1 top-1 flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-7"
     >
       {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
       <span className="sr-only">{label}</span>

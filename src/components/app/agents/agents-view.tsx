@@ -318,7 +318,7 @@ function AgentCard({
     <div
       onClick={onOpen}
       className={cn(
-        "card-hover group relative flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 transition",
+        "group relative flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 transition hover:border-primary/35",
         // DRAFT = work-in-progress — dashed border distinguishes it from live agents.
         agent.status === "DRAFT" && "border-dashed",
       )}

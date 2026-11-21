@@ -5,7 +5,7 @@
 export const ops = {
   ar: {
     ov: {
-      greeting: "مرحبًا {name} 👋",
+      greeting: "مرحبًا {name}،",
       todayIs: "اليوم {date}",
       // Onboarding checklist
       checklistTitle: "خطوات الانطلاق",
@@ -399,7 +399,7 @@ export const ops = {
   },
   en: {
     ov: {
-      greeting: "Hello {name} 👋",
+      greeting: "Hello {name},",
       todayIs: "Today, {date}",
       checklistTitle: "Getting started",
       checklistSub: "Complete these steps so your agent can serve customers",

@@ -94,9 +94,10 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
 
         <main className="flex flex-1 items-center justify-center py-8">
           {/* The card: native page scroll on every viewport — no max-h
-              container, no overscroll chaining, nothing to clip. */}
+              container, no overscroll chaining, nothing to clip. Flat by
+              law — border + bg-card carry it. */}
           <div className="w-full max-w-md">
-            <div className="rounded-2xl border bg-card p-8 shadow-lg shadow-primary/10 ring-1 ring-border/60">
+            <div className="rounded-2xl border bg-card p-8">
               {signedIn && inviteToken ? (
                 // Signed-in invitee (ISSUE-107): accept with one click — the
                 // token is consumed server-side with the same email-binding
@@ -161,7 +162,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
                 {trustKeys.map((key) => (
                   <li
                     key={key}
-                    className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground"
+                    className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground"
                   >
                     <svg viewBox="0 0 12 12" className="size-2.5 fill-none stroke-primary stroke-2" aria-hidden>
                       <path d="M2 6.5 4.8 9 10 3.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -181,21 +182,15 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
         </footer>
       </div>
 
-      {/* Brand column — desktop only, pure token styling (no images). */}
+      {/* Brand column — desktop only, pure token styling (no images). Solid
+          primary surface, flat by law. */}
       <aside
         aria-hidden
-        className="relative hidden flex-col justify-between overflow-hidden bg-primary p-10 text-primary-foreground lg:flex"
+        className="hidden flex-col justify-between bg-primary p-10 text-primary-foreground lg:flex"
       >
-        {/* Soft glow — subtle depth without a bitmap. Token-safe alphas:
-            primary-foreground is the guaranteed contrast partner of this
-            solid primary surface, in both themes (raw white/black alphas
-            inverted in dark mode). */}
-        <div className="pointer-events-none absolute -end-24 -top-24 size-96 rounded-full bg-primary-foreground/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 -start-16 size-[28rem] rounded-full bg-primary-foreground/10 blur-3xl" />
-
-        <div className="relative flex items-center gap-3">
+        <div className="flex items-center gap-3">
           <span className="flex size-11 items-center justify-center rounded-xl bg-primary-foreground/15">
-            <BrandMark size={40} rounded="rounded-lg" className="shadow-sm" />
+            <BrandMark size={40} rounded="rounded-lg" />
           </span>
           <div className="leading-tight">
             <p className="text-base font-bold">{t("brand")}</p>
@@ -203,7 +198,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
           </div>
         </div>
 
-        <div className="relative max-w-md">
+        <div className="max-w-md">
           {/* A <p>, not an <h2>: the aside is aria-hidden, so an invisible
               heading inside it would pollute the document outline while never
               being announced (heading-order hygiene, WAVE-F). */}
@@ -225,7 +220,7 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
           </ul>
         </div>
 
-        <p className="relative text-xs text-primary-foreground/85">{t("landing.trustNoCode")}</p>
+        <p className="text-xs text-primary-foreground/85">{t("landing.trustNoCode")}</p>
       </aside>
     </div>
   );

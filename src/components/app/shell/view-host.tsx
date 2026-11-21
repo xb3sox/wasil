@@ -96,7 +96,7 @@ export function ViewHost({
           re-mounts with it and plays one quiet fade/slide. Layout-neutral
           (block div, views own their padding) and reduced-motion-safe — the
           global prefers-reduced-motion blanket zeroes the animation. */}
-      <div key={`${view}:${agentId ?? ""}:${conversationId ?? ""}`} className="animate-in fade-in slide-in-from-bottom-2 duration-300">
+      <div key={`${view}:${agentId ?? ""}:${conversationId ?? ""}`} className="animate-in fade-in slide-in-from-bottom-2 duration-200">
         {view === "overview" && <OverviewView />}
         {view === "agents" && <AgentsView />}
         {view === "agent-detail" && <AgentDetail />}

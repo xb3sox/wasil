@@ -57,7 +57,7 @@ export function MissionWidget() {
           // Error pill: destructive dot (tooltip = localized "unavailable") +
           // a compact refetch icon button. Opening the sheet still works —
           // the panel renders the shared ErrRetry affordance.
-          <div className="flex items-center gap-0.5 rounded-full border bg-card/95 p-1 shadow-lg backdrop-blur">
+          <div className="flex items-center gap-0.5 rounded-full border bg-card p-1">
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
@@ -93,7 +93,7 @@ export function MissionWidget() {
             aria-haspopup="dialog"
             aria-expanded={panelOpen}
             aria-controls="mission-panel-sheet"
-            className="flex min-h-11 max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border bg-card/95 p-1.5 ps-3 shadow-lg outline-none backdrop-blur transition-opacity hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
+            className="flex min-h-11 max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border bg-card p-1.5 ps-3 outline-none transition-opacity hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9"
           >
             {snap ? (
               <>

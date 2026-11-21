@@ -5,7 +5,6 @@
 // ambient moment now lives inside a precision frame with a WORKING input.
 
 import * as React from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -28,7 +27,6 @@ const TRUST_KEYS = [
 export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
-  const reduce = useReducedMotion();
   const sectionRef = React.useRef<HTMLElement | null>(null);
 
   // Intentional fold fade-bleed (ISSUE-127 mobile mandate): while the hero
@@ -61,32 +59,6 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
 
   return (
     <section id="top" ref={sectionRef} className="relative scroll-mt-24 overflow-hidden">
-      {/* Decorative background — token-colored grid lines (.grid-pattern in
-          globals.css). Kept from the pre-127 hero: the quiet engineering
-          substrate the instrument sits on. */}
-      <div aria-hidden className="grid-pattern pointer-events-none absolute inset-0" />
-      {/* Spotlight beam — the light-source moment; centered + symmetric so it
-          reads identically in RTL and LTR. Entrance only. */}
-      <motion.div
-        aria-hidden
-        initial={reduce ? { opacity: 0.55 } : { opacity: 0, scaleX: 0.55 }}
-        animate={reduce ? { opacity: 0.55 } : { opacity: 0.85, scaleX: 1 }}
-        transition={{ duration: 1.2, ease: [0.23, 1, 0.32, 1] }}
-        className="pointer-events-none absolute -top-24 left-1/2 h-[430px] w-[min(720px,110vw)] -translate-x-1/2 blur-xl"
-        style={{
-          background:
-            "conic-gradient(from 180deg at 50% 0%, transparent 38%, color-mix(in oklab, var(--primary) 22%, transparent) 50%, transparent 62%)",
-          maskImage: "linear-gradient(to bottom, black, transparent 92%)",
-          WebkitMaskImage: "linear-gradient(to bottom, black, transparent 92%)",
-        }}
-      />
-      {/* Teal mesh — clipped containment layer (one overflow boundary). */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-28 start-[12%] size-96 rounded-full bg-primary/10 blur-3xl" />
-        <div className="absolute top-40 end-[5%] size-72 rounded-full bg-accent/40 blur-3xl" />
-        <div className="absolute -bottom-24 start-[30%] size-80 rounded-full bg-primary/[0.07] blur-3xl" />
-      </div>
-
       {/* Page-wide 6xl content spine (equal-edges law). Asymmetric columns
           (ISSUE-127): the copy column carries the display headline and earns
           the wider share — measured fits: "for your customers" ≈ 590px at
@@ -151,11 +123,10 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             style={{ animationDelay: "0.24s" }}
           >
             {/* Press physics (ISSUE-127 calibration): CTAs respond to PRESS,
-                not float — active scale + shadow settle replace the hover
-                lift. */}
+                not float — one active scale, no hover lift or shadow settle. */}
             <Button
               size="lg"
-              className="h-12 rounded-full px-8 text-base shadow-lg shadow-primary/25 transition active:scale-[0.97] active:shadow-md active:shadow-primary/20"
+              className="h-12 rounded-full px-8 text-base transition active:scale-[0.97]"
               onClick={() => onAuth("signup")}
             >
               {t("landing.ctaStart")}
@@ -167,7 +138,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             <Button
               size="lg"
               variant="outline"
-              className="h-12 rounded-full bg-card/60 px-8 text-base backdrop-blur-sm transition hover:border-primary/40 hover:bg-card hover:shadow-sm active:scale-[0.97]"
+              className="h-12 rounded-full px-8 text-base transition hover:border-primary/40 active:scale-[0.97]"
               onClick={() => openDemoWidget(onAuth)}
             >
               <MessageCircle aria-hidden />

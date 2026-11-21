@@ -306,16 +306,21 @@ export function BillingView() {
               key={id}
               className={cn(
                 "relative flex flex-col rounded-2xl border bg-card p-6",
-                p.popular && "border-primary shadow-sm",
+                // Flat-surface pass: the popular card mirrors the marketing
+                // pricing language exactly (feature-ring + inline text
+                // label) — the overlapping pill retired with P9 there.
+                p.popular && "feature-ring",
                 isCurrent && "ring-1 ring-primary/40",
               )}
               aria-label={nameOf(p)}
               aria-current={isCurrent ? "true" : undefined}
             >
-              {p.popular ? (
-                <Badge className="absolute -top-2.5 start-4">{t("bl.popular")}</Badge>
-              ) : null}
-              <h3 className="text-sm font-semibold">{nameOf(p)}</h3>
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                {nameOf(p)}
+                {p.popular ? (
+                  <span className="text-xs font-bold text-primary">{t("bl.popular")}</span>
+                ) : null}
+              </h3>
               <div className="mt-2">
                 {price > 0 ? (
                   <>

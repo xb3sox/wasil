@@ -515,7 +515,7 @@ function WidgetPreview({
   return (
     <div dir={lang === "ar" ? "rtl" : "ltr"} className="flex flex-col gap-3">
       {/* Mini widget panel */}
-      <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
+      <div className="overflow-hidden rounded-xl border bg-background">
         {/* Header — status dot in the chosen color + display name */}
         <div className="flex items-center gap-2 border-b px-3 py-2.5">
           <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
@@ -558,7 +558,7 @@ function WidgetPreview({
         <div className={cn("flex border-t px-3 py-2.5", position === "start" ? "justify-start" : "justify-end")}>
           <span
             aria-hidden
-            className="flex size-11 items-center justify-center rounded-full shadow-md"
+            className="flex size-11 items-center justify-center rounded-full"
             style={{ backgroundColor: color }}
           >
             <MessageCircle className="size-5 text-white" />

@@ -21,7 +21,6 @@ export const sharepage = {
       welcomeFallback: "مرحبًا! كيف أساعدك؟",
       rateUp: "رد مفيد",
       rateDown: "رد غير مفيد",
-      onlineNow: "متصل الآن",
       // ── Handoff / staff replies ─────────────────────────────────
       humanJoined: "انضم فريق الدعم — سيصلك الرد هنا",
       // ── Header actions ──────────────────────────────────────────
@@ -74,7 +73,6 @@ export const sharepage = {
       welcomeFallback: "Hi! How can I help?",
       rateUp: "Helpful reply",
       rateDown: "Not helpful",
-      onlineNow: "Online now",
       // ── Handoff / staff replies ─────────────────────────────────
       humanJoined: "Our team joined — replies will appear here",
       // ── Header actions ──────────────────────────────────────────

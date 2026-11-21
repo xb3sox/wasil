@@ -196,8 +196,10 @@ export function NightBand() {
     <section
       className="relative overflow-hidden py-16 md:py-24"
       style={{
-        background:
-          "radial-gradient(90% 70% at 70% 0%, oklch(0.29 0.03 250 / 0.5) 0%, transparent 60%), linear-gradient(to bottom, var(--night-1), var(--night-0))",
+        // The set piece's ink ramp (token pair, constant across the theme
+        // toggle) — flat law: no radial wash, no glow, the dial and the
+        // hairlines carry the room.
+        background: "linear-gradient(to bottom, var(--night-1), var(--night-0))",
         color: "var(--night-ink)",
       }}
     >
@@ -210,12 +212,6 @@ export function NightBand() {
             "radial-gradient(1px 1px at 12% 22%, var(--night-line) 50%, transparent 51%), radial-gradient(1px 1px at 28% 68%, var(--night-line) 50%, transparent 51%), radial-gradient(1.5px 1.5px at 45% 14%, var(--night-line) 50%, transparent 51%), radial-gradient(1px 1px at 62% 82%, var(--night-line) 50%, transparent 51%), radial-gradient(1px 1px at 78% 30%, var(--night-line) 50%, transparent 51%), radial-gradient(1.5px 1.5px at 88% 62%, var(--night-line) 50%, transparent 51%), radial-gradient(1px 1px at 8% 78%, var(--night-line) 50%, transparent 51%), radial-gradient(1px 1px at 52% 46%, var(--night-line) 50%, transparent 51%)",
         }}
       />
-      {/* Soft teal ground glow — the light the instrument leaves on. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -bottom-32 start-[15%] size-96 rounded-full blur-3xl"
-        style={{ background: "oklch(0.75 0.1 185 / 0.1)" }}
-      />
 
       <div className={cn(SECTION_WRAP, "relative")}>
         <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
@@ -224,7 +220,14 @@ export function NightBand() {
               <p className={cn("text-[color:var(--night-teal)]", isAr ? "text-xs font-bold" : "telemetry")}>
                 24/7
               </p>
-              <h2 className="mt-3 text-3xl font-bold text-balance md:text-4xl" style={{ color: "var(--night-ink)" }}>
+              <h2
+                className={cn(
+                  "mt-3 text-3xl font-bold text-balance md:text-4xl",
+                  // Same AR type-scale law as SectionHead's h2.
+                  isAr && "tracking-tight rtl:tracking-normal",
+                )}
+                style={{ color: "var(--night-ink)" }}
+              >
                 {t("landing.nightTitle")}
               </h2>
               <p

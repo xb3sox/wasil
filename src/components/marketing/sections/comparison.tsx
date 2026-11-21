@@ -107,15 +107,16 @@ export function Comparison({ onAuth }: { onAuth: (intent?: "signup") => void }) 
             </div>
           </div>
         </Reveal>
-        {/* Conversion follow-through — ONE primary CTA; pill geometry matches
-            the hero/final CTAs. REV-C CTA #6: the label is a TRY promise
+        {/* Conversion follow-through — ONE primary CTA; pill geometry +
+            press physics match the hero/final CTAs (one CTA grammar
+            page-wide). REV-C CTA #6: the label is a TRY promise
             (cmpCta), so it opens the demo widget (signup only as the
             not-yet-booted fallback) instead of routing to a form the label
             never promised. */}
         <Reveal className="mt-8 flex justify-center">
           <Button
             size="lg"
-            className="h-12 rounded-full px-8 text-base shadow-lg shadow-primary/25 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/30"
+            className="h-12 rounded-full px-8 text-base transition active:scale-[0.97]"
             onClick={() => openDemoWidget(onAuth)}
           >
             {t("landing.cmpCta")}

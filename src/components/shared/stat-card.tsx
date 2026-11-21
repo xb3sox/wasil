@@ -42,7 +42,7 @@ export function StatCard({
        landing's console uses for its zones. Default stays unruled (the KPI
        grid reads quiet; only tonal cards signal). overflow-hidden clips
        the rule to the rounded corners. Purely presentational. */
-    <Card className="card-hover relative gap-1 overflow-hidden rounded-xl px-4 py-4 shadow-none">
+    <Card className="relative gap-1 overflow-hidden rounded-xl px-4 py-4 shadow-none">
       {tone !== "default" ? (
         <span
           aria-hidden

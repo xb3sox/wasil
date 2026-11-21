@@ -459,7 +459,7 @@ export default function ChatClient({
           is otherwise a long scroller). Hidden until focused. */}
       <a
         href="#wasil-composer"
-        className={`sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg ${CHROME.focusSurface} focus:px-3 focus:py-2 focus:text-sm focus:font-medium ${CHROME.focusHeading} focus:shadow`}
+        className={`sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg ${CHROME.focusSurface} focus:px-3 focus:py-2 focus:text-sm focus:font-medium ${CHROME.focusHeading}`}
       >
         {strings.skipToChat}
       </a>

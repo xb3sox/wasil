@@ -109,7 +109,13 @@ export function OverviewView() {
   const onboarding = useQuery({ queryKey: ["onboarding"], queryFn: () => api.onboarding.get() });
   // Agents list — powers the checklist deep-links (ISSUE-110 phase 5). The
   // entry is the shared ["agents"] cache other views already populate.
-  const agentsQ = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
+  // /api/agents requires AGENT_MANAGER — a VIEWER/SUPPORT_AGENT overview
+  // must not mount a query that 403s (same guard pattern as `recent` below).
+  const agentsQ = useQuery({
+    queryKey: ["agents"],
+    queryFn: () => api.agents.list(),
+    enabled: can(activeRole, "AGENT_MANAGER"),
+  });
   const analytics = useQuery({
     queryKey: ["analytics", "7d"],
     queryFn: () => api.analytics.overview({ key: "7d" }),
@@ -157,6 +163,9 @@ export function OverviewView() {
   // install widget). Frontline roles see the operational dashboard instead —
   // not a half-checked list they cannot act on.
   const showOnboarding = can(activeRole, "AGENT_MANAGER");
+  // Dismissal writes to PATCH /api/org/settings (ADMIN-gated) — the hide/show
+  // controls must not render for roles that would only earn a 403 toast.
+  const canToggleChecklist = can(activeRole, "ADMIN");
 
   const flowSeries = (analytics.data?.series ?? []).map((p) => ({
     day: p.day,
@@ -202,7 +211,7 @@ export function OverviewView() {
         title={t("ov.greeting", { name: firstName })}
         subtitle={t("ov.todayIs", { date: todayLong })}
         actions={
-          showOnboarding && onboarding.data?.dismissed ? (
+          showOnboarding && canToggleChecklist && onboarding.data?.dismissed ? (
             <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setDismissed.mutate(false)}>
               {t("ov.show")}
             </Button>
@@ -222,9 +231,11 @@ export function OverviewView() {
               <span className="text-xs font-semibold tabular-nums text-foreground" aria-label={t("ov.progressLabel", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}>
                 {t("ov.progressFraction", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}
               </span>
-              <Button variant="ghost" size="icon" className="size-11 text-muted-foreground sm:size-9" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
-                <EyeOff className="size-4" />
-              </Button>
+              {canToggleChecklist ? (
+                <Button variant="ghost" size="icon" className="size-11 text-muted-foreground sm:size-9" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
+                  <EyeOff className="size-4" />
+                </Button>
+              ) : null}
             </div>
           }
         >

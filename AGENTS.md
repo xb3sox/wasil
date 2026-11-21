@@ -93,7 +93,8 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 - **Internal registry (D25):** `registry/dist/*.json` are GENERATED from live source
   by `bun run registry:build` — never edit dist by hand; edit the component, rerun
   the build. Catalog policy: only self-contained, provenance-carrying blocks
-  reusable outside this repo (today: vendored marquee + shimmer-button).
+  reusable outside this repo. (The vendored marquee + shimmer-button entries were
+  RETIRED with the flat-surface mandate — the catalog is currently empty.)
   Consume anywhere with the stock CLI:
   `bunx --bun shadcn@latest add registry/dist/wasil-<name>.json` (no server needed).
 - **Forms use the Field grammar** (D24): `FieldGroup`/`Field`/`FieldLabel`/

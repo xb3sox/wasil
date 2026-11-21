@@ -4,9 +4,7 @@
 
 export const core = {
   ar: {
-    dir: "rtl",
     brand: "واصل AI",
-    tagline: "موظفون أذكياء يخدمون عملاءك 24/7",
     common: {
       loading: "جارٍ التحميل…",
       jumpToEnd: "انتقل إلى أحدث رسالة",
@@ -162,33 +160,6 @@ export const core = {
     plan: {
       free: "خطة مجانية",
     },
-    overview: {
-      title: "نظرة عامة",
-      greeting: "مرحبًا {name}، إليك ملخص أداء وكلائك",
-      checklist: "خطوات الانطلاق",
-      checklistSub: "أكمل هذه الخطوات ليصل وكيلك لعملائك",
-      stepAgents: "أنشئ وكيلك الذكي الأول",
-      stepKnowledge: "أضف مصادر معرفة (ملفات أو موقعك)",
-      stepTest: "جرّب الوكيل في ساحة التجربة",
-      stepPublish: "انشر ويدجت الموقع",
-      stepWhatsapp: "اربط واتساب (اختياري)",
-      stepTeam: "ادعُ فريقك",
-      dismissed: "تم إخفاء قائمة الانطلاق",
-      dismiss: "إخفاء",
-      show: "إظهار",
-      kpiConversations: "محادثات الفترة",
-      kpiLeads: "عملاء محتملون",
-      kpiAppointments: "طلبات مواعيد",
-      kpiEscalation: "نسبة التحويل للموظفين",
-      kpiCost: "تكلفة الذكاء التقديرية",
-      recentConversations: "أحدث المحادثات",
-      noConversations: "لا توجد محادثات بعد — انشر الويدجت ليبدأ عملاؤك المحادثة",
-      quickActions: "إجراءات سريعة",
-      qaNewAgent: "وكيل جديد",
-      qaUpload: "إضافة معرفة",
-      qaInbox: "المحادثات",
-      qaInvite: "دعوة فريق",
-    },
     toast: {
       orgCreated: "تم إنشاء مساحة العمل",
       agentCreated: "تم إنشاء الوكيل",
@@ -208,7 +179,6 @@ export const core = {
       costNote: "تقدير داخلي لاستهلاك المزود — للشفافية",
       upgrade: "ترقية الخطة",
     },
-    helpCenter: "مركز المساعدة",
     banner: {
       trialEnded: "انتهت فترتك التجريبية — فعّل خطة للمتابعة",
       // Arabic noun-number agreement via pluralAr (one/few/many bands).
@@ -314,9 +284,7 @@ export const core = {
     },
   },
   en: {
-    dir: "ltr",
     brand: "Wasil AI",
-    tagline: "AI employees serving your customers 24/7",
     common: {
       loading: "Loading…",
       jumpToEnd: "Jump to latest message",
@@ -472,33 +440,6 @@ export const core = {
     plan: {
       free: "Free plan",
     },
-    overview: {
-      title: "Overview",
-      greeting: "Hello {name}, here is how your agents are performing",
-      checklist: "Getting started",
-      checklistSub: "Complete these steps to put your agent in front of customers",
-      stepAgents: "Create your first AI agent",
-      stepKnowledge: "Add knowledge sources (files or your website)",
-      stepTest: "Test the agent in the playground",
-      stepPublish: "Publish the website widget",
-      stepWhatsapp: "Connect WhatsApp (optional)",
-      stepTeam: "Invite your team",
-      dismissed: "Checklist hidden",
-      dismiss: "Hide",
-      show: "Show",
-      kpiConversations: "Conversations",
-      kpiLeads: "Leads captured",
-      kpiAppointments: "Appointment requests",
-      kpiEscalation: "Human escalation rate",
-      kpiCost: "Est. AI cost",
-      recentConversations: "Recent conversations",
-      noConversations: "No conversations yet — publish the widget so customers can start chatting",
-      quickActions: "Quick actions",
-      qaNewAgent: "New agent",
-      qaUpload: "Add knowledge",
-      qaInbox: "Open inbox",
-      qaInvite: "Invite team",
-    },
     toast: {
       orgCreated: "Workspace created",
       agentCreated: "Agent created",
@@ -518,7 +459,6 @@ export const core = {
       costNote: "Internal provider estimate — for transparency",
       upgrade: "Upgrade plan",
     },
-    helpCenter: "Help Center",
     banner: {
       trialEnded: "Your trial has ended — upgrade to continue",
       trialEndsOne: "Your trial ends in 1 day — upgrade to continue",

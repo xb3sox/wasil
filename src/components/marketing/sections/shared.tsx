@@ -202,7 +202,6 @@ export function StatTile({
   value,
   label,
   className,
-  tintVar,
   variant = "tile",
 }: {
   /** Optional lucide icon — the ISSUE-108 proof strip adds a visual anchor
@@ -211,25 +210,13 @@ export function StatTile({
   value: string;
   label: string;
   className?: string;
-  /** Optional CSS custom-property name ("--chart-N") — tints the icon
-   *  (tile: chip wash + full-strength icon; rail: the bare icon) with that
-   *  token, the same pattern the Solutions industry bands use. REV-B #5:
-   *  four identical primary chips didn't scan as proof; absent = primary. */
-  tintVar?: string;
   /** "rail" = unboxed divider-rail cell; "tile" = the original boxed card. */
   variant?: "tile" | "rail";
 }) {
   if (variant === "rail") {
     return (
       <div className={cn("flex items-center gap-3", className)}>
-        {Icon ? (
-          <Icon
-            className={cn("size-4.5 shrink-0", !tintVar && "text-primary")}
-            // Rail: no chip — the token tint colors the bare icon directly.
-            style={tintVar ? { color: `var(${tintVar})` } : undefined}
-            aria-hidden
-          />
-        ) : null}
+        {Icon ? <Icon className="size-4.5 shrink-0 text-primary" aria-hidden /> : null}
         {/* AR numerals stay Latin (U+200E pattern lives in the dicts);
             rtl:tracking-normal keeps Arabic values off tracking-tight. */}
         <div className="min-w-0">
@@ -249,22 +236,7 @@ export function StatTile({
       )}
     >
       {Icon ? (
-        <span
-          className={cn(
-            "flex size-9 items-center justify-center rounded-lg",
-            // Default chip classes only when no token tint is supplied —
-            // the inline style replaces both, and classes would fight it.
-            !tintVar && "bg-primary/10 text-primary",
-          )}
-          style={
-            tintVar
-              ? {
-                  background: `color-mix(in oklch, var(${tintVar}) 16%, transparent)`,
-                  color: `var(${tintVar})`,
-                }
-              : undefined
-          }
-        >
+        <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <Icon className="size-4.5" aria-hidden />
         </span>
       ) : null}

@@ -587,13 +587,13 @@ export function HeroConsole() {
             maxLength={500}
             autoComplete="off"
             dir="auto"
-            className="h-11 min-w-0 flex-1 rounded-md border bg-background px-3.5 text-sm text-foreground shadow-sm transition placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="h-11 min-w-0 flex-1 rounded-md border bg-background px-3.5 text-sm text-foreground transition placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           />
           <button
             type="submit"
             disabled={busy || draft.trim().length === 0}
             aria-label={t("landing.consoleAskSend")}
-            className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-35 disabled:saturate-50"
+            className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
           >
             <SendHorizontal className="size-4 flip-rtl" aria-hidden />
           </button>

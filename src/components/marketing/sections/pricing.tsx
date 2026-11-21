@@ -102,16 +102,13 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 {/* GROWTH earns the feature-ring gradient border (the rare
                     decoration, hero-adjacent showcase surfaces only) — it
                     paints its own border + fill, so TILE_SURFACE's
-                    border/bg pair must NOT layer on top. REV-B #10: the
-                    popular card carries the primary CTA, so hover lift
-                    feedback is honest affordance (motion-safe per the
-                    motion law). */}
+                    border/bg pair must NOT layer on top. Flat by law: no
+                    lift, no colored shadow — the ring + primary CTA carry
+                    the card's emphasis. */}
                 <article
                   className={cn(
                     "flex h-full flex-col rounded-2xl p-6",
-                    popular
-                      ? "feature-ring shadow-xl shadow-primary/20 transition-all motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-2xl motion-safe:hover:shadow-primary/25"
-                      : TILE_SURFACE,
+                    popular ? "feature-ring" : TILE_SURFACE,
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">

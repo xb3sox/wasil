@@ -145,10 +145,10 @@ function PublishChapter() {
           <span className="h-2 w-3/5 rounded bg-muted" />
         </div>
         {/* Widget launcher — pinned with logical end inset; the reserved
-            pb-8 keeps it clear of the wireframe bars. */}
+            pb-8 keeps it clear of the wireframe bars. Flat by law. */}
         <span
           aria-hidden
-          className="absolute bottom-2 end-2 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md"
+          className="absolute bottom-2 end-2 flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground"
         >
           <MessageCircle className="size-4" />
         </span>
@@ -376,7 +376,7 @@ export function HowItWorks() {
                 key={step.titleKey}
                 onMouseEnter={() => setHold(i)}
                 onMouseLeave={() => setHold(null)}
-                className="flex flex-col border-s border-border/60 ps-6 lg:border-s-0 lg:ps-0"
+                className="relative flex flex-col border-s border-border/60 ps-6 lg:border-s-0 lg:ps-0"
               >
                 {/* Chip row — its own Reveal, DIRECT li child: below lg it
                     anchors absolutely onto the rail (-start-4, top-0), and

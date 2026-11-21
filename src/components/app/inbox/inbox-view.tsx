@@ -407,7 +407,7 @@ export function InboxView() {
   return (
     <div
       className={cn(
-        "flex min-h-[520px] w-full overflow-hidden rounded-xl border bg-card shadow-sm",
+        "flex min-h-[520px] w-full overflow-hidden rounded-xl border bg-card",
         // Height nit (QA): the calc is exactly topbar (h-14 = 3.5rem) + main
         // padding (p-4 = 1rem top + 1rem bottom, p-6 = 1.5rem×2 on sm+), so
         // the card fills the scroll container without a second scrollbar —
