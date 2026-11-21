@@ -40,7 +40,8 @@ const DEMO_SOURCE_COUNT = 7;
 
 const TICKER_INTERVAL_MS = 3400;
 const TICKER_VISIBLE = 3;
-const SCRIPTED_REVEAL_MS = [500, 1500] as const;
+// Two-step settle: grounded answer first, then the lead-capture follow-up.
+const SCRIPTED_REVEAL_MS = [600, 2000] as const;
 
 /** One user-initiated exchange in the transcript. */
 interface LiveTurn {
@@ -168,12 +169,58 @@ function Exchange({
 /* ── The console ────────────────────────────────────────────────────── */
 
 export function HeroConsole() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const reduce = useReducedMotion();
   const animate = !reduce;
+  const isAr = lang === "ar";
 
-  // Scripted reveal: 0 → only AR block, 1 → +EN block. Reduced motion (or
-  // a paused start) skips straight to the settled transcript.
+  // Locale-mirrored script (user mandate): the EN tree shows TWO English
+  // exchanges, the AR tree TWO Arabic exchanges — first a grounded answer,
+  // then the lead-capture follow-up (the console's "wow" capability), each
+  // grounded in the same knowledge the live public-demo agent serves
+  // (demo.ts), so the script previews answers "Try the live agent" will
+  // really give.
+  const script = isAr
+    ? [
+        {
+          q: t("landing.consoleArQ"),
+          qDir: "rtl" as const,
+          a: t("landing.consoleArA"),
+          cites: [t("landing.consoleArCite")],
+          tag: t("landing.consoleTagAr"),
+          time: "10:24",
+        },
+        {
+          q: t("landing.consoleArQ2"),
+          qDir: "rtl" as const,
+          a: t("landing.consoleArA2"),
+          cites: [],
+          tag: t("landing.consoleTagAr"),
+          time: "10:26",
+        },
+      ]
+    : [
+        {
+          q: t("landing.consoleEnQ"),
+          qDir: "ltr" as const,
+          a: t("landing.consoleEnA"),
+          cites: [t("landing.consoleEnCite")],
+          tag: "EN",
+          time: "10:26",
+        },
+        {
+          q: t("landing.consoleEnQ2"),
+          qDir: "ltr" as const,
+          a: t("landing.consoleEnA2"),
+          cites: [],
+          tag: "EN",
+          time: "10:28",
+        },
+      ];
+
+  // Scripted reveal: 0 → hidden, 1 → grounded answer, 2 → + lead capture.
+  // Reduced motion (or a paused start) skips straight to the settled
+  // transcript.
   const [scriptStep, setScriptStep] = React.useState(animate ? 0 : 2);
   const [paused, setPaused] = React.useState(false);
 
@@ -349,8 +396,6 @@ export function HeroConsole() {
     ask(text).finally(() => setBusy(false));
   }
 
-  const langCode = t("landing.consoleTagAr");
-
   return (
     <div className="instrument relative w-full">
       {/* Corner registration ticks — decorative viewfinder brackets. */}
@@ -371,7 +416,10 @@ export function HeroConsole() {
           <span aria-hidden className="text-border">|</span>
           <span>SRC {String(DEMO_SOURCE_COUNT).padStart(2, "0")}</span>
           <span aria-hidden className="text-border">|</span>
-          <span>LANG AR/EN</span>
+          {/* The serving language mirrors the locale's transcript (EN tree
+              serves EN, AR tree serves AR) — the bilingual capability is
+              claimed by the copy, not by this readout. */}
+          <span>LANG {isAr ? "AR" : "EN"}</span>
         </span>
         <button
           type="button"
@@ -384,40 +432,32 @@ export function HeroConsole() {
         </button>
       </div>
 
-      {/* ── Transcript ── */}
+      {/* ── Transcript ── sized to the two-exchange locale script + one
+          live turn before scrolling. */}
       <div
         ref={feedRef}
         className="scroll-slim flex h-[248px] flex-col gap-5 overflow-y-auto px-4 py-4 sm:h-[272px]"
         aria-live="polite"
         aria-busy={busy}
       >
-        {scriptStep >= 1 ? (
-          <div className={cn(animate && !paused && "animate-settle")}>
-            <Exchange
-              q={t("landing.consoleArQ")}
-              qDir="rtl"
-              a={t("landing.consoleArA")}
-              cites={[t("landing.consoleArCite")]}
-              tag={langCode}
-              time="10:24"
-            />
-          </div>
-        ) : null}
-        {scriptStep >= 2 ? (
-          <div
-            className={cn(animate && !paused && "animate-settle")}
-            style={animate && !paused ? { animationDelay: "0.12s" } : undefined}
-          >
-            <Exchange
-              q={t("landing.consoleEnQ")}
-              qDir="ltr"
-              a={t("landing.consoleEnA")}
-              cites={[t("landing.consoleEnCite")]}
-              tag="EN"
-              time="10:26"
-            />
-          </div>
-        ) : null}
+        {script.map((ex, i) =>
+          scriptStep >= i + 1 ? (
+            <div
+              key={ex.time}
+              className={cn(animate && !paused && "animate-settle")}
+              style={animate && !paused && i > 0 ? { animationDelay: "0.12s" } : undefined}
+            >
+              <Exchange
+                q={ex.q}
+                qDir={ex.qDir}
+                a={ex.a}
+                cites={ex.cites}
+                tag={ex.tag}
+                time={ex.time}
+              />
+            </div>
+          ) : null,
+        )}
         {turns.map((turn) => (
           <Exchange
             key={turn.id}
@@ -455,11 +495,6 @@ export function HeroConsole() {
           <span className="flex items-baseline gap-1.5">
             <span className="font-mono text-sm font-bold tabular-nums text-foreground">{String(events).padStart(2, "0")}</span>
             {t("landing.consoleCountEvents")}
-          </span>
-          <span aria-hidden className="text-border">·</span>
-          <span className="flex items-baseline gap-1.5">
-            <span className="font-mono text-sm font-bold tabular-nums text-foreground">02</span>
-            {t("landing.consoleCountLang")}
           </span>
         </div>
       </div>

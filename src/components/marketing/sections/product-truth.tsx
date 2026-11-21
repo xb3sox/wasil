@@ -104,14 +104,19 @@ export function ProductTruth() {
           </Reveal>
 
           {/* ── Artifact 3 — the event stream ── real webhook grammar
-              reaching the customer's systems. */}
+              reaching the customer's systems. Body leads, stream pins to
+              the card bottom (mt-auto) so all three artifacts bottom-anchor
+              their visual — the row's heights settle evenly. */}
           <Reveal variant="scale" delay={0.14}>
             <article className={cn(TILE_SURFACE, "flex h-full flex-col gap-4 p-6")}>
               <ArtifactHead icon={Webhook} title={t("landing.ptA3Title")} />
+              <p className={cn("text-sm text-muted-foreground", isAr ? "leading-loose" : "leading-relaxed")}>
+                {t("landing.ptA3Body")}
+              </p>
               <div
                 dir="ltr"
                 aria-hidden
-                className="flex flex-col gap-1.5 rounded-xl border bg-muted/40 p-3.5 font-mono text-2xs leading-4 text-muted-foreground"
+                className="mt-auto flex flex-col gap-1.5 rounded-xl border bg-muted/40 p-3.5 font-mono text-2xs leading-4 text-muted-foreground"
               >
                 {EVENT_LINES.map((line, i) => (
                   <p key={line} className="flex items-baseline gap-2">
@@ -120,9 +125,6 @@ export function ProductTruth() {
                   </p>
                 ))}
               </div>
-              <p className={cn("text-sm text-muted-foreground", isAr ? "leading-loose" : "leading-relaxed")}>
-                {t("landing.ptA3Body")}
-              </p>
             </article>
           </Reveal>
         </div>

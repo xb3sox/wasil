@@ -13,13 +13,16 @@ import { useI18n } from "@/lib/i18n";
 import { HeroConsole } from "./hero-console";
 import { openDemoWidget } from "./sections/shared";
 
-// Plain-text trust row — composed from the canonical trio (no chip chrome:
-// the audit's "chips compete with CTAs" verdict; text reads as metadata,
-// not as a second decision row).
+// Plain-text trust row — composed from the strongest verifiable trio (no
+// chip chrome: the audit's "chips compete with CTAs" verdict; text reads as
+// metadata, not as a second decision row). "Free trial" is GONE — it
+// duplicated the "Start free" CTA word-for-word; the 5-minute launch claim
+// (scoped to the website-agent workflow, honesty law) is the stronger,
+// differentiated signal.
 const TRUST_KEYS = [
+  "landing.trustReady",
   "landing.trustNoCard",
   "landing.trustNoCode",
-  "landing.trustTrial",
 ] as const;
 
 export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
@@ -113,16 +116,14 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             aria-label={`${t("landing.heroTitle1")} ${t("landing.heroTitle2")}`}
             className={cn(
               // text-pretty (not balance): pretty only avoids orphans.
-              // 3-line law (ISSUE-127): heroTitle2 renders as a BLOCK — the
-              // accent phrase always leads its own line, so title1 wraps to
-              // at most 2 lines and the H1 never exceeds 3 at any
-              // breakpoint (measured against the 1.18fr copy column:
-              // "employee — 24/7" and "for your customers" each hold one
-              // line at these caps).
+              // 2-line law (ISSUE-127 simplification): heroTitle2 renders as
+              // a BLOCK — the accent phrase always leads its own line, so
+              // the simplified title1 holds one line at every cap and the H1
+              // settles at 2 lines total (a tighter, calmer hero).
               "animate-in-up mt-4 text-4xl font-bold text-pretty sm:text-5xl",
               isAr
-                ? // Arabic: glyph density earns the xl step-up (still ≤3
-                  // lines); leading stays loose so diacritics never collide.
+                ? // Arabic: glyph density earns the xl step-up; leading
+                  // stays loose so diacritics never collide.
                   "leading-[1.35] tracking-normal lg:text-5xl xl:text-6xl"
                 : "leading-[1.15] tracking-tight lg:text-[3.375rem] xl:text-[3.75rem]",
             )}
@@ -131,7 +132,7 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             {t("landing.heroTitle1")}{" "}
             {/* Accent phrase — static two-tone gradient (.gradient-text —
                 paint-only, glyph shaping intact, theme-adaptive). block:
-                always leads its own line (see the 3-line-law note above). */}
+                always leads its own line (see the 2-line-law note above). */}
             <span className="gradient-text block">{t("landing.heroTitle2")}</span>
           </h1>
 

@@ -27,17 +27,17 @@ export const marketing = {
       a11yMainNav: "تنقل الصفحة الرئيسية",
 
       // ── Hero ───────────────────────────────────────────────────────
-      // ISSUE-127 global repositioning: the eyebrow states the product's
-      // bilingual truth (a capability, not an origin) — regional identity
-      // (“من السعودية إلى العالم”) is retired from every marketing surface.
-      heroBadge: "واصل · مصمّم للعربية والإنجليزية",
-      // 3-line law (ISSUE-127): the old pair stacked 4 lines with an orphan
-      // ("لعملائك 24/7"). The bilingual claim moved up to the eyebrow; the
-      // highlight now lands on the customer-service promise itself.
-      heroTitle1: "وظّف موظفًا ذكيًا يعمل 24/7",
+      // ISSUE-127 simplification pass (user mandate): eyebrow = category,
+      // H1 = value, sub = the one-paragraph "how". The bilingual claim now
+      // lives in the sub (the console mirrors the locale — AR tree shows an
+      // Arabic exchange only), so regional identity stays fully retired.
+      heroBadge: "واصل · موظفون أذكياء",
+      // 3-line law (ISSUE-127): title2 renders as a BLOCK on its own line —
+      // the accent lands on the customer-service promise.
+      heroTitle1: "موظف ذكي يعمل 24/7",
       heroTitle2: "في خدمة عملائك",
       heroSub:
-        "يرد من قاعدة معرفتك، يجمع العملاء المحتملين، يحجز المواعيد، ويسلّم لفريقك.",
+        "مدرّب على معرفتك ويجيد العربية والإنجليزية — يلتقط العملاء المحتملين، يحجز المواعيد، ويسلّم لفريقك.",
       ctaStart: "ابدأ مجانًا",
       // "مباشرة" signals a REAL live demo (public-demo sandboxed agent),
       // not a video or gated tour — CRO priority (ISSUE-117).
@@ -93,11 +93,11 @@ export const marketing = {
       consoleLiveLabel: "مباشر",
       consolePauseA11y: "إيقاف الحركة مؤقتًا",
       consolePlayA11y: "تشغيل الحركة",
-      // Scripted transcript — LOCALE-INVARIANT specimens (both render in both
-      // trees, like the bento language specimens): one AR exchange + one EN
-      // exchange, each grounded in the SAME knowledge the live public-demo
-      // agent serves (demo.ts: shipping + returns FAQs), so the script
-      // previews answers “جرّب الوكيل مباشرة” will really give (ISSUE-118
+      // Scripted transcript — LOCALE-MIRRORED (user mandate): the AR tree
+      // renders the Arabic exchange only (the EN twin carries the English
+      // one), grounded in the SAME knowledge the live public-demo agent
+      // serves (demo.ts: shipping + returns FAQs), so the script previews
+      // answers “جرّب الوكيل مباشرة” will really give (ISSUE-118
       // coherence). Two DIFFERENT knowledge sources — the payments Q&A stays
       // unique to the Showcase mock.
       consoleArQ: "كم رسوم الشحن داخل الرياض؟",
@@ -106,6 +106,12 @@ export const marketing = {
       consoleEnQ: "Can I return a perfume?",
       consoleEnA: "Within 7 days of delivery, unopened — refund to your payment method in 5-10 business days.",
       consoleEnCite: "Returns policy",
+      // Second exchange — the lead-capture follow-up (same locale, user
+      // mandate): reuses the retired hero-mock thread copy verbatim.
+      consoleArQ2: "حسنًا، أريد طلب 3 لمكتبي",
+      consoleArA2: "رائع! سجّلناك كعميل محتمل — مندوبنا يتواصل معك اليوم.",
+      consoleEnQ2: "Great — I'll take 3 for my office",
+      consoleEnA2: "Done! Logged you as a lead — our rep calls you today.",
       // Transcript tags — tiny language/speaker markers per block.
       consoleTagAr: "عربي",
       consoleTagYou: "أنت",
@@ -473,15 +479,15 @@ export const marketing = {
       a11yMainNav: "Landing page navigation",
 
       // ── Hero ───────────────────────────────────────────────────────
-      // ISSUE-127 global repositioning — see the AR twin above.
-      heroBadge: "Wasil · Built for Arabic & English",
-      // 3-line law (ISSUE-127): the bilingual claim moved to the eyebrow;
-      // the highlight lands on the customer-service promise (≤3 lines at the
-      // EN display cap, em-dash kept mid-phrase so it never starts a line).
-      heroTitle1: "Hire an AI employee —\u00A024/7",
-      heroTitle2: "for your customers",
+      // ISSUE-127 simplification pass — see the AR twin above.
+      heroBadge: "Wasil · AI employees",
+      // 3-line law (ISSUE-127): title2 renders as a BLOCK on its own line —
+      // the accent lands on the always-on promise (2 lines total at the EN
+      // display cap).
+      heroTitle1: "Your AI employee",
+      heroTitle2: "answers 24/7",
       heroSub:
-        "Answers from your knowledge, captures leads, books appointments, hands off when needed.",
+        "Trained on your knowledge and fluent in Arabic & English — it captures leads, books appointments, and hands off to your team.",
       ctaStart: "Start free",
       // "live" signals a REAL interactive demo (public-demo sandboxed
       // agent), not a video or gated tour — CRO priority (ISSUE-117).
@@ -520,8 +526,8 @@ export const marketing = {
       heroEchoToast: "New appointment — tomorrow 4:30 PM",
 
       // ── The Living Console (ISSUE-127 hero instrument) ───────────────
-      // See the AR twin above for the full rationale (invariant specimens,
-      // demo-knowledge alignment, scripted/live boundary).
+      // See the AR twin above for the full rationale (locale-mirrored
+      // specimens, demo-knowledge alignment, scripted/live boundary).
       consoleAria: "Wasil agent console — live display",
       consoleLiveLabel: "Live",
       consolePauseA11y: "Pause motion",
@@ -532,6 +538,10 @@ export const marketing = {
       consoleEnQ: "Can I return a perfume?",
       consoleEnA: "Within 7 days of delivery, unopened — refund to your payment method in 5-10 business days.",
       consoleEnCite: "Returns policy",
+      consoleArQ2: "حسنًا، أريد طلب 3 لمكتبي",
+      consoleArA2: "رائع! سجّلناك كعميل محتمل — مندوبنا يتواصل معك اليوم.",
+      consoleEnQ2: "Great — I'll take 3 for my office",
+      consoleEnA2: "Done! Logged you as a lead — our rep calls you today.",
       consoleTagAr: "عربي",
       consoleTagYou: "You",
       consoleTagAgent: "Agent",

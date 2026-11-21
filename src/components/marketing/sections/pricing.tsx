@@ -3,20 +3,15 @@
 /* ── Pricing — the paid ladder + honest trial banner ─────────────── */
 
 import {
-  BookOpen,
-  Bot,
   Check,
   CreditCard,
-  MessageSquare,
   Timer,
-  Users,
-  type LucideIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { fmtNumber, fmtSAR } from "@/lib/format";
+import { fmtSAR } from "@/lib/format";
 import { PLANS } from "@/lib/plans";
 import { Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 
@@ -25,22 +20,17 @@ import { Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
 // ladder is the three PAID tiers; the banner above states the trial.
 const PLAN_KEYS = ["STARTER", "GROWTH", "BUSINESS"] as const;
 
-// Feature escalation: each paid tier opens with "Everything in {prev}, plus"
+// Escalation ladder: each paid tier opens with "Everything in {prev}, plus"
 // so the ladder reads as growth, not unrelated lists (WAVE-F audit).
 const ESCALATION_FROM: Partial<Record<(typeof PLAN_KEYS)[number], (typeof PLAN_KEYS)[number]>> = {
   GROWTH: "STARTER",
   BUSINESS: "GROWTH",
 };
 
-// Quota strip — the four numeric limits render as scannable icon stats.
-// Values come from PLANS at render time (nothing hardcoded here), so the
-// strip can never drift from plans.ts — honesty law.
-const QUOTAS: { icon: LucideIcon; labelKey: string; pick: (plan: (typeof PLANS)[(typeof PLAN_KEYS)[number]]) => number }[] = [
-  { icon: Bot, labelKey: "landing.planQAgents", pick: (p) => p.agents },
-  { icon: MessageSquare, labelKey: "landing.planQMsgs", pick: (p) => p.messagesPerMonth },
-  { icon: BookOpen, labelKey: "landing.planQSources", pick: (p) => p.knowledgeSources },
-  { icon: Users, labelKey: "landing.planQMembers", pick: (p) => p.members },
-];
+// NOTE (ISSUE-127 simplification): the plan's numeric limits (agents /
+// messages / sources / members) live in the feature checklist itself — the
+// old icon "quota strip" above the checklist duplicated 4 of its 5 rows
+// verbatim and inflated the cards (VLM audit), so it was removed.
 
 // Security flank (REV-C R4) — moved from the showcase section: security
 // answers the PRICE objection, so the chips land where it peaks, right
@@ -159,22 +149,10 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                         {t("landing.priceUnit")}
                       </span>
                     </p>
-                    {/* Quota strip — the plan's four numeric limits as icon
-                        stats (wraps safely at 375px). The aria-label carries
-                        the plan name so screen readers get "Growth: 10
-                        agents…". */}
-                    <ul
-                      aria-label={lang === "ar" ? plan.nameAr : plan.nameEn}
-                      className="mt-4 flex flex-wrap gap-x-3.5 gap-y-1.5 rounded-xl border bg-background/60 px-3 py-2.5"
-                    >
-                      {QUOTAS.map((q) => (
-                        <li key={q.labelKey} className="flex items-center gap-1.5">
-                          <q.icon className="size-3.5 shrink-0 text-primary" aria-hidden />
-                          <span className="text-xs font-bold tabular-nums">{fmtNumber(q.pick(plan), lang)}</span>
-                          <span className="text-2xs text-muted-foreground">{t(q.labelKey)}</span>
-                        </li>
-                      ))}
-                    </ul>
+                    {/* Feature checklist — the plan's numeric limits lead the
+                        list (agents / messages / sources / members straight
+                        from plans.ts, honesty law), so the card carries each
+                        number exactly once. */}
                     <ul className="mt-5 flex flex-col gap-2.5 border-t border-border/70 pt-4">
                       {prevName ? (
                         <li className="flex items-start gap-2 text-sm">
