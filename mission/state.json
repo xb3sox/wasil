@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-20T22:27:51.630Z",
+    "updatedAt": "2026-11-21T18:06:49.278Z",
     "updatedBy": "mission-reconcile",
-    "commit": "e1d5bdd"
+    "commit": "fed1421"
   },
   "settings": {
     "staleDays": 45
@@ -1914,6 +1914,12 @@
       "actor": "mission-reconcile",
       "event": "Verification stamp advanced to e1d5bdd (full suite green)",
       "ref": "D28"
+    },
+    {
+      "at": "2026-11-21T18:06:49.278Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to fed1421 (full suite green)",
+      "ref": "D28"
     }
   ],
   "risks": [
@@ -2379,6 +2385,17 @@
     {
       "at": "2026-11-20T22:27:51.659Z",
       "commit": "e1d5bdd",
+      "delivery": 76,
+      "verification": 83,
+      "readiness": 60,
+      "evidenceConfidence": 81,
+      "blockersOpen": 7,
+      "testsPassed": 530,
+      "testsTotal": 532
+    },
+    {
+      "at": "2026-11-21T18:06:49.282Z",
+      "commit": "fed1421",
       "delivery": 76,
       "verification": 83,
       "readiness": 60,
