@@ -269,6 +269,23 @@
   .animate-in-up {
     animation: in-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+  /* Hero substrate — hairline engineering grid, token-colored via
+     color-mix (no literal hex). RESTORED by the hero-background polish
+     pass: the P11 flat-surface cut deleted the old .grid-pattern entirely;
+     this refined replacement derives its lines from --foreground (5% —
+     theme-adaptive: dark ink hairlines on paper, pale ones on ink) instead
+     of the old border-mix, and the radial mask fades the field well before
+     the section's edges so it never hard-stops at a boundary. Symmetric
+     pattern + centered mask: reads identically in RTL and LTR. No motion —
+     the substrate is the stage, not a performer. */
+  .hero-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse 85% 72% at 50% 4%, black 26%, transparent 72%);
+    -webkit-mask-image: radial-gradient(ellipse 85% 72% at 50% 4%, black 26%, transparent 72%);
+  }
   @keyframes in-up {
     from {
       opacity: 0;
@@ -432,8 +449,12 @@
 
 /* ── Aurora band: RETIRED (ISSUE-107, then fully in the flat-surface pass) —
    the aurora-drift loop went first; the static bg-primary/15 + bg-accent/25
-   blobs it left behind in final-cta.tsx (and the hero's spotlight/mesh) were
-   removed with the flat-surface mandate. Keyframes stay deleted. ── */
+   blobs it left behind in final-cta.tsx were removed with the flat-surface
+   mandate and stay retired. The HERO's spotlight/mesh were later restored,
+   debugged and refined in the hero-background polish pass (see .hero-grid
+   above + hero.tsx) — the old beam's `from 180deg` conic never actually
+   painted; the rebuilt version is token-mixed and entrance-only. Aurora
+   keyframes stay deleted. ── */
 
 /* ── Global reduced-motion blanket (WCAG 2.3.3 / 2.2 AA companion) ──────────
    The per-utility guards above cover the custom keyframes; this rule catches

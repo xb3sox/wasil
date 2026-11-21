@@ -3,8 +3,12 @@
 // 3-line H1 → sub → dual CTAs → plain-text trust row. Right: ONE instrument
 // (hero-console.tsx) replacing the old 3-card chat stack — the page's single
 // ambient moment now lives inside a precision frame with a WORKING input.
+// Background: the decorative substrate (grid + beam, restored and rebuilt
+// per the hero-background polish pass) lives in the aria-hidden layer at
+// the top of the JSX below — purely additive, behind the content spine.
 
 import * as React from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -27,6 +31,7 @@ const TRUST_KEYS = [
 export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
+  const reduce = useReducedMotion();
   const sectionRef = React.useRef<HTMLElement | null>(null);
 
   // Intentional fold fade-bleed (ISSUE-127 mobile mandate): while the hero
@@ -59,6 +64,53 @@ export function Hero({ onAuth }: { onAuth: (intent?: "signup") => void }) {
 
   return (
     <section id="top" ref={sectionRef} className="relative scroll-mt-24 overflow-hidden">
+      {/* Decorative background — restored by the hero-background polish pass
+          (the P11 flat-surface cut had removed it entirely). Three purely
+          presentational layers, all aria-hidden and pointer-dead, inside ONE
+          overflow-hidden containment boundary so nothing can leak scroll
+          width. The content spine below is `relative`, so it stacks above
+          without needing z-indexes. Every color is a theme token via
+          color-mix — no literal hex/rgba anywhere. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+        {/* Grid substrate (.hero-grid, globals.css) — token-colored hairline
+            field masked to fade before the section's edges. Fully symmetric
+            pattern + centered mask: reads identically in RTL and LTR. */}
+        <div className="hero-grid absolute inset-0" />
+        {/* Atmosphere — ONE quiet primary wash (7% alpha, blur-3xl) hugging
+            the instrument column; logical `end` mirrors with the console in
+            RTL. Deliberately one blob, not the pre-P11 trio: depth without
+            glow-slop. */}
+        <div className="absolute top-[28%] end-[-6%] size-[27rem] rounded-full bg-primary/[0.07] blur-3xl" />
+        {/* Spotlight — the hero's single authored light-source moment: a
+            centered conic shaft entering from above the fold. NOTE: the old
+            beam used `from 180deg`, which aims the colored wedge UP from the
+            apex — outside the element — so it never actually painted
+            (verified in-browser); `from 0deg` aims it down into the section.
+            Centered via left-1/2 + the `translate` property, NOT mx-auto:
+            the beam is wider than the mobile viewport, and over-constrained
+            auto margins resolve to the START edge per direction (off-center
+            + RTL-asymmetric); `translate` also composes cleanly with
+            framer's `transform: scaleX` (CSS Transforms L2 order). Entrance
+            only (1.2s ease-out, one shot, no loop); reduced-motion users
+            get the static frame at half strength with a zero-length
+            transition, so the hydration-time `reduce` flip lands instantly
+            (the settle-guard pattern). */}
+        <motion.div
+          initial={reduce ? { opacity: 0.5 } : { opacity: 0, scaleX: 0.55 }}
+          animate={reduce ? { opacity: 0.5 } : { opacity: 1, scaleX: 1 }}
+          transition={
+            reduce ? { duration: 0 } : { duration: 1.2, ease: [0.23, 1, 0.32, 1] }
+          }
+          className="absolute left-1/2 -top-28 h-[440px] w-[min(760px,132vw)] -translate-x-1/2 blur-xl"
+          style={{
+            background:
+              "conic-gradient(from 0deg at 50% 0%, transparent 40%, color-mix(in oklab, var(--primary) 20%, transparent) 50%, transparent 60%)",
+            maskImage: "linear-gradient(to bottom, black, transparent 86%)",
+            WebkitMaskImage: "linear-gradient(to bottom, black, transparent 86%)",
+          }}
+        />
+      </div>
+
       {/* Page-wide 6xl content spine (equal-edges law). Asymmetric columns
           (ISSUE-127): the copy column carries the display headline and earns
           the wider share — measured fits: "for your customers" ≈ 590px at
