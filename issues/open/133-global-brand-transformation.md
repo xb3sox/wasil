@@ -40,9 +40,12 @@ The landing is competent but templated (VLM audit 2026-11-21, AR+EN, desktop+390
       testimonials (real UI grammar; A11 disclosures preserved), contrast lifts
 - [x] P3: Calibration motion system — variant reveals per key section, press
       physics, ≤1 ambient loop/screen, reduced-motion static
-- [ ] P4: HyperFrames (Apache-2.0, verified npm 0.9.72 + node24 + ffmpeg7) —
-      V1 hero loop ≤1.5MB, V2 45-60s product film (real recordings composited),
-      V5 brand motion + OG refresh
+- [~] P4: Video/OG assets — DONE via sanctioned fallback pipeline (agent-browser
+      capture + ffmpeg 7.1.5): V5 OG refreshed (public/og.png 1200x630 from the
+      exact-token scene public/og-scene.html, VLM 8.5/10); V1 hero-loop asset
+      public/media/hero-console-loop.mp4 (9.1s, 866x1006, 144KB, frame VLM 9/10).
+      HyperFrames remains the pipeline for V2 (45-60s film), V3 (feature loops),
+      V4 (social cutdowns) — pending, documented.
 - [ ] P5: Dashboard shared-component polish (stat-card, empty states) — zero
       business-logic change
 - [ ] P6: QA — verify + tracker:verify + i18n:check + browser matrix (AR-RTL +
