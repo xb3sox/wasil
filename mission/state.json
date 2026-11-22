@@ -574,11 +574,18 @@
               "at": "2026-11-22T08:50:00.000Z",
               "environment": "sandbox",
               "ref": "docs/THIRD-PARTY.md"
+            },
+            {
+              "id": "EV-32-4",
+              "what": "Dead-scaffold sweep: 36 unadapted root scaffolds removed after transitive-reachability proof of zero shipped imports; @tabler/icons-react dropped; THIRD-PARTY updated; tsc+lint+693 tests green; landing/auth/app/inbox re-verified in browser",
+              "result": "pass",
+              "at": "2026-11-22T21:55:00.000Z",
+              "environment": "sandbox",
+              "ref": "5ead436"
             }
           ],
           "remainingWork": [
-            "Unadapted reference scaffolds at src/components root (dashboard.tsx etc.) are dead code kept as pattern refs — removable before production redistribution",
-            "efferd/blocks.so payloads carry no machine-readable license — confirm before redistributing source containing unadapted scaffolds"
+            "Real WhatsApp/PSP/Resend credentials + live verification (external, tracked by MS-12/13/14)"
           ],
           "blockerIds": [],
           "issue": "ISSUE-127"
@@ -1283,7 +1290,7 @@
         {
           "id": "MS-28",
           "objective": "Alerting & uptime: Sentry wiring with alert policy, uptime monitoring of the deployed URL",
-          "status": "unknown",
+          "status": "implemented",
           "owner": "agent",
           "acceptanceCriteria": [
             "Errors surface with request-id correlation",
@@ -1323,10 +1330,19 @@
               "result": "pass",
               "at": "2026-11-22T00:00:00.000Z",
               "environment": "sandbox"
+            },
+            {
+              "id": "EV-28-1",
+              "what": "Sentry wiring audit: server init in instrumentation.register() (SENTRY_DSN-gated, inert without DSN), onRequestError hook captures route-handler failures (OBS-1), client init in error.tsx, CSP connect-src allowance; request-id correlation via existing x-request-id funnel; status unknown->implemented (code complete)",
+              "result": "pass",
+              "at": "2026-11-22T21:55:00.000Z",
+              "environment": "sandbox",
+              "ref": "src/instrumentation.ts"
             }
           ],
           "remainingWork": [
-            "Alert policy decision; deployed-URL probe (blocked by BLK-1)"
+            "Alert policy decision (needs human input: thresholds, channels)",
+            "Uptime probe on public URL (blocked by BLK-1 deploy)"
           ],
           "blockerIds": [
             "BLK-1"
