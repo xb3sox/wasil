@@ -10,6 +10,7 @@ import { riyadhDayKey } from "@/lib/tz";
 import { assertAllowedOrigin, widgetCorsHeaders, withCors } from "@/lib/server/agent-utils";
 import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
+import { stripBidiOverrides } from "@/lib/sanitize";
 
 const schema = z.object({
   visitorId: z.string().min(8).max(64),
@@ -17,7 +18,12 @@ const schema = z.object({
   // messages route). Replaces conversationId+visitorId as the auth pair.
   sessionToken: z.string().min(32).max(64),
   conversationId: z.string().max(64).nullish(),
-  message: z.string().min(1).max(2000),
+  /* ISSUE-127 C1: bidi/URL sanitation (lib/sanitize) — Trojan-Source
+   * overrides are stripped BEFORE the length cap so they neither count
+   * toward it nor survive into persistence. The cap itself is unchanged
+   * (zod still rejects >2000 after stripping — nothing is silently
+   * truncated that zod would have rejected). */
+  message: z.string().transform(stripBidiOverrides).pipe(z.string().min(1).max(2000)),
 });
 
 // ── Widget flood caps (the REAL defense — see assertAllowedOrigin's note) ──

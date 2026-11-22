@@ -8,9 +8,13 @@ import { runChatTurn, sseStream } from "@/lib/server/chat-engine";
 import { sandboxAccessViolation } from "@/lib/server/usage";
 import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
+import { stripBidiOverrides } from "@/lib/sanitize";
 
 const schema = z.object({
-  message: z.string().min(1).max(4000),
+  /* ISSUE-127 C1: bidi/URL sanitation (lib/sanitize) — Trojan-Source
+   * overrides stripped BEFORE the length cap; the 4000-char rejection
+   * itself is unchanged (nothing is truncated that zod would reject). */
+  message: z.string().transform(stripBidiOverrides).pipe(z.string().min(1).max(4000)),
   conversationId: z.string().max(64).nullish(),
 });
 

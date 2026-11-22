@@ -9,10 +9,14 @@ import { runChatTurn } from "@/lib/server/chat-engine";
 import { emitAnalyticsEvent } from "@/lib/server/analytics-events";
 import { API_ERROR_CODES } from "@/lib/types";
 import type { Citation } from "@/lib/types";
+import { stripBidiOverrides } from "@/lib/sanitize";
 
 const schema = z.object({
   publicId: z.string().min(1).max(64),
-  message: z.string().min(1).max(4000),
+  /* ISSUE-127 C1: bidi/URL sanitation (lib/sanitize) — Trojan-Source
+   * overrides stripped BEFORE the length cap; the 4000-char rejection
+   * itself is unchanged (nothing is truncated that zod would reject). */
+  message: z.string().transform(stripBidiOverrides).pipe(z.string().min(1).max(4000)),
   visitorId: z.string().min(8).max(64).optional(),
   // Accepted for API symmetry — the engine auto-detects the reply language
   // from each message (detectLanguage) and needs no forced override.

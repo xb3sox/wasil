@@ -4,6 +4,7 @@
 
 import * as React from "react";
 import type { Channel, ConversationDTO, ConversationStatus, LabelColor, Priority } from "@/lib/types";
+import { fmtDayLabel, riyadhDayKey } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Flag, FlaskConical, MessageCircle, Monitor, Phone } from "lucide-react";
 
@@ -102,4 +103,54 @@ export function channelLabelKey(channel: Channel): string {
 // deterministic Avatar color — for the same contact.
 export function contactTitle(c: ConversationDTO, guest: string): string {
   return c.contactName || c.title || c.contactPhone || guest;
+}
+
+// ── ISSUE-127 C1 — temporal grouping (list date headings + chat day separators) ─
+
+/** Date-group band for a conversation-list section heading. */
+export type DateGroup = "today" | "yesterday" | "prev7" | "earlier";
+
+/** i18n key per band (inbox namespace — keys live in dicts/inbox.ts). */
+export const DATE_GROUP_KEYS: Record<DateGroup, string> = {
+  today: "inbox.groupToday",
+  yesterday: "inbox.groupYesterday",
+  prev7: "inbox.groupPrev7",
+  earlier: "inbox.groupEarlier",
+};
+
+/** Map of the last 7 Riyadh day-keys (YYYY-MM-DD) → their date-group band.
+ *  riyadhDayKey is +03:00 with no DST, so −k·24h always lands exactly k
+ *  calendar days back: 0 = today, 1 = yesterday, 2–6 = the previous-7 band
+ *  (the same bucket logic the analytics day-key grouping rides). Built per
+ *  render (7 Intl calls) so bands stay honest across local midnight; callers
+ *  memoize only per-row day-keys, which are immutable per datum. */
+export function recentDayGroups(now = Date.now()): Map<string, DateGroup> {
+  const m = new Map<string, DateGroup>();
+  for (let k = 6; k >= 0; k--) {
+    m.set(riyadhDayKey(new Date(now - k * 86_400_000)), k === 0 ? "today" : k === 1 ? "yesterday" : "prev7");
+  }
+  return m;
+}
+
+/** Chip label for a transcript day separator — "Today"/"Yesterday" inside the
+ *  live bands, else the short Gregorian date via fmtDayLabel (day-month, Latin
+ *  digits in AR per the pinned number standard — no new deps). */
+export function dayChipLabel(dayKey: string, lang: string, t: (key: string) => string): string {
+  const band = recentDayGroups().get(dayKey);
+  if (band === "today") return t("inbox.groupToday");
+  if (band === "yesterday") return t("inbox.groupYesterday");
+  return fmtDayLabel(dayKey, lang);
+}
+
+/** ISSUE-127 C1 — centered hairline chip between transcript message clusters
+ *  on different Riyadh calendar days (assistant-ui day-separator pattern).
+ *  Presentational like its siblings: the caller owns the label. AR floor:
+ *  Arabic labels render at rtl:text-xs, not the EN text-2xs; w-fit makes the
+ *  symmetric mx-auto actually center the chip inside the scroller's flex-col. */
+export function DaySeparator({ label }: { label: string }) {
+  return (
+    <div className="mx-auto my-2 w-fit rounded-full border bg-background px-2.5 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground rtl:text-xs">
+      {label}
+    </div>
+  );
 }

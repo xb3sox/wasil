@@ -14,6 +14,13 @@ export const uifix = {
         citationSource: "مصدر معرفي",
         citationChunk: "المقطع #{n}",
         citationRelevance: "تطابق {p}%",
+        // ISSUE-127 C1 (2026-11-22): Sources/InlineCitation re-author — the
+        // "+N" chip label, stepper controls and the wordy n/m counter
+        // (digits stay Latin per the tabular-nums convention).
+        citationMore: "عرض بقية المصادر ({n})",
+        citationPrev: "المصدر السابق",
+        citationNext: "المصدر التالي",
+        citationOf: "المصدر {n} من {m}",
       },
       kb: {
         // Source-table HoverCard summary + source-manager agent Combobox.
@@ -34,6 +41,10 @@ export const uifix = {
         citationSource: "Knowledge source",
         citationChunk: "Chunk #{n}",
         citationRelevance: "{p}% match",
+        citationMore: "Show remaining sources ({n})",
+        citationPrev: "Previous source",
+        citationNext: "Next source",
+        citationOf: "Source {n} of {m}",
       },
       kb: {
         searchAgents: "Search agents…",

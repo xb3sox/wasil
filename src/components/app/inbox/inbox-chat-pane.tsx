@@ -6,6 +6,7 @@ import * as React from "react";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 import { errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { riyadhDayKey } from "@/lib/format";
 import type { ConversationDTO, ConversationStatus, MessageDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -32,7 +33,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
 import { Avatar, destructiveDialogAction, EmptyState, ErrRetry, Spinner, StatusBadge } from "@/components/shared/ui-bits";
-import { ChannelIcon, LabelDots, PriorityFlag, channelLabelKey, contactTitle } from "./inbox-shared";
+import {
+  ChannelIcon, DaySeparator, LabelDots, PriorityFlag, channelLabelKey, contactTitle, dayChipLabel,
+} from "./inbox-shared";
 
 // Composer auto-grow ceiling — 5 rows of text-sm (5 × 20px lines + 16px padding).
 const COMPOSER_MAX_H = 116;
@@ -84,10 +87,20 @@ export function InboxChatPane({
   sendMut: UseMutationResult<MessageDTO, Error, { id: string; content: string; asNote: boolean }>;
   suggestMut: UseMutationResult<{ draft: string }, Error, string>;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const showComposer = canAgent && status !== "RESOLVED" && status !== undefined;
   const showTakeover = canAgent && (status === "ESCALATED" || status === "AI_HANDLING");
   const showHumanActions = canAgent && status === "HUMAN_HANDLING";
+
+  /* ISSUE-127 C1 — day separators (assistant-ui pattern): a hairline chip
+     where a message opens a new Riyadh calendar day. Day-keys are immutable
+     per message, so the memo keys on the messages array alone; the LABEL
+     (Today / Yesterday / date) resolves per render via dayChipLabel so a
+     thread left open across local midnight stays honest. */
+  const msgDays = React.useMemo(
+    () => messages.map((m) => ({ m, day: riyadhDayKey(m.createdAt) })),
+    [messages],
+  );
 
   // WAVE-D: per-message copy affordance — clipboard + one shared toast copy.
   const copyMessage = async (m: MessageDTO) => {
@@ -372,19 +385,29 @@ export function InboxChatPane({
                       <EmptyState icon={MessagesSquare} title={t("inbox.noMessages")} description={t("inbox.noMessagesHint")} />
                     </div>
                   ) : (
-                    messages.map((m: MessageDTO) => (
-                      <MessageScrollerItem key={m.id} messageId={m.id}>
-                        <ChatBubble
-                          senderType={m.senderType}
-                          content={m.content}
-                          citations={m.meta?.citations}
-                          simulate={m.meta?.simulation}
-                          rating={m.rating}
-                          ratingNote={m.ratingNote}
-                          createdAt={m.createdAt}
-                          onCopy={() => void copyMessage(m)}
-                        />
-                      </MessageScrollerItem>
+                    msgDays.map(({ m, day }, i) => (
+                      <React.Fragment key={m.id}>
+                        {/* ISSUE-127 C1 — separator only BETWEEN clusters (i > 0)
+                            whose Riyadh day-keys differ; it labels the cluster
+                            that FOLLOWS it. Sibling of the MessageScrollerItem —
+                            the scroller's content slot is a plain flex-col, so a
+                            Fragment-wrapped pair renders as two rows. */}
+                        {i > 0 && day !== msgDays[i - 1].day ? (
+                          <DaySeparator label={dayChipLabel(day, lang, t)} />
+                        ) : null}
+                        <MessageScrollerItem messageId={m.id}>
+                          <ChatBubble
+                            senderType={m.senderType}
+                            content={m.content}
+                            citations={m.meta?.citations}
+                            simulate={m.meta?.simulation}
+                            rating={m.rating}
+                            ratingNote={m.ratingNote}
+                            createdAt={m.createdAt}
+                            onCopy={() => void copyMessage(m)}
+                          />
+                        </MessageScrollerItem>
+                      </React.Fragment>
                     ))
                   )}
                   {conv?.status === "AI_HANDLING" && messages.at(-1)?.senderType === "VISITOR" && (

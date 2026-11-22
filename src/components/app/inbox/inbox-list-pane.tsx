@@ -6,7 +6,7 @@ import * as React from "react";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
 import { errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { fmtRelative } from "@/lib/format";
+import { fmtRelative, riyadhDayKey } from "@/lib/format";
 import type { ConversationDTO, LabelDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, MessageSquare, Search, X } from "lucide-react";
@@ -22,10 +22,12 @@ import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/comp
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, EmptyState, ErrRetry, Spinner, STATUS_DOT } from "@/components/shared/ui-bits";
 import {
-  ChannelIcon, LabelDots, PriorityFlag, STATUS_FILTERS, channelLabelKey, contactTitle, labelStyle,
-  type AssigneeFilter, type ChannelFilter, type PriorityFilter, type StatusFilter,
+  ChannelIcon, DATE_GROUP_KEYS, LabelDots, PriorityFlag, STATUS_FILTERS, channelLabelKey, contactTitle,
+  labelStyle, recentDayGroups,
+  type AssigneeFilter, type ChannelFilter, type DateGroup, type PriorityFilter, type StatusFilter,
 } from "./inbox-shared";
 
 // Envelope of api.conversations.listPage — shapes the convs prop type.
@@ -87,6 +89,21 @@ export function InboxListPane({
   const { t, lang } = useI18n();
   const anyTriageFilter =
     priorityF !== "ALL" || assigneeF !== "ALL" || labelF !== "ALL";
+
+  /* ISSUE-127 C1 — date-group sections in the list (assistant-ui thread-list
+     pattern). Day-keys are immutable per row, so only they are memoized; the
+     band assignment runs per render (recentDayGroups reads the clock) so a
+     list left open across local midnight never heads yesterday's rows with
+     "Today" — same freshness contract as the per-row fmtRelative stamps.
+     The server sorts by lastMessageAt DESC, so bands arrive monotonic and one
+     heading per band boundary is enough. */
+  const dayKeys = React.useMemo(() => list.map((c) => riyadhDayKey(c.lastMessageAt)), [list]);
+  const bands = recentDayGroups();
+  const rows = list.map((c, i) => {
+    const band: DateGroup = bands.get(dayKeys[i]) ?? "earlier";
+    const prev: DateGroup | null = i > 0 ? bands.get(dayKeys[i - 1]) ?? "earlier" : null;
+    return { c, band, heading: band !== prev };
+  });
   return (
     /* ── Pane 1: conversation list ─────────────────────────────────────── */
     <aside
@@ -126,31 +143,41 @@ export function InboxListPane({
             </InputGroupAddon>
           ) : null}
         </InputGroup>
-        <div className="grid grid-cols-2 gap-2">
-          <Select value={statusF} onValueChange={(v) => setStatusF(v as StatusFilter)}>
-            <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterStatus")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">{t("inbox.statusAll")}</SelectItem>
-              {STATUS_FILTERS.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {t(`status.${s}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={channelF} onValueChange={(v) => setChannelF(v as ChannelFilter)}>
-            <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterChannel")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">{t("inbox.channelAll")}</SelectItem>
-              <SelectItem value="WIDGET">{t("inbox.channelWidget")}</SelectItem>
-              <SelectItem value="WHATSAPP">{t("inbox.channelWhatsapp")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        {/* ISSUE-127 C1 — status filter tabs (chatcn SupportTickets pattern):
+            one-tap segmented pills that fully REPLACE the status Select — same
+            STATUS_FILTERS enum, same setStatusF state in InboxView, and the kit
+            Tabs carry roving tabindex + arrow-key navigation, so keyboard a11y
+            matches the Select they replace. Wrapping, not scrolling: the pane
+            is 288–320px and all six bands must stay visible. h-auto! is needed
+            because the kit's group-data-horizontal h-8 wins on specificity —
+            it assumes a single 32px row; flex-none beats the kit's flex-1 so
+            triggers keep natural chip width instead of compressing into one
+            clipped row. Touch targets follow the repo band: 44px <sm, 32px sm+. */}
+        <Tabs value={statusF} onValueChange={(v) => setStatusF(v as StatusFilter)}>
+          <TabsList
+            aria-label={t("inbox.filterStatus")}
+            className="h-auto! w-full flex-wrap justify-start gap-1"
+          >
+            <TabsTrigger value="ALL" className="min-h-11 flex-none px-2.5 text-xs sm:min-h-8">
+              {t("inbox.statusTabAll")}
+            </TabsTrigger>
+            {STATUS_FILTERS.map((s) => (
+              <TabsTrigger key={s} value={s} className="min-h-11 flex-none px-2.5 text-xs sm:min-h-8">
+                {t(`status.${s}`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <Select value={channelF} onValueChange={(v) => setChannelF(v as ChannelFilter)}>
+          <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterChannel")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">{t("inbox.channelAll")}</SelectItem>
+            <SelectItem value="WIDGET">{t("inbox.channelWidget")}</SelectItem>
+            <SelectItem value="WHATSAPP">{t("inbox.channelWhatsapp")}</SelectItem>
+          </SelectContent>
+        </Select>
         {/* ISSUE-122 triage filters — server-side, so they paginate correctly
             (unlike the client-side channel filter above). Two selects keep the
             existing geometry; the label chips below stay one-tap toggles. */}
@@ -280,111 +307,122 @@ export function InboxListPane({
           )
         ) : (
           <ul className="flex flex-col gap-0.5 p-2">
-            {list.map((c) => (
-              <li key={c.id}>
-                {/* Task 5-c: right-click parity with the row's actions. The
-                    row exposes exactly ONE handler — onSelect (open) — so the
-                    menu ships only that. Assign/resolve/takeover are NOT row
-                    actions (they live in the chat/details panes for the
-                    selected conversation via InboxView's actionMut, some with
-                    confirm dialogs) — honestly skipped, not mirrored.
-                    Additive-only: the trigger reacts to the contextmenu event
-                    (right-click / Shift+F10 on the focused row / touch
-                    long-press); the primary click, aria-current and focus
-                    behavior of the row button are untouched. */}
-                <ContextMenu>
-                  {/* Row anatomy rides the kit Item slots (ISSUE-101 B1):
-                      ItemMedia = avatar, ItemContent = title/meta/preview.
-                      asChild keeps the real <button> (row click + aria-current
-                      + focus ring) and the ContextMenuTrigger wiring above. */}
-                  {/* data-slot="item" forwarded through the trigger: the outer
-                      Radix Slot's data-slot wins the merge, so without this the
-                      row root would advertise "context-menu-trigger" and mask
-                      the kit Item anatomy (ISSUE-101 B1 slot contract). */}
-                  <ContextMenuTrigger asChild data-slot="item">
-                    <Item
-                      asChild
-                      size="sm"
-                      className={cn(
-                        "w-full cursor-pointer gap-2.5 rounded-lg p-2 text-start",
-                        selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onSelect(c.id)}
-                        aria-current={selectedId === c.id ? "true" : undefined}
+            {rows.map(({ c, band, heading }) => (
+              <React.Fragment key={c.id}>
+                {/* ISSUE-127 C1 — in-flow date-group heading (NOT sticky: the
+                    list pane owns a containment ScrollArea, and sticky headers
+                    inside it fight the overscroll containment). AR floor + no
+                    tracking in RTL; uppercase is a no-op for Arabic script. */}
+                {heading ? (
+                  <li className="border-b border-border/50 px-2 pb-1.5 pt-3 text-2xs font-semibold uppercase tracking-wide text-muted-foreground first:pt-1 rtl:text-xs rtl:tracking-normal">
+                    {t(DATE_GROUP_KEYS[band])}
+                  </li>
+                ) : null}
+                <li>
+                  {/* Task 5-c: right-click parity with the row's actions. The
+                      row exposes exactly ONE handler — onSelect (open) — so the
+                      menu ships only that. Assign/resolve/takeover are NOT row
+                      actions (they live in the chat/details panes for the
+                      selected conversation via InboxView's actionMut, some with
+                      confirm dialogs) — honestly skipped, not mirrored.
+                      Additive-only: the trigger reacts to the contextmenu event
+                      (right-click / Shift+F10 on the focused row / touch
+                      long-press); the primary click, aria-current and focus
+                      behavior of the row button are untouched. */}
+                  <ContextMenu>
+                    {/* Row anatomy rides the kit Item slots (ISSUE-101 B1):
+                        ItemMedia = avatar, ItemContent = title/meta/preview.
+                        asChild keeps the real <button> (row click + aria-current
+                        + focus ring) and the ContextMenuTrigger wiring above. */}
+                    {/* data-slot="item" forwarded through the trigger: the outer
+                        Radix Slot's data-slot wins the merge, so without this the
+                        row root would advertise "context-menu-trigger" and mask
+                        the kit Item anatomy (ISSUE-101 B1 slot contract). */}
+                    <ContextMenuTrigger asChild data-slot="item">
+                      <Item
+                        asChild
+                        size="sm"
+                        className={cn(
+                          "w-full cursor-pointer gap-2.5 rounded-lg p-2 text-start",
+                          selectedId === c.id ? "bg-accent" : "hover:bg-accent/50",
+                        )}
                       >
-                        {/* Seed by conversation id: demo visitors all share the
-                            display name "زائر — مساعد المتجر", so name-hashing
-                            collapsed every row to one identical hue — id-seeding
-                            gives each row a distinct, stable palette color. */}
-                        <ItemMedia>
-                          <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} seed={c.id} />
-                        </ItemMedia>
-                        <ItemContent className="min-w-0 flex-1 gap-0.5">
-                          <ItemTitle className="w-full">
-                            <span className="truncate text-sm font-semibold" dir="auto">
-                              {contactTitle(c, t("inbox.guest"))}
-                            </span>
-                            <span className="ms-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
-                              {fmtRelative(c.lastMessageAt, lang)}
-                            </span>
-                          </ItemTitle>
-                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                            {/* WAVE-D a11y: the color dot stays visual-only; a hidden
-                                status text span carries the state to SR users (and
-                                color-blind users get the AlertTriangle icon). */}
-                            <span
-                              className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")}
-                              aria-hidden
-                            />
-                            <span className="sr-only">{t(`status.${c.status}`)}</span>
-                            <ChannelIcon channel={c.channel} />
-                            {c.agentName ? (
-                              <span className="truncate">{c.agentName}</span>
-                            ) : (
-                              <span className="truncate">{t(channelLabelKey(c.channel))}</span>
-                            )}
-                            {/* ISSUE-122: applied label dots + priority flag ride
-                                the meta line — dense but decorative, names live
-                                in sr-only text. */}
-                            <LabelDots
-                              labels={c.labels}
-                              a11y={t("inbox.labelDotsA11y", { names: (c.labels ?? []).map((l) => l.name).join("، ") })}
-                            />
-                            <PriorityFlag
-                              priority={c.priority}
-                              label={t("inbox.prioritySr", { name: t(`priority.${c.priority ?? "NORMAL"}`) })}
-                            />
-                            {c.status === "ESCALATED" && (
-                              <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
-                            )}
-                          </div>
-                          {/* Third line: latest-message preview (DTO field verified in
-                              ConversationDTO.lastMessagePreview) — skipped when empty.
-                              Markdown markers are stripped: the preview is plain text,
-                              so **bold** fences would read as literal asterisks. */}
-                          {c.lastMessagePreview ? (
-                            <ItemDescription className="line-clamp-1 text-xs" dir="auto">
-                              {stripPreview(c.lastMessagePreview)}
-                            </ItemDescription>
-                          ) : null}
-                        </ItemContent>
-                      </button>
-                    </Item>
-                  </ContextMenuTrigger>
-                  <ContextMenuContent>
-                    {/* Same handler as the row click; icon + key mirror the
-                        existing open-conversation affordances (appointments/
-                        lead sheet): MessageSquare flip-rtl + biz.leads.openConversation. */}
-                    <ContextMenuItem onSelect={() => onSelect(c.id)}>
-                      <MessageSquare className="flip-rtl" aria-hidden />
-                      {t("biz.leads.openConversation")}
-                    </ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
-              </li>
+                        <button
+                          type="button"
+                          onClick={() => onSelect(c.id)}
+                          aria-current={selectedId === c.id ? "true" : undefined}
+                        >
+                          {/* Seed by conversation id: demo visitors all share the
+                              display name "زائر — مساعد المتجر", so name-hashing
+                              collapsed every row to one identical hue — id-seeding
+                              gives each row a distinct, stable palette color. */}
+                          <ItemMedia>
+                            <Avatar name={contactTitle(c, t("inbox.guest"))} size={36} seed={c.id} />
+                          </ItemMedia>
+                          <ItemContent className="min-w-0 flex-1 gap-0.5">
+                            <ItemTitle className="w-full">
+                              <span className="truncate text-sm font-semibold" dir="auto">
+                                {contactTitle(c, t("inbox.guest"))}
+                              </span>
+                              <span className="ms-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                                {fmtRelative(c.lastMessageAt, lang)}
+                              </span>
+                            </ItemTitle>
+                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              {/* WAVE-D a11y: the color dot stays visual-only; a hidden
+                                  status text span carries the state to SR users (and
+                                  color-blind users get the AlertTriangle icon). */}
+                              <span
+                                className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")}
+                                aria-hidden
+                              />
+                              <span className="sr-only">{t(`status.${c.status}`)}</span>
+                              <ChannelIcon channel={c.channel} />
+                              {c.agentName ? (
+                                <span className="truncate">{c.agentName}</span>
+                              ) : (
+                                <span className="truncate">{t(channelLabelKey(c.channel))}</span>
+                              )}
+                              {/* ISSUE-122: applied label dots + priority flag ride
+                                  the meta line — dense but decorative, names live
+                                  in sr-only text. */}
+                              <LabelDots
+                                labels={c.labels}
+                                a11y={t("inbox.labelDotsA11y", { names: (c.labels ?? []).map((l) => l.name).join("، ") })}
+                              />
+                              <PriorityFlag
+                                priority={c.priority}
+                                label={t("inbox.prioritySr", { name: t(`priority.${c.priority ?? "NORMAL"}`) })}
+                              />
+                              {c.status === "ESCALATED" && (
+                                <AlertTriangle className="me-auto size-3.5 shrink-0 text-destructive" aria-hidden />
+                              )}
+                            </div>
+                            {/* Third line: latest-message preview (DTO field verified in
+                                ConversationDTO.lastMessagePreview) — skipped when empty.
+                                Markdown markers are stripped: the preview is plain text,
+                                so **bold** fences would read as literal asterisks. */}
+                            {c.lastMessagePreview ? (
+                              <ItemDescription className="line-clamp-1 text-xs" dir="auto">
+                                {stripPreview(c.lastMessagePreview)}
+                              </ItemDescription>
+                            ) : null}
+                          </ItemContent>
+                        </button>
+                      </Item>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent>
+                      {/* Same handler as the row click; icon + key mirror the
+                          existing open-conversation affordances (appointments/
+                          lead sheet): MessageSquare flip-rtl + biz.leads.openConversation. */}
+                      <ContextMenuItem onSelect={() => onSelect(c.id)}>
+                        <MessageSquare className="flip-rtl" aria-hidden />
+                        {t("biz.leads.openConversation")}
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
+                </li>
+              </React.Fragment>
             ))}
           </ul>
         )}

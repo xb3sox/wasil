@@ -10,6 +10,7 @@ import { rateLimit, clientIp } from "@/lib/server/ratelimit";
 import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
 import { logError } from "@/lib/server/logger";
 import { isStaleWaTimestamp, markReplaySeen } from "@/lib/server/webhook-replay";
+import { stripBidiOverrides, sanitizeSenderName, truncateMessage } from "@/lib/sanitize";
 
 /**
  * WhatsApp Cloud API webhook (spec §11).
@@ -148,6 +149,13 @@ export async function POST(req: NextRequest) {
             // through to the cache + providerMessageId backstops.
             if (isStaleWaTimestamp(msg.timestamp)) continue;
             if (msg.type !== "text" || !msg.text?.body) continue;
+            /* ISSUE-127 C1: bidi/URL sanitation (lib/sanitize) — provider
+             * payloads bypass zod (signed Meta traffic, not client JSON), so
+             * this is the only text gate on the path: bidi overrides are
+             * stripped and an abuse cap mirrors Meta's own 4096-char text
+             * body limit. Legit traffic is never clipped — the cap only
+             * bounds oversized/forged bodies before persistence. */
+            const inboundText = truncateMessage(stripBidiOverrides(msg.text.body), 4096).text;
             // Idempotency: skip already-processed provider message ids
             const dupe = await db.message.findFirst({ where: { providerMessageId: msg.id } });
             if (dupe) continue;
@@ -183,6 +191,10 @@ export async function POST(req: NextRequest) {
             // from the same number lands on the SAME thread instead of
             // spawning a fresh conversation per message.
             const profileName = value?.contacts?.find((c) => c.wa_id === msg.from)?.profile?.name ?? null;
+            /* ISSUE-127 C1: bidi/URL sanitation (lib/sanitize) — sender
+             * display names are stripped of bidi + capped before they are
+             * stamped on the contact row (rendered in the staff inbox). */
+            const contactName = profileName === null ? null : sanitizeSenderName(profileName);
             let contact = await db.contact.findFirst({ where: { orgId: conn.orgId, phone } });
             if (!contact) {
               // Audit r2 (DB-7): the [orgId, phone] unique arbitrates two
@@ -190,7 +202,7 @@ export async function POST(req: NextRequest) {
               // re-fetches the winner's row instead of splitting the history.
               try {
                 contact = await db.contact.create({
-                  data: { orgId: conn.orgId, phone, name: profileName, channel: "WHATSAPP" },
+                  data: { orgId: conn.orgId, phone, name: contactName, channel: "WHATSAPP" },
                 });
               } catch (err) {
                 if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -234,7 +246,7 @@ export async function POST(req: NextRequest) {
                 agentId: agent.id,
                 conversationId,
                 channel: "WHATSAPP",
-                message: msg.text.body,
+                message: inboundText,
                 contactId: contact.id,
                 visitorId: null,
                 waMessageId: msg.id,

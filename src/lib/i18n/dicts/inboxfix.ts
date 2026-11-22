@@ -21,7 +21,8 @@ export const inboxfix = {
       ledgerCap: "أحدث 50 سجلًا",
       // WAVE-D audit additions
       moreActions: "إجراءات إضافية",
-      showAllCitations: "عرض جميع المصادر ({n})",
+      // showAllCitations retired (ISSUE-127 C1): MoreSourcesChip carries its
+      // own citationMore key in uifix.
     },
   },
   en: {
@@ -38,7 +39,8 @@ export const inboxfix = {
       ledgerCap: "Latest 50 records",
       // WAVE-D audit additions
       moreActions: "More actions",
-      showAllCitations: "Show all {n} citations",
+      // showAllCitations retired (ISSUE-127 C1): MoreSourcesChip carries its
+      // own citationMore key in uifix.
     },
   },
 } as const;

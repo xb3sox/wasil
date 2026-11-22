@@ -8,6 +8,7 @@ import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
 import { z } from "zod";
 import { parseBody } from "@/lib/server/http";
+import { stripBidiOverrides } from "@/lib/sanitize";
 
 async function getOrgConversation(orgId: string, id: string) {
   const conv = await db.conversation.findUnique({ where: { id } });
@@ -34,7 +35,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 const sendSchema = z.object({
-  content: z.string().min(1).max(4000),
+  /* ISSUE-127 C1: bidi/URL sanitation (lib/sanitize) — Trojan-Source
+   * overrides stripped BEFORE the length cap; the 4000-char rejection
+   * itself is unchanged (nothing is truncated that zod would reject). */
+  content: z.string().transform(stripBidiOverrides).pipe(z.string().min(1).max(4000)),
   asNote: z.boolean().optional(),
 });
 

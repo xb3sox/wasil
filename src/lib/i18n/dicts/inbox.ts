@@ -82,6 +82,13 @@ export const inbox = {
       toastPrioritySet: "تم تحديث الأولوية",
       toastAssignedTo: "أُسندت المحادثة إلى {name}",
       toastUnassigned: "تم إلغاء الإسناد",
+      // ISSUE-127 C1 — status filter tabs + list date groups + chat day separators.
+      // Latin "7" follows the dicts' pinned Latin-digits convention (ops.ts an.range7).
+      statusTabAll: "الكل",
+      groupToday: "اليوم",
+      groupYesterday: "أمس",
+      groupPrev7: "آخر 7 أيام",
+      groupEarlier: "أقدم",
       contact: "جهة الاتصال",
       contactCreated: "أُنشئت المحادثة",
       composerPh: "اكتب ردك…",
@@ -255,6 +262,12 @@ export const inbox = {
       toastPrioritySet: "Priority updated",
       toastAssignedTo: "Conversation assigned to {name}",
       toastUnassigned: "Assignment cleared",
+      // ISSUE-127 C1 — status filter tabs + list date groups + chat day separators
+      statusTabAll: "All",
+      groupToday: "Today",
+      groupYesterday: "Yesterday",
+      groupPrev7: "Previous 7 days",
+      groupEarlier: "Earlier",
       contact: "Contact",
       contactCreated: "Conversation created",
       composerPh: "Write your reply…",

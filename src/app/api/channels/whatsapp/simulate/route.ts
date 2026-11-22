@@ -8,10 +8,14 @@ import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engi
 import { assertMessageQuota } from "@/lib/server/usage";
 import { rateLimit } from "@/lib/server/ratelimit";
 import { API_ERROR_CODES } from "@/lib/types";
+import { stripBidiOverrides } from "@/lib/sanitize";
 
 const schema = z.object({
   from: z.string().regex(/^\+?\d{8,20}$/, "رقم غير صالح"),
-  text: z.string().min(1).max(2000),
+  /* ISSUE-127 C1: bidi/URL sanitation (lib/sanitize) — Trojan-Source
+   * overrides stripped BEFORE the length cap; the 2000-char rejection
+   * itself is unchanged (nothing is truncated that zod would reject). */
+  text: z.string().transform(stripBidiOverrides).pipe(z.string().min(1).max(2000)),
   // Audit r2 (FN-9): optional agent selection — multi-agent orgs can simulate
   // against a chosen ACTIVE agent instead of always the first-created one.
   agentId: z.string().max(64).optional(),
