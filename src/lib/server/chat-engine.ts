@@ -30,7 +30,7 @@ export interface ChatEngineParams {
   // marker (DB column is a free-form string) so retention/ops can target these
   // rows; the retention sweep already ages them by lastMessageAt, the channel
   // just makes them filterable.
-  channel: "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND" | "API";
+  channel: "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND" | "API" | "EMAIL";
   message: string;
   contactId?: string | null;
   waMessageId?: string | null;

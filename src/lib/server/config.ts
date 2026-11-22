@@ -31,6 +31,11 @@ const envSchema = z.object({
   // webhooks (F-21: previously read directly from process.env, bypassing
   // this schema; it is fail-closed 503 when unset, so optional here).
   WHATSAPP_APP_SECRET: z.string().min(1).optional(),
+  // Email support channel — HMAC verification key for the provider-agnostic
+  // inbound webhook (POST /api/webhooks/email). Same law as the WhatsApp
+  // secret above: unset = the webhook refuses ingestion (404 in prod, 503
+  // elsewhere), so optional here. The OUTBOUND side rides RESEND_API_KEY.
+  EMAIL_WEBHOOK_SECRET: z.string().min(1).optional(),
   // ISSUE-034: boot-time schema push opt-in. Default OFF — the destructive
   // `prisma db push --accept-data-loss` no longer runs on every container
   // boot; operators opt in explicitly (first-boot provisioning). When
@@ -140,6 +145,7 @@ export const REDIS_URL = env.REDIS_URL ?? "";
 export const CRON_SECRET = env.CRON_SECRET ?? "";
 export const TRUST_PROXY = env.TRUST_PROXY !== "false"; // default: trust our gateway
 export const WHATSAPP_APP_SECRET = env.WHATSAPP_APP_SECRET ?? "";
+export const EMAIL_WEBHOOK_SECRET = env.EMAIL_WEBHOOK_SECRET ?? "";
 
 export const STRIPE_SECRET_KEY = env.STRIPE_SECRET_KEY ?? "";
 export const STRIPE_WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET ?? "";

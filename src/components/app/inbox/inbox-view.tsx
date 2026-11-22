@@ -133,6 +133,9 @@ export function InboxView() {
     }
     if (channelF === "WIDGET") return rows.filter((c) => c.channel === "WIDGET");
     if (channelF === "WHATSAPP") return rows.filter((c) => c.channel === "WHATSAPP" || c.channel === "WHATSAPP_SIM");
+    // C4-a: EMAIL is a first-class channel filter value (server filter param
+    // already accepts the channel string verbatim — conversations/route.ts).
+    if (channelF === "EMAIL") return rows.filter((c) => c.channel === "EMAIL");
     return rows;
   }, [convs.data, channelF]);
 

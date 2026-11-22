@@ -18,7 +18,7 @@ import {
  * drain semantics.
  */
 
-/** WhatsApp AI-turn drain — the surface that motivated D38. */
+/** WhatsApp/EMAIL AI-turn drain — the surface that motivated D38. */
 async function handleChatTurn(payload: unknown): Promise<void> {
   const parsed = chatTurnPayloadSchema.safeParse(payload);
   if (!parsed.success) {
@@ -58,7 +58,10 @@ async function handleChatTurn(payload: unknown): Promise<void> {
       orgId: p.orgId,
       agentId: p.agentId,
       conversationId: p.conversationId,
-      channel: "WHATSAPP",
+      // WHATSAPP and EMAIL ride the identical durable-turn law — the payload's
+      // validated channel is passed through verbatim (the engine's branch points
+      // only special-case PLAYGROUND/WHATSAPP_SIM).
+      channel: p.channel,
       message: p.message,
       contactId: p.contactId,
       visitorId: null,

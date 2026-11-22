@@ -20,12 +20,15 @@ export type JobType = (typeof JOB_TYPES)[number];
  */
 export class PermanentJobError extends Error {}
 
-/** WhatsApp AI-turn drain (webhooks/whatsapp/route.ts enqueues; D38). */
+/** WhatsApp/EMAIL AI-turn drain (webhooks/{whatsapp,email}/route.ts enqueue; D38).
+ * `waMessageId` is the generic provider-message idempotency anchor (the engine's
+ * find-or-create key) — the EMAIL webhook passes the canonical bracket-stripped
+ * RFC-5322 Message-ID there. */
 export const chatTurnPayloadSchema = z.object({
   orgId: z.string().min(1),
   agentId: z.string().min(1),
   conversationId: z.string().min(1),
-  channel: z.literal("WHATSAPP"),
+  channel: z.enum(["WHATSAPP", "EMAIL"]),
   message: z.string().min(1),
   contactId: z.string().nullable(),
   visitorId: z.null(),

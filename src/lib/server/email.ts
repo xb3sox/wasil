@@ -78,7 +78,23 @@ export function tplTeamInvite(link: string, orgName: string, lang: "ar" | "en"):
   };
 }
 
-export async function sendEmail(to: string, tpl: MailTemplate): Promise<{ ok: boolean; mock: boolean; error?: string }> {
+/**
+ * Send a transactional email via the Resend REST API.
+ *
+ * `headers` (C4-a, email support channel) — OPTIONAL custom SMTP headers,
+ * threaded through to the provider JSON body verbatim. The email channel's
+ * reply path uses it for RFC-5322 threading (In-Reply-To / References) so a
+ * customer's mail client groups the reply with their original thread. Absent
+ * → byte-identical body to the previous behavior (auth flows pass nothing).
+ * Mock behavior is unchanged: without RESEND_API_KEY the send is logged as
+ * [email:mock] and returns { ok: true, mock: true } — headers included in the
+ * log line's subject context only, never fetched over the network.
+ */
+export async function sendEmail(
+  to: string,
+  tpl: MailTemplate,
+  headers?: Record<string, string>,
+): Promise<{ ok: boolean; mock: boolean; error?: string }> {
   if (!RESEND_API_KEY) {
     // Sandbox/dev mock — log the full message so local flows can complete.
     const linkMatch = tpl.text.match(/https?:\/\/\S+/);
@@ -89,7 +105,14 @@ export async function sendEmail(to: string, tpl: MailTemplate): Promise<{ ok: bo
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: EMAIL_FROM, to: [to], subject: tpl.subject, html: tpl.html, text: tpl.text }),
+      body: JSON.stringify({
+        from: EMAIL_FROM,
+        to: [to],
+        subject: tpl.subject,
+        html: tpl.html,
+        text: tpl.text,
+        ...(headers ? { headers } : {}),
+      }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {

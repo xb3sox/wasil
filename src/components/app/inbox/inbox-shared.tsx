@@ -6,10 +6,10 @@ import * as React from "react";
 import type { Channel, ConversationDTO, ConversationStatus, LabelColor, Priority } from "@/lib/types";
 import { fmtDayLabel, riyadhDayKey } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Flag, FlaskConical, MessageCircle, Monitor, Phone } from "lucide-react";
+import { Flag, FlaskConical, Mail, MessageCircle, Monitor, Phone } from "lucide-react";
 
 export type StatusFilter = "ALL" | ConversationStatus;
-export type ChannelFilter = "ALL" | "WIDGET" | "WHATSAPP";
+export type ChannelFilter = "ALL" | "WIDGET" | "WHATSAPP" | "EMAIL";
 /** ISSUE-122 — triage filters. Assignee filter: ALL | me | none | member id. */
 export type PriorityFilter = "ALL" | Priority;
 export type AssigneeFilter = "ALL" | "me" | "none" | (string & {});
@@ -82,19 +82,22 @@ export function LabelDots({ labels, a11y }: { labels: ConversationDTO["labels"];
 
 export function ChannelIcon({ channel, className }: { channel: Channel; className?: string }) {
   // WAVE-D: WhatsApp channels get their own glyph (Phone) + tint instead of
-  // blending into the generic MessageCircle fallback.
+  // blending into the generic MessageCircle fallback. C4-a: EMAIL gets the
+  // Mail glyph — the one channel whose real-world affordance IS an envelope.
   if (channel === "WHATSAPP" || channel === "WHATSAPP_SIM") {
     return <Phone className={cn("size-3.5 shrink-0 text-success", className)} aria-hidden />;
   }
   const cls = cn("size-3.5 shrink-0 text-muted-foreground", className);
   if (channel === "WIDGET") return <Monitor className={cls} aria-hidden />;
   if (channel === "PLAYGROUND") return <FlaskConical className={cls} aria-hidden />;
+  if (channel === "EMAIL") return <Mail className={cls} aria-hidden />;
   return <MessageCircle className={cls} aria-hidden />;
 }
 
 export function channelLabelKey(channel: Channel): string {
   if (channel === "WIDGET") return "inbox.channelWidget";
   if (channel === "PLAYGROUND") return "inbox.channelPlayground";
+  if (channel === "EMAIL") return "inbox.channelEmail";
   return "inbox.channelWhatsapp";
 }
 

@@ -5,10 +5,11 @@ import { requireAuth } from "@/lib/server/guard";
 import { toMessageDTO } from "@/lib/server/serialize";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { rateLimit } from "@/lib/server/ratelimit";
-import { API_ERROR_CODES } from "@/lib/types";
+import { API_ERROR_CODES, MESSAGES_PAGE_SIZE } from "@/lib/types";
 import { z } from "zod";
 import { parseBody } from "@/lib/server/http";
 import { stripBidiOverrides } from "@/lib/sanitize";
+import { deliverStaffReplyEmail } from "@/lib/server/email-channel";
 
 async function getOrgConversation(orgId: string, id: string) {
   const conv = await db.conversation.findUnique({ where: { id } });
@@ -16,19 +17,61 @@ async function getOrgConversation(orgId: string, id: string) {
   return conv;
 }
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireAuth("SUPPORT_AGENT");
     const { id } = await params;
     await getOrgConversation(ctx.orgId, id);
+
+    /* C4-b — cursor pagination ("load older"). `before` is the id of the
+     * OLDEST message the caller holds; the page returned is everything
+     * strictly older, same DESC scan as the newest window. The cursor is an
+     * id (not a raw timestamp) because the caller always holds a message to
+     * point at, and the server resolves it to the (createdAt, id) keyset
+     * tuple the composite [conversationId, createdAt] index serves — the id
+     * leg is the tiebreak that makes the order TOTAL (webhook bursts share
+     * createdAt; timestamps alone would let pages overlap or skip). */
+    const sp = req.nextUrl.searchParams;
+    const parsed = z
+      .object({ before: z.string().min(1).max(64).optional() })
+      .safeParse({ before: sp.get("before") ?? undefined });
+    if (!parsed.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "مؤشر ترقيم غير صالح", 400);
+    const { before } = parsed.data;
+
+    let keyset: { createdAt: Date; id: string } | null = null;
+    if (before) {
+      const anchor = await db.message.findUnique({
+        where: { id: before },
+        select: { id: true, createdAt: true, conversationId: true },
+      });
+      /* Unknown id, or an id belonging to ANOTHER conversation (stale client
+       * cursor / cross-thread probe): 400, not an empty hasMore:false page —
+       * an empty page would make the transcript silently declare "beginning
+       * of history reached", the exact quiet-data-hiding C4-b exists to fix. */
+      if (!anchor || anchor.conversationId !== id) {
+        throw new HttpError(API_ERROR_CODES.VALIDATION, "مؤشر ترقيم غير صالح لهذه المحادثة", 400);
+      }
+      keyset = { createdAt: anchor.createdAt, id: anchor.id };
+    }
+
     // Newest window, chronologically ordered — "asc" + take returned the
     // OLDEST 300, silently hiding the most recent turns of long threads.
-    const messages = await db.message.findMany({
-      where: { conversationId: id },
-      orderBy: { createdAt: "desc" },
-      take: 300,
+    const rows = await db.message.findMany({
+      where: {
+        conversationId: id,
+        ...(keyset
+          ? { OR: [{ createdAt: { lt: keyset.createdAt } }, { createdAt: keyset.createdAt, id: { lt: keyset.id } }] }
+          : {}),
+      },
+      // Secondary id key completes the total order (see cursor note) — it
+      // also makes the no-cursor newest window deterministic across calls.
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      // take+1 probe: hasMore without a second COUNT query (list-route pattern).
+      take: MESSAGES_PAGE_SIZE + 1,
     });
-    return jsonOk(messages.reverse().map(toMessageDTO));
+    const hasMore = rows.length > MESSAGES_PAGE_SIZE;
+    const page = (hasMore ? rows.slice(0, MESSAGES_PAGE_SIZE) : rows).reverse();
+    return jsonOk({ messages: page.map(toMessageDTO), hasMore });
   } catch (e) {
     return handleApiError(e);
   }
@@ -98,6 +141,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return created;
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.CONVERSATION_TAKEOVER, resourceRef: id, metadata: { via: "reply" } });
+    /* ISSUE-127 C4 — EMAIL channel outbound: a staff reply on an EMAIL thread
+     * is delivered via Resend (RFC-5322 threading headers, mock in sandbox —
+     * deliverStaffReplyEmail never throws; its [email:mock] outcome is the
+     * honesty trail). Fire-and-forget: the reply row already committed, the
+     * delivery result rides the email.ts contract, not this response. */
+    if (conv.channel === "EMAIL") {
+      void deliverStaffReplyEmail({ orgId: ctx.orgId, conversationId: id, text: content });
+    }
     return jsonOk(toMessageDTO(msg), { status: 201 });
   } catch (e) {
     return handleApiError(e);

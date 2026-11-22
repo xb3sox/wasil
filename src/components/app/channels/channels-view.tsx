@@ -1,5 +1,6 @@
 "use client";
-// Channels — website widget (snippet, copy, live preview) + WhatsApp Business (connect, simulator, disconnect).
+// Channels — website widget (snippet, copy, live preview) + WhatsApp Business
+// (connect, simulator, disconnect) + Email support (env-gated webhook card, C4-a).
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -60,6 +61,7 @@ export function ChannelsView() {
       <div className="grid gap-4 lg:grid-cols-2">
         <WebsiteCard agentsQ={agentsQ} />
         <WhatsappCard canAdmin={canAdmin} channelsQ={channelsQ} />
+        <EmailCard />
       </div>
     </div>
   );
@@ -241,6 +243,131 @@ function WebsiteCard({ agentsQ }: { agentsQ: UseQueryResult<AgentDTO[], Error> }
           ) : null}
         </div>
       )}
+    </SectionCard>
+  );
+}
+
+/* ─────────────────────────── Email support (C4-a) ─────────────────────────── */
+
+/**
+ * The Email channel is ENV-WIRED, not row-wired: there is no connect form
+ * because there is nothing per-org to store yet — the operator sets
+ * EMAIL_WEBHOOK_SECRET (inbound) + RESEND_API_KEY (outbound) and points their
+ * inbound-email provider at the webhook URL. The card therefore derives its
+ * state from the public /api/config booleans (server-side env truth — the
+ * secret itself never reaches the client) and shows the honest trinity:
+ *   connected            — secret + provider both set;
+ *   awaiting provider    — inbound live, outbound sandbox-mocked;
+ *   disconnected         — secret unset: the webhook refuses everything
+ *                          (404 in prod) until the setup steps are done.
+ */
+function EmailCard() {
+  const { t } = useI18n();
+  const [origin] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
+  // Same one-shot config fetch the overview uses for demoMode (staleTime:
+  // Infinity — env wiring changes only on redeploy).
+  const config = useQuery({ queryKey: ["config"], queryFn: () => api.config(), staleTime: Infinity });
+  const status = config.data?.emailChannel;
+
+  const webhookUrl = origin ? `${origin}/api/webhooks/email` : "";
+  const copyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(webhookUrl);
+      toast.success(t("common.success"), { description: t("ch.copiedToast") });
+    } catch {
+      toast.error(t("common.error"));
+    }
+  };
+
+  const connected = status?.webhookConfigured && status?.providerConfigured;
+  const inboundOnly = status?.webhookConfigured && !status?.providerConfigured;
+
+  return (
+    <SectionCard title={t("ch.email")} subtitle={t("ch.emailDesc")}>
+      <div className="flex flex-col gap-4">
+        {/* Status row — honest trinity (see component doc). While /api/config
+            loads, the row stays absent rather than flashing a wrong state. */}
+        {config.isLoading ? (
+          <Skeleton className="h-8 w-40 rounded-full" />
+        ) : config.isError ? null : connected ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status="CONNECTED" />
+          </div>
+        ) : inboundOnly ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status="PENDING" label={t("ch.emailPartial")} />
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status="DISCONNECTED" />
+          </div>
+        )}
+
+        {/* Webhook URL — the one integration datum this channel owns. Same
+            copy affordance grammar as the widget snippet block (dir=ltr code
+            chip + anchored copy button). */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">{t("ch.emailWebhookUrl")}</span>
+          <div className="relative" dir="ltr">
+            <pre
+              tabIndex={0}
+              aria-label={t("ch.emailWebhookAria")}
+              className="scroll-slim overflow-x-auto rounded-lg bg-muted p-3 pe-14 text-start text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <code>{webhookUrl || "…"}</code>
+            </pre>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute end-1.5 top-1.5 size-11 text-muted-foreground hover:text-foreground sm:size-9"
+              aria-label={t("ch.copyCode")}
+              disabled={!webhookUrl}
+              onClick={copyUrl}
+            >
+              <Copy aria-hidden />
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t("ch.emailWebhookHint")}</p>
+        </div>
+
+        {/* Setup steps — shown whenever the channel is not fully connected
+            (the secret step stays visible even with outbound live, because
+            inbound is the prerequisite that gates everything). */}
+        {!config.isLoading && !config.isError && !connected ? (
+          <div className="rounded-xl border p-4">
+            <h3 className="text-sm font-semibold">{t("ch.emailSetupTitle")}</h3>
+            <ol className="mt-2 flex flex-col gap-2 text-xs leading-relaxed text-muted-foreground">
+              <li>{t("ch.emailSetup1")}</li>
+              <li>{t("ch.emailSetup2")}</li>
+              <li>{t("ch.emailSetup3")}</li>
+            </ol>
+          </div>
+        ) : null}
+
+        {/* How it works + routing honesty — always visible (the channel's
+            product contract, not just setup noise). */}
+        <div className="rounded-xl border p-4">
+          <h3 className="text-sm font-semibold">{t("ch.emailHowTitle")}</h3>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("ch.emailHow")}</p>
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{t("ch.emailRoutingNote")}</p>
+        </div>
+
+        {/* Sandbox banner — the WhatsApp card's honesty grammar: outbound is
+            provider-gated; without Resend the replies are logged, not sent. */}
+        {!config.isLoading && !config.isError && !status?.providerConfigured ? (
+          <Alert className="border-dashed">
+            <FlaskConical aria-hidden />
+            <AlertDescription className="text-xs leading-relaxed">
+              {t("ch.emailSandboxBanner")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {config.isError ? (
+          // DS-03 rule: query-level failure renders the shared ErrRetry.
+          <ErrRetry onRetry={() => config.refetch()} errorMessage={errorMessage(config.error)} className="py-6" />
+        ) : null}
+      </div>
     </SectionCard>
   );
 }

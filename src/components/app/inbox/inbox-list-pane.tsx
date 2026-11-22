@@ -341,6 +341,7 @@ export function InboxListPane({
             <SelectItem value="ALL">{t("inbox.channelAll")}</SelectItem>
             <SelectItem value="WIDGET">{t("inbox.channelWidget")}</SelectItem>
             <SelectItem value="WHATSAPP">{t("inbox.channelWhatsapp")}</SelectItem>
+            <SelectItem value="EMAIL">{t("inbox.channelEmail")}</SelectItem>
           </SelectContent>
         </Select>
         {/* ISSUE-122 triage filters — server-side, so they paginate correctly

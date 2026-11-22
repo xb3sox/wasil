@@ -24,7 +24,7 @@ import { db } from "@/lib/db";
  *   agent_published                — a publish that minted a NEW AgentVersion
  *   widget_installed               — org's first widget session from an embed
  *   first_live_conversation        — org's first live conversation (any live channel:
- *                                    WIDGET / WHATSAPP / API — see noteLiveConversationCreated)
+ *                                    WIDGET / WHATSAPP / API / EMAIL — see noteLiveConversationCreated)
  *   handoff_requested              — AI-initiated escalation (pairs w/ escalated)
  *   handoff_accepted               — staff takeover committed
  *   handoff_completed              — a human-handled thread resolved
@@ -67,7 +67,7 @@ export async function isFirstOccurrence(orgId: string, eventType: string): Promi
 }
 
 /** Channels whose conversation rows count as LIVE for the product funnels. */
-const LIVE_CONVERSATION_CHANNELS = new Set(["WIDGET", "WHATSAPP", "API"]);
+const LIVE_CONVERSATION_CHANNELS = new Set(["WIDGET", "WHATSAPP", "API", "EMAIL"]);
 
 /**
  * Live-conversation creation marker (final-audit fix): every conversation row

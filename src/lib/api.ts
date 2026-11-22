@@ -5,7 +5,7 @@ import type { MissionSnapshot } from "./mission/schema";
 import type {
   AgentDTO, AgentVersionSummaryDTO, AnalyticsOverview, AnalyticsRange, AppointmentDTO, AuditDTO, AuthUser,
   ApiKeyDTO, AssigneeDTO, ChannelDTO, Citation, ContactDTO, ContactDetailDTO, ConversationDTO, InviteDTO, KnowledgeSourceDTO, LabelColor, LabelDTO, LeadDTO,
-  MeResponse, MembershipDTO, MessageDTO, NotificationDTO, OnboardingStep, PlatformOverview, PlanId, Priority, TeamMemberDTO,
+  MeResponse, MembershipDTO, MessageDTO, MessagesPageDTO, NotificationDTO, OnboardingStep, PlatformOverview, PlanId, Priority, TeamMemberDTO,
   UsageRecordDTO, UsageSummary, WebhookEndpointDTO, WebhookEvent,
 } from "./types";
 import type { BillingMode } from "./plans";
@@ -232,6 +232,14 @@ const listConversationsPage = (params?: { status?: string; channel?: string; age
   return get<{ conversations: ConversationDTO[]; hasMore: boolean }>(`/api/conversations${qs ? `?${qs}` : ""}`, { signal: params?.signal });
 };
 
+// C4-b — transcript page fetch (cursor pagination): no `before` = newest
+// window + hasMore; `before` (a message id the caller already holds) = one
+// page of strictly OLDER messages + hasMore, same chronological order.
+const listMessagesPage = (id: string, before?: string) =>
+  get<MessagesPageDTO>(
+    `/api/conversations/${id}/messages${before ? `?before=${encodeURIComponent(before)}` : ""}`,
+  );
+
 const listLeadsPage = (params?: { status?: string; q?: string; offset?: number; conversationId?: string }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
@@ -268,7 +276,13 @@ const listKnowledgePage = (params?: { agentId?: string; signal?: AbortSignal }) 
 // ───────────────────────── Auth / Org ─────────────────────────
 
 export const api = {
-  config: () => get<{ demoMode: boolean }>("/api/config"),
+  // C4-a: emailChannel = the EMAIL support channel's honest wiring booleans
+  // (webhook secret set / outbound provider set) — no secret values, ever.
+  config: () =>
+    get<{
+      demoMode: boolean;
+      emailChannel: { webhookConfigured: boolean; providerConfigured: boolean };
+    }>("/api/config"),
   auth: {
     me: () => get<MeResponse>("/api/auth/me"),
     login: async (email: string, password: string, code?: string) => {
@@ -374,7 +388,12 @@ export const api = {
       listConversationsPage(params).then((p) => p.conversations),
     listPage: listConversationsPage,
     get: (id: string) => get<ConversationDTO>(`/api/conversations/${id}`),
-    messages: (id: string) => get<MessageDTO[]>(`/api/conversations/${id}/messages`),
+    /** Newest-window view (C4-b): unwraps the page envelope so the inbox's
+     *  polling query keeps its MessageDTO[] contract. Use {@link messagesPage}
+     *  when you need `hasMore` or a `before` cursor page. */
+    messages: (id: string) => listMessagesPage(id).then((p) => p.messages),
+    /** C4-b — cursor pagination ("load older"): see listMessagesPage. */
+    messagesPage: listMessagesPage,
     send: (id: string, data: { content: string; asNote?: boolean }) =>
       post<MessageDTO>(`/api/conversations/${id}/messages`, data),
     assign: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/assign`),

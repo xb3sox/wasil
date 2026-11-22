@@ -1,17 +1,21 @@
 "use client";
 // Inbox pane 2 — chat (header, message thread, banners, composer).
-// Presentational: state/queries/mutations live in InboxView and arrive as props.
+// Presentational: state/queries/mutations live in InboxView and arrive as
+// props — with ONE deliberate exception (C4-b): the "load older" cursor pages
+// are pane-local, because the orchestrator's query owns only the newest
+// 300-message window and the two sources must merge (see the memory block
+// inside the component for why a naive prepend would leak holes).
 
 import * as React from "react";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
-import { errorMessage } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { riyadhDayKey } from "@/lib/format";
-import type { ConversationDTO, ConversationStatus, MessageDTO } from "@/lib/types";
+import { MESSAGES_PAGE_SIZE, type ConversationDTO, type ConversationStatus, type MessageDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
-  AlertTriangle, ArrowLeft, Bot, CheckCircle2, Info, MessagesSquare, MoreVertical, RotateCcw, Send,
+  AlertTriangle, ArrowLeft, Bot, CheckCircle2, History, Info, MessagesSquare, MoreVertical, RotateCcw, Send,
   UserCheck, WandSparkles,
 } from "lucide-react";
 import {
@@ -40,6 +44,35 @@ import {
 
 // Composer auto-grow ceiling — 5 rows of text-sm (5 × 20px lines + 16px padding).
 const COMPOSER_MAX_H = 116;
+
+/** (createdAt, id) ascending — mirrors the messages route's total order
+ * (createdAt DESC + id DESC, reversed back to chronological). ISO-8601
+ * strings compare lexicographically = chronologically; the id leg is the
+ * tiebreak for same-millisecond inserts (see the route's cursor note). */
+function byAgeAsc(a: MessageDTO, b: MessageDTO) {
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Pure fold of `items` into the per-conversation transcript memory (upsert
+ *  by id). Returns the SAME state object when nothing changed so memoized
+ *  consumers skip re-rendering on no-op updates. */
+function foldMessages(
+  prev: { convId: string | null; byId: Map<string, MessageDTO> } | null,
+  convId: string,
+  items: MessageDTO[],
+) {
+  if (!prev || prev.convId !== convId) return prev;
+  const next = new Map(prev.byId);
+  let mutated = false;
+  for (const m of items) {
+    if (next.get(m.id) !== m) {
+      next.set(m.id, m);
+      mutated = true;
+    }
+  }
+  return mutated ? { convId, byId: next } : prev;
+}
 
 export function InboxChatPane({
   pane,
@@ -93,14 +126,105 @@ export function InboxChatPane({
   const showTakeover = canAgent && (status === "ESCALATED" || status === "AI_HANDLING");
   const showHumanActions = canAgent && status === "HUMAN_HANDLING";
 
+  /* ── C4-b — transcript memory + "load older" pagination ────────────────────
+   *
+   * The orchestrator's msgsQ owns ONLY the newest MESSAGES_PAGE_SIZE window
+   * and re-fetches it on a ~4s poll. A naive [olderPages, ...window] render
+   * would leak holes: each new arrival advances the window start past a
+   * message that is neither in the window anymore nor in any older page —
+   * it would silently vanish mid-transcript (the exact "quiet data hiding"
+   * this feature fixes). So the pane folds BOTH sources into one id-keyed
+   * memory: messages only ever APPEND (arrival) or PREPEND (older page),
+   * never disappear, and the rendered list is the sorted memory. */
+  const [memory, setMemory] = React.useState<{ convId: string | null; byId: Map<string, MessageDTO> } | null>(null);
+  // Conversation switch (and first mount): fresh, empty memory for the id.
+  // Declared BEFORE the fold effect so its updater always lands first.
+  React.useEffect(() => {
+    setMemory((prev) => (prev?.convId === selectedId ? prev : { convId: selectedId, byId: new Map() }));
+  }, [selectedId]);
+  // Every window poll (and refetch) folds into memory — new arrivals append,
+  // refreshes identity-replace (deliveryStatus flips and the like).
+  React.useEffect(() => {
+    if (!selectedId || messages.length === 0) return;
+    setMemory((prev) => foldMessages(prev, selectedId, messages));
+  }, [messages, selectedId]);
+
+  /* "Load older" state, scoped to the conversation it belongs to (a switch
+   * orphans it until the reset below; a revisit re-arms the affordance).
+   * hasMore: null = never probed — the chip then shows on the full-window
+   * heuristic; once probed it is the server's exact answer. */
+  const [olderState, setOlderState] = React.useState<{
+    convId: string;
+    loading: boolean;
+    hasMore: boolean | null;
+  } | null>(null);
+  React.useEffect(() => {
+    setOlderState(null);
+  }, [selectedId]);
+
+  // Latest selection for the async load callback — a page that lands after a
+  // conversation switch must be dropped (same guard pattern as InboxView's
+  // mutations).
+  const selectedIdRef = React.useRef(selectedId);
+  React.useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  const olderInfo = olderState && olderState.convId === selectedId ? olderState : null;
+  const canLoadOlder = olderInfo
+    ? olderInfo.hasMore !== false // probed: exact; during the first probe the chip stays (spinner)
+    : messages.length >= MESSAGES_PAGE_SIZE; // unprobed: a full window ⇒ possible older history
+
+  /* The rendered transcript = memory values in the server's total order, so
+   * prepended older pages and polled window refreshes merge without holes
+   * or duplicates. Falls back to the raw window while memory re-keys on a
+   * conversation switch (one render at most). */
+  const transcript = React.useMemo(() => {
+    if (!memory || memory.convId !== selectedId) return messages;
+    const list = [...memory.byId.values()];
+    if (list.length > 1) list.sort(byAgeAsc);
+    return list;
+  }, [memory, messages, selectedId]);
+
+  // C4-b — fetch one page of strictly-older messages and PREPEND it. No-jump
+  // is owned by MessageScrollerViewport's preserveScrollOnPrepend (its
+  // MutationObserver re-anchors the first visible message after any content
+  // mutation); React keys (message ids) keep the old DOM nodes stable so the
+  // scroller's first-child bookkeeping sees a true prepend.
+  const loadOlder = () => {
+    if (!selectedId || olderInfo?.loading) return;
+    const cursor = transcript[0]?.id; // the OLDEST message we hold
+    if (!cursor) return;
+    const convAtCall = selectedId;
+    const hadMore = olderInfo?.hasMore ?? null;
+    setOlderState({ convId: convAtCall, loading: true, hasMore: hadMore });
+    api.conversations
+      .messagesPage(convAtCall, cursor)
+      .then((page) => {
+        // Switched conversations mid-flight — drop the page (the memory for
+        // the new conversation must not absorb the old thread's history).
+        if (selectedIdRef.current !== convAtCall) return;
+        setMemory((prev) => foldMessages(prev, convAtCall, page.messages));
+        setOlderState({ convId: convAtCall, loading: false, hasMore: page.hasMore });
+      })
+      .catch((err: unknown) => {
+        if (selectedIdRef.current !== convAtCall) return;
+        // Keep the prior hasMore (unknown stays optimistic-true) so the chip
+        // remains armed for the retry; the failure is toasted, never silent.
+        setOlderState({ convId: convAtCall, loading: false, hasMore: hadMore ?? true });
+        toast.error(t("common.error"), { description: errorMessage(err) });
+      });
+  };
+
   /* ISSUE-127 C1 — day separators (assistant-ui pattern): a hairline chip
      where a message opens a new Riyadh calendar day. Day-keys are immutable
-     per message, so the memo keys on the messages array alone; the LABEL
-     (Today / Yesterday / date) resolves per render via dayChipLabel so a
-     thread left open across local midnight stays honest. */
+     per message, so the memo keys on the transcript array alone (C4-b: the
+     merged memory, not just the newest window); the LABEL (Today / Yesterday /
+     date) resolves per render via dayChipLabel so a thread left open across
+     local midnight stays honest. */
   const msgDays = React.useMemo(
-    () => messages.map((m) => ({ m, day: riyadhDayKey(m.createdAt) })),
-    [messages],
+    () => transcript.map((m) => ({ m, day: riyadhDayKey(m.createdAt) })),
+    [transcript],
   );
 
   // WAVE-D: per-message copy affordance — clipboard + one shared toast copy.
@@ -366,6 +490,15 @@ export function InboxChatPane({
                 role="log"
                 aria-live="polite"
                 aria-label={t("inbox.logLabel")}
+                // C4-b: the primitive's BUILT-IN measure-and-restore — after
+                // every content mutation it re-anchors the first visible
+                // message element (offsetTop captured at the previous
+                // mutation) by adjusting scrollTop, so PREPENDED older pages
+                // grow the transcript above without a visual jump. It defaults
+                // to true; passed explicitly because this pane now RELIES on
+                // it. (The Item's `scrollAnchor` prop is a different, unneeded
+                // mechanism: it pins NEWLY-APPENDED/stream-turn items.)
+                preserveScrollOnPrepend
               >
                 <MessageScrollerContent className="gap-2.5 p-4">
                   {msgsQ.isLoading ? (
@@ -431,11 +564,38 @@ export function InboxChatPane({
                       </React.Fragment>
                     ))
                   )}
-                  {conv?.status === "AI_HANDLING" && messages.at(-1)?.senderType === "VISITOR" && (
+                  {conv?.status === "AI_HANDLING" && transcript.at(-1)?.senderType === "VISITOR" && (
                     <TypingDots label={t("inbox.agentTyping")} />
                   )}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
+              {/* C4-b — "load older" affordance: a quiet ghost chip pinned to
+                  the transcript top while older history may exist. Overlay,
+                  NOT in-flow: content children stay untouched so the
+                  scroller's first-child prepend bookkeeping stays honest, and
+                  its own mount/unmount can never shift the transcript. */}
+              {canLoadOlder && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={loadOlder}
+                  disabled={olderInfo?.loading}
+                  aria-busy={olderInfo?.loading || undefined}
+                  // Centered via the same logical start-1/2 + RTL translate
+                  // grammar as the kit's scroll button and the dialogs. Fixed
+                  // height per breakpoint — the spinner↔icon swap causes no
+                  // size change (and as an overlay there is no layout to shift).
+                  className="absolute top-2 start-1/2 z-10 h-11 -translate-x-1/2 rounded-full border border-border/60 bg-background/85 px-4 text-2xs font-medium text-muted-foreground shadow-sm backdrop-blur hover:bg-muted hover:text-foreground rtl:translate-x-1/2 rtl:text-xs sm:h-9 sm:px-3.5"
+                >
+                  {olderInfo?.loading ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <History className="size-3.5" aria-hidden />
+                  )}
+                  {t("inbox.loadOlderMessages")}
+                </Button>
+              )}
               <MessageScrollerButton direction="end" className="size-11 sm:size-9" endLabel={t("common.jumpToEnd")} />
             </MessageScroller>
           </MessageScrollerProvider>

@@ -11,7 +11,7 @@ export type ResponseLength = "CONCISE" | "BALANCED" | "DETAILED";
 export type KnowledgeType = "PDF" | "TXT" | "MD" | "DOCX" | "CSV" | "JSON" | "URL" | "FAQ" | "TEXT";
 export type KnowledgeStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED";
 
-export type Channel = "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND";
+export type Channel = "WIDGET" | "WHATSAPP" | "WHATSAPP_SIM" | "PLAYGROUND" | "EMAIL";
 export type ConversationStatus = "OPEN" | "AI_HANDLING" | "ESCALATED" | "HUMAN_HANDLING" | "WAITING" | "RESOLVED";
 export type HandlingMode = "AI" | "HUMAN";
 /** Staff triage priority (ISSUE-122) — NORMAL is the backfilled default. */
@@ -270,6 +270,21 @@ export interface MessageDTO {
   createdAt: string;
 }
 
+/** C4-b — transcript page envelope (cursor pagination). GET
+ * /api/conversations/[id]/messages returns this for cursor AND no-cursor
+ * calls alike; `hasMore` says whether messages older than this page exist.
+ * The api client unwraps `.messages` for the inbox's newest-window query, so
+ * pre-C4-b array consumers keep working unchanged. */
+export interface MessagesPageDTO {
+  messages: MessageDTO[];
+  hasMore: boolean;
+}
+
+/** C4-b — transcript page size, shared by the messages route (Prisma `take`)
+ * and the inbox chat pane (its pre-fetch "window looks full → maybe older
+ * history" heuristic). One constant, no drift. */
+export const MESSAGES_PAGE_SIZE = 300;
+
 export interface MessageMeta {
   citations?: Citation[];
   tokens?: number;
@@ -298,6 +313,18 @@ export interface MessageMeta {
   csatLang?: "ar" | "en";
   /** On the captured visitor row: the rating the bare emoji mapped to. */
   csatRating?: "UP" | "DOWN";
+  /** Email channel threading state (C4-a) — stamped on every inbound EMAIL
+   *  visitor row by the webhook. `messageId` is the CANONICAL (bracket-stripped,
+   *  trimmed) provider message id — identical to the row's providerMessageId —
+   *  so an outbound reply can build In-Reply-To/References headers and a later
+   *  inbound can thread back onto this conversation. Subject rides along so the
+   *  reply's "Re:" line answers the customer's own subject. */
+  email?: {
+    messageId: string;
+    subject?: string;
+    inReplyTo?: string | null;
+    references?: string | null;
+  };
 }
 
 // ───────────────────────── Chatbase-parity additions ─────────────────────────

@@ -14,6 +14,7 @@ export const inbox = {
       channelWidget: "الموقع",
       channelWhatsapp: "واتساب",
       channelPlayground: "ساحة التجربة",
+      channelEmail: "البريد",
       guest: "زائر",
       empty: "لا محادثات مطابقة",
       emptyHint: "جرّب تغيير عوامل التصفية أو البحث بكلمات أخرى",
@@ -119,6 +120,9 @@ export const inbox = {
       suggestReply: "اقتراح رد بالذكاء",
       suggestReplyHint: "يكتب الوكيل ردًا مقترحًا في المربع — عدّله ثم أرسله بنفسك",
       loadMore: "تحميل المزيد",
+      // C4-b — transcript "load older" chip (cursor pagination): loads the
+      // page ABOVE the newest-300 window, pinned at the transcript top.
+      loadOlderMessages: "تحميل الرسائل الأقدم",
       // ISSUE-127 C2 — canned responses (composer picker + create dialog)
       cannedAria: "إدراج رد جاهز",
       cannedTitle: "الردود الجاهزة",
@@ -216,6 +220,7 @@ export const inbox = {
       channelWidget: "Website",
       channelWhatsapp: "WhatsApp",
       channelPlayground: "Playground",
+      channelEmail: "Email",
       guest: "Visitor",
       empty: "No matching conversations",
       emptyHint: "Try changing the filters or searching with different keywords",
@@ -320,6 +325,9 @@ export const inbox = {
       suggestReply: "Suggest AI reply",
       suggestReplyHint: "The agent drafts a reply in the composer — edit it, then send it yourself",
       loadMore: "Load more",
+      // C4-b — transcript "load older" chip (cursor pagination): loads the
+      // page ABOVE the newest-300 window, pinned at the transcript top.
+      loadOlderMessages: "Load older messages",
       // ISSUE-127 C2 — canned responses (composer picker + create dialog)
       cannedAria: "Insert a canned reply",
       cannedTitle: "Canned replies",
