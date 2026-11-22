@@ -32,10 +32,14 @@ styling is intentionally NOT preserved verbatim; structure/patterns are.
 
 - efferd + blocks.so registry payloads carry no machine-readable license
   field. Both sites publish the blocks freely via the shadcn registry
-  protocol. Before any production redistribution of WASIL source that still
-  contains unadapted scaffold files, confirm licensing on the registries'
-  sites and/or delete the reference scaffolds (they are not imported by any
-  shipped route).
-- The reference scaffolds under `src/components/` root (e.g. `dashboard.tsx`,
-  `pricing-section.tsx`) are dead code kept as pattern references; they can be
-  removed without functional impact.
+  protocol. The unadapted reference scaffolds they installed at
+  `src/components/` root (36 files: `dashboard.tsx`, `pricing-section.tsx`,
+  `nav-*`, `stats*`, …) were REMOVED in the P23 review pass (MS-32
+  remainingWork) after a transitive-reachability check proved zero imports
+  from shipped routes — the repo no longer redistributes their verbatim
+  code, only our re-authored derivatives (token grammar, Lucide icons, RTL
+  logical utilities, i18n), which are ours. `@tabler/icons-react` (pulled
+  in by the efferd payload, never used by shipped code) was dropped with
+  them.
+- chatcn scaffolds remain vendored at `src/components/ui/chatcn/` — MIT, and
+  actively imported by the shipped inbox, so they are not dead code.
