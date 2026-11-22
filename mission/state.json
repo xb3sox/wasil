@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-22T05:09:43.325Z",
+    "updatedAt": "2026-11-22T08:39:02.076Z",
     "updatedBy": "mission-reconcile",
-    "commit": "03275be"
+    "commit": "52a0f34"
   },
   "settings": {
     "staleDays": 45
@@ -506,6 +506,82 @@
           ],
           "blockerIds": [],
           "issue": "ISSUE-025"
+        },
+        {
+          "id": "MS-32",
+          "objective": "P23 block wave: shadcn/ecosystem blocks installed and re-authored through the token grammar — sidebar-07 shell, login-03/signup-03 auth with AI background, Chatwoot-benchmark omnichannel inbox, dashboard-3 analytics + stats-10 KPIs, features-6 bento, pricing-4 animated, integrations-4 tab, onboarding-01 checklist, chatcn free parts",
+          "status": "verified",
+          "owner": "agent",
+          "acceptanceCriteria": [
+            "All blocks installed via shadcn CLI from configured registries (@efferd, @blocks-so, @chatcn, official)",
+            "Customized kit files (ui/sidebar, sheet, chart, badge, lib/utils, login page) preserved — no clobbering",
+            "No new routes (signup stays ?mode=signup on /login)",
+            "Design laws hold: tokens only, Lucide only, RTL logical utilities, EN/AR i18n parity, no blue/purple",
+            "Inbox ships Chatwoot workflow: queues, assignments, labels, private notes, saved replies slash-menu",
+            "Analytics dashboard wired to real endpoints only — no mock series",
+            "bun run verify green (693 tests) + browser-verified EN/AR at 1440 and 390px"
+          ],
+          "tasks": [
+            {
+              "id": "MS-32-T1",
+              "title": "Registry setup + installs + scaffold compile fixes + AI auth background image",
+              "status": "done",
+              "evidenceIds": [
+                "EV-32-1"
+              ]
+            },
+            {
+              "id": "MS-32-T2",
+              "title": "Six expert integrations: sidebar-07 shell (1-a), auth split-screen (1-b), omnichannel inbox (1-c), dashboard-3/stats-10 analytics + overview + usage meter (1-d), features-6/pricing-4/integrations-4 (1-e), onboarding-01 checklist (1-f)",
+              "status": "done",
+              "evidenceIds": [
+                "EV-32-2"
+              ]
+            },
+            {
+              "id": "MS-32-T3",
+              "title": "Orchestrator verification + duplicate-onboarding fix (old ISSUE-110 checklist superseded by onboarding-01 card) + THIRD-PARTY notices",
+              "status": "done",
+              "evidenceIds": [
+                "EV-32-3"
+              ]
+            }
+          ],
+          "dependsOn": [
+            "MS-12"
+          ],
+          "evidence": [
+            {
+              "id": "EV-32-1",
+              "what": "components.json registries configured; sidebar-07/login-03/signup-03/@blocks-so/onboarding-01+stats-10/@efferd x4/@chatcn x5 installed; kit files restored from backup; scaffolds compile-clean; public/media/auth-bg.png generated (VLM-checked warm palette, no text/people)",
+              "result": "pass",
+              "at": "2026-11-22T08:40:00.000Z",
+              "environment": "sandbox",
+              "ref": "components.json"
+            },
+            {
+              "id": "EV-32-2",
+              "what": "Six integrations landed: inset sidebar rail (DOM-verified data-variant=inset, radius 20px, rail 50px collapsed), split-screen auth with measured scrims (4.9:1 brand row), inbox queues Mine/Unassigned/All with live server counts (assignment flip 0→1/15→14 verified), internal note posted, slash-menu canned insert verified, analytics 4-KPI sparkline row + 6 charts (VLM 9/10, no color violations), bento features + annual toggle (SAR ×10 derivation) + integrations tab on real API-keys/webhooks content, onboarding card on /api/onboarding real steps",
+              "result": "pass",
+              "at": "2026-11-22T08:45:00.000Z",
+              "environment": "sandbox",
+              "ref": "src/components/app;src/components/marketing"
+            },
+            {
+              "id": "EV-32-3",
+              "what": "bun run verify green (Test Files 63 passed | 1 skipped; Tests 693 passed | 2 todo); lint 0 errors; i18n 1909/1909 EN/AR parity; EN+AR browser pass at 1440+390 with zero horizontal overflow; old overview checklist removed in favor of onboarding-01 card (deep-link parity kept: STEP_META agentTab + wizard); docs/THIRD-PARTY.md created",
+              "result": "pass",
+              "at": "2026-11-22T08:50:00.000Z",
+              "environment": "sandbox",
+              "ref": "docs/THIRD-PARTY.md"
+            }
+          ],
+          "remainingWork": [
+            "Unadapted reference scaffolds at src/components root (dashboard.tsx etc.) are dead code kept as pattern refs — removable before production redistribution",
+            "efferd/blocks.so payloads carry no machine-readable license — confirm before redistributing source containing unadapted scaffolds"
+          ],
+          "blockerIds": [],
+          "issue": "ISSUE-127"
         }
       ]
     },
@@ -1970,6 +2046,12 @@
       "actor": "mission-reconcile",
       "event": "Verification stamp advanced to 03275be (full suite green)",
       "ref": "D28"
+    },
+    {
+      "at": "2026-11-22T08:39:02.076Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to 52a0f34 (full suite green)",
+      "ref": "D28"
     }
   ],
   "risks": [
@@ -2514,6 +2596,17 @@
       "commit": "03275be",
       "delivery": 77,
       "verification": 83,
+      "readiness": 60,
+      "evidenceConfidence": 84,
+      "blockersOpen": 7,
+      "testsPassed": 693,
+      "testsTotal": 695
+    },
+    {
+      "at": "2026-11-22T08:39:02.079Z",
+      "commit": "52a0f34",
+      "delivery": 78,
+      "verification": 84,
       "readiness": 60,
       "evidenceConfidence": 84,
       "blockersOpen": 7,
