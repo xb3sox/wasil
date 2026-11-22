@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { fmtSAR } from "@/lib/format";
 import { PLANS } from "@/lib/plans";
-import { Reveal, SECTION_WRAP, SectionHead, TILE_SURFACE } from "./shared";
+import { Reveal, SECTION_WRAP, SectionHead, IconTile, TILE_SURFACE } from "./shared";
 
 // REV-C R2: TRIAL leaves the grid — its card implied a perpetual free
 // plan and contradicted faqA6 (14 free days, then pause or pick). The
@@ -71,10 +71,15 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             primary CTA — the ladder's card CTAs directly below carry the
             signup action, so the strip now reads as a disclosure, not a
             second decision row. */}
-        <Reveal className="mt-10 flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/[0.04] px-6 py-5">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Timer className="size-5" aria-hidden />
-          </span>
+        {/* ISSUE-127 P18 (hairline tiers): border-primary/20 → /15 — the
+            note above cites final-cta's panel as the IDENTICAL grammar and
+            its hairline is /15; the /20 was a tier drift between the two
+            [0.04] tint panels. The icon square also now renders through the
+            shared IconTile (tile icons via the shared primitive) —
+            byte-identical output (size-10 rounded-xl chip, size-5 icon),
+            one source of truth. */}
+        <Reveal className="mt-10 flex items-center gap-3 rounded-2xl border border-primary/15 bg-primary/[0.04] px-6 py-5">
+          <IconTile icon={Timer} />
           <p className="text-sm font-semibold md:text-base">{t("landing.pricingTrialHead")}</p>
         </Reveal>
         {/* ISSUE-127 P9: the "Recommended" pick is a plain-text label in
@@ -147,7 +152,10 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                     {prevName ? (
                       <li className="flex items-start gap-2 text-sm">
                         <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                        <span className="font-semibold text-foreground">
+                        {/* ISSUE-127 P18: leading-relaxed joins the sibling
+                            checklist rows — this was the only bare-leading
+                            text-sm span in the list. */}
+                        <span className="leading-relaxed font-semibold text-foreground">
                           {t("landing.planEscalation", { plan: prevName })}
                         </span>
                       </li>
@@ -206,8 +214,19 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             (the row wraps gracefully between sm and xl where both clusters
             can't share a line). capSecurityTitle dropped — the chips are
             self-explanatory in this company. */}
-        <Reveal className="mt-8 border-t border-border/70 pt-6">
-          <div className="flex flex-col gap-4 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
+        {/* ISSUE-127 P18 (hairline tiers): /70 → /60 — this divider sits
+            directly on the section's paper ground, not on a card surface;
+            the /70 tier belongs to in-surface dividers (the plan checklists
+            above), while every on-section-ground divider page-wide (proof
+            rail, how-it-works rails) carries the /60 section tier. */}
+        <Reveal className="mt-8 border-t border-border/60 pt-6">
+          {/* ISSUE-127 P18: sm:flex was a dead class (the base `flex` already
+              applies) and flex-col was never overridden — the sm+ row never
+              flipped horizontal, so justify-between packed the two clusters
+              on the COLUMN axis and the documented start/end single-line
+              layout never rendered. sm:flex-row restores it (and wraps
+              gracefully between sm and xl, as the note below describes). */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             {/* Security + billing chips (REV-C R4 — moved from the showcase
                 section; verified facts, dict keys stay test-pinned). */}
             <div className="flex flex-wrap gap-2">

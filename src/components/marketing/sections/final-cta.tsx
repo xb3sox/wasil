@@ -22,11 +22,19 @@ export function FinalCta({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   /* No border-t: Faq (bg-muted band) directly precedes and its border-b
      already draws this joint — stacking both made the only 2px line on an
      otherwise 1px-joint page. */
+  /* ISSUE-127 P18: rhythm on-tier — py-16/md:py-24 like every standard
+     paper section (features, night-band); the 16/20 pair pre-dated the
+     tier system. The panel's own py-14/20 still carries the closer's
+     visual mass, so only the band clearance changes. */
   return (
-    <section className="py-16 md:py-20">
+    <section className="py-16 md:py-24">
       <div className={SECTION_WRAP}>
         <Reveal>
-          <div className="rounded-3xl border border-primary/15 bg-primary/[0.04] px-6 py-14 text-center md:py-20">
+          {/* ISSUE-127 P18: rounded-2xl — was the only rounded-3xl surface in
+              the marketing tree; the tier system is 2xl tiles / xl inner /
+              lg rows, and pricing's twin primary-tint strip (the [0.04]
+              language cited below) is already 2xl. */}
+          <div className="rounded-2xl border border-primary/15 bg-primary/[0.04] px-6 py-14 text-center md:py-20">
             {/* Display step up on md+; tracking-tight pairs with
                 rtl:tracking-normal per the type-scale law. */}
             <h2 className="text-3xl font-bold text-balance tracking-tight md:text-5xl rtl:tracking-normal">{t("landing.finalTitle")}</h2>

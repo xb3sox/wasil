@@ -146,8 +146,12 @@ export function Showcase() {
               so the mock shows only the flagship surface. P9 linkage: the
               hovered row on the left steers a ~200ms ease-out ring emphasis
               (widget/API rows) or the WA dim — the section's only motion,
-              hover-driven; no focusable elements (nothing is operable). */}
-          <Reveal delay={0.07} className="relative mx-auto mt-2 w-full max-w-md lg:mt-0 lg:max-w-none">
+              hover-driven; no focusable elements (nothing is operable).
+              ISSUE-127 P18: the stack's z-order scaffolding (relative/z-10
+              on the card, relative/z-20 on the fragment, relative on the
+              Reveal wrapper) retired with it — the two surfaces never
+              overlap, so the classes were dead. */}
+          <Reveal delay={0.07} className="mx-auto mt-2 w-full max-w-md lg:mt-0 lg:max-w-none">
             {/* The widget card — feature-ring (hero-adjacent showcase
                 surface), flat. The demo exchange is the section's OWN pair
                 (showWidgetQ/A — a payment-methods question, globally legible
@@ -155,7 +159,7 @@ export function Showcase() {
                 hero-console. */}
             <div
               className={cn(
-                "feature-ring relative z-10 rounded-2xl transition-[box-shadow,opacity] duration-200 ease-out",
+                "feature-ring rounded-2xl transition-[box-shadow,opacity] duration-200 ease-out",
                 // Widget row hovered → a brief primary ring steps up (no
                 // shadow, no scale jump).
                 active === 0 ? "ring-1 ring-primary/40" : "ring-1 ring-transparent",
@@ -202,7 +206,7 @@ export function Showcase() {
             <div
               dir="ltr"
               className={cn(
-                "relative z-20 mt-4 w-[80%] rounded-xl border bg-muted/60 p-3 font-mono text-xs leading-relaxed transition-[box-shadow,opacity] duration-200 ease-out",
+                "mt-4 w-[80%] rounded-xl border bg-muted/60 p-3 font-mono text-xs leading-relaxed transition-[box-shadow,opacity] duration-200 ease-out",
                 // API row hovered → the same brief primary ring the
                 // widget card gets.
                 active === 2 ? "ring-1 ring-primary/40" : "ring-1 ring-transparent",

@@ -28,7 +28,11 @@ export function SiteFooter() {
       <div className={cn(SECTION_WRAP, "py-12")}>
         <div className="grid gap-8 md:grid-cols-[1.4fr_1fr_1fr] md:gap-12">
           <div>
-            <p className="flex items-center gap-2.5 text-lg font-bold">
+            {/* ISSUE-127 P18: tracking-tight + rtl:tracking-normal — the same
+                type-scale pairing the header's identical brand lockup
+                (text-lg font-bold + BrandMark) carries; without it the EN
+                footer brand tracked wider than the header's twin. */}
+            <p className="flex items-center gap-2.5 text-lg font-bold tracking-tight rtl:tracking-normal">
               {/* Shared BrandMark — one logo component everywhere (ISSUE-048). */}
               <BrandMark size={30} rounded="rounded-lg" />
               {t("brand")}
@@ -41,10 +45,14 @@ export function SiteFooter() {
                 footer carried no contact path at all). Icon link for email
                 only — no fabricated WhatsApp number exists to link (WAVE-F:
                 the audit suggested wa.me; inventing a number violates the
-                honesty rule, so it is skipped). */}
+                honesty rule, so it is skipped).
+                ISSUE-127 P18: rounded-sm + the chrome focus recipe — this was
+                the only interactive element in the footer with no focus ring
+                (and no rounded clip for one); the recipe matches the column
+                links, the header pair, and the ISSUE-058 product law. */}
             <a
               href="mailto:sales@wasil.ai"
-              className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline sm:min-h-0"
+              className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-0"
             >
               <Mail className="size-4" aria-hidden />
               {t("landing.footerContact")}
@@ -111,8 +119,12 @@ export function SiteFooter() {
             already owns the page's last ask — two back-to-back conversion
             surfaces read as pressure, not closers. The footer's contact
             mailto (top of the left column) remains the quiet path. */}
-        {/* shadcn Separator — was a border-t on the row container. */}
-        <Separator className="mt-10" />
+        {/* shadcn Separator — was a border-t on the row container.
+            ISSUE-127 P18: bg-border/70 — the kit's bare bg-border renders
+            full-strength, heavier than both declared hairline tiers; /70
+            matches the page's internal-divider weight (comparison rows,
+            pricing checklists). */}
+        <Separator className="mt-10 bg-border/70" />
         {/* pb-16 (Quick-Wins): the third-party demo-widget FAB floats over
             the bottom-end corner and covers these links on mobile — the
             extra bottom room keeps the last row tappable. */}

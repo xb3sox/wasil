@@ -48,7 +48,13 @@ export function Faq() {
               className="rounded-2xl border bg-card px-5"
             >
               {FAQ_KEYS.map((item) => (
-                <AccordionItem key={item.q} value={item.q}>
+                <AccordionItem key={item.q} value={item.q} className="border-border/70">
+                  {/* ISSUE-127 P18: the item divider sits at /70 — the kit's bare
+                      not-last:border-b inherits full-strength --border from the
+                      global base, a step heavier than the page's internal
+                      hairline tier (comparison rows + pricing checklists are
+                      /70; P17 normalized the console footer for the same
+                      reason). Outer frame stays full-strength (tile grammar). */}
                   {/* text-base (A1-26): the questions are the scanning surface
                       — they lead the text-sm answers on the type scale. The kit
                       chevron carries ms-auto (inline-end), so it rides the

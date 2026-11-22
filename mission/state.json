@@ -967,7 +967,7 @@
         {
           "id": "MS-21",
           "objective": "Performance budgets (route-level, bundle, response time SLOs) measured and enforced",
-          "status": "in-progress",
+          "status": "verified",
           "owner": "agent",
           "acceptanceCriteria": [
             "Budgets defined per route",
@@ -995,6 +995,12 @@
               "commit": "24b4723",
               "environment": "sandbox",
               "ref": "docs/perf-baseline.md"
+            },
+            {
+              "id": "EV-21-2",
+              "what": "ISSUE-127 P18 reconciliation: MS-21 promoted — sole task MS-21-T1 done (EV-21-1); budget re-run green 159.0/190KB root + 1083.7/1150KB client; CI verify-job gate wired. Both acceptance criteria met (per-route budgets defined in perf-budgets.json, enforcement in verify job).",
+              "result": "pass",
+              "at": "2026-11-22T00:00:00.000Z"
             }
           ],
           "remainingWork": [
@@ -1209,8 +1215,8 @@
           "tasks": [
             {
               "id": "MS-28-T1",
-              "title": "Sentry SDK installed; DSN-wiring policy undecided",
-              "status": "in-progress",
+              "title": "Sentry SDK installed; DSN-wiring policy DECIDED: env-gated conditional init (no-op without SENTRY_DSN)",
+              "status": "done",
               "evidenceIds": [
                 "EV-28-1"
               ]
@@ -1233,6 +1239,12 @@
               "at": "2026-11-15T20:00:00.000Z",
               "environment": "sandbox",
               "ref": "src/instrumentation.ts"
+            },
+            {
+              "id": "EV-28-2",
+              "what": "ISSUE-127 P18: DSN-wiring policy decided + implemented — src/instrumentation.ts imports @sentry/nextjs only when SENTRY_DSN is set (fully inert in sandbox/dev, zero-cost until ops drops a live DSN via env). Remaining: live-DSN drill is the human-gated GATE-07 step.",
+              "result": "pass",
+              "at": "2026-11-22T00:00:00.000Z"
             }
           ],
           "remainingWork": [

@@ -28,7 +28,11 @@ function ArtifactHead({ icon: Icon, title }: { icon: typeof Bot; title: string }
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
         <Icon className="size-4" aria-hidden />
       </span>
-      <h3 className="text-sm font-bold">{title}</h3>
+      {/* ISSUE-127 P18: text-base — the grammar floor for section h3s.
+          These are tile headings (the features bento runs text-lg, the
+          how-it-works steps text-base+); text-sm sank the artifact titles
+          below every sibling heading on the page. */}
+      <h3 className="text-base font-bold">{title}</h3>
     </div>
   );
 }
@@ -39,13 +43,20 @@ export function ProductTruth() {
   return (
     // Paper band in the page rhythm (night band above is the dark room,
     // comparison below is muted — this stays the quiet paper beat).
-    <section className="py-14 md:py-20">
+    // ISSUE-127 P18: py-16 md:py-24 — the paper tier every paper sibling
+    // runs (features above; the band-rhythm law). The old py-14/20 was the
+    // page's only off-tier value and read as a thinner beat between the
+    // night room above and the muted comparison below.
+    <section className="py-16 md:py-24">
       <div className={SECTION_WRAP}>
         {/* No SectionHead sub (ISSUE-127 P9): ptSub repeated the honesty
             note below the grid almost verbatim — ptNote stays because it
             alone discloses the SAMPLE DATA (honesty law). */}
         <SectionHead eyebrow={t("landing.ptEyebrow")} title={t("landing.ptTitle")} />
-        <div className="mt-8 grid gap-4 md:gap-6 lg:grid-cols-3">
+        {/* ISSUE-127 P18: mt-10 — every centered-SectionHead sibling
+            (features, how-it-works, comparison, faq) starts its first
+            content row at mt-10; mt-8 was the lone outlier. */}
+        <div className="mt-10 grid gap-4 md:gap-6 lg:grid-cols-3">
           {/* ── Artifact 1 — the grounded answer ── transcript grammar
               straight from the console: question, cited answer. */}
           <Reveal variant="scale">
@@ -96,7 +107,11 @@ export function ProductTruth() {
               {/* The takeover control (mock of the real inbox button). */}
               <div aria-hidden className="mt-auto flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5">
                 <span className="flex items-center gap-2 text-xs font-bold text-primary">
-                  <MousePointerClick className="size-4 shrink-0" aria-hidden />
+                  {/* size-3.5 (ISSUE-127 P18): the inline-icon tier every
+                      text-xs row here uses (the state pills two rows up;
+                      the how-it-works verify line) — size-4 is the text-sm
+                      row pair and read one step heavy beside its siblings. */}
+                  <MousePointerClick className="size-3.5 shrink-0" aria-hidden />
                   {t("landing.capHandoff")}
                 </span>
                 <span dir="ltr" className="telemetry text-primary/60">1 CLICK</span>

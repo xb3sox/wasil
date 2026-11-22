@@ -194,7 +194,14 @@ export function NightBand() {
   const [active, setActive] = React.useState<number | null>(null);
   return (
     <section
-      className="relative overflow-hidden py-16 md:py-24"
+      // ISSUE-127 P18: py-16/24 → py-20/28 — the band is a MAJOR contrast
+      // beat (the page's one dark room) but sat a step below its two framing
+      // majors (how-it-works above, showcase below — both py-20/28), so the
+      // ink set piece read as the smallest of the three consecutive bands.
+      // Still NO border-y: the framing bands' own border-b / border-t draw
+      // both joints — adding a second pair would stack into the only 2px
+      // lines on an otherwise 1px-joint page (double-border law).
+      className="relative overflow-hidden py-20 md:py-28"
       style={{
         // The set piece's ink ramp (token pair, constant across the theme
         // toggle) — flat law: no radial wash, no glow, the dial and the

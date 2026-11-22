@@ -121,8 +121,10 @@ async function LegalPageInner({ section }: { section: "privacy" | "terms" }) {
           </div>
         </aside>
       </div>
-      {/* shadcn Separator — was a raw <hr>. */}
-      <Separator className="my-8" />
+      {/* shadcn Separator — was a raw <hr>. ISSUE-127 P18: bg-border/70
+          matches the internal-hairline tier (footer separator twin — kit
+          default bg-border renders one step heavy). */}
+      <Separator className="my-8 bg-border/70" />
       <Link href={otherHref} className={buttonVariants({ variant: "outline", className: "w-fit min-h-11" })}>
         {otherLabel}
       </Link>
