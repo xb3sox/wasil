@@ -9,14 +9,14 @@ import { errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { fmtDate, fmtDateTime, fmtPreferredTime, fmtRelative } from "@/lib/format";
 import type {
-  AppointmentDTO, AssigneeDTO, AuthUser, ConversationDTO, LabelColor, LabelDTO, LeadDTO, LeadStatus, Priority,
+  AppointmentDTO, AssigneeDTO, AuthUser, ConversationDTO, LabelColor, LabelDTO, LeadDTO, LeadStatus, MessageDTO, Priority,
 } from "@/lib/types";
 import { LABEL_COLORS, PRIORITIES } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
   AlertTriangle, ArrowLeft, Check, Copy, Info, Mail, MessageCircle, Phone, Plus, RotateCcw, Sparkles,
-  Tag, Trash2, UserCheck, UserPlus, X,
+  StickyNote, Tag, Trash2, UserCheck, UserPlus, X,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -24,9 +24,10 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Avatar, EmptyState, ErrRetry, SectionCard, Spinner, StatusBadge } from "@/components/shared/ui-bits";
-import { contactTitle, labelDotStyle, labelStyle } from "./inbox-shared";
+import { ChannelBadge, channelLabelKey, contactTitle, labelDotStyle, labelStyle } from "./inbox-shared";
 import { LeadCreateInline } from "./lead-create-inline";
 
 const LEAD_STATUSES: LeadStatus[] = ["NEW", "QUALIFIED", "CONTACTED", "CONVERTED", "LOST"];
@@ -48,11 +49,14 @@ export function InboxDetailsPane({
   apptsQ,
   canAgent,
   canManager,
-  actionMut,
   summaryMut,
   leadCreateMut,
   leadStatusMut,
   metaMut,
+  assignMut,
+  noteMut,
+  noteDraft,
+  setNoteDraft,
   labels,
   labelCreateMut,
   labelDeleteMut,
@@ -69,19 +73,22 @@ export function InboxDetailsPane({
   apptsQ: UseQueryResult<AppointmentDTO[], Error>;
   canAgent: boolean;
   canManager: boolean;
-  actionMut: UseMutationResult<
-    ConversationDTO,
-    Error,
-    { id: string; action: "takeover" | "resumeAi" | "resolve" | "assign"; ok: string }
-  >;
   summaryMut: UseMutationResult<{ summary: string; at: string }, Error, string>;
   leadCreateMut: UseMutationResult<LeadDTO, Error, { name: string; phone: string; interest: string }>;
   leadStatusMut: UseMutationResult<LeadDTO, Error, { id: string; status: LeadStatus }>;
   metaMut: UseMutationResult<
     ConversationDTO,
     Error,
-    { id: string; data: { priority?: Priority; assignedUserId?: string | null; labelIds?: string[] }; ok: string }
+    { id: string; data: { priority?: Priority; labelIds?: string[] }; ok: string }
   >;
+  /** P23 — Chatwoot-style assignment: flips assignedUserId AND emits the
+   *  SYSTEM activity row (assign-member route), so a handoff is visible in
+   *  the thread itself. assignedUserId: null = unassign. */
+  assignMut: UseMutationResult<ConversationDTO, Error, { id: string; assignedUserId: string | null }>;
+  /** P23 — details-pane private-notes composer (posts NOTE rows). */
+  noteMut: UseMutationResult<MessageDTO, Error, { id: string; content: string }>;
+  noteDraft: string;
+  setNoteDraft: React.Dispatch<React.SetStateAction<string>>;
   labels: LabelDTO[];
   labelCreateMut: UseMutationResult<LabelDTO, Error, { name: string; color: LabelColor }>;
   labelDeleteMut: UseMutationResult<{ ok: true }, Error, string>;
@@ -115,19 +122,24 @@ export function InboxDetailsPane({
   );
   const labelsBusy = metaMut.isPending && metaMut.variables?.id === conv?.id && !!metaMut.variables?.data.labelIds;
 
+  // P23 — post the note draft as a NOTE row (see the notes card below).
+  const addNote = () => {
+    const content = noteDraft.trim();
+    if (!conv || !content || noteMut.isPending) return;
+    noteMut.mutate({ id: conv.id, content });
+  };
+
   return (
     /* ── Pane 3: details ───────────────────────────────────────────────── */
     <aside
       className={cn(
-        // md: details REPLACES the chat pane as a wide sub-view (nothing on
-        // md could previously set pane="details" — the info button was
-        // md:hidden — so tablet users had no access to contact/lead info).
-        // ISSUE-095: the persistent third column needs ≥xl — at lg (1024–1279)
-        // list(320)+details(320) left the chat pane ~100px wide, and even at
-        // 1280 the chat header overflowed 54px UNDER this pane (actions
-        // painted beneath it, contact title collapsed to 0). Below xl the
-        // existing sub-view pattern keeps details reachable via the ⋯ menu.
-        "scroll-slim min-h-0 w-full shrink-0 flex-col overflow-y-auto border-s md:w-auto md:min-w-0 md:flex-1 xl:w-80 xl:flex-none",
+        // P23 layout: the pane root fills its slot in ALL THREE layouts
+        // (mobile details Sheet, md–xl sub-view wrapper, xl ResizablePanel) —
+        // the wrapper/panel owns the width now, so the old fixed xl:w-80 +
+        // md:flex-1 sizing is gone. Separators come from the Sheet chrome /
+        // the sub-view wrapper's lg:border-s / the xl ResizableHandle, so no
+        // border-s here either (it would double the divider).
+        "scroll-slim h-full min-h-0 w-full flex-col overflow-y-auto",
         pane === "details" ? "flex" : "hidden xl:flex",
       )}
       aria-label={t("inbox.details")}
@@ -196,6 +208,12 @@ export function InboxDetailsPane({
           {/* Contact */}
           <SectionCard title={t("inbox.contact")} contentClassName="flex flex-col gap-2 p-4">
             <p className="text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</p>
+            {/* P23 — omnichannel badge + channel name (the same token-tinted
+                chip the list rows + chat header render). */}
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <ChannelBadge channel={conv.channel} />
+              {t(channelLabelKey(conv.channel))}
+            </p>
             {conv.contactEmail && (
               <div className="flex items-center gap-1" dir="ltr">
                 <a
@@ -267,9 +285,11 @@ export function InboxDetailsPane({
             </Alert>
           )}
 
-          {/* Assignment — ISSUE-122: assign-to-member + unassign. The
-              assign-to-me quick button stays (one tap for the common case);
-              the Select covers everyone else, including "(you)". */}
+          {/* Assignment — P23: assign-to-member + unassign through the
+              assign-member route, so every handoff leaves the SYSTEM activity
+              trail in the thread. The assign-to-me quick button stays (one
+              tap for the common case); the Select covers everyone else,
+              including "(you)". */}
           <SectionCard title={t("inbox.assignment")} contentClassName="flex flex-col gap-2 p-4">
             {conv.assignedUserName ? (
               <p className="flex items-center gap-2 text-sm">
@@ -281,47 +301,30 @@ export function InboxDetailsPane({
             )}
             {canAgent ? (
               <div className="flex items-center gap-2">
-                {!conv.assignedUserName && (
+                {!conv.assignedUserName && me ? (
                   <Button
                     size="sm"
                     variant="outline"
                     className="shrink-0"
-                    disabled={actionMut.isPending}
-                    onClick={() =>
-                      actionMut.mutate({ id: conv.id, action: "assign", ok: t("inbox.toastAssigned") })
-                    }
+                    disabled={assignMut.isPending}
+                    onClick={() => assignMut.mutate({ id: conv.id, assignedUserId: me.id })}
                   >
                     <UserPlus aria-hidden />
                     {t("common.assignToMe")}
                   </Button>
-                )}
+                ) : null}
                 <Select
                   // A stale assignee (left the org / demoted to VIEWER) is not
                   // in the candidates list — synthesize their option so the
                   // Select still renders the current truth instead of blank.
                   value={conv.assignedUserId ?? "__none__"}
-                  onValueChange={(v) => {
-                    const next = v === "__none__" ? null : v;
-                    const name =
-                      next === null
-                        ? null
-                        : assignees.find((a) => a.id === next)?.name ??
-                          (next === conv.assignedUserId ? conv.assignedUserName ?? "" : "");
-                    metaMut.mutate({
-                      id: conv.id,
-                      data: { assignedUserId: next },
-                      ok:
-                        next === null
-                          ? t("inbox.toastUnassigned")
-                          : t("inbox.toastAssignedTo", { name: name || "" }),
-                    });
-                  }}
-                  disabled={metaMut.isPending}
+                  onValueChange={(v) =>
+                    assignMut.mutate({ id: conv.id, assignedUserId: v === "__none__" ? null : v })
+                  }
+                  disabled={assignMut.isPending}
                 >
                   <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.assignTo")}>
-                    {metaMut.isPending &&
-                    metaMut.variables?.id === conv.id &&
-                    "assignedUserId" in metaMut.variables.data ? (
+                    {assignMut.isPending && assignMut.variables?.id === conv.id ? (
                       <Spinner className="size-3" />
                     ) : null}
                     <SelectValue />
@@ -434,6 +437,53 @@ export function InboxDetailsPane({
               />
             ) : null}
           </SectionCard>
+
+          {/* P23 — private notes (staff-only side channel). Posts NOTE rows
+              through noteMut: the visitor widget NEVER renders them (messages
+              route excludes NOTE by contract) and the staff transcript styles
+              them as quiet warning-tinted bubbles. A dedicated draft, so an
+              in-flight note can never cross into the customer-facing
+              composer. */}
+          {canAgent ? (
+            <SectionCard
+              title={t("inbox.notesSection")}
+              subtitle={t("inbox.notesHint")}
+              contentClassName="flex flex-col gap-2 p-4"
+            >
+              <Textarea
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                dir="auto"
+                rows={3}
+                maxLength={2000}
+                placeholder={t("inbox.notePh")}
+                aria-label={t("inbox.notesSection")}
+                className="resize-none text-sm"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    addNote();
+                  }
+                }}
+              />
+              <div className="flex items-center justify-end">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="min-h-11 sm:min-h-8"
+                  disabled={!noteDraft.trim() || noteMut.isPending}
+                  onClick={addNote}
+                >
+                  {noteMut.isPending && noteMut.variables?.id === conv.id ? (
+                    <Spinner className="size-4" />
+                  ) : (
+                    <StickyNote aria-hidden />
+                  )}
+                  {t("inbox.sendNote")}
+                </Button>
+              </div>
+            </SectionCard>
+          ) : null}
 
           {/* Lead */}
           <SectionCard title={t("inbox.leadSection")} contentClassName="p-4">

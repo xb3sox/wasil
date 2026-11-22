@@ -1,5 +1,5 @@
 "use client";
-// Overview dashboard — greeting, onboarding checklist, KPIs, charts, recent conversations, quick actions.
+// Overview dashboard — greeting, KPIs, charts, recent conversations, quick actions. (P23: onboarding checklist moved to view-host card.)
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -7,25 +7,22 @@ import {
 } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import {
-  AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, CheckCircle2, Circle, CircleHelp, Coins, EyeOff,
+  AlertTriangle, BookOpen, Bot, CalendarCheck, CalendarDays, Coins,
   Inbox, MessageSquare, Sparkles, Target, UserPlus, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { chartToken } from "@/lib/chart-config";
+import { riyadhDayKey } from "@/lib/tz";
 import { api, errorMessage } from "@/lib/api";
-import { useApp, can, type View } from "@/lib/store";
+import { useApp, can } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { fmtCost, fmtDayLabel, fmtNumber, fmtRelative, percent } from "@/lib/format";
 import { Avatar, EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, STATUS_DOT, destructiveDialogAction } from "@/components/shared/ui-bits";
-import { StatCard } from "@/components/shared/stat-card";
+import { KpiTile, pctDelta, ppDelta } from "@/components/app/analytics/kpi-tile";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
-// Single source of truth for view→role gating: shell/nav-config (the same map
-// that drives sidebar filtering + deep-link guards — no drift).
-import { MIN_ROLE_BY_VIEW } from "@/components/app/shell/nav-config";
 
 // Chart series config (shadcn chart kit) — labels follow the UI language and
 // colors resolve via ChartStyle-injected `--color-<key>` tokens; the palette
@@ -35,49 +32,6 @@ const TICK = { fontSize: 11, fill: "var(--muted-foreground)" };
 // ISSUE-110 phase 1: PLAYGROUND is excluded from live analytics — the donut
 // offers only live channels (a playground slice would always render 0).
 const CHANNEL_KEYS = ["WIDGET", "WHATSAPP", "WHATSAPP_SIM"] as const;
-
-const STEP_TARGET: Record<string, View> = {
-  createAgent: "agents",
-  addKnowledge: "knowledge",
-  testAgent: "agents",
-  publishWidget: "channels",
-  connectWhatsapp: "channels",
-  inviteTeam: "settings",
-};
-
-// Agent-scoped tabs the checklist deep-links into (ISSUE-110 phase 5) — used
-// only when the workspace has EXACTLY ONE agent (with several, picking for
-// the user would be a guess; the org-wide view lets them choose).
-const STEP_AGENT_TAB: Record<string, string> = {
-  addKnowledge: "knowledge",
-  testAgent: "playground",
-  publishWidget: "channels",
-};
-
-// Per-step Help anchors (ISSUE-107 P2-4): category ids exist on the public
-// /help route (id="help-cat-<id>") — a quiet icon link opens the matching
-// category in a new tab, delivering ISSUE-026's promised behavior on the
-// current help-faq corpus without new plumbing.
-const STEP_HELP_CAT: Record<string, string> = {
-  createAgent: "start",
-  addKnowledge: "start",
-  testAgent: "start",
-  publishWidget: "channels",
-  connectWhatsapp: "channels",
-  inviteTeam: "team",
-};
-
-/** Single source of truth for view→role gating (see imports). */
-const viewMinRole = (v: View) => MIN_ROLE_BY_VIEW[v];
-
-const STEP_LABEL: Record<string, string> = {
-  createAgent: "ov.stepCreateAgent",
-  addKnowledge: "ov.stepAddKnowledge",
-  testAgent: "ov.stepTestAgent",
-  publishWidget: "ov.stepPublishWidget",
-  connectWhatsapp: "ov.stepConnectWhatsapp",
-  inviteTeam: "ov.stepInviteTeam",
-};
 
 const CHANNEL_LABEL: Record<string, string> = {
   WIDGET: "ov.channelWidget",
@@ -90,7 +44,6 @@ export function OverviewView() {
   const user = useApp((s) => s.user);
   const navigate = useApp((s) => s.navigate);
   const activeRole = useApp((s) => s.activeRole);
-  const setAgentWizardOpen = useApp((s) => s.setAgentWizardOpen);
   const qc = useQueryClient();
 
   const firstName = user?.name?.split(/\s+/)[0] ?? "";
@@ -107,18 +60,23 @@ export function OverviewView() {
   );
 
   const onboarding = useQuery({ queryKey: ["onboarding"], queryFn: () => api.onboarding.get() });
-  // Agents list — powers the checklist deep-links (ISSUE-110 phase 5). The
-  // entry is the shared ["agents"] cache other views already populate.
-  // /api/agents requires AGENT_MANAGER — a VIEWER/SUPPORT_AGENT overview
-  // must not mount a query that 403s (same guard pattern as `recent` below).
-  const agentsQ = useQuery({
-    queryKey: ["agents"],
-    queryFn: () => api.agents.list(),
-    enabled: can(activeRole, "AGENT_MANAGER"),
-  });
   const analytics = useQuery({
     queryKey: ["analytics", "7d"],
     queryFn: () => api.analytics.overview({ key: "7d" }),
+    staleTime: 30_000,
+  });
+  // Task 1-d (Wave P23) — previous 7 days: the REAL comparison window behind
+  // the stats-10 delta chips. Same endpoint, Riyadh day boundaries (the
+  // server's 7d window = the last 7 Riyadh days, so "previous" = the 7 days
+  // right before that). A delta with no base stays absent — never a fake 0%.
+  const prev7Range = useMemo(() => {
+    const DAY = 86_400_000;
+    const key = (offsetDays: number) => riyadhDayKey(new Date(Date.now() - offsetDays * DAY));
+    return { key: "custom" as const, from: key(13), to: key(7) };
+  }, []);
+  const prev7 = useQuery({
+    queryKey: ["analytics", `prev:${prev7Range.from}:${prev7Range.to}`],
+    queryFn: () => api.analytics.overview(prev7Range),
     staleTime: 30_000,
   });
   // Sandbox-only affordance gate (ARCH-06): the demo seed button renders only
@@ -156,12 +114,11 @@ export function OverviewView() {
   const isEmptyAccount =
     !!totals && totals.conversations === 0 && totals.messages === 0 && totals.leads === 0 && totals.appointments === 0;
 
-  const steps = onboarding.data?.steps ?? [];
-  const doneCount = steps.filter((s) => s.done).length;
-  const allDone = steps.length > 0 && doneCount === steps.length;
   // The setup checklist is an owner/admin journey (create agent, knowledge,
   // install widget). Frontline roles see the operational dashboard instead —
-  // not a half-checked list they cannot act on.
+  // not a half-checked list they cannot act on. (P23: the checklist itself
+  // now renders from view-host as the onboarding-01-pattern card; this view
+  // only keeps the header's re-show affordance + the server flag wiring.)
   const showOnboarding = can(activeRole, "AGENT_MANAGER");
   // Dismissal writes to PATCH /api/org/settings (ADMIN-gated) — the hide/show
   // controls must not render for roles that would only earn a 403 toast.
@@ -204,6 +161,20 @@ export function OverviewView() {
 
   const escPct = totals && totals.conversations > 0 ? totals.escalations / totals.conversations : 0;
 
+  // Delta math (Task 1-d) — relative % for counts/cost (non-zero base),
+  // percentage points for the rates; escalation counts as lower-is-better.
+  const prevTotals = prev7.data?.totals;
+  const deltaPrev = t("ov.deltaPrev7");
+  const deltaLoading = prev7.isPending;
+  const convDelta = pctDelta(totals?.conversations, prevTotals?.conversations);
+  const leadsDelta = pctDelta(totals?.leads, prevTotals?.leads);
+  const apptDelta = pctDelta(totals?.appointments, prevTotals?.appointments);
+  const costDelta = pctDelta(totals?.providerCost, prevTotals?.providerCost);
+  const escPctNow = totals && totals.conversations > 0 ? (totals.escalations / totals.conversations) * 100 : null;
+  const escPctPrev = prevTotals && prevTotals.conversations > 0 ? (prevTotals.escalations / prevTotals.conversations) * 100 : null;
+  const escDelta = ppDelta(escPctNow, escPctPrev);
+  const resDelta = ppDelta(totals?.resolutionRate, prevTotals?.resolutionRate);
+
   return (
     <div className="flex flex-col gap-6" data-view="overview">
       {/* Greeting */}
@@ -218,103 +189,6 @@ export function OverviewView() {
           ) : null
         }
       />
-
-      {/* Onboarding checklist — managers+ only (see showOnboarding) */}
-      {showOnboarding && onboarding.isLoading ? (
-        <Skeleton className="h-44 w-full rounded-xl" />
-      ) : showOnboarding && onboarding.data && !onboarding.data.dismissed ? (
-        <SectionCard
-          title={t("ov.checklistTitle")}
-          subtitle={t("ov.checklistSub")}
-          actions={
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-semibold tabular-nums text-foreground" aria-label={t("ov.progressLabel", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}>
-                {t("ov.progressFraction", { done: fmtNumber(doneCount, lang), total: fmtNumber(steps.length, lang) })}
-              </span>
-              {canToggleChecklist ? (
-                <Button variant="ghost" size="icon" className="size-11 text-muted-foreground sm:size-9" aria-label={t("ov.hide")} onClick={() => setDismissed.mutate(true)}>
-                  <EyeOff aria-hidden />
-                </Button>
-              ) : null}
-            </div>
-          }
-        >
-          <div className="mb-3">
-            <Progress value={steps.length ? (doneCount / steps.length) * 100 : 0} aria-label={t("ov.checklistTitle")} />
-          </div>
-          {allDone ? (
-            <p className="flex items-center gap-2 py-2 text-sm font-medium text-success">
-              <CheckCircle2 className="size-5 fill-success/20 text-success" aria-hidden />
-              {t("ov.allDone")}
-            </p>
-          ) : (
-            <ul className="divide-y">
-              {steps.map((step) => {
-                const target = STEP_TARGET[step.key] ?? "agents";
-                const labelKey = STEP_LABEL[step.key];
-                const canOpen = can(activeRole, viewMinRole(target));
-                // Deep-link navigation (ISSUE-110 phase 5): agent-scoped steps
-                // jump straight to the sole agent's tab (knowledge / playground
-                // / channels); createAgent raises the wizard directly. With
-                // multiple agents the org-wide view stays the target — picking
-                // one for the user would be a guess.
-                const soleAgent = agentsQ.data?.length === 1 ? agentsQ.data[0] : null;
-                const agentTab = STEP_AGENT_TAB[step.key];
-                const startStep = () => {
-                  if (step.key === "createAgent") {
-                    navigate("agents");
-                    setAgentWizardOpen(true);
-                    return;
-                  }
-                  if (soleAgent && agentTab) {
-                    navigate("agent-detail", { agentId: soleAgent.id, agentTab });
-                    return;
-                  }
-                  navigate(target);
-                };
-                return (
-                  <li key={step.key} className="flex items-center justify-between gap-3 py-2.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      {step.done ? (
-                        <CheckCircle2 className="size-5 shrink-0 fill-primary text-primary-foreground" aria-hidden />
-                      ) : (
-                        <Circle className="size-5 shrink-0 text-muted-foreground/50" aria-hidden />
-                      )}
-                      <span className={step.done ? "text-sm text-muted-foreground line-through" : "text-sm font-medium"}>
-                        {labelKey ? t(labelKey) : step.key}
-                      </span>
-                      {/* Quiet per-step Help link (ISSUE-107 P2-4) — opens the
-                          matching /help category in a new tab; icon-only, 44px
-                          touch target, keeps the row's primary affordance (Start)
-                          visually first. */}
-                      <a
-                        href={`/help#help-cat-${STEP_HELP_CAT[step.key] ?? "start"}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:size-9"
-                        aria-label={`${labelKey ? t(labelKey) : step.key} — ${t("nav.help")}`}
-                      >
-                        <CircleHelp className="size-4" aria-hidden />
-                      </a>
-                    </div>
-                    {!step.done && canOpen ? (
-                      <Button variant="outline" size="sm" onClick={startStep}>
-                        {t("ov.start")}
-                      </Button>
-                    ) : step.done ? (
-                      <span className="text-xs text-success">{t("ov.done")}</span>
-                    ) : (
-                      // Role-gated step (ISSUE-107): say WHY there is no Start
-                      // button instead of a silent dead row.
-                      <span className="max-w-44 text-end text-xs text-muted-foreground">{t("ov.stepRequiresAdmin")}</span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </SectionCard>
-      ) : null}
 
       {/* Empty-account hero */}
       {analytics.isLoading ? (
@@ -371,47 +245,66 @@ export function OverviewView() {
         />
       ) : (
         <>
-          {/* KPI row — 6 cards for admins (2×3 on sm/lg, one row of 6 on xl);
+          {/* KPI row (Task 1-d) — stats-10 tiles: value + delta chip vs the
+              REAL previous 7 days + mini area sparkline where a per-day series
+              exists. 6 cards for admins (2×3 on sm/lg, one row of 6 on xl);
               non-admin roles see 5, so xl drops to 5 columns and never leaves
               a ragged empty cell. */}
           <div className={can(activeRole, "ADMIN") ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" : "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"}>
-            <StatCard
+            <KpiTile
               label={t("ov.kpiConversations")}
               value={fmtNumber(totals?.conversations ?? 0, lang)}
               icon={MessageSquare}
               loading={analytics.isLoading}
               spark={{ label: t("ov.seriesConversations"), color: "var(--chart-1)", data: convSpark }}
+              delta={convDelta == null ? null : { value: convDelta, format: "pct", goodDirection: "up", label: deltaPrev }}
+              deltaLoading={deltaLoading}
             />
-            <StatCard
+            <KpiTile
               label={t("ov.kpiLeads")}
               value={fmtNumber(totals?.leads ?? 0, lang)}
               icon={Users}
               loading={analytics.isLoading}
               spark={{ label: t("an.seriesLeads"), color: "var(--chart-3)", data: leadsSpark }}
+              delta={leadsDelta == null ? null : { value: leadsDelta, format: "pct", goodDirection: "up", label: deltaPrev }}
+              deltaLoading={deltaLoading}
             />
-            <StatCard label={t("ov.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading} />
-            <StatCard
+            <KpiTile
+              label={t("ov.kpiAppointments")}
+              value={fmtNumber(totals?.appointments ?? 0, lang)}
+              icon={CalendarDays}
+              loading={analytics.isLoading}
+              delta={apptDelta == null ? null : { value: apptDelta, format: "pct", goodDirection: "up", label: deltaPrev }}
+              deltaLoading={deltaLoading}
+            />
+            <KpiTile
               label={t("ov.kpiEscalation")}
               value={percent(escPct)}
               hint={t("ov.kpiEscalationHint")}
               icon={AlertTriangle}
               loading={analytics.isLoading}
+              delta={escDelta == null ? null : { value: escDelta, format: "pp", goodDirection: "down", label: deltaPrev }}
+              deltaLoading={deltaLoading}
             />
-            <StatCard
+            <KpiTile
               label={t("ov.resolutionRate")}
               value={totals?.resolutionRate == null ? "—" : `${fmtNumber(totals.resolutionRate, lang)}%`}
               icon={Target}
               loading={analytics.isLoading}
+              delta={resDelta == null ? null : { value: resDelta, format: "pp", goodDirection: "up", label: deltaPrev }}
+              deltaLoading={deltaLoading}
             />
             {/* Provider cost is a finance/plan metric — admins only. Operators
                 and viewers get the operational picture without billing data. */}
             {can(activeRole, "ADMIN") ? (
-              <StatCard
+              <KpiTile
                 label={t("ov.kpiCost")}
                 value={fmtCost(totals?.providerCost ?? 0, lang)}
                 icon={Coins}
                 loading={analytics.isLoading}
                 tone="primary"
+                delta={costDelta == null ? null : { value: costDelta, format: "pct", goodDirection: "down", label: deltaPrev }}
+                deltaLoading={deltaLoading}
               />
             ) : null}
           </div>

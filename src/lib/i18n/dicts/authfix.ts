@@ -5,6 +5,9 @@
 export const authfix = {
   ar: {
     authfix: {
+      // /login brand-panel line (Wave P23 split-screen rebuild) — condenses
+      // the hero's 24/7 employee + bilingual claims; no new promises.
+      panelLine: "موظف ذكي يخدم عملاءك بالعربية والإنجليزية — على مدار الساعة",
       tabSecurity: "الأمان",
       secTitle: "الأمان والحساب",
       secSubtitle: "كلمة المرور، التحقق الثنائي، وحالة البريد الإلكتروني",
@@ -70,6 +73,9 @@ export const authfix = {
   },
   en: {
     authfix: {
+      // /login brand-panel line (Wave P23 split-screen rebuild) — condenses
+      // the hero's 24/7 employee + bilingual claims; no new promises.
+      panelLine: "An AI employee serving your customers in Arabic and English — around the clock",
       tabSecurity: "Security",
       secTitle: "Security & account",
       secSubtitle: "Password, two-factor authentication, and email status",

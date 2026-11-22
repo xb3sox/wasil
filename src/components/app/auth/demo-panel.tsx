@@ -76,7 +76,10 @@ export function DemoPanel({
                 className="transition-colors group-hover:bg-primary/15"
               />
               <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="truncate text-xs font-semibold leading-none">{t(acct.labelKey)}</span>
+                {/* Role label wraps (was truncate — "Workspace admin" collapsed
+                    to "Worksp…" in the 3-col grid); only the mono email keeps
+                    the single-line clamp since it is secondary info. */}
+                <span className="text-xs font-semibold leading-tight">{t(acct.labelKey)}</span>
                 <span className="truncate font-mono text-2xs leading-none text-muted-foreground" dir="ltr">{acct.email}</span>
               </span>
             </button>

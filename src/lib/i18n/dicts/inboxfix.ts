@@ -21,6 +21,9 @@ export const inboxfix = {
       ledgerCap: "أحدث 50 سجلًا",
       // WAVE-D audit additions
       moreActions: "إجراءات إضافية",
+      // P23 — mobile details Sheet description + saved-replies slash footer.
+      detailsSheetDesc: "تفاصيل المحادثة وجهة الاتصال والملاحظات الخاصة",
+      slashNavHint: "للتنقل · Enter للإدراج · Esc للإغلاق",
       // showAllCitations retired (ISSUE-127 C1): MoreSourcesChip carries its
       // own citationMore key in uifix.
     },
@@ -39,6 +42,9 @@ export const inboxfix = {
       ledgerCap: "Latest 50 records",
       // WAVE-D audit additions
       moreActions: "More actions",
+      // P23 — mobile details Sheet description + saved-replies slash footer.
+      detailsSheetDesc: "Conversation, contact and private-notes details",
+      slashNavHint: "to navigate · Enter to insert · Esc to close",
       // showAllCitations retired (ISSUE-127 C1): MoreSourcesChip carries its
       // own citationMore key in uifix.
     },

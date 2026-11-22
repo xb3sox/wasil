@@ -28,6 +28,7 @@ import { platform } from "../src/lib/i18n/dicts/platform";
 import { chatfix } from "../src/lib/i18n/dicts/chatfix";
 import { mission } from "../src/lib/i18n/dicts/mission";
 import { uifix } from "../src/lib/i18n/dicts/uifix";
+import { onboarding } from "../src/lib/i18n/dicts/onboarding";
 
 type Dict = Record<string, unknown>;
 type Lang = "ar" | "en";
@@ -37,8 +38,8 @@ type Lang = "ar" | "en";
 // ISSUE-107: this list had drifted (checked a dead `help` module and missed
 // chatfix/mission/uifix, so the CI gate could pass while runtime keys were
 // unchecked). Now byte-equal to index.tsx's merge list.
-const DICT_SOURCES = [core, marketing, agents, inbox, ops, crawler, wactions, sharepage, exports, shellfix, settingsfix, datafix, inboxfix, authfix, platform, chatfix, mission, uifix];
-const EXPECTED_MODULE_COUNT = 18;
+const DICT_SOURCES = [core, marketing, agents, inbox, ops, crawler, wactions, sharepage, exports, shellfix, settingsfix, datafix, inboxfix, authfix, platform, chatfix, mission, uifix, onboarding];
+const EXPECTED_MODULE_COUNT = 19;
 
 function deepMerge(target: Dict, src: Dict): Dict {
   const out: Dict = { ...target };

@@ -361,8 +361,20 @@ export const marketing = {
       // explicit currency line for international visitors instead of a
       // multi-currency system the billing backend can't honor yet.
       pricingCurrencyNote: "الأسعار بالريال السعودي",
+      // Billing-cadence toggle (Wave P23): plans.ts defines ONE real price —
+      // the monthly priceSAR. The annual figure is DERIVED, never invented:
+      // the published annual offer (annualLine: 2 months free) means the year
+      // costs 10 monthly bills (monthly × 10). The toggle re-prices from
+      // that single source of truth; CTAs/footnotes stay cadence-agnostic.
+      billingPeriodLabel: "دورة الفوترة",
+      billingMonthly: "شهري",
+      billingAnnual: "سنوي",
+      // Chip that appears beside the toggle in annual mode — the offer in
+      // three words (same fact as annualLine, no percentage invention).
+      annualSaveChip: "شهران مجانًا",
       // fmtSAR already renders the currency ("449 ر.س") — the unit adds only the cadence.
       priceUnit: "/ شهريًا",
+      priceUnitAnnual: "/ سنويًا",
       // ISSUE-118 CRO honesty: was "الأكثر اختيارًا" — implies customer
       // traction the page admits it doesn't have (trustNote: illustrative
       // examples). "الموصى به" is an editorial pick, not a popularity claim.
@@ -376,11 +388,12 @@ export const marketing = {
       planQMsgs: "رسالة/شهر",
       planQSources: "مصادر معرفة",
       planQMembers: "أعضاء",
-      // Static annual line (A1-04): the billing-cadence toggle was
-      // presentational-only (re-priced the cards while CTAs still subscribed
-      // monthly) — a control that visibly changes prices but changes nothing
-      // real reads as a dark pattern. The honest annual offer stays visible;
-      // the contact path is the enterprise mailto (pricingEnterpriseCta).
+      // Annual offer (A1-04 → Wave P23): the old presentational toggle was
+      // removed for reading as a dark pattern; the re-authored one is
+      // arithmetic-honest — every annual price it shows derives from the
+      // monthly priceSAR in plans.ts × the "2 months free" this line
+      // publishes. The line itself stays as the footnote restatement; the
+      // contact path is the enterprise mailto (pricingEnterpriseCta).
       annualLine: "الخطة السنوية: شهران مجانًا",
       // First feature row on paid tiers (GROWTH/BUSINESS).
       planEscalation: "كل ما في {plan}، بالإضافة إلى:",
@@ -391,6 +404,9 @@ export const marketing = {
       // activation is not available server-side yet — no promise of it here.
       pricingSelfServe: "أدِر خطتك من صفحة الفوترة",
       pricingEnterpriseCta: "تواصل مع المبيعات",
+      // Quiet cross-link to the comparison band (Wave P23): the pricing
+      // visitor comparing options jumps straight to the scorecard.
+      pricingCompareLink: "قارن بين الخطط",
 
       // ── FAQ ────────────────────────────────────────────────────────
       faqQ1: "هل يفهم اللهجات العربية؟",
@@ -760,8 +776,15 @@ export const marketing = {
       pricingTrialHead: "14 days free — no card, then pick your plan",
       // ISSUE-118 global clarity — see the AR twin above.
       pricingCurrencyNote: "Prices in Saudi Riyal (SAR)",
+      // Billing-cadence toggle (Wave P23) — see the AR twin above: annual =
+      // monthly × 10, derived from the published "2 months free" offer.
+      billingPeriodLabel: "Billing period",
+      billingMonthly: "Monthly",
+      billingAnnual: "Annual",
+      annualSaveChip: "2 months free",
       // fmtSAR already renders the currency ("SAR 449") — the unit adds only the cadence.
       priceUnit: "/ month",
+      priceUnitAnnual: "/ year",
       popularBadge: "Recommended",
       pricingCta: "Get started",
       // Per-plan CTA labels — BUSINESS is the sales path.
@@ -771,7 +794,7 @@ export const marketing = {
       planQMsgs: "msgs/mo",
       planQSources: "sources",
       planQMembers: "members",
-      // Static annual line (A1-04) — see the AR twin above.
+      // Static annual line (A1-04 → Wave P23) — see the AR twin above.
       annualLine: "Annual plan: 2 months free",
       // First feature row on paid tiers (GROWTH/BUSINESS).
       planEscalation: "Everything in {plan}, plus:",
@@ -782,6 +805,8 @@ export const marketing = {
       // true; paid activation is NOT promised.
       pricingSelfServe: "Manage your plan in Billing.",
       pricingEnterpriseCta: "Contact sales",
+      // Quiet cross-link to the comparison band — see the AR twin above.
+      pricingCompareLink: "Compare plans",
 
       // ── FAQ ────────────────────────────────────────────────────────
       faqQ1: "Does it understand Arabic dialects?",

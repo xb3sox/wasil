@@ -80,18 +80,48 @@ export function LabelDots({ labels, a11y }: { labels: ConversationDTO["labels"];
   );
 }
 
-export function ChannelIcon({ channel, className }: { channel: Channel; className?: string }) {
-  // WAVE-D: WhatsApp channels get their own glyph (Phone) + tint instead of
-  // blending into the generic MessageCircle fallback. C4-a: EMAIL gets the
-  // Mail glyph — the one channel whose real-world affordance IS an envelope.
+/** Channel glyph — bare icon at currentColor, shared by the tinted badge
+ *  below. WAVE-D: WhatsApp keeps its own glyph (Phone); C4-a: EMAIL gets the
+ *  Mail glyph — the one channel whose real-world affordance IS an envelope. */
+export function ChannelGlyph({ channel, className }: { channel: Channel; className?: string }) {
   if (channel === "WHATSAPP" || channel === "WHATSAPP_SIM") {
-    return <Phone className={cn("size-3.5 shrink-0 text-success", className)} aria-hidden />;
+    return <Phone className={cn("size-3.5 shrink-0", className)} aria-hidden />;
   }
-  const cls = cn("size-3.5 shrink-0 text-muted-foreground", className);
+  const cls = cn("size-3.5 shrink-0", className);
   if (channel === "WIDGET") return <Monitor className={cls} aria-hidden />;
   if (channel === "PLAYGROUND") return <FlaskConical className={cls} aria-hidden />;
   if (channel === "EMAIL") return <Mail className={cls} aria-hidden />;
   return <MessageCircle className={cls} aria-hidden />;
+}
+
+/** P23 — omnichannel badge: the channel glyph in a token-tinted chip. Colors
+ *  come from theme tokens via color-mix() (AGENTS.md styling law — no raw
+ *  palette, dark mode for free): WIDGET rides the brand teal, WHATSAPP the
+ *  success green, EMAIL the gold series; PLAYGROUND and unknowns stay muted.
+ *  Decorative — the channel NAME rides the adjacent sr-only/visible text the
+ *  callers already render. */
+export function ChannelBadge({ channel, className }: { channel: Channel; className?: string }) {
+  const token =
+    channel === "WIDGET"
+      ? "primary"
+      : channel === "WHATSAPP" || channel === "WHATSAPP_SIM"
+        ? "success"
+        : channel === "EMAIL"
+          ? "chart-3"
+          : "muted-foreground";
+  const key = `var(--${token})`;
+  return (
+    <span
+      className={cn("inline-flex size-5 shrink-0 items-center justify-center rounded-md", className)}
+      style={{
+        backgroundColor: `color-mix(in oklab, ${key} 12%, transparent)`,
+        color: key,
+      }}
+      aria-hidden
+    >
+      <ChannelGlyph channel={channel} className="size-3" />
+    </span>
+  );
 }
 
 export function channelLabelKey(channel: Channel): string {
@@ -120,6 +150,22 @@ export const DATE_GROUP_KEYS: Record<DateGroup, string> = {
   prev7: "inbox.groupPrev7",
   earlier: "inbox.groupEarlier",
 };
+
+/** P23 — matchMedia breakpoint hook for the inbox's three layouts (mobile
+ *  stack / two resizable panes / three resizable panes). Mirrors
+ *  hooks/use-mobile.ts (SSR-safe: renders the fallback until mounted, then
+ *  flips — the same contract every breakpoint-driven view in the repo rides). */
+export function useMinWidth(px: number): boolean {
+  const [ok, setOk] = React.useState(false);
+  React.useEffect(() => {
+    const mql = window.matchMedia(`(min-width: ${px}px)`);
+    const onChange = () => setOk(mql.matches);
+    onChange();
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [px]);
+  return ok;
+}
 
 /** Map of the last 7 Riyadh day-keys (YYYY-MM-DD) → their date-group band.
  *  riyadhDayKey is +03:00 with no DST, so −k·24h always lands exactly k

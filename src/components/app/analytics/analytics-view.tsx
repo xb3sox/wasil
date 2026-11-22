@@ -1,9 +1,20 @@
 "use client";
-// Analytics — period chips + custom range, KPI grid, growth & leads charts, agents table, usage panel.
+// Analytics — Chatwoot-style customer-support dashboard on the efferd
+// dashboard-3 grid (Task 1-d, Wave P23). Structure: period header → stats-10
+// KPI row (value + delta chip + mini area sparkline, deltas from a REAL
+// previous-period fetch of the same endpoint) → main 4-col grid
+// (conversation volume, channel breakdown, CSAT responses, first-response
+// time, outcomes, leads donut, recent conversations, workspace activity,
+// trending topics) → operational deep dive (agents, staff, knowledge gaps,
+// appointment funnel, journey, usage). Every card wires to the existing
+// /api/analytics/overview payload (+ /api/conversations, /api/audit for the
+// recent/activity lists) — no mock series; efferd cards without real data
+// (team on-duty presence) are dropped.
+
 import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-  Bar, BarChart, CartesianGrid, Cell, Label, Line, LineChart, Pie, PieChart,
+  Area, CartesianGrid, Cell, ComposedChart, Label, Line, Pie, PieChart,
   PolarAngleAxis, RadialBar, RadialBarChart, XAxis, YAxis,
 } from "recharts";
 import {
@@ -21,11 +32,14 @@ import { arSA } from "date-fns/locale/ar-SA";
 import { enUS } from "date-fns/locale/en-US";
 import type { DateRange } from "react-day-picker";
 import {
-  Bot, BookOpenCheck, BookX, CalendarDays, CheckCircle2, Coins, Download, ExternalLink, FlaskConical, MessageSquare, MessagesSquare,
-  Target, ThumbsDown, ThumbsUp, Timer, UserPlus, Users,
+  Activity, BookOpen, BookOpenCheck, BookX, Bot, CalendarDays, CheckCircle2, CreditCard, Database,
+  Download, ExternalLink, FlaskConical, Inbox, Link2, LogIn, Mail, MessageCircle, MessageSquare,
+  MessagesSquare, Settings2, ThumbsDown, ThumbsUp, Timer, UserPlus, Users,
+  type LucideIcon,
 } from "lucide-react";
 import type { AnalyticsRange, AnalyticsOverview } from "@/lib/types";
 import { buildChartConfig, perEntryConfig, chartToken } from "@/lib/chart-config";
+import { riyadhDayKey } from "@/lib/tz";
 import {
   api,
   downloadCsv,
@@ -33,9 +47,9 @@ import {
 } from "@/lib/api";
 import { pluralAr, useI18n } from "@/lib/i18n";
 import { useApp, can } from "@/lib/store";
-import { fmtCost, fmtDate, fmtDateTime, fmtDayLabel, fmtDuration, fmtNumber, percent } from "@/lib/format";
-import { EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, UsageMeter } from "@/components/shared/ui-bits";
-import { StatCard } from "@/components/shared/stat-card";
+import { fmtCost, fmtDate, fmtDateTime, fmtDayLabel, fmtDuration, fmtNumber, fmtRelative, percent } from "@/lib/format";
+import { Avatar, EmptyState, ErrRetry, PageHeader, SectionCard, Spinner, STATUS_DOT, UsageMeter } from "@/components/shared/ui-bits";
+import { KpiTile, DeltaChip, pctDelta, ppDelta } from "@/components/app/analytics/kpi-tile";
 import { DataTable } from "@/components/shared/data-table";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
@@ -71,6 +85,74 @@ const RANGES: { key: Exclude<AnalyticsRange["key"], "custom">; labelKey: string 
   { key: "30d", labelKey: "an.range30" },
 ];
 
+// Channel labels (analytics dictionary) — unknown future channels fall back
+// to their raw code rather than a broken t() key.
+const CHANNEL_LABEL: Record<string, string> = {
+  WIDGET: "an.channelWidget",
+  WHATSAPP: "an.channelWhatsapp",
+  WHATSAPP_SIM: "an.channelWhatsappSim",
+  EMAIL: "an.channelEmail",
+  PLAYGROUND: "an.channelPlayground",
+};
+const CHANNEL_ICON: Record<string, LucideIcon> = {
+  WIDGET: MessageSquare,
+  WHATSAPP: MessageCircle,
+  WHATSAPP_SIM: MessageCircle,
+  EMAIL: Mail,
+  PLAYGROUND: FlaskConical,
+};
+
+// Audit action family → icon (Lucide only; unknown families get Activity).
+const AUDIT_ICON: Record<string, LucideIcon> = {
+  agent: Bot,
+  knowledge: BookOpen,
+  conversation: MessagesSquare,
+  lead: UserPlus,
+  appointment: CalendarDays,
+  channel: Link2,
+  team: Users,
+  org: Settings2,
+  billing: CreditCard,
+  data: Database,
+  demo: FlaskConical,
+  auth: LogIn,
+};
+
+/** Localized audit action label — same lookup law as the settings audit tab. */
+function auditLabel(action: string, t: (k: string) => string): string {
+  const label = t(`st.audit.${action}`);
+  return label.startsWith("st.audit.") ? action : label;
+}
+
+/** Compact channel pill for the recent-conversations rows. */
+function ChannelTag({ channel }: { channel: string }) {
+  const { t } = useI18n();
+  const Icon = CHANNEL_ICON[channel] ?? MessageSquare;
+  const label = CHANNEL_LABEL[channel] ? t(CHANNEL_LABEL[channel]) : channel;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-xs text-muted-foreground"
+      title={t("an.colChannel")}
+    >
+      <Icon className="size-3 shrink-0" aria-hidden />
+      <span className="whitespace-nowrap">{label}</span>
+    </span>
+  );
+}
+
+/** One outcome stat under the resolution gauge. */
+function OutcomeStat({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/40 p-3">
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Icon className="size-3.5 shrink-0" aria-hidden />
+        <span className="truncate">{label}</span>
+      </span>
+      <span className="text-lg font-bold leading-none tabular-nums">{value}</span>
+    </div>
+  );
+}
+
 export function AnalyticsView() {
   const { t, lang } = useI18n();
   const activeRole = useApp((s) => s.activeRole);
@@ -98,7 +180,6 @@ export function AnalyticsView() {
 
   // Local-date helpers — toISOString() is UTC and would wrongly include/exclude
   // "today" for UTC+ timezones late in the evening.
-  const today = new Date();
   const isoDay = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const parseDay = (s: string) => {
@@ -112,6 +193,39 @@ export function AnalyticsView() {
     queryKey: ["analytics", rangeKey],
     queryFn: () => api.analytics.overview(range),
     placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+
+  // ── Previous-period comparison (stats-10 delta chips) ─────────────────────
+  // The SAME real endpoint, windowed to the period immediately before the
+  // selected one (Riyadh day boundaries, mirroring route.ts range math).
+  // A delta is suppressed — no chip — whenever its base is missing; never a
+  // fake 0%. No placeholderData: while the window reloads the chips show a
+  // skeleton instead of numbers computed against the wrong period.
+  const prevRange = useMemo<AnalyticsRange | null>(() => {
+    const DAY = 86_400_000;
+    const key = (offsetDays: number) => riyadhDayKey(new Date(Date.now() - offsetDays * DAY));
+    if (range.key === "today") return { key: "custom", from: key(1), to: key(1) };
+    if (range.key === "7d") return { key: "custom", from: key(13), to: key(7) };
+    if (range.key === "30d") return { key: "custom", from: key(59), to: key(30) };
+    if (range.key === "custom" && range.from && range.to) {
+      const from = parseDay(range.from);
+      const to = parseDay(range.to);
+      const len = Math.round((to.getTime() - from.getTime()) / DAY) + 1;
+      if (!Number.isFinite(len) || len < 1) return null;
+      return {
+        key: "custom",
+        from: isoDay(new Date(from.getTime() - len * DAY)),
+        to: isoDay(new Date(from.getTime() - DAY)),
+      };
+    }
+    return null;
+  }, [range]);
+
+  const prev = useQuery({
+    queryKey: ["analytics", `prev:${prevRange?.from ?? ""}:${prevRange?.to ?? ""}`],
+    queryFn: () => api.analytics.overview(prevRange!),
+    enabled: !!prevRange,
     staleTime: 30_000,
   });
 
@@ -147,10 +261,23 @@ export function AnalyticsView() {
     conversations: p.conversations,
     leads: p.leads,
   }));
-  // KPI sparkline series (ISSUE-101 B3) — the REAL per-day payloads reshaped
-  // for the tiny AreaChart; rates/cost/appointments stay spark-free.
+  // KPI sparkline series — the REAL per-day payloads reshaped for the tiny
+  // AreaChart; rates/cost stay spark-free (no invented trends).
   const convSpark = (data?.series ?? []).map((p) => ({ v: p.conversations }));
-  const leadsSpark = (data?.series ?? []).map((p) => ({ v: p.leads }));
+  const msgSpark = (data?.series ?? []).map((p) => ({ v: p.messages }));
+  // Channel breakdown donut — only channels that actually carried traffic in
+  // range; per-entry fills from the shared token palette.
+  const channelData = (data?.byChannel ?? [])
+    .filter((c) => c.count > 0)
+    .map((c, i) => ({
+      key: c.channel,
+      label: CHANNEL_LABEL[c.channel] ? t(CHANNEL_LABEL[c.channel]) : c.channel,
+      count: c.count,
+      fill: chartToken(i),
+    }));
+  const channelConfig = perEntryConfig(
+    channelData.map(({ key, label, fill }) => ({ key, label, color: fill })),
+  );
   // Leads-by-status donut — per-status fills from the shared token palette;
   // config keys stay status codes (stable CSS var names), labels resolve
   // localized through the config (tooltip + legend both read it).
@@ -169,15 +296,6 @@ export function AnalyticsView() {
   const radialConfig = {
     rate: { label: t("an.resolutionRate"), color: "var(--chart-2)" },
   } satisfies ChartConfig;
-  // Most-active agents — top 5 by conversations (existing payload only).
-  const topAgents = (data?.agents ?? [])
-    .slice()
-    .sort((a, b) => b.conversations - a.conversations)
-    .slice(0, 5)
-    .map((a) => ({ name: a.name, conversations: a.conversations }));
-  const topAgentsConfig = buildChartConfig([
-    { key: "conversations", label: t("an.colConversations"), color: "var(--chart-1)" },
-  ]);
   const usage = data?.usage;
   // ISSUE-123 — analytics-truth additions (optional payload fields; every
   // consumer below is null-safe so a cached older response still renders).
@@ -187,6 +305,58 @@ export function AnalyticsView() {
   const totalAppts = apptFunnel.reduce((n, s) => n + s.count, 0);
   const staffRows = data?.staff ?? [];
   const gaps = data?.knowledgeGaps;
+
+  // shadcn chart config — labels follow the UI language, colors resolve via
+  // ChartStyle-injected `--color-<key>` tokens; palettes come from the shared
+  // chart-config tokens (ISSUE-101 B3).
+  const volumeConfig = buildChartConfig([
+    { key: "conversations", label: t("an.seriesConversations"), color: "var(--chart-1)" },
+    { key: "leads", label: t("an.seriesLeads"), color: "var(--chart-3)" },
+  ]);
+  // Tooltip direction follows the UI language (was hardcoded RTL originally).
+  const tipDir = { direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" };
+
+  // Recent conversations (SUPPORT_AGENT+; same shared cache key as the
+  // overview's list) and the workspace activity feed (ADMIN-only endpoint —
+  // the query stays disabled below that so it never 403s).
+  const showRecent = can(activeRole, "SUPPORT_AGENT");
+  const isAdmin = can(activeRole, "ADMIN");
+  const recent = useQuery({
+    queryKey: ["conversations-recent"],
+    queryFn: () => api.conversations.list(),
+    select: (rows) => rows.slice(0, 5),
+    enabled: showRecent,
+  });
+  const activity = useQuery({
+    queryKey: ["audit", "recent"],
+    queryFn: () => api.audit.list(6),
+    enabled: isAdmin,
+  });
+
+  // Delta math — honest-null laws: relative % needs a non-zero base,
+  // percentage points need both sides present.
+  const prevData = prev.data;
+  const deltaLoading = prev.isPending;
+  const vsLabel = range.key === "today" ? t("an.vsYesterday") : t("an.vsPrev");
+  const prevTotals = prevData?.totals;
+  const convDelta = pctDelta(totals?.conversations, prevTotals?.conversations);
+  const msgDelta = pctDelta(totals?.messages, prevTotals?.messages);
+  const csatScore = csat && csat.total > 0 ? csat.scorePct : null;
+  const prevCsatScore = prevData?.csat && prevData.csat.total > 0 ? prevData.csat.scorePct : null;
+  const csatDelta = ppDelta(csatScore, prevCsatScore);
+  const frtAvg = responseTime && responseTime.measured > 0 ? responseTime.avgSeconds : null;
+  const prevFrtAvg = prevData?.responseTime && prevData.responseTime.measured > 0 ? prevData.responseTime.avgSeconds : null;
+  const frtDelta = pctDelta(frtAvg, prevFrtAvg);
+  // FRT comparison bars — avg + median from the real aggregate (no per-day
+  // series exists for reply latency, so the efferd per-day line chart is
+  // re-authored as an avg-vs-median readout).
+  const frtRows = [
+    { key: "avg", label: t("an.frtAvg"), seconds: responseTime?.avgSeconds ?? null, color: "var(--chart-2)" },
+    { key: "median", label: t("an.frtMedian"), seconds: responseTime?.medianSeconds ?? null, color: "var(--chart-3)" },
+  ];
+  const frtMax = Math.max(frtRows[0]?.seconds ?? 0, frtRows[1]?.seconds ?? 0, 1);
+
+  const firstLoad = analytics.isLoading && !data;
 
   // Agent-performance columns (ISSUE-101 B3b DataTable contract): numeric
   // columns are sortable + end-aligned via column meta; the coverage bar
@@ -350,16 +520,6 @@ export function AnalyticsView() {
     [t, lang, navigate],
   );
 
-  // shadcn chart configs — labels follow the UI language, colors resolve via
-  // ChartStyle-injected `--color-<key>` tokens; palettes come from the shared
-  // chart-config tokens (ISSUE-101 B3).
-  const growthConfig = buildChartConfig([
-    { key: "conversations", label: t("an.seriesConversations"), color: "var(--chart-1)" },
-    { key: "leads", label: t("an.seriesLeads"), color: "var(--chart-3)" },
-  ]);
-  // Tooltip direction follows the UI language (was hardcoded RTL originally).
-  const tipDir = { direction: (lang === "ar" ? "rtl" : "ltr") as "rtl" | "ltr" };
-
   return (
     <div className="flex flex-col gap-6" data-view="analytics">
       {/* Header + range chips */}
@@ -424,7 +584,7 @@ export function AnalyticsView() {
                     mode="range"
                     dir={lang === "ar" ? "rtl" : "ltr"}
                     locale={lang === "ar" ? arSA : enUS}
-                    disabled={{ after: today }}
+                    disabled={{ after: new Date() }}
                     selected={customRange}
                     onSelect={setCustomRange}
                     numberOfMonths={1}
@@ -453,50 +613,42 @@ export function AnalyticsView() {
         <ErrRetry onRetry={() => void analytics.refetch()} errorMessage={errorMessage(analytics.error)} />
       ) : (
       <>
-      {/* KPI grid — 9 cards land as a clean 3×3 on sm+ */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {/* Hints state only what route.ts actually counts: conversations are
-            created-in-range; the message count covers VISITOR+AI senders
-            (staff replies excluded) — no invented claims (WASIL honesty). */}
-        <StatCard
+      {/* KPI row — stats-10 pattern (Task 1-d): value + delta chip vs the REAL
+          previous period + inline mini area sparkline from the per-day series.
+          CSAT / FRT carry no daily series, so they stay spark-free. 4-across →
+          2 → 1. */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiTile
           label={t("an.kpiConversations")}
-          hint={t("an.kpiConversationsHint")}
           value={fmtNumber(totals?.conversations ?? 0, lang)}
           icon={MessageSquare}
-          loading={analytics.isLoading && !data}
+          loading={firstLoad}
           spark={{ label: t("an.seriesConversations"), color: "var(--chart-1)", data: convSpark }}
+          delta={convDelta == null ? null : { value: convDelta, format: "pct", goodDirection: "up", label: vsLabel }}
+          deltaLoading={deltaLoading}
         />
-        <StatCard label={t("an.kpiMessages")} hint={t("an.kpiMessagesHint")} value={fmtNumber(totals?.messages ?? 0, lang)} icon={MessagesSquare} loading={analytics.isLoading && !data} />
-        <StatCard label={t("an.kpiAiHandled")} value={fmtNumber(totals?.aiHandled ?? 0, lang)} icon={Bot} loading={analytics.isLoading && !data} />
-        <StatCard label={t("an.kpiEscalations")} value={fmtNumber(totals?.escalations ?? 0, lang)} icon={Users} loading={analytics.isLoading && !data} />
-        <StatCard label={t("an.kpiResolved")} value={fmtNumber(totals?.resolved ?? 0, lang)} icon={CheckCircle2} loading={analytics.isLoading && !data} />
-        <StatCard
-          label={t("an.resolutionRate")}
-          value={totals?.resolutionRate == null ? "—" : `${fmtNumber(totals.resolutionRate, lang)}%`}
-          icon={Target}
-          loading={analytics.isLoading && !data}
+        <KpiTile
+          label={t("an.kpiMessages")}
+          value={fmtNumber(totals?.messages ?? 0, lang)}
+          icon={MessagesSquare}
+          loading={firstLoad}
+          spark={{ label: t("an.seriesMessages"), color: "var(--chart-2)", data: msgSpark }}
+          delta={msgDelta == null ? null : { value: msgDelta, format: "pct", goodDirection: "up", label: vsLabel }}
+          deltaLoading={deltaLoading}
         />
-        <StatCard
-          label={t("an.kpiLeads")}
-          value={fmtNumber(totals?.leads ?? 0, lang)}
-          icon={UserPlus}
-          loading={analytics.isLoading && !data}
-          spark={{ label: t("an.seriesLeads"), color: "var(--chart-3)", data: leadsSpark }}
-        />
-        <StatCard label={t("an.kpiAppointments")} value={fmtNumber(totals?.appointments ?? 0, lang)} icon={CalendarDays} loading={analytics.isLoading && !data} />
-        <StatCard
-          label={t("an.kpiUsage")}
-          value={fmtNumber(totals?.billableUnits ?? 0, lang)}
-          hint={t("an.kpiUsageHint")}
-          icon={Coins}
-          loading={analytics.isLoading && !data}
-          tone="primary"
+        <KpiTile
+          label={t("csat.title")}
+          value={csatScore == null ? "—" : `${fmtNumber(Math.round(csatScore), lang)}%`}
+          icon={ThumbsUp}
+          loading={firstLoad}
+          delta={csatDelta == null ? null : { value: csatDelta, format: "pp", goodDirection: "up", label: vsLabel }}
+          deltaLoading={deltaLoading}
         />
         {/* ISSUE-123 — FRT: first visitor message → first reply after it.
             "—" (never a fake 0s) when no conversation in range got a reply. */}
-        <StatCard
+        <KpiTile
           label={t("an.kpiFrt")}
-          value={responseTime && responseTime.measured > 0 ? fmtDuration(responseTime.avgSeconds ?? 0, lang) : "—"}
+          value={frtAvg == null ? "—" : fmtDuration(frtAvg ?? 0, lang)}
           hint={
             responseTime && responseTime.measured > 0
               ? pluralAr(responseTime.measured, {
@@ -507,29 +659,109 @@ export function AnalyticsView() {
               : t("an.frtNone")
           }
           icon={Timer}
-          loading={analytics.isLoading && !data}
-        />
-        {/* ISSUE-123 — cited-answer rate: AI answers carrying ≥1 knowledge
-            citation. Same honest-null grammar as resolution rate. */}
-        <StatCard
-          label={t("an.kpiGrounded")}
-          value={grounded && grounded.total > 0 ? `${fmtNumber(grounded.ratePct ?? 0, lang)}%` : "—"}
-          hint={
-            grounded && grounded.total > 0
-              ? t("an.groundedOf", { n: fmtNumber(grounded.grounded, lang), total: fmtNumber(grounded.total, lang) })
-              : t("an.kpiGroundedHint")
-          }
-          icon={BookOpenCheck}
-          loading={analytics.isLoading && !data}
+          loading={firstLoad}
+          delta={frtDelta == null ? null : { value: frtDelta, format: "pct", goodDirection: "down", label: vsLabel }}
+          deltaLoading={deltaLoading}
         />
       </div>
 
-      {/* CSAT + trending topics — optional overview fields, rendered only once
-          the shared query resolves so the KPI skeleton covers both grids. */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <SectionCard title={t("csat.title")}>
-          {analytics.isLoading && !data ? (
-            <Skeleton className="h-24 w-full rounded-lg" />
+      {/* Main grid — dashboard-3 layout (4 cols → 2 → 1). */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Conversation volume (large) — conversations area + leads line, both
+            REAL per-day series; growth delta chip rides the card header. */}
+        <SectionCard
+          title={t("an.chartGrowth")}
+          subtitle={t("an.volumeSub")}
+          className="sm:col-span-2 lg:col-span-3"
+          actions={
+            <DeltaChip
+              delta={convDelta == null ? null : { value: convDelta, format: "pct", goodDirection: "up", label: vsLabel }}
+              loading={deltaLoading}
+            />
+          }
+        >
+          {firstLoad ? (
+            <Skeleton className="h-[260px] w-full rounded-lg" />
+          ) : analytics.isError ? (
+            // DS-03 rule: query-level failure renders the shared ErrRetry.
+            <ErrRetry onRetry={() => analytics.refetch()} errorMessage={errorMessage(analytics.error)} />
+          ) : (
+            <div dir="ltr">
+              <ChartContainer config={volumeConfig} className="h-[260px] w-full">
+                <ComposedChart data={growthSeries} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
+                  <defs>
+                    <linearGradient id="anVolGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--color-conversations)" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="var(--color-conversations)" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="day"
+                    tick={TICK}
+                    tickFormatter={(d: string) => fmtDayLabel(d, lang)}
+                    tickLine={false}
+                    axisLine={false}
+                    minTickGap={24}
+                  />
+                  <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
+                  <ChartTooltip
+                    wrapperStyle={tipDir}
+                    cursor={{ stroke: "var(--border)" }}
+                    content={<ChartTooltipContent labelFormatter={(d) => fmtDayLabel(String(d), lang)} />}
+                  />
+                  <Area type="monotone" dataKey="conversations" stroke="var(--color-conversations)" strokeWidth={2} fill="url(#anVolGrad)" dot={false} />
+                  <Line type="monotone" dataKey="leads" stroke="var(--color-leads)" strokeWidth={2} strokeDasharray="6 4" dot={false} />
+                </ComposedChart>
+              </ChartContainer>
+            </div>
+          )}
+        </SectionCard>
+
+        {/* Channel breakdown — donut over the real byChannel split. */}
+        <SectionCard title={t("ov.chartChannels")}>
+          {firstLoad ? (
+            <div className="flex flex-col gap-3" aria-hidden>
+              <Skeleton className="mx-auto h-[190px] w-[190px] rounded-full" />
+              <Skeleton className="mx-auto h-4 w-2/3" />
+            </div>
+          ) : channelData.length === 0 ? (
+            <EmptyState compact title={t("an.channelEmpty")} />
+          ) : (
+            <>
+              <div dir="ltr">
+                <ChartContainer config={channelConfig} className="aspect-auto h-[190px] w-full">
+                  <PieChart>
+                    <Pie data={channelData} dataKey="count" nameKey="key" innerRadius={55} outerRadius={82} paddingAngle={3} strokeWidth={0} cornerRadius={6}>
+                      {channelData.map((d) => (
+                        <Cell key={d.key} fill={d.fill} role="img" aria-label={d.label} />
+                      ))}
+                    </Pie>
+                    <ChartTooltip cursor={false} wrapperStyle={tipDir} content={<ChartTooltipContent hideLabel />} />
+                  </PieChart>
+                </ChartContainer>
+              </div>
+              {/* Legend mirrors the kit legend item anatomy — dot + label +
+                  tabular value, same tokens/muted styling. */}
+              <ul className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+                {channelData.map((d) => (
+                  <li key={d.key} className="flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-[2px]" style={{ background: d.fill }} aria-hidden />
+                    {d.label}
+                    <span className="tabular-nums text-foreground">{fmtNumber(d.count, lang)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </SectionCard>
+
+        {/* CSAT responses — the efferd per-day stacked chart re-authored onto
+            what the API actually ships (aggregate up/down counts): score
+            readout + thumbs tallies + a two-segment satisfaction split. */}
+        <SectionCard title={t("csat.title")} className="lg:col-span-2">
+          {firstLoad ? (
+            <Skeleton className="h-[160px] w-full rounded-lg" />
           ) : csat && csat.total > 0 ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -548,7 +780,7 @@ export function AnalyticsView() {
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-sm font-medium">
-                  <span className="flex items-center gap-1.5 text-primary">
+                  <span className="flex items-center gap-1.5 text-success">
                     <ThumbsUp className="size-4" aria-hidden />
                     {fmtNumber(csat.up, lang)}
                   </span>
@@ -558,183 +790,119 @@ export function AnalyticsView() {
                   </span>
                 </div>
               </div>
-              {/* Subtle satisfaction meter — same scale as the coverage bar in
-                  the agents table. */}
-              <Progress value={csat.scorePct ?? 0} className="h-1.5" aria-label={t("csat.title")} />
+              {/* Satisfaction split — helpful vs unhelpful replies. */}
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted">
+                <span className="h-full bg-success" style={{ width: `${(csat.up / Math.max(1, csat.total)) * 100}%` }} />
+                <span className="h-full bg-destructive" style={{ width: `${(csat.down / Math.max(1, csat.total)) * 100}%` }} />
+              </div>
             </div>
           ) : (
             <EmptyState compact title={t("csat.noRatings")} />
           )}
         </SectionCard>
 
-        <SectionCard title={t("topics.title")}>
-          {analytics.isLoading && !data ? (
-            <Skeleton className="h-24 w-full rounded-lg" />
-          ) : topics.length ? (
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap gap-1.5">
-                {/* Chip anatomy for RTL: the Badge base has no gap, so token and
-                    count used to glue into "تبدي×1"; flex items are bidi-isolated
-                    and the page's RTL direction reordered the neutral × against the
-                    digit (read "1×"). dir=auto pins the token to its own script,
-                    dir=ltr keeps the count as ×-then-digit in both UI languages. */}
-                {topics.map((tp) => (
-                  <Badge key={tp.token} variant="secondary" className="max-w-full gap-1.5">
-                    <span dir="auto" className="min-w-0 truncate">{tp.token}</span>
-                    <span dir="ltr" className="shrink-0 tabular-nums text-muted-foreground">×{fmtNumber(tp.count, lang)}</span>
-                  </Badge>
+        {/* First-response time — avg vs median from the real aggregate (the
+            API has no per-day latency series, so the efferd per-day line is
+            re-authored as a comparison readout; lower is better). */}
+        <SectionCard
+          title={t("an.kpiFrt")}
+          subtitle={t("an.frtSub")}
+          className="lg:col-span-2"
+          actions={
+            <DeltaChip
+              delta={frtDelta == null ? null : { value: frtDelta, format: "pct", goodDirection: "down", label: vsLabel }}
+              loading={deltaLoading}
+            />
+          }
+        >
+          {firstLoad ? (
+            <Skeleton className="h-[140px] w-full rounded-lg" />
+          ) : frtAvg == null ? (
+            <EmptyState compact icon={Timer} title={t("an.frtNone")} />
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-2.5">
+                {frtRows.map((r) => (
+                  <div key={r.key} className="flex items-center gap-3">
+                    <span className="w-14 shrink-0 text-xs text-muted-foreground">{r.label}</span>
+                    <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+                      <span
+                        className="block h-full rounded-full"
+                        style={{ width: `${((r.seconds ?? 0) / frtMax) * 100}%`, background: r.color }}
+                      />
+                    </span>
+                    <span className="w-20 shrink-0 text-end text-xs font-medium tabular-nums">
+                      {r.seconds == null ? "—" : fmtDuration(r.seconds, lang)}
+                    </span>
+                  </div>
                 ))}
               </div>
-              {unanswered ? (
-                <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span>
-                    {t("topics.escalations")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(unanswered.escalations, lang)}</span>
-                  </span>
-                  <span>
-                    {t("topics.unanswered")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(unanswered.unresolved, lang)}</span>
-                  </span>
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <EmptyState compact title={t("topics.empty")} />
-          )}
-        </SectionCard>
-      </div>
-
-      {/* ISSUE-125 — knowledge gaps: the questions the knowledge base fails
-          to answer, ranked by frequency. The actionable partner of the
-          cited-answers KPI above — it tells the operator what to write next.
-          Row action deep-links into the most recent asking thread. */}
-      <SectionCard title={t("an.gapsTitle")} contentClassName="p-0">
-        <DataTable
-          className="p-4"
-          columns={gapColumns}
-          data={gaps?.items ?? []}
-          loading={analytics.isLoading && !data}
-          emptyTitle={t("an.gapsEmpty")}
-          emptyIcon={BookX}
-          pageSize={0}
-          stickyHeader
-          bodyClassName="max-h-96 overflow-y-auto"
-          caption={t("an.gapsTitle")}
-        />
-        <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
-          {t("an.gapsNote")}
-          {gaps?.capped ? ` · ${t("an.gapsCapped")}` : ""}
-        </p>
-      </SectionCard>
-
-      {/* ISSUE-123 — appointment lifecycle funnel: journey-card grammar
-          (dot + label + count chips). Exit statuses carry the destructive
-          dot; zero-count steps stay visible but muted — the funnel shape is
-          stable across periods. */}
-      <SectionCard title={t("an.apptTitle")}>
-        {analytics.isLoading && !data ? (
-          <Skeleton className="h-14 w-full rounded-lg" />
-        ) : totalAppts === 0 ? (
-          <EmptyState compact title={t("an.apptEmpty")} />
-        ) : (
-          <div className="flex flex-col gap-3">
-            <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
-              {apptFunnel.map((s, i) => {
-                const isExit = s.status === "CANCELLED" || s.status === "REJECTED";
-                const reached = s.count > 0;
-                return (
-                  <li key={s.status} className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={cn("size-2 shrink-0 rounded-full", reached ? (isExit ? "bg-destructive" : "bg-primary") : "bg-border")}
-                      aria-hidden
-                    />
-                    <span className={cn("text-sm", reached ? "font-medium" : "text-muted-foreground")}>
-                      {t(`status.${s.status}`)}
-                    </span>
-                    <span className="text-xs tabular-nums text-muted-foreground">{fmtNumber(s.count, lang)}</span>
-                    {i < apptFunnel.length - 1 ? (
-                      <span className="ms-1 text-muted-foreground/50" aria-hidden>·</span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ol>
-            <p className="text-xs text-muted-foreground">{t("an.apptNote")}</p>
-          </div>
-        )}
-      </SectionCard>
-
-      {/* Product journey funnel (ISSUE-110 phase 7) — the org's lifetime
-          setup/growth progress from the funnel events. Informational only
-          (no primary action lives here). */}
-      <SectionCard title={t("journey.title")}>
-        {analytics.isLoading && !data ? (
-          <Skeleton className="h-14 w-full rounded-lg" />
-        ) : (
-          <div className="flex flex-col gap-3">
-            <p className="text-xs text-muted-foreground">{t("journey.desc")}</p>
-            <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
-              {journeySteps.map((s, i) => (
-                <li key={s.key} className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={cn("size-2 shrink-0 rounded-full", s.at ? "bg-primary" : "bg-border")}
-                    aria-hidden
-                  />
-                  <span className={cn("text-sm", s.at ? "font-medium" : "text-muted-foreground")}>{s.label}</span>
-                  {s.at ? (
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {t("journey.reached", { date: fmtDate(s.at, lang) })}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">{t("journey.notReached")}</span>
-                  )}
-                  {i < journeySteps.length - 1 ? (
-                    <span className="ms-1 text-muted-foreground/50" aria-hidden>·</span>
-                  ) : null}
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
-      </SectionCard>
-
-      {/* Charts */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SectionCard title={t("an.chartGrowth")}>
-          {analytics.isLoading && !data ? (
-            <Skeleton className="h-[260px] w-full rounded-lg" />
-          ) : analytics.isError ? (
-            // DS-03 rule: query-level failure renders the shared ErrRetry.
-            <ErrRetry onRetry={() => analytics.refetch()} errorMessage={errorMessage(analytics.error)} />
-          ) : (
-            <div dir="ltr">
-              <ChartContainer config={growthConfig} className="h-[260px] w-full">
-                <LineChart data={growthSeries} margin={{ top: 8, bottom: 0, left: 0, right: 8 }}>
-                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis
-                    dataKey="day"
-                    tick={TICK}
-                    tickFormatter={(d: string) => fmtDayLabel(d, lang)}
-                    tickLine={false}
-                    axisLine={false}
-                    minTickGap={24}
-                  />
-                  <YAxis tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} width={34} />
-                  <ChartTooltip
-                    wrapperStyle={tipDir}
-                    content={<ChartTooltipContent labelFormatter={(d) => fmtDayLabel(String(d), lang)} />}
-                  />
-                  <Line type="monotone" dataKey="conversations" stroke="var(--color-conversations)" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="leads" stroke="var(--color-leads)" strokeWidth={2} strokeDasharray="6 4" dot={false} />
-                </LineChart>
-              </ChartContainer>
+              <p className="text-xs text-muted-foreground">
+                {responseTime && responseTime.measured > 0
+                  ? pluralAr(responseTime.measured, {
+                      one: t("an.frtMeasuredOne"),
+                      few: t("an.frtMeasuredFew", { n: fmtNumber(responseTime.measured, lang) }),
+                      many: t("an.frtMeasuredMany", { n: fmtNumber(responseTime.measured, lang) }),
+                    })
+                  : t("an.frtNone")}
+              </p>
             </div>
           )}
         </SectionCard>
 
-        <SectionCard title={t("an.chartLeadsStatus")}>
-          {analytics.isLoading && !data ? (
+        {/* Conversation outcomes — the old KPI cards (resolved / AI-handled /
+            handoffs / cited answers) + the resolution-rate radial gauge
+            consolidated into one card. */}
+        <SectionCard title={t("an.outcomesTitle")} className="lg:col-span-2">
+          {firstLoad ? (
+            <Skeleton className="h-[220px] w-full rounded-lg" />
+          ) : (
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              {/* Goal ring: the kit styles the RadialBar background track via
+                  `[&_.recharts-radial-bar-background-sector]`. The centered
+                  readout is null-safe ("—" when no conversations in range). */}
+              <div dir="ltr" className="relative mx-auto w-full max-w-52 shrink-0">
+                <ChartContainer config={radialConfig} className="aspect-auto h-[200px] w-full">
+                  <RadialBarChart
+                    data={[{ key: "rate", value: resolutionRate ?? 0 }]}
+                    startAngle={90}
+                    endAngle={-270}
+                    innerRadius={64}
+                    outerRadius={100}
+                  >
+                    <PolarAngleAxis type="number" domain={[0, 100]} tick={false} tickLine={false} axisLine={false} />
+                    <RadialBar dataKey="value" fill="var(--color-rate)" background cornerRadius={999} strokeWidth={0} />
+                  </RadialBarChart>
+                </ChartContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-2xl font-bold tabular-nums">
+                    {resolutionRate == null ? "—" : `${fmtNumber(Math.round(resolutionRate), lang)}%`}
+                  </span>
+                  <span className="mt-0.5 text-xs text-muted-foreground">{t("an.resolutionRate")}</span>
+                </div>
+              </div>
+              <div className="grid min-w-0 flex-1 grid-cols-2 gap-2.5">
+                <OutcomeStat icon={CheckCircle2} label={t("an.kpiResolved")} value={fmtNumber(totals?.resolved ?? 0, lang)} />
+                <OutcomeStat icon={Bot} label={t("an.kpiAiHandled")} value={fmtNumber(totals?.aiHandled ?? 0, lang)} />
+                <OutcomeStat icon={Users} label={t("an.kpiEscalations")} value={fmtNumber(totals?.escalations ?? 0, lang)} />
+                {/* Cited-answer rate: AI answers carrying ≥1 knowledge
+                    citation. Same honest-null grammar as resolution rate. */}
+                <OutcomeStat
+                  icon={BookOpenCheck}
+                  label={t("an.kpiGrounded")}
+                  value={grounded && grounded.total > 0 ? `${fmtNumber(grounded.ratePct ?? 0, lang)}%` : "—"}
+                />
+              </div>
+            </div>
+          )}
+        </SectionCard>
+
+        {/* Leads by status — donut over the real leadsByStatus split. */}
+        <SectionCard title={t("an.chartLeadsStatus")} className="lg:col-span-2">
+          {firstLoad ? (
             <Skeleton className="h-[260px] w-full rounded-lg" />
           ) : leadStatusData.every((s) => s.count === 0) ? (
-            <EmptyState title={t("an.chartLeadsStatus")} description={t("an.noLeads")} />
+            <EmptyState compact title={t("an.noLeads")} />
           ) : (
             /* Donut (ISSUE-101 B3): PieChart inside the kit ChartContainer,
                 per-status token fills, kit legend, total centered via the
@@ -773,73 +941,146 @@ export function AnalyticsView() {
             </div>
           )}
         </SectionCard>
-      </div>
 
-      {/* Radial resolution gauge + most-active agents (ISSUE-101 B3 — both
-          consume the EXISTING overview payload; no new endpoints). */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SectionCard title={t("an.resolutionRate")}>
-          {analytics.isLoading && !data ? (
-            <Skeleton className="h-[220px] w-full rounded-lg" />
-          ) : (
-            /* Goal ring: the kit styles the RadialBar background track via
-                `[&_.recharts-radial-bar-background-sector]`. The centered
-                readout is null-safe ("—" when no conversations in range). */
-            <div dir="ltr" className="relative">
-              <ChartContainer config={radialConfig} className="aspect-auto h-[220px] w-full">
-                <RadialBarChart
-                  data={[{ key: "rate", value: resolutionRate ?? 0 }]}
-                  startAngle={90}
-                  endAngle={-270}
-                  innerRadius={64}
-                  outerRadius={100}
-                >
-                  <PolarAngleAxis type="number" domain={[0, 100]} tick={false} tickLine={false} axisLine={false} />
-                  <RadialBar dataKey="value" fill="var(--color-rate)" background cornerRadius={999} strokeWidth={0} />
-                </RadialBarChart>
-              </ChartContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-bold tabular-nums">
-                  {resolutionRate == null ? "—" : `${fmtNumber(Math.round(resolutionRate), lang)}%`}
-                </span>
-                <span className="mt-1 text-xs text-muted-foreground">{t("an.resolutionRate")}</span>
+        {/* Recent conversations — real rows (contact / channel / status /
+           last activity) from the shared conversations cache. SUPPORT_AGENT+
+           only (/api/conversations 403s below that). */}
+        {showRecent ? (
+          <SectionCard
+            title={t("ov.recent")}
+            className="sm:col-span-2"
+            contentClassName="p-0"
+            actions={
+              <Button variant="ghost" size="sm" onClick={() => navigate("inbox")}>
+                {t("ov.viewInbox")}
+              </Button>
+            }
+          >
+            {recent.isLoading ? (
+              <div className="flex flex-col gap-3 p-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <Skeleton className="size-9 rounded-full" />
+                    <Skeleton className="h-4 flex-1" />
+                    <Skeleton className="h-3 w-14" />
+                  </div>
+                ))}
               </div>
-            </div>
-          )}
-        </SectionCard>
+            ) : recent.isError ? (
+              <div className="p-4">
+                <ErrRetry onRetry={() => recent.refetch()} errorMessage={errorMessage(recent.error)} />
+              </div>
+            ) : !recent.data?.length ? (
+              <div className="p-4">
+                <EmptyState compact icon={Inbox} title={t("ov.noConversations")} />
+              </div>
+            ) : (
+              <ul className="divide-y">
+                {recent.data.map((c) => (
+                  <li key={c.id}>
+                    <button
+                      onClick={() => navigate("inbox", { conversationId: c.id })}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+                    >
+                      <Avatar name={c.title || c.contactName || t("ov.visitor")} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium" dir="auto">{c.title || c.contactName || t("ov.visitor")}</span>
+                        <span className="block truncate text-xs text-muted-foreground" dir="auto">{c.agentName}</span>
+                      </span>
+                      <ChannelTag channel={c.channel} />
+                      <span role="img" aria-label={t(`status.${c.status}`)} className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[c.status] ?? "bg-muted-foreground/40")} />
+                      <span className="shrink-0 text-end text-xs tabular-nums text-muted-foreground">{fmtRelative(c.lastMessageAt, lang)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionCard>
+        ) : null}
 
-        <SectionCard title={t("an.chartTopAgents")}>
-          {analytics.isLoading && !data ? (
-            <Skeleton className="h-[220px] w-full rounded-lg" />
-          ) : !data?.agents.length ? (
-            // Named zero state — one empty-state grammar across chart cards.
-            <EmptyState compact title={t("an.noAgents")} />
-          ) : (
-            /* Horizontal bar — top 5 by conversations. Name ticks truncate
-                (Arabic names render correctly in both directions); single
-                series reads its fill from the shared token via the config. */
-            <div dir="ltr">
-              <ChartContainer config={topAgentsConfig} className="aspect-auto h-[220px] w-full">
-                <BarChart data={topAgents} layout="vertical" margin={{ top: 4, right: 16, bottom: 0, left: 0 }}>
-                  <CartesianGrid horizontal={false} stroke="var(--border)" strokeDasharray="3 3" />
-                  <XAxis type="number" tick={TICK} tickLine={false} axisLine={false} allowDecimals={false} />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={96}
-                    tick={TICK}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(n: string) => (n.length > 12 ? `${n.slice(0, 11)}…` : n)}
-                  />
-                  <ChartTooltip cursor={{ fill: "var(--muted)" }} wrapperStyle={tipDir} content={<ChartTooltipContent hideLabel />} />
-                  <Bar dataKey="conversations" fill="var(--color-conversations)" radius={6} maxBarSize={24} />
-                </BarChart>
-              </ChartContainer>
+        {/* Workspace activity — the real audit feed (ADMIN-only endpoint; the
+            card is hidden below ADMIN instead of mounting a 403ing query). */}
+        {isAdmin ? (
+          <SectionCard title={t("an.activityTitle")} contentClassName="p-0">
+            {activity.isLoading ? (
+              <div className="flex flex-col gap-3 p-4" aria-hidden>
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <Skeleton className="size-8 rounded-lg" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <Skeleton className="h-3.5 w-3/4" />
+                      <Skeleton className="h-3 w-12" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : activity.isError ? (
+              <div className="p-4">
+                <ErrRetry onRetry={() => activity.refetch()} errorMessage={errorMessage(activity.error)} />
+              </div>
+            ) : !activity.data?.length ? (
+              <div className="p-4">
+                <EmptyState compact title={t("st.emptyAudit")} />
+              </div>
+            ) : (
+              <ul className="divide-y">
+                {activity.data.map((ev) => {
+                  const family = ev.action.split(".")[0] ?? "";
+                  const Icon = AUDIT_ICON[family] ?? Activity;
+                  return (
+                    <li key={ev.id} className="flex items-center gap-3 px-4 py-2.5">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
+                        <Icon className="size-4" aria-hidden />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium" dir="auto">{auditLabel(ev.action, t)}</span>
+                        <span className="block text-xs text-muted-foreground">{fmtRelative(ev.occurredAt, lang)}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </SectionCard>
+        ) : null}
+
+        {/* Trending topics — real question themes + the unanswered tally. */}
+        <SectionCard title={t("topics.title")}>
+          {firstLoad ? (
+            <Skeleton className="h-24 w-full rounded-lg" />
+          ) : topics.length ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {/* Chip anatomy for RTL: the Badge base has no gap, so token and
+                    count used to glue into "تبدي×1"; flex items are bidi-isolated
+                    and the page's RTL direction reordered the neutral × against the
+                    digit (read "1×"). dir=auto pins the token to its own script,
+                    dir=ltr keeps the count as ×-then-digit in both UI languages. */}
+                {topics.map((tp) => (
+                  <Badge key={tp.token} variant="secondary" className="max-w-full gap-1.5">
+                    <span dir="auto" className="min-w-0 truncate">{tp.token}</span>
+                    <span dir="ltr" className="shrink-0 tabular-nums text-muted-foreground">×{fmtNumber(tp.count, lang)}</span>
+                  </Badge>
+                ))}
+              </div>
+              {unanswered ? (
+                <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span>
+                    {t("topics.escalations")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(unanswered.escalations, lang)}</span>
+                  </span>
+                  <span>
+                    {t("topics.unanswered")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(unanswered.unresolved, lang)}</span>
+                  </span>
+                </p>
+              ) : null}
             </div>
+          ) : (
+            <EmptyState compact title={t("topics.empty")} />
           )}
         </SectionCard>
       </div>
+
+      {/* ── Operational deep dive ─────────────────────────────────────────── */}
 
       {/* Agents table — shared DataTable (ISSUE-101 B3b): sortable numeric
           columns (end-aligned via column meta), kit skeleton rows, sticky
@@ -849,7 +1090,7 @@ export function AnalyticsView() {
           className="p-4"
           columns={agentColumns}
           data={data?.agents ?? []}
-          loading={analytics.isLoading && !data}
+          loading={firstLoad}
           emptyTitle={t("an.noAgents")}
           emptyIcon={Bot}
           pageSize={0}
@@ -866,7 +1107,7 @@ export function AnalyticsView() {
           className="p-4"
           columns={staffColumns}
           data={staffRows}
-          loading={analytics.isLoading && !data}
+          loading={firstLoad}
           emptyTitle={t("an.noStaff")}
           emptyIcon={Users}
           pageSize={0}
@@ -877,13 +1118,109 @@ export function AnalyticsView() {
         <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">{t("an.staffNote")}</p>
       </SectionCard>
 
+      {/* ISSUE-125 — knowledge gaps: the questions the knowledge base fails
+          to answer, ranked by frequency. The actionable partner of the
+          cited-answers stat above — it tells the operator what to write next.
+          Row action deep-links into the most recent asking thread. */}
+      <SectionCard title={t("an.gapsTitle")} contentClassName="p-0">
+        <DataTable
+          className="p-4"
+          columns={gapColumns}
+          data={gaps?.items ?? []}
+          loading={firstLoad}
+          emptyTitle={t("an.gapsEmpty")}
+          emptyIcon={BookX}
+          pageSize={0}
+          stickyHeader
+          bodyClassName="max-h-96 overflow-y-auto"
+          caption={t("an.gapsTitle")}
+        />
+        <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+          {t("an.gapsNote")}
+          {gaps?.capped ? ` · ${t("an.gapsCapped")}` : ""}
+        </p>
+      </SectionCard>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {/* ISSUE-123 — appointment lifecycle funnel: journey-card grammar
+            (dot + label + count chips). Exit statuses carry the destructive
+            dot; zero-count steps stay visible but muted — the funnel shape is
+            stable across periods. */}
+        <SectionCard title={t("an.apptTitle")}>
+          {firstLoad ? (
+            <Skeleton className="h-14 w-full rounded-lg" />
+          ) : totalAppts === 0 ? (
+            <EmptyState compact title={t("an.apptEmpty")} />
+          ) : (
+            <div className="flex flex-col gap-3">
+              <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
+                {apptFunnel.map((s, i) => {
+                  const isExit = s.status === "CANCELLED" || s.status === "REJECTED";
+                  const reached = s.count > 0;
+                  return (
+                    <li key={s.status} className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={cn("size-2 shrink-0 rounded-full", reached ? (isExit ? "bg-destructive" : "bg-primary") : "bg-border")}
+                        aria-hidden
+                      />
+                      <span className={cn("text-sm", reached ? "font-medium" : "text-muted-foreground")}>
+                        {t(`status.${s.status}`)}
+                      </span>
+                      <span className="text-xs tabular-nums text-muted-foreground">{fmtNumber(s.count, lang)}</span>
+                      {i < apptFunnel.length - 1 ? (
+                        <span className="ms-1 text-muted-foreground/50" aria-hidden>·</span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+              <p className="text-xs text-muted-foreground">{t("an.apptNote")}</p>
+            </div>
+          )}
+        </SectionCard>
+
+        {/* Product journey funnel (ISSUE-110 phase 7) — the org's lifetime
+            setup/growth progress from the funnel events. Informational only
+            (no primary action lives here). */}
+        <SectionCard title={t("journey.title")}>
+          {firstLoad ? (
+            <Skeleton className="h-14 w-full rounded-lg" />
+          ) : (
+            <div className="flex flex-col gap-3">
+              <p className="text-xs text-muted-foreground">{t("journey.desc")}</p>
+              <ol className="flex flex-wrap items-center gap-x-2 gap-y-2">
+                {journeySteps.map((s, i) => (
+                  <li key={s.key} className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={cn("size-2 shrink-0 rounded-full", s.at ? "bg-primary" : "bg-border")}
+                      aria-hidden
+                    />
+                    <span className={cn("text-sm", s.at ? "font-medium" : "text-muted-foreground")}>{s.label}</span>
+                    {s.at ? (
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        {t("journey.reached", { date: fmtDate(s.at, lang) })}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">{t("journey.notReached")}</span>
+                    )}
+                    {i < journeySteps.length - 1 ? (
+                      <span className="ms-1 text-muted-foreground/50" aria-hidden>·</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+
       {/* Usage panel — the whole card is gated so lesser roles never see an
           empty titled shell (was: title rendered, body null). */}
       {can(activeRole, "ADMIN") && (
       <SectionCard title={t("an.usageTitle")}>
         {/* Usage/tokens/provider-cost is the billing & plan aspect — admins
             only. Viewers and operators get pure operational analytics. */}
-        {analytics.isLoading && !data ? (
+        {firstLoad ? (
           <Skeleton className="h-24 w-full rounded-lg" />
         ) : usage ? (
           <div className="grid gap-6 lg:grid-cols-2">
@@ -897,11 +1234,14 @@ export function AnalyticsView() {
                   {t("an.tokensOut")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(totals?.outputTokens ?? 0, lang)}</span>
                 </span>
                 <span className="text-muted-foreground">
+                  {t("an.kpiUsage")}: <span className="font-medium tabular-nums text-foreground">{fmtNumber(totals?.billableUnits ?? 0, lang)}</span>
+                </span>
+                <span className="text-muted-foreground">
                   {t("an.providerCost")}: <span className="font-medium tabular-nums text-foreground">{fmtCost(totals?.providerCost ?? 0, lang)}</span>
                 </span>
               </div>
             </div>
-            <div className={cn("flex flex-col gap-1.5 self-end text-xs text-muted-foreground")}>
+            <div className="flex flex-col gap-1.5 self-end text-xs text-muted-foreground">
               <p>{t("an.costNote")}</p>
               <p>{t("an.renewNote")}</p>
             </div>

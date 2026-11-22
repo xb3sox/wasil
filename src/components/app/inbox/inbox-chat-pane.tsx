@@ -8,7 +8,7 @@
 
 import * as React from "react";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
-import { api, errorMessage } from "@/lib/api";
+import { api, errorMessage, type CannedResponseDTO } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { riyadhDayKey } from "@/lib/format";
 import { MESSAGES_PAGE_SIZE, type ConversationDTO, type ConversationStatus, type MessageDTO } from "@/lib/types";
@@ -37,13 +37,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
 import { Avatar, destructiveDialogAction, EmptyState, ErrRetry, Spinner, StatusBadge } from "@/components/shared/ui-bits";
-import { CannedPicker } from "./canned-picker";
+import { useCannedResponses, CannedPicker } from "./canned-picker";
 import {
-  ChannelIcon, DaySeparator, LabelDots, PriorityFlag, channelLabelKey, contactTitle, dayChipLabel,
+  ChannelBadge, DaySeparator, LabelDots, PriorityFlag, channelLabelKey, contactTitle, dayChipLabel,
 } from "./inbox-shared";
+import { SavedRepliesSlash, parseSlashToken, type SavedRepliesSlashHandle } from "./saved-replies-slash";
 
 // Composer auto-grow ceiling — 5 rows of text-sm (5 × 20px lines + 16px padding).
 const COMPOSER_MAX_H = 116;
+
+// Stable id for the saved-replies listbox (the composer's aria-controls target).
+const SAVED_REPLIES_LIST_ID = "inbox-saved-replies-list";
 
 /** (createdAt, id) ascending — mirrors the messages route's total order
  * (createdAt DESC + id DESC, reversed back to chronological). ISO-8601
@@ -108,7 +112,7 @@ export function InboxChatPane({
   actionMut: UseMutationResult<
     ConversationDTO,
     Error,
-    { id: string; action: "takeover" | "resumeAi" | "resolve" | "assign"; ok: string }
+    { id: string; action: "takeover" | "resumeAi" | "resolve"; ok: string }
   >;
   confirmDialog: "resumeAi" | "resolve" | null;
   setConfirmDialog: React.Dispatch<React.SetStateAction<"resumeAi" | "resolve" | null>>;
@@ -125,6 +129,41 @@ export function InboxChatPane({
   const showComposer = canAgent && status !== "RESOLVED" && status !== undefined;
   const showTakeover = canAgent && (status === "ESCALATED" || status === "AI_HANDLING");
   const showHumanActions = canAgent && status === "HUMAN_HANDLING";
+
+  /* ── P23 — saved-replies slash menu (Chatwoot "/" trigger) ─────────────
+   *
+   * Armed only while the draft is EXACTLY a leading "/" token (see
+   * parseSlashToken) in reply mode — note mode keeps the private composer
+   * visually distinct, so no menu there. The dismissed flag is Esc's "type a
+   * plain slash" ruling: it stays dismissed until the draft stops being a
+   * token (cleared / spaced / picked), then re-arms for the next "/". */
+  const cannedQ = useCannedResponses(showComposer);
+  const cannedItems = React.useMemo(() => cannedQ.data?.cannedResponses ?? [], [cannedQ.data]);
+  const slashMenuRef = React.useRef<SavedRepliesSlashHandle | null>(null);
+  const [slashDismissed, setSlashDismissed] = React.useState(false);
+  const [slashActiveId, setSlashActiveId] = React.useState<string | undefined>(undefined);
+  const slashToken = showComposer && !noteMode ? parseSlashToken(text) : null;
+  const slashArmed = slashToken !== null;
+  const slashOpen = slashArmed && !slashDismissed;
+  React.useEffect(() => {
+    if (!slashArmed) setSlashDismissed(false);
+  }, [slashArmed]);
+
+  const pickSavedReply = (item: CannedResponseDTO) => {
+    // The token IS the whole draft (parseSlashToken contract) — replace it with
+    // the body and drop the caret right after the inserted text.
+    setText(item.body);
+    // A body that itself parses as a token ("/x", no spaces) must not reopen
+    // the menu it was just picked from.
+    setSlashDismissed(true);
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      const caret = item.body.length;
+      el.setSelectionRange(caret, caret);
+    });
+  };
 
   /* ── C4-b — transcript memory + "load older" pagination ────────────────────
    *
@@ -270,10 +309,13 @@ export function InboxChatPane({
   return (
     /* ── Pane 2: chat ──────────────────────────────────────────────────── */
     <section
-      // md: hide the chat pane while the details sub-view is open (it takes
-      // the chat's slot); lg+ keeps all three columns visible.
+      // h-full: the pane root fills its slot in ALL THREE layouts (mobile
+      // flex column, md–xl wrapper, xl ResizablePanel — react-resizable-panels
+      // stretches the panel div, the child must claim it). md: hide the chat
+      // pane while the details sub-view is open (it takes the chat's slot);
+      // lg+ keeps all three columns visible.
       className={cn(
-        "min-h-0 min-w-0 flex-1 flex-col",
+        "h-full min-h-0 min-w-0 flex-1 flex-col",
         pane === "chat" ? "flex" : pane === "details" ? "hidden lg:flex" : "hidden md:flex",
       )}
       aria-label={
@@ -315,7 +357,9 @@ export function InboxChatPane({
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold">{contactTitle(conv, t("inbox.guest"))}</div>
                   <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    <ChannelIcon channel={conv.channel} className="size-3.5 shrink-0" />
+                    {/* P23 — omnichannel badge: the same token-tinted chip the
+                        list rows + details pane render (ChannelBadge). */}
+                    <ChannelBadge channel={conv.channel} />
                     {conv.agentName ? (
                       <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-muted px-1.5 py-0.5">
                         <Bot className="size-3 shrink-0" aria-hidden />
@@ -662,6 +706,19 @@ export function InboxChatPane({
                 onChange={(e) => setText(e.target.value)}
                 dir="auto"
                 onKeyDown={(e) => {
+                  // P23: the slash menu drinks its navigation keys FIRST
+                  // (arrows/Ctrl+N/P move, Enter/Tab pick, Esc closes) — only
+                  // unconsumed keys fall through to the send binding.
+                  if (slashMenuRef.current?.onKeyDown(e)) {
+                    e.preventDefault();
+                    return;
+                  }
+                  if (slashOpen && (e.key === "Enter" || e.key === "Tab")) {
+                    // Menu open with nothing pickable (empty/filtered list) —
+                    // never let the raw "/token" draft ship to the customer.
+                    e.preventDefault();
+                    return;
+                  }
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     doSend();
@@ -675,11 +732,22 @@ export function InboxChatPane({
                 )}
                 aria-label={t(noteMode ? "inbox.notePh" : "inbox.composerPh")}
                 aria-describedby="inbox-composer-hint"
+                // P23 — saved-replies listbox wiring (textbox +
+                // aria-activedescendant pattern, same contract the chatcn
+                // mention-menu's editor keeps; the popup portals to body, ids
+                // resolve document-wide).
+                aria-autocomplete={slashOpen ? "list" : undefined}
+                aria-expanded={slashOpen || undefined}
+                aria-controls={slashOpen ? SAVED_REPLIES_LIST_ID : undefined}
+                aria-activedescendant={slashOpen ? slashActiveId : undefined}
               />
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span id="inbox-composer-hint" className="hidden text-3xs text-muted-foreground sm:block">
                     {t("inbox.composerHint")}
+                    {/* P23: teach the "/" fast path — reply mode only (the
+                        note composer keeps its own quieter hint). */}
+                    {!noteMode ? <>{" · "}{t("inbox.slashHint")}</> : null}
                   </span>
                   {/* WAVE-D: char counter appears past 800 chars (the inbox
                       composer has no maxLength, so the threshold is fixed). */}
@@ -729,6 +797,20 @@ export function InboxChatPane({
                   </Button>
                 </div>
               </div>
+              {/* P23 — the "/" saved-replies popup (portals to body, pinned to
+                  this composer; see the state block near the top of the pane). */}
+              <SavedRepliesSlash
+                open={slashOpen}
+                query={slashToken ?? ""}
+                items={cannedItems}
+                loading={cannedQ.isLoading}
+                anchorRef={composerRef}
+                listId={SAVED_REPLIES_LIST_ID}
+                menuRef={slashMenuRef}
+                onSelect={pickSavedReply}
+                onClose={() => setSlashDismissed(true)}
+                onActiveChange={setSlashActiveId}
+              />
             </div>
           )}
         </>

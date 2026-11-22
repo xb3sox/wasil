@@ -1123,6 +1123,49 @@
   }
 
   /**
+   * Capability-loss recovery. A 404 from the messages poll means the saved
+   * (conversationId, sessionToken) pair no longer matches a live conversation
+   * — the thread was deleted or pruned server-side (dev DB resets, retention
+   * sweeps). The old poll treated EVERY failure as transient, so a stale pair
+   * 404'd every 4s for the page's lifetime: unread badges never updated, logs
+   * filled with NOT_FOUND noise, and the visitor silently lost live updates.
+   * Recovery: re-handshake WITHOUT the dead pair (server mints a fresh thread),
+   * swap the capability pair in memory + storage, and let polling continue.
+   * Visible history stays — only the server-side thread is new.
+   */
+  var recovering = false;
+  function recoverSession() {
+    if (recovering) return; // single-flight — overlapping handshakes mint threads
+    recovering = true;
+    fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ visitorId: getVisitorId() }),
+    })
+      .then(function (r) {
+        if (r.status === 404 || r.status === 403) {
+          // The agent itself is gone/unembedded — no handshake can succeed.
+          // Stop the poller (same terminal state as boot failure) instead of
+          // retrying a dead handshake every 4s.
+          if (pollTimer) clearInterval(pollTimer);
+          throw new Error("agent gone");
+        }
+        return r.ok ? r.json() : null;
+      })
+      .then(function (s) {
+        if (!s || typeof s.conversationId !== "string") return; // transient — next poll 404 retries
+        conversationId = s.conversationId;
+        sessionToken = s.sessionToken || sessionToken;
+        if (sessionToken) store(LS_STOKEN, sessionToken);
+        store(LS_CONV, s.conversationId);
+        seenIds = {}; // new thread — its SYSTEM/AI rows must be allowed to render
+        sysMsg(RTL ? "بدأت محادثة جديدة" : "Started a new conversation");
+      })
+      .catch(function () { /* handled above or transient */ })
+      .then(function () { recovering = false; });
+  }
+
+  /**
    * Polls visitor-visible messages (AGENT replies + SYSTEM notices). Internal
    * staff NOTEs are never returned by the endpoint. Every row not already seen
    * renders — silent priming previously marked whole history windows as seen
@@ -1151,10 +1194,18 @@
       body: JSON.stringify({ conversationId: conversationId, sessionToken: sessionToken }),
     })
       .then(function (r) {
+        // 404 = capability pair is dead (thread deleted/pruned server-side).
+        // Anything else (429, 5xx, network) stays transient — the catch below
+        // lets the next tick retry.
+        if (r.status === 404) {
+          recoverSession();
+          return null;
+        }
         if (!r.ok) throw new Error("bad");
         return r.json();
       })
       .then(function (d) {
+        if (!d) return; // 404 path — recovery already kicked off
         // The response may land while a send() stream is active — rows it
         // carries are the in-flight reply and would duplicate the streaming
         // bubble (the stream only marks them seen on its done event).

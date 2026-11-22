@@ -22,6 +22,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
+  SidebarRail,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { toast } from "sonner";
@@ -253,18 +254,20 @@ export function AppShell() {
   const bannerVisible = banner && banner.kind !== dismissedBanner;
 
   return (
-    // Official shadcn/ui Sidebar kit (sidebar-07 pattern). Two store flags —
-    // desktop expansion (open/onOpenChange) and the mobile drawer
-    // (openMobile/onOpenChangeMobile): navigate() resets only the drawer, so
-    // the expanded rail survives navigation, and the rail boots expanded while
-    // the drawer boots closed. The kit registers the ⌘B / ctrl+B toggle.
+    // Official shadcn/ui Sidebar kit (sidebar-07 pattern, Task 1-a: inset /
+    // floating shell). Two store flags — desktop expansion (open/onOpenChange)
+    // and the mobile drawer (openMobile/onOpenChangeMobile): navigate() resets
+    // only the drawer, so the expanded rail survives navigation, and the rail
+    // boots expanded while the drawer boots closed. The kit registers the
+    // ⌘B / ctrl+B toggle.
     <SidebarProvider
       open={sidebarOpen}
       onOpenChange={setSidebarOpen}
       openMobile={sidebarMobileOpen}
       onOpenChangeMobile={setSidebarMobileOpen}
-      // 15rem matches the previous w-60 aside.
-      style={{ "--sidebar-width": "15rem" } as React.CSSProperties}
+      // 16rem = kit default: the inset variant's p-2 container padding eats
+      // 16px of it, keeping item text at the previous 15rem full-bleed width.
+      style={{ "--sidebar-width": "16rem" } as React.CSSProperties}
       className="h-dvh overflow-hidden bg-background"
     >
       {/* ONE global TooltipProvider (ISSUE-101 B3b): the kit Tooltip no longer
@@ -281,33 +284,37 @@ export function AppShell() {
 
       {/* Sidebar — side mirrors the UI language (old Sheet logic): the AR
           shell docks it on the right edge. mobileTitle/Description keep the
-          drawer's dialog a11y localized (kit defaults are English). */}
+          drawer's dialog a11y localized (kit defaults are English).
+          variant="inset" + the child classes below give the sidebar-07
+          floating-card container: the kit wraps the fixed panel in p-2 (and
+          widens the collapsed-rail reservation to match), while the arbitrary
+          descendant utilities restyle the kit's inner surface into a token
+          card — bg-card + border + rounded-2xl + the same contact shadow the
+          content card gets. The mobile sheet branch ignores these classes, so
+          the drawer keeps its full-bleed panel. */}
       <Sidebar
         side={lang === "ar" ? "right" : "left"}
+        variant="inset"
         collapsible="icon"
         mobileTitle={t("a11y.mainNav")}
         mobileDescription={t("shellfix.sidebarSheetDesc")}
+        className={
+          "[&_[data-slot=sidebar-inner]]:rounded-2xl [&_[data-slot=sidebar-inner]]:border [&_[data-slot=sidebar-inner]]:border-border [&_[data-slot=sidebar-inner]]:bg-card [&_[data-slot=sidebar-inner]]:shadow-sm"
+        }
       >
         <SidebarHeader>
-          {/* Expanded: brand + org switcher; icon rail: compact brand only.
-              CSS-swapped pair — the group/collapsible anchor lives on the kit
-              sidebar root, so no JS state is needed (and the mobile drawer,
-              which has no collapsible anchor, always shows the full row). */}
-          <div className="flex items-center gap-2.5 px-1 group-data-[collapsible=icon]:hidden">
-            {/* Real platform logo — was a hand-rolled Sparkles chip (ISSUE-048). */}
-            <BrandMark size={36} />
-            <OrgSwitcher
-              memberships={memberships}
-              isError={membershipsQ.isError}
-              onRetry={() => void membershipsQ.refetch()}
-              activeOrg={activeOrg}
-              switchingOrg={switchingOrg}
-              onSwitch={(m) => void switchOrg(m)}
-            />
-          </div>
-          <div className="hidden justify-center group-data-[collapsible=icon]:flex">
-            <BrandMark size={26} rounded="rounded-lg" />
-          </div>
+          {/* Org switcher (sidebar-07 team-switcher slot): the BrandMark tile
+              + org/plan text + chevron trigger collapses to the brand mark
+              alone on the icon rail, so no separate compact-mark branch is
+              needed anymore. */}
+          <OrgSwitcher
+            memberships={memberships}
+            isError={membershipsQ.isError}
+            onRetry={() => void membershipsQ.refetch()}
+            activeOrg={activeOrg}
+            switchingOrg={switchingOrg}
+            onSwitch={(m) => void switchOrg(m)}
+          />
         </SidebarHeader>
 
         <SidebarContent>
@@ -357,6 +364,10 @@ export function AppShell() {
             activeRole={activeRole}
             onUpgrade={() => navigate("billing")}
           />
+          {/* User menu (sidebar-07 nav-user slot): the avatar + identity row
+              anchors the sidebar foot; it collapses to the avatar on the icon
+              rail. The topbar keeps the language/theme/bell controls. */}
+          <UserMenu />
           {/* Legal links (ISSUE-046.4): the footer pins them to the sidebar
               foot; hidden on the icon rail where text links cannot fit. */}
           <div className="flex items-center gap-2 px-1 text-2xs text-muted-foreground group-data-[collapsible=icon]:hidden">
@@ -371,12 +382,20 @@ export function AppShell() {
             </a>
           </div>
         </SidebarFooter>
+        {/* Rail edge toggle (sidebar-07): an invisible hover/click strip on
+            the sidebar's outer edge — same toggle as the topbar trigger; the
+            kit's labels are English-only, so pass the localized pair. */}
+        <SidebarRail aria-label={t("a11y.toggleSidebar")} title={t("a11y.toggleSidebar")} />
       </Sidebar>
 
       <SidebarInset asChild>
-        <div className="flex min-w-0 flex-1 flex-col">
+        {/* The kit turns this into the inset content card at md+ (m-2 /
+          ms-0 / rounded-xl / shadow-sm via peer-data); overflow-hidden keeps
+          the scrollable area's corners clipped to the card radius. On mobile
+          it stays a full-bleed column (all card utilities are md-scoped). */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Topbar */}
-          <header className="flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-4">
+          <header className="flex h-14 items-center gap-2 border-b px-3 sm:px-4">
             {/* Kit trigger on ALL breakpoints — toggles desktop collapse and
                 the mobile drawer (same store flag); aria-label reuses the
                 existing a11y key over the kit's hardcoded English sr-only. */}
@@ -466,7 +485,8 @@ export function AppShell() {
               onMarkAllRead={markAllNotificationsRead}
               lang={lang}
             />
-            <UserMenu />
+            {/* UserMenu moved to the sidebar footer (nav-user slot) — the
+                topbar row stays one height of icon controls + the palette. */}
           </header>
 
           {/* Trial/quota banner — one row, highest-severity condition only.

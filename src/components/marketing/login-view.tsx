@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, MailCheck } from "lucide-react";
+import { ArrowLeft, Check, MailCheck } from "lucide-react";
 import { toast } from "sonner";
 import { AuthPanel, type AuthDeepLink } from "@/components/app/auth-panel";
 import { BrandMark } from "@/components/shared/brand-mark";
@@ -13,12 +13,26 @@ import { api, errorMessage } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { currentYear } from "./sections/shared";
 
+/** Auth image-panel copy — no new claims: the statement condenses the hero
+ *  (24/7 AI employee + bilingual), the trust row reuses the landing trio. */
+const trustKeys = ["landing.trustReady", "landing.trustBilingual", "landing.capHandoff"] as const;
+
 /**
- * The dedicated auth page (ISSUE-050): a quiet, focused surface — form card
- * on the inline side, brand/value panel on the far side (desktop only).
- * Mobile is a single centered column with native page scroll, which removes
- * the whole class of dialog-clipping bugs the inline modal needed patches
- * for. Already-signed-in visitors are redirected into the app.
+ * The dedicated auth page (ISSUE-050), rebuilt on the official shadcn
+ * login-03 / signup-03 split-screen pattern (Wave P23): a full-bleed brand
+ * image (public/media/auth-bg.png — warm desert-dune abstract) under a quiet
+ * scrim on one side, the form card on the other. Mobile collapses the image
+ * to a compact top band so the form stays primary; the grid mirrors for free
+ * in RTL (column order follows the writing direction — Arabic puts the form
+ * on the right, the image on the left).
+ *
+ * Image-side contrast (WCAG AA) is engineered, not assumed: the scrim stack
+ * (uniform black/55 + a top/bottom V-gradient) was measured against the
+ * actual per-zone luminance of auth-bg.png — brand row ≈4.9:1, statement
+ * ≈3.2:1 (large bold text), trust strip ≈12:1. The neutral black scrim +
+ * white text are a documented exception to the token law (same class as the
+ * share-page D21-3 exemption): theme tokens cannot guarantee contrast over
+ * a fixed image, and the overlay must not flip with dark mode.
  */
 export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
   const { t, dir, lang, setLang } = useI18n();
@@ -57,14 +71,45 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
     }
   };
 
-  // Trust bullets mirror the hero's promise — same strings, no new copy.
-  const trustKeys = ["landing.trustReady", "landing.trustBilingual", "landing.capHandoff"] as const;
-
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
-      {/* Form column */}
-      <div className="relative flex flex-col px-4 py-6 sm:px-8">
-        <header className="flex items-center justify-between gap-2">
+      {/* ── Form column ─────────────────────────────────────────────── */}
+      <div className="relative flex flex-col">
+        {/* Mobile brand band (<lg) — the desktop image panel collapses to a
+            compact full-bleed strip above the form. Same brand content as the
+            panel (mark + name + statement + trust row), bottom-aligned over a
+            bottom-heavy scrim; min-h-44 floors it so one-line locales still
+            read as a composed band at 390px. Form stays primary below it. */}
+        <div className="relative min-h-44 shrink-0 overflow-hidden text-white lg:hidden">
+          <img
+            src="/media/auth-bg.png"
+            alt=""
+            aria-hidden
+            decoding="async"
+            className="absolute inset-0 size-full object-cover"
+          />
+          {/* Neutral scrim over imagery — see the file header for the
+              documented token-law exception and the measured AA margins. */}
+          <div aria-hidden className="absolute inset-0 bg-black/55" />
+          <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent" />
+          <div className="relative flex flex-col justify-end gap-2.5 p-5 pb-6 sm:px-8">
+            <div className="flex items-center gap-2.5">
+              <BrandMark size={32} rounded="rounded-lg" />
+              <p className="text-lg font-bold tracking-tight rtl:tracking-normal">{t("brand")}</p>
+            </div>
+            <p className="max-w-md text-pretty text-sm leading-relaxed">{t("authfix.panelLine")}</p>
+            <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium">
+              {trustKeys.map((key) => (
+                <li key={key} className="flex items-center gap-1.5">
+                  <Check className="size-3.5 shrink-0" aria-hidden />
+                  {t(key)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        <header className="flex items-center justify-between gap-2 px-4 pt-6 sm:px-8">
           <div className="flex min-w-0 items-center gap-1">
             <Link
               href="/"
@@ -91,13 +136,20 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
             >
               {t("landing.langBtn")}
             </Button>
-            <Link href="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label={t("brand")}>
+            {/* Brand home link — desktop only: below lg the band directly
+                above already carries the mark (a second one within ~180px
+                read as duplication), and the back link still goes home. */}
+            <Link
+              href="/"
+              className="hidden rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:inline-flex"
+              aria-label={t("brand")}
+            >
               <BrandMark size={32} rounded="rounded-lg" />
             </Link>
           </div>
         </header>
 
-        <main className="flex flex-1 items-center justify-center py-8">
+        <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-8">
           {/* The card: native page scroll on every viewport — no max-h
               container, no overscroll chaining, nothing to clip. Flat by
               law — border + bg-card carry it. */}
@@ -157,74 +209,67 @@ export function LoginView({ deepLink }: { deepLink: AuthDeepLink }) {
                 </Link>
               </div>
             </div>
-            {/* Mobile brand strip — the brand column (aside) is desktop-only,
-                  so <lg the page had zero brand presence beyond the tiny
-                  header mark; a compact strip echoes the hero promise. */}
-            <div className="mt-6 flex flex-col items-center gap-3 lg:hidden">
-              <BrandMark size={28} rounded="rounded-lg" />
-              <ul className="flex flex-wrap items-center justify-center gap-2">
-                {trustKeys.map((key) => (
-                  <li
-                    key={key}
-                    className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground"
-                  >
-                    <svg viewBox="0 0 12 12" className="size-2.5 fill-none stroke-primary stroke-2" aria-hidden>
-                      <path d="M2 6.5 4.8 9 10 3.5" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                    {t(key)}
-                  </li>
-                ))}
-              </ul>
-            </div>
           </div>
         </main>
 
-        <footer className="text-center text-xs text-muted-foreground">
+        <footer className="px-4 pb-6 text-center text-xs text-muted-foreground sm:px-8">
           {/* suppressHydrationWarning: the year can roll over between SSR and
               hydration on Dec 31 (QA-21). */}
           <span dir={dir === "rtl" ? "rtl" : "ltr"} suppressHydrationWarning>© {currentYear()} {t("brand")}</span>
         </footer>
       </div>
 
-      {/* Brand column — desktop only, pure token styling (no images). Solid
-          primary surface, flat by law. */}
+      {/* ── Brand image panel (≥lg) — full-bleed desert-dune abstract under
+          a quiet scrim. aria-hidden like the flat aside it replaces: the
+          visible text is parallel branding, and an invisible heading would
+          pollute the document outline while never being announced
+          (heading-order hygiene, WAVE-F); on <lg the mobile band carries the
+          same content as real AT-visible markup. */}
       <aside
         aria-hidden
-        className="hidden flex-col justify-between bg-primary p-10 text-primary-foreground lg:flex"
+        className="relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:flex"
       >
-        <div className="flex items-center gap-3">
-          <span className="flex size-11 items-center justify-center rounded-xl bg-primary-foreground/15">
-            <BrandMark size={40} rounded="rounded-lg" />
+        <img
+          src="/media/auth-bg.png"
+          alt=""
+          decoding="async"
+          className="absolute inset-0 size-full object-cover"
+        />
+        {/* Scrim stack (see file header): uniform base + V-gradient that
+            deepens only where text lives — the middle stays open so the
+            dunes read through. */}
+        <div aria-hidden className="absolute inset-0 bg-black/55" />
+        <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-black/75 via-transparent to-black/80" />
+
+        {/* Brand row — the landing's identity grammar (mark + name + badge)
+            over a translucent chip, mirroring the old flat aside. */}
+        <div className="relative flex items-center gap-3">
+          <span className="flex size-12 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15">
+            <BrandMark size={36} rounded="rounded-lg" />
           </span>
           <div className="leading-tight">
-            <p className="text-base font-bold">{t("brand")}</p>
-            <p className="text-sm text-primary-foreground/90">{t("landing.heroBadge")}</p>
+            <p className="text-lg font-bold tracking-tight rtl:tracking-normal">{t("brand")}</p>
+            <p className="mt-0.5 text-sm">{t("landing.heroBadge")}</p>
           </div>
         </div>
 
-        <div className="max-w-md">
-          {/* A <p>, not an <h2>: the aside is aria-hidden, so an invisible
-              heading inside it would pollute the document outline while never
-              being announced (heading-order hygiene, WAVE-F). */}
-          <p className="text-balance text-2xl font-bold leading-snug">
-            {t("landing.heroTitle1")} <span className="text-primary-foreground/90">{t("landing.heroTitle2")}</span>
-          </p>
-          <p className="mt-4 text-pretty leading-relaxed text-primary-foreground/85">{t("landing.heroSub")}</p>
-          <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2">
-            {trustKeys.map((key) => (
-              <li key={key} className="flex items-center gap-1.5 text-sm font-medium text-primary-foreground/90">
-                <span className="flex size-5 items-center justify-center rounded-full bg-primary-foreground/15" aria-hidden>
-                  <svg viewBox="0 0 12 12" className="size-2.5 fill-none stroke-current stroke-2" aria-hidden>
-                    <path d="M2 6.5 4.8 9 10 3.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </span>
-                {t(key)}
-              </li>
-            ))}
-          </ul>
-        </div>
+        {/* One-line positioning statement — a <p>, not an <h2> (the aside is
+            aria-hidden; the form card owns the page's h1). */}
+        <p className="relative max-w-md text-balance text-2xl font-bold leading-snug xl:text-3xl">
+          {t("authfix.panelLine")}
+        </p>
 
-        <p className="text-xs text-primary-foreground/85">{t("landing.trustNoCode")}</p>
+        {/* Trust strip — same trio the old auth panel surfaced. */}
+        <ul className="relative flex flex-wrap gap-x-6 gap-y-2.5">
+          {trustKeys.map((key) => (
+            <li key={key} className="flex items-center gap-2 text-sm font-medium">
+              <span className="flex size-5 items-center justify-center rounded-full bg-white/15">
+                <Check className="size-3" aria-hidden />
+              </span>
+              {t(key)}
+            </li>
+          ))}
+        </ul>
       </aside>
     </div>
   );

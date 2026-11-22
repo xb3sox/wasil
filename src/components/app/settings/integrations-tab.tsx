@@ -1,10 +1,18 @@
 "use client";
-/* ─────────────────────────── Integrations ─────────────────────────── */
+/* ─────────────────────────── Integrations ───────────────────────────
+   Wave P23 visual pass: the tab adopts the integrations-4 grammar — a
+   tab heading + lead beside a masked "card field" of scattered rounded
+   tiles (pure decoration, token-mapped; the three real tiles stand for
+   the tab's actual surfaces: API keys, webhooks, automation targets) —
+   while every functional element (queries, mutations, dialogs, secrets,
+   optimistic updates) is carried over verbatim from the previous tab.
+   Rows became rounded cards (gap, not hairlines) so the field's language
+   carries into the content. */
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Copy, KeyRound, Pencil, Trash2, Webhook, X, Zap,
+  AlertTriangle, Copy, Globe, KeyRound, Pencil, Trash2, Webhook, X, Zap,
 } from "lucide-react";
 import type { ApiKeyDTO, WebhookEndpointDTO, WebhookEvent } from "@/lib/types";
 import { WEBHOOK_EVENTS } from "@/lib/types";
@@ -23,7 +31,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -74,6 +81,42 @@ function SecretOnceBox({ value, hint, onDismiss }: { value: string; hint: string
   );
 }
 
+/* Decorative "card field" — the integrations-4 visual language (scattered
+   rounded tiles drifting past a masked frame), re-authored on tokens: real
+   tiles are border + bg-card with a primary-tinted icon; empty tiles are
+   quiet bg-muted slabs at scattered offsets. Purely decorative (aria-hidden)
+   — the functional cards below own every action. The mask fades both edges
+   symmetrically, so the strip reads identically in RTL and LTR, and the
+   w-max row overflows/clips evenly on narrow frames. */
+function CardField() {
+  return (
+    <div
+      aria-hidden
+      className="flex h-28 justify-center overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_16%,black_84%,transparent)]"
+    >
+      <div className="flex w-max items-center gap-3.5">
+        <span className="size-10 translate-y-2.5 rounded-xl bg-muted/60" />
+        <span className="flex size-14 -translate-y-2 items-center justify-center rounded-xl border bg-card text-primary">
+          <KeyRound className="size-5" />
+        </span>
+        <span className="size-9 -translate-y-3 rounded-lg bg-muted/60" />
+        <span className="flex size-16 translate-y-1.5 items-center justify-center rounded-xl border bg-card text-primary">
+          <Webhook className="size-6" />
+        </span>
+        <span className="size-12 translate-y-3 rounded-xl bg-muted/50" />
+        <span className="flex size-13 items-center justify-center rounded-xl border bg-card text-primary">
+          <Zap className="size-4.5" />
+        </span>
+        <span className="size-10 -translate-y-1 rounded-lg bg-muted/60" />
+        <span className="flex size-14 -translate-y-2.5 items-center justify-center rounded-xl border bg-card text-primary">
+          <Globe className="size-5" />
+        </span>
+        <span className="size-11 translate-y-2 rounded-xl bg-muted/50" />
+      </div>
+    </div>
+  );
+}
+
 export function IntegrationsTab() {
   const { t, lang } = useI18n();
   const qc = useQueryClient();
@@ -101,7 +144,7 @@ export function IntegrationsTab() {
 
   const revokeKey = useMutation({
     mutationFn: (id: string) => api.apiKeys.revoke(id),
-    // Optimistic-ish: dim the row immediately; rollback + refetch on failure.
+    // Optimistic-ish: dim the card immediately; rollback + refetch on failure.
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: ["apiKeys"] });
       const prev = qc.getQueryData<{ keys: ApiKeyDTO[] }>(["apiKeys"]);
@@ -222,7 +265,20 @@ export function IntegrationsTab() {
   });
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
+      {/* Tab head — the integrations-4 grammar: heading + lead beside the
+          masked card field. The functional cards keep their own
+          integrations.* titles from the core dict below. */}
+      <div className="grid items-center gap-5 lg:grid-cols-[minmax(0,24rem)_1fr]">
+        <div>
+          <h3 className="text-lg font-bold tracking-tight rtl:tracking-normal">{t("settingsfix.intHeading")}</h3>
+          <p className={cn("mt-2 text-sm text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
+            {t("settingsfix.intLead")}
+          </p>
+        </div>
+        <CardField />
+      </div>
+
       {/* API keys */}
       <SectionCard title={t("integrations.apiKeysTitle")} subtitle={t("integrations.apiKeysSub")}>
         <div className="flex flex-col gap-4">
@@ -269,11 +325,11 @@ export function IntegrationsTab() {
           ) : null}
 
           {keysQ.isLoading ? (
-            <div className="flex flex-col gap-3">
+            <div className="grid gap-2.5 sm:grid-cols-2">
               {Array.from({ length: 2 }).map((_, i) => (
-                <div key={i} className="flex flex-col gap-1.5">
+                <div key={i} className="flex flex-col gap-2 rounded-xl border bg-background p-3.5">
                   <Skeleton className="h-4 w-40" />
-                  <Skeleton className="h-3 w-64" />
+                  <Skeleton className="h-3 w-32" />
                 </div>
               ))}
             </div>
@@ -283,35 +339,31 @@ export function IntegrationsTab() {
           ) : !keysQ.data?.keys.length ? (
             <EmptyState compact icon={KeyRound} title={t("integrations.noKeys")} />
           ) : (
-            /* API-key rows ride the kit Item slots (ISSUE-101 B1):
-               ItemContent = name/prefix/meta, ItemActions = status + revoke.
-               The revoked row keeps its dimmed opacity treatment. */
-            <ItemGroup className="divide-y">
+            /* API keys as scattered rounded cards (Wave P23): the former
+               divide-y ItemGroup became a 2-col card grid — each key is a
+               self-contained bg-background tile carrying its own status,
+               meta, and revoke confirm. The revoked card keeps its dimmed
+               opacity treatment. */
+            <div className="grid items-start gap-2.5 sm:grid-cols-2">
               {keysQ.data.keys.map((k) => {
                 const revoked = !!k.revokedAt;
                 return (
-                  <Item
+                  <div
                     key={k.id}
-                    size="sm"
                     className={cn(
-                      "rounded-none px-0 py-3 first:pt-0 last:pb-0",
+                      "flex flex-col gap-3 rounded-xl border bg-background p-3.5",
                       revoked && "opacity-60",
                     )}
                   >
-                    <ItemContent className="min-w-0 gap-0.5">
-                      <ItemTitle className="block w-full" dir="auto">{k.name}</ItemTitle>
-                      <div dir="ltr" className="text-start font-mono text-xs text-muted-foreground">
-                        {k.prefix}
-                        {/* mask dots are decorative */}
-                        <span aria-hidden>••••••••</span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold" dir="auto">{k.name}</p>
+                        <p dir="ltr" className="mt-0.5 text-start font-mono text-xs text-muted-foreground">
+                          {k.prefix}
+                          {/* mask dots are decorative */}
+                          <span aria-hidden>••••••••</span>
+                        </p>
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {fmtDate(k.createdAt, lang)}
-                        {" · "}
-                        {k.lastUsedAt ? `${t("integrations.lastUsed")} ${fmtRelative(k.lastUsedAt, lang)}` : t("integrations.neverUsed")}
-                      </div>
-                    </ItemContent>
-                    <ItemActions>
                       {revoked ? (
                         <Badge variant="outline" className="text-muted-foreground">
                           {t("integrations.revoked")}
@@ -319,13 +371,20 @@ export function IntegrationsTab() {
                       ) : (
                         <Badge variant="success">{t("integrations.active")}</Badge>
                       )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        {fmtDate(k.createdAt, lang)}
+                        {" · "}
+                        {k.lastUsedAt ? `${t("integrations.lastUsed")} ${fmtRelative(k.lastUsedAt, lang)}` : t("integrations.neverUsed")}
+                      </p>
                       {!revoked ? (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="self-start text-muted-foreground hover:text-destructive sm:self-auto"
+                              className="text-muted-foreground hover:text-destructive"
                             >
                               <X aria-hidden />
                               {t("integrations.revoke")}
@@ -350,11 +409,11 @@ export function IntegrationsTab() {
                           </AlertDialogContent>
                         </AlertDialog>
                       ) : null}
-                    </ItemActions>
-                  </Item>
+                    </div>
+                  </div>
                 );
               })}
-            </ItemGroup>
+            </div>
           )}
         </div>
       </SectionCard>
@@ -470,53 +529,58 @@ export function IntegrationsTab() {
           ) : !webhooksQ.data?.webhooks.length ? (
             <EmptyState compact icon={Webhook} title={t("integrations.noWebhooks")} />
           ) : (
-            <ul className="divide-y">
+            /* Webhooks as rounded cards (Wave P23): identity + status on the
+               card's top row, actions pinned to a hairline footer — the same
+               3 clusters the old 3-col grid carried, in the tab's card
+               language. */
+            <div className="flex flex-col gap-2.5">
               {webhooksQ.data.webhooks.map((w) => (
-                // 3-col grid on lg+: identity / status / actions (stacks on mobile).
-                <li key={w.id} className="grid grid-cols-1 gap-3 py-3 first:pt-0 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-6">
-                  <div className="min-w-0 lg:max-w-md">
-                    <div dir="ltr" className="truncate text-start font-mono text-xs">
-                      {w.url}
+                <div key={w.id} className="flex flex-col gap-3 rounded-xl border bg-background p-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
+                    <div className="min-w-0 lg:max-w-md">
+                      <div dir="ltr" className="truncate text-start font-mono text-xs">
+                        {w.url}
+                      </div>
+                      {w.description ? <div className="mt-0.5 truncate text-xs text-muted-foreground">{w.description}</div> : null}
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {w.events.map((ev) => (
+                          <Badge key={ev} variant="secondary" className="px-1.5 py-0 text-3xs">
+                            {t(EVENT_LABEL[ev] ?? ev)}
+                          </Badge>
+                        ))}
+                      </div>
                     </div>
-                    {w.description ? <div className="mt-0.5 truncate text-xs text-muted-foreground">{w.description}</div> : null}
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {w.events.map((ev) => (
-                        <Badge key={ev} variant="secondary" className="px-1.5 py-0 text-3xs">
-                          {t(EVENT_LABEL[ev] ?? ev)}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        id={`wh-active-${w.id}`}
-                        checked={w.active}
-                        onCheckedChange={(v) => toggleWebhook.mutate({ id: w.id, active: v })}
-                        aria-label={`${w.active ? t("integrations.active") : t("integrations.inactive")} — ${w.url}`}
-                      />
-                      {/* Active state badge beside the switch — the text label
-                          was the only signal and scrolled off on narrow rows. */}
-                      <Badge variant={w.active ? "success" : "secondary"} className="px-1.5 py-0 text-3xs">
-                        {w.active ? t("integrations.active") : t("integrations.inactive")}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span>{t("integrations.lastStatus")}:</span>
-                      {w.lastStatus != null ? (
-                        <span
-                          className={cn("size-2 rounded-full", w.lastStatus >= 200 && w.lastStatus < 300 ? "bg-success" : "bg-destructive")}
-                          aria-hidden
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          id={`wh-active-${w.id}`}
+                          checked={w.active}
+                          onCheckedChange={(v) => toggleWebhook.mutate({ id: w.id, active: v })}
+                          aria-label={`${w.active ? t("integrations.active") : t("integrations.inactive")} — ${w.url}`}
                         />
-                      ) : (
-                        <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
-                      )}
-                      <span dir="ltr" className="tabular-nums">{w.lastStatus ?? "—"}</span>
-                      {w.lastDeliveryAt ? <span className="tabular-nums">· {fmtRelative(w.lastDeliveryAt, lang)}</span> : null}
-                      {w.failCount > 0 ? <span className="tabular-nums text-destructive">{w.failCount}</span> : null}
+                        {/* Active state badge beside the switch — the text label
+                            was the only signal and scrolled off on narrow rows. */}
+                        <Badge variant={w.active ? "success" : "secondary"} className="px-1.5 py-0 text-3xs">
+                          {w.active ? t("integrations.active") : t("integrations.inactive")}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span>{t("integrations.lastStatus")}:</span>
+                        {w.lastStatus != null ? (
+                          <span
+                            className={cn("size-2 rounded-full", w.lastStatus >= 200 && w.lastStatus < 300 ? "bg-success" : "bg-destructive")}
+                            aria-hidden
+                          />
+                        ) : (
+                          <span className="size-2 rounded-full bg-muted-foreground/40" aria-hidden />
+                        )}
+                        <span dir="ltr" className="tabular-nums">{w.lastStatus ?? "—"}</span>
+                        {w.lastDeliveryAt ? <span className="tabular-nums">· {fmtRelative(w.lastDeliveryAt, lang)}</span> : null}
+                        {w.failCount > 0 ? <span className="tabular-nums text-destructive">{w.failCount}</span> : null}
+                      </div>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 lg:justify-end">
+                  <div className="flex flex-wrap items-center gap-1 border-t border-border/70 pt-3 lg:justify-end">
                     <Button
                       variant="ghost"
                       size="icon"
@@ -574,9 +638,9 @@ export function IntegrationsTab() {
                       </AlertDialogContent>
                     </AlertDialog>
                   </div>
-                </li>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
         </div>
       </SectionCard>

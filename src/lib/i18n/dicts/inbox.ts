@@ -145,6 +145,21 @@ export const inbox = {
       // ISSUE-127 C3 — unread badge (chatcn 99+ pattern): row-pill a11y label;
       // {count} interpolates the same capped string the badge renders.
       unreadAria: "رسائل غير مقروءة: {count}",
+      // P23 — queue segment (Mine / Unassigned / All): the Chatwoot
+      // conversation-filter affordance; counts come from queue-counts.
+      queueMine: "محادثاتي",
+      queueUnassigned: "غير مُسندة",
+      queueAll: "الكل",
+      queueAria: "تصفية المحادثات حسب الإسناد",
+      // P23 — label multi-select filter menu (Command picker).
+      labelSearchPh: "ابحث في التصنيفات…",
+      labelFilterEmpty: "لا تصنيفات مطابقة",
+      // P23 — details-pane private notes (staff-only side channel; NOTE rows
+      // never render in the visitor widget).
+      notesSection: "الملاحظات الخاصة",
+      notesHint: "تظهر لفريقك فقط ولا تصل إلى العميل",
+      // P23 — saved-replies slash trigger hint (composer meta line).
+      slashHint: "اكتب / للردود الجاهزة",
     },
     biz: {
       leads: {
@@ -350,6 +365,21 @@ export const inbox = {
       // ISSUE-127 C3 — unread badge (chatcn 99+ pattern): row-pill a11y label;
       // {count} interpolates the same capped string the badge renders.
       unreadAria: "{count} unread messages",
+      // P23 — queue segment (Mine / Unassigned / All): the Chatwoot
+      // conversation-filter affordance; counts come from queue-counts.
+      queueMine: "Mine",
+      queueUnassigned: "Unassigned",
+      queueAll: "All",
+      queueAria: "Filter conversations by assignment",
+      // P23 — label multi-select filter menu (Command picker).
+      labelSearchPh: "Search labels…",
+      labelFilterEmpty: "No matching labels",
+      // P23 — details-pane private notes (staff-only side channel; NOTE rows
+      // never render in the visitor widget).
+      notesSection: "Private notes",
+      notesHint: "Visible to your team only — never sent to the customer",
+      // P23 — saved-replies slash trigger hint (composer meta line).
+      slashHint: "Type / for saved replies",
     },
     biz: {
       leads: {

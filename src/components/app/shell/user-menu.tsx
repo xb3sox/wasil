@@ -1,113 +1,277 @@
 "use client";
-// Topbar user menu — avatar trigger, identity header, sign-out. Self-contained
-// (own query-client clear + store reset on logout).
+// Sidebar footer user menu — sidebar-07 nav-user pattern (Task 1-a): a kit
+// SidebarMenuButton size="lg" trigger (avatar + identity + ChevronsUpDown)
+// that collapses to the avatar alone on the icon rail, moved from the topbar
+// to the sidebar foot. The dropdown keeps the app's real actions — account
+// settings (ISSUE-107), workspace settings (ADMIN-gated, matching the sidebar
+// nav item's role matrix), theme toggle and logout — plus the active-role
+// chip in the identity header. Logout stays self-contained (own query-client
+// clear + store reset).
+//
+// Demo-role switcher (Task 1-a resume): on DEMO_MODE deployments the menu
+// also carries a persona submenu — the same one-click accounts the /login
+// DemoPanel offers, one per permission tier — so reviewers can flip the
+// session without signing out. Gated on /api/config's demoMode flag, so the
+// entry never renders in production (the route hard-blocks there anyway).
+//
+// The scaffold's optional search-input row is deliberately NOT ported: search
+// already has a first-class home in the ⌘K command palette (topbar trigger +
+// keybinding) — a second input would desync the two surfaces.
 
+import * as React from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTheme } from "next-themes";
+import { toast } from "sonner";
 import { api, errorMessage, setActiveOrgClientId } from "@/lib/api";
-import { useApp } from "@/lib/store";
+import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { Avatar } from "@/components/shared/ui-bits";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
-import { LogOut, UserCog } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import {
+  ChevronsUpDown,
+  Crown,
+  Eye,
+  Headset,
+  LogOut,
+  Moon,
+  ServerCog,
+  Settings,
+  ShieldCheck,
+  Sun,
+  UserCog,
+  UsersRound,
+} from "lucide-react";
+import { ROLE_KEY } from "./nav-config";
+import type { View } from "@/lib/store";
+
+/**
+ * Demo personas (DEMO_MODE deployments) — mirrors the login DemoPanel table
+ * (auth/demo-panel.tsx): one known-credential account per permission tier,
+ * with the same role glyphs and role-aware landing views. Kept local to this
+ * menu: the login panel's copy also carries screen chrome (emails, the
+ * copy-password chip) this submenu doesn't need.
+ */
+const DEMO_PERSONAS: { role: string; labelKey: string; icon: React.ComponentType<{ className?: string }>; landing: View }[] = [
+  { role: "OWNER", labelKey: "st.roleOwner", icon: Crown, landing: "overview" },
+  { role: "PLATFORM", labelKey: "auth.demoPlatform", icon: ServerCog, landing: "platform" },
+  { role: "ADMIN", labelKey: "st.roleAdmin", icon: ShieldCheck, landing: "overview" },
+  { role: "AGENT_MANAGER", labelKey: "st.roleAgentManager", icon: UserCog, landing: "overview" },
+  { role: "SUPPORT_AGENT", labelKey: "st.roleSupportAgent", icon: Headset, landing: "inbox" },
+  { role: "VIEWER", labelKey: "st.roleViewer", icon: Eye, landing: "overview" },
+];
 
 export function UserMenu() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const { isMobile } = useSidebar();
+  const { resolvedTheme, setTheme } = useTheme();
   const qc = useQueryClient();
   const user = useApp((s) => s.user);
+  const activeRole = useApp((s) => s.activeRole);
   const navigate = useApp((s) => s.navigate);
+  // Same key/shape as the overview's config query — one shared fetch tells
+  // us whether this deployment exposes the demo personas at all.
+  const configQ = useQuery({
+    queryKey: ["config"],
+    queryFn: () => api.config(),
+    staleTime: Infinity,
+  });
+  const demoMode = configQ.data?.demoMode === true;
+  // One persona switch at a time — two clicks would race two sessions and
+  // two cache wipes against each other.
+  const [switchingPersona, setSwitchingPersona] = React.useState(false);
+
+  const switchDemoRole = async (persona: (typeof DEMO_PERSONAS)[number]) => {
+    if (switchingPersona) return;
+    setSwitchingPersona(true);
+    try {
+      await api.auth.demoLogin(persona.role);
+      const me = await api.auth.me();
+      // Session swap mirrors the login flow's applyMe: cancel in-flight
+      // fetches, wipe the previous persona's org-scoped cache, seed the fresh
+      // ["me"] record, then push the store + URL to the persona's landing
+      // view. AppGate's ["me"] effect re-applies the same values when the
+      // query updates — the two paths converge, never fight.
+      await qc.cancelQueries();
+      qc.clear();
+      qc.setQueryData(["me"], me);
+      useApp.getState().setUser(me.user);
+      const m = me.memberships?.find((x) => x.org.id === me.activeOrgId) ?? me.memberships?.[0];
+      setActiveOrgClientId(me.activeOrgId ?? null);
+      useApp.getState().setActiveOrg(m?.org ?? null, m?.role ?? null);
+      useApp.getState().navigate(persona.landing);
+      toast.success(t("shellfix.demoRoleSwitched", { role: t(persona.labelKey) }));
+    } catch (err) {
+      // Nothing was applied client-side — the menu and store keep the
+      // current persona; a failed switch must not half-swap the session.
+      toast.error(t("common.error"), { description: errorMessage(err) });
+    } finally {
+      setSwitchingPersona(false);
+    }
+  };
   return (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              {/* Avatar-only trigger (shadcn dashboard-01 user-nav pattern, the
-                  ecosystem standard — Google/GitHub/Linear ship a bare avatar,
-                  no chevron): the topbar reads as one row of equal size-10
-                  circular controls (lang/theme/bell/avatar). Identity lives in
-                  the menu header; the named aria-label keeps SR users oriented
-                  and the title tooltip covers hover discovery. */}
-              <button
-                type="button"
-                className="flex size-10 items-center justify-center rounded-full transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-accent"
-                title={user?.name}
-                /* Name inside the accessible name: SR users hear whose menu
-                   it is even though no name is visible anywhere. */
-                aria-label={user?.name ? `${t("a11y.userMenu")} — ${user.name}` : t("a11y.userMenu")}
-              >
-                {/* Shaped pending state — the "?" fallback avatar flashed during
-                    the session-resolve window; a skeleton circle reads as
-                    "loading" instead of a wrong identity. */}
-                {user ? <Avatar name={user.name} /> : <Skeleton className="size-8 rounded-full" />}
-              </button>
-            </DropdownMenuTrigger>
-            {/* collisionPadding keeps the 14rem menu off viewport edges on
-                small screens (default 0 can touch the border). */}
-            <DropdownMenuContent align="end" className="w-56" collisionPadding={8}>
-              {/* Redesign (ISSUE-054, user decision): identity + account actions
-                  only. Role/staff badges and the active-org row duplicated info
-                  already surfaced in the sidebar org-switcher chip and
-                  Settings → Members, so the menu stays minimal. */}
-              <DropdownMenuLabel className="py-2">
-                {/* Identity row: larger avatar mirrors the trigger and anchors
-                    the menu; name/email stack to its end. */}
-                <div className="flex items-center gap-2.5">
-                  <Avatar name={user?.name ?? "?"} size={40} />
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold">{user?.name}</div>
-                    {/* Inline span (not a dir="ltr" block): an LTR block inside
-                        the RTL menu resolves its own text-align:start to the LEFT
-                        edge, so the email sat on the opposite side from the name.
-                        As inline content it keeps LTR glyph order while aligning
-                        to the menu's start edge like every other line here. */}
-                    <div className="truncate text-xs font-normal text-muted-foreground">
-                      <span dir="ltr">{user?.email}</span>
-                    </div>
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            {/* size="lg" + the kit's icon-collapse rule: the rail shows the
+                avatar alone. Named accessible name keeps SR users oriented
+                (ISSUE-101 pattern) since the visible identity is clipped
+                there. */}
+            <SidebarMenuButton
+              size="lg"
+              title={user?.name}
+              aria-label={user?.name ? `${t("a11y.userMenu")} — ${user.name}` : t("a11y.userMenu")}
+              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+            >
+              {/* Shaped pending state — a skeleton circle reads as "loading"
+                  instead of a wrong "?" identity during session resolve. */}
+              {user ? (
+                <Avatar name={user.name} size={32} />
+              ) : (
+                <Skeleton className="size-8 rounded-full" />
+              )}
+              <div className="grid min-w-0 flex-1 text-start text-sm leading-tight">
+                <span className="truncate font-medium">{user?.name}</span>
+                {/* Inline span (not a dir="ltr" block): an LTR block inside
+                    the RTL menu resolves its own text-align:start to the LEFT
+                    edge. As inline content the email keeps LTR glyph order
+                    while aligning to the start edge like every other line. */}
+                <span className="truncate text-xs font-normal text-muted-foreground">
+                  <span dir="ltr">{user?.email}</span>
+                </span>
+              </div>
+              {/* Sides are physical in Radix popper — flip with the language. */}
+              <ChevronsUpDown className="ms-auto shrink-0 text-muted-foreground" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            side={isMobile ? "bottom" : lang === "ar" ? "left" : "right"}
+            sideOffset={4}
+            collisionPadding={8}
+            className="w-64"
+          >
+            {/* Identity header — larger avatar anchors the menu; the
+                active-workspace role rides as a soft chip (the org switcher
+                owns the org identity, this owns the user + their role). */}
+            <DropdownMenuLabel className="p-0 font-normal">
+              <div className="flex items-center gap-2.5 px-1 py-1.5 text-start text-sm">
+                <Avatar name={user?.name ?? "?"} size={36} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold">{user?.name}</div>
+                  <div className="truncate text-xs font-normal text-muted-foreground">
+                    <span dir="ltr">{user?.email}</span>
                   </div>
                 </div>
-              </DropdownMenuLabel>
-              {/* Account actions only: app navigation (Help, Settings) lives in
-                  the sidebar — duplicating links here desyncs the two surfaces.
-                  The ONE exception (ISSUE-107): the per-user Account view — it
-                  belongs to the identity, not the workspace, and the sidebar
-                  has no entry for it (Settings is ADMIN-gated). */}
+                {activeRole && (
+                  <Badge variant="soft" className="shrink-0">{t(ROLE_KEY[activeRole])}</Badge>
+                )}
+              </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {/* The ONE per-user surface (ISSUE-107): the Account view belongs
+                to the identity, not the workspace — every role sees it. */}
+            <DropdownMenuItem
+              onSelect={() => {
+                navigate("account");
+              }}
+            >
+              <UserCog aria-hidden />
+              {t("auth.accountSettings")}
+            </DropdownMenuItem>
+            {/* Workspace settings mirror the sidebar nav item's ADMIN gate —
+                a lesser role would only bounce off the deep-link guard. */}
+            {can(activeRole, "ADMIN") && (
               <DropdownMenuItem
                 onSelect={() => {
-                  navigate("account");
+                  navigate("settings");
                 }}
               >
-                <UserCog className="size-4" aria-hidden />
-                {t("auth.accountSettings")}
+                <Settings aria-hidden />
+                {t("nav.settings")}
               </DropdownMenuItem>
-              {/* Destructive actions always sit below a separator. */}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                /* onSelect: Radix's menu-selection API — fires for pointer AND
-                   keyboard, and coordinates menu-close timing. (Radix also
-                   click()s items on Enter/Space, but onSelect is the intended
-                   contract.) */
-                onSelect={() => {
-                  void api.auth
-                    .logout()
-                    .catch((err) => {
-                      toast.error(t("common.error"), { description: errorMessage(err) });
-                    })
-                    .finally(() => {
-                      // Always clear local state — never keep the previous
-                      // account's cached data (agents, usage, …) around.
-                      qc.clear();
-                      qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
-                      setActiveOrgClientId(null);
-                      useApp.getState().setUser(null);
-                      useApp.getState().setActiveOrg(null, null);
-                      useApp.getState().navigate("overview");
-                    });
-                }}
-              >
-                <LogOut className="size-4" aria-hidden />
-                {t("auth.signOut")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            )}
+            {/* Theme — the same toggle the topbar button runs (single
+                next-themes source, both stay in sync); the label names the
+                mode a click will switch TO. */}
+            <DropdownMenuItem
+              onSelect={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+            >
+              {resolvedTheme === "dark" ? <Sun aria-hidden /> : <Moon aria-hidden />}
+              {resolvedTheme === "dark" ? t("shellfix.themeLight") : t("shellfix.themeDark")}
+            </DropdownMenuItem>
+            {/* Demo-role switcher — DEMO_MODE deployments only (config-gated):
+                the /login DemoPanel personas, surfaced in-session so every
+                permission tier can be reviewed without signing out. The
+                kit's SubTrigger appends the direction-aware chevron. */}
+            {demoMode && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger disabled={switchingPersona}>
+                  <UsersRound aria-hidden />
+                  {t("shellfix.demoRole")}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-56">
+                  {DEMO_PERSONAS.map((persona) => (
+                    <DropdownMenuItem
+                      key={persona.role}
+                      disabled={switchingPersona}
+                      onSelect={() => void switchDemoRole(persona)}
+                    >
+                      <persona.icon aria-hidden />
+                      {t(persona.labelKey)}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
+            {/* Destructive actions always sit below a separator. */}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              /* onSelect: Radix's menu-selection API — fires for pointer AND
+                 keyboard, and coordinates menu-close timing. */
+              onSelect={() => {
+                void api.auth
+                  .logout()
+                  .catch((err) => {
+                    toast.error(t("common.error"), { description: errorMessage(err) });
+                  })
+                  .finally(() => {
+                    // Always clear local state — never keep the previous
+                    // account's cached data (agents, usage, …) around.
+                    qc.clear();
+                    qc.setQueryData(["me"], { user: null, memberships: [], activeOrgId: null });
+                    setActiveOrgClientId(null);
+                    useApp.getState().setUser(null);
+                    useApp.getState().setActiveOrg(null, null);
+                    useApp.getState().navigate("overview");
+                  });
+              }}
+            >
+              <LogOut aria-hidden />
+              {t("auth.signOut")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }

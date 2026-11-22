@@ -1,7 +1,10 @@
 "use client";
 
-/* ── Pricing — the paid ladder + honest trial banner ─────────────── */
+/* ── Pricing — the paid ladder + honest trial banner + cadence toggle ── */
 
+import * as React from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import NumberFlow from "@number-flow/react";
 import {
   Check,
   CreditCard,
@@ -11,9 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
-import { fmtSAR } from "@/lib/format";
+import { numberLocale } from "@/lib/format";
 import { PLANS } from "@/lib/plans";
-import { Reveal, SECTION_WRAP, SectionHead, IconTile, TILE_SURFACE } from "./shared";
+import { Reveal, SECTION_WRAP, SectionHead, IconTile, TILE_SURFACE, scrollToSection } from "./shared";
 
 // REV-C R2: TRIAL leaves the grid — its card implied a perpetual free
 // plan and contradicted faqA6 (14 free days, then pause or pick). The
@@ -27,11 +30,6 @@ const ESCALATION_FROM: Partial<Record<(typeof PLAN_KEYS)[number], (typeof PLAN_K
   BUSINESS: "GROWTH",
 };
 
-// NOTE (ISSUE-127 simplification): the plan's numeric limits (agents /
-// messages / sources / members) live in the feature checklist itself — the
-// old icon "quota strip" above the checklist duplicated 4 of its 5 rows
-// verbatim and inflated the cards (VLM audit), so it was removed.
-
 // Security flank (REV-C R4) — moved from the showcase section: security
 // answers the PRICE objection, so the chips land where it peaks, right
 // under the ladder. Verified facts; dict keys stay test-pinned.
@@ -42,8 +40,28 @@ const SECURITY_KEYS = [
   "landing.cap2fa",
 ] as const;
 
+// Billing cadence (Wave P23): plans.ts carries ONE real price — the monthly
+// priceSAR. The annual figure is arithmetic, never invention: the published
+// annual offer (landing.annualLine, "2 months free") prices the year at 10
+// monthly bills. The toggle therefore re-prices from the same source of
+// truth the monthly cards print; CTAs stay cadence-agnostic (signup /
+// sales mailbox — paid activation happens in-app, see pricingPayNote).
+type Cadence = "monthly" | "annual";
+const ANNUAL_BILLED_MONTHS = 10; // 12 − the 2 free months annualLine publishes
+
+// Currency word beside the numeral — the fmtSAR convention (ر.س after the
+// number in Arabic, SAR before it in English), kept in sync with
+// src/lib/format.ts. A currency code, not copy: it rides the code the same
+// way fmtSAR's does.
+function sarWord(lang: string): string {
+  return lang === "ar" ? "ر.س" : "SAR";
+}
+
 export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
   const { t, lang } = useI18n();
+  const reduce = useReducedMotion();
+  const [cadence, setCadence] = React.useState<Cadence>("monthly");
+  const annual = cadence === "annual";
 
   return (
     <section
@@ -64,23 +82,57 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
         {/* Trial banner (REV-C R2) — replaces the TRIAL card. One honest
             line (14 days, no card, then pick — matching faqA6 exactly); the
             soft primary tint keeps it subordinate to the ladder below.
-            Single [0.04] tint in BOTH themes (flat token law, ISSUE-045 —
-            final-cta's identical panel grammar carries no dark: override).
+            Single [0.04] tint in BOTH themes (flat token law, ISSUE-045).
             The banner's own "Start free" button is gone (ISSUE-127 P9):
-            its label duplicated this line's "14 days free" AND the hero's
-            primary CTA — the ladder's card CTAs directly below carry the
-            signup action, so the strip now reads as a disclosure, not a
-            second decision row. */}
-        {/* ISSUE-127 P18 (hairline tiers): border-primary/20 → /15 — the
-            note above cites final-cta's panel as the IDENTICAL grammar and
-            its hairline is /15; the /20 was a tier drift between the two
-            [0.04] tint panels. The icon square also now renders through the
-            shared IconTile (tile icons via the shared primitive) —
-            byte-identical output (size-10 rounded-xl chip, size-5 icon),
-            one source of truth. */}
+            the ladder's card CTAs directly below carry the signup action. */}
         <Reveal className="mt-10 flex items-center gap-3 rounded-2xl border border-primary/15 bg-primary/[0.04] px-6 py-5">
           <IconTile icon={Timer} />
           <p className="text-sm font-semibold md:text-base">{t("landing.pricingTrialHead")}</p>
+        </Reveal>
+        {/* Cadence toggle (Wave P23) — the pricing-4 frequency toggle
+            re-authored through the section's own grammar: the LangPill
+            segmented-pill shape (border + bg-card, selected = solid
+            primary), token colors only (no blend modes), full-width at
+            390px (grid-cols-2), 44px touch targets, ≤150ms color fades.
+            The save chip fades in beside it on annual — the offer in the
+            product's own words (annualLine's fact), no invented %. */}
+        <Reveal className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <div
+            role="group"
+            aria-label={t("landing.billingPeriodLabel")}
+            className="grid w-full grid-cols-2 rounded-full border bg-card p-1 sm:w-fit"
+          >
+            {(["monthly", "annual"] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={cadence === c}
+                onClick={() => setCadence(c)}
+                className={cn(
+                  "min-h-11 rounded-full px-6 text-sm font-semibold transition-colors duration-150",
+                  cadence === c
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {c === "monthly" ? t("landing.billingMonthly") : t("landing.billingAnnual")}
+              </button>
+            ))}
+          </div>
+          <AnimatePresence>
+            {annual ? (
+              <motion.span
+                key="annual-save-chip"
+                initial={reduce ? undefined : { opacity: 0, y: 4 }}
+                animate={reduce ? undefined : { opacity: 1, y: 0 }}
+                exit={reduce ? undefined : { opacity: 0, y: 4 }}
+                transition={{ duration: 0.15 }}
+                className="rounded-full bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary"
+              >
+                {t("landing.annualSaveChip")}
+              </motion.span>
+            ) : null}
+          </AnimatePresence>
         </Reveal>
         {/* ISSUE-127 P9: the "Recommended" pick is a plain-text label in
             the plan-name row — the old absolute -top-3.5 badge pill overhung
@@ -98,6 +150,9 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             // sales (the enterprise path the section also exposes via the
             // sales mailbox).
             const ctaLabel = key === "BUSINESS" ? t("landing.planCtaSales") : t("landing.pricingCta");
+            // One source of truth: monthly priceSAR, or ×10 for the annual
+            // bill (12 − 2 free months, per landing.annualLine).
+            const price = annual ? plan.priceSAR * ANNUAL_BILLED_MONTHS : plan.priceSAR;
             return (
               <Reveal
                 key={plan.id}
@@ -120,28 +175,38 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-lg font-bold">{lang === "ar" ? plan.nameAr : plan.nameEn}</h3>
-                    {/* Plain-text pick (ISSUE-127 P9) — replaces the badge
-                        pill and the gradient hairline that sat under the
-                        name; the feature-ring + primary CTA carry the rest
-                        of the card's emphasis. Readable text (the old badge
-                        was aria-hidden) — the pick now reaches SRs too. */}
+                    {/* Plain-text pick (ISSUE-127 P9) — the feature-ring +
+                        primary CTA carry the rest of the card's emphasis.
+                        Readable text — the pick reaches SRs too. */}
                     {popular ? (
                       <span className="text-xs font-bold text-primary">{t("landing.popularBadge")}</span>
                     ) : null}
                   </div>
-                  {/* Price at the 4xl step (5xl on md+ where cards have
-                      room) — a pricing card's numeral is the conversion
-                      surface (ISSUE-089 audit). tracking-tight pairs with
+                  {/* Animated price (Wave P23): NumberFlow tweens the numeral
+                      between cadences (180ms, motion-safe — it defers to
+                      prefers-reduced-motion by default), while the currency
+                      word + cadence unit stay static spans. The 4xl step (5xl
+                      on md+) is the pricing card's conversion surface
+                      (ISSUE-089 audit); tracking-tight pairs with
                       rtl:tracking-normal per the type-scale law; the row
                       wraps instead of clipping the widest figure in the
-                      xl 3-col grid. All ladder plans are paid — the old
-                      TRIAL free-price branch is gone (REV-C R2). */}
+                      xl 3-col grid. */}
                   <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5">
-                    <span className="text-4xl font-bold tracking-tight tabular-nums whitespace-nowrap md:text-5xl rtl:tracking-normal">
-                      {fmtSAR(plan.priceSAR, lang)}
-                    </span>
+                    {lang === "en" ? (
+                      <span className="text-base font-semibold text-muted-foreground">{sarWord(lang)}</span>
+                    ) : null}
+                    <NumberFlow
+                      value={price}
+                      locales={numberLocale(lang)}
+                      format={{ maximumFractionDigits: 0 }}
+                      transformTiming={{ duration: 180 }}
+                      className="text-4xl font-bold tracking-tight tabular-nums whitespace-nowrap md:text-5xl rtl:tracking-normal"
+                    />
+                    {lang === "ar" ? (
+                      <span className="text-base font-semibold text-muted-foreground">{sarWord(lang)}</span>
+                    ) : null}
                     <span className="text-sm font-medium text-muted-foreground">
-                      {t("landing.priceUnit")}
+                      {annual ? t("landing.priceUnitAnnual") : t("landing.priceUnit")}
                     </span>
                   </p>
                   {/* Feature checklist — the plan's numeric limits lead the
@@ -152,9 +217,6 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                     {prevName ? (
                       <li className="flex items-start gap-2 text-sm">
                         <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-                        {/* ISSUE-127 P18: leading-relaxed joins the sibling
-                            checklist rows — this was the only bare-leading
-                            text-sm span in the list. */}
                         <span className="leading-relaxed font-semibold text-foreground">
                           {t("landing.planEscalation", { plan: prevName })}
                         </span>
@@ -212,20 +274,8 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
             objection, so the chips ride the inline start; on sm+ the VAT /
             payments footnotes + the enterprise contact sit on the inline end
             (the row wraps gracefully between sm and xl where both clusters
-            can't share a line). capSecurityTitle dropped — the chips are
-            self-explanatory in this company. */}
-        {/* ISSUE-127 P18 (hairline tiers): /70 → /60 — this divider sits
-            directly on the section's paper ground, not on a card surface;
-            the /70 tier belongs to in-surface dividers (the plan checklists
-            above), while every on-section-ground divider page-wide (proof
-            rail, how-it-works rails) carries the /60 section tier. */}
+            can't share a line). */}
         <Reveal className="mt-8 border-t border-border/60 pt-6">
-          {/* ISSUE-127 P18: sm:flex was a dead class (the base `flex` already
-              applies) and flex-col was never overridden — the sm+ row never
-              flipped horizontal, so justify-between packed the two clusters
-              on the COLUMN axis and the documented start/end single-line
-              layout never rendered. sm:flex-row restores it (and wraps
-              gracefully between sm and xl, as the note below describes). */}
           <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             {/* Security + billing chips (REV-C R4 — moved from the showcase
                 section; verified facts, dict keys stay test-pinned). */}
@@ -242,16 +292,15 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
                 {t("landing.showBilling")}
               </Badge>
             </div>
-            {/* Footnotes + enterprise contact — the annual offer, the two
-                payment notes (VAT at checkout · sandbox billing) with a
-                middot separator, and the enterprise path (annual line stays
-                static per A1-04 — the billing-cadence toggle was
-                presentational-only and read as a dark pattern). */}
+            {/* Footnotes + enterprise contact — the annual offer restated,
+                the two payment notes (VAT at checkout · sandbox billing) with
+                a middot separator, the enterprise path, and the quiet
+                cross-link up to the comparison scorecard (Wave P23). */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <p className="text-xs font-semibold text-foreground">{t("landing.annualLine")}</p>
               <p className={cn("text-xs text-muted-foreground", lang === "ar" ? "leading-loose" : "leading-relaxed")}>
                 {/* ISSUE-118: currency stated explicitly for international
-                    visitors (prices render via fmtSAR = ر.س / SAR). */}
+                    visitors (prices render via ر.س / SAR). */}
                 {t("landing.pricingCurrencyNote")} <span aria-hidden>·</span> {t("landing.pricingVatNote")} <span aria-hidden>·</span> {t("landing.pricingPayNote")}
               </p>
               <p className="text-xs text-muted-foreground">{t("landing.pricingEnterprise")}</p>
@@ -261,6 +310,13 @@ export function Pricing({ onAuth }: { onAuth: (intent?: "signup") => void }) {
               >
                 {t("landing.pricingEnterpriseCta")}
               </a>
+              <button
+                type="button"
+                onClick={() => scrollToSection("comparison")}
+                className="inline-flex min-h-11 items-center text-xs font-semibold text-primary underline-offset-4 hover:underline sm:min-h-0"
+              >
+                {t("landing.pricingCompareLink")}
+              </button>
             </div>
           </div>
         </Reveal>

@@ -12,6 +12,10 @@ import { AgentsView } from "../agents/agents-view";
 import { AgentDetail } from "../agents/agent-detail";
 import { KnowledgeView } from "../knowledge/knowledge-view";
 import { InboxView } from "../inbox/inbox-view";
+// Onboarding checklist (Task 1-f, Wave P23) — mounted only on the overview,
+// full-width above the view itself so it never disturbs the view's own grid.
+// Light and eagerly imported on purpose: no charts, ~5KB with icons.
+import { OnboardingChecklist } from "../onboarding/onboarding-checklist";
 
 // PageSpinner's label is required (A11Y-01) and the dynamic() fallbacks below
 // render at module scope — this wrapper is the component that reaches useI18n.
@@ -30,7 +34,9 @@ function LocalizedPageSpinner() {
 // the help center follow the same policy — none of them is the first paint
 // and each pulls its own dep weight. Inbox and the agents cluster (view +
 // detail) stay eager: inbox is the highest-frequency work surface and agent
-// detail opens straight from agent cards on the eager agents view.
+// detail opens straight from agent cards on the eager agents view. The
+// onboarding checklist stays a static import (see top) — tiny, and the first
+// paint of a fresh workspace should not wait for a lazy chunk to show it.
 const OverviewView = dynamic(() => import("../overview/overview-view").then((m) => m.OverviewView), {
   ssr: false,
   loading: () => <LocalizedPageSpinner />,
@@ -97,6 +103,11 @@ export function ViewHost({
           (block div, views own their padding) and reduced-motion-safe — the
           global prefers-reduced-motion blanket zeroes the animation. */}
       <div key={`${view}:${agentId ?? ""}:${conversationId ?? ""}`} className="animate-in fade-in slide-in-from-bottom-2 duration-200">
+        {/* Post-login onboarding checklist (Task 1-f) — the dismissable
+            progress card derived from /api/onboarding. Owns its spacing
+            (mb-6) so the overview's gap-6 rhythm is preserved; renders null
+            for frontline roles, dismissed orgs and acknowledged-complete. */}
+        {view === "overview" && <OnboardingChecklist />}
         {view === "overview" && <OverviewView />}
         {view === "agents" && <AgentsView />}
         {view === "agent-detail" && <AgentDetail />}

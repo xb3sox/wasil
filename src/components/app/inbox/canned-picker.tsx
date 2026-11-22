@@ -1,9 +1,11 @@
 "use client";
 // ISSUE-127 C2 — canned-response picker for the inbox composer.
-// Self-contained: owns its list query, its create dialog, and the popover
-// chrome; the composer only supplies `onInsert` (caret insertion stays with
-// the textarea owner). Pattern: kit Popover + Command (assistant-ui
-// slash-command style — filter-as-you-type, arrows + Enter, Escape closes).
+// Self-contained: owns its create dialog and the popover chrome; the composer
+// only supplies `onInsert` (caret insertion stays with the textarea owner).
+// Pattern: kit Popover + Command (assistant-ui slash-command style — filter-
+// as-you-type, arrows + Enter, Escape closes). P23: the list query is exported
+// as useCannedResponses() so the slash menu + quick-reply chips in the chat
+// pane render the same org-scoped list without a second cache key.
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,18 +28,26 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Spinner } from "@/components/shared/ui-bits";
 
+/** P23 — org-scoped saved replies, shared by the picker, the composer slash
+ *  menu and the quick-reply chips. One GET per composer mount (staleTime-
+ *  cached); invalidations refresh it after create. `enabled` lets the slash
+ *  menu's host skip the fetch while no composer can render (VIEWER /
+ *  RESOLVED) — same cache key, so any enabled consumer warms it for all. */
+export function useCannedResponses(enabled = true) {
+  return useQuery({
+    queryKey: ["canned-responses"],
+    queryFn: () => api.cannedResponses.list(),
+    staleTime: 60_000,
+    enabled,
+  });
+}
+
 export function CannedPicker({ onInsert }: { onInsert: (body: string) => void }) {
   const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
 
-  // One GET per composer mount (staleTime-cached) — the list is small and
-  // org-scoped; invalidations refresh it after create.
-  const cannedQ = useQuery({
-    queryKey: ["canned-responses"],
-    queryFn: () => api.cannedResponses.list(),
-    staleTime: 60_000,
-  });
+  const cannedQ = useCannedResponses();
   const items = React.useMemo(() => cannedQ.data?.cannedResponses ?? [], [cannedQ.data]);
 
   const insert = (c: CannedResponseDTO) => {
@@ -64,7 +74,9 @@ export function CannedPicker({ onInsert }: { onInsert: (body: string) => void })
               </Button>
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>{t("inbox.cannedAria")}</TooltipContent>
+          {/* P23: the tooltip teaches the "/" fast path — the button stays as
+              the CRUD entry + pointer affordance for the same list. */}
+          <TooltipContent>{t("inbox.cannedAria")} · {t("inbox.slashHint")}</TooltipContent>
         </Tooltip>
         <PopoverContent align="end" aria-label={t("inbox.cannedTitle")} className="w-80 p-0">
           {cannedQ.isLoading ? (

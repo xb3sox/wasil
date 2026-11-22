@@ -1,6 +1,8 @@
 "use client";
 // Inbox pane 1 — conversation list (presentational).
 // All state/queries live in InboxView; this pane renders from props only.
+// P23 (Task 1-c): queue segment (Mine/Unassigned/All + counts), label
+// multi-select filter menu, assignee avatar chips + channel badges on rows.
 
 import * as React from "react";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
@@ -9,23 +11,25 @@ import { useI18n } from "@/lib/i18n";
 import { fmtRelative, riyadhDayKey } from "@/lib/format";
 import type { ConversationDTO, LabelDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { AlertTriangle, MessageSquare, Pin, Search, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, MessageSquare, Pin, Search, Tag, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
+} from "@/components/ui/command";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
+  InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput,
 } from "@/components/ui/input-group";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, EmptyState, ErrRetry, Spinner, STATUS_DOT } from "@/components/shared/ui-bits";
+import type { QueueCounts } from "./inbox-api";
 import {
-  ChannelIcon, DATE_GROUP_KEYS, LabelDots, PriorityFlag, STATUS_FILTERS, channelLabelKey, contactTitle,
+  ChannelBadge, DATE_GROUP_KEYS, LabelDots, PriorityFlag, STATUS_FILTERS, channelLabelKey, contactTitle,
   labelStyle, recentDayGroups,
   type AssigneeFilter, type ChannelFilter, type DateGroup, type PriorityFilter, type StatusFilter,
 } from "./inbox-shared";
@@ -65,7 +69,6 @@ export function formatUnreadCount(count: number): string {
 }
 
 export function InboxListPane({
-  pane,
   q,
   setQ,
   statusF,
@@ -76,9 +79,11 @@ export function InboxListPane({
   setPriorityF,
   assigneeF,
   setAssigneeF,
-  labelF,
-  setLabelF,
+  labelSel,
+  setLabelSel,
   labels,
+  queueCounts,
+  queueLoading,
   convs,
   list,
   selectedId,
@@ -86,7 +91,6 @@ export function InboxListPane({
   canAgent,
   pinMut,
 }: {
-  pane: "list" | "chat" | "details";
   q: string;
   setQ: React.Dispatch<React.SetStateAction<string>>;
   statusF: StatusFilter;
@@ -95,11 +99,18 @@ export function InboxListPane({
   setChannelF: React.Dispatch<React.SetStateAction<ChannelFilter>>;
   priorityF: PriorityFilter;
   setPriorityF: React.Dispatch<React.SetStateAction<PriorityFilter>>;
+  /** P23 queue segment state — drives the SAME server-side assignee filter
+   *  ISSUE-122 built ("me" | "none" | "ALL"); the segment is its Chatwoot
+   *  affordance. */
   assigneeF: AssigneeFilter;
   setAssigneeF: React.Dispatch<React.SetStateAction<AssigneeFilter>>;
-  labelF: string;
-  setLabelF: React.Dispatch<React.SetStateAction<string>>;
+  /** P23 label multi-select. One label = server-side labelId; 2+ = the
+   *  client-side OR pass over loaded pages (see InboxView.list). */
+  labelSel: Set<string>;
+  setLabelSel: React.Dispatch<React.SetStateAction<Set<string>>>;
   labels: LabelDTO[];
+  queueCounts?: QueueCounts;
+  queueLoading: boolean;
   convs: UseInfiniteQueryResult<InfiniteData<ConversationsPage, unknown>, unknown>;
   list: ConversationDTO[];
   selectedId: string | null;
@@ -112,7 +123,17 @@ export function InboxListPane({
 }) {
   const { t, lang } = useI18n();
   const anyTriageFilter =
-    priorityF !== "ALL" || assigneeF !== "ALL" || labelF !== "ALL";
+    priorityF !== "ALL" || assigneeF !== "ALL" || labelSel.size > 0;
+
+  // P23 — queue segment rows. The three queues ARE the Chatwoot
+  // conversation-filter; counts come from the queue-counts route under the
+  // current status/channel/search/priority/label scope, so the numbers and
+  // the list always agree.
+  const queueSegments: { id: AssigneeFilter; label: string; count: number | undefined }[] = [
+    { id: "me", label: t("inbox.queueMine"), count: queueCounts?.mine },
+    { id: "none", label: t("inbox.queueUnassigned"), count: queueCounts?.unassigned },
+    { id: "ALL", label: t("inbox.queueAll"), count: queueCounts?.all },
+  ];
 
   /* ISSUE-127 C1 — date-group sections in the list (assistant-ui thread-list
      pattern). Day-keys are immutable per row, so only they are memoized; the
@@ -183,6 +204,24 @@ export function InboxListPane({
                 <span className="truncate text-sm font-semibold" dir="auto">
                   {contactTitle(c, t("inbox.guest"))}
                 </span>
+                {/* P23 — assignee avatar chip (Chatwoot row anatomy): the
+                    teammate owning the thread, at a glance. Decorative —
+                    sr-only text carries the name; the details pane owns the
+                    assign controls. */}
+                {c.assignedUserName ? (
+                  <span
+                    className="inline-flex shrink-0 items-center"
+                    title={t("inbox.assignedTo", { name: c.assignedUserName })}
+                  >
+                    <span className="sr-only">{t("inbox.assignedTo", { name: c.assignedUserName })}</span>
+                    <Avatar
+                      name={c.assignedUserName}
+                      size={16}
+                      seed={c.assignedUserId ?? undefined}
+                      className="ring-0"
+                    />
+                  </span>
+                ) : null}
                 {/* ISSUE-127 C2 — pinned affordance: small glyph, decorative
                     only (the row menu's Pin/Unpin item is the operable
                     control), so it is aria-hidden. */}
@@ -214,7 +253,10 @@ export function InboxListPane({
                   aria-hidden
                 />
                 <span className="sr-only">{t(`status.${c.status}`)}</span>
-                <ChannelIcon channel={c.channel} />
+                {/* P23 — omnichannel badge: token-tinted channel chip
+                    (WIDGET/WHATSAPP/EMAIL each keep their distinct glyph),
+                    the same badge the chat header + details pane render. */}
+                <ChannelBadge channel={c.channel} />
                 {c.agentName ? (
                   <span className="truncate">{c.agentName}</span>
                 ) : (
@@ -272,13 +314,7 @@ export function InboxListPane({
   return (
     /* ── Pane 1: conversation list ─────────────────────────────────────── */
     <aside
-      className={cn(
-        // md:w-72 — previously w-full all the way to lg, which (with shrink-0)
-        // collapsed the chat pane to zero width on tablets: picking a
-        // conversation appeared to do nothing in the 768–1023px range.
-        "min-h-0 w-full shrink-0 flex-col border-e md:w-72 lg:w-80",
-        pane === "list" ? "flex" : "hidden md:flex",
-      )}
+      className="@container flex h-full min-h-0 w-full flex-col"
       aria-label={t("nav.inbox")}
     >
       <div className="flex flex-col gap-2 border-b p-3">
@@ -308,6 +344,50 @@ export function InboxListPane({
             </InputGroupAddon>
           ) : null}
         </InputGroup>
+
+        {/* P23 — queue segment (Chatwoot's conversation-filter, re-authored
+            from the chatcn run-inbox filters row through kit tokens: the
+            muted track + raised active segment). Assignment-based queues
+            compose with the status tabs below — both feed the same server
+            query. Touch targets: 44px <sm, 28px sm+. */}
+        <div
+          role="group"
+          aria-label={t("inbox.queueAria")}
+          className="flex w-full gap-0.5 rounded-lg bg-muted p-0.5"
+        >
+          {queueSegments.map((seg) => {
+            const active = assigneeF === seg.id;
+            return (
+              <button
+                key={seg.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setAssigneeF(seg.id)}
+                className={cn(
+                  "inline-flex min-h-11 flex-1 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-7",
+                  active
+                    ? "bg-card font-medium text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {seg.label}
+                {typeof seg.count === "number" ? (
+                  <span
+                    className={cn(
+                      "grid h-4 min-w-4 place-items-center rounded-full px-1 text-2xs font-semibold tabular-nums",
+                      active ? "bg-primary/10 text-primary" : "text-muted-foreground",
+                    )}
+                  >
+                    {formatUnreadCount(seg.count)}
+                  </span>
+                ) : queueLoading ? (
+                  <Skeleton className="h-3 w-5 rounded-full" aria-hidden />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
         {/* ISSUE-127 C1 — status filter tabs (chatcn SupportTickets pattern):
             one-tap segmented pills that fully REPLACE the status Select — same
             STATUS_FILTERS enum, same setStatusF state in InboxView, and the kit
@@ -333,21 +413,25 @@ export function InboxListPane({
             ))}
           </TabsList>
         </Tabs>
-        <Select value={channelF} onValueChange={(v) => setChannelF(v as ChannelFilter)}>
-          <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterChannel")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ALL">{t("inbox.channelAll")}</SelectItem>
-            <SelectItem value="WIDGET">{t("inbox.channelWidget")}</SelectItem>
-            <SelectItem value="WHATSAPP">{t("inbox.channelWhatsapp")}</SelectItem>
-            <SelectItem value="EMAIL">{t("inbox.channelEmail")}</SelectItem>
-          </SelectContent>
-        </Select>
-        {/* ISSUE-122 triage filters — server-side, so they paginate correctly
-            (unlike the client-side channel filter above). Two selects keep the
-            existing geometry; the label chips below stay one-tap toggles. */}
-        <div className="grid grid-cols-2 gap-2">
+        {/* P23 — channel/priority pair. Container-query aware: below the
+            @xs container band (~320px — the pane's default 20% at 1440 is
+            ~225px) the two triggers stack to a full-width column so their
+            labels stop truncating to "All chan…"/"All priori…". */}
+        <div className="grid grid-cols-2 gap-2 @max-xs:grid-cols-1">
+          <Select value={channelF} onValueChange={(v) => setChannelF(v as ChannelFilter)}>
+            <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterChannel")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">{t("inbox.channelAll")}</SelectItem>
+              <SelectItem value="WIDGET">{t("inbox.channelWidget")}</SelectItem>
+              <SelectItem value="WHATSAPP">{t("inbox.channelWhatsapp")}</SelectItem>
+              <SelectItem value="EMAIL">{t("inbox.channelEmail")}</SelectItem>
+            </SelectContent>
+          </Select>
+          {/* ISSUE-122 triage filter (server-side, so it paginates
+              correctly). The assignee half of the old pair is now the queue
+              segment above. */}
           <Select value={priorityF} onValueChange={(v) => setPriorityF(v as PriorityFilter)}>
             <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterPriority")}>
               <SelectValue />
@@ -361,55 +445,57 @@ export function InboxListPane({
               ))}
             </SelectContent>
           </Select>
-          <Select value={assigneeF} onValueChange={(v) => setAssigneeF(v as AssigneeFilter)}>
-            <SelectTrigger size="sm" className="w-full" aria-label={t("inbox.filterAssignee")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">{t("inbox.assigneeAll")}</SelectItem>
-              <SelectItem value="me">{t("inbox.assigneeMe")}</SelectItem>
-              <SelectItem value="none">{t("inbox.notAssigned")}</SelectItem>
-            </SelectContent>
-          </Select>
         </div>
+
+        {/* P23 — label multi-select filter menu (Command picker). Selected
+            labels render as one-tap-remove chips below (the ISSUE-122 chip
+            affordance, now scoped to the active selection). */}
         {labels.length > 0 ? (
-          // Label chip filter row — one-tap toggle per label. Chips carry the
-          // label's token color (labelStyle) so filtering reads like tagging.
+          <LabelFilterMenu
+            labels={labels}
+            selected={labelSel}
+            onToggle={(id) =>
+              setLabelSel((prev) => {
+                const next = new Set(prev);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              })
+            }
+            onClear={() => setLabelSel(new Set())}
+          />
+        ) : null}
+        {labelSel.size > 0 ? (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("inbox.labelsSection")}>
-            {labels.map((l) => {
-              const active = labelF === l.id;
-              return (
+            {labels
+              .filter((l) => labelSel.has(l.id))
+              .map((l) => (
                 <button
                   key={l.id}
                   type="button"
-                  aria-pressed={active}
-                  onClick={() => setLabelF(active ? "ALL" : l.id)}
-                  className={cn(
-                    "min-h-11 rounded-full px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-7",
-                    active ? "font-semibold" : "opacity-80 hover:opacity-100",
-                  )}
+                  aria-pressed="true"
+                  onClick={() =>
+                    setLabelSel((prev) => {
+                      const next = new Set(prev);
+                      next.delete(l.id);
+                      return next;
+                    })
+                  }
+                  className="inline-flex min-h-11 items-center gap-0.5 rounded-full px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-7"
                   style={labelStyle(l.color)}
                 >
                   {l.name}
+                  <X className="size-3" aria-hidden />
                 </button>
-              );
-            })}
-            {labelF !== "ALL" ? (
-              <button
-                type="button"
-                onClick={() => setLabelF("ALL")}
-                className="inline-flex min-h-11 items-center gap-0.5 rounded-full px-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-7"
-                aria-label={t("inbox.clearFilters")}
-              >
-                <X className="size-3" aria-hidden />
-              </button>
-            ) : null}
+              ))}
           </div>
         ) : null}
-        {channelF !== "ALL" && convs.hasNextPage ? (
+        {(channelF !== "ALL" || labelSel.size >= 2) && convs.hasNextPage ? (
           // Honesty note: the server has no channel param — channel filtering
-          // is client-side over the pages loaded so far, so unloaded pages
-          // may still hold matches. Say so instead of implying completeness.
+          // is client-side over the pages loaded so far, and the ≥2-label
+          // multi-select rides the same pass (one label stays server-side).
+          // Unloaded pages may still hold matches — say so instead of
+          // implying completeness.
           <p className="text-2xs leading-snug text-muted-foreground">
             {t("inboxfix.filteredHint")}
           </p>
@@ -456,7 +542,7 @@ export function InboxListPane({
                       setChannelF("ALL");
                       setPriorityF("ALL");
                       setAssigneeF("ALL");
-                      setLabelF("ALL");
+                      setLabelSel(new Set());
                       setQ("");
                     }}
                   >
@@ -521,5 +607,88 @@ export function InboxListPane({
         ) : null}
       </ScrollArea>
     </aside>
+  );
+}
+
+// ── P23 label multi-select filter menu ─────────────────────────────────────
+
+function LabelFilterMenu({
+  labels,
+  selected,
+  onToggle,
+  onClear,
+}: {
+  labels: LabelDTO[];
+  selected: Set<string>;
+  onToggle: (id: string) => void;
+  onClear: () => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" className="w-full justify-between">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Tag aria-hidden />
+            <span className="truncate">{t("inbox.labelsSection")}</span>
+            {selected.size > 0 ? (
+              <span className="inline-flex items-center rounded-full bg-primary/10 px-1.5 text-2xs font-semibold tabular-nums text-primary">
+                {selected.size}
+              </span>
+            ) : null}
+          </span>
+          <ChevronDown aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 p-0">
+        <Command>
+          <CommandInput placeholder={t("inbox.labelSearchPh")} />
+          <CommandList className="max-h-56">
+            <CommandEmpty>{t("inbox.labelFilterEmpty")}</CommandEmpty>
+            <CommandGroup>
+              {labels.map((l) => {
+                const on = selected.has(l.id);
+                return (
+                  <CommandItem key={l.id} value={l.name} onSelect={() => onToggle(l.id)}>
+                    {/* Checkbox square in the label's token color (same
+                        grammar as the details-pane LabelPicker). */}
+                    <span
+                      className={cn(
+                        "flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
+                        on ? "border-transparent" : "border-muted-foreground/40",
+                      )}
+                      style={on ? { backgroundColor: `var(--${l.color}, var(--primary))` } : undefined}
+                      aria-hidden
+                    >
+                      {on ? <Check className="size-3 text-white" aria-hidden /> : null}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate" style={on ? labelStyle(l.color) : undefined}>
+                      {l.name}
+                    </span>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          </CommandList>
+          {selected.size > 0 ? (
+            <div className="border-t p-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full"
+                onClick={() => {
+                  onClear();
+                  setOpen(false);
+                }}
+              >
+                <X aria-hidden />
+                {t("inbox.clearFilters")}
+              </Button>
+            </div>
+          ) : null}
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }

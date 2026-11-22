@@ -13,6 +13,11 @@ export const settingsfix = {
       revokeDesc: "لن يعمل الرابط للتسجيل بعد الإبطال.",
       webhookDeleted: "تم حذف الويب هوك",
       integrations: "التكاملات",
+      // Integrations tab head (Wave P23 visual pass) — the heading + lead
+      // that ride above the decorative card field; the two functional
+      // cards below keep their integrations.* titles from the core dict.
+      intHeading: "اربط واصل بأنظمتك",
+      intLead: "مفاتيح API تشغّل وكلاءك من أي نظام، وويب هوكس موقّعة توصلك بأحداث المنصة لحظيًا.",
       emailInvalid: "أدخل بريدًا إلكترونيًا صحيحًا",
       phoneInvalid: "أدخل رقمًا صحيحًا مع رمز الدولة، مثل ‎+9665XXXXXXXX",
       // Workspace locale select / data-tab retention select — instant-apply note.
@@ -33,6 +38,9 @@ export const settingsfix = {
       revokeDesc: "The link can no longer be used to join.",
       webhookDeleted: "Webhook deleted",
       integrations: "Integrations",
+      // Integrations tab head (Wave P23) — see the AR twin above.
+      intHeading: "Connect Wasil to your systems",
+      intLead: "API keys drive your agents from any system, and signed webhooks stream platform events in real time.",
       emailInvalid: "Enter a valid email address",
       phoneInvalid: "Enter a valid number with country code, e.g. +9665XXXXXXXX",
       // Workspace locale select / data-tab retention select — instant-apply note.
