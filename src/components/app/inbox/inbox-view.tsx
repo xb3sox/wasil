@@ -154,6 +154,49 @@ export function InboxView() {
   });
   const messages = React.useMemo(() => msgsQ.data ?? [], [msgsQ.data]);
 
+  /* ISSUE-127 C3 (2026-11-22) — read-on-select: when a conversation becomes
+   * the SELECTED one, the inbox zeroes its unread badge (POST /read). The
+   * DTO check skips the call while the cached count is already 0 — selection
+   * churn and idle polls never spam the endpoint — and a success flips every
+   * cached list page's row to 0 optimistically (the 4s poll brings server
+   * truth right after; fresh inbound while the thread stays selected re-fires
+   * this effect, which is correct: the staff member is looking at it live).
+   * Best-effort by design — a failed call just leaves the badge up until the
+   * next poll. */
+  const selectedUnread = React.useMemo(() => {
+    for (const page of convs.data?.pages ?? []) {
+      const row = page.conversations.find((c) => c.id === selectedId);
+      if (row) return row.unreadCount || 0;
+    }
+    return conv?.unreadCount || 0; // deep-linked id not in loaded pages yet
+  }, [convs.data, selectedId, conv]);
+
+  React.useEffect(() => {
+    if (!selectedId || !canAgent || selectedUnread <= 0) return;
+    let cancelled = false;
+    api.conversations
+      .read(selectedId)
+      .then(() => {
+        if (cancelled) return;
+        qc.setQueriesData<InfiniteData<ConversationsPage>>({ queryKey: ["conversations"] }, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            pages: old.pages.map((p) => ({
+              ...p,
+              conversations: p.conversations.map((c) => (c.id === selectedId ? { ...c, unreadCount: 0 } : c)),
+            })),
+          };
+        });
+      })
+      .catch(() => {
+        /* best-effort — the badge re-appears on the next poll */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, canAgent, selectedUnread, qc]);
+
   // Stick-to-bottom / stream-follow are owned by MessageScroller (ISSUE-044);
   // the Provider is keyed by conversation so a switch remounts it and the
   // "end" default scroll applies fresh — replacing the old stickRef resets.

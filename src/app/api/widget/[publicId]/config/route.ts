@@ -90,6 +90,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ publ
         hideBranding: cfg.hideBranding === true,
         // Bubble letter (≤2 graphemes); empty string = widget derives it from displayName.
         avatarInitial: typeof cfg.avatarInitial === "string" ? Array.from(cfg.avatarInitial.trim()).slice(0, 2).join("") : "",
+        // ISSUE-127 C3 — pre-chat form flags. The blob is parsed untyped from
+        // JSON, so the read degrades defensively: only a strictly-boolean
+        // enabled AND at least one asked field arms the form (a legacy row
+        // that smuggled enabled-with-no-fields falls back to the PII-free
+        // default instead of rendering a dead screen).
+        preChat: {
+          enabled: cfg.preChat?.enabled === true && (cfg.preChat.askName === true || cfg.preChat.askPhone === true),
+          askName: cfg.preChat?.askName === true,
+          askPhone: cfg.preChat?.askPhone === true,
+        },
       }),
       cors,
     );

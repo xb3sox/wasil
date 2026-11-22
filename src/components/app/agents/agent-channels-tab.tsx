@@ -44,6 +44,8 @@ type ChBaseline = {
   delayRaw: string;
   hideBranding: boolean;
   avatarInitial: string;
+  /* ISSUE-127 C3 — pre-chat draft snapshot (JSON of the 3 flags). */
+  preChat: string;
 };
 
 function widgetBaselineOf(a: AgentDTO): ChBaseline {
@@ -58,6 +60,7 @@ function widgetBaselineOf(a: AgentDTO): ChBaseline {
     delayRaw: String(wc.delay ?? 0),
     hideBranding: Boolean(wc.hideBranding),
     avatarInitial: wc.avatarInitial ?? "",
+    preChat: JSON.stringify(wc.preChat ?? { enabled: false, askName: false, askPhone: false }),
   };
 }
 
@@ -79,6 +82,14 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
   const [delayError, setDelayError] = React.useState(false);
   const [hideBranding, setHideBranding] = React.useState(Boolean((agent.widgetConfig as WidgetConfig).hideBranding));
   const [avatarInitial, setAvatarInitial] = React.useState((agent.widgetConfig as WidgetConfig).avatarInitial ?? "");
+  // ISSUE-127 C3 — pre-chat form (opt-in, PII-free by default when absent).
+  // Strict `=== true` seeding keeps a config-less agent matching the
+  // all-off baseline (no phantom dirty flag); the toggle-on handler arms
+  // the name so an enabled form never dead-ends with zero fields.
+  const [preChatOn, setPreChatOn] = React.useState(Boolean((agent.widgetConfig as WidgetConfig).preChat?.enabled));
+  const [preAskName, setPreAskName] = React.useState((agent.widgetConfig as WidgetConfig).preChat?.askName === true);
+  const [preAskPhone, setPreAskPhone] = React.useState((agent.widgetConfig as WidgetConfig).preChat?.askPhone === true);
+  const [preChatError, setPreChatError] = React.useState(false);
   const [origin, setOrigin] = React.useState("");
   const [copied, setCopied] = React.useState(false);
   const copyTimerRef = React.useRef<number | null>(null);
@@ -153,6 +164,10 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
     setDelayError(false);
     setHideBranding(Boolean((agent.widgetConfig as WidgetConfig).hideBranding));
     setAvatarInitial((agent.widgetConfig as WidgetConfig).avatarInitial ?? "");
+    setPreChatOn(Boolean((agent.widgetConfig as WidgetConfig).preChat?.enabled));
+    setPreAskName((agent.widgetConfig as WidgetConfig).preChat?.askName === true);
+    setPreAskPhone((agent.widgetConfig as WidgetConfig).preChat?.askPhone === true);
+    setPreChatError(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- field-scoped by design: `agent` gets a new object identity on every background refetch; depending on it wholesale would clobber in-progress draft edits; re-sync only on field change
   }, [agent.id, agent.widgetConfig]);
 
@@ -194,6 +209,7 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
     delayRaw !== baseline.delayRaw ||
     hideBranding !== baseline.hideBranding ||
     avatarInitial !== baseline.avatarInitial ||
+    JSON.stringify({ enabled: preChatOn, askName: preAskName, askPhone: preAskPhone }) !== baseline.preChat ||
     originsDirty;
 
   React.useEffect(() => {
@@ -347,6 +363,45 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
             </div>
             <Switch id="ch-hide-branding" checked={hideBranding} onCheckedChange={setHideBranding} className="shrink-0" />
           </div>
+          {/* ISSUE-127 C3 — pre-chat form: master opt-in + which fields to ask.
+              Default OFF (absent config = PII-free widget); enabling with both
+              fields off is blocked here and by the server's zod refine. */}
+          <div className="flex flex-col gap-3 rounded-xl border p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <Label htmlFor="ch-prechat" className="text-sm font-semibold">{t("wactions.preChatTitle")}</Label>
+                <p className="mt-0.5 text-xs text-muted-foreground">{t("wactions.preChatHint")}</p>
+              </div>
+              <Switch
+                id="ch-prechat"
+                checked={preChatOn}
+                onCheckedChange={(v) => {
+                  setPreChatOn(v);
+                  setPreChatError(false);
+                  // Turning the form on with no field armed would dead-end the
+                  // visitor — default to asking the name (least PII, and the
+                  // server refine demands at least one field anyway).
+                  if (v && !preAskName && !preAskPhone) setPreAskName(true);
+                }}
+                className="shrink-0"
+              />
+            </div>
+            {preChatOn ? (
+              <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
+                <label className="flex flex-1 cursor-pointer items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2.5">
+                  <span className="text-sm">{t("wactions.preChatAskName")}</span>
+                  <Switch checked={preAskName} onCheckedChange={(v) => { setPreAskName(v); setPreChatError(false); }} />
+                </label>
+                <label className="flex flex-1 cursor-pointer items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2.5">
+                  <span className="text-sm">{t("wactions.preChatAskPhone")}</span>
+                  <Switch checked={preAskPhone} onCheckedChange={(v) => { setPreAskPhone(v); setPreChatError(false); }} />
+                </label>
+              </div>
+            ) : null}
+            {preChatError ? (
+              <p className="text-xs text-destructive" role="alert">{t("wactions.preChatNeedOne")}</p>
+            ) : null}
+          </div>
           <Button
             onClick={() => {
               // Blank/whitespace rows are dropped, trimmed and capped at 4; the
@@ -364,6 +419,13 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
               // only way to clear a previously saved initial ("" = derived
               // from displayName inside the widget).
               const avInitial = Array.from(avatarInitial.trim()).slice(0, 2).join("");
+              // ISSUE-127 C3 — an enabled form with no fields would strand the
+              // visitor on a dead screen; the server refine rejects it too.
+              if (preChatOn && !preAskName && !preAskPhone) {
+                setPreChatError(true);
+                return;
+              }
+              setPreChatError(false);
               const cfg: WidgetConfig = {
                 ...(agent.widgetConfig as WidgetConfig),
                 color,
@@ -375,10 +437,11 @@ export function ChannelsTab({ agent, canManage, invalidate, onDirtyChange }: { a
                 delay,
                 hideBranding,
                 avatarInitial: avInitial,
+                preChat: { enabled: preChatOn, askName: preAskName, askPhone: preAskPhone },
               };
               // Snapshot the raw form (pre-normalization) so the dirty flag goes
               // quiet right away; a failed save restores the agent baseline.
-              setBaseline({ color, position, welcomeMessage, displayName, prompts: JSON.stringify(prompts.map((p) => p.value)), showBranding, delayRaw, hideBranding, avatarInitial });
+              setBaseline({ color, position, welcomeMessage, displayName, prompts: JSON.stringify(prompts.map((p) => p.value)), showBranding, delayRaw, hideBranding, avatarInitial, preChat: JSON.stringify({ enabled: preChatOn, askName: preAskName, askPhone: preAskPhone }) });
               saveMut.mutate(cfg);
             }}
             disabled={!canManage || saveMut.isPending}

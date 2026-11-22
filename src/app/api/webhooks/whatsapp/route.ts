@@ -11,6 +11,12 @@ import { WHATSAPP_APP_SECRET } from "@/lib/server/config";
 import { logError } from "@/lib/server/logger";
 import { isStaleWaTimestamp, markReplaySeen } from "@/lib/server/webhook-replay";
 import { stripBidiOverrides, sanitizeSenderName, truncateMessage } from "@/lib/sanitize";
+import {
+  captureCsatRating,
+  findPendingCsatPromptByContact,
+  isBareCsatThumb,
+  markCsatPromptAnswered,
+} from "@/lib/server/csat";
 
 /**
  * WhatsApp Cloud API webhook (spec §11).
@@ -214,6 +220,32 @@ export async function POST(req: NextRequest) {
               if (!contact) continue;
             }
 
+            // ── ISSUE-127 C3 (2026-11-22): in-thread CSAT capture ──
+            // A pending 👍/👎 prompt on one of this contact's WHATSAPP*
+            // threads is consumed by THIS inbound — BEFORE thread resolution:
+            // the prompt usually lives on the just-RESOLVED thread that
+            // resolveWhatsAppConversation deliberately skips. A bare emoji
+            // (isValidEmoji + exact match) is captured as a rating on the
+            // thread's last AI reply + a localized thank-you, INSTEAD of an
+            // AI turn; any other reply just clears the pending state and
+            // continues as a normal message. Redeliveries never re-enter:
+            // the captured VISITOR row carries this providerMessageId, so the
+            // dupe gate above absorbs them.
+            const csatPrompt = await findPendingCsatPromptByContact(conn.orgId, contact.id);
+            if (csatPrompt) {
+              const csatRating = isBareCsatThumb(inboundText);
+              if (csatRating) {
+                await captureCsatRating({
+                  orgId: conn.orgId,
+                  waMessageId: msg.id,
+                  rating: csatRating,
+                  prompt: csatPrompt,
+                });
+                continue; // a rating is not a conversation turn — no AI job
+              }
+              await markCsatPromptAnswered(csatPrompt.id, csatPrompt.meta);
+            }
+
             // Conversation continuity: one open thread per contact+channel
             // (created on first contact), then every turn runs against it.
             const conversationId = await resolveWhatsAppConversation({
@@ -251,6 +283,18 @@ export async function POST(req: NextRequest) {
                 visitorId: null,
                 waMessageId: msg.id,
               },
+            });
+            /* ISSUE-127 C3 (2026-11-22) — unread badge (chatcn 99+ pattern):
+             * every routed inbound (visitor/WhatsApp) increments the org-level
+             * unread counter atomically after its turn is durably enqueued;
+             * POST /api/conversations/[id]/read zeroes it on staff open.
+             * Staff/AI/notes never pass through this path, so they never
+             * count. updateMany (not update): a thread deleted by retention
+             * mid-flight has no unread left to track — affect 0 rows and move
+             * on instead of failing the already-enqueued message. */
+            await db.conversation.updateMany({
+              where: { id: conversationId },
+              data: { unreadCount: { increment: 1 } },
             });
           } catch (msgErr) {
             // Concurrent Meta retries can race the unique providerMessageId —

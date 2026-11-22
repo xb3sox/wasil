@@ -29,6 +29,8 @@ export function toAgentDTO(a: PrismaAgent): AgentDTO {
     temperature: a.temperature,
     dataCapture: parseJson<Record<string, unknown>>(a.dataCapture, {}),
     actions: parseJson<AgentActions>(a.actions, {}),
+    // ISSUE-127 C3 — the preChat sub-object rides the same additive parse
+    // (WidgetConfig.preChat); absent rows degrade to the PII-free default.
     widgetConfig: parseJson<WidgetConfig>(a.widgetConfig, {}),
     allowedOrigins: parseJson<string[]>(a.allowedOrigins, []),
     usageLimitMessages: a.usageLimitMessages,
@@ -115,6 +117,9 @@ export function toConversationDTO(c: PrismaConversation): ConversationDTO {
     messageCount: c._count?.messages, createdAt: c.createdAt.toISOString(),
     // ISSUE-127 C2 — pinned-first list ordering needs the flag on the DTO.
     pinned: c.pinned,
+    // ISSUE-127 C3 — unread badge: every caller loads full rows (include,
+    // never field-selects), so the column is always present.
+    unreadCount: c.unreadCount,
   };
 }
 

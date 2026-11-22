@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
@@ -9,7 +10,25 @@ import { findAgentForWidget } from "@/lib/server/demo";
 import { getEntitlements } from "@/lib/server/usage";
 import { emitAnalyticsEvent, isFirstOccurrence, noteLiveConversationCreated } from "@/lib/server/analytics-events";
 import { riyadhDayKey } from "@/lib/tz";
+import { stripBidiOverrides } from "@/lib/sanitize";
+import { parseJson } from "@/lib/server/json";
 import { API_ERROR_CODES } from "@/lib/types";
+import type { WidgetConfig } from "@/lib/types";
+
+/**
+ * ISSUE-127 C3 — E.164-ish visitor phone, normalized the way every other
+ * lead/contact surface normalizes it: separators (space dash dot parens)
+ * collapse, then optional-+ + 8–15 digits (the WhatsApp route's digit window
+ * and the leads dialog's 8–15 digit-count rule). The output ALWAYS carries a
+ * leading "+" so org contact matching is stable across surfaces.
+ */
+const visitorPhoneSchema = z
+  .string()
+  .trim()
+  .max(24)
+  .transform((v) => v.replace(/[\s\-().]/g, ""))
+  .refine((v) => /^\+?\d{8,15}$/.test(v), { message: "رقم جوال غير صالح — مثال: +9665xxxxxxxx" })
+  .transform((v) => (v.startsWith("+") ? v : `+${v}`));
 
 const schema = z.object({
   visitorId: z.string().min(8).max(64),
@@ -19,7 +38,23 @@ const schema = z.object({
   // is never re-issued without proof (hash-at-rest means it can't be either).
   conversationId: z.string().max(64).optional(),
   sessionToken: z.string().min(32).max(64).optional(),
+  // ISSUE-127 C3 — optional pre-chat identity (the widget only sends these
+  // from the agent-gated pre-chat form). PII lands SOLELY on the org Contact
+  // row — never in message bodies, never in the response.
+  visitorName: z
+    .string()
+    .trim()
+    .transform(stripBidiOverrides)
+    .refine((v) => v.length >= 1 && v.length <= 80, { message: "الاسم يجب أن يكون بين 1 و 80 حرفًا" })
+    .optional(),
+  visitorPhone: visitorPhoneSchema.optional(),
 });
+
+/** Read-time pre-chat gate — mirrors the config route's defensive degrade. */
+function preChatEnabled(widgetConfig: string): boolean {
+  const cfg = parseJson<WidgetConfig>(widgetConfig, {});
+  return cfg.preChat?.enabled === true && (cfg.preChat.askName === true || cfg.preChat.askPhone === true);
+}
 
 // ── F-06 (audit): session-creation flood caps — parity with the message
 // route's daily ceilings. The burst limiter in POST stops seconds-scale
@@ -55,7 +90,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     const rl = rateLimit(`wsession:${ip}`, 10, 60_000);
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من المحاولات — انتظر قليلًا", 429);
 
-    const { visitorId, conversationId, sessionToken } = await parseBody(req, schema);
+    const { visitorId, conversationId, sessionToken, visitorName, visitorPhone } = await parseBody(req, schema);
     // Demo self-heal: heals ONLY a missing public-demo row on an unseeded DB
     // (ISSUE-086) — see findAgentForWidget in lib/server/demo.ts.
     const agent = await findAgentForWidget(publicId);
@@ -116,6 +151,50 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "تم تجاوز الحد اليومي لبدء المحادثات في هذه المساحة — حاول مجددًا غدًا.", 429);
     }
 
+    // ISSUE-127 C3 — pre-chat identity (agent-gated), AFTER every route-level
+    // wall so rejected floods never write contact rows: when the agent enabled
+    // the form, find-or-create the org Contact BEFORE the thread so the fresh
+    // conversation row links it. Mirrors the WhatsApp ingest link
+    // (webhooks/whatsapp/route.ts:198-215): match by phone first, else create
+    // with the name; the (orgId, phone) unique arbitrates concurrent submits
+    // (P2002 → re-fetch the winner). A name-only submit reuses the visitor's
+    // own contact (Contact.visitorId) so storage-cleared reloads don't farm
+    // duplicate rows. When the form is DISABLED, supplied PII is dropped —
+    // the agent never opted into storing it (PII-free-by-default posture).
+    let contactId: string | null = null;
+    if (preChatEnabled(agent.widgetConfig) && (visitorName || visitorPhone)) {
+      let contact = visitorPhone
+        ? await db.contact.findFirst({ where: { orgId: agent.orgId, phone: visitorPhone } })
+        : visitorName
+          ? await db.contact.findFirst({ where: { orgId: agent.orgId, visitorId } })
+          : null;
+      if (!contact) {
+        try {
+          contact = await db.contact.create({
+            data: {
+              orgId: agent.orgId,
+              name: visitorName ?? null,
+              phone: visitorPhone ?? null,
+              channel: "WIDGET",
+              visitorId,
+            },
+          });
+        } catch (err) {
+          // Concurrent submits for the same phone — adopt the winner's row.
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002" && visitorPhone) {
+            contact = await db.contact.findFirst({ where: { orgId: agent.orgId, phone: visitorPhone } });
+          } else {
+            throw err;
+          }
+        }
+      } else if (visitorName && !contact.name) {
+        // Phone-matched contact created elsewhere (WhatsApp) without a name —
+        // the pre-chat submit fills the blank instead of staying anonymous.
+        contact = await db.contact.update({ where: { id: contact.id }, data: { name: visitorName } });
+      }
+      contactId = contact?.id ?? null;
+    }
+
     const token = newToken();
     const conversation = await db.conversation.create({
       data: {
@@ -126,6 +205,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
         sessionTokenHash: hashToken(token),
         status: "AI_HANDLING",
         handlingMode: "AI",
+        // ISSUE-127 C3 — pre-chat contact link (null when the form is off).
+        contactId,
       },
     });
     // Funnel events (ISSUE-110 phase 7): a fresh embedded session is the

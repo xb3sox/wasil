@@ -274,6 +274,20 @@
     // mirror follows an agent-driven language flip (S1) rather than the
     // boot-time guess the island was first painted with.
     "#wasil-widget-root .w-rtl .w-send svg{transform:scaleX(-1)}",
+    // ── Pre-chat form (ISSUE-127 C3) — same surface grammar as the composer:
+    // 1px #ddd borders, 10px radii, #fafaf8 wash, brand-filled CTA. Inputs
+    // keep the 44px touch minimum; the note/error copy reuse the 11px
+    // #6f6f68 system-notice tokens (.w-sys / .w-brand grammar).
+    "#wasil-widget-root .w-prechat{flex:1;display:flex;flex-direction:column;gap:10px;padding:16px;background:#fafaf8;overflow-y:auto;justify-content:center}",
+    "#wasil-widget-root .w-pc-input{border:1px solid #ddd;border-radius:10px;padding:9px 12px;font-size:13.5px;outline:none;font-family:inherit;background:#fff;min-height:44px;width:100%}",
+    "#wasil-widget-root .w-pc-input:focus{border-color:var(--w-color)}",
+    "#wasil-widget-root .w-pc-go{border:none;background:var(--w-color);color:#fff;border-radius:10px;min-height:44px;padding:0 16px;font-size:13.5px;font-weight:700;font-family:inherit;cursor:pointer}",
+    "#wasil-widget-root .w-pc-go:disabled{opacity:.5;cursor:default}",
+    "#wasil-widget-root .w-pc-note{font-size:11px;color:#6f6f68;line-height:1.7;text-align:center}",
+    "#wasil-widget-root .w-pc-err{align-self:center;font-size:11px;color:#6f6f68;background:#f0efe9;border-radius:999px;padding:4px 10px;text-align:center;display:none}",
+    "#wasil-widget-root .w-pc-err.show{display:block}",
+    // iOS zoom guard — same rule as the composer input (16px floor ≤480px).
+    "@media (max-width:480px){#wasil-widget-root .w-prechat{justify-content:flex-start;padding-top:24px}#wasil-widget-root .w-pc-input{font-size:16px}}",
   ].join("");
 
   var botIcon = '<svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h3a4 4 0 0 1 4 4v1h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1v-1a4 4 0 0 1 4-4h3V5.73A2 2 0 0 1 12 2zM8.5 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';
@@ -307,6 +321,17 @@
   var unreadClosed = 0; // unseen staff/AI replies that arrived while the panel was CLOSED
   var unreadBadge = null; // launcher badge element (created in init)
   var countEl = null; // composer char-counter element (created in init)
+  // ISSUE-127 C3 — pre-chat form state. PRECHAT holds the armed field flags
+  // (only for a FRESH visitor on an agent that enabled the form); preChatEl
+  // is the live form surface while it gates the handshake. bootDeferred marks
+  // a fresh visitor whose session call is waiting on the public config.
+  var PRECHAT = null; // { askName: bool, askPhone: bool } — null = off
+  var preChatEl = null; // .w-prechat container (between header and log)
+  var preNameInput = null; // name field (only when askName)
+  var prePhoneInput = null; // phone field (only when askPhone, dir=ltr)
+  var preGoBtn = null; // continue button — disabled while the handshake runs
+  var preErrEl = null; // inline error pill (.w-pc-err, .w-sys grammar)
+  var bootDeferred = false; // fresh visitor: config decides form vs straight boot
 
   function applyConfig() {
     if (!root) return;
@@ -439,7 +464,12 @@
     unreadClosed = 0;
     if (unreadBadge) unreadBadge.classList.remove("show");
     if (msgs) msgs.scrollTop = msgs.scrollHeight;
-    if (focusInput && input) input.focus();
+    // ISSUE-127 C3 — while the pre-chat form gates the handshake, the FIRST
+    // form field takes the focus (the composer is hidden and inert anyway).
+    if (focusInput) {
+      var target = preChatEl ? preNameInput || prePhoneInput : input;
+      if (target) target.focus();
+    }
   }
 
   function closePanel() {
@@ -588,7 +618,13 @@
         return;
       }
       if (e.key === "Tab") {
-        var focusables = panel.querySelectorAll("button:not([disabled]), input:not([disabled]), a[href]");
+        // ISSUE-127 C3 — visibility filter: while the pre-chat form gates the
+        // handshake the composer/attribution are display:none, and an
+        // unfiltered query would Tab into an invisible input.
+        var focusables = Array.prototype.filter.call(
+          panel.querySelectorAll("button:not([disabled]), input:not([disabled]), a[href]"),
+          function (n) { return n.offsetParent !== null; },
+        );
         if (!focusables.length) return;
         var first = focusables[0];
         var last = focusables[focusables.length - 1];
@@ -614,10 +650,134 @@
     // missing/invalid pair simply yields a fresh thread.
     sessionToken = store(LS_STOKEN);
     conversationId = store(LS_CONV) || null;
-    boot();
+    /* ISSUE-127 C3 — boot gating for a FRESH visitor: the session handshake
+       (and its quota burn) is deferred until the public config lands, because
+       a pre-chat-enabled agent must not mint a thread before the form is
+       submitted. A visitor with a stored thread is RETURNING — boot now in
+       parallel with the config (resume path; the form never re-appears for
+       an existing conversation). Config failure/unreachable fails safe to a
+       straight boot (PII-free default). */
+    bootDeferred = !conversationId;
+    if (!bootDeferred) boot();
     // Public config (prompt starters + white-label flag) — independent of the
     // session handshake, so branding/chips settle even while boot() streams in.
     loadConfig();
+  }
+
+  /* ─────────── Pre-chat form (ISSUE-127 C3) ───────────
+     One compact screen between the launcher tap and the chat: the enabled
+     fields (name text input, phone tel input dir=ltr), a continue button and
+     a one-line consent note. No skip button — the launcher already promised
+     chat, and the agent opted into asking. Submit runs the deferred session
+     handshake WITH the PII; success hides the form and reveals the chat. */
+
+  function buildPreChat() {
+    if (!panel || preChatEl || !PRECHAT) return;
+    preChatEl = el("div", "w-prechat", panel);
+    panel.insertBefore(preChatEl, msgs); // between the header and the log
+    var onEnter = function (fn) {
+      return function (e) {
+        // isComposing: IME confirm-Enter must not submit half-composed text
+        // (same guard as the composer's keydown).
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          fn();
+        }
+      };
+    };
+    if (PRECHAT.askName) {
+      preNameInput = el("input", "w-pc-input", preChatEl);
+      preNameInput.type = "text";
+      preNameInput.maxLength = 80; // server window: 1..80
+      preNameInput.autocomplete = "name";
+      preNameInput.placeholder = RTL ? "الاسم" : "Your name";
+      preNameInput.setAttribute("aria-label", RTL ? "الاسم" : "Your name");
+      preNameInput.addEventListener("keydown", onEnter(submitPreChat));
+    }
+    if (PRECHAT.askPhone) {
+      prePhoneInput = el("input", "w-pc-input", preChatEl);
+      prePhoneInput.type = "tel";
+      prePhoneInput.dir = "ltr"; // digit runs are always LTR, even on AR chrome
+      prePhoneInput.inputMode = "tel";
+      prePhoneInput.maxLength = 24;
+      prePhoneInput.autocomplete = "tel";
+      prePhoneInput.placeholder = RTL ? "رقم الجوال — مثال: 05xxxxxxxx" : "Phone — e.g. +9665xxxxxxxx";
+      prePhoneInput.setAttribute("aria-label", RTL ? "رقم الجوال" : "Phone number");
+      prePhoneInput.addEventListener("keydown", onEnter(submitPreChat));
+    }
+    preErrEl = el("div", "w-pc-err", preChatEl);
+    preErrEl.setAttribute("role", "alert");
+    preGoBtn = el("button", "w-pc-go", preChatEl);
+    preGoBtn.type = "button";
+    preGoBtn.textContent = RTL ? "ابدأ المحادثة" : "Start chat";
+    preGoBtn.onclick = submitPreChat;
+    var note = el("p", "w-pc-note", preChatEl);
+    // Consent copy — the product's privacy posture in one line: routing /
+    // identification only, never stored in the message text.
+    note.textContent = RTL
+      ? "نستخدم بياناتك لتحديد هوية المحادثة وتوجيهها فقط — ولا تُخزَّن في نص الرسائل."
+      : "We use your details only to identify and route this conversation — never stored in the message text.";
+    // Chat surfaces stay hidden until the handshake lands.
+    msgs.style.display = "none";
+    if (brandEl) brandEl.style.display = "none";
+    var foot = panel.querySelector(".w-foot");
+    if (foot) foot.style.display = "none";
+  }
+
+  function hidePreChat() {
+    PRECHAT = null;
+    if (preChatEl && preChatEl.parentNode) preChatEl.parentNode.removeChild(preChatEl);
+    preChatEl = null;
+    preNameInput = null;
+    prePhoneInput = null;
+    preGoBtn = null;
+    preErrEl = null;
+    if (msgs) msgs.style.display = "";
+    // Branding visibility is RECOMPUTED, not blindly restored — white-label
+    // config may have hidden the badge while the form was up.
+    if (brandEl) brandEl.style.display = SHOW_BRANDING && !HIDE_BRANDING ? "" : "none";
+    var foot = panel && panel.querySelector(".w-foot");
+    if (foot) foot.style.display = "";
+    // A failed submit attempt disabled the composer (boot's catch) — the
+    // reveal must undo both, or a successful RETRY would land on a dead
+    // composer. No-ops on the clean first-boot path.
+    if (input) {
+      input.disabled = false;
+      input.placeholder = RTL ? "اكتب رسالتك…" : "Type a message…";
+    }
+    if (sendBtn) sendBtn.disabled = false;
+    // The continue button the visitor just clicked is gone with the form —
+    // hand focus to the composer so the chat is immediately typeable.
+    if (panel && panel.classList.contains("open") && input) input.focus();
+  }
+
+  function showPreChatError(text) {
+    if (!preErrEl) return;
+    preErrEl.textContent = text;
+    preErrEl.dir = dirOf(text);
+    preErrEl.className = "w-pc-err show";
+  }
+
+  function submitPreChat() {
+    if (!PRECHAT || !preChatEl) return;
+    var name = preNameInput ? preNameInput.value.trim() : "";
+    var phone = prePhoneInput ? prePhoneInput.value.replace(/[\s\-().]/g, "") : "";
+    // Client mirrors of the server windows (name 1..80, phone 8–15 digits
+    // with optional +) — the server stays the source of truth; these only
+    // avoid a doomed round trip.
+    if (PRECHAT.askName && !name) {
+      showPreChatError(RTL ? "أدخل اسمك للمتابعة" : "Enter your name to continue");
+      if (preNameInput) preNameInput.focus();
+      return;
+    }
+    if (PRECHAT.askPhone && !/^\+?\d{8,15}$/.test(phone)) {
+      showPreChatError(RTL ? "رقم جوال غير صالح — مثال: 05xxxxxxxx" : "Invalid phone number — e.g. +9665xxxxxxxx");
+      if (prePhoneInput) prePhoneInput.focus();
+      return;
+    }
+    if (preErrEl) preErrEl.className = "w-pc-err";
+    if (preGoBtn) preGoBtn.disabled = true;
+    boot(name || undefined, phone || undefined);
   }
 
   function bubble(text, who, cite) {
@@ -794,7 +954,16 @@
         return r.json();
       })
       .then(function (c) {
-        if (!c || c.active === false) return; // paused/pausing agent — session boot owns that UX
+        if (!c || c.active === false) {
+          // paused/pausing agent — the session boot owns that UX (its 404
+          // path renders the distinct, actionable failure). A deferred fresh
+          // boot must still run: without it the widget would sit dead.
+          if (bootDeferred) {
+            bootDeferred = false;
+            boot();
+          }
+          return;
+        }
         // AGENT language (S1) — wins over the data-lang/navigator boot guess;
         // the conversation language is the agent's defaultLanguage.
         if (c.lang === "ar" || c.lang === "en") applyLang(c.lang);
@@ -807,7 +976,7 @@
         if (typeof c.hideBranding === "boolean") HIDE_BRANDING = c.hideBranding;
         // Badge stays visible only when BOTH toggles allow it (legacy
         // showBranding:false and the v2 hideBranding:true both white-label).
-        if (brandEl) brandEl.style.display = SHOW_BRANDING && !HIDE_BRANDING ? "" : "none";
+        if (brandEl && !preChatEl) brandEl.style.display = SHOW_BRANDING && !HIDE_BRANDING ? "" : "none";
         if (typeof c.avatarInitial === "string" && c.avatarInitial.trim()) {
           AVATAR_INITIAL = graphemeSlice(c.avatarInitial.trim(), 2);
         }
@@ -818,11 +987,35 @@
         }
         scheduleAutoOpen();
         renderChips(); // no-op unless the boot render already finished on a fresh thread
+        /* ISSUE-127 C3 — pre-chat gate. Armed ONLY for a fresh visitor on an
+           agent that enabled the form (the config route already degrades an
+           enabled-but-empty config to disabled). The handshake stays deferred
+           until the form is submitted; any other config boots now. */
+        if (bootDeferred) {
+          bootDeferred = false;
+          var pc = c.preChat;
+          if (pc && pc.enabled === true && (pc.askName === true || pc.askPhone === true)) {
+            PRECHAT = { askName: pc.askName === true, askPhone: pc.askPhone === true };
+            buildPreChat();
+          } else {
+            boot();
+          }
+        }
       })
-      .catch(function () { /* config is decorative — defaults hold */ });
+      .catch(function () {
+        /* config is decorative — defaults hold (PII-free default = straight
+           boot; a stuck deferred boot would strand the visitor pre-chat). */
+        if (bootDeferred) {
+          bootDeferred = false;
+          boot();
+        }
+      });
   }
 
-  function boot() {
+  /** Session handshake. ISSUE-127 C3: the optional (name, phone) pair comes
+   *  from the pre-chat form submit — it rides the SAME POST (no extra
+   *  round-trip) and is only ever sent when the agent enabled the form. */
+  function boot(visitorName, visitorPhone) {
     var hist = store(LS_HISTORY) || [];
     history = hist.slice(-MAX_HISTORY);
     history.forEach(function (m) {
@@ -838,6 +1031,8 @@
         visitorId: getVisitorId(),
         conversationId: conversationId || undefined,
         sessionToken: sessionToken || undefined,
+        visitorName: visitorName || undefined,
+        visitorPhone: visitorPhone || undefined,
       }),
     })
       .then(function (r) {
@@ -884,6 +1079,9 @@
           });
         }
         renderChips(); // starters — only while no visitor turn exists yet
+        // ISSUE-127 C3 — the handshake landed: retire the pre-chat form and
+        // reveal the chat surfaces (log, attribution, composer).
+        if (preChatEl) hidePreChat();
       })
       .catch(function (err) {
         // Boot failure must be visible AND block the composer — a silent
@@ -904,6 +1102,21 @@
             : "This domain is not allowlisted for this agent";
           else if (err.status === 429 && err.message) msg = err.message;
           else if (err.message) msg = err.message;
+        }
+        if (preChatEl) {
+          // ISSUE-127 C3 — the form is the live surface (the log is hidden
+          // behind it): surface the failure inline and re-arm the continue
+          // button so the visitor can retry without losing their entries.
+          // VALIDATION gets a form-specific line — the shared VALIDATION copy
+          // talks about "messages", which reads wrong on an identity form.
+          var formMsg = err && err.handled && err.code === "VALIDATION"
+            ? (RTL ? "تحقق من البيانات المدخلة ثم أعد المحاولة" : "Please check your entries and try again")
+            : err && err.handled
+              ? errText(err.code, msg)
+              : msg;
+          showPreChatError(formMsg);
+          if (preGoBtn) preGoBtn.disabled = false;
+          return;
         }
         sysMsg(msg);
       });

@@ -132,6 +132,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
       if (conv && (!conv.visitorId || conv.visitorId === visitorId)) activeConversationId = conv.id;
     }
 
+    /* ISSUE-127 C3 (2026-11-22) — unread badge (chatcn 99+ pattern): every
+     * visitor inbound on a BOUND thread increments the org-level unread
+     * counter atomically (Prisma increment, never read-then-write);
+     * POST /api/conversations/[id]/read zeroes it on staff open. Staff
+     * replies/notes never pass through this public route, and the increment
+     * sits after every route-level wall (rate limits, quota) so rejected
+     * floods never count. Fallback-create turns (no conversationId) mint
+     * their thread inside the engine, outside this route's reach — the
+     * session handshake always creates the thread first, so real widget
+     * visitors are bound before their first message. */
+    if (activeConversationId) {
+      await db.conversation.update({
+        where: { id: activeConversationId },
+        data: { unreadCount: { increment: 1 } },
+      });
+    }
+
     const gen = runChatTurn({
       orgId: agent.orgId,
       agentId: agent.id,

@@ -55,6 +55,15 @@ export function stripPreview(s: string): string {
     .trim();
 }
 
+/* ISSUE-127 C3 (2026-11-22) — unread count formatter (chatcn 99+ pattern):
+ * 1–99 render as-is; anything beyond collapses to "99+" so the pill never
+ * widens past three glyphs. Defensive against junk (NaN/negative floor to
+ * "0" — the badge is hidden at 0 anyway). Exported for the unit suite. */
+export function formatUnreadCount(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return "0";
+  return count > 99 ? "99+" : String(Math.floor(count));
+}
+
 export function InboxListPane({
   pane,
   q,
@@ -178,6 +187,20 @@ export function InboxListPane({
                     only (the row menu's Pin/Unpin item is the operable
                     control), so it is aria-hidden. */}
                 {c.pinned ? <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden /> : null}
+                {/* ISSUE-127 C3 — unread badge (chatcn 99+ pattern): inbound
+                    messages since a staff member last opened the thread; hidden
+                    at 0. A <span> (not kit Badge) because the row is a
+                    <button> — count chips inside buttons stay phrasing
+                    content. The aria-label carries the same capped string the
+                    badge shows, so sighted and SR users read one truth. */}
+                {c.unreadCount > 0 ? (
+                  <span
+                    className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-2xs font-semibold tabular-nums text-primary-foreground"
+                    aria-label={t("inbox.unreadAria", { count: formatUnreadCount(c.unreadCount) })}
+                  >
+                    {formatUnreadCount(c.unreadCount)}
+                  </span>
+                ) : null}
                 <span className="ms-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
                   {fmtRelative(c.lastMessageAt, lang)}
                 </span>

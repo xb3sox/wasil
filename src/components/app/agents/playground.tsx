@@ -15,17 +15,27 @@ import {
   MessageScrollerProvider, MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { EmptyState } from "@/components/shared/ui-bits";
-import { Copy, RotateCcw, SendHorizontal, Sparkles, Square } from "lucide-react";
+import { Copy, RefreshCw, RotateCcw, SendHorizontal, Sparkles, Square } from "lucide-react";
 
 interface PgMessage {
   id: string;
   senderType: "VISITOR" | "AI" | "SYSTEM";
   content: string;
   citations?: Citation[];
+  /** ISSUE-127 C3 (2026-11-22): defensive away-flow mark (engine meta.away) —
+   * the regenerate affordance hides on it. Never set for PLAYGROUND today
+   * (see the meta handler). */
+  away?: boolean;
 }
 
 let seq = 0;
 const nextId = () => `pg-${Date.now().toString(36)}-${seq++}`;
+
+/** The last visitor text still on screen — the turn `regenerate` re-runs. */
+function lastVisitorTurn(msgs: PgMessage[]): string | null {
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].senderType === "VISITOR") return msgs[i].content;
+  return null;
+}
 
 export function Playground({
   agentId,
@@ -53,6 +63,10 @@ export function Playground({
   // Terminal-state guard shared by commit() and stop() — a `done` event that
   // races the abort must never double-commit the partial reply.
   const finishedRef = React.useRef(false);
+  // ISSUE-127 C3 (2026-11-22): id of the trailing AI message the CURRENT
+  // stream replaces (regeneration); null for normal sends. Lives in a ref
+  // because commit() and stop() read it from different scopes.
+  const replaceIdRef = React.useRef<string | null>(null);
 
   React.useEffect(() => () => cancelRef.current?.(), []);
 
@@ -70,20 +84,39 @@ export function Playground({
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   }, [input]);
 
-  const send = (raw?: string) => {
-    const text = (raw ?? input).trim();
+  /** One SSE turn for both composer paths. `replaceId` marks a regeneration
+   * (ISSUE-127 C3): the visitor row is NOT duplicated — the text is already
+   * on screen — and the trailing AI message it names stays visible while the
+   * new stream runs; commit()/stop() swap it in place once the stream lands. */
+  const runTurn = (text: string, replaceId?: string) => {
     if (!text || streaming) return;
-    setInput("");
-    setMessages((m) => [...m, { id: nextId(), senderType: "VISITOR", content: text }]);
+    replaceIdRef.current = replaceId ?? null;
+    if (!replaceId) {
+      setInput("");
+      setMessages((m) => [...m, { id: nextId(), senderType: "VISITOR", content: text }]);
+    }
     setStreaming(true);
     setStreamText("");
     finishedRef.current = false;
     let acc = "";
     let citations: Citation[] | undefined;
+    let away = false;
     const commit = (finalText: string) => {
       if (finishedRef.current) return; // done/end/error/stop are terminal — never double-commit
       finishedRef.current = true;
-      setMessages((m) => (finalText ? [...m, { id: nextId(), senderType: "AI", content: finalText, citations }] : m));
+      const rid = replaceIdRef.current;
+      replaceIdRef.current = null;
+      setMessages((m) => {
+        if (rid) {
+          // Regeneration landed — swap the stale reply in place (same id, so
+          // its React key and scroll slot survive). An empty new stream keeps
+          // the old reply rather than deleting it.
+          return finalText
+            ? m.map((x) => (x.id === rid ? { ...x, content: finalText, citations, away } : x))
+            : m;
+        }
+        return finalText ? [...m, { id: nextId(), senderType: "AI", content: finalText, citations, away }] : m;
+      });
       setStreamText("");
       setStreaming(false);
     };
@@ -93,6 +126,13 @@ export function Playground({
         if (typeof cid === "string" && cid) conversationRef.current = cid;
         const src = evt.sources ?? evt.citations;
         if (Array.isArray(src)) citations = src as Citation[];
+        // ISSUE-127 C3 (2026-11-22): defensive meta.away. The away flow is
+        // deliberately NOT gated for PLAYGROUND (chat-engine's isSandbox
+        // bypasses the business-hours gate) and its SSE path emits no meta
+        // event anyway, so this never fires today. Wired regardless: if that
+        // exemption ever changes, the regenerate affordance must hide on
+        // away replies (re-running an out-of-hours notice is meaningless).
+        if (evt.away === true) away = true;
       } else if (evt.type === "delta") {
         acc += String(evt.text ?? evt.delta ?? "");
         setStreamText(acc);
@@ -107,6 +147,9 @@ export function Playground({
         commit(acc.trim());
       } else if (evt.type === "error") {
         finishedRef.current = true;
+        // A regeneration that died mid-stream leaves the stale reply in
+        // place — the retry never landed; only toast + SYSTEM row join (C3).
+        replaceIdRef.current = null;
         // Localize by code — the engine's message strings are Arabic-only and
         // leaked into the EN UI (paused agent / quota / human-handling paths).
         const msg = sseErrorMessage(evt.code, typeof evt.message === "string" ? evt.message : undefined);
@@ -118,14 +161,39 @@ export function Playground({
     });
   };
 
+  const send = (raw?: string) => runTurn((raw ?? input).trim());
+
+  /** ISSUE-127 C3 (2026-11-22) — regenerate the last reply (chat-03 pattern).
+   * The playground route has NO regenerate flag (its schema is message +
+   * conversationId and only APPENDS turns), so the honest approach re-sends
+   * the last visitor text as a NEW turn: the server-side history grows by
+   * one user/assistant pair, while the UI skips the duplicate visitor
+   * bubble and swaps the trailing reply in place once the new stream lands
+   * (see runTurn/commit). */
+  const regenerate = () => {
+    if (streaming) return;
+    const last = messages[messages.length - 1];
+    if (!last || last.senderType !== "AI" || last.away) return;
+    const text = lastVisitorTurn(messages);
+    if (text) runTurn(text, last.id);
+  };
+
   /** Stop mid-stream: abort the SSE and keep whatever already streamed as the AI reply. */
   const stop = () => {
     if (!streaming || finishedRef.current) return;
     finishedRef.current = true;
     cancelRef.current?.();
     cancelRef.current = null;
+    const rid = replaceIdRef.current;
+    replaceIdRef.current = null;
     if (streamText.trim()) {
-      setMessages((m) => [...m, { id: nextId(), senderType: "AI", content: streamText }]);
+      setMessages((m) =>
+        rid
+          ? // Stopped regeneration: the partial replaces the stale reply
+            // (citations dropped — they belong to the abandoned stream).
+            m.map((x) => (x.id === rid ? { ...x, content: streamText, citations: undefined, away: undefined } : x))
+          : [...m, { id: nextId(), senderType: "AI", content: streamText }],
+      );
     }
     setStreamText("");
     setStreaming(false);
@@ -135,6 +203,7 @@ export function Playground({
     cancelRef.current?.();
     cancelRef.current = null;
     conversationRef.current = null;
+    replaceIdRef.current = null;
     setMessages([]);
     setStreamText("");
     setStreaming(false);
@@ -163,6 +232,13 @@ export function Playground({
   const suggestions = [t("agents.pgSuggest1"), t("agents.pgSuggest2"), t("agents.pgSuggest3")];
   const hasGreeting = Boolean(greeting && greeting.trim());
   const showEmptyHint = !hasGreeting && messages.length === 0 && !streaming;
+  // ISSUE-127 C3 (2026-11-22): the regenerate affordance rides ONLY the
+  // trailing AI message, and only while the visitor turn that produced it is
+  // still on screen. It stays mounted-but-disabled while the re-run streams —
+  // the old reply remains readable until the new one swaps it.
+  const lastMsg = messages.length ? messages[messages.length - 1] : undefined;
+  const regenTargetId = lastMsg && lastMsg.senderType === "AI" && !lastMsg.away ? lastMsg.id : null;
+  const showRegenerate = Boolean(regenTargetId && lastVisitorTurn(messages));
 
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border bg-card">
@@ -204,20 +280,43 @@ export function Playground({
               {messages.map((m) =>
                 m.senderType === "AI" ? (
                   <MessageScrollerItem key={m.id} messageId={m.id}>
-                    {/* Per-reply copy affordance — ghost icon under the bubble, on the reply side. */}
+                    {/* Per-reply affordances — ghost icons under the bubble, on the reply side. */}
                     <div className="flex flex-col items-end gap-0.5">
                       <ChatBubble senderType={m.senderType} content={m.content} citations={m.citations} />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-11 text-muted-foreground opacity-70 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100 sm:size-7"
-                        onClick={() => void copyMessage(m.content)}
-                        title={t("agents.pgCopy")}
-                        aria-label={t("agents.pgCopy")}
-                      >
-                        <Copy aria-hidden />
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        {showRegenerate && m.id === regenTargetId ? (
+                          /* ISSUE-127 C3 (2026-11-22) — regenerate the last
+                           * reply: icon-only native button (Enter/Space
+                           * operable), disabled while the re-run streams.
+                           * The RefreshCw hover rotate is the one motion
+                           * addition (transition-transform) — the global
+                           * prefers-reduced-motion blanket in globals.css
+                           * collapses it for reduced-motion users. */
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={streaming}
+                            onClick={regenerate}
+                            title={t("agents.pgRegenerate")}
+                            aria-label={t("agents.pgRegenerate")}
+                            className="size-11 text-muted-foreground opacity-70 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100 sm:size-7"
+                          >
+                            <RefreshCw className="size-3 transition-transform group-hover/button:rotate-180" aria-hidden />
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-11 text-muted-foreground opacity-70 transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100 sm:size-7"
+                          onClick={() => void copyMessage(m.content)}
+                          title={t("agents.pgCopy")}
+                          aria-label={t("agents.pgCopy")}
+                        >
+                          <Copy aria-hidden />
+                        </Button>
+                      </div>
                     </div>
                   </MessageScrollerItem>
                 ) : (
@@ -285,27 +384,35 @@ export function Playground({
             rows={1}
             className="scroll-slim min-h-9 flex-1 resize-none"
           />
-          {streaming ? (
-            // Stop affordance while streaming — outline + Square, wired to the
-            // SSE cancel; the partial reply is kept as the AI message.
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={stop}
-              aria-label={t("agents.pgStop")}
-              title={t("agents.pgStop")}
-              className="size-11 shrink-0 sm:size-9"
-            >
-              <Square aria-hidden />
-              <span className="sr-only">{t("agents.pgStop")}</span>
-            </Button>
-          ) : (
-            <Button type="button" size="icon" onClick={() => send()} disabled={!input.trim()} aria-label={t("agents.pgSend")} className="size-11 sm:size-9 shrink-0">
-              <SendHorizontal className="flip-rtl" aria-hidden />
-              <span className="sr-only">{t("agents.pgSend")}</span>
-            </Button>
-          )}
+          {/* ISSUE-127 C3 (2026-11-22) — submit/stop morph (AI Elements
+           * PromptInput pattern): ONE button plays both roles —
+           *   • ready: Send glyph, disabled while the draft is empty
+           *     (unchanged rule);
+           *   • submitted/streaming: `streaming` flips true the moment a turn
+           *     is submitted (pre-first-delta included) — icon becomes Stop,
+           *     variant goes outline, and the click routes to stop().
+           *     type="button" is pinned for BOTH roles so a morphed Stop can
+           *     never submit; while streaming the button is never disabled.
+           *   • error: NO button state — turn errors already toast + append
+           *     a SYSTEM row, and a Retry look would sit behind
+           *     disabled-while-empty (the draft is cleared on submit) and
+           *     never be clickable; the retry path is the regenerate
+           *     affordance on the trailing reply instead.
+           * The accessible name flips with the icon via aria-label
+           * (pgSend/pgStop — single source); aria-pressed is deliberately
+           * absent: it is an action, not a toggle. */}
+          <Button
+            type="button"
+            variant={streaming ? "outline" : "default"}
+            size="icon"
+            onClick={() => (streaming ? stop() : send())}
+            disabled={!streaming && !input.trim()}
+            aria-label={streaming ? t("agents.pgStop") : t("agents.pgSend")}
+            title={streaming ? t("agents.pgStop") : t("agents.pgSend")}
+            className="size-11 shrink-0 sm:size-9"
+          >
+            {streaming ? <Square aria-hidden /> : <SendHorizontal className="flip-rtl" aria-hidden />}
+          </Button>
         </div>
       </div>
     </div>

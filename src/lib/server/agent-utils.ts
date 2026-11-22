@@ -53,6 +53,22 @@ export const agentActionsSchema = z
   })
   .optional();
 
+/**
+ * ISSUE-127 C3 — pre-chat form (widgetConfig.preChat). Absent = disabled: the
+ * product is PII-free by default and the form is an explicit per-agent opt-in.
+ * Refine: an ENABLED form must ask for at least one field — a form with
+ * nothing to fill is a dead screen between the visitor and the chat.
+ */
+const widgetPreChatSchema = z
+  .object({
+    enabled: z.boolean(),
+    askName: z.boolean(),
+    askPhone: z.boolean(),
+  })
+  .refine((p) => !p.enabled || p.askName || p.askPhone, {
+    message: "preChat: enable at least one field (askName or askPhone)",
+  });
+
 export const agentWidgetConfigSchema = z
   .object({
     color: z.string().max(32).optional(),
@@ -75,6 +91,8 @@ export const agentWidgetConfigSchema = z
     // the displayName-derived letter" — it must not be dropped: the PATCH
     // merge is spread-based, so only an explicit "" can clear a saved initial.
     avatarInitial: z.string().trim().max(2).optional(),
+    // ISSUE-127 C3 — pre-chat name/phone form (opt-in; absent = disabled).
+    preChat: widgetPreChatSchema.optional(),
   })
   .optional();
 

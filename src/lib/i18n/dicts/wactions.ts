@@ -15,6 +15,12 @@ export const wactions = {
       avatarInitial: "الحرف التعريفي",
       avatarInitialPh: "مثال: و",
       avatarInitialHint: "حرف أو حرفان بدل الأيقونة — اتركه فارغًا لاستخدام أول حرف من الاسم",
+      // ── Pre-chat form (ISSUE-127 C3) ─────────────────
+      preChatTitle: "نموذج ما قبل المحادثة",
+      preChatHint: "اطلب اسم الزائر ورقم جواله قبل بدء المحادثة — تُستخدم البيانات لتحديد هوية المحادثة فقط، ومعطّل افتراضيًا",
+      preChatAskName: "طلب الاسم",
+      preChatAskPhone: "طلب رقم الجوال",
+      preChatNeedOne: "فعّل حقلًا واحدًا على الأقل (الاسم أو رقم الجوال)",
 
       // ── Custom AI actions (actions.customActions) ───────────────
       caTitle: "إجراءات مخصصة عبر API",
@@ -72,6 +78,12 @@ export const wactions = {
       avatarInitial: "Avatar initial",
       avatarInitialPh: "e.g. W",
       avatarInitialHint: "One or two letters instead of the icon — empty reuses the name's first letter",
+      // ── Pre-chat form (ISSUE-127 C3) ─────────────────
+      preChatTitle: "Pre-chat form",
+      preChatHint: "Ask for the visitor's name and phone before the chat starts — used only to identify the conversation; off by default",
+      preChatAskName: "Ask for name",
+      preChatAskPhone: "Ask for phone number",
+      preChatNeedOne: "Enable at least one field (name or phone)",
 
       // ── Custom AI actions (actions.customActions) ───────────────
       caTitle: "Custom API actions",

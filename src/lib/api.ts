@@ -381,6 +381,8 @@ export const api = {
     takeover: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/takeover`),
     resumeAi: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resume-ai`),
     resolve: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resolve`),
+    /** ISSUE-127 C3 — zeroes the unread badge (fired on inbox selection). */
+    read: (id: string) => post<{ ok: boolean; unreadCount: number }>(`/api/conversations/${id}/read`),
     /** Staff triage metadata (ISSUE-122): any subset of priority / assignee /
      *  labels. `labelIds` is a replace-set; `assignedUserId: null` unassigns;
      *  `pinned` toggles the ISSUE-127 C2 keep-in-view flag. */

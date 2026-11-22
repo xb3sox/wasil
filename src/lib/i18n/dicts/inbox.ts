@@ -138,6 +138,9 @@ export const inbox = {
       cannedTitleRequired: "العنوان مطلوب",
       cannedBodyRequired: "النص مطلوب",
       cannedToastCreated: "أُنشئ الرد الجاهز",
+      // ISSUE-127 C3 — unread badge (chatcn 99+ pattern): row-pill a11y label;
+      // {count} interpolates the same capped string the badge renders.
+      unreadAria: "رسائل غير مقروءة: {count}",
     },
     biz: {
       leads: {
@@ -336,6 +339,9 @@ export const inbox = {
       cannedTitleRequired: "Title is required",
       cannedBodyRequired: "Body is required",
       cannedToastCreated: "Canned reply created",
+      // ISSUE-127 C3 — unread badge (chatcn 99+ pattern): row-pill a11y label;
+      // {count} interpolates the same capped string the badge renders.
+      unreadAria: "{count} unread messages",
     },
     biz: {
       leads: {

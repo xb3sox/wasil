@@ -304,6 +304,11 @@ model Conversation {
   // pin first), never affects server filters or analytics.
   pinned           Boolean  @default(false)
   pinnedAt         DateTime?
+  // ISSUE-127 C3: unread badge (chatcn 99+ pattern) — count of inbound
+  // (visitor/WhatsApp) messages since a staff member last opened the thread.
+  // Incremented on ingest, zeroed by the read endpoint. Org-level (single
+  // shared team) — per-user read state is out of scope for the SMB persona.
+  unreadCount       Int      @default(0)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 

@@ -27,8 +27,11 @@ const updateSchema = z.object({
   usageLimitMessages: z.number().int().min(1).max(100000).nullable().optional(),
   // ISSUE-127 C2 — strict shape: HH:MM bounds, max 3 windows/day ("0"=Sunday
   // per the Saudi week), awayMessage ≤ 300 chars. Stored as JSON; "{}" default
-  // (pre-config agents) parses to always-on on the read side.
-  businessHours: businessHoursSchema,
+  // (pre-config agents) parses to always-on on the read side. OPTIONAL —
+  // PATCH is partial-update (every sibling field is optional); the settings
+  // tab sends it, the widget/channels tab does not (orchestrator fix after
+  // the C2/C3 parallel waves collided on a required field).
+  businessHours: businessHoursSchema.optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

@@ -206,6 +206,18 @@ export interface CustomAction {
   triggerKeywords: string[];
 }
 
+/**
+ * Pre-chat form (ISSUE-127 C3) — optional identity gate on the widget's FIRST
+ * session. Absent = disabled (the PII-free-by-default posture; the form is an
+ * explicit per-agent opt-in). When enabled, at least one field must be asked
+ * (write-path zod refine) — a form with nothing to fill is a dead screen.
+ */
+export interface WidgetPreChatConfig {
+  enabled: boolean;
+  askName: boolean;
+  askPhone: boolean;
+}
+
 export interface WidgetConfig {
   color?: string;
   position?: "start" | "end";
@@ -221,6 +233,8 @@ export interface WidgetConfig {
   hideBranding?: boolean;
   /** 1–2 grapheme letter shown in the header avatar; ""/absent = derive from displayName. */
   avatarInitial?: string;
+  /** ISSUE-127 C3 — pre-chat name/phone form (opt-in; absent = PII-free default). */
+  preChat?: WidgetPreChatConfig;
 }
 
 export interface KnowledgeSourceDTO {
@@ -273,6 +287,17 @@ export interface MessageMeta {
    * message emitted by the away flow, not a model generation) so ops/inbox can
    * tell canned outside-hours replies from real answers. */
   away?: boolean;
+  /* ISSUE-127 C3 — in-thread CSAT state machine (WhatsApp + widget parity).
+   * Lives HERE (Message.meta) because no schema change is allowed: the prompt
+   * row IS the state. PENDING = awaiting the customer's 👍/👎; CAPTURED = a
+   * bare emoji was rated; ANSWERED = any other reply cleared it; THANKED
+   * marks the thank-you row itself. See src/lib/server/csat.ts. */
+  csat?: "PENDING" | "CAPTURED" | "ANSWERED" | "THANKED";
+  /** Language the CSAT prompt (and its thank-you) render in — a bare 👍
+   *  carries no script to detect, so the thanks reuses the prompt's choice. */
+  csatLang?: "ar" | "en";
+  /** On the captured visitor row: the rating the bare emoji mapped to. */
+  csatRating?: "UP" | "DOWN";
 }
 
 // ───────────────────────── Chatbase-parity additions ─────────────────────────
@@ -347,6 +372,12 @@ export interface ConversationDTO {
   /** ISSUE-127 C2 — owner's keep-in-view flag; pinned rows sort to the list
    *  top (server: pinned DESC, pinnedAt DESC, then lastMessageAt DESC). */
   pinned: boolean;
+  /** ISSUE-127 C3 — unread badge (chatcn 99+ pattern): count of inbound
+   *  (visitor/WhatsApp) messages since a staff member last opened the
+   *  thread. Incremented on ingest (widget message + WhatsApp webhook),
+   *  zeroed by POST /api/conversations/[id]/read. Org-level (single shared
+   *  team) — per-user read state is out of scope for the SMB persona. */
+  unreadCount: number;
 }
 
 /** Org label taxonomy row (ISSUE-122). */
