@@ -146,9 +146,37 @@ export interface AgentDTO {
   widgetConfig: WidgetConfig;
   allowedOrigins: string[];
   usageLimitMessages?: number | null;
+  /** ISSUE-127 C2 — business-hours gate (parsed from Agent.businessHours JSON;
+   * "{}" the schema default parses to the always-on config below). */
+  businessHours: BusinessHoursConfig;
   version: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/* ── Business hours (ISSUE-127 C2) ── */
+
+/** One opening window on a day — "HH:MM" 24h local (org timezone). */
+export interface BusinessHoursWindow {
+  open: string;
+  close: string;
+}
+
+/** Day keys follow the Saudi week: "0" = Sunday … "6" = Saturday. */
+export type BusinessHoursDayKey = "0" | "1" | "2" | "3" | "4" | "5" | "6";
+
+/**
+ * Agent.businessHours JSON shape (ISSUE-127 C2). The schema default "{}" means
+ * always-on; serialize/parseBusinessHours degrade it to
+ * `{ enabled: false, days: {} }`. `close < open` marks an overnight window
+ * spanning midnight into the next day.
+ */
+export interface BusinessHoursConfig {
+  enabled: boolean;
+  /** Auto-responder text sent instead of an AI reply outside hours; blank/absent
+   * falls back to the localized default (chat-engine, conversation language). */
+  awayMessage?: string;
+  days: Partial<Record<BusinessHoursDayKey, BusinessHoursWindow[]>>;
 }
 
 /** Version-history index row (GET /api/agents/[id]/versions — ISSUE-124). */
@@ -241,6 +269,10 @@ export interface MessageMeta {
   escalationReason?: string;
   note?: boolean;
   direction?: "rtl" | "ltr";
+  /** ISSUE-127 C2 — true on the business-hours auto-responder row (an AI-role
+   * message emitted by the away flow, not a model generation) so ops/inbox can
+   * tell canned outside-hours replies from real answers. */
+  away?: boolean;
 }
 
 // ───────────────────────── Chatbase-parity additions ─────────────────────────
@@ -312,6 +344,9 @@ export interface ConversationDTO {
   lastMessageAt: string;
   messageCount?: number;
   createdAt: string;
+  /** ISSUE-127 C2 — owner's keep-in-view flag; pinned rows sort to the list
+   *  top (server: pinned DESC, pinnedAt DESC, then lastMessageAt DESC). */
+  pinned: boolean;
 }
 
 /** Org label taxonomy row (ISSUE-122). */

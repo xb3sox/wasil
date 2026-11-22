@@ -43,6 +43,7 @@ const FIELD_LABEL_KEYS: Record<AgentConfigField, string> = {
   actions: "agents.actTitle",
   widgetConfig: "agents.vhWidget",
   dataCapture: "agents.vhDataCapture",
+  businessHours: "agents.bhTitle", // ISSUE-127 C2 — same label as the settings section
 };
 
 /** Enum fields render as translated value labels, never raw codes. */

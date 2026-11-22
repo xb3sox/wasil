@@ -33,6 +33,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatBubble, TypingDots } from "@/components/shared/chat-bubble";
 import { Avatar, destructiveDialogAction, EmptyState, ErrRetry, Spinner, StatusBadge } from "@/components/shared/ui-bits";
+import { CannedPicker } from "./canned-picker";
 import {
   ChannelIcon, DaySeparator, LabelDots, PriorityFlag, channelLabelKey, contactTitle, dayChipLabel,
 } from "./inbox-shared";
@@ -121,6 +122,26 @@ export function InboxChatPane({
     el.style.height = "0px";
     el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_H)}px`;
   }, [text, composerRef]);
+
+  /* ISSUE-127 C2 — insert a canned reply at the composer caret
+     (selectionStart), never append-only; focus returns to the textarea with
+     the caret right after the inserted text (rAF waits for the value to
+     paint before the selection lands). */
+  const insertCanned = (body: string) => {
+    const el = composerRef.current;
+    if (!el) {
+      setText(text + body);
+      return;
+    }
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? start;
+    setText(text.slice(0, start) + body + text.slice(end));
+    requestAnimationFrame(() => {
+      el.focus();
+      const caret = start + body.length;
+      el.setSelectionRange(caret, caret);
+    });
+  };
 
   return (
     /* ── Pane 2: chat ──────────────────────────────────────────────────── */
@@ -507,6 +528,11 @@ export function InboxChatPane({
                   )}
                 </div>
                 <div className="flex items-center gap-1">
+                  {/* ISSUE-127 C2 — canned replies: REPLY mode only, never into
+                      the private-NOTE mode (VP ruling). The button hides (not
+                      merely disables) with noteMode so the note composer stays
+                      visually distinct from the customer-facing one. */}
+                  {!noteMode && <CannedPicker onInsert={insertCanned} />}
                   {/* AI-drafted reply — human-handling statuses only (409
                       otherwise); fills the composer, never auto-sends. */}
                   {(status === "HUMAN_HANDLING" || status === "ESCALATED") && (

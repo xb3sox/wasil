@@ -13,6 +13,7 @@ import { acquireTurnLock } from "./chat-locks";
 import { runCustomActions } from "./custom-actions";
 import { emitAnalyticsEvent, isFirstOccurrence, noteLiveConversationCreated } from "./analytics-events";
 import { logError } from "./logger";
+import { parseBusinessHours, isWithinBusinessHours, DEFAULT_AWAY_MESSAGE, DEFAULT_TZ } from "./business-hours";
 import type { MessageMeta, AgentActions } from "@/lib/types";
 
 export interface ChatEngineParams {
@@ -258,13 +259,57 @@ export async function* runChatTurn(params: ChatEngineParams): AsyncGenerator<Str
       return;
     }
 
+    // Org row (ISSUE-127 C2): loaded BEFORE the business-hours gate — the gate
+    // needs org.timezone to decide whether this turn reaches retrieval at all;
+    // the AI-turn path below reuses the same row (name/description).
+    const org = await db.organization.findUnique({ where: { id: orgId } });
+
+    // ── Business-hours gate (ISSUE-127 C2) ──
+    // A clinic's AI must not confidently answer at 3am. When the agent's
+    // business hours are enabled and "now" (org timezone) falls outside every
+    // window scheduled for this local moment — including yesterday's overnight
+    // spill — the AI turn is REPLACED by the away flow: one AI-role message
+    // with the configured awayMessage (or the localized default, picked by
+    // detected conversation language like every other engine system string),
+    // then done. The visitor's message and the conversation were already
+    // persisted above (ingest is NEVER gated — first contact outside hours
+    // still creates the thread and stores the customer text for the morning
+    // shift). The away turn consumes NO quota (the pre-generation reservation
+    // is released by the finally below), runs NO RAG retrieval, writes NO
+    // analytics and can NEVER escalate — parseDirectives is never reached.
+    // Deliberately NOT gated: PLAYGROUND (isSandbox — a testing surface must
+    // always exercise the model), human replies/notes/takeover (they never
+    // pass through the engine) and widget config. parseBusinessHours returns
+    // null for "{}"/corrupted rows → fail-open (always-on).
+    const hours = parseBusinessHours(agent.businessHours);
+    if (
+      !isSandbox &&
+      hours?.enabled &&
+      !isWithinBusinessHours(hours, new Date(), org?.timezone ?? DEFAULT_TZ)
+    ) {
+      const lang = detectLanguage(message);
+      const awayText = hours.awayMessage?.trim() || DEFAULT_AWAY_MESSAGE[lang === "en" ? 1 : 0];
+      const awayMsg = await db.message.create({
+        data: {
+          conversationId: conversation.id, orgId, senderType: "AI", content: awayText,
+          deliveryStatus: "SENT",
+          meta: JSON.stringify({ away: true } satisfies MessageMeta),
+        },
+      });
+      await db.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
+      yield { type: "delta", text: awayText };
+      yield {
+        type: "done", messageId: awayMsg.id, createdAt: awayMsg.createdAt.toISOString(),
+        conversationId: conversation.id, usage: { inputTokens: 0, outputTokens: 0 },
+      };
+      return;
+    }
+
     // minScore follows retrieve()'s BM25 default (0.3): filters common-term
     // noise while passing any rare/intersecting term match (ISSUE-121).
     const retrieved = await retrieve(orgId, agentId, message, 6);
     const citations = citationsOf(retrieved);
     yield { type: "meta", conversationId: conversation.id, sources: citations };
-
-    const org = await db.organization.findUnique({ where: { id: orgId } });
     // Latest 16 turns (newest-first query, then chronological) — "asc" + take
     // would grab the OLDEST messages of a long conversation instead.
     const history = await db.message.findMany({

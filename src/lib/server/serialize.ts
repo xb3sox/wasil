@@ -6,8 +6,9 @@ import type {
   Invite, KnowledgeSource, Lead, Membership, Notification, Organization, UsageRecord, User,
   WebhookEndpoint,
 } from "@prisma/client";
+import { parseBusinessHours } from "./business-hours";
 import type {
-  AgentActions, AgentDTO, AgentPurpose, AgentStatus, ApiKeyDTO, AppointmentDTO, AuditDTO,
+  AgentActions, BusinessHoursConfig, AgentDTO, AgentPurpose, AgentStatus, ApiKeyDTO, AppointmentDTO, AuditDTO,
   ChannelDTO, ConversationDTO, KnowledgeSourceDTO, LabelColor, LabelDTO, LeadDTO, MessageDTO, NotificationDTO, ResponseLength, Role, Tone,
   UsageRecordDTO, WebhookEndpointDTO, WidgetConfig, TeamMemberDTO,
 } from "@/lib/types";
@@ -16,7 +17,7 @@ type PrismaAgent = {
   purpose: string; status: string; defaultLanguage: string; tone: string; responseLength: string;
   greeting: string | null; instructions: string | null; escalationRules: string | null;
   model: string; temperature: number; dataCapture: string; actions: string; widgetConfig: string;
-  allowedOrigins: string; usageLimitMessages: number | null; version: number; createdAt: Date; updatedAt: Date;
+  allowedOrigins: string; usageLimitMessages: number | null; businessHours: string; version: number; createdAt: Date; updatedAt: Date;
 };
 
 export function toAgentDTO(a: PrismaAgent): AgentDTO {
@@ -30,7 +31,11 @@ export function toAgentDTO(a: PrismaAgent): AgentDTO {
     actions: parseJson<AgentActions>(a.actions, {}),
     widgetConfig: parseJson<WidgetConfig>(a.widgetConfig, {}),
     allowedOrigins: parseJson<string[]>(a.allowedOrigins, []),
-    usageLimitMessages: a.usageLimitMessages, version: a.version,
+    usageLimitMessages: a.usageLimitMessages,
+    // ISSUE-127 C2: "{}" (schema default) and corrupted rows degrade to the
+    // always-on config — parseBusinessHours only accepts the strict shape.
+    businessHours: (parseBusinessHours(a.businessHours) ?? { enabled: false, days: {} }) satisfies BusinessHoursConfig,
+    version: a.version,
     createdAt: a.createdAt.toISOString(), updatedAt: a.updatedAt.toISOString(),
   };
 }
@@ -108,6 +113,8 @@ export function toConversationDTO(c: PrismaConversation): ConversationDTO {
     lastMessagePreview: last ? last.content.slice(0, 140) : null,
     lastMessageAt: c.lastMessageAt.toISOString(),
     messageCount: c._count?.messages, createdAt: c.createdAt.toISOString(),
+    // ISSUE-127 C2 — pinned-first list ordering needs the flag on the DTO.
+    pinned: c.pinned,
   };
 }
 

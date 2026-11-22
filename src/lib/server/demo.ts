@@ -54,6 +54,18 @@ const FAQS: [string, string][] = [
   ["أبي أستبدل عطر ماذا أفعل؟", "الاستبدال متاح خلال 7 أيام من الاستلام بشرط أن يكون المنتج بحالته الأصلية وغير مفتوح. تواصل معنا وسنرتب عملية الاستبدال."],
 ];
 
+/* ISSUE-127 C2 — canned responses for the demo org's inbox: AR-first replies
+ * the owner reuses while human-handling a conversation (سالم support + ريم
+ * booking personas). Grounded in the seeded knowledge above so the demo
+ * story stays honest. */
+const DEMO_CANNED: [title: string, body: string][] = [
+  ["شحن داخل الرياض", "الشحن داخل الرياض 20 ريالًا والتوصيل خلال 24 ساعة، ومجاني للطلبات فوق 300 ريال. يصلك رقم التتبع برسالة نصية بعد تأكيد الطلب."],
+  ["شحن لباقي المملكة والخليج", "الشحن لباقي مدن المملكة ودول الخليج 30 ريالًا ويصل خلال يومين إلى ثلاثة أيام عمل، ومجاني للطلبات فوق 300 ريال."],
+  ["سياسة الإرجاع والاستبدال", "يمكن إرجاع أو استبدال المنتج خلال 7 أيام من الاستلام بشرط أن يكون بحالته الأصلية وغير مفتوح، ويُسترد المبلغ بنفس وسيلة الدفع خلال 5 إلى 10 أيام عمل."],
+  ["تأكيد استلام طلب موعد", "تم استلام طلب الموعد بنجاح ✅ سيتواصل معك فريقنا لتأكيده نهائيًا خلال ساعات العمل، وإذا احتجت تعديل الموعد أخبرنا."],
+  ["شكر وختام المحادثة", "شكرًا لتواصلك مع متجر الرياض للعطور 🌟 سعدنا بخدمتك! ولا تنسَ الاستفادة من برنامج الولاء — نقطة لكل ريال و1000 نقطة = قسيمة بـ 50 ريال."],
+];
+
 async function seedChunks(
   client: Prisma.TransactionClient | typeof db,
   sourceId: string,
@@ -204,6 +216,7 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
     });
     await seedStaffRoles(org.id);
     await ensurePublicDemoAgent(org.id);
+    await ensureDemoCannedResponses(org.id);
     return { orgId: org.id, userId: user.id };
   }
 
@@ -535,6 +548,11 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
     });
   }
 
+  // ── Canned responses (ISSUE-127 C2) ──
+  await db.cannedResponse.createMany({
+    data: DEMO_CANNED.map(([title, body]) => ({ orgId: org.id, title, body })),
+  });
+
   // ── Usage history (30 days, aligned with analytics) ──
   // Built as arrays and written with createMany — ~700 sequential inserts took
   // tens of seconds on SQLite.
@@ -585,6 +603,18 @@ async function seedDemoData(): Promise<{ orgId: string; userId: string }> {
   return { orgId: org.id, userId: user.id };
 }
 
+
+/** ISSUE-127 C2 — backfills the canned kit for demo orgs seeded BEFORE the
+ *  feature existed (same "ensure exists" spirit as ensurePublicDemoAgent).
+ *  Skips any org that already has canned responses, so an owner's curated or
+ *  emptied kit is never duplicated or resurrected behind their back. */
+async function ensureDemoCannedResponses(orgId: string) {
+  const existing = await db.cannedResponse.count({ where: { orgId } });
+  if (existing > 0) return;
+  await db.cannedResponse.createMany({
+    data: DEMO_CANNED.map(([title, body]) => ({ orgId, title, body })),
+  });
+}
 
 async function ensurePublicDemoAgent(orgId: string) {
   const existing = await db.agent.findUnique({ where: { publicId: PUBLIC_DEMO_AGENT_ID } });

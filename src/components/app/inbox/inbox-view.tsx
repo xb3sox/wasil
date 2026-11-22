@@ -7,6 +7,7 @@
 
 import * as React from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
 import { can, useApp } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
@@ -16,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { InboxChatPane } from "./inbox-chat-pane";
 import { InboxDetailsPane } from "./inbox-details-pane";
-import { InboxListPane } from "./inbox-list-pane";
+import { InboxListPane, type ConversationsPage } from "./inbox-list-pane";
 import type { AssigneeFilter, ChannelFilter, PriorityFilter, StatusFilter } from "./inbox-shared";
 
 // ── main view ─────────────────────────────────────────────────────────────────
@@ -177,6 +178,45 @@ export function InboxView() {
     },
     onError: (err) =>
       toast.error(t("common.error"), { description: errorMessage(err) }),
+  });
+
+  // ISSUE-127 C2 — pin/unpin (keep-in-view). Optimistic: every cached
+  // ["conversations"] page flips the row's flag at once — a fresh pin is also
+  // lifted to the head of page 1, so the Pinned group reads newest-pin-first
+  // before the refetch lands. onError reverts by dropping the optimistic
+  // state (invalidate → server truth) and toasts; the row visibly jumping to
+  // (or back from) the Pinned section is the success feedback, so no success
+  // toast. Deep-links/filters/polling are untouched — pinned is orthogonal to
+  // the query key, and the server keeps pinned-first WITHIN every filter.
+  const pinMut = useMutation({
+    mutationFn: (v: { id: string; pinned: boolean }) => api.conversations.update(v.id, { pinned: v.pinned }),
+    onMutate: ({ id, pinned }) => {
+      qc.setQueriesData<InfiniteData<ConversationsPage>>({ queryKey: ["conversations"] }, (old) => {
+        if (!old) return old;
+        let lifted: ConversationDTO | null = null;
+        const pages = old.pages.map((p) => ({
+          ...p,
+          conversations: p.conversations.flatMap((c) => {
+            if (c.id !== id) return [c];
+            const next = { ...c, pinned };
+            if (pinned) {
+              lifted = next;
+              return []; // lifted below — page-1 head = Pinned group head
+            }
+            return [next];
+          }),
+        }));
+        if (lifted && pages.length > 0) {
+          pages[0] = { ...pages[0], conversations: [lifted, ...pages[0].conversations] };
+        }
+        return { ...old, pages };
+      });
+    },
+    onSuccess: (_d, v) => invalidateConv(v.id),
+    onError: (err, v) => {
+      invalidateConv(v.id);
+      toast.error(t("common.error"), { description: errorMessage(err) });
+    },
   });
 
   const labelCreateMut = useMutation({
@@ -440,6 +480,8 @@ export function InboxView() {
         list={list}
         selectedId={selectedId}
         onSelect={selectConversation}
+        canAgent={canAgent}
+        pinMut={pinMut}
       />
 
       {/* ── Pane 2: chat ──────────────────────────────────────────────────── */}

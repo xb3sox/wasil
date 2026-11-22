@@ -37,7 +37,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   }
 }
 
-// ISSUE-122 — staff triage metadata. One PATCH owns all three fields so the
+// ISSUE-122 — staff triage metadata. One PATCH owns all the fields so the
 // details pane needs a single mutation per user action; each applied field
 // writes its own audit row (the audit log stays queryable per action).
 const patchSchema = z.object({
@@ -47,6 +47,10 @@ const patchSchema = z.object({
   assignedUserId: z.string().min(1).max(64).nullable().optional(),
   // Replace-set semantics: the array IS the new state (idempotent UI toggles).
   labelIds: z.array(z.string().min(1).max(64)).max(10).optional(),
+  // ISSUE-127 C2 — pin toggle. pinnedAt is server-derived: stamped on pin,
+  // cleared on unpin (the client never supplies a timestamp, so clocks on
+  // different clients can't scramble the pinnedAt DESC ordering).
+  pinned: z.boolean().optional(),
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -55,14 +59,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const { id } = await params;
     const parsed = patchSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new HttpError(API_ERROR_CODES.VALIDATION, "بيانات التحديث غير صالحة", 400);
-    const { priority, assignedUserId, labelIds } = parsed.data;
+    const { priority, assignedUserId, labelIds, pinned } = parsed.data;
 
     const conv = await db.conversation.findUnique({ where: { id } });
     if (!conv || conv.orgId !== ctx.orgId) throw new HttpError(API_ERROR_CODES.NOT_FOUND, "المحادثة غير موجودة", 404);
 
-    // ── Field 1+2: priority + assignee (scalar column updates) ──────────
-    const scalar: { priority?: string; assignedUserId?: string | null } = {};
+    // ── Fields 1–3: priority + assignee + pinned (scalar column updates) ─
+    const scalar: { priority?: string; assignedUserId?: string | null; pinned?: boolean; pinnedAt?: Date | null } = {};
     if (priority !== undefined && priority !== conv.priority) scalar.priority = priority;
+    // ISSUE-127 C2 — pin/unpin. Re-pinning an already-pinned row is a no-op
+    // (the original pinnedAt survives), so ordering never churns on a
+    // double-click; unpin clears the stamp so the row returns to its
+    // lastMessageAt band on the next list read.
+    if (pinned !== undefined && pinned !== conv.pinned) {
+      scalar.pinned = pinned;
+      scalar.pinnedAt = pinned ? new Date() : null;
+    }
     if (assignedUserId !== undefined) {
       if (assignedUserId === null) {
         if (conv.assignedUserId !== null) scalar.assignedUserId = null;
@@ -98,9 +110,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           metadata: { assigneeId: scalar.assignedUserId, assigneeName: name },
         });
       }
+      // Pin deliberately writes no audit row: it is reversible view state
+      // (keep-in-view), not a handling/triage transition like assign or
+      // priority — and AUDIT_ACTIONS sits outside this task's file ownership
+      // (ISSUE-127 C2; follow-up candidate if compliance wants it).
     }
 
-    // ── Field 3: labels (replace-set join rows) ──────────────────────────
+    // ── Field 4: labels (replace-set join rows) ──────────────────────────
     if (labelIds !== undefined) {
       // Dedupe client input before any comparison (a repeated id would
       // violate the composite PK on re-apply).

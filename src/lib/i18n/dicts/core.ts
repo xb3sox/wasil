@@ -103,6 +103,17 @@ export const core = {
       hintNav: "للتنقل",
       hintSelect: "للاختيار",
       hintClose: "للإغلاق",
+      // ISSUE-127 C2 — palette search groups (server-backed rows)
+      conversations: "محادثات",
+      knowledge: "المصادر",
+      searching: "جارٍ البحث…",
+    },
+    // ISSUE-127 C2 — pinned conversations (inbox list section + row menu).
+    // Lives in core (not dicts/inbox.ts) to respect that dict's task ownership.
+    pin: {
+      pinned: "مثبتة",
+      pin: "تثبيت المحادثة",
+      unpin: "إلغاء التثبيت",
     },
     auth: {
       signIn: "تسجيل الدخول",
@@ -383,6 +394,17 @@ export const core = {
       hintNav: "to navigate",
       hintSelect: "to select",
       hintClose: "to close",
+      // ISSUE-127 C2 — palette search groups (server-backed rows)
+      conversations: "Conversations",
+      knowledge: "Knowledge",
+      searching: "Searching…",
+    },
+    // ISSUE-127 C2 — pinned conversations (inbox list section + row menu).
+    // Lives in core (not dicts/inbox.ts) to respect that dict's task ownership.
+    pin: {
+      pinned: "Pinned",
+      pin: "Pin conversation",
+      unpin: "Unpin",
     },
     auth: {
       signIn: "Sign in",

@@ -91,7 +91,12 @@ export async function GET(req: NextRequest) {
         messages: { orderBy: { createdAt: "desc" }, take: 1, select: { content: true } },
         _count: { select: { messages: true } },
       },
-      orderBy: { lastMessageAt: "desc" },
+      // ISSUE-127 C2 — pinned-first ordering: pinned rows lead (newest pin
+      // first via pinnedAt DESC), everything else keeps the C1 freshness
+      // order. NULL pinnedAt sorts after set values in SQLite DESC, so the
+      // middle key is a no-op among unpinned rows. Served by the
+      // [orgId, pinned, lastMessageAt] index.
+      orderBy: [{ pinned: "desc" }, { pinnedAt: "desc" }, { lastMessageAt: "desc" }],
       take: PAGE_SIZE + 1,
       ...(offset ? { skip: offset } : {}),
     });

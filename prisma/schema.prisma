@@ -101,6 +101,7 @@ model Organization {
   audits        AuditEvent[]
   apiKeys       ApiKey[]
   webhooks      WebhookEndpoint[]
+  cannedResponses CannedResponse[]
   notifications Notification[]
   labels        Label[]
   jobs          Job[]
@@ -165,6 +166,10 @@ model Agent {
   actions            String   @default("{}") // JSON: {captureLead, appointmentBooking, appointmentServices[], escalateOnUnknown}
   widgetConfig       String   @default("{}") // JSON: {color, position, welcomeMessage, displayName}
   allowedOrigins     String   @default("[]") // JSON array of origins; empty = allow all
+  // ISSUE-127 C2: business-hours gate (JSON; "{}" = always-on, the product's
+  // default promise). Shape: { enabled, awayMessage, days: { "0".."6": [{
+  // open: "HH:MM", close: "HH:MM" }] } } — evaluated in Asia/Riyadh org tz.
+  businessHours     String   @default("{}")
   usageLimitMessages Int? // agent-level monthly cap safeguard
   version            Int      @default(1)
   createdBy          String?
@@ -294,6 +299,11 @@ model Conversation {
   aiSummary        String?
   aiSummaryAt      DateTime?
   lastMessageAt    DateTime @default(now())
+  // ISSUE-127 C2: pinned conversations (chat-03 pattern) — owner's keep-in-
+  // view flag; pinned sort to the list top (pinnedAt breaks ties, newest
+  // pin first), never affects server filters or analytics.
+  pinned           Boolean  @default(false)
+  pinnedAt         DateTime?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -309,6 +319,7 @@ model Conversation {
   @@index([orgId, status, lastMessageAt])
   @@index([orgId, priority]) // ISSUE-122: priority filter on the inbox list
   @@index([orgId, lastMessageAt]) // R3 (PF-2): inbox page ORDER BY lastMessageAt with only orgId constrained — [orgId, status, ...] can't serve it (temp B-tree per page)
+  @@index([orgId, pinned, lastMessageAt]) // ISSUE-127 C2: pinned-first inbox ordering
   @@index([agentId])
   @@index([visitorId])
   @@index([orgId, createdAt]) // analytics series bucketing scans org+time
@@ -345,6 +356,25 @@ model Message {
 // Org-scoped label taxonomy (ISSUE-122). `color` is a THEME TOKEN key, never
 // a raw CSS color — the UI renders chips via color-mix() over var(--key) so
 // dark mode + WCAG contrast come from the token system for free.
+// ───────────────────────── Canned responses (ISSUE-127 C2) ─────────────────────────
+// Org-scoped reusable replies (Chatwoot macros pattern) — the owner's daily
+// time-saver while a human handles a conversation. Title is the picker label;
+// body inserts at the composer caret. AR-first seeding per industry template
+// happens at the API layer, not here. Deletion is a plain row delete — no
+// soft-delete ceremony for a personal productivity list.
+model CannedResponse {
+  id        String   @id @default(cuid())
+  orgId     String
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+}
+
 model Label {
   id        String   @id @default(cuid())
   orgId     String

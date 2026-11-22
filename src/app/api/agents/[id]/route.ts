@@ -5,6 +5,7 @@ import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http"
 import { parseJson } from "@/lib/server/json";
 import { requireAuth } from "@/lib/server/guard";
 import { getOrgAgent, agentActionsSchema, agentWidgetConfigSchema } from "@/lib/server/agent-utils";
+import { businessHoursSchema } from "@/lib/server/business-hours";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { toAgentDTO } from "@/lib/server/serialize";
 import { API_ERROR_CODES } from "@/lib/types";
@@ -24,6 +25,10 @@ const updateSchema = z.object({
   actions: agentActionsSchema,
   allowedOrigins: z.array(z.string().max(200)).max(20).optional(),
   usageLimitMessages: z.number().int().min(1).max(100000).nullable().optional(),
+  // ISSUE-127 C2 — strict shape: HH:MM bounds, max 3 windows/day ("0"=Sunday
+  // per the Saudi week), awayMessage ≤ 300 chars. Stored as JSON; "{}" default
+  // (pre-config agents) parses to always-on on the read side.
+  businessHours: businessHoursSchema,
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -67,6 +72,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           : {}),
         ...(data.allowedOrigins !== undefined ? { allowedOrigins: JSON.stringify(data.allowedOrigins) } : {}),
         ...(data.usageLimitMessages !== undefined ? { usageLimitMessages: data.usageLimitMessages } : {}),
+        ...(data.businessHours !== undefined ? { businessHours: JSON.stringify(data.businessHours) } : {}),
       },
     });
     await audit({ orgId: ctx.orgId, actorRef: ctx.userName, action: AUDIT_ACTIONS.AGENT_UPDATE, resourceRef: id, metadata: { fields: Object.keys(data) } });

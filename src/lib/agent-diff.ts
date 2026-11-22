@@ -33,6 +33,9 @@ const CONFIG_FIELDS = [
   "actions",
   "widgetConfig",
   "dataCapture",
+  // ISSUE-127 C2: hours gate belongs in the version-history diff (a publish
+  // that flips the away-responder on/off is an auditable config change).
+  "businessHours",
 ] as const;
 
 export type AgentConfigField = (typeof CONFIG_FIELDS)[number];

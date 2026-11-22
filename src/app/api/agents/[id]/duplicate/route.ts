@@ -65,6 +65,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
           actions: agent.actions,
           widgetConfig: agent.widgetConfig,
           allowedOrigins: agent.allowedOrigins,
+          // ISSUE-127 C2: hours gate is product config — a duplicate that
+          // silently runs 24/7 would betray the owner's away-responder.
+          businessHours: agent.businessHours,
           // The per-agent monthly cap is an entitlement safeguard — an
           // unconstrained duplicate would silently bill past the owner's limit.
           usageLimitMessages: agent.usageLimitMessages,

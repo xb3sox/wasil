@@ -21,6 +21,17 @@ export class ApiError extends Error {
   }
 }
 
+/** Org-scoped reusable reply (ISSUE-127 C2) — defined here (not types.ts) to
+ *  keep this task's file-ownership boundary; the picker consumes
+ *  id/title/body, timestamps ride along for future sorting. */
+export interface CannedResponseDTO {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // ───────────────────────── Auth transport (cookie-only) ─────────────────────────
 // ISSUE-013 / D30: the session travels exclusively in the httpOnly
 // `wasil_session` cookie (fetch's same-origin default sends it on every call;
@@ -118,7 +129,10 @@ const post = <T,>(path: string, data?: unknown) =>
 const patch = <T,>(path: string, data?: unknown) =>
   request<T>(path, { method: "PATCH", body: data === undefined ? undefined : JSON.stringify(data) });
 const del = <T,>(path: string) => request<T>(path, { method: "DELETE" });
-const get = <T,>(path: string) => request<T>(path);
+// ISSUE-127 C2 — optional init (AbortSignal) for search-as-you-type callers
+// (⌘K palette): consuming the signal lets TanStack Query abort stale requests
+// when the query key changes. Backward compatible: existing callers pass none.
+const get = <T,>(path: string, init?: RequestInit) => request<T>(path, init);
 
 /** Streams SSE events from a chat endpoint; returns a cancel function. */
 export function streamChat(
@@ -203,7 +217,8 @@ export function streamChat(
 // `offset` is the number of rows already received (row-count cursor).
 // Conversations, leads and appointments all honor it; knowledge GET has no
 // offset yet, so its hasMore is informational until load-more lands there.
-const listConversationsPage = (params?: { status?: string; channel?: string; agentId?: string; q?: string; priority?: string; assignedUserId?: string; labelId?: string; offset?: number }) => {
+// `signal` (ISSUE-127 C2) feeds the ⌘K palette's abort-stale-requests contract.
+const listConversationsPage = (params?: { status?: string; channel?: string; agentId?: string; q?: string; priority?: string; assignedUserId?: string; labelId?: string; offset?: number; signal?: AbortSignal }) => {
   const sp = new URLSearchParams();
   if (params?.status) sp.set("status", params.status);
   if (params?.channel) sp.set("channel", params.channel);
@@ -214,7 +229,7 @@ const listConversationsPage = (params?: { status?: string; channel?: string; age
   if (params?.labelId) sp.set("labelId", params.labelId);
   if (params?.offset) sp.set("offset", String(params.offset));
   const qs = sp.toString();
-  return get<{ conversations: ConversationDTO[]; hasMore: boolean }>(`/api/conversations${qs ? `?${qs}` : ""}`);
+  return get<{ conversations: ConversationDTO[]; hasMore: boolean }>(`/api/conversations${qs ? `?${qs}` : ""}`, { signal: params?.signal });
 };
 
 const listLeadsPage = (params?: { status?: string; q?: string; offset?: number; conversationId?: string }) => {
@@ -244,8 +259,11 @@ const listAppointmentsPage = (params?: { status?: string; offset?: number; conve
   return get<{ appointments: AppointmentDTO[]; hasMore: boolean }>(`/api/appointments${qs ? `?${qs}` : ""}`);
 };
 
-const listKnowledgePage = (params?: { agentId?: string }) =>
-  get<{ sources: KnowledgeSourceDTO[]; hasMore: boolean }>(`/api/knowledge${params?.agentId ? `?agentId=${params.agentId}` : ""}`);
+const listKnowledgePage = (params?: { agentId?: string; signal?: AbortSignal }) =>
+  get<{ sources: KnowledgeSourceDTO[]; hasMore: boolean }>(
+    `/api/knowledge${params?.agentId ? `?agentId=${params.agentId}` : ""}`,
+    { signal: params?.signal },
+  );
 
 // ───────────────────────── Auth / Org ─────────────────────────
 
@@ -364,8 +382,9 @@ export const api = {
     resumeAi: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resume-ai`),
     resolve: (id: string) => post<ConversationDTO>(`/api/conversations/${id}/resolve`),
     /** Staff triage metadata (ISSUE-122): any subset of priority / assignee /
-     *  labels. `labelIds` is a replace-set; `assignedUserId: null` unassigns. */
-    update: (id: string, data: { priority?: Priority; assignedUserId?: string | null; labelIds?: string[] }) =>
+     *  labels. `labelIds` is a replace-set; `assignedUserId: null` unassigns;
+     *  `pinned` toggles the ISSUE-127 C2 keep-in-view flag. */
+    update: (id: string, data: { priority?: Priority; assignedUserId?: string | null; labelIds?: string[]; pinned?: boolean }) =>
       patch<ConversationDTO>(`/api/conversations/${id}`, data),
     /** Acting-member candidates for the assign control (id + name only). */
     assignees: () => get<{ assignees: AssigneeDTO[] }>("/api/conversations/assignees"),
@@ -379,6 +398,14 @@ export const api = {
     create: (data: { name: string; color?: LabelColor }) => post<LabelDTO>("/api/labels", data),
     update: (id: string, data: { name?: string; color?: LabelColor }) => patch<LabelDTO>(`/api/labels/${id}`, data),
     remove: (id: string) => del<{ ok: true }>(`/api/labels/${id}`),
+  },
+  cannedResponses: {
+    /** Org reply kit (ISSUE-127 C2) — oldest-first for a stable picker order. */
+    list: () => get<{ cannedResponses: CannedResponseDTO[] }>("/api/canned-responses"),
+    create: (data: { title: string; body: string }) => post<CannedResponseDTO>("/api/canned-responses", data),
+    update: (id: string, data: { title?: string; body?: string }) =>
+      patch<CannedResponseDTO>(`/api/canned-responses/${id}`, data),
+    remove: (id: string) => del<{ ok: true }>(`/api/canned-responses/${id}`),
   },
   leads: {
     /** @deprecated array view — use {@link listPage} when wiring load-more. */

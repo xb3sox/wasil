@@ -31,6 +31,8 @@ function baseAgent(overrides: Partial<AgentDTO> = {}): AgentDTO {
     widgetConfig: { color: "#0ea5e9", position: "end" },
     allowedOrigins: ["example.com"],
     usageLimitMessages: null,
+    // ISSUE-127 C2 — always-on default shape (business-hours gate).
+    businessHours: { enabled: false, days: {} },
     version: 3,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-02T00:00:00.000Z",
