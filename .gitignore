@@ -77,3 +77,11 @@ db/.auth-secret
 # watchdog runtime pid (ISSUE-067 self-arm)
 dev-watchdog.pid
 .zscreens/
+
+# audit/ — QA evidence policy (ISSUE-134 repo slimming):
+# curated evidence dirs are tracked; bulky per-run screenshots are not.
+# Kept in git: final-qa/, issue-*/, mission-*/ (small, curated).
+# Ignored:     loose audit/*.png captures and inspiration/ reference material
+#              (28MB+ of process artifacts — they live on the QA machine only).
+/audit/*.png
+/audit/inspiration/

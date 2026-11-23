@@ -14,6 +14,14 @@ and per issue.
 ## [Unreleased]
 
 ### Changed
+- **Repo slimming — audit evidence policy (ISSUE-134):** untracked 28MB of
+  process screenshots from git (156 loose `audit/*.png` captures +
+  `audit/inspiration/` reference material — 160 index deletions, files remain
+  on the QA machine, now gitignored). Curated evidence stays tracked:
+  `audit/final-qa/`, `audit/issue-128/`, `audit/mission-110/` (39 files).
+  Rationale: QA captures doubled repo weight with every feature wave;
+  D28's screenshot-commit exemption is superseded by simply not tracking
+  bulk captures anymore. No app code touched.
 - **Global brand transformation — rounds P13–P15 (ISSUE-133):** closing
   polish wave of the Living Instrument redesign (P9–P12 round history with
   commit hashes in the issue file). Each round verified: lint 0 errors /
