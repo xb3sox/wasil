@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@number-flow/react": "^0.6.2",
-    "@prisma/client": "^6.11.1",
+    "@prisma/client": "^7.10.1",
     "@radix-ui/react-direction": "^1.2.0",
     "@radix-ui/react-slot": "^1.2.3",
     "@sentry/nextjs": "^11.10.0",
