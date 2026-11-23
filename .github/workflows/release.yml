@@ -104,7 +104,7 @@ jobs:
 
       # --- publish to GHCR: X.Y.Z + X.Y + sha ---
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
