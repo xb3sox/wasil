@@ -25,8 +25,14 @@ export const createQueryClient = () =>
             error = error.error;
           }
 
-          logger.error(error);
-          toast.add({ title: error.message, type: "error" });
+          const message =
+            error.message || "Something went wrong, please try again.";
+          if (error.name) {
+            logger.error(message, { name: error.name });
+          } else {
+            logger.error(message);
+          }
+          toast.add({ title: message, type: "error" });
         },
       },
     },

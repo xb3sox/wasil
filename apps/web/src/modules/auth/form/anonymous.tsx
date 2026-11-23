@@ -9,6 +9,7 @@ import { Icons } from "@workspace/ui-web/icons";
 import { Spinner } from "@workspace/ui-web/spinner";
 
 import { pathsConfig } from "~/config/paths";
+import { authClient } from "~/lib/auth/client";
 
 import { auth } from "../lib/api";
 
@@ -21,6 +22,7 @@ export const AnonymousLogin = ({
 }: AnonymousLoginProps) => {
   const router = useRouter();
   const { t } = useTranslation("auth");
+  const { data: session } = authClient.useSession();
 
   const signIn = useMutation({
     ...auth.mutations.signIn.anonymous,
@@ -29,6 +31,15 @@ export const AnonymousLogin = ({
     },
   });
 
+  const handleClick = () => {
+    if (session?.user?.isAnonymous) {
+      router.replace(redirectTo);
+      return;
+    }
+
+    signIn.mutate(undefined);
+  };
+
   return (
     <Button
       variant="outline"
@@ -36,7 +47,7 @@ export const AnonymousLogin = ({
       size="lg"
       type="button"
       disabled={signIn.isPending}
-      onClick={() => signIn.mutate(undefined)}
+      onClick={handleClick}
     >
       {signIn.isPending ? (
         <Spinner />

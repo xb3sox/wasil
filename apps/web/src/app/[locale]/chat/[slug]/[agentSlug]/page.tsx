@@ -10,7 +10,7 @@ import type { Metadata } from "next";
 export async function generateMetadata({
   params,
 }: {
-  params: Promise<{ locale: string; workspaceSlug: string; agentSlug: string }>;
+  params: Promise<{ locale: string; slug: string; agentSlug: string }>;
 }): Promise<Metadata> {
   const base = await getMetadata({
     title: "common:support",
@@ -29,9 +29,9 @@ export async function generateMetadata({
 export default async function WorkspaceHostedAgentChatPage({
   params,
 }: {
-  params: Promise<{ workspaceSlug: string; agentSlug: string }>;
+  params: Promise<{ slug: string; agentSlug: string }>;
 }) {
-  const { workspaceSlug, agentSlug } = await params;
+  const { slug: workspaceSlug, agentSlug } = await params;
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-4xl flex-col px-4 py-6">

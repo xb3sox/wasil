@@ -12,6 +12,12 @@ This block is written for Next.js 16.4. Verify patterns against bundled docs whe
 
 Guide for AI agents working on the Turbostarter monorepo.
 
+## Communication style
+
+- Always talk ultra-short, clear, concise, and simple.
+- Use emojis to make updates easy to scan.
+- Bullet points over paragraphs; zero filler.
+
 ## Agent rules
 
 **DO:**
