@@ -120,6 +120,9 @@ One-time per clone: `git config core.hooksPath .githooks` — enables the pre-co
 
 - End every task with a **super short, clear report**: table of what changed + status,
   one-line verification results, one-line next step. No walls of text.
+- **Chat style (standing default — this and every future session):** talk ultra short,
+  clear, simple, concise — short bullets/tables, plain words, and **use emojis** in
+  replies. Lead with status (✅/⚠️/❌). No long prose unless explicitly asked.
 
 ## Work items (local issue tracker)
 
