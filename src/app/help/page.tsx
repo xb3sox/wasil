@@ -45,9 +45,11 @@ const COPY = {
 } as const;
 
 // Client-side FAQ filter — progressive enhancement only. Query rows carry
-// data-help-q, categories carry data-help-cat; rows/categories hide by
-// substring match, and the empty-state note appears only for a non-empty
-// query with zero matches. No framework, no hydration, no default-hidden
+// data-help-q (+ data-help-syn, ISSUE-107 P3-2: synonym haystack — the
+// attribute mirrors help-faq.ts syn and joins the match target); categories
+// carry data-help-cat. Matching mirrors the in-app view: the query splits
+// into terms (>=2 chars) and EVERY term must appear in the row haystack
+// (syn + visible text). No framework, no hydration, no default-hidden
 // content (JS-off shows everything).
 const SEARCH_SCRIPT = `(function () {
   var input = document.getElementById("help-search");
@@ -57,9 +59,11 @@ const SEARCH_SCRIPT = `(function () {
   var empty = document.getElementById("help-empty");
   input.addEventListener("input", function () {
     var q = input.value.trim().toLowerCase();
+    var terms = q.split(/\\s+/).filter(function (t) { return t.length >= 2; });
     var any = false;
     rows.forEach(function (row) {
-      var match = !q || row.textContent.toLowerCase().indexOf(q) !== -1;
+      var hay = ((row.getAttribute("data-help-syn") || "") + " " + row.textContent).toLowerCase();
+      var match = !q || terms.length === 0 || terms.every(function (t) { return hay.indexOf(t) !== -1; });
       row.hidden = !match;
       if (match) any = true;
     });
@@ -130,7 +134,7 @@ export default async function HelpPage() {
           </h2>
           <div className="divide-y rounded-xl border bg-card">
             {cat.faqs.map((f, i) => (
-              <details key={i} className="group px-4 py-3 open:bg-muted/30" data-help-q>
+              <details key={i} className="group px-4 py-3 open:bg-muted/30" data-help-q data-help-syn={f.syn ?? ""}>
                 <summary className="cursor-pointer list-none text-sm font-semibold marker:hidden focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 rounded-sm">
                   <span aria-hidden className="me-2 inline-block text-muted-foreground transition-transform flip-rtl group-open:rotate-90">
                     ›

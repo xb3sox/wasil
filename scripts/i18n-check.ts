@@ -29,6 +29,7 @@ import { chatfix } from "../src/lib/i18n/dicts/chatfix";
 import { mission } from "../src/lib/i18n/dicts/mission";
 import { uifix } from "../src/lib/i18n/dicts/uifix";
 import { onboarding } from "../src/lib/i18n/dicts/onboarding";
+import { HELP_CATEGORIES } from "../src/components/app/help/help-faq";
 
 type Dict = Record<string, unknown>;
 type Lang = "ar" | "en";
@@ -126,8 +127,37 @@ function main() {
     if (strict) failed = true;
   }
 
+  // Help FAQ structural parity (ISSUE-107 P3-2): help-faq.ts lives outside
+  // the dict tree, so it needs its own pin — same category ids in order, same
+  // FAQ count per category, and syn present in ar ⇔ present in en per index
+  // (a syn on one side only would make the two help searches diverge).
+  const faqAr = HELP_CATEGORIES.ar;
+  const faqEn = HELP_CATEGORIES.en;
+  const faqErrors: string[] = [];
+  if (faqAr.length !== faqEn.length) {
+    faqErrors.push(`category count ar=${faqAr.length} en=${faqEn.length}`);
+  } else {
+    faqAr.forEach((cat, i) => {
+      const twin = faqEn[i];
+      if (!twin || twin.id !== cat.id) faqErrors.push(`category #${i} id mismatch ar=${cat.id} en=${twin?.id ?? "?"}`);
+      if (twin && twin.faqs.length !== cat.faqs.length) faqErrors.push(`category ${cat.id} faq count ar=${cat.faqs.length} en=${twin.faqs.length}`);
+      cat.faqs.forEach((f, j) => {
+        const twinFaq = twin?.faqs[j];
+        const synAr = !!f.syn;
+        const synEn = !!twinFaq?.syn;
+        if (synAr !== synEn) faqErrors.push(`${cat.id}[${j}] syn presence mismatch (ar=${synAr} en=${synEn})`);
+      });
+    });
+  }
+  if (faqErrors.length) {
+    failed = true;
+    console.error("✗ help-faq structural parity:");
+    for (const e of faqErrors) console.error(`  ${e}`);
+  }
+
   if (failed) process.exit(1);
-  console.log(`i18n-check: OK — ${arKeys.size} AR keys, ${enKeys.size} EN keys, parity clean${banHits.length ? `, ${banHits.length} ban-list warning(s)` : ""}.`);
+  const faqCount = faqAr.reduce((n, c) => n + c.faqs.length, 0);
+  console.log(`i18n-check: OK — ${arKeys.size} AR keys, ${enKeys.size} EN keys, parity clean${banHits.length ? `, ${banHits.length} ban-list warning(s)` : ""}; help-faq ${faqCount}/${faqCount} FAQs structurally paired.`);
 }
 
 main();

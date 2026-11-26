@@ -55,6 +55,14 @@ const COPY = {
     ar: { subject: "دعوة للانضمام إلى", title: "دعوة فريق", body: "تمت دعوتك للانضمام إلى", cta: "قبول الدعوة" },
     en: { subject: "You're invited to join", title: "Team invitation", body: "You've been invited to join", cta: "Accept invitation" },
   },
+  // ISSUE-107 P3-3: the invitee already has a Wasil account (checked at send
+  // time by the invite route) — sign-in copy instead of sign-up confusion.
+  // Same /login?invite=TOKEN link: the accept card (A1 fix) renders for the
+  // signed-in user, so no separate accept URL is needed.
+  inviteExisting: {
+    ar: { subject: "دعوة للانضمام إلى", title: "دعوة فريق", body: "لديك حساب لدى واصل بالفعل — سجّل الدخول بنفس البريد لقبول دعوتك للانضمام إلى", cta: "تسجيل الدخول لقبول الدعوة" },
+    en: { subject: "You're invited to join", title: "Team invitation", body: "You already have a Wasil account with this email — sign in to accept your invitation to join", cta: "Sign in to accept" },
+  },
 } as const;
 
 export function tplVerifyEmail(link: string, lang: "ar" | "en"): MailTemplate {
@@ -67,8 +75,13 @@ export function tplResetPassword(link: string, lang: "ar" | "en"): MailTemplate 
   return { subject: c.subject, html: shell(c.title, `<p>${c.body}</p>${button(link, c.cta)}`, lang), text: `${c.body}\n${link}` };
 }
 
-export function tplTeamInvite(link: string, orgName: string, lang: "ar" | "en"): MailTemplate {
-  const c = COPY.invite[lang];
+export function tplTeamInvite(
+  link: string,
+  orgName: string,
+  lang: "ar" | "en",
+  existingAccount = false,
+): MailTemplate {
+  const c = existingAccount ? COPY.inviteExisting[lang] : COPY.invite[lang];
   // Audit r2 (SEC-3): orgName is admin-set free text — escaped in the HTML
   // body/heading (subject/text stay plain-text headers).
   return {

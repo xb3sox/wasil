@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
  * partially overlapping set; do not double-source).
  */
 
-type Faq = { q: string; a: string };
+type Faq = { q: string; a: string; syn?: string }; // mirrors HelpFaq (syn: P3-2 search metadata)
 type Cat = { id: string; icon: React.ComponentType<{ className?: string }>; title: string; faqs: Faq[] };
 
 /** FAQ content lives in help-faq.ts (single source of truth shared with the
@@ -118,9 +118,26 @@ export function HelpView() {
   const q = query.trim().toLowerCase();
 
   const categories = CATEGORIES[lang];
-  const searching = q.length > 0;
+  // ISSUE-107 P3-2 — haystack join + per-word AND + ranking: the query splits
+  // into terms (≥2 chars — Arabic single-letter stopwords would match
+  // everything); every term must appear in the haystack (question alone →
+  // rank 2; q+a+syn joined → rank 1). syn terms are searchable metadata,
+  // never rendered. Array.prototype.sort is stable, so same-score hits keep
+  // corpus order.
+  const terms = q.split(/\s+/).filter((t) => t.length >= 2);
+  const searching = q.length > 0 && terms.length > 0;
+  const hitAll = (hay: string, ts: string[]) => ts.every((t) => hay.includes(t));
+  const score = (f: Faq): number => {
+    if (hitAll(f.q.toLowerCase(), terms)) return 2;
+    if (hitAll(`${f.q} ${f.a} ${f.syn ?? ""}`.toLowerCase(), terms)) return 1;
+    return 0;
+  };
   const hits: { cat: Cat; faq: Faq }[] = searching
-    ? categories.flatMap((cat) => cat.faqs.filter((f) => f.q.toLowerCase().includes(q) || f.a.toLowerCase().includes(q)).map((faq) => ({ cat, faq })))
+    ? categories
+        .flatMap((cat) => cat.faqs.map((faq) => ({ cat, faq, s: score(faq) })))
+        .filter((h) => h.s > 0)
+        .sort((a, b) => b.s - a.s)
+        .map(({ cat, faq }) => ({ cat, faq }))
     : [];
 
   // Role-filtered: deep-linking a gated view just bounces back to Overview

@@ -23,13 +23,17 @@ const schema = z.object({
 // surfaced as `expired` in the team list DTO. Refreshed on every re-invite.
 const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
 
-/** Fire-and-forget invite email (deep-links ?invite=TOKEN into sign-up). */
+/** Fire-and-forget invite email (deep-links ?invite=TOKEN into sign-up).
+ *  ISSUE-107 P3-3: an invitee who already has a Wasil account gets the
+ *  sign-in-to-accept email variant — same link, different copy (the A1
+ *  accept card on /login?invite= handles the signed-in flow). */
 async function sendInviteEmail(orgId: string, email: string, token: string): Promise<void> {
   try {
     const org = await db.organization.findUnique({ where: { id: orgId }, select: { name: true, locale: true } });
     if (!org) return;
+    const existing = await db.user.findUnique({ where: { email }, select: { id: true } });
     const link = `${await baseUrl()}/login?invite=${token}`;
-    sendEmailSafe(email, tplTeamInvite(link, org.name, org.locale === "en" ? "en" : "ar"));
+    sendEmailSafe(email, tplTeamInvite(link, org.name, org.locale === "en" ? "en" : "ar", !!existing));
   } catch (err) {
     logError("[invite] email skipped", { err });
   }

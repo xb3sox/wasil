@@ -10,9 +10,11 @@ github: ""
 
 # ISSUE-107 — Product & UX/UI full-journey review: audit → fixes → consolidation → improvement plan
 
-> **Status: OPEN — the Phase 2/3 roadmap below is SUBMITTED FOR USER APPROVAL.**
-> Phase 0 (audit), Phase 1 (fixes + consolidation) are DONE in this cycle with
-> evidence; Phases 2–3 start only after approval (constitution §4: approval matrix).
+> **Status: IN-PROGRESS — Phase 2 approved+shipped; Phase 3 executing (user go-ahead
+> 2026-11-26).** Phase 0 (audit), Phase 1 (fixes + consolidation), Phase 2 (quick wins)
+> are DONE with evidence; Phase 3 decision-free items landed this round — see the
+> execution records below. Still pending: P3-1 (design decision), P3-4 (blocked on
+> ISSUE-027), P3-5, P3-7 (deferred to the next test window).
 
 ## 1. Audit method & scope (Phase 0 — DONE)
 
@@ -121,3 +123,45 @@ Mechanical, zero-risk, each independently verifiable:
   SecurityTab for all roles → /login?invite= accept card (idle/busy/done states) →
   onboarding hints → inbox filtered-empty action → appointments skeleton → MC panel
   unchanged. Zero page errors; screenshots in `audit/`.
+
+## Execution record — Phase 2 (DONE, `bafe45c`, 2026-11-18)
+
+All 7 quick wins shipped (approved in the same cycle by the standing plan):
+P2-1 shared `TableSkeleton` (ui-bits) · P2-2 `SECTION_WRAP` unification ·
+P2-3 server-lang sr-only label map · P2-4 per-step help links · P2-5 lint
+state-locks (physical padding / tiny text / framer-motion scope) · P2-6
+brand-mark hex pins · P2-7 publish→channels deep-link + WhatsApp action.
+Deep-link part landed via ISSUE-110 P5. Gates of the day: verify green,
+i18n parity clean.
+
+## Execution record — Phase 3 round 1 (2026-11-26, user "next" = go)
+
+- **P3-2 Help corpus v2 — DONE.** `syn` synonym field on all 10 FAQs × AR/EN
+  (help-faq.ts single source); in-app search upgraded to per-word AND
+  haystack join with ranking (question-only hit = 2 > q+a+syn hit = 1,
+  stable sort; terms ≥2 chars so Arabic single-letter stopwords can't match
+  everything); public /help progressive-enhancement script mirrors the same
+  semantics via `data-help-syn` attribute; structural parity pin added to
+  `scripts/i18n-check.ts` (category ids/order, per-category faq counts,
+  syn-presence ar⇔en) — output now "help-faq 10/10 FAQs structurally
+  paired". Browser-verified EN+AR on both surfaces: "delete customer data" /
+  "حذف بيانات العملاء" → exactly the data-safety FAQ (after adding Arabic
+  definite-article variants to syn — `العملاء` vs `عملائي` morphology),
+  "pricing" hits the trial FAQ via syn only, empty-state + clear-restore OK.
+- **P3-3 Invite email for existing accounts — DONE.** `tplTeamInvite`
+  `existingAccount` variant (AR+EN): "you already have a Wasil account —
+  sign in to accept" copy, same `/login?invite=` link (the A1 accept card
+  serves the signed-in flow); invite route checks user existence at send
+  time (fire-and-forget path, no behavior change on the API contract).
+- **Byte-truth law applied (ISSUE-129):** a suspected `:not(idden])`
+  selector bug in the /help search script was disproven by char-code
+  inspection — the `[h` was eaten by ANSI-aware rendering. No change made.
+
+**Remaining Phase 3:** P3-1 onboarding truth upgrade (needs a design
+decision on the embed signal — widget-config existence vs embed-ping),
+P3-4 pricing ADR (blocked on ISSUE-027 PSP), P3-5 i18n terminology
+glossary unification (large copy wave), P3-7 test-pins (explicitly deferred
+per sandbox no-test-code instruction; first items of the next test window).
+
+**Gates:** lint 0 errors · typecheck clean · 693 tests passed ·
+tracker:verify PASS · i18n:check 1917/1917 + help-faq 10/10 paired.

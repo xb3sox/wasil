@@ -14,6 +14,15 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **Help search synonyms + ranked haystack (ISSUE-107 P3-2):** every FAQ
+  (AR+EN) carries a `syn` synonym field; the in-app Help search now joins
+  q+a+syn per-word AND with question-hits ranked first, and the public /help
+  progressive-enhancement filter mirrors it via `data-help-syn`. Structural
+  parity pin (category ids, faq counts, syn-presence ar⇔en) added to
+  `scripts/i18n-check.ts`.
+- **Invite email for existing accounts (ISSUE-107 P3-3):** invitees who
+  already have a Wasil account receive a sign-in-to-accept email variant
+  (same `/login?invite=` link) instead of sign-up copy.
 - **Product film + feature loops + social cutdowns (ISSUE-133, P4-complete):**
   `public/media/wasil-product-film.mp4` — 59s 720p silent product film
   (brand cards + REAL product captures: Living Console live Q&A, agent
