@@ -14,6 +14,16 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **Product film + feature loops + social cutdowns (ISSUE-133, P4-complete):**
+  `public/media/wasil-product-film.mp4` — 59s 720p silent product film
+  (brand cards + REAL product captures: Living Console live Q&A, agent
+  playground, shared inbox, knowledge, public chat widget with live Arabic
+  replies); three feature loops (`loop-agents/inbox/widget.mp4`); two 9:16
+  social cutdowns (`social-widget/hero-9x16.mp4`, 1080x1920 with brand end
+  cards). Regenerable sources: `public/film-cards.html` (title-card scene) +
+  `scripts/film/make-film.sh` (idempotent agent-browser+ffmpeg assembly).
+  Sanctioned fallback pipeline (V1/V5 precedent); HyperFrames remains the
+  documented upgrade path. VLM evidence in the closed issue file.
 - **Prisma migrations baseline + Postgres path (ISSUE-014, D41):** committed
   migration baselines for both providers (`prisma/migrations/` sqlite — proven
   exact on a scratch DB: deploy + zero-drift diff; `prisma/postgres/migrations/`
