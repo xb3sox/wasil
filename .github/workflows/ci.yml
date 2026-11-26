@@ -4,12 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-
-# ISSUE-004: rapid pushes to the same ref cancel superseded runs instead of
-# piling up queued runner minutes.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 
 # Toolchain pin (ISSUE-004 req 6): mirrored in package.json
 # (packageManager + engines.bun). Never float on `latest`.
@@ -18,6 +14,14 @@ env:
 
 jobs:
   verify:
+    # Keep main-push artifacts and source maps tied to the landed SHA.
+    if: >-
+      ${{ github.event_name != 'pull_request' ||
+          (!github.event.pull_request.draft &&
+           (github.event.action != 'edited' || github.event.changes.base.ref.from != '')) }}
+    concurrency:
+      group: ci-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,11 +40,8 @@ jobs:
           restore-keys: |
             bun-${{ runner.os }}-
 
-      - name: Install dependencies
+      - name: Install dependencies (postinstall generates Prisma)
         run: bun install --frozen-lockfile
-
-      - name: Prisma generate
-        run: bun run db:generate
 
       # ISSUE-022: AR/EN dict parity — a missing key is an error, not a
       # silent Arabic fallback (D11). Ban-list warnings are non-failing here
@@ -54,6 +55,11 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      # Vitest uses its own throwaway SQLite DB.
+      - name: Test
+        run: bun run test
+
+      # Reused by the production smoke checks in this same job.
       - name: Build
         run: bun run build
         env:
@@ -95,75 +101,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
-      - name: Cache bun installs
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Prisma generate
-        run: bun run db:generate
-
-      # globalSetup creates a throwaway SQLite DB (prisma db push) and removes it on teardown.
-      - name: Test
-        run: bun run test
-
-  # ISSUE-004 req 4: boot the built server and prove every Phase A warm
-  # target answers 2xx (lint+types green has shipped 500s before). Mirrors
-  # scripts/load-validate.sh's route list verbatim (the script itself is
-  # never edited). AI turns are excluded — no provider keys in CI (D18b).
-  #
-  # Session note: /api/auth/demo-login is HARD-BLOCKED in production
-  # (route guard `IS_PROD || !DEMO_MODE` — F-03, and that block is itself a
-  # tested invariant we will not circumvent). The smoke therefore logs in
-  # with the seeded demo credentials via the real /api/auth/login surface,
-  # falling back to demo-login only when it is reachable (non-prod runtime).
-  e2e-smoke:
-    runs-on: ubuntu-latest
-    needs: verify
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
-
-      - name: Cache bun installs
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            bun-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Prisma generate
-        run: bun run db:generate
-
-      - name: Build
-        run: bun run build
-        env:
-          DATABASE_URL: file:./smoke.db
-          DEMO_MODE: "false"
-
-      # Throwaway SQLite for the smoke run (schema + demo users, incl. the
-      # public-demo widget agent and demo@wasil.ai/demo1234).
       - name: Prepare smoke database
         run: |
           bun run db:push
@@ -231,8 +168,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-logs-${{ github.sha }}
-          path: |
-            smoke-server.log
-            smoke-cookies.txt
+          path: smoke-server.log
           retention-days: 7
           if-no-files-found: ignore
