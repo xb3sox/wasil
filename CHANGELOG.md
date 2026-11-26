@@ -14,6 +14,18 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **A11y R2 sweep + focus-trap audit (ISSUE-107 P3-6):** full axe-core
+  matrix re-run (light + dark, 14 surfaces) — 4 violation classes found and
+  fixed, re-scanned 0/0 everywhere; all 6 app sheets pass the focus-trap
+  audit (initial focus in · 15 Tabs trapped · Escape closes · focus
+  returns); icon sweep 0 unnamed. Fixes: landing usage-chart wrapper
+  `aria-hidden-focus`; inbox status segment critical dangling
+  `aria-controls` (Tabs with no content → shared FilterChips primitive,
+  radiogroup semantics + new `itemClassName` compact prop); sidebar
+  org-switcher/user-menu `label-content-name-mismatch` (name-from-content
+  when the identity is visible, label only on the icon rail); ErrRetry +
+  KPI DeltaChip `color-contrast` (2.97–4.43:1 → compliant). Results
+  recorded in docs/QUALITY_BASELINE.md §3 (2026-11-27 addendum).
 - **Onboarding truth upgrade (ISSUE-107 P3-1):** `publishWidget` split into
   `publishAgent` (ACTIVE agent exists) and `embedWidget` (real external
   embed). New `Agent.firstEmbeddedAt` column + `POST /api/widget/{publicId}/embed`

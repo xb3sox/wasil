@@ -80,7 +80,7 @@ const DEMO_PERSONAS: { role: string; labelKey: string; icon: React.ComponentType
 
 export function UserMenu() {
   const { t, lang } = useI18n();
-  const { isMobile } = useSidebar();
+  const { isMobile, state } = useSidebar();
   const { resolvedTheme, setTheme } = useTheme();
   const qc = useQueryClient();
   const user = useApp((s) => s.user);
@@ -131,14 +131,18 @@ export function UserMenu() {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            {/* size="lg" + the kit's icon-collapse rule: the rail shows the
-                avatar alone. Named accessible name keeps SR users oriented
-                (ISSUE-101 pattern) since the visible identity is clipped
-                there. */}
+            {/* Label ONLY on the icon rail, where the identity is clipped
+                to zero width (ISSUE-101 pattern). Expanded/mobile: NO
+                aria-label — name comes from content, satisfying WCAG 2.5.3
+                Label-in-Name by construction; a persistent aria-label can't
+                embed the visible text reliably (the avatar initials + name
+                + email spans concatenate without separators and axe
+                word-tokenizes — ISSUE-107 P3-6,
+                label-content-name-mismatch). */}
             <SidebarMenuButton
               size="lg"
               title={user?.name}
-              aria-label={user?.name ? `${t("a11y.userMenu")} — ${user.name}` : t("a11y.userMenu")}
+              aria-label={state === "collapsed" && !isMobile ? t("a11y.userMenu") : undefined}
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
               {/* Shaped pending state — a skeleton circle reads as "loading"

@@ -487,7 +487,11 @@ export function Features() {
                 <span className="sr-only">
                   {`${t("landing.bentoUsageLabel")}: ${fmtNumber(3180, lang)} ${t("landing.bentoUsageOf", { n: fmtNumber(5000, lang) })} · ${t("landing.sampleCaption")}`}
                 </span>
-                <div className="min-w-0" aria-hidden="true">
+                {/* Exposed, not aria-hidden: Recharts' internal tabindex="-1"
+                    layers under aria-hidden trip axe aria-hidden-focus
+                    (ISSUE-128 precedent, kpi-tile). The sr-only span above
+                    carries the chart's accessible description. */}
+                <div className="min-w-0">
                   <ChartContainer config={USAGE_CHART} className="h-24 w-full aspect-auto">
                     <AreaChart data={USAGE_SERIES} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
                       <defs>

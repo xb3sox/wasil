@@ -66,7 +66,7 @@ export function OrgSwitcher({
   onSwitch: (m: MembershipDTO) => void;
 }) {
   const { t, lang } = useI18n();
-  const { isMobile } = useSidebar();
+  const { isMobile, state } = useSidebar();
   const [createOpen, setCreateOpen] = React.useState(false);
   // Plan line (team-switcher grammar): the ACTIVE org's plan rides under the
   // org name; demo workspaces append the honesty chip beside it.
@@ -81,9 +81,17 @@ export function OrgSwitcher({
             {/* size="lg" + the kit's icon-collapse rule: on the rail the button
                 shrinks to the BrandMark tile alone; in the mobile sheet (no
                 collapsible anchor) the full row always shows. */}
+            {/* Label ONLY on the icon rail, where the identity is clipped to
+                zero width (ISSUE-101 pattern). Expanded/mobile: NO aria-label
+                — the name comes from content, which satisfies WCAG 2.5.3
+                Label-in-Name by construction. A persistent aria-label can't
+                embed the visible text reliably: the identity spans
+                concatenate in the DOM without separators ("…للعطورGrowth…")
+                and axe word-tokenizes, so the label breaks token contiguity
+                (ISSUE-107 P3-6, axe 4.14 label-content-name-mismatch). */}
             <SidebarMenuButton
               size="lg"
-              aria-label={t("a11y.switchOrg")}
+              aria-label={state === "collapsed" && !isMobile ? t("a11y.switchOrg") : undefined}
               aria-busy={switchingOrg}
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >

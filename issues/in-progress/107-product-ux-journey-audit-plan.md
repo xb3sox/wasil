@@ -12,9 +12,9 @@ github: ""
 
 > **Status: IN-PROGRESS — Phase 2 approved+shipped; Phase 3 executing (user go-ahead
 > 2026-11-26).** Phase 0 (audit), Phase 1 (fixes + consolidation), Phase 2 (quick wins)
-> are DONE with evidence; Phase 3 rounds 1–2 landed (P3-2, P3-3, P3-1, P3-5) — see the
-> execution records below. Still pending: P3-4 (blocked on ISSUE-027), P3-7 (deferred
-> to the next test window).
+> are DONE with evidence; Phase 3 rounds 1–3 landed (P3-1, P3-2, P3-3, P3-5, P3-6) —
+> see the execution records below. Still pending: P3-4 (blocked on ISSUE-027), P3-7
+> (deferred to the next test window).
 
 ## 1. Audit method & scope (Phase 0 — DONE)
 
@@ -208,3 +208,42 @@ tracker:verify PASS · i18n:check 1917/1917 + help-faq 10/10 paired.
 exit 0 · 693 tests passed / 2 todo (baseline parity) · i18n:check 1920/1920
 + strict-mode ban-list clean + help-faq 10/10 paired · tracker:verify PASS ·
 db:sync-pg:check PASS.
+
+## Execution record — Phase 3 round 3 (2026-11-26/27, "continue" = go)
+
+- **P3-6 A11y R2 sweep — DONE.** Full axe matrix re-run (first since the
+  ISSUE-122/127/128/133 waves) + focus-trap audit of all 6 app sheets;
+  results + fixes recorded in docs/QUALITY_BASELINE.md §3 addendum
+  (2026-11-27). 4 violation classes found → fixed in-pass → re-scanned
+  0/0 light+dark across 14 surfaces:
+  - Landing `aria-hidden-focus` (features-bento usage chart — the
+    ISSUE-128 kpi-tile class struck again) → wrapper exposed.
+  - Inbox `aria-valid-attr-value` **critical** — the ISSUE-127 C1 status
+    Tabs had no TabsContent → dangling aria-controls on every trigger →
+    replaced with the shared FilterChips primitive (radiogroup semantics,
+    same roving-tabindex/arrow-key nav, unifies the 6-view filter
+    grammar; new `itemClassName` prop compacts chips in the narrow pane —
+    default padding wrapped to 5 lines vs tab-era 3–4).
+  - Sidebar `label-content-name-mismatch` (org-switcher + user-menu) —
+    root-caused to axe's word-tokenized Label-in-Name check vs DOM spans
+    that concatenate without separators (plus sandbox Chromium lacking
+    Arabic fonts, so the ligature pixel-check drops Arabic text nodes —
+    the two environments disagree on "visible text") → name-from-content
+    when expanded (rule not applicable; WCAG 2.5.3 by construction),
+    aria-label only when the rail clips the identity.
+  - 2× `color-contrast`: ErrRetry outline Button inheriting
+    text-destructive (4.43:1 @12.8px) → text-foreground; KPI DeltaChip
+    label opacity-75 in tinted chips (2.97–3.13:1 @12px) → full
+    text-muted-foreground.
+  - Focus-trap: all 6 sheets (leads, contacts, appointments, mission,
+    source-preview, inbox mobile details) — initial focus in, 15 Tabs
+  trapped, Escape closes, focus returns. Browser-verified FilterChips
+  interaction (Escalated filters the list; radiogroup a11y tree) with
+  VLM visual QA on the compact layout (screenshots
+  audit/issue-107/p3-6-*.png). Pre-existing non-a11y observation
+  recorded (queue segment overflow <230px, ISSUE-122 vintage).
+
+**Gates (round 3):** lint 0 errors (68 pre-existing warnings) · typecheck
+exit 0 · 693 tests passed / 2 todo (baseline parity) · i18n:check
+1920/1920 + help-faq 10/10 paired · tracker:verify PASS · axe 0
+violations light+dark 14 surfaces · icon sweep 0 unnamed.

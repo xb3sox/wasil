@@ -92,7 +92,12 @@ export function DeltaChip({
       <span dir="ltr" className="shrink-0">
         {`${up ? "+" : flat ? "" : "-"}${num}${suffix}`}
       </span>
-      {delta.label ? <span className="min-w-0 truncate font-normal opacity-75">{delta.label}</span> : null}
+      {/* Label at FULL muted-foreground (no opacity): at 12px inside the
+          tinted chip, opacity-75 tone text measured 2.97–3.13:1 (axe
+          color-contrast fail — ISSUE-107 P3-6). Muted-foreground on the
+          /10 tints and on bg-muted passes in both themes; the chip's
+          colored +num keeps the trend semantics. */}
+      {delta.label ? <span className="min-w-0 truncate font-normal text-muted-foreground">{delta.label}</span> : null}
     </span>
   );
 }

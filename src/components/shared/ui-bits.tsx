@@ -82,12 +82,16 @@ export function FilterChips<V extends string>({
   options,
   label,
   className,
+  itemClassName,
 }: {
   value: V;
   onValueChange: (v: V) => void;
   options: readonly FilterChipOption<V>[];
   label: string;
   className?: string;
+  /** Per-item overrides merged LAST (tailwind-merge wins) — e.g. narrow
+   * panes pass px-2.5 to keep the wrap tight (inbox list pane, P3-6). */
+  itemClassName?: string;
 }) {
   return (
     <ToggleGroup
@@ -106,7 +110,10 @@ export function FilterChips<V extends string>({
         <ToggleGroupItem
           key={o.value}
           value={o.value}
-          className="flex-none min-h-11 rounded-full px-3.5 text-xs font-medium first:rounded-full last:rounded-full data-[variant=outline]:border data-[variant=outline]:border-s data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary sm:min-h-9"
+          className={cn(
+            "flex-none min-h-11 rounded-full px-3.5 text-xs font-medium first:rounded-full last:rounded-full data-[variant=outline]:border data-[variant=outline]:border-s data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary sm:min-h-9",
+            itemClassName,
+          )}
         >
           {o.label}
         </ToggleGroupItem>
@@ -301,7 +308,18 @@ export function ErrRetry({
         <p className="max-w-sm text-sm leading-relaxed text-muted-foreground" dir="auto">
           {errorMessage ?? t("common.errorDesc")}
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={onRetry} className="min-h-11 min-w-28 sm:min-h-8">
+        {/* text-foreground (ISSUE-107 P3-6): the kit outline variant sets no
+            text color, so inside the destructive Alert this button inherited
+            text-destructive (#ce4441 on the light card = 4.43:1 — axe
+            color-contrast fail at 12.8px). The retry action is not a warning
+            label; give it the standard foreground color. */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRetry}
+          className="min-h-11 min-w-28 text-foreground sm:min-h-8"
+        >
           <RotateCcw className="size-3.5" aria-hidden />
           {t("common.retry")}
         </Button>

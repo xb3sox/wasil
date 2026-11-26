@@ -182,6 +182,59 @@ Visual QA (audit/issue-128/): settings tabs light+dark, billing alert
 light+dark, chat header, landing hero — VLM-reviewed intact/aligned;
 impeccable detector: zero detections on all 13 changed files.
 
+**Addendum — 2026-11-27 full re-run (ISSUE-107 P3-6, a11y R2 sweep).**
+First scan post-ISSUE-127/122/133 waves surfaced 4 violation classes; all
+fixed in the same pass, then re-scanned clean:
+
+| Surface | Light (WCAG 2.x A/AA) | Dark |
+|---|---|---|
+| `/` landing · `/login` · `/help` · `/chat/public-demo` | **0** each | **0** each |
+| All 10 dashboard views (`/?view=*`) | **0** each | **0** each |
+| Icon-only button sweep (14 surfaces) | **0** unnamed | — |
+| Focus-trap audit — all 6 app sheets | **pass** (see below) | — |
+
+**Total: 0 critical/serious, light + dark, all surfaces, axe 4.14.**
+Fixes that landed (all in ISSUE-107 P3-6):
+
+- `aria-hidden-focus` (serious, landing): the features-bento usage chart
+  wrapper was `aria-hidden` while Recharts' internal `tabindex="-1"` layers
+  stayed focusable — the exact ISSUE-128 kpi-tile class. Wrapper exposed;
+  the sr-only span above keeps the chart described.
+- `aria-valid-attr-value` (critical, inbox): the ISSUE-127 C1 status
+  segment used kit Tabs with NO TabsContent — every trigger emitted a
+  dangling `aria-controls` idref. Replaced with the shared `FilterChips`
+  primitive (ToggleGroup single = radiogroup semantics + roving tabindex;
+  also unifies the filter grammar with agents/leads/appointments/knowledge/
+  audit; `itemClassName="px-2.5"` keeps the narrow-pane wrap at tab-era
+  height — default padding wrapped to 5 lines in the ~200px pane).
+- `label-content-name-mismatch` (serious, sidebar): org-switcher +
+  user-menu triggers carried aria-labels that cannot embed the visible
+  identity (the DOM spans concatenate without separators — "…للعطورGrowth…"
+  — and axe word-tokenizes, so any composed label breaks token
+  contiguity; sandbox headless Chromium additionally lacks Arabic fonts,
+  so the pixel-ligature check drops Arabic text nodes from visible text,
+  making the two environments disagree). Fix: name-from-content in
+  expanded/mobile (rule no longer applies — WCAG 2.5.3 satisfied by
+  construction), aria-label only when the rail clips the identity to zero
+  width (`state === "collapsed"`).
+- `color-contrast` (serious ×2): ErrRetry's outline Button inherited
+  `text-destructive` from the destructive Alert (4.43:1 at 12.8px) →
+  `text-foreground` (the retry action is not a warning label); KPI
+  DeltaChip label `opacity-75` inside tinted chips (2.97–3.13:1 at 12px) →
+  full `text-muted-foreground` (passes on all /10 tints both themes).
+
+**Focus-trap audit (6 sheets — leads, contacts, appointments, mission
+panel, agent source-preview, inbox mobile details):** each opened via its
+real trigger, initial focus landed inside the sheet content, 15 Tab presses
+never escaped the trap, Escape closed the sheet, and focus returned
+outside. All 6 pass. (Scripted probes were session-temporary and removed;
+runner scripts `axe-audit/axe-auth/icon-sweep` remain the §3 contract.)
+
+Known non-a11y observation (pre-existing, ISSUE-122 vintage, NOT a
+regression): at pane widths < ~230px the inbox queue segment
+(Mine/Unassigned/All) overflows by ~29px (nowrap + shrink-0 buttons);
+fits at the 288–320px design width. Recorded for a future layout pass.
+
 ## 4. Security endpoint triage (ISSUE-012 · re-triage — ISSUE-127)
 
 Every route accepting payloads from callers outside the authenticated

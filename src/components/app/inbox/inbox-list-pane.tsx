@@ -25,8 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Avatar, EmptyState, ErrRetry, Spinner, STATUS_DOT } from "@/components/shared/ui-bits";
+import { Avatar, EmptyState, ErrRetry, FilterChips, Spinner, STATUS_DOT } from "@/components/shared/ui-bits";
 import type { QueueCounts } from "./inbox-api";
 import {
   ChannelBadge, DATE_GROUP_KEYS, LabelDots, PriorityFlag, STATUS_FILTERS, channelLabelKey, contactTitle,
@@ -388,31 +387,28 @@ export function InboxListPane({
           })}
         </div>
 
-        {/* ISSUE-127 C1 — status filter tabs (chatcn SupportTickets pattern):
-            one-tap segmented pills that fully REPLACE the status Select — same
-            STATUS_FILTERS enum, same setStatusF state in InboxView, and the kit
-            Tabs carry roving tabindex + arrow-key navigation, so keyboard a11y
-            matches the Select they replace. Wrapping, not scrolling: the pane
-            is 288–320px and all six bands must stay visible. h-auto! is needed
-            because the kit's group-data-horizontal h-8 wins on specificity —
-            it assumes a single 32px row; flex-none beats the kit's flex-1 so
-            triggers keep natural chip width instead of compressing into one
-            clipped row. Touch targets follow the repo band: 44px <sm, 32px sm+. */}
-        <Tabs value={statusF} onValueChange={(v) => setStatusF(v as StatusFilter)}>
-          <TabsList
-            aria-label={t("inbox.filterStatus")}
-            className="h-auto! w-full flex-wrap justify-start gap-1"
-          >
-            <TabsTrigger value="ALL" className="min-h-11 flex-none px-2.5 text-xs sm:min-h-8">
-              {t("inbox.statusTabAll")}
-            </TabsTrigger>
-            {STATUS_FILTERS.map((s) => (
-              <TabsTrigger key={s} value={s} className="min-h-11 flex-none px-2.5 text-xs sm:min-h-8">
-                {t(`status.${s}`)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        {/* ISSUE-107 P3-6 — status filter: shared FilterChips. The former
+            kit-Tabs segment (ISSUE-127 C1) had NO TabsContent, so every
+            trigger emitted a dangling aria-controls idref (axe
+            aria-valid-attr-value, critical). ToggleGroup(single) keeps the
+            same roving-tabindex + arrow-key navigation with real toggle
+            semantics, and unifies the filter grammar with
+            agents/leads/appointments/knowledge/audit. FilterChips' internal
+            value guard keeps "ALL" sticky — one tap can never deselect to
+            an empty filter. Wrapping, not scrolling: the pane is 288–320px
+            and all six bands must stay visible. */}
+        <FilterChips
+          value={statusF}
+          onValueChange={setStatusF}
+          label={t("inbox.filterStatus")}
+          /* Narrow pane: tighter chip padding keeps the wrap at ~3 lines
+             (default px-3.5 wrapped to 5 in the 288–320px pane — P3-6). */
+          itemClassName="px-2.5"
+          options={[
+            { value: "ALL", label: t("inbox.statusTabAll") },
+            ...STATUS_FILTERS.map((s) => ({ value: s, label: t(`status.${s}`) })),
+          ]}
+        />
         {/* P23 — channel/priority pair. Container-query aware: below the
             @xs container band (~320px — the pane's default 20% at 1440 is
             ~225px) the two triggers stack to a full-width column so their
