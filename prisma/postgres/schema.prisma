@@ -176,6 +176,11 @@ model Agent {
   // open: "HH:MM", close: "HH:MM" }] } } — evaluated in Asia/Riyadh org tz.
   businessHours     String   @default("{}")
   usageLimitMessages Int? // agent-level monthly cap safeguard
+  // ISSUE-107 P3-1: first verified external embed of the widget script
+  // (embed-ping from widget.js; our own origin's live preview is excluded
+  // server-side). Null = never embedded — the onboarding embedWidget step
+  // reads this, never a fabricated "config exists" signal.
+  firstEmbeddedAt   DateTime?
   version            Int      @default(1)
   createdBy          String?
   createdAt          DateTime @default(now())

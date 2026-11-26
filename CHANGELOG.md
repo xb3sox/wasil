@@ -14,6 +14,22 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **Onboarding truth upgrade (ISSUE-107 P3-1):** `publishWidget` split into
+  `publishAgent` (ACTIVE agent exists) and `embedWidget` (real external
+  embed). New `Agent.firstEmbeddedAt` column + `POST /api/widget/{publicId}/embed`
+  embed-ping fired by widget.js on init — same-origin pings (the app's own
+  live preview), no-origin pings, and non-allowlisted origins are never
+  recorded; the stamp is idempotent. Agent-scoped onboarding steps now carry
+  `agentId` so Start deep-links straight into the target agent's tab
+  (playground / publish / widget snippet). Migrations committed for both
+  providers (`1_agent_first_embedded_at`, sqlite + postgres); schema drift
+  proven zero on a scratch DB.
+- **UI terminology glossary (ISSUE-107 P3-5):** `src/lib/i18n/GLOSSARY.md` —
+  the canonical EN⇄AR noun table (workspace/business/brand/agent/…) with
+  rules and registered exceptions; `scripts/i18n-check.ts` bans the
+  workspace-confusable variants (منطقة العمل · المنظمة · المؤسسة · المنشأة)
+  as a mechanical drift guard. Survey evidence recorded: the 19 dicts
+  (1920 keys) already comply — the glossary + guard make it law.
 - **Help search synonyms + ranked haystack (ISSUE-107 P3-2):** every FAQ
   (AR+EN) carries a `syn` synonym field; the in-app Help search now joins
   q+a+syn per-word AND with question-hits ranked first, and the public /help

@@ -662,6 +662,17 @@
     // Public config (prompt starters + white-label flag) — independent of the
     // session handshake, so branding/chips settle even while boot() streams in.
     loadConfig();
+    /* ISSUE-107 P3-1 — embed-ping: one fire-and-forget POST tells the
+       platform this snippet is live on an external page (the server ignores
+       same-origin pings, so the Channels live preview never counts). Simple
+       request — no headers, no body — so no CORS preflight; failures are
+       swallowed: the ping must never break or slow the host page. */
+    try {
+      fetch(API_BASE + "/api/widget/" + PUBLIC_ID + "/embed", {
+        method: "POST",
+        keepalive: true,
+      }).catch(function () {});
+    } catch { /* ancient engines — the embed signal is best-effort */ }
   }
 
   /* ─────────── Pre-chat form (ISSUE-127 C3) ───────────

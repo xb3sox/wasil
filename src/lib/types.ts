@@ -522,6 +522,11 @@ export interface UsageRecordDTO {
 export interface OnboardingStep {
   key: string;
   done: boolean;
+  /** ISSUE-107 P3-1: best deep-link target for agent-scoped steps — the
+   * earliest DRAFT agent (falling back to the earliest non-archived one).
+   * Null when the org has no agent yet; the UI falls back to the org-wide
+   * view (with several agents, one specific pick would be a guess). */
+  agentId?: string | null;
 }
 
 export interface AnalyticsRange {

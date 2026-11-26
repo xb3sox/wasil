@@ -1,4 +1,7 @@
 "use client";
+// Terminology law: every user-facing noun's canonical EN⇄AR pairing lives in
+// ./GLOSSARY.md (ISSUE-107 P3-5) — new copy must follow it; scripts/
+// i18n-check.ts bans the confusables mechanically.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { core } from "./dicts/core";

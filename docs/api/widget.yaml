@@ -258,6 +258,29 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /api/widget/{publicId}/embed:
+    post:
+      operationId: widgetEmbedPing
+      tags: [widget]
+      summary: Widget embed-ping (ISSUE-107 P3-1)
+      description: |
+        Fire-and-forget POST sent once by widget.js on init. The first
+        verified EXTERNAL page load stamps `Agent.firstEmbeddedAt` — the
+        real data source behind the onboarding `embedWidget` step. Truth
+        gates: same-origin pings (the app's own live preview), pings with
+        no Origin+Referer (non-browser), and origins outside a configured
+        allowlist are all answered 204 without recording. Idempotent —
+        once stamped, further pings never write. Bounded per IP (30/min).
+        Always 204 with no body so the ping can never spam a customer
+        console with errors.
+      parameters:
+        - $ref: "#/components/parameters/publicId"
+      responses:
+        "204":
+          description: |
+            Always (recorded or skipped — indistinguishable by design; the
+            ping carries no secrets worth probing).
+
 components:
   parameters:
     publicId:

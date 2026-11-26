@@ -34,10 +34,15 @@ export const onboarding = {
           desc: "أرسل رسالة تجريبية وتأكد أن الردود تناسب أسلوب عملك قبل الانطلاق.",
           cta: "فتح ساحة التجربة",
         },
-        publishWidget: {
+        publishAgent: {
           title: "انشر وكيلك",
-          desc: "فعّل الوكيل ليعمل على موقعك — ستجد رمز التثبيت جاهزًا بعد التفعيل.",
+          desc: "فعّل الوكيل من صفحته ليبدأ العمل — النشر خطوة واحدة ولا يحتاج رمزًا.",
           cta: "نشر الوكيل",
+        },
+        embedWidget: {
+          title: "ثبّت الويدجت على موقعك",
+          desc: "انسخ رمز التثبيت من تبويب «الويدجت» وأضفه في موقعك — تُكتمل الخطوة تلقائيًا عند أول تحميل حقيقي خارجي.",
+          cta: "نسخ رمز التثبيت",
         },
         connectWhatsapp: {
           title: "اربط واتساب للأعمال",
@@ -87,10 +92,15 @@ export const onboarding = {
           desc: "Send a test message and check the replies fit your business before going live.",
           cta: "Open playground",
         },
-        publishWidget: {
+        publishAgent: {
           title: "Publish your agent",
-          desc: "Set the agent active so it can serve on your website — the install snippet is ready right after.",
+          desc: "Activate the agent from its page — publishing is one click and needs no code.",
           cta: "Publish agent",
+        },
+        embedWidget: {
+          title: "Embed the widget on your site",
+          desc: "Copy the install snippet from the Widget tab and add it to your site — this step completes itself on the first real external load.",
+          cta: "Copy install snippet",
         },
         connectWhatsapp: {
           title: "Connect WhatsApp Business",

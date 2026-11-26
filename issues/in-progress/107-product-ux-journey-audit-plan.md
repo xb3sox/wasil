@@ -12,9 +12,9 @@ github: ""
 
 > **Status: IN-PROGRESS — Phase 2 approved+shipped; Phase 3 executing (user go-ahead
 > 2026-11-26).** Phase 0 (audit), Phase 1 (fixes + consolidation), Phase 2 (quick wins)
-> are DONE with evidence; Phase 3 decision-free items landed this round — see the
-> execution records below. Still pending: P3-1 (design decision), P3-4 (blocked on
-> ISSUE-027), P3-5, P3-7 (deferred to the next test window).
+> are DONE with evidence; Phase 3 rounds 1–2 landed (P3-2, P3-3, P3-1, P3-5) — see the
+> execution records below. Still pending: P3-4 (blocked on ISSUE-027), P3-7 (deferred
+> to the next test window).
 
 ## 1. Audit method & scope (Phase 0 — DONE)
 
@@ -157,11 +157,54 @@ i18n parity clean.
   selector bug in the /help search script was disproven by char-code
   inspection — the `[h` was eaten by ANSI-aware rendering. No change made.
 
-**Remaining Phase 3:** P3-1 onboarding truth upgrade (needs a design
-decision on the embed signal — widget-config existence vs embed-ping),
-P3-4 pricing ADR (blocked on ISSUE-027 PSP), P3-5 i18n terminology
-glossary unification (large copy wave), P3-7 test-pins (explicitly deferred
-per sandbox no-test-code instruction; first items of the next test window).
+**Remaining Phase 3:** P3-4 pricing ADR (blocked on ISSUE-027 PSP), P3-7
+test-pins (explicitly deferred per sandbox no-test-code instruction; first
+items of the next test window).
 
-**Gates:** lint 0 errors · typecheck clean · 693 tests passed ·
+**Gates (round 1):** lint 0 errors · typecheck clean · 693 tests passed ·
 tracker:verify PASS · i18n:check 1917/1917 + help-faq 10/10 paired.
+
+## Execution record — Phase 3 round 2 (2026-11-26, "continue" = go)
+
+- **P3-1 Onboarding truth upgrade — DONE.** Design decision: the embed
+  signal is an **embed-ping** (real evidence the snippet loaded on an
+  external page), not "widget config exists" (always true — `widgetConfig`
+  defaults `{}`). Shipped:
+  - `Agent.firstEmbeddedAt DateTime?` (+ migration `1_agent_first_embedded_at`
+    for BOTH providers; scratch-DB `migrate deploy` → `migrate diff` = zero
+    drift; live DB got the additive push, no data loss; `db:sync-pg:check`
+    PASS).
+  - `POST /api/widget/{publicId}/embed` — 204-only fire-and-forget ping.
+    Six truth gates browser/curl-verified: no-Origin skip · same-origin skip
+    (incl. a REAL widget.js inject on our own origin — skipped, timestamp
+    unmoved) · foreign-Origin record · idempotent re-ping · allowlist
+    enforcement (disallowed origin skipped, allowed origin recorded) ·
+    rate-limited. widget.js fires the ping once in `init()` (simple request,
+    no preflight, failures swallowed). Contract documented in
+    `docs/api/widget.yaml`.
+  - Steps split: `publishAgent` (ACTIVE count) + `embedWidget`
+    (firstEmbeddedAt exists); `testAgent`/`publishAgent` carry `agentId`
+    (earliest DRAFT, else earliest non-archived); `embedWidget` carries the
+    sole ACTIVE agent's id (null with several — a per-agent snippet pick
+    would be a guess; the org Channels view has the selector fallback).
+  - Checklist Start deep-links verified in-browser EN+AR: playground CTA →
+    `?view=agent-detail&agent=<id>` with the Playground tab selected; embed
+    CTA (multi-agent case) → org Channels view with the live snippet. The
+    step flips to done end-to-end after a verified external ping. Zero
+    console/page errors; screenshots `audit/issue-107/p3-1-*.png`.
+- **P3-5 i18n terminology unification — DONE.** Survey of all 19 dicts
+  (1920 keys): workspace is 39/39 the مساحة family, business nouns are all
+  النشاط التجاري family, brand is علامة family (one registered exception:
+  the widget white-label toggle «إخفاء العلامة»), agent 156× وكيل / 0× بوت,
+  0× دردشة — the A18 bridge WAS the unification in practice. Deliverable is
+  the LAW: `src/lib/i18n/GLOSSARY.md` (canonical EN⇄AR table + rules +
+  exceptions + survey evidence) + a mechanical drift guard: the i18n-check
+  ban-list now fails on the workspace confusables (منطقة العمل · المنظمة ·
+  المؤسسة · المنشأة) under `--strict`; legal pages surveyed — no
+  false-positive surface. Pointer comments wired at `i18n/index.tsx` and the
+  checker header.
+
+**Gates (round 2):** lint 0 errors (68 pre-existing warnings) · typecheck
+exit 0 · 693 tests passed / 2 todo (baseline parity) · i18n:check 1920/1920
++ strict-mode ban-list clean + help-faq 10/10 paired · tracker:verify PASS ·
+db:sync-pg:check PASS.

@@ -9,6 +9,9 @@
  *
  * Exit codes: 0 = parity clean · 1 = missing/extra keys (or --strict ban hits).
  * Usage: bun scripts/i18n-check.ts [--strict]
+ *
+ * Terminology law: canonical EN⇄AR nouns live in src/lib/i18n/GLOSSARY.md
+ * (ISSUE-107 P3-5); the BANNED list below is its mechanical drift guard.
  */
 import { core } from "../src/lib/i18n/dicts/core";
 import { marketing } from "../src/lib/i18n/dicts/marketing";
@@ -75,7 +78,18 @@ function flatten(obj: Dict, prefix = "", out: Set<string> = new Set()): Set<stri
   return out;
 }
 
-const BANNED = ["دردشة", "بوت"] as const;
+// ISSUE-107 P3-5 glossary drift guard: workspace/business/brand confusables
+// must stay at zero (see src/lib/i18n/GLOSSARY.md). دوام-adjacent legal copy
+// was surveyed — no false-positive surface exists in the dict tree.
+const BANNED = [
+  "دردشة",
+  "بوت",
+  // workspace confusables (canonical: مساحة العمل)
+  "منطقة العمل",
+  "المنظمة",
+  "المؤسسة",
+  "المنشأة",
+] as const;
 
 function scanBanList(lang: Lang, dict: Dict): string[] {
   const hits: string[] = [];

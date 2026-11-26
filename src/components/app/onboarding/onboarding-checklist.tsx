@@ -49,13 +49,16 @@ import { SectionCard } from "@/components/shared/ui-bits";
 import { MIN_ROLE_BY_VIEW } from "@/components/app/shell/nav-config";
 
 /** Step key (from /api/onboarding) → navigation target + the agent-detail tab
- * used when the workspace has EXACTLY ONE agent (with several, picking one
- * for the user would be a guess — the org-wide view lets them choose). */
+ * used when a specific agent is known. ISSUE-107 P3-1: the API now carries
+ * step.agentId itself (earliest DRAFT for test/publish; sole ACTIVE for
+ * embed) — the UI falls back to the sole-agent case, then the org-wide view
+ * (with several candidates, picking one for the user would be a guess). */
 const STEP_META: Record<string, { target: View; agentTab?: string }> = {
   createAgent: { target: "agents" },
   addKnowledge: { target: "knowledge", agentTab: "knowledge" },
   testAgent: { target: "agents", agentTab: "playground" },
-  publishWidget: { target: "channels", agentTab: "channels" },
+  publishAgent: { target: "agents", agentTab: "overview" },
+  embedWidget: { target: "channels", agentTab: "channels" },
   connectWhatsapp: { target: "channels" },
   inviteTeam: { target: "settings" },
 };
@@ -191,7 +194,9 @@ function OnboardingCard({ orgId }: { orgId: string }) {
     setDoneAck(true);
   };
 
-  /** CTA navigation — the app's view-switch mechanism (store navigate()). */
+  /** CTA navigation — the app's view-switch mechanism (store navigate()).
+   * Agent deep-link resolution order (P3-1): the step's own API-provided
+   * agentId → the workspace's sole agent → the org-wide view. */
   const startStep = (key: string) => {
     if (key === "createAgent") {
       navigate("agents");
@@ -200,8 +205,10 @@ function OnboardingCard({ orgId }: { orgId: string }) {
     }
     const meta = STEP_META[key];
     if (!meta) return;
-    if (soleAgent && meta.agentTab) {
-      navigate("agent-detail", { agentId: soleAgent.id, agentTab: meta.agentTab });
+    const stepAgentId = steps.find((s) => s.key === key)?.agentId ?? null;
+    const deepLinkAgent = stepAgentId ?? (soleAgent?.id ?? null);
+    if (deepLinkAgent && meta.agentTab) {
+      navigate("agent-detail", { agentId: deepLinkAgent, agentTab: meta.agentTab });
       return;
     }
     navigate(meta.target);
