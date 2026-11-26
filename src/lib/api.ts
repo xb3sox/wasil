@@ -101,9 +101,12 @@ function authHeaders(): Record<string, string> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  // FormData bodies must NOT get a JSON content-type — the browser sets the
+  // multipart boundary itself (ISSUE-015 file uploads).
+  const isForm = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const res = await fetch(path, {
     ...init,
-    headers: { "content-type": "application/json", ...authHeaders(), ...(init?.headers ?? {}) },
+    headers: { ...(isForm ? {} : { "content-type": "application/json" }), ...authHeaders(), ...(init?.headers ?? {}) },
   });
   let body: unknown = null;
   try {
@@ -126,6 +129,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const post = <T,>(path: string, data?: unknown) =>
   request<T>(path, { method: "POST", body: data === undefined ? undefined : JSON.stringify(data) });
+// ISSUE-015 — multipart POST for file uploads (content-type inferred by fetch).
+const postForm = <T,>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form });
 const patch = <T,>(path: string, data?: unknown) =>
   request<T>(path, { method: "PATCH", body: data === undefined ? undefined : JSON.stringify(data) });
 const del = <T,>(path: string) => request<T>(path, { method: "DELETE" });
@@ -376,6 +381,12 @@ export const api = {
       post<KnowledgeSourceDTO>("/api/knowledge/text", data),
     addFaq: (data: { question: string; answer: string; agentId?: string }) => post<KnowledgeSourceDTO>("/api/knowledge/faq", data),
     addUrl: (data: { url: string; agentId?: string; crawl?: boolean }) => post<KnowledgeSourceDTO>("/api/knowledge/url", data),
+    uploadFile: (file: File, agentId?: string) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (agentId) fd.append("agentId", agentId);
+      return postForm<KnowledgeSourceDTO>("/api/knowledge/upload", fd);
+    },
     get: (id: string) => get<KnowledgeSourceDTO & { chunks?: { id: string; idx: number; content: string }[] }>(`/api/knowledge/${id}`),
     reprocess: (id: string) => post<KnowledgeSourceDTO>(`/api/knowledge/${id}/reprocess`),
     /** Admin maintenance: re-embeds chunks stamped with an outdated embedding model. */

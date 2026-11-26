@@ -24,7 +24,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-134`.** Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files (pre-131 digest log frozen at `docs/archive/CHANGELOG.md`), and the pre-slim digest blob is retrievable at commit 41294c5.
+- **Next free ID: `ISSUE-135`** (ISSUE-134 = repo slimming, recorded in CHANGELOG/.gitignore without a tracker file). Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files (pre-131 digest log frozen at `docs/archive/CHANGELOG.md`), and the pre-slim digest blob is retrievable at commit 41294c5.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
 ## Frontmatter schema (every file, no exceptions)
@@ -84,6 +84,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
 | ISSUE-132 | closed | 132-docs-core-consolidation-round-2.md | Docs core-consolidation round 2: root SECURITY absorbs THREAT_MODEL (§1–8 preserved), QUALITY_BASELINE +§7 observability, runbooks/ 7→1 RUNBOOKS.md, CONTRIBUTING→README (anchor kept), TASKS frozen to archive (supersedes D39 keep clause), 11 originals archived, ~50 live refs re-pointed | EP1 | medium | ISSUE-131 |
+| ISSUE-134 | closed | 134-repo-slimming.md | Repo slimming — audit evidence policy: 160 bulk captures untracked (~28MB, kept on disk), /audit/*.png + inspiration/ gitignored, curated evidence (final-qa, issue-128, mission-110) stays; D28 exemption superseded; tracked 40MB → 10.9MB | EP1 | medium | — |
 | ISSUE-133 | open | 133-global-brand-transformation.md | Global brand transformation — The Living Instrument: Living Console hero (real SSE ask input), night band, product truth band, calibration motion; P1-P15 landed (P9-P15 round history + commit hashes in the issue file; latest: P13 design-system sweep, P14 hero background, P15 links/journeys audit); V2 video + approval-gated items remain | EP8 | high | — |
 | ISSUE-131 | closed | 131-docs-core-merge-pass.md | Docs core-merge pass: CONSTITUTION absorbs DoD (§7) + honesty law (A11), THREAT_MODEL §8 embed policy, OBSERVABILITY merge, QUALITY_BASELINE consolidates 5 audit docs (appendable addenda for 127/128), single root CHANGELOG (192KB digest log frozen to archive), DECISIONS flattened + D39, 10 originals archived, ~35 live refs re-pointed | EP1 | medium | ISSUE-129 |
 | ISSUE-130 | closed | 130-docs-naming-organization-pass.md | Docs naming + organization pass: 18 live docs renamed to UPPERCASE_SNAKE (git mv, case-only), docs/README.md = single docs-map index (README table slims to pointer), dead docs/issues tombstone deleted, every live path ref updated (AGENTS, README, scripts, src comments, ci.yml, perf-budgets.json, open issues, DECISIONS, state AG-1); archive/yaml/tracker excluded by contract | EP1 | medium | ISSUE-129 |
@@ -153,8 +154,8 @@ the authoritative status list (re-verified line-by-line against the folders in I
 | ISSUE-011 | closed | 011-security-md-dependabot.md | SECURITY.md + Dependabot | EP3 | high | — |
 | ISSUE-012 | closed | 012-webhook-signature-replay-audit.md | Webhook audit + replay tolerance: endpoint triage now in QUALITY_BASELINE §4 (86 routes triaged, zero unverified mutation, raw-body rule), WhatsApp… | EP3 | critical | — |
 | ISSUE-013 | closed | 013-session-auth-hardening.md | Session/auth hardening review — closed | EP3 | high | — |
-| ISSUE-014 | open | 014-postgres-migrations.md | Prisma migrations baseline + Postgres path | EP4 | high | — |
-| ISSUE-015 | open | 015-object-storage-knowledge.md | Object storage for knowledge files | EP4 | medium | ISSUE-014 |
+| ISSUE-014 | closed | 014-postgres-migrations.md | Prisma migrations baseline + Postgres path (D41): committed sqlite+pg baselines (migrate diff --from-empty, offline), generated pg twin schema + drift gate (db:sync-pg:check), sqlite leg proven on scratch DB (deploy + zero-drift), data script dry-run 27 tables/842 rows, docker-compose pg, db:push demoted; pg deploy/copy legs executed-in-CI | EP4 | high | — |
+| ISSUE-015 | closed | 015-object-storage-knowledge.md | Object storage for knowledge files (D42): storage interface local (default, ./data/storage) | s3 (zero-dep SigV4+fetch), /api/knowledge/upload with server-side 10MB/type limits + unpdf/mammoth extraction, FILE tab restored (AR+EN), delete cleans objects idempotently, migrate-storage checksum-verified; browser E2E green, s3 leg executed-in-CI | EP4 | medium | ISSUE-014 |
 | ISSUE-016 | closed | 016-backup-restore-runbook.md | Backup/restore runbook + drill: scripts/backup.sh (VACUUM INTO snapshot + secret bundle + sha256 manifest, 43 ms) + restore.sh (refuse-live-DB guard… | EP4 | high | — |
 | ISSUE-017 | closed | 017-multi-instance-state-audit.md | Multi-instance shared-state audit: docs/archive/multi-instance-audit.md (archived ISSUE-114; state inventory, single-instance assumptions, scale-out… | EP4 | medium | ISSUE-010 |
 | ISSUE-018 | closed | 018-structured-logging-request-ids.md | Structured logging + request IDs | EP5 | high | — |
@@ -279,5 +280,5 @@ the authoritative status list (re-verified line-by-line against the folders in I
 - Redis limiter under real load is UNVERIFIED — exercised by ISSUE-010 verification.
 - Docker runtime hardening (ISSUE-034) is verifiable only in CI/local-docker, not this sandbox.
 - OpenAPI (ISSUE-033) will drift unless regenerated on route changes — mitigate via a CI check in ISSUE-004.
-- Postgres migration (ISSUE-014) needs a real staging environment beyond compose.
+- Postgres migration (ISSUE-014 CLOSED): the pg deploy + sqlite→pg data-copy legs still need a real staging/CI run beyond compose (sandbox has no Docker) — the compose file + scripts are ready.
 - Backlog completion ≠ production readiness — the gate is ISSUE-036.

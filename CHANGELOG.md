@@ -13,6 +13,28 @@ and per issue.
 
 ## [Unreleased]
 
+### Added
+- **Prisma migrations baseline + Postgres path (ISSUE-014, D41):** committed
+  migration baselines for both providers (`prisma/migrations/` sqlite — proven
+  exact on a scratch DB: deploy + zero-drift diff; `prisma/postgres/migrations/`
+  postgresql — offline `migrate diff`, executed-in-CI leg), a generated pg twin
+  schema with a byte-exact drift gate (`db:sync-pg` / `db:sync-pg:check`),
+  `docker-compose.yml` (local Postgres), and a re-runnable verified-count data
+  migration (`db:migrate-sqlite-to-pg`, dry-run: 27 tables / 842 rows on the
+  live dev DB). New scripts: `db:deploy` · `db:migrate:pg` · `db:deploy:pg` ·
+  `db:generate:pg` · `db:sync-pg(:check)` · `db:migrate-sqlite-to-pg`. SQLite
+  stays the sandbox/dev default — local DX unchanged.
+- **Object storage for knowledge files (ISSUE-015, D42):** storage interface
+  (`local` default under gitignored `./data/storage` · `s3` via a
+  zero-dependency SigV4+fetch client — AWS/MinIO/R2, aws-sdk stays out), the
+  previously-missing `POST /api/knowledge/upload` (AGENT_MANAGER guard, shared
+  rate bucket, server-enforced 10MB + TXT/MD/PDF/DOCX allowlist, extraction
+  via unpdf/mammoth on a sacrificial buffer, quota-failure orphan cleanup),
+  the FILE tab restored in the add-source dialog (AR+EN, i18n 1917=1917),
+  DB-first source deletion that idempotently removes the stored object, and a
+  checksum-verified `db:migrate-storage` local→s3 copy script. Browser E2E
+  green end-to-end; s3 leg executed-in-CI (no endpoint in sandbox).
+
 ### Changed
 - **Repo slimming — audit evidence policy (ISSUE-134):** untracked 28MB of
   process screenshots from git (156 loose `audit/*.png` captures +
@@ -159,9 +181,11 @@ commit history (full per-round detail in the frozen
 ### Known gaps (tracked, not hidden)
 - Production readiness gate (ISSUE-036) is intentionally red until external
   blockers land: live PSP (ISSUE-027), ZATCA e-invoicing (ISSUE-028), PDPL
-  (ISSUE-029), production WhatsApp (ISSUE-030), Postgres migrations
-  (ISSUE-014), container hardening (ISSUE-034).
-- Docker image runs as root with `prisma db push --accept-data-loss` on
-  boot — owned by ISSUE-034, referenced here for honesty.
+  (ISSUE-029), production WhatsApp (ISSUE-030). Postgres migrations
+  (ISSUE-014) and object storage (ISSUE-015) landed; their pg/s3 legs still
+  need one executed CI run (no Docker in the sandbox).
+- `db:push --accept-data-loss` is demoted to a throwaway-dev shortcut (kept
+  by name for the CI globalSetup + Dockerfile BOOTSTRAP_DB emergency path);
+  `db:migrate` / `db:deploy` are the documented workflow (D41).
 
 [Unreleased]: https://github.com/wasil-ai/wasil-ai/compare/v0.0.0...HEAD

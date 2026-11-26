@@ -11,15 +11,20 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/shared/ui-bits";
+import { FileUp } from "lucide-react";
 
-// ARCH-01: the FILE tab is gone — /api/knowledge/upload does not exist yet
-// (ISSUE-015); URL / TEXT / FAQ remain fully working.
-export type AddKind = "url" | "text" | "faq";
+// ARCH-01 note resolved: the FILE tab is back — /api/knowledge/upload now
+// exists (ISSUE-015) with server-side limits + object storage behind env.
+export type AddKind = "url" | "text" | "faq" | "file";
 
 // Server zod cap for text sources (mirrored for the live counter).
 const TEXT_MAX = 400_000;
+// Client-side mirrors of the server limits (src/lib/server/extract.ts) — UX
+// only; the route re-validates authoritatively.
+const FILE_MAX = 10 * 1024 * 1024;
+const FILE_EXTS = ["txt", "md", "pdf", "docx"];
 
-/** Add-source dialog — one Dialog, dynamic body per kind (URL / TEXT / FAQ). */
+/** Add-source dialog — one Dialog, dynamic body per kind (URL / TEXT / FAQ / FILE). */
 export function AddSourceDialog({
   kind,
   onClose,
@@ -29,6 +34,8 @@ export function AddSourceDialog({
   textBusy,
   onFaq,
   faqBusy,
+  onFile,
+  fileBusy,
 }: {
   kind: AddKind | null;
   onClose: () => void;
@@ -38,6 +45,8 @@ export function AddSourceDialog({
   textBusy: boolean;
   onFaq: (question: string, answer: string) => void;
   faqBusy: boolean;
+  onFile: (file: File) => void;
+  fileBusy: boolean;
 }) {
   const { t, lang } = useI18n();
   const [url, setUrl] = React.useState("");
@@ -49,6 +58,12 @@ export function AddSourceDialog({
   const [text, setText] = React.useState("");
   const [question, setQuestion] = React.useState("");
   const [answer, setAnswer] = React.useState("");
+  const [file, setFile] = React.useState<File | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const fileExt = file ? (file.name.toLowerCase().split(".").pop() ?? "") : "";
+  const fileTooLarge = !!file && file.size > FILE_MAX;
+  const fileUnsupported = !!file && !FILE_EXTS.includes(fileExt);
+  const fileError = fileTooLarge ? t("agents.smFileTooLarge") : fileUnsupported ? t("agents.smFileUnsupported") : null;
 
   const normalizeUrl = (raw: string) => (/^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(raw) ? raw : `https://${raw}`);
   const urlValid = isValidHttpUrl(normalizeUrl(url.trim()));
@@ -63,13 +78,16 @@ export function AddSourceDialog({
       setText("");
       setQuestion("");
       setAnswer("");
+      setFile(null);
     }
   }, [kind]);
 
-  const busy = kind === "url" ? urlBusy : kind === "text" ? textBusy : faqBusy;
-  const titleKey = kind === "url" ? "agents.smDialogTitleUrl" : kind === "text" ? "agents.smDialogTitleText" : "agents.smDialogTitleFaq";
+  const busy = kind === "url" ? urlBusy : kind === "text" ? textBusy : kind === "faq" ? faqBusy : fileBusy;
+  const titleKey =
+    kind === "url" ? "agents.smDialogTitleUrl" : kind === "text" ? "agents.smDialogTitleText" : kind === "faq" ? "agents.smDialogTitleFaq" : "agents.smDialogTitleFile";
   // Real per-kind description — one generic sr-only line fit none of the bodies.
-  const descKey = kind === "url" ? "agents.smAddDescUrl" : kind === "text" ? "agents.smAddDescText" : "agents.smAddDescFaq";
+  const descKey =
+    kind === "url" ? "agents.smAddDescUrl" : kind === "text" ? "agents.smAddDescText" : kind === "faq" ? "agents.smAddDescFaq" : "agents.smAddDescFile";
 
   const submit = () => {
     if (!kind) return;
@@ -86,6 +104,11 @@ export function AddSourceDialog({
     if (kind === "text") {
       if (!title.trim() || !text.trim()) return;
       onText(title.trim(), text.trim());
+      return;
+    }
+    if (kind === "file") {
+      if (!file || fileError) return;
+      onFile(file);
       return;
     }
     if (!question.trim() || !answer.trim()) return;
@@ -172,6 +195,41 @@ export function AddSourceDialog({
           </div>
         ) : null}
 
+        {kind === "file" ? (
+          <div className="flex flex-col gap-3">
+            <Label htmlFor="sm-file-input">{t("agents.knFileLabel")}</Label>
+            <input
+              ref={fileInputRef}
+              id="sm-file-input"
+              type="file"
+              accept=".txt,.md,.pdf,.docx"
+              className="sr-only"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-center transition-colors hover:bg-muted/40"
+              aria-describedby="sm-file-hint"
+            >
+              <FileUp className="size-5 text-muted-foreground" aria-hidden />
+              {file ? (
+                <span className="max-w-full truncate text-sm font-medium" dir="ltr">{file.name}</span>
+              ) : (
+                <span className="text-sm text-muted-foreground">{t("agents.smFilePick")}</span>
+              )}
+              {file ? (
+                <span className="text-xs tabular-nums text-muted-foreground">{fmtNumber(Math.ceil(file.size / 1024), lang)} KB</span>
+              ) : null}
+            </button>
+            {fileError ? (
+              <p className="text-xs text-destructive" role="alert">{fileError}</p>
+            ) : (
+              <p id="sm-file-hint" className="text-xs text-muted-foreground">{t("agents.smFileHint")}</p>
+            )}
+          </div>
+        ) : null}
+
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
             {t("common.cancel")}
@@ -180,7 +238,13 @@ export function AddSourceDialog({
             type="submit"
             disabled={
               busy ||
-              (kind === "url" ? showUrlError || url.trim().length < 4 : kind === "text" ? !title.trim() || !text.trim() : !question.trim() || !answer.trim())
+              (kind === "url"
+                ? showUrlError || url.trim().length < 4
+                : kind === "text"
+                  ? !title.trim() || !text.trim()
+                  : kind === "file"
+                    ? !file || !!fileError
+                    : !question.trim() || !answer.trim())
             }
           >
             {busy ? <Spinner /> : null}

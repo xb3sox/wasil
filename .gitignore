@@ -36,7 +36,7 @@ server.log
 *.db-journal
 *.db-wal
 *.db-shm
-upload/
+/upload/
 download/
 .zscripts/*.pid
 .zscripts/*.log
@@ -85,3 +85,6 @@ dev-watchdog.pid
 #              (28MB+ of process artifacts — they live on the QA machine only).
 /audit/*.png
 /audit/inspiration/
+
+# ISSUE-015: local object storage runtime dir (raw knowledge files)
+/data/

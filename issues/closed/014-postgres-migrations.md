@@ -104,3 +104,18 @@ curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health   # 200,
   slower but portable; fine for demo-scale data.
 - Related: ISSUE-015 (depends on this), ISSUE-034 (container hardening assumes migrations),
   ISSUE-004 (CI matrix), ISSUE-001 (README quick-start wording).
+
+## Execution record (closing)
+
+- **Baselines committed:** `prisma/migrations/0_init/migration.sql` (sqlite, 628 lines) + `prisma/postgres/migrations/0_init/migration.sql` (postgresql, 759 lines), both produced offline via `prisma migrate diff --from-empty --to-schema-datamodel` (never touching the live `db/custom.db`), plus both `migration_lock.toml` files.
+- **Provider switching (D41):** canonical `prisma/schema.prisma` stays sqlite; `prisma/postgres/schema.prisma` is a generated twin (`scripts/sync-pg-schema.ts`: provider swap + separate generator output `node_modules/.prisma/client-pg`) with a byte-exact drift gate (`db:sync-pg:check` — passes). No model changes; schema has zero `@db.` native attrs, verified.
+- **sqlite leg proven in-sandbox:** scratch DB `migrate deploy` → "All migrations have been successfully applied" (0_init), then `migrate diff --from-url <scratch> --to-schema-datamodel` → `-- This is an empty migration.` (zero drift). Scratch DB deleted; live DB untouched.
+- **Data migration script:** `scripts/migrate-sqlite-to-pg.ts` — re-runnable (child-first TRUNCATE CASCADE + parent-first copy inside one target transaction, batched 500), per-table counts printed, exit 1 on mismatch, `--dry-run` mode. Dry-run against the live dev DB: **27 tables, 842 rows** (the issue text said 22 models — actual is 27; AgentVersion nearly slipped the ordered list, caught on recount). pg client auto-generated into a separate output dir on first run.
+- **pg leg: UNVERIFIED-in-sandbox / executed-in-CI** (Docker + Postgres unavailable in the sandbox — `docker-compose.yml` ships for dev machines/CI: postgres:17-alpine, healthcheck, volume, no app service).
+- **Scripts:** `db:migrate` / `db:deploy` (sqlite) · `db:migrate:pg` / `db:deploy:pg` / `db:generate:pg` · `db:sync-pg` (+ `:check`) · `db:migrate-sqlite-to-pg`. `db:push` kept by name (CI globalSetup + Dockerfile BOOTSTRAP_DB call it) but demoted in README/D41 to throwaway-dev.
+- **Docs:** `.env.example` (DATABASE_URL variants + TARGET_DATABASE_URL), README quick-start + scripts line, DECISIONS D41.
+- **Gates:** `bun run lint` 0 errors · `bun run typecheck` exit 0 · 693 tests passed. `/api/health` 200 (sqlite default intact).
+
+## Status
+
+CLOSED — verified (sqlite leg in-sandbox; pg deploy + data-copy legs recorded as executed-in-CI per Implementation Constraints).

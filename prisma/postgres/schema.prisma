@@ -1,0 +1,679 @@
+// GENERATED from prisma/schema.prisma by scripts/sync-pg-schema.ts (ISSUE-014, D41).
+// Do not edit — models must stay byte-identical to the canonical schema.
+// Regenerate with: bun run db:sync-pg   Drift gate: bun run db:sync-pg:check
+
+// Wasil AI — واصل AI — Domain Schema (SQLite)
+// JSON fields are stored as String (SQLite limitation) — see src/lib/server/json.ts helpers
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/client-pg"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Identity & Tenancy ─────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  passwordHash  String
+  locale        String    @default("ar") // ar | en
+  emailVerified DateTime? // null = unverified (login allowed; banner prompts verify)
+  totpSecret    String?   // base32 TOTP secret — set only after 2FA enable flow
+  isPlatformAdmin Boolean @default(false) // Wasil staff — platform operations console (never an org role)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sessions              Session[]
+  memberships           Membership[]
+  emailTokens           EmailToken[]
+  leadsAssigned         Lead[]         @relation("LeadAssignee")
+  conversationsAssigned Conversation[] @relation("ConversationAssignee")
+}
+
+// Single-use, hashed email action tokens (verification / password reset).
+// Same trust model as Session: only SHA-256(token) is stored.
+model EmailToken {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String // VERIFY | RESET
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([type, expiresAt])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  // SHA-256 of the opaque token — the raw bearer/cookie token NEVER touches
+  // the database, so a leaked DB file/backups cannot be replayed as live
+  // credentials. Lookup is by hash; raw tokens exist only in cookie/header.
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  // Truncated request User-Agent at session creation (max 200 chars) — feeds
+  // the "signed-in devices" hint (ISSUE-046). Never a secret; may be null.
+  userAgent String?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt]) // per-login lazy sweep deletes expired rows
+}
+
+model Organization {
+  id                  String    @id @default(cuid())
+  name                String
+  slug                String    @unique
+  industry            String?
+  website             String?
+  description         String?
+  plan                String    @default("TRIAL") // TRIAL | STARTER | GROWTH | BUSINESS | ENTERPRISE
+  planActivatedAt     DateTime?
+  trialEndsAt         DateTime? // set at TRIAL signup (14 days); null on paid plans — enforced in chatQuotaViolation
+  suspendedAt         DateTime? // set by platform staff — blocks dashboard access and AI turns
+  locale              String    @default("ar")
+  timezone            String    @default("Asia/Riyadh")
+  currency            String    @default("SAR")
+  dataRetentionDays   Int       @default(180)
+  onboardingDismissed Boolean   @default(false)
+  isDemo              Boolean   @default(false)
+  stripeCustomerId    String? // Stripe customer — set at first checkout
+  stripeSubscriptionId String? // active Stripe subscription — synced by /api/billing/webhook
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  memberships   Membership[]
+  invites       Invite[]
+  agents        Agent[]
+  knowledge     KnowledgeSource[]
+  conversations Conversation[]
+  contacts      Contact[]
+  leads         Lead[]
+  appointments  AppointmentRequest[]
+  usage         UsageRecord[]
+  analytics     AnalyticsEvent[]
+  channels      ChannelConnection[]
+  audits        AuditEvent[]
+  apiKeys       ApiKey[]
+  webhooks      WebhookEndpoint[]
+  cannedResponses CannedResponse[]
+  notifications Notification[]
+  labels        Label[]
+  jobs          Job[]
+  outboxEvents  OutboxEvent[]
+}
+
+model Membership {
+  id        String       @id @default(cuid())
+  userId    String
+  orgId     String
+  role      String       @default("SUPPORT_AGENT") // OWNER | ADMIN | AGENT_MANAGER | SUPPORT_AGENT | VIEWER
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+  @@index([orgId])
+}
+
+model Invite {
+  id        String       @id @default(cuid())
+  orgId     String
+  email     String
+  role      String       @default("SUPPORT_AGENT")
+  // SHA-256 of the raw invite token — hash-at-rest trust model, same policy
+  // as Session/EmailToken/ApiKey. The raw token exists only in the invite
+  // email and the one-time POST /api/team/invite response; the team list
+  // carries a display prefix only.
+  tokenHash String       @unique
+  tokenPrefix String
+  status    String       @default("PENDING") // PENDING | ACCEPTED | REVOKED
+  invitedBy String?
+  createdAt DateTime     @default(now())
+  expiresAt DateTime?    // invite links lapse after 7 days (checked on accept/list)
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  // One live invite per org+email — concurrent re-invites race the check-then-act
+  // guard in /api/team/invite; the constraint arbitrates (P2002 → refresh path).
+  @@unique([orgId, email])
+  @@index([orgId])
+}
+
+// ───────────────────────── Agents ─────────────────────────
+
+model Agent {
+  id                 String   @id @default(cuid())
+  orgId              String
+  publicId           String   @unique // scoped public identifier for widget embed (no secrets)
+  name               String
+  description        String?
+  purpose            String   @default("SUPPORT") // SUPPORT | SALES | APPOINTMENTS | GENERAL
+  status             String   @default("DRAFT") // DRAFT | ACTIVE | PAUSED | ARCHIVED
+  defaultLanguage    String   @default("ar")
+  tone               String   @default("PROFESSIONAL") // PROFESSIONAL | FRIENDLY | CONCISE | SAUDI
+  responseLength     String   @default("BALANCED") // CONCISE | BALANCED | DETAILED
+  greeting           String?
+  instructions       String?
+  escalationRules    String?
+  model              String   @default("auto") // provider abstraction; "auto" = platform default
+  temperature        Float    @default(0.4)
+  dataCapture        String   @default("{}") // JSON: fields config
+  actions            String   @default("{}") // JSON: {captureLead, appointmentBooking, appointmentServices[], escalateOnUnknown}
+  widgetConfig       String   @default("{}") // JSON: {color, position, welcomeMessage, displayName}
+  allowedOrigins     String   @default("[]") // JSON array of origins; empty = allow all
+  // ISSUE-127 C2: business-hours gate (JSON; "{}" = always-on, the product's
+  // default promise). Shape: { enabled, awayMessage, days: { "0".."6": [{
+  // open: "HH:MM", close: "HH:MM" }] } } — evaluated in Asia/Riyadh org tz.
+  businessHours     String   @default("{}")
+  usageLimitMessages Int? // agent-level monthly cap safeguard
+  version            Int      @default(1)
+  createdBy          String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  org             Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  versions        AgentVersion[]
+  knowledge       KnowledgeSource[]
+  conversations   Conversation[]
+  usage           UsageRecord[]
+  analyticsEvents AnalyticsEvent[]
+
+  @@index([orgId, status])
+}
+
+model AgentVersion {
+  id          String   @id @default(cuid())
+  agentId     String
+  version     Int
+  snapshot    String // JSON configuration snapshot
+  publishedAt DateTime @default(now())
+  agent       Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  // Arbitrates concurrent publishes: both readers of version N try to insert N+1;
+  // the loser gets P2002 and retries instead of silently duplicating a snapshot.
+  @@unique([agentId, version])
+  @@index([agentId])
+}
+
+// ───────────────────────── Knowledge & RAG ─────────────────────────
+
+model KnowledgeSource {
+  id              String    @id @default(cuid())
+  orgId           String
+  agentId         String?
+  type            String // URL | FAQ | TEXT (creatable today; PDF/DOCX/file types reserved for ISSUE-015)
+  title           String
+  location        String? // url or file reference
+  status          String    @default("PENDING") // PENDING | PROCESSING | READY | FAILED
+  error           String?
+  sizeBytes       Int?
+  charCount       Int?
+  language        String?
+  lastProcessedAt DateTime?
+  createdAt       DateTime  @default(now())
+
+  org    Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  agent  Agent?           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  chunks KnowledgeChunk[]
+
+  @@index([orgId])
+  @@index([agentId])
+}
+
+model KnowledgeChunk {
+  id        String   @id @default(cuid())
+  sourceId  String
+  orgId     String
+  agentId   String?
+  idx       Int
+  content   String
+  embedding String // JSON: bm25-v1 raw term-frequency map {term: count} (tfidf-v1 stored L2-normalized floats)
+  embeddingModel String @default("bm25-v1") // retrieval engine version — chunks with a stale model are skipped by retrieve() and re-embedded by reindexOrgStale (tfidf-v1 → bm25-v1, ISSUE-121)
+  terms     Int      @default(0)
+  hash      String
+  createdAt DateTime @default(now())
+
+  source KnowledgeSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, agentId])
+  @@index([sourceId])
+}
+
+// ───────────────────────── Conversations ─────────────────────────
+
+model Contact {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String?
+  phone     String?
+  email     String?
+  visitorId String?
+  channel   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org           Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+  leads         Lead[]
+  appointments  AppointmentRequest[]
+
+  @@index([orgId])
+  // Audit r2 (DB-7): one contact per (org, phone) is the product contract the
+  // WhatsApp find-or-create assumes — a unique arbitrates concurrent Meta
+  // deliveries (P2002 → re-fetch) instead of splitting a sender's history.
+  // SQLite unique treats NULLs as distinct, so widget contacts stay allowed.
+  @@unique([orgId, phone])
+}
+
+model Conversation {
+  id               String   @id @default(cuid())
+  orgId            String
+  agentId          String
+  contactId        String?
+  channel          String   @default("WIDGET") // WIDGET | WHATSAPP | WHATSAPP_SIM | PLAYGROUND
+  status           String   @default("AI_HANDLING") // OPEN | AI_HANDLING | ESCALATED | HUMAN_HANDLING | WAITING | RESOLVED
+  handlingMode     String   @default("AI") // AI | HUMAN
+  // Staff triage signal (ISSUE-122): URGENT rows sort to the top of attention
+  // via the flag glyph + destructive tint; NOT a sort key (lastMessageAt
+  // stays the list order — freshness wins over priority for v1).
+  priority         String   @default("NORMAL") // URGENT | HIGH | NORMAL | LOW
+  assignedUserId   String?
+  visitorId        String?
+  // Server-generated capability token binding a widget visitor to THIS thread.
+  // Polling/send must present it — prevents conversationId+visitorId (both
+  // client-known, URL-logged) from being replayed to read a private thread.
+  // Stored as SHA-256 hash only (same policy as Session.tokenHash): a leaked
+  // db file yields no usable capabilities; the raw token lives solely in the
+  // visitor's localStorage. Resume works by echo-verify (client presents its
+  // token, server matches the hash) — the raw token is never recoverable.
+  sessionTokenHash String?  @unique
+  escalationReason String?
+  title            String?
+  // AI-generated handoff summary (Chatbase-style): generated when staff takes
+  // over (or on demand) so the human agent starts with instant context.
+  aiSummary        String?
+  aiSummaryAt      DateTime?
+  lastMessageAt    DateTime @default(now())
+  // ISSUE-127 C2: pinned conversations (chat-03 pattern) — owner's keep-in-
+  // view flag; pinned sort to the list top (pinnedAt breaks ties, newest
+  // pin first), never affects server filters or analytics.
+  pinned           Boolean  @default(false)
+  pinnedAt         DateTime?
+  // ISSUE-127 C3: unread badge (chatcn 99+ pattern) — count of inbound
+  // (visitor/WhatsApp) messages since a staff member last opened the thread.
+  // Incremented on ingest, zeroed by the read endpoint. Org-level (single
+  // shared team) — per-user read state is out of scope for the SMB persona.
+  unreadCount       Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  org          Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  agent        Agent                @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  contact      Contact?             @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  assignedTo   User?                @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  messages     Message[]
+  leads        Lead[]
+  appointments AppointmentRequest[]
+  labels       ConversationLabel[]
+
+  @@index([orgId, status, lastMessageAt])
+  @@index([orgId, priority]) // ISSUE-122: priority filter on the inbox list
+  @@index([orgId, lastMessageAt]) // R3 (PF-2): inbox page ORDER BY lastMessageAt with only orgId constrained — [orgId, status, ...] can't serve it (temp B-tree per page)
+  @@index([orgId, pinned, lastMessageAt]) // ISSUE-127 C2: pinned-first inbox ordering
+  @@index([agentId])
+  @@index([visitorId])
+  @@index([orgId, createdAt]) // analytics series bucketing scans org+time
+  // Audit r2 (DB-1/DB-2): retention's contact purge re-points contactId via
+  // ON-DELETE-SET-NULL — without a child-side index SQLite full-scans this
+  // table PER deleted contact row. [orgId, contactId, lastMessageAt] also
+  // serves the WhatsApp thread-continuity lookup (org+contact, newest first).
+  @@index([contactId])
+  @@index([orgId, contactId, lastMessageAt])
+}
+
+model Message {
+  id                String   @id @default(cuid())
+  conversationId    String
+  orgId             String
+  senderType        String // VISITOR | AI | AGENT | NOTE | SYSTEM
+  senderRef         String?
+  content           String
+  deliveryStatus    String   @default("SENT") // SENT | DELIVERED | FAILED | PENDING
+  providerMessageId String?  @unique // webhook idempotency — concurrent Meta retries race the insert
+  meta              String? // JSON: citations, tokens, simulation flag...
+  rating            String? // visitor CSAT on AI answers: UP | DOWN (null = unrated)
+  ratingNote        String? // optional visitor comment attached to the rating
+  createdAt         DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([orgId, createdAt]) // analytics counts + series bucketing scan by org+time
+}
+
+// ───────────────────────── Labels (inbox triage taxonomy) ─────────────────────────
+
+// Org-scoped label taxonomy (ISSUE-122). `color` is a THEME TOKEN key, never
+// a raw CSS color — the UI renders chips via color-mix() over var(--key) so
+// dark mode + WCAG contrast come from the token system for free.
+// ───────────────────────── Canned responses (ISSUE-127 C2) ─────────────────────────
+// Org-scoped reusable replies (Chatwoot macros pattern) — the owner's daily
+// time-saver while a human handles a conversation. Title is the picker label;
+// body inserts at the composer caret. AR-first seeding per industry template
+// happens at the API layer, not here. Deletion is a plain row delete — no
+// soft-delete ceremony for a personal productivity list.
+model CannedResponse {
+  id        String   @id @default(cuid())
+  orgId     String
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+}
+
+model Label {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String
+  color     String   @default("primary") // primary | destructive | warning | success | chart-1 | chart-3 | chart-5
+  createdAt DateTime @default(now())
+
+  org           Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  conversations ConversationLabel[]
+
+  // One name per org — the apply-endpoint arbitrates duplicate creation
+  // races with P2002 → 409 instead of silently forking the taxonomy.
+  @@unique([orgId, name])
+  @@index([orgId])
+}
+
+// Join table (explicit, not implicit m2m): SQLite + Prisma implicit m2m
+// cannot carry the orgId denormalization the tenant-isolation suite pins,
+// and cascade paths must flow BOTH ways (org → conversation → join,
+// org → label → join) which explicit relations make verifiable.
+model ConversationLabel {
+  conversationId String
+  labelId        String
+  // Denormalized tenant key: every query filters orgId first (guard matrix);
+  // also lets the isolation tests assert no cross-org join row can hide.
+  orgId          String
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  label        Label        @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, labelId])
+  @@index([orgId])
+  @@index([labelId])
+}
+
+// ───────────────────────── Leads & Appointments ─────────────────────────
+
+model Lead {
+  id             String   @id @default(cuid())
+  orgId          String
+  contactId      String?
+  conversationId String?
+  name           String
+  phone          String?
+  email          String?
+  interest       String?
+  status         String   @default("NEW") // NEW | QUALIFIED | CONTACTED | CONVERTED | LOST
+  assignedUserId String?
+  notes          String?
+  source         String   @default("WIDGET")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  org          Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  assignedTo   User?         @relation("LeadAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status])
+  @@index([orgId, createdAt]) // analytics series bucketing scans org+time
+  @@index([conversationId]) // per-chat-turn lead lookup
+  @@index([contactId]) // retention contact purge — see Conversation (DB-1)
+}
+
+model AppointmentRequest {
+  id             String   @id @default(cuid())
+  orgId          String
+  contactId      String?
+  conversationId String?
+  service        String
+  preferredDate  String // YYYY-MM-DD
+  preferredTime  String // HH:mm
+  timezone       String   @default("Asia/Riyadh")
+  status         String   @default("REQUESTED") // REQUESTED | CONFIRMED | REJECTED | CANCELLED | COMPLETED
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  org          Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status])
+  @@index([conversationId]) // per-chat-turn appointment lookup
+  @@index([orgId, createdAt]) // analytics series bucketing scans org+time
+  @@index([contactId]) // retention contact purge — see Conversation (DB-1)
+}
+
+// ───────────────────────── Metering, Analytics, Audit ─────────────────────────
+
+model UsageRecord {
+  id            String   @id @default(cuid())
+  orgId         String
+  agentId       String?
+  operation     String   @default("CHAT") // CHAT | EMBEDDING | INGEST
+  model         String   @default("auto")
+  inputTokens   Int      @default(0)
+  outputTokens  Int      @default(0)
+  providerCost  Float    @default(0) // estimated USD cost of provider consumption
+  billableUnits Int      @default(0) // customer-billable message units
+  createdAt     DateTime @default(now())
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  agent Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+  // chatQuotaViolation runs the per-agent cap aggregate on EVERY chat turn —
+  // the [orgId, createdAt] index cannot serve the agentId filter as a prefix.
+  @@index([orgId, agentId, createdAt])
+}
+
+model AnalyticsEvent {
+  id         String   @id @default(cuid())
+  orgId      String
+  agentId    String?
+  eventType  String // conversation_started, message_sent, escalated, lead_created, appointment_requested, answer_flagged...
+  entityRef  String?
+  metadata   String?
+  occurredAt DateTime @default(now())
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  // Without the relation, agent hard-deletes left dangling agentIds: org-level
+  // event counts kept including the deleted agent while per-agent views
+  // dropped it — the two surfaces silently disagreed.
+  agent Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, eventType, occurredAt])
+}
+
+model AuditEvent {
+  id          String   @id @default(cuid())
+  orgId       String?
+  actorType   String   @default("USER") // USER | SYSTEM
+  actorRef    String?
+  action      String
+  resourceRef String?
+  metadata    String?
+  occurredAt  DateTime @default(now())
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, occurredAt])
+}
+
+// ───────────────────────── Public API keys (Chatbase-style API) ─────────────────────────
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  orgId      String
+  name       String
+  keyHash    String    @unique // SHA-256 of the raw key — raw shown once at creation
+  prefix     String // first 8 chars for display ("wasil_1a2b…")
+  scopes     String    @default("[\"messages:send\"]") // JSON array: messages:send
+  createdBy  String?
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+}
+
+// ───────────────────────── Outgoing webhooks ─────────────────────────
+
+model WebhookEndpoint {
+  id             String    @id @default(cuid())
+  orgId          String
+  url            String
+  secret         String // HMAC-SHA256 signing secret (wasil_…)
+  events         String    @default("[\"lead.created\",\"conversation.escalated\",\"appointment.created\"]") // JSON array
+  description    String?
+  active         Boolean   @default(true)
+  lastStatus     Int? // HTTP status of the most recent delivery
+  lastDeliveryAt DateTime?
+  failCount      Int       @default(0) // consecutive failures — auto-deactivate at 20
+  createdAt      DateTime  @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+}
+
+// ───────────────────────── In-app notifications ─────────────────────────
+
+model Notification {
+  id          String    @id @default(cuid())
+  orgId       String
+  type        String // ESCALATION | LEAD | APPOINTMENT | SYSTEM
+  title       String
+  body        String?
+  resourceRef String? // deep-link target, e.g. conversation id
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, readAt, createdAt])
+}
+
+// ───────────────────── Durable job queue + outbox (ISSUE-126, D38) ──────
+
+// At-least-once async work, durable across crashes. Producers append rows
+// (ideally in the SAME transaction as the business change they depend on —
+// see enqueueJob({ tx })); the in-process worker (jobs/worker.ts, booted from
+// instrumentation.ts) claims atomically, executes, retries with exponential
+// backoff and dead-letters after maxAttempts. Stalled RUNNING rows (crashed
+// mid-run) return to PENDING via the visibility-timeout recovery.
+//
+// id is APP-MINTED with a monotonic prefix (enqueue.ts monotonicJobId):
+// createdAt has only millisecond precision, so two jobs enqueued in the same
+// loop iteration can tie — the claim scan orders by id and a lexicographically
+// monotonic id makes FIFO airtight (multi-message WhatsApp payload order).
+model Job {
+  id          String    @id
+  orgId       String? // null = platform-scoped job (no tenant)
+  type        String // jobs/types.ts JOB_TYPES — handler registry key
+  payload     String // JSON — zod-validated by the handler at execution time
+  status      String    @default("PENDING") // PENDING | RUNNING | DONE | DEAD
+  attempts    Int       @default(0) // incremented at CLAIM — executions, not failures
+  maxAttempts Int       @default(5)
+  runAt       DateTime  @default(now()) // eligibility gate — backoff pushes this forward
+  lockedAt    DateTime? // claim time — visibility-timeout recovery scans this
+  lockedBy    String? // worker instance id (pid + nonce)
+  lastError   String? // most recent failure reason (truncated)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  finishedAt  DateTime?
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt]) // claim scan: PENDING + due
+  @@index([status, lockedAt]) // stalled recovery: RUNNING + stale lock
+  @@index([orgId, createdAt])
+}
+
+// Transactional outbox (D38): org-facing webhook events are PERSISTED FIRST
+// and delivered by the worker's dispatcher — a crash between the business
+// commit and delivery can no longer silently drop the event (the pre-126
+// emitWebhooks was fire-and-forget HTTP with zero retries). The webhook body
+// `id` is this row's id, CONSTANT across retry passes, so receivers can
+// dedupe redeliveries of the same logical event.
+//
+// deliveredAt semantics = "removed from queue": set when delivered OR when
+// dispatch attempts are exhausted (dead-letter) — the distinction is
+// lastError (null = clean, set = dead-letter note). Undelivered + due rows
+// are the dispatcher's only scan surface.
+model OutboxEvent {
+  id            String    @id @default(cuid())
+  orgId         String
+  event         String // lead.created | conversation.escalated | appointment.created | …
+  payload       String // JSON data block
+  attempts      Int       @default(0) // dispatch passes
+  maxAttempts   Int       @default(5)
+  nextAttemptAt DateTime  @default(now()) // backoff gate for failed dispatch passes
+  deliveredAt   DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([deliveredAt, nextAttemptAt]) // dispatcher scan: undelivered + due
+}
+
+// ───────────────────────── Channels ─────────────────────────
+
+model ChannelConnection {
+  id            String    @id @default(cuid())
+  orgId         String
+  channelType   String // WEBSITE | WHATSAPP
+  status        String    @default("DISCONNECTED") // CONNECTED | PENDING | DISCONNECTED | ERROR
+  displayName   String?
+  config        String    @default("{}") // JSON (WhatsApp: phone, wabaId, verifyToken; sandbox flag)
+  // Promoted from config JSON to indexed columns: the webhook resolves the
+  // tenant on EVERY inbound delivery / verify handshake — JSON can't be
+  // indexed in SQLite, which forced full scans capped at 25 rows.
+  phoneNumberId String?   @unique
+  verifyToken   String? // encrypted at rest (enc1: prefix) — see lib/server/crypto.ts
+  verifyTokenHash String? // sha256(verifyToken) — indexed lookup by webhook; never the secret itself
+  sandbox       Boolean   @default(false)
+  connectedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  // Audit r2 (DB-6): exactly one connection per org+type — find-or-create
+  // double-submits raced into duplicate PENDING rows before the constraint.
+  @@unique([orgId, channelType])
+  @@index([channelType, status]) // cross-tenant webhook lookups filter type+status
+  @@index([verifyTokenHash]) // webhook handshake: sha256(hub.verify_token) → tenant
+}

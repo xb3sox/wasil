@@ -1,0 +1,30 @@
+# Local Postgres for the ISSUE-014 pg leg — development convenience only.
+# (No app service: the sandbox dev server stays on SQLite, the pg path is for
+# production-shaped validation. Docker is NOT available in the sandbox — this
+# file is exercised on dev machines / CI, see docs/DECISIONS.md D41.)
+#
+#   docker compose up -d                # start postgres
+#   bun run db:deploy:pg                # apply migrations (needs the URL below)
+#   TARGET_DATABASE_URL=postgresql://wasil:wasil@localhost:5432/wasil \
+#     bun run db:migrate-sqlite-to-pg   # copy sqlite data over
+#   docker compose down                 # stop (data survives in the volume)
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: wasil
+      POSTGRES_PASSWORD: wasil
+      POSTGRES_DB: wasil
+    ports:
+      - "5432:5432"
+    volumes:
+      - wasil-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wasil -d wasil"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  wasil-pgdata:

@@ -55,6 +55,18 @@ const envSchema = z.object({
   STRIPE_PRICE_STARTER: z.string().min(1).optional(),
   STRIPE_PRICE_GROWTH: z.string().min(1).optional(),
   STRIPE_PRICE_BUSINESS: z.string().min(1).optional(),
+  // ISSUE-015: object storage for raw knowledge files. Unset = local backend
+  // under STORAGE_LOCAL_DIR (zero behavior change); `s3` selects the
+  // SigV4-compatible backend and requires the S3_* vars (validated at
+  // getStorage() selection time, not boot — missing vars only matter when
+  // the backend is actually used).
+  STORAGE_BACKEND: z.enum(["local", "s3"]).optional(),
+  STORAGE_LOCAL_DIR: z.string().min(1).optional(),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().min(1).optional(),
+  S3_BUCKET: z.string().min(1).optional(),
+  S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -152,6 +164,17 @@ export const STRIPE_WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET ?? "";
 export const STRIPE_PRICE_STARTER = env.STRIPE_PRICE_STARTER ?? "";
 export const STRIPE_PRICE_GROWTH = env.STRIPE_PRICE_GROWTH ?? "";
 export const STRIPE_PRICE_BUSINESS = env.STRIPE_PRICE_BUSINESS ?? "";
+
+// ISSUE-015 (D42): object storage selection. Local default keeps the app
+// byte-identical with no env set; the s3 backend requires the S3_* vars
+// (checked when storage is first used, see src/lib/server/storage.ts).
+export const STORAGE_BACKEND = env.STORAGE_BACKEND === "s3" ? "s3" : "local";
+export const STORAGE_LOCAL_DIR = env.STORAGE_LOCAL_DIR ?? "./data/storage";
+export const S3_ENDPOINT = env.S3_ENDPOINT ?? "";
+export const S3_REGION = env.S3_REGION ?? "us-east-1";
+export const S3_BUCKET = env.S3_BUCKET ?? "";
+export const S3_ACCESS_KEY_ID = env.S3_ACCESS_KEY_ID ?? "";
+export const S3_SECRET_ACCESS_KEY = env.S3_SECRET_ACCESS_KEY ?? "";
 
 /**
  * Live Stripe billing gate: secret key + all three paid-plan prices configured.

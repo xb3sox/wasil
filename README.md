@@ -10,16 +10,17 @@ Next.js 16 (App Router) · TypeScript 5 · Tailwind CSS 4 + shadcn/ui (radix-nov
 ```bash
 bun install
 cp .env.example .env          # fill what you need; dev works with defaults
-bun run db:push
-bun run db:seed               # idempotent demo workspace (org, agents, knowledge, inbox data)
-bun run dev                   # http://localhost:3000
+bun run db:push                # sandbox quickstart shortcut (throwaway dev DBs)
+                               # migrations are the real workflow: bun run db:migrate
+bun run db:seed                # idempotent demo workspace (org, agents, knowledge, inbox data)
+bun run dev                    # http://localhost:3000
 ```
 
 Demo accounts (only when `DEMO_MODE=true`, password `demo1234`):
 `demo@wasil.ai` (owner) · `workspace-admin@wasil.ai` · `manager@wasil.ai` · `noura@wasil.ai` (agent) · `viewer@wasil.ai` · `platform@wasil.ai` (platform ops).
 
 ## Scripts
-`dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `test` · `verify` (lint+typecheck+test) · `i18n:check` · `perf:budget` · `mission:reconcile` · `tracker:verify` · `registry:build` · `db:push` · `db:generate` · `db:migrate` · `db:seed` · `db:reset` (`postinstall` runs `prisma generate`).
+`dev` · `build` (standalone) · `start` · `lint` · `typecheck` · `test` · `verify` (lint+typecheck+test) · `i18n:check` · `perf:budget` · `mission:reconcile` · `tracker:verify` · `registry:build` · `db:push` (throwaway dev only) · `db:generate` · `db:migrate` (sqlite) · `db:deploy` (sqlite) · `db:migrate:pg` · `db:deploy:pg` · `db:generate:pg` · `db:sync-pg` (+ `:check` drift gate) · `db:migrate-sqlite-to-pg` · `db:migrate-storage` · `db:seed` · `db:reset` (`postinstall` runs `prisma generate`). See `docker-compose.yml` for a local Postgres.
 
 ## Tests
 ```bash

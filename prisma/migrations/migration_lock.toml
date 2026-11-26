@@ -1,0 +1,2 @@
+# This file ensures prisma uses the correct provider for this migrations directory.
+provider = "sqlite"

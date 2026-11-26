@@ -26,7 +26,7 @@ import { AddSourceDialog, type AddKind } from "./source-add-dialog";
 import { SourcePreviewSheet } from "./source-preview-sheet";
 import { SourceTable } from "./source-table";
 import {
-  BookOpen, ChevronsUpDown, CircleAlert, Link as LinkIcon,
+  BookOpen, ChevronsUpDown, CircleAlert, FileUp, Link as LinkIcon,
   FileType2, MessageSquareQuote, Plus, Search, X,
 } from "lucide-react";
 
@@ -208,6 +208,21 @@ export function SourceManager({
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
+  const addFileMut = useMutation({
+    mutationFn: (file: File) => api.knowledge.uploadFile(file, effectiveAgentId ?? undefined),
+    onSuccess: (src) => {
+      // Same FAILED-row contract as text/faq/url adds (FN-4).
+      if (src?.status === "FAILED") {
+        toast.error(t("common.error"), { description: src.error || undefined });
+      } else {
+        toast.success(t("agents.smAddedToast"));
+      }
+      invalidate();
+      setAddKind(null);
+    },
+    onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
+  });
+
   const reprocessMut = useMutation({
     mutationFn: (id: string) => api.knowledge.reprocess(id),
     onSuccess: () => {
@@ -377,6 +392,10 @@ export function SourceManager({
                 <MessageSquareQuote className="size-4" aria-hidden />
                 {t("agents.typeFAQ")}
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setAddKind("file")}>
+                <FileUp className="size-4" aria-hidden />
+                {t("agents.typeFILE")}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
@@ -434,6 +453,8 @@ export function SourceManager({
         textBusy={addTextMut.isPending}
         onFaq={(question, answer) => addFaqMut.mutate({ question, answer })}
         faqBusy={addFaqMut.isPending}
+        onFile={(file) => addFileMut.mutate(file)}
+        fileBusy={addFileMut.isPending}
       />
 
       {/* Preview sheet */}
