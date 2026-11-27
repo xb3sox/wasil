@@ -10,11 +10,12 @@ github: ""
 
 # ISSUE-107 — Product & UX/UI full-journey review: audit → fixes → consolidation → improvement plan
 
-> **Status: IN-PROGRESS — Phase 2 approved+shipped; Phase 3 executing (user go-ahead
-> 2026-11-26).** Phase 0 (audit), Phase 1 (fixes + consolidation), Phase 2 (quick wins)
-> are DONE with evidence; Phase 3 rounds 1–3 landed (P3-1, P3-2, P3-3, P3-5, P3-6) —
-> see the execution records below. Still pending: P3-4 (blocked on ISSUE-027), P3-7
-> (deferred to the next test window).
+> **Status: CLOSED — all actionable items shipped.** Phase 0 (audit), Phase 1
+> (fixes A1–A20 + consolidation), Phase 2 (7 quick wins, `bafe45c`), Phase 3
+> rounds 1–3 (P3-1, P3-2, P3-3, P3-5, P3-6) all DONE with evidence — see the
+> execution records below. Carried forward, not pending here: P3-4 pricing ADR
+> (blocked on ISSUE-027 PSP) · P3-7 test-pins (deferred to the next test window
+> per the sandbox no-test-code law).
 
 ## 1. Audit method & scope (Phase 0 — DONE)
 
@@ -247,3 +248,25 @@ db:sync-pg:check PASS.
 exit 0 · 693 tests passed / 2 todo (baseline parity) · i18n:check
 1920/1920 + help-faq 10/10 paired · tracker:verify PASS · axe 0
 violations light+dark 14 surfaces · icon sweep 0 unnamed.
+
+## Closing record (2026-11-27)
+
+All actionable work shipped across 3 phases + 3 P3 rounds (commits
+`bafe45c` · `7e1e812` · `eb54c09` · `2ccdba0`). Items NOT closed here:
+
+- **P3-4 pricing path ADR** — hard-blocked on ISSUE-027 (live PSP); will be
+  decided there and mirrored across landing + billing when payments land.
+- **P3-7 test-pin debt** — invite-accept route pins, account-view gating pin,
+  export-status pin; explicitly deferred per the sandbox no-test-code
+  instruction; first items of the next test window (tracked here so the
+  window has a ready list).
+
+**Final state:** 20 audit findings resolved (A1–A20, 2 disproven as false
+positives with compiled-CSS/char-code evidence) · 7 quick wins · 6 Phase-3
+features · i18n glossary LAW + strict drift guard · a11y 0/0 light+dark on
+14 surfaces. Evidence lives in the round records above, `audit/issue-107/`,
+and docs/QUALITY_BASELINE.md §3.
+
+## Status
+
+CLOSED — verified (every round browser-verified; gates green at each landing).
