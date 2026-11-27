@@ -14,6 +14,29 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **Payments provider adapter — PAYMENTS_PROVIDER registry (ISSUE-027, D43):**
+  billing now runs behind a provider-agnostic adapter
+  (`src/lib/server/payments/`: adapter · sandbox · stripe · moyasar) selected
+  by `PAYMENTS_PROVIDER` (`sandbox|stripe|moyasar`; unset = legacy
+  auto-detect so existing Stripe deployments never regress). Stripe is the
+  extracted legacy flow with byte-parity (raw-bytes `constructEventAsync`
+  verification, checkout session, superseded-subscription cleanup — all
+  unchanged, proven by the signature-gate + billing-mode suites passing
+  untouched). Moyasar (Saudi PSP — Mada/Apple Pay/SAR) ships as the first
+  live-revenue provider: hosted Invoices payment pages (halalas,
+  `metadata:{orgId,plan}`), zero-dependency Basic-auth fetch client, and
+  double-gated fail-closed webhooks (timing-safe envelope `secret_token` +
+  authoritative invoice fetch-back for both the envelope and the unsigned
+  invoice-callback shape; plan-price integrity vs `plans.ts`). No native
+  subscriptions — invoice-per-period, refunds/voids drop to TRIAL, renewal
+  invoicing recorded as a future decision. The webhook route is now the
+  provider-neutral state machine (idempotency / stale-replay / superseded
+  guards preserved); plans API reports `provider` alongside `mode`; billing
+  UI confirm copy is provider-aware (`confirmDescLivePsp` AR+EN) and the
+  checkout return accepts `?payments=success|cancel` (legacy `?stripe=`
+  still works). Credentialed test-key E2E recorded BLOCKED (no PSP creds in
+  sandbox — never faked); entitlements path (`usage.ts`/`plans.ts`)
+  untouched.
 - **A11y R2 sweep + focus-trap audit (ISSUE-107 P3-6):** full axe-core
   matrix re-run (light + dark, 14 surfaces) — 4 violation classes found and
   fixed, re-scanned 0/0 everywhere; all 6 app sheets pass the focus-trap

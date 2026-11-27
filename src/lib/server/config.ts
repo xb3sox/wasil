@@ -55,6 +55,12 @@ const envSchema = z.object({
   STRIPE_PRICE_STARTER: z.string().min(1).optional(),
   STRIPE_PRICE_GROWTH: z.string().min(1).optional(),
   STRIPE_PRICE_BUSINESS: z.string().min(1).optional(),
+  // ISSUE-027: payments provider selection + the Saudi PSP (Moyasar) slots.
+  // PAYMENTS_PROVIDER unset = legacy auto-detect (stripe when the STRIPE_*
+  // keys are fully configured, else the inert sandbox adapter).
+  PAYMENTS_PROVIDER: z.enum(["", "sandbox", "stripe", "moyasar"]).optional(),
+  MOYASAR_SECRET_KEY: z.string().min(1).optional(),
+  MOYASAR_WEBHOOK_SECRET: z.string().min(1).optional(),
   // ISSUE-015: object storage for raw knowledge files. Unset = local backend
   // under STORAGE_LOCAL_DIR (zero behavior change); `s3` selects the
   // SigV4-compatible backend and requires the S3_* vars (validated at
@@ -164,6 +170,12 @@ export const STRIPE_WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET ?? "";
 export const STRIPE_PRICE_STARTER = env.STRIPE_PRICE_STARTER ?? "";
 export const STRIPE_PRICE_GROWTH = env.STRIPE_PRICE_GROWTH ?? "";
 export const STRIPE_PRICE_BUSINESS = env.STRIPE_PRICE_BUSINESS ?? "";
+
+// ISSUE-027: payments provider selection (sandbox|stripe|moyasar) + the
+// Moyasar (Saudi PSP) slots — consumed by src/lib/server/payments/adapter.ts.
+export const PAYMENTS_PROVIDER = env.PAYMENTS_PROVIDER ?? "";
+export const MOYASAR_SECRET_KEY = env.MOYASAR_SECRET_KEY ?? "";
+export const MOYASAR_WEBHOOK_SECRET = env.MOYASAR_WEBHOOK_SECRET ?? "";
 
 // ISSUE-015 (D42): object storage selection. Local default keeps the app
 // byte-identical with no env set; the s3 backend requires the S3_* vars

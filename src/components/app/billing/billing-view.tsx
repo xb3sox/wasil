@@ -66,6 +66,9 @@ export function BillingView() {
   // (the notices below only render once the query settles).
   const billingMode: BillingMode = plans.isSuccess ? plans.data.mode : "sandbox";
   const sandboxBilling = billingMode === "sandbox";
+  // ISSUE-027: the active payments provider drives provider-specific copy
+  // (e.g. the Stripe-named live confirm). Default sandbox while loading.
+  const paymentsProvider = plans.isSuccess ? plans.data.provider : "sandbox";
   const billingUnavailable = billingMode === "unavailable";
   const agents = useQuery({ queryKey: ["agents"], queryFn: () => api.agents.list() });
   // Reuse the org-wide cache entry the knowledge view owns — a bare
@@ -91,19 +94,21 @@ export function BillingView() {
     onError: (err) => toast.error(t("common.error"), { description: errorMessage(err) }),
   });
 
-  // Stripe checkout return (?view=billing&stripe=success|cancel): toast the
-  // outcome and clean the param (same replaceState pattern as app-root and
-  // auth-panel) so refreshes and re-renders never re-toast.
+  // Checkout return (?view=billing&stripe=success|cancel — legacy Stripe —
+  // or ?view=billing&payments=success|cancel — provider-neutral, ISSUE-027):
+  // toast the outcome and clean the param (same replaceState pattern as
+  // app-root and auth-panel) so refreshes and re-renders never re-toast.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
-    const stripe = sp.get("stripe");
-    if (!stripe) return;
+    const outcome = sp.get("payments") ?? sp.get("stripe");
+    if (!outcome) return;
+    sp.delete("payments");
     sp.delete("stripe");
     const qs = sp.toString();
     window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
-    toast.success(stripe === "success" ? t("common.success") : t("common.error"), { description: stripe === "success" ? t("bl.stripeSuccess") : t("bl.stripeCancel") });
-    if (stripe !== "success") return;
+    toast.success(outcome === "success" ? t("common.success") : t("common.error"), { description: outcome === "success" ? t("bl.stripeSuccess") : t("bl.stripeCancel") });
+    if (outcome !== "success") return;
     // The webhook may land moments after the redirect — refresh immediately
     // and once more shortly after so the org plan reflects the subscription.
     qc.invalidateQueries();
@@ -441,7 +446,9 @@ export function BillingView() {
                   route. Live keeps the Stripe copy; sandbox keeps the legacy
                   "nothing is charged" copy. */}
               {billingMode === "live"
-                ? t("bl.confirmDescLive")
+                ? paymentsProvider === "stripe"
+                  ? t("bl.confirmDescLive")
+                  : t("bl.confirmDescLivePsp")
                 : billingUnavailable
                   ? t("bl.confirmDescUnavailable")
                   : t("bl.confirmDesc")}

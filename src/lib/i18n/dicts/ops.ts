@@ -190,6 +190,9 @@ export const ops = {
       stripeSuccess: "تم تفعيل الاشتراك",
       stripeCancel: "تم إلغاء الدفع",
       confirmDescLive: "سيتم تحويلك إلى Stripe لإتمام الدفع وتفعيل الاشتراك.",
+      // ISSUE-027: provider-neutral live confirm copy (Moyasar and any
+      // non-Stripe PSP — the hosted page is the PSP's own).
+      confirmDescLivePsp: "سيتم تحويلك إلى صفحة الدفع لإتمام العملية وتفعيل الاشتراك.",
       enterpriseTitle: "المؤسسات",
       enterpriseDesc: "حدود مخصصة واتفاقية مستوى خدمة وتكاملات خاصة",
       contactUs: "تواصل معنا",
@@ -616,6 +619,9 @@ export const ops = {
       stripeSuccess: "Subscription activated",
       stripeCancel: "Payment canceled",
       confirmDescLive: "You'll be redirected to Stripe to complete payment and activate the subscription.",
+      // ISSUE-027: provider-neutral live confirm copy (Moyasar and any
+      // non-Stripe PSP — the hosted page is the PSP's own).
+      confirmDescLivePsp: "You'll be redirected to the payment page to complete payment and activate the subscription.",
       enterpriseTitle: "Enterprise",
       enterpriseDesc: "Custom limits, SLA, and bespoke integrations",
       contactUs: "Contact us",

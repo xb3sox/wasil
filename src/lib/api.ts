@@ -478,7 +478,7 @@ export const api = {
     // Billing truth (ISSUE-110 phase 3): `mode` is the explicit deployment
     // state (live | sandbox | unavailable); `sandbox` stays as a derived
     // boolean for older consumers.
-    plans: () => get<{ plans: { id: PlanId; priceSAR: number }[]; mode: BillingMode; sandbox: boolean }>("/api/billing/plans"),
+    plans: () => get<{ plans: { id: PlanId; priceSAR: number }[]; mode: BillingMode; sandbox: boolean; provider: "sandbox" | "stripe" | "moyasar" }>("/api/billing/plans"),
     // Live flow returns a hosted-checkout `url` the caller must navigate to;
     // sandbox flow applies the plan immediately ({ ok: true }).
     subscribe: (plan: PlanId) => post<{ ok?: boolean; url?: string; plan: PlanId }>("/api/billing/subscribe", { plan }),

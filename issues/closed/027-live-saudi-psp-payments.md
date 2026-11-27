@@ -93,3 +93,71 @@ git diff --stat   # confirm usage.ts, plans.ts untouched
   add `PAYMENTS_PROVIDER` there, not raw `process.env`.
 - Related: ISSUE-012 (webhook audit/replay), ISSUE-028 (ZATCA consumes invoices),
   ISSUE-036 (gate tracks this issue's external-blocker status).
+
+## Execution record (closing)
+
+- **Adapter registry (D43):** `src/lib/server/payments/` — `adapter.ts`
+  (interface + `PAYMENTS_PROVIDER` registry + shared helpers) · `sandbox.ts`
+  (inert default) · `stripe.ts` (the EXTRACTED legacy flow — helpers stay in
+  `billing.ts`, the seam the test-suite mocks; `constructEventAsync` raw-bytes
+  verification byte-unchanged) · `moyasar.ts` (Saudi PSP). Unset
+  `PAYMENTS_PROVIDER` = legacy auto-detect (`STRIPE_SECRET_KEY` → stripe, else
+  sandbox) — existing deployments never regress. Unknown value → sandbox +
+  warn (fail-closed: production surfaces as `unavailable`, paid plans 503).
+- **Moyasar provider (chosen from the issue's candidate list, D43):**
+  Invoices API hosted payment pages (halalas amounts, `metadata:{orgId,plan}`,
+  `callback_url` = the webhook route, `success_url`/`back_url` →
+  `?view=billing&payments=success|cancel`), zero-dependency fetch client with
+  Basic auth (ISSUE-115 no-SDK law). Webhook verification is DOUBLE-gated and
+  fail-closed: account-webhook envelope → timing-safe `secret_token` equality
+  vs `MOYASAR_WEBHOOK_SECRET`; BOTH envelope and the unsigned invoice-callback
+  shape → authoritative **fetch-back** (`GET /v1/invoices/{id}`) — only the
+  API's own status/metadata/amount are trusted, plan-price integrity checked
+  against `plans.ts`. `payment_paid` → checkout.completed; `payment_refunded`
+  / `voided` → subscription.canceled (drop to TRIAL); everything else acked.
+  No native subscriptions (D43): invoice-per-period; renewal invoicing is a
+  recorded FUTURE product decision.
+- **Webhook route:** now the provider-neutral state machine — 503 while the
+  adapter is unconfigured (provider-aware AR message), 1MB guard, raw-bytes
+  handoff, `null` → 400, transient throw → 500 (PSP retry). Idempotency,
+  stale-replay (`createdMs` vs `planActivatedAt`), and superseded-payment
+  guards (best-effort `cancelAtPeriodEnd`) all preserved; audit `actorRef` =
+  the provider id. `stripeSubscriptionId`/`stripeCustomerId` double as the
+  provider payment/customer reference (schema frozen per scope).
+- **Subscribe route:** live branch via `adapter.isCheckoutConfigured()` →
+  `isPlanEnabled` 503 → `createCheckout` (Stripe customer+session internally);
+  audit metadata `{provider, sessionId}`. Plans API: `mode` via
+  `adapter.isLiveMode()` (Stripe = isStripeConfigured parity) + new
+  `provider` field; billing UI confirm copy provider-aware (new i18n key
+  `confirmDescLivePsp` AR+EN), return handler accepts `?payments=` alongside
+  legacy `?stripe=`.
+- **Env:** `PAYMENTS_PROVIDER` + `MOYASAR_SECRET_KEY` + `MOYASAR_WEBHOOK_SECRET`
+  in `config.ts` (zod) + `.env.example`. `usage.ts`/`plans.ts` untouched
+  (verified via git status) — entitlement path byte-identical in all modes.
+- **Verification:** 693 tests / 2 todo (baseline parity — the signature-gate
+  and billing-mode suites pass UNCHANGED, proving Stripe semantics survived
+  the extraction; one auto-detect fix was needed: it keyed on
+  `isStripeConfigured` (all prices) before the test env's secret-only setup
+  exposed the master-switch truth — `STRIPE_SECRET_KEY` alone). Live curls:
+  health 200 · webhook `{}` → 503 · tampered sig → 503 (unconfigured gate
+  first — never 2xx) · subscribe unauth 401 · plans →
+  `{"mode":"sandbox","sandbox":true,"provider":"sandbox"}`. Browser E2E
+  (agent-browser, EN): billing view sandbox banner ✓ · paid-plan confirm
+  dialog shows sandbox copy ✓ · activate → plan flips locally + audited
+  `billing.plan_change {sandbox:true}` ✓ · `?payments=success` toast + URL
+  cleanup ✓ · zero page errors (screenshots `audit/issue-027/`). Demo org
+  plan restored to seed state after the test.
+- **BLOCKED (recorded, per Implementation Constraints):** the test-key E2E
+  (subscribe → pay → entitlements unlock → webhook reconcile) — no PSP test
+  credentials exist in this sandbox (never faked). The Moyasar adapter is
+  implemented against the public docs (invoices/metadata/webhook reference —
+  docs.moyasar.com) and needs one credentialed run: set
+  `PAYMENTS_PROVIDER=moyasar` + test keys, register the account webhook with
+  a `secret_token`, and walk the flow. This unblocks ISSUE-028's Phase-1
+  decision and ISSUE-107 P3-4 (pricing ADR: self-serve vs sales-led).
+
+## Status
+
+CLOSED — adapter shipped + Stripe parity fully verified (sandbox default,
+extraction, fail-closed gates); Moyasar leg implemented per public docs with
+the credentialed E2E recorded as the explicit blocked step (D43).
