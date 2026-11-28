@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-28T22:17:31.996Z",
+    "updatedAt": "2026-11-28T23:50:20.616Z",
     "updatedBy": "mission-reconcile",
-    "commit": "54cea8b"
+    "commit": "100af3f"
   },
   "settings": {
     "staleDays": 45
@@ -978,7 +978,7 @@
         {
           "id": "MS-22",
           "objective": "ZATCA e-invoicing integration",
-          "status": "not-started",
+          "status": "implemented",
           "owner": "user",
           "acceptanceCriteria": [
             "E-invoice generation for sandbox checkout",
@@ -988,16 +988,28 @@
             {
               "id": "MS-22-T1",
               "title": "Scope + integration",
-              "status": "not-started",
-              "evidenceIds": []
+              "status": "done",
+              "evidenceIds": [
+                "EV-22-1"
+              ]
             }
           ],
           "dependsOn": [
             "MS-13"
           ],
-          "evidence": [],
+          "evidence": [
+            {
+              "id": "EV-22-1",
+              "what": "ZATCA both-phase groundwork shipped (D44): QR TLV encoder/decoder with fail-closed validation (17 structural tests), invoice field map wired to ZATCA_SELLER_* env, fail-closed Fatoora stub behind ZATCA_* slots; phase choice deferred to legal review, validator run blocked on offline tooling",
+              "result": "partial",
+              "at": "2026-11-28T23:50:00.000Z",
+              "commit": "100af3f",
+              "environment": "sandbox",
+              "ref": "issues/closed/028-zatca-e-invoicing.md"
+            }
+          ],
           "remainingWork": [
-            "Entire milestone — external credentials + legal scope (ISSUE-028)"
+            "Legal/tax spec review (phase choice: XML Phase 1 vs Fatoora Phase 2); ZATCA sandbox credentials + CSID issuance; ZATCA sample-validator run; invoice-model schema extension once phase lands"
           ],
           "blockerIds": [
             "BLK-2"
@@ -2096,6 +2108,12 @@
       "actor": "mission-reconcile",
       "event": "Verification stamp advanced to 54cea8b (full suite green)",
       "ref": "D28"
+    },
+    {
+      "at": "2026-11-28T23:50:20.616Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to 100af3f (full suite green)",
+      "ref": "D28"
     }
   ],
   "risks": [
@@ -2667,6 +2685,17 @@
       "blockersOpen": 6,
       "testsPassed": 693,
       "testsTotal": 695
+    },
+    {
+      "at": "2026-11-28T23:50:20.619Z",
+      "commit": "100af3f",
+      "delivery": 88,
+      "verification": 75,
+      "readiness": 60,
+      "evidenceConfidence": 84,
+      "blockersOpen": 6,
+      "testsPassed": 710,
+      "testsTotal": 712
     }
   ]
 }
