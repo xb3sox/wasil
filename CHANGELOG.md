@@ -14,6 +14,23 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **ZATCA e-invoicing groundwork (ISSUE-028, D44):** phase decision
+  (XML Phase 1 vs Fatoora Phase 2) stays deferred to the pending legal/tax
+  review — nothing guessed. Shipped: the phase-neutral simplified-tax-invoice
+  **QR TLV encoder/decoder** (`src/lib/server/zatca.ts` — 5 fixed tags,
+  UTF-8, single-byte framing, base64 payload) with fail-closed validation
+  (15-digit KSA VAT number, ISO-8601 timestamp, 2-decimal non-negative
+  amounts, 255-byte TLV cap — a malformed QR can never be generated); the
+  documented **invoice field map** (`ZATCA_QR_FIELD_MAP` + `buildQrFields`
+  wired to `ZATCA_SELLER_NAME`/`ZATCA_SELLER_VAT`); and a **fail-closed
+  Fatoora client stub** behind `ZATCA_MODE/BASE_URL/CLIENT_ID/CLIENT_SECRET`
+  (`getZatcaClient()` null when unconfigured; operations throw
+  not-implemented). 17 structural tests (Arabic multi-byte byte-length
+  framing, truncation rejection, base64 inverse, spec tag order). Blocked
+  legs recorded, never faked: legal spec review, ZATCA sandbox credentials +
+  CSID, sample-validator run (no offline tooling), Phase-1 schema extension.
+  Zero behavior change with no `ZATCA_*` env set; billing notice stays
+  honest ("in setup — receipts are display only").
 - **Payments provider adapter — PAYMENTS_PROVIDER registry (ISSUE-027, D43):**
   billing now runs behind a provider-agnostic adapter
   (`src/lib/server/payments/`: adapter · sandbox · stripe · moyasar) selected

@@ -61,6 +61,16 @@ const envSchema = z.object({
   PAYMENTS_PROVIDER: z.enum(["", "sandbox", "stripe", "moyasar"]).optional(),
   MOYASAR_SECRET_KEY: z.string().min(1).optional(),
   MOYASAR_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // ISSUE-028 (D44): ZATCA e-invoicing slots — groundwork only. The QR TLV
+  // encoder needs just the seller identity; the Fatoora client stub is
+  // fail-closed without the full sandbox/production credential set. No live
+  // call is possible until credentials exist outside this environment.
+  ZATCA_MODE: z.enum(["", "disabled", "sandbox", "production"]).optional(),
+  ZATCA_BASE_URL: z.string().url().optional(),
+  ZATCA_CLIENT_ID: z.string().min(1).optional(),
+  ZATCA_CLIENT_SECRET: z.string().min(1).optional(),
+  ZATCA_SELLER_NAME: z.string().min(1).optional(),
+  ZATCA_SELLER_VAT: z.string().min(1).optional(),
   // ISSUE-015: object storage for raw knowledge files. Unset = local backend
   // under STORAGE_LOCAL_DIR (zero behavior change); `s3` selects the
   // SigV4-compatible backend and requires the S3_* vars (validated at
@@ -176,6 +186,16 @@ export const STRIPE_PRICE_BUSINESS = env.STRIPE_PRICE_BUSINESS ?? "";
 export const PAYMENTS_PROVIDER = env.PAYMENTS_PROVIDER ?? "";
 export const MOYASAR_SECRET_KEY = env.MOYASAR_SECRET_KEY ?? "";
 export const MOYASAR_WEBHOOK_SECRET = env.MOYASAR_WEBHOOK_SECRET ?? "";
+
+// ISSUE-028 (D44): ZATCA groundwork slots — consumed by
+// src/lib/server/zatca.ts. Empty defaults keep the app byte-identical; the
+// QR encoder validates seller identity lazily (only when a QR is requested).
+export const ZATCA_MODE = env.ZATCA_MODE ?? "";
+export const ZATCA_BASE_URL = env.ZATCA_BASE_URL ?? "";
+export const ZATCA_CLIENT_ID = env.ZATCA_CLIENT_ID ?? "";
+export const ZATCA_CLIENT_SECRET = env.ZATCA_CLIENT_SECRET ?? "";
+export const ZATCA_SELLER_NAME = env.ZATCA_SELLER_NAME ?? "";
+export const ZATCA_SELLER_VAT = env.ZATCA_SELLER_VAT ?? "";
 
 // ISSUE-015 (D42): object storage selection. Local default keeps the app
 // byte-identical with no env set; the s3 backend requires the S3_* vars

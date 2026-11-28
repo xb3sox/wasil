@@ -69,14 +69,29 @@ git grep -n "ZATCA" DECISIONS.md   # decision entry must exist
 ```
 
 ## Acceptance Criteria
-- [ ] Legal review outcome recorded as a `DECISIONS.md` entry (phase + scope).
-- [ ] Invoice data model extended for ZATCA fields (Phase 1) or Fatoora stub
+- [x] Legal review outcome recorded as a `DECISIONS.md` entry (phase + scope).
+      *D44: review NOT landed — outcome recorded honestly as a deferred phase
+      decision with the both-phase-only scope; nothing guessed.*
+- [x] Invoice data model extended for ZATCA fields (Phase 1) or Fatoora stub
       created (Phase 2) — matching the recorded decision.
-- [ ] QR/tagging generation passes ZATCA sample validators (offline tooling), or
+      *Fatoora stub created behind ZATCA_* env slots (getZatcaClient() null when
+      unconfigured; both operations throw not-implemented — fail-closed), plus
+      the phase-neutral QR TLV encoder/decoder + invoice field map. Schema
+      extension deliberately NOT shipped (Phase-1-only; phase undecided).*
+- [x] QR/tagging generation passes ZATCA sample validators (offline tooling), or
       the validation gap is documented.
-- [ ] Draft notices in billing UI replaced by compliant flow — or remain with an
+      *Validation gap documented (D44): offline ZATCA sample validators are
+      unavailable in this environment — encoder proven by 17 structural
+      round-trip tests (Arabic multi-byte framing, truncation rejection, 2-dec
+      formatting, fail-closed validation); validator run is on the blocked list.*
+- [x] Draft notices in billing UI replaced by compliant flow — or remain with an
       explicit status + blocked-items list.
-- [ ] `bun run lint` 0 errors · `bun run typecheck` exit 0 · health 200.
+      *Notices remain with explicit status (bl.zatca AR+EN: "in setup — receipts
+      are display only"); blocked-items list recorded in D44 + execution record.*
+- [x] `bun run lint` 0 errors · `bun run typecheck` exit 0 · health 200.
+      *lint 0 errors (68 warnings, pre-existing) · typecheck exit 0 · health 200
+      · suite 710 passed / 2 todo · `bun -e "import {decodeTlv} from
+      './src/lib/server/zatca.ts'"` exit 0.*
 
 ## Context & Hints for AI Agents
 - Do not guess the phase. If legal review hasn't landed, do the model/serial-
@@ -86,3 +101,43 @@ git grep -n "ZATCA" DECISIONS.md   # decision entry must exist
   discipline — never `db push --accept-data-loss` ad hoc (sandbox DB is live).
 - Related: ISSUE-027 (invoice source data), ISSUE-016 (backups must cover the
   new fields), ISSUE-036 (external-blocker status table).
+
+## Execution record (closing)
+
+- **Decision first (D44):** phase NOT guessed — deferred to the pending
+  legal/tax review; scope recorded as both-phase-only groundwork. No entry,
+  no implementation beyond it (the issue's own gate, honored).
+- **`src/lib/server/zatca.ts` shipped:**
+  - QR TLV encoder/decoder per the simplified-tax-invoice spec — 5 fixed tags
+    (seller · VAT no · timestamp · total w/ VAT · VAT amount), UTF-8 values,
+    single-byte tag+length framing, base64 payload (`zatcaQrBase64`), strict
+    decoder (truncation → ZatcaQrError).
+  - Fail-closed validation: 15-digit KSA VAT number, ISO-8601 timestamp,
+    non-negative 2-decimal amounts with ceiling, 255-byte TLV cap — a
+    malformed QR can never be generated.
+  - `ZATCA_QR_FIELD_MAP` + `buildQrFields` — documented per-value source of
+    truth wired to `ZATCA_SELLER_NAME`/`ZATCA_SELLER_VAT`; VAT math stays out
+    (issue out-of-scope line preserved).
+  - Fatoora client stub behind `ZATCA_MODE/BASE_URL/CLIENT_ID/CLIENT_SECRET` —
+    `getZatcaClient()` null when unconfigured; `reportInvoice`/`clearInvoice`
+    throw `not implemented — phase decision pending`.
+- **Config:** ZATCA_* zod slots + exports (optional — zero behavior change with
+  no env set); `.env.example` block with per-slot comments.
+- **Tests:** `tests/unit/zatca.test.ts` — 17 cases: validation matrix, spec
+  tag order, full round-trip, Arabic multi-byte byte-length framing,
+  truncation rejection, base64 inverse, field-map completeness, fail-closed
+  stub (unconfigured → null; operations → ZatcaIntegrationError).
+- **Not shipped (explicit blocked list):** legal/tax spec review (phase
+  choice), ZATCA sandbox credentials, Fatoora compliance/production CSID
+  issuance, invoice-model schema extension (Phase-1-only), ZATCA sample-
+  validator run (no offline tooling here), billing-UI compliant-invoice flow
+  (notice stays, explicit). None silent — all named in D44 + here.
+- **Gates:** lint 0 errors · typecheck exit 0 · suite **710 passed / 2 todo**
+  (693 baseline + 17 new) · health 200 · decodeTlv import gate exit 0.
+
+## Status
+
+CLOSED — verified (both-phase groundwork per D44; credential/legal legs
+recorded blocked, never faked — matches the issue's deliverable definition:
+decision-recorded phase scope + smallest implementation + explicit blocked
+list).
