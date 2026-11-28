@@ -87,8 +87,11 @@ grep -n "D1[0-9]\|D[1-9]" DECISIONS.md | tail -5   # ADR log current
       links or explicit red status per item. (2026-11-17: all 10 sections;
       verdict NO-GO with named blockers — honest red outcome.)
 - [ ] CI run (ISSUE-004) green incl. build on the gating commit.
-      *Not verifiable in sandbox (no remote/gh, D18b) — first GitHub Actions
-      run is the validator; checklist §1 records this explicitly.*
+      *Repo is on GitHub now (xb3sox/wasil, main through 9b4afd6) with ci.yml
+      in place — but the shared GitHub Actions allowance is exhausted, so no
+      run can execute. Draft PR #15 (nox/ci-minute-savings: 3 jobs → 1 runner)
+      waits for the allowance. First green run on main is the validator;
+      checklist §1 records this explicitly.*
 - [x] `bun test` + load-validate green with output pasted.
       *verify exit 0 (371 passed / 2 todo) pasted in checklist §2 + EV-15-2;
       load-validate last green 1.35–1.57GB (D18a, EV-17-1) + perf:budget
@@ -109,3 +112,22 @@ grep -n "D1[0-9]\|D[1-9]" DECISIONS.md | tail -5   # ADR log current
 - Related: everything. Directly aggregates 004, 009, 011, 012, 013, 014, 016,
   021, 025, 031, 032, 033, 034; read `docs/archive/REPOSITORY_ASSESSMENT.md` do-not-regress
   list before judging item 4.
+
+## Execution record (2026-11-28 re-gate @ 9b4afd6)
+
+- **Verify stack re-run:** lint 0 errors · typecheck exit 0 · suite 693
+  passed / 2 todo (63 files) · `/api/health` 200 · mission reconcile 0
+  warnings (12 commit pins in lineage).
+- **State reconciled:** MS-25 → implemented (EV-25-1 pins bead278: sqlite leg
+  verified, pg legs executed-in-CI) · BLK-5 → resolved (ISSUE-015/D42 closed;
+  s3 provisioning = deploy-time config) · BLK-7 re-scoped (path shipped D41,
+  staging proof pending) · BLK-4 re-scoped: GitHub Actions allowance
+  exhausted — CI exists but cannot run · MS-31 remainingWork corrected
+  (GATE-05 already pass; GATE-06/11 fail + GATE-07/09 unverified are the real
+  gate states).
+- **§8 external-blocker table updated:** 027/014/015 now closed with their
+  live legs honest red; 028 prereqs (014, 027) clear — legal review remains.
+- **Verdict unchanged: NO-GO** (BLK-1 critical + live PSP/WhatsApp/ZATCA/PDPL
+  legs + GATE-07 live-DSN drill + CI allowance + container verification).
+  Sandbox-resolvable items all green — recorded in QUALITY_BASELINE.md §6
+  re-run block.

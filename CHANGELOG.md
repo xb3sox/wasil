@@ -106,6 +106,20 @@ and per issue.
   green end-to-end; s3 leg executed-in-CI (no endpoint in sandbox).
 
 ### Changed
+- **Readiness-gate re-run + mission reconciliation (ISSUE-036, @9b4afd6):**
+  gate surface `docs/QUALITY_BASELINE.md` §6 re-verified post the
+  014/015/107/027 wave (lint 0 errors · typecheck exit 0 · suite 693
+  passed/2 todo · `/api/health` 200 · mission reconcile 0 warnings). §1 CI
+  item re-scoped: the repo now lives on GitHub with `ci.yml` in place, but
+  the shared **GitHub Actions allowance is exhausted** — runs cannot
+  execute; draft PR #15 (`nox/ci-minute-savings`, 3 jobs → 1 runner) waits
+  for restoration. §8 external-blocker table updated: ISSUE-027/014/015
+  closed with their live legs honest red (PSP credentials, pg staging, s3
+  provisioning). Mission state: MS-25 → implemented (EV-25-1 pins bead278),
+  BLK-5 → resolved (storage interface shipped, D42), BLK-7 re-scoped (path
+  shipped D41, staging proof pending), BLK-4 re-scoped to the Actions
+  allowance, MS-31 remaining-work corrected (GATE-05 already pass; GATE-06/11
+  fail + GATE-07/09 unverified). Verdict unchanged and honest: **NO-GO**.
 - **Repo slimming — audit evidence policy (ISSUE-134):** untracked 28MB of
   process screenshots from git (156 loose `audit/*.png` captures +
   `audit/inspiration/` reference material — 160 index deletions, files remain

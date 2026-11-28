@@ -351,15 +351,19 @@ re-runs from ISSUE-036's text. Machine state: `mission/state.json` (11 gates,
 D28) via `/api/mission`. **An unchecked box is a valid, honest gate outcome —
 a false go is a failure.**
 
-**Baseline: 2026-11-17 (counts refreshed 2026-11-21): verify exit 0 (55
-files, 530 passed / 2 todo) · `/api/health` 200 · readiness 6/10 mandatory
+**Baseline: 2026-11-17 (counts refreshed 2026-11-28 @ 9b4afd6): verify exit 0 (63
+files, 693 passed / 2 todo) · `/api/health` 200 · readiness 6/10 mandatory
 gates · verdict: NO-GO.**
 
-- [ ] **1. CI green incl. build (ISSUE-004)** — ⬜ UNKNOWABLE HERE: workflows
-  on disk (`ci.yml`: i18n → lint → typecheck → build → perf:budget → Sentry
-  sourcemaps → artifacts; test; e2e-smoke 12 Phase-A targets; BUN 1.3.14
-  pinned); no git remote/`gh` in sandbox, D18b bans local builds — first
-  GitHub Actions run is the designated validator.
+- [ ] **1. CI green incl. build (ISSUE-004)** — ⬜ BLOCKED BY ALLOWANCE: repo
+  now lives on GitHub (`xb3sox/wasil`, main pushed through 9b4afd6) and
+  `ci.yml` is in place (i18n → lint → typecheck → build → perf:budget →
+  Sentry sourcemaps → artifacts; test; e2e-smoke 12 Phase-A targets;
+  BUN 1.3.14 pinned) — but the **shared GitHub Actions allowance is
+  exhausted**, so no run can execute. Draft PR #15 (`nox/ci-minute-savings`,
+  3 jobs → 1 runner with shared install/build) waits for the allowance to
+  restore. First green run on main is the validator; local builds stay
+  banned (D18b).
 - [x] **2. Test suite green (ISSUE-031)** — §1 above.
 - [x] **3. Load-validate green (D18/D18b)** — Phase A 12 warm routes `A_fail=0`,
   Phase B 4 real Arabic AI turns `B_fail=0`, Phase C 8×60s anon RSS steady
@@ -377,28 +381,36 @@ gates · verdict: NO-GO.**
   deploy hop.
 - [x] **7. API contract published (ISSUE-033)** — `docs/api/` (`public-v1.yaml`
   + `widget.yaml` + README), linked from the README docs table.
-- [ ] **8. External blockers — 🔴 ALL BLOCKED (honest reds):** ISSUE-027 live
-  Saudi PSP (PSP credentials) · ISSUE-028 ZATCA (legal review + sandbox
-  credentials) · ISSUE-029 PDPL (data-map doc + legal sign-off; machinery
-  shipped) · ISSUE-030 WhatsApp live (Meta review, WABA, permanent token) ·
-  ISSUE-014 Postgres (staging provisioning, depends BLK-1) · ISSUE-015 object
-  storage (bucket + credentials) · ISSUE-094 platform deploy hop (BLK-1,
-  critical — repo chain proven healthy).
-- [x] **9. DECISIONS entries (ADR log)** — D1–D39 (D37 reserved-never-issued);
-  latest D39 (docs core-merge, ISSUE-131).
+- [ ] **8. External blockers — 🔴 LIVE-CREDENTIAL/LEGAL LEGS (issues closed,
+  legs honest red):** ISSUE-027 **closed** — PSP adapter shipped (D43:
+  Stripe byte-parity + Moyasar Saudi PSP); live PSP credentials absent →
+  revenue leg stays blocked (BLK-2) · ISSUE-028 ZATCA (legal review +
+  credentials; adapter prereqs 014 ✅ 027 ✅ now clear) · ISSUE-029 PDPL
+  (data-map doc + legal sign-off; machinery shipped) · ISSUE-030 WhatsApp
+  live (Meta review, WABA, permanent token) · ISSUE-014 **closed** —
+  Postgres migration path shipped (D41; sqlite leg verified, pg legs
+  executed-in-CI pending allowance/staging, BLK-4/7) · ISSUE-015 **closed**
+  — storage interface shipped (D42; local backend verified E2E, s3
+  provisioning = deploy-time config; BLK-5 resolved) · ISSUE-094 platform
+  deploy hop (BLK-1, critical — repo chain proven healthy).
+- [x] **9. DECISIONS entries (ADR log)** — D1–D43 (D37 reserved-never-issued);
+  latest D43 (payments provider adapter — Stripe parity + Moyasar PSP,
+  ISSUE-027); also D41 Postgres provider-per-environment (014), D42 storage
+  interface (015).
 - [ ] **10. Type/lint strictness + container hardening (032/034)** — strict
   TS5 + `no-explicit-any: error` green (harness); container `USER bun` +
   `HEALTHCHECK` + D33 lifecycle harness-verified — **implemented-not-verified
   at container level** (no Docker daemon in sandbox; first CI/local docker
   run is the validator).
 
-**Gate cross-reference (mission/state.json, 2026-11-17; re-read 2026-11-20 —
-unchanged):** GATE-01 Requirements ✅ · GATE-02 Critical journeys ✅ · GATE-03
-Suite ✅ (§1) · GATE-04 Security ✅ (§4) · GATE-05 Performance ✅ (§2 + budget
-run 159.0/190 · 1083.7/1150) · GATE-06 Prod infra ❌ (BLK-1) · GATE-07
-Monitoring ⬜ (Sentry wired, live-DSN drill pending) · GATE-08 Backups ✅ ·
-GATE-09 Legal ⬜ (028/029) · GATE-10 Docs (non-mandatory) ✅ · GATE-11 Revenue
-❌ (027/030).
+**Gate cross-reference (mission/state.json, 2026-11-17; reconciled
+  2026-11-28 — MS-25 → implemented, BLK-5 → resolved, BLK-4 re-scoped to
+  Actions allowance):** GATE-01 Requirements ✅ · GATE-02 Critical journeys ✅ ·
+  GATE-03 Suite ✅ (§1) · GATE-04 Security ✅ (§4) · GATE-05 Performance ✅ (§2
+  + budget run 159.0/190 · 1083.7/1150) · GATE-06 Prod infra ❌ (BLK-1) ·
+  GATE-07 Monitoring ⬜ (Sentry wired, live-DSN drill pending) · GATE-08
+  Backups ✅ · GATE-09 Legal ⬜ (028/029) · GATE-10 Docs (non-mandatory) ✅ ·
+  GATE-11 Revenue ❌ (027 closed but BLK-2 PSP creds; 030 BLK-3).
 
 **Verdict — NO-GO (honest, per ISSUE-036's own law).** Blocking: BLK-1
 platform deploy hop (critical) + the six external prerequisites (§8) +
@@ -406,6 +418,14 @@ GATE-07 live-DSN drill + CI observation + container-level verification. None
 resolvable inside this sandbox; every sandbox-resolvable item is green with
 linked evidence. A no-go verdict with precise blockers is a successful
 completion of the gate.
+
+**Re-run 2026-11-28 @ 9b4afd6 (post 014/015/107/027 wave):** verify exit 0
+(693 passed / 2 todo, 63 files) · lint 0 errors · typecheck exit 0 ·
+`/api/health` 200 · mission reconcile 0 warnings (MS-25 → implemented EV-25-1,
+BLK-5 → resolved, BLK-7 re-scoped, BLK-4 → Actions-allowance-exhausted).
+Verdict unchanged: **NO-GO** — BLK-1 (critical) + live PSP/WhatsApp/ZATCA/
+PDPL legs + GATE-07 live-DSN drill + CI run (allowance) + container-level
+verification. Sandbox-resolvable items: all green.
 
 ### Addenda (append-only)
 

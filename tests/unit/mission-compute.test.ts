@@ -373,7 +373,11 @@ describe("baseline snapshot (mission/state.json)", () => {
     // artifacts — 159.0/190KB shared, 1083.7/1150KB client — see EV-21-1.)
     expect(snap.summary.readiness.percent).toBe(60); // 6/10 mandatory gates pass
     expect(snap.readyForRelease).toBe(false);
-    expect(snap.summary.blockers.total).toBe(7);
+    // 7 → 6 open blockers 2026-11-28: BLK-5 resolved (ISSUE-015/D42 storage
+    // interface shipped; local backend verified E2E — s3 provisioning is
+    // deploy-time config, not a product blocker). Production blockers
+    // unchanged: BLK-1/2/3 + ZATCA-legal (BLK-2 scope) remain open.
+    expect(snap.summary.blockers.total).toBe(6);
     expect(snap.summary.blockers.blocksProduction).toBe(4);
     expect(snap.statusLineKey).toBe("blocked_critical");
   });
