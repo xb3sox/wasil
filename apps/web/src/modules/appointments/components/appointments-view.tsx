@@ -39,14 +39,8 @@ const CLOCK_TICK_MS = 60_000;
 interface FocusedControl {
   element: HTMLElement;
   cardId: string;
-  /** Position among the card's buttons and links, -1 for the card itself. */
-  index: number;
-}
-
-function controlsOf(card: HTMLElement | null): HTMLElement[] {
-  return card
-    ? Array.from(card.querySelectorAll<HTMLElement>("button, a[href]"))
-    : [];
+  /** The control's stable `data-focus-key`, if it has one. */
+  key: string | undefined;
 }
 
 export function AppointmentsView() {
@@ -116,7 +110,12 @@ function Appointments({
     const card = document.querySelector<HTMLElement>(
       `[data-appointment-id="${CSS.escape(last.cardId)}"]`,
     );
-    (controlsOf(card)[last.index] ?? card)?.focus();
+    const control = last.key
+      ? card?.querySelector<HTMLElement>(
+          `[data-focus-key="${CSS.escape(last.key)}"]`,
+        )
+      : null;
+    (control ?? card)?.focus();
   }, [groups]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
@@ -245,9 +244,16 @@ function Appointments({
               ? {
                   element,
                   cardId: card.dataset.appointmentId,
-                  index: controlsOf(card).indexOf(element),
+                  key: element.dataset.focusKey,
                 }
               : undefined;
+          }}
+          onBlurCapture={() => {
+            // Focus that leaves on purpose (a click elsewhere) leaves the
+            // element in place; only a removed element is worth restoring.
+            if (focused.current?.element.isConnected) {
+              focused.current = undefined;
+            }
           }}
         >
           {groups.map((group) => (

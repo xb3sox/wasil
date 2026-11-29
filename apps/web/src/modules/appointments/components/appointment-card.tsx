@@ -148,6 +148,7 @@ export function AppointmentCard({
             ).map(([action, Icon, variant]) => (
               <Button
                 key={action}
+                data-focus-key={action}
                 size="sm"
                 variant={variant}
                 focusableWhenDisabled
@@ -167,6 +168,7 @@ export function AppointmentCard({
             variant="ghost"
             size="sm"
             aria-expanded={expanded}
+            data-focus-key="details"
             aria-controls={detailsId}
             onClick={() => setExpanded((open) => !open)}
           >
@@ -181,6 +183,7 @@ export function AppointmentCard({
             href={pathsConfig.dashboard
               .organization(organizationSlug)
               .inbox.conversation(appointment.conversationId)}
+            data-focus-key="conversation"
             className={buttonVariants({ variant: "ghost", size: "sm" })}
           >
             <Icons.MessageCircle aria-hidden />
