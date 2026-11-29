@@ -293,7 +293,11 @@ function boot() {
       errRow = h("div", "err", { role: "alert" });
       errText = h("span");
       retryBtn = h("button", "retry", { type: "button" }, t.retry);
-      retryBtn.addEventListener("click", () => retryAction?.());
+      retryBtn.addEventListener("click", () => {
+        // The error row hides while retrying: keep focus inside the dialog.
+        input.focus();
+        retryAction?.();
+      });
       errRow.append(errText, retryBtn);
       errRow.hidden = true;
 
