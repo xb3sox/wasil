@@ -104,8 +104,12 @@ test("embedded widget opens in Arabic, right-to-left, and answers or shows its e
         res.url().endsWith("/chat/stream"),
       );
       await retry.click();
-      await retried;
-      await expect(retry).toBeVisible();
+      if ((await retried).ok()) {
+        await expect(replies).toHaveCount(1, { timeout: 30_000 });
+        await expect(alert).toBeHidden();
+      } else {
+        await expect(retry).toBeVisible();
+      }
       await expect(dialog.locator(".msg.user")).toHaveCount(1);
       await expect(input).toHaveValue("");
     } else {
