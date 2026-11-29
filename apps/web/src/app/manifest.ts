@@ -11,7 +11,6 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const startUrl = getPathname({
     path: pathsConfig.index,
     locale: appConfig.locale,
-    defaultLocale: appConfig.locale,
   });
 
   return {
