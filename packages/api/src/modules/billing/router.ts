@@ -21,6 +21,8 @@ import {
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
+import { extractRequestAuditMeta } from "../audit/service";
+import { auditPaymentEvent, recordBillingAudit } from "./audit";
 import {
   getWorkspaceQuotaUsage,
   resolveWorkspaceEntitlements,
@@ -121,13 +123,20 @@ export const billingRouter = new Hono()
     enforceAuth,
     enforceVerifiedUser,
     enforceAccessToReference(["create"]),
-    async (c) =>
-      c.json(
-        await web.checkout({
-          user: c.var.user,
-          ...c.req.valid("json"),
-        }),
-      ),
+    async (c) => {
+      const input = c.req.valid("json");
+      const result = await web.checkout({ user: c.var.user, ...input });
+      await recordBillingAudit({
+        referenceId: input.referenceId,
+        actorId: c.var.user.id,
+        ...extractRequestAuditMeta(c),
+        action: "billing.checkout.created",
+        resourceType: "billing_checkout",
+        resourceId: input.variant.id,
+        diff: { provider: web.provider, variantId: input.variant.id },
+      });
+      return c.json(result);
+    },
   )
   .get(
     "/portal",
@@ -143,5 +152,7 @@ export const billingRouter = new Hono()
         }),
       ),
   )
-  .post(`/webhook/${web.provider}`, (c) => web.webhookHandler(c.req.raw))
+  .post(`/webhook/${web.provider}`, (c) =>
+    web.webhookHandler(c.req.raw, { onPaymentEvent: auditPaymentEvent }),
+  )
   .post(`/webhook/${mobile.provider}`, (c) => mobile.webhookHandler(c.req.raw));
