@@ -221,8 +221,11 @@ describe("stream parser", () => {
       "start",
       "text-delta",
       "text-delta",
+      "done",
     ]);
-    expect(events.map((e) => e.delta).join("")).toBe("مرحبا world");
+    expect(
+      events.map((e) => (typeof e.delta === "string" ? e.delta : "")).join(""),
+    ).toBe("مرحبا world");
   });
 
   it("skips keepalives, comments and garbage", () => {

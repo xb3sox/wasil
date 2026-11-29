@@ -169,7 +169,7 @@ function boot() {
     let lastId: string | null = null;
     let isOpen = false;
     let busy = false;
-    let syncing = false;
+    let syncQueue: Promise<unknown> = Promise.resolve();
     let escalated = false;
     let expired = false;
     let historyLoaded = false;
@@ -503,10 +503,7 @@ function boot() {
 
     /** The stored session, unless it idled past the TTL while the tab stayed open. */
     function liveSession() {
-      if (session && Date.now() - session.savedAt >= SESSION_TTL_MS) {
-        clearSession(store, agentId);
-        session = null;
-      }
+      if (session && Date.now() - session.savedAt >= SESSION_TTL_MS) expire();
       return session;
     }
 
@@ -523,11 +520,20 @@ function boot() {
     }
 
     // ── Server sync: history on open, ids/citations after a reply, staff replies while open ──
-    /** Appends stored messages after the cursor; returns the ones added, or null. */
-    async function sync(quiet = false): Promise<Msg[] | null> {
+    /**
+     * Appends stored messages after the cursor; returns the ones added, or
+     * null. Calls run one after another, so a caller waits for any read
+     * already in flight (history on open, a poll) and then sees its result.
+     */
+    function sync(quiet = false): Promise<Msg[] | null> {
+      const run = syncQueue.then(() => syncOnce(quiet));
+      syncQueue = run.catch(() => null);
+      return run;
+    }
+
+    async function syncOnce(quiet: boolean): Promise<Msg[] | null> {
       const current = liveSession();
-      if (!current || syncing || !navigator.onLine) return null;
-      syncing = true;
+      if (!current || !navigator.onLine) return null;
       try {
         const query = lastId
           ? `?afterMessageId=${encodeURIComponent(lastId)}`
@@ -608,8 +614,6 @@ function boot() {
         return added;
       } catch {
         return null;
-      } finally {
-        syncing = false;
       }
     }
 
@@ -720,6 +724,7 @@ function boot() {
         updateBanner();
 
         let broken = false;
+        let complete = false;
         let frame = 0;
         const parse = createSseParser((event) => {
           if (event.type === "text-delta" && typeof event.delta === "string") {
@@ -732,6 +737,8 @@ function boot() {
             });
           } else if (event.type === "error") {
             broken = true;
+          } else if (event.type === "done") {
+            complete = true;
           }
         });
         const reader = res.body.getReader();
@@ -746,23 +753,28 @@ function boot() {
         } catch {
           broken = true;
         }
+        // A body that ends without [DONE] was cut off mid-answer.
+        if (!complete) broken = true;
         cancelAnimationFrame(frame);
         if (reply) render(reply);
         setBusy(false);
         const added = (await sync(true)) ?? [];
-        const turn = added.findLastIndex(
-          (m) => m.role === "user" && m.text === text,
+        // This turn's stored answer, whichever read (this one or a poll) fetched it.
+        const turn = messages.findLastIndex(
+          (m) => m.id && m.role === "user" && m.text === text,
         );
         const answer =
           turn === -1
             ? undefined
-            : added.slice(turn + 1).find((m) => m.role !== "user");
+            : messages.slice(turn + 1).find((m) => m.id && m.role !== "user");
+        const others = added.filter((m) => m.role === "human" && m !== answer);
         if (broken && !answer) {
           // No stored answer to this turn: offer to send it again.
           fail("network");
+          announce(others);
         } else {
           const done = reply && !broken ? reply : answer;
-          if (done) announce([done]);
+          announce(done ? [done, ...others] : others);
         }
         schedulePoll(true);
       } finally {

@@ -97,8 +97,13 @@ test("embedded widget opens in Arabic, right-to-left, and answers", async ({
     // A follow-up turn reuses the conversation, so it needs the issued token
     // (a rejected token would start a new conversation).
     await input.fill("Thanks!");
+    // Enabled once the first answer has finished streaming.
+    await expect(dialog.getByRole("button", { name: "إرسال" })).toBeEnabled({
+      timeout: 30_000,
+    });
     await input.press("Enter");
     await expect(replies).toHaveCount(2, { timeout: 30_000 });
+    await expect(replies.nth(1)).toHaveText(/\S/);
     await expect(dialog.getByRole("alert")).toBeHidden();
     expect(await conversationId()).toBe(first);
 

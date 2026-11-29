@@ -19,7 +19,12 @@ export function createSseParser(onEvent: (event: StreamEvent) => void) {
     for (const line of lines) {
       if (!line.startsWith("data:")) continue;
       const data = line.slice(5).trim();
-      if (!data || data === "[DONE]") continue;
+      if (data === "[DONE]") {
+        // End-of-stream marker: lets the caller tell a complete body from a cut one.
+        onEvent({ type: "done" });
+        continue;
+      }
+      if (!data) continue;
       try {
         const event: unknown = JSON.parse(data);
         if (
