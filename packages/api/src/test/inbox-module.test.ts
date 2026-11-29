@@ -460,10 +460,15 @@ describe("Issue #55: inbox module", () => {
     const badDate = Buffer.from(
       JSON.stringify({ pinned: false, at: "2026-02-30 10:00:00", id: "x" }),
     ).toString("base64url");
-    await json(
-      call(ownerB, "GET", `${inbox(orgB)}/conversations?cursor=${badDate}`),
-      422,
-    );
+    const yearZero = Buffer.from(
+      JSON.stringify({ pinned: false, at: "0000-01-01 10:00:00", id: "x" }),
+    ).toString("base64url");
+    for (const bad of [badDate, yearZero]) {
+      await json(
+        call(ownerB, "GET", `${inbox(orgB)}/conversations?cursor=${bad}`),
+        422,
+      );
+    }
   }, 60_000);
 
   it("runs takeover, reply, assign, resume and resolve through the state machine", async () => {

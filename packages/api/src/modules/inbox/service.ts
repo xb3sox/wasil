@@ -112,7 +112,12 @@ function isTimestampText(value: string): boolean {
   if (!TIMESTAMP_TEXT.test(value)) return false;
   const iso = `${value.slice(0, 19).replace(" ", "T")}.000Z`;
   const date = new Date(iso);
-  return !Number.isNaN(date.getTime()) && date.toISOString() === iso;
+  // Year 0 is valid in JS but not in Postgres.
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.getUTCFullYear() >= 1 &&
+    date.toISOString() === iso
+  );
 }
 
 function encodeCursor(value: ConversationCursor | MessageCursor): string {
@@ -620,12 +625,14 @@ export async function updateConversationFlags(
   return getConversation(actor.workspaceId, conversationId);
 }
 
+/** Share-locks the label so a concurrent delete waits for this change. */
 async function assertLabel(tx: AuditTx, workspaceId: string, labelId: string) {
   const [found] = await tx
     .select({ id: label.id })
     .from(label)
     .where(and(eq(label.id, labelId), eq(label.workspaceId, workspaceId)))
-    .limit(1);
+    .limit(1)
+    .for("share");
   if (!found) throw notFound("Label");
 }
 
