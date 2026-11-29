@@ -34,9 +34,13 @@ const PHYSICAL = [
 function baseUtility(token) {
   let depth = 0;
   let start = 0;
+  let quote = "";
   for (let i = 0; i < token.length; i++) {
     const c = token[i];
-    if (c === "[" || c === "(") depth++;
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if (depth > 0 && (c === "'" || c === '"')) quote = c;
+    else if (c === "[" || c === "(") depth++;
     else if (c === "]" || c === ")") depth--;
     else if (c === ":" && depth === 0) start = i + 1;
   }
@@ -51,10 +55,26 @@ export function tokenize(line) {
   const tokens = [];
   let cur = "";
   let depth = 0;
-  for (const c of line) {
-    if (c === "[") depth++;
-    else if (c === "]" && depth > 0) depth--;
-    if (depth === 0 && /[\s"'`,;]/.test(c)) {
+  let quote = "";
+  const chars = [...line];
+  for (const [i, c] of chars.entries()) {
+    if (depth > 0) {
+      // inside an arbitrary value/variant: quoted text (and any brackets in it) is opaque
+      if (quote) {
+        if (c === quote) quote = "";
+      } else if (c === "'" || c === '"') quote = c;
+      else if (c === "[") depth++;
+      else if (c === "]") depth--;
+      cur += c;
+    } else if (
+      c === "[" &&
+      (/[-:]$/.test(cur) || (cur === "" && /[&@*-]/.test(chars[i + 1] ?? "")))
+    ) {
+      // a bracket opens an arbitrary value/variant only after a utility prefix or as `[&...]`/`[@...]`;
+      // a bare `["a", "b"]` array literal is not one
+      depth = 1;
+      cur += c;
+    } else if (/[\s"'`,;]/.test(c)) {
       if (cur) tokens.push(cur);
       cur = "";
     } else cur += c;

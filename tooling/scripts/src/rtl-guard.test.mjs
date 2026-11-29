@@ -42,6 +42,13 @@ test("handles quotes inside arbitrary variants/values", () => {
   ]);
 });
 
+test("does not treat JS array brackets or quoted brackets as arbitrary-value brackets", () => {
+  assert.deepEqual(hits('className={cn(["pl-4", "mr-2"])}'), ["pl-4", "mr-2"]);
+  assert.deepEqual(hits(String.raw`"[&[data-label='[']]:pl-4"`), [
+    "[&[data-label='[']]:pl-4",
+  ]);
+});
+
 test("ignores logical utilities and unrelated words", () => {
   for (const line of [
     '"ps-4 pe-2 ms-auto me-1 text-start text-end border-s rounded-e start-0 end-3"',
