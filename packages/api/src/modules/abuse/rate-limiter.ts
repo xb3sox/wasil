@@ -158,12 +158,10 @@ function extractSocketRemoteAddress(c: Context): string | null {
 
 // Refuse to start in production until the operator states which proxy headers
 // to trust ("none" = socket address only), so the IP limit is never guessed.
-// Skipped while Next builds: a build must not need runtime configuration.
 if (
   env.NODE_ENV === NodeEnv.PRODUCTION &&
   !env.TRUSTED_PROXY_PROVIDER &&
-  !envConfig.skip &&
-  process.env.NEXT_PHASE !== "phase-production-build"
+  !envConfig.skip
 ) {
   throw new Error(
     'TRUSTED_PROXY_PROVIDER must be set in production ("none", "cloudflare", "vercel" or "forwarded").',
