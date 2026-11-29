@@ -1,8 +1,12 @@
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
+import { eq, inArray } from "@workspace/db";
+import { organization, user } from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
 
+import { appRouter } from "../index";
 import { enforceVerifiedUser } from "../middleware";
 
 import type { User } from "@workspace/auth";
@@ -52,4 +56,70 @@ describe("anonymous / unverified gate", () => {
     }).request("/");
     expect(res.status).toBe(200);
   });
+});
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const userIds: string[] = [];
+
+async function signIn(label: string, flags: { isAnonymous: boolean }) {
+  const email = `anon-gate-${label}-${RUN_ID}@example.com`;
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: label },
+  });
+  userIds.push(signUp.user.id);
+  await db
+    .update(user)
+    .set({ emailVerified: true, isAnonymous: flags.isAnonymous })
+    .where(eq(user.id, signUp.user.id));
+  const res = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  return res.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .join("; ");
+}
+
+const createOrg = (cookie: string, slug: string) =>
+  appRouter.request(`${ORIGIN}/api/auth/organization/create`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: ORIGIN,
+      cookie,
+    },
+    body: JSON.stringify({ name: slug, slug }),
+  });
+
+describe("anonymous gate (integration, plugin off)", () => {
+  afterAll(async () => {
+    await db.delete(organization).where(eq(organization.slug, `ok-${RUN_ID}`));
+    if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
+  });
+
+  it("legacy anonymous account cannot create orgs or reach AI routes", async () => {
+    const cookie = await signIn("legacy", { isAnonymous: true });
+    expect(
+      (await createOrg(cookie, `bad-${RUN_ID}`)).status,
+    ).toBeGreaterThanOrEqual(400);
+    for (const path of [
+      "/api/organizations/x/agents",
+      "/api/organizations/x/agents/y/sources",
+      "/api/organizations/x/agents/y/chat",
+    ]) {
+      const res = await appRouter.request(`${ORIGIN}${path}`, {
+        headers: { cookie, origin: ORIGIN },
+      });
+      expect(res.status, path).toBe(403);
+    }
+  }, 30_000);
+
+  it("verified non-anonymous user can create an org", async () => {
+    const cookie = await signIn("real", { isAnonymous: false });
+    expect((await createOrg(cookie, `ok-${RUN_ID}`)).status).toBe(200);
+  }, 30_000);
 });

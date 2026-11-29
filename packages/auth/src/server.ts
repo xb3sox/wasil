@@ -49,6 +49,11 @@ export const auth = betterAuth({
     },
   },
   user: {
+    // Keep the column readable even when the anonymous plugin is off, so
+    // legacy anonymous accounts stay identifiable by the verification gates.
+    additionalFields: {
+      isAnonymous: { type: "boolean", required: false, input: false },
+    },
     deleteUser: {
       enabled: true,
       sendDeleteAccountVerification: async ({ user, url }, request) =>
