@@ -1,0 +1,1118 @@
+/**
+ * Built-in inbox (issue #55). Every query is scoped by the workspace id from
+ * the route; handling changes (takeover, resume AI, resolve, reopen) go only
+ * through the handoff state machine in `../escalation/handoff`.
+ */
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "@workspace/db";
+import {
+  agent,
+  cannedResponse,
+  contact,
+  conversation,
+  conversationLabel,
+  label,
+  member,
+  message,
+  notification,
+  user,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { HttpException } from "@workspace/shared/utils";
+
+import { recordAuditEvent } from "../audit/service";
+import {
+  enrichConversationMessages,
+  VISITOR_VISIBLE_SENDER_TYPES,
+} from "../chat/service";
+import { transitionConversation } from "../escalation/handoff";
+
+import type { AuditTx } from "../audit/service";
+import type { HandoffEvent } from "../escalation/handoff";
+
+type ConversationRow = typeof conversation.$inferSelect;
+
+/** Who acts, plus request metadata for the audit trail. */
+export interface InboxActor {
+  workspaceId: string;
+  userId: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
+function notFound(what = "Conversation"): HttpException {
+  return new HttpException(HttpStatusCode.NOT_FOUND, {
+    code: "error.not_found",
+    message: `${what} not found`,
+  });
+}
+
+function invalidCursor(): HttpException {
+  return new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+    code: "inbox.invalid_cursor",
+    message: "Invalid pagination cursor",
+  });
+}
+
+/** `action` is `<resourceType>.<verb>`, e.g. `conversation.assign`. */
+function audit(
+  actor: InboxActor,
+  action: `${"conversation" | "label" | "canned_response" | "notification"}.${string}`,
+  resourceId: string,
+  diff: Record<string, unknown>,
+  tx?: AuditTx,
+) {
+  return recordAuditEvent(
+    {
+      workspaceId: actor.workspaceId,
+      actorType: "user",
+      actorId: actor.userId,
+      action,
+      resourceType: action.slice(0, action.indexOf(".")),
+      resourceId,
+      ipAddress: actor.ipAddress ?? null,
+      userAgent: actor.userAgent ?? null,
+      diff,
+    },
+    tx,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cursors. Timestamps travel as Postgres text so microsecond precision
+// (clock_timestamp()) survives the round trip; a JS Date would truncate to ms
+// and make pages overlap or skip.
+// ---------------------------------------------------------------------------
+
+interface ConversationCursor {
+  pinned: boolean;
+  at: string;
+  id: string;
+}
+
+interface MessageCursor {
+  at: string;
+  id: string;
+}
+
+const TIMESTAMP_TEXT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/;
+
+/** Shape and calendar check, so a bad cursor is a 422 and not a cast error. */
+function isTimestampText(value: string): boolean {
+  if (!TIMESTAMP_TEXT.test(value)) return false;
+  const iso = `${value.slice(0, 19).replace(" ", "T")}.000Z`;
+  const date = new Date(iso);
+  // Year 0 is valid in JS but not in Postgres.
+  return (
+    !Number.isNaN(date.getTime()) &&
+    date.getUTCFullYear() >= 1 &&
+    date.toISOString() === iso
+  );
+}
+
+function encodeCursor(value: ConversationCursor | MessageCursor): string {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
+function decodeCursor(raw: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(
+      Buffer.from(raw, "base64url").toString("utf8"),
+    );
+    if (parsed && typeof parsed === "object") {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // fall through
+  }
+  throw invalidCursor();
+}
+
+function decodeMessageCursor(raw: string): MessageCursor {
+  const value = decodeCursor(raw);
+  if (
+    typeof value.at !== "string" ||
+    !isTimestampText(value.at) ||
+    typeof value.id !== "string"
+  ) {
+    throw invalidCursor();
+  }
+  return { at: value.at, id: value.id };
+}
+
+function decodeConversationCursor(raw: string): ConversationCursor {
+  const value = decodeCursor(raw);
+  if (typeof value.pinned !== "boolean") throw invalidCursor();
+  return { pinned: value.pinned, ...decodeMessageCursor(raw) };
+}
+
+// ---------------------------------------------------------------------------
+// Conversation list / detail
+// ---------------------------------------------------------------------------
+
+const lastVisibleMessage = (column: string) =>
+  sql.raw(`(select m.${column} from message m
+    where m.conversation_id = "conversation"."id"
+      and m.sender_type in (${VISITOR_VISIBLE_SENDER_TYPES.map((t) => `'${t}'`).join(", ")})
+    order by m.created_at desc, m.id desc limit 1)`);
+
+const conversationSummarySelect = {
+  id: conversation.id,
+  agentId: conversation.agentId,
+  agentName: agent.name,
+  channel: conversation.channel,
+  status: conversation.status,
+  handlingMode: conversation.handlingMode,
+  priority: conversation.priority,
+  pinned: conversation.pinned,
+  pinnedAt: conversation.pinnedAt,
+  unreadCount: conversation.unreadCount,
+  title: conversation.title,
+  escalationReason: conversation.escalationReason,
+  lastMessageAt: conversation.lastMessageAt,
+  createdAt: conversation.createdAt,
+  cursorAt: sql<string>`${conversation.lastMessageAt}::text`,
+  contact: {
+    id: contact.id,
+    name: contact.name,
+    email: contact.email,
+    phone: contact.phone,
+  },
+  assignee: {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    image: user.image,
+  },
+  lastMessageContent: sql<string | null>`${lastVisibleMessage("content")}`,
+  lastMessageSenderType: sql<
+    (typeof VISITOR_VISIBLE_SENDER_TYPES)[number] | null
+  >`${lastVisibleMessage("sender_type")}`,
+};
+
+function summaryQuery(workspaceId: string) {
+  return db
+    .select(conversationSummarySelect)
+    .from(conversation)
+    .innerJoin(
+      agent,
+      and(
+        eq(agent.id, conversation.agentId),
+        eq(agent.workspaceId, workspaceId),
+      ),
+    )
+    .leftJoin(
+      contact,
+      and(
+        eq(contact.id, conversation.contactId),
+        eq(contact.workspaceId, workspaceId),
+      ),
+    )
+    .leftJoin(user, eq(user.id, conversation.assignedUserId));
+}
+
+type SummaryRow = Awaited<ReturnType<typeof summaryQuery>>[number];
+
+async function attachLabels(workspaceId: string, rows: SummaryRow[]) {
+  const ids = rows.map((r) => r.id);
+  const labelRows = ids.length
+    ? await db
+        .select({
+          conversationId: conversationLabel.conversationId,
+          id: label.id,
+          name: label.name,
+          color: label.color,
+        })
+        .from(conversationLabel)
+        .innerJoin(
+          label,
+          and(
+            eq(label.id, conversationLabel.labelId),
+            eq(label.workspaceId, workspaceId),
+          ),
+        )
+        .where(
+          and(
+            eq(conversationLabel.workspaceId, workspaceId),
+            inArray(conversationLabel.conversationId, ids),
+          ),
+        )
+        .orderBy(asc(label.name))
+    : [];
+
+  const byConversation = new Map<
+    string,
+    { id: string; name: string; color: string }[]
+  >();
+  for (const { conversationId, ...rest } of labelRows) {
+    const list = byConversation.get(conversationId) ?? [];
+    list.push(rest);
+    byConversation.set(conversationId, list);
+  }
+
+  return rows.map(
+    ({
+      cursorAt: _cursorAt,
+      lastMessageContent,
+      lastMessageSenderType,
+      ...row
+    }) => ({
+      ...row,
+      lastMessage:
+        lastMessageContent === null
+          ? null
+          : { content: lastMessageContent, senderType: lastMessageSenderType },
+      labels: byConversation.get(row.id) ?? [],
+    }),
+  );
+}
+
+export type ConversationSummary = Awaited<
+  ReturnType<typeof attachLabels>
+>[number];
+
+export interface ListConversationsInput {
+  workspaceId: string;
+  userId: string;
+  status?: ConversationRow["status"];
+  handlingMode?: ConversationRow["handlingMode"];
+  /** `me`, `unassigned`, or a user id. */
+  assignee?: string;
+  labelId?: string;
+  channel?: ConversationRow["channel"];
+  agentId?: string;
+  unreadOnly?: boolean;
+  q?: string;
+  cursor?: string;
+  limit: number;
+}
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export async function listConversations(input: ListConversationsInput) {
+  const { workspaceId } = input;
+  const cursor = input.cursor
+    ? decodeConversationCursor(input.cursor)
+    : undefined;
+  const pattern = input.q ? `%${escapeLike(input.q)}%` : undefined;
+
+  const conditions = [
+    eq(conversation.workspaceId, workspaceId),
+    // Playground threads are internal tests: only listed when asked for.
+    input.channel
+      ? eq(conversation.channel, input.channel)
+      : ne(conversation.channel, "playground"),
+    input.status ? eq(conversation.status, input.status) : undefined,
+    input.handlingMode
+      ? eq(conversation.handlingMode, input.handlingMode)
+      : undefined,
+    input.agentId ? eq(conversation.agentId, input.agentId) : undefined,
+    input.unreadOnly ? sql`${conversation.unreadCount} > 0` : undefined,
+    input.assignee === "me"
+      ? eq(conversation.assignedUserId, input.userId)
+      : input.assignee === "unassigned"
+        ? sql`${conversation.assignedUserId} is null`
+        : input.assignee
+          ? eq(conversation.assignedUserId, input.assignee)
+          : undefined,
+    input.labelId
+      ? sql`exists (select 1 from ${conversationLabel}
+          where ${conversationLabel.conversationId} = ${conversation.id}
+            and ${conversationLabel.workspaceId} = ${workspaceId}
+            and ${conversationLabel.labelId} = ${input.labelId})`
+      : undefined,
+    pattern
+      ? or(
+          sql`${contact.name} ilike ${pattern}`,
+          sql`${contact.email} ilike ${pattern}`,
+          sql`${contact.phone} ilike ${pattern}`,
+          sql`${conversation.title} ilike ${pattern}`,
+          sql`${lastVisibleMessage("content")} ilike ${pattern}`,
+        )
+      : undefined,
+    cursor
+      ? sql`(${conversation.pinned}, ${conversation.lastMessageAt}, ${conversation.id}) < (${cursor.pinned}::boolean, ${cursor.at}::timestamp, ${cursor.id})`
+      : undefined,
+  ];
+
+  const rows = await summaryQuery(workspaceId)
+    .where(and(...conditions))
+    .orderBy(
+      desc(conversation.pinned),
+      desc(conversation.lastMessageAt),
+      desc(conversation.id),
+    )
+    .limit(input.limit + 1);
+
+  const page = rows.slice(0, input.limit);
+  const last = page.at(-1);
+  const nextCursor =
+    rows.length > input.limit && last
+      ? encodeCursor({ pinned: last.pinned, at: last.cursorAt, id: last.id })
+      : null;
+
+  return {
+    conversations: await attachLabels(workspaceId, page),
+    nextCursor,
+  };
+}
+
+export async function getConversation(
+  workspaceId: string,
+  conversationId: string,
+): Promise<ConversationSummary> {
+  const rows = await summaryQuery(workspaceId)
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        eq(conversation.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  const [summary] = await attachLabels(workspaceId, rows);
+  if (!summary) throw notFound();
+  return summary;
+}
+
+/**
+ * `lock: "no key update"` serialises inbox writers but, unlike FOR UPDATE,
+ * does not block the KEY SHARE lock a concurrent message insert (e.g. the
+ * Chatwoot webhook, which holds the audit lock first) needs for its foreign
+ * key, so the two cannot deadlock. `lock: "key share"` only keeps the row
+ * from being deleted until a child row (note, label link) is written.
+ */
+async function assertConversation(
+  executor: AuditTx | typeof db,
+  workspaceId: string,
+  conversationId: string,
+  { lock }: { lock?: "no key update" | "key share" } = {},
+) {
+  const query = executor
+    .select({
+      id: conversation.id,
+      status: conversation.status,
+      handlingMode: conversation.handlingMode,
+      channel: conversation.channel,
+      assignedUserId: conversation.assignedUserId,
+      pinned: conversation.pinned,
+      priority: conversation.priority,
+      unreadCount: conversation.unreadCount,
+    })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        eq(conversation.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  const [row] = await (lock ? query.for(lock) : query);
+  if (!row) throw notFound();
+  return row;
+}
+
+/** Staff thread read: newest page first, returned oldest-to-newest. */
+export async function listConversationMessages(input: {
+  workspaceId: string;
+  conversationId: string;
+  cursor?: string;
+  limit: number;
+}) {
+  await assertConversation(db, input.workspaceId, input.conversationId);
+  const cursor = input.cursor ? decodeMessageCursor(input.cursor) : undefined;
+
+  const rows = await db
+    .select({ row: message, cursorAt: sql<string>`${message.createdAt}::text` })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, input.conversationId),
+        cursor
+          ? sql`(${message.createdAt}, ${message.id}) < (${cursor.at}::timestamp, ${cursor.id})`
+          : undefined,
+      ),
+    )
+    .orderBy(desc(message.createdAt), desc(message.id))
+    .limit(input.limit + 1);
+
+  const page = rows.slice(0, input.limit);
+  const oldest = page.at(-1);
+  const nextCursor =
+    rows.length > input.limit && oldest
+      ? encodeCursor({ at: oldest.cursorAt, id: oldest.row.id })
+      : null;
+
+  const messages = await enrichConversationMessages(
+    page.map((r) => r.row).reverse(),
+    { conversationId: input.conversationId, workspaceId: input.workspaceId },
+  );
+  return { messages, nextCursor };
+}
+
+export async function markConversationRead(
+  actor: InboxActor,
+  conversationId: string,
+) {
+  await db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: "no key update" },
+    );
+    if (row.unreadCount === 0) return;
+    await tx
+      .update(conversation)
+      .set({ unreadCount: 0 })
+      .where(
+        and(
+          eq(conversation.id, conversationId),
+          eq(conversation.workspaceId, actor.workspaceId),
+        ),
+      );
+    await audit(
+      actor,
+      "conversation.read",
+      conversationId,
+      { unreadCount: { from: row.unreadCount, to: 0 } },
+      tx,
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Handling actions (state machine only)
+// ---------------------------------------------------------------------------
+
+/**
+ * `escalated` belongs to the external provider (Chatwoot): its thread stays
+ * open there, so the built-in inbox may not resume or resolve it locally.
+ */
+const INBOX_ONLY_FROM: Partial<
+  Record<HandoffEvent, readonly ConversationRow["status"][]>
+> = {
+  resume_ai: ["waiting", "human_handling"],
+  close: ["active", "waiting", "human_handling"],
+};
+
+export async function applyHandoffAction(
+  actor: InboxActor,
+  conversationId: string,
+  event: Extract<HandoffEvent, "takeover" | "resume_ai" | "close" | "reopen">,
+) {
+  await transitionConversation({
+    workspaceId: actor.workspaceId,
+    conversationId,
+    event,
+    actor: { type: "user", id: actor.userId },
+    onlyFrom: INBOX_ONLY_FROM[event],
+  });
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+// ---------------------------------------------------------------------------
+// Metadata actions
+// ---------------------------------------------------------------------------
+
+/**
+ * The assignee must be a verified member of this workspace. The member row is
+ * share-locked so a concurrent removal waits until the assignment commits.
+ */
+async function assertAssignableMember(
+  tx: AuditTx,
+  workspaceId: string,
+  userId: string,
+) {
+  const [row] = await tx
+    .select({ id: member.id })
+    .from(member)
+    .innerJoin(user, eq(user.id, member.userId))
+    .where(
+      and(
+        eq(member.organizationId, workspaceId),
+        eq(member.userId, userId),
+        eq(user.emailVerified, true),
+        sql`coalesce(${user.isAnonymous}, false) = false`,
+        sql`coalesce(${user.banned}, false) = false`,
+      ),
+    )
+    .limit(1)
+    .for("share");
+  if (!row) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "inbox.invalid_assignee",
+      message: "Assignee must be a verified member of this workspace",
+    });
+  }
+}
+
+export async function assignConversation(
+  actor: InboxActor,
+  conversationId: string,
+  assigneeId: string | null,
+) {
+  await db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: "no key update" },
+    );
+    if (assigneeId) {
+      await assertAssignableMember(tx, actor.workspaceId, assigneeId);
+    }
+    if (row.assignedUserId === assigneeId) return;
+    await tx
+      .update(conversation)
+      .set({ assignedUserId: assigneeId })
+      .where(
+        and(
+          eq(conversation.id, conversationId),
+          eq(conversation.workspaceId, actor.workspaceId),
+        ),
+      );
+    await audit(
+      actor,
+      assigneeId ? "conversation.assign" : "conversation.unassign",
+      conversationId,
+      { from: row.assignedUserId, to: assigneeId },
+      tx,
+    );
+  });
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+export async function updateConversationFlags(
+  actor: InboxActor,
+  conversationId: string,
+  patch: { pinned?: boolean; priority?: ConversationRow["priority"] },
+) {
+  await db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: "no key update" },
+    );
+    const changes: Partial<typeof conversation.$inferInsert> = {};
+    const diff: Record<string, unknown> = {};
+    if (patch.pinned !== undefined && patch.pinned !== row.pinned) {
+      changes.pinned = patch.pinned;
+      changes.pinnedAt = patch.pinned ? new Date() : null;
+      diff.pinned = { from: row.pinned, to: patch.pinned };
+    }
+    if (patch.priority !== undefined && patch.priority !== row.priority) {
+      changes.priority = patch.priority;
+      diff.priority = { from: row.priority, to: patch.priority };
+    }
+    if (Object.keys(changes).length === 0) return;
+    await tx
+      .update(conversation)
+      .set(changes)
+      .where(
+        and(
+          eq(conversation.id, conversationId),
+          eq(conversation.workspaceId, actor.workspaceId),
+        ),
+      );
+    await audit(actor, "conversation.update", conversationId, diff, tx);
+  });
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+/** Share-locks the label so a concurrent delete waits for this change. */
+async function assertLabel(tx: AuditTx, workspaceId: string, labelId: string) {
+  const [found] = await tx
+    .select({ id: label.id })
+    .from(label)
+    .where(and(eq(label.id, labelId), eq(label.workspaceId, workspaceId)))
+    .limit(1)
+    .for("share");
+  if (!found) throw notFound("Label");
+}
+
+export async function addConversationLabel(
+  actor: InboxActor,
+  conversationId: string,
+  labelId: string,
+) {
+  await db.transaction(async (tx) => {
+    await assertConversation(tx, actor.workspaceId, conversationId, {
+      lock: "key share",
+    });
+    await assertLabel(tx, actor.workspaceId, labelId);
+    const inserted = await tx
+      .insert(conversationLabel)
+      .values({ conversationId, labelId, workspaceId: actor.workspaceId })
+      .onConflictDoNothing()
+      .returning({ labelId: conversationLabel.labelId });
+    if (inserted.length > 0) {
+      await audit(
+        actor,
+        "conversation.label_add",
+        conversationId,
+        { labelId },
+        tx,
+      );
+    }
+  });
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+export async function removeConversationLabel(
+  actor: InboxActor,
+  conversationId: string,
+  labelId: string,
+) {
+  await db.transaction(async (tx) => {
+    await assertConversation(tx, actor.workspaceId, conversationId);
+    await assertLabel(tx, actor.workspaceId, labelId);
+    const removed = await tx
+      .delete(conversationLabel)
+      .where(
+        and(
+          eq(conversationLabel.workspaceId, actor.workspaceId),
+          eq(conversationLabel.conversationId, conversationId),
+          eq(conversationLabel.labelId, labelId),
+        ),
+      )
+      .returning({ labelId: conversationLabel.labelId });
+    if (removed.length > 0) {
+      await audit(
+        actor,
+        "conversation.label_remove",
+        conversationId,
+        { labelId },
+        tx,
+      );
+    }
+  });
+  return getConversation(actor.workspaceId, conversationId);
+}
+
+// ---------------------------------------------------------------------------
+// Staff reply and internal note
+// ---------------------------------------------------------------------------
+
+/**
+ * Channels whose visitor reads stored messages directly (the widget/hosted
+ * message read returns `human` rows). Others need an outbound sender, which
+ * is a later issue, so their replies wait as `pending`.
+ */
+const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
+  "widget",
+  "hosted",
+  "playground",
+]);
+
+/**
+ * Stores a staff reply. Allowed only while a human handles the conversation;
+ * a `waiting` conversation is taken over by the replying staff member first
+ * (same transaction). Anything else is a 409: the AI owns it, it is resolved,
+ * or an external provider owns the handoff.
+ */
+export async function sendStaffReply(
+  actor: InboxActor,
+  conversationId: string,
+  content: string,
+) {
+  return db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: "no key update" },
+    );
+    if (row.status === "waiting") {
+      await transitionConversation(
+        {
+          workspaceId: actor.workspaceId,
+          conversationId,
+          event: "takeover",
+          actor: { type: "user", id: actor.userId },
+          reason: "staff_reply",
+        },
+        tx,
+      );
+    } else if (row.status !== "human_handling") {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "conversation.not_human_handled",
+        message: `Take over the conversation before replying (it is ${row.status})`,
+      });
+    }
+
+    const [saved] = await tx
+      .insert(message)
+      .values({
+        conversationId,
+        senderType: "human",
+        senderRef: actor.userId,
+        content,
+        deliveryStatus: STORED_READ_CHANNELS.has(row.channel)
+          ? "sent"
+          : "pending",
+        createdAt: sql`clock_timestamp()`,
+      })
+      .returning();
+    if (!saved) throw new Error("Failed to store staff reply");
+
+    await tx
+      .update(conversation)
+      .set({ lastMessageAt: sql`clock_timestamp()` })
+      .where(
+        and(
+          eq(conversation.id, conversationId),
+          eq(conversation.workspaceId, actor.workspaceId),
+        ),
+      );
+    await audit(
+      actor,
+      "conversation.reply",
+      conversationId,
+      { messageId: saved.id, deliveryStatus: saved.deliveryStatus },
+      tx,
+    );
+    return saved;
+  });
+}
+
+/** Internal note: never shown to the visitor or sent to the model. */
+export async function addInternalNote(
+  actor: InboxActor,
+  conversationId: string,
+  content: string,
+) {
+  return db.transaction(async (tx) => {
+    await assertConversation(tx, actor.workspaceId, conversationId, {
+      lock: "key share",
+    });
+    const [saved] = await tx
+      .insert(message)
+      .values({
+        conversationId,
+        senderType: "note",
+        senderRef: actor.userId,
+        content,
+        createdAt: sql`clock_timestamp()`,
+      })
+      .returning();
+    if (!saved) throw new Error("Failed to store note");
+    await audit(
+      actor,
+      "conversation.note",
+      conversationId,
+      { messageId: saved.id },
+      tx,
+    );
+    return saved;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Labels (workspace-scoped, unique name per workspace)
+// ---------------------------------------------------------------------------
+
+function labelConflict(): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: "label.name_conflict",
+    message: "A label with this name already exists in this workspace",
+  });
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return cause?.code === "23505";
+}
+
+export function listLabels(workspaceId: string) {
+  return db
+    .select({ id: label.id, name: label.name, color: label.color })
+    .from(label)
+    .where(eq(label.workspaceId, workspaceId))
+    .orderBy(asc(label.name));
+}
+
+export function createLabel(
+  actor: InboxActor,
+  input: { name: string; color?: string },
+) {
+  return db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(label)
+      .values({ workspaceId: actor.workspaceId, ...input })
+      .onConflictDoNothing()
+      .returning({ id: label.id, name: label.name, color: label.color });
+    if (!created) throw labelConflict();
+    await audit(actor, "label.create", created.id, input, tx);
+    return created;
+  });
+}
+
+export async function updateLabel(
+  actor: InboxActor,
+  labelId: string,
+  patch: { name?: string; color?: string },
+) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(label)
+        .set(patch)
+        .where(
+          and(eq(label.id, labelId), eq(label.workspaceId, actor.workspaceId)),
+        )
+        .returning({ id: label.id, name: label.name, color: label.color });
+      if (!updated) throw notFound("Label");
+      await audit(actor, "label.update", labelId, patch, tx);
+      return updated;
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw labelConflict();
+    throw error;
+  }
+}
+
+export function deleteLabel(actor: InboxActor, labelId: string) {
+  return db.transaction(async (tx) => {
+    const [deleted] = await tx
+      .delete(label)
+      .where(
+        and(eq(label.id, labelId), eq(label.workspaceId, actor.workspaceId)),
+      )
+      .returning({ id: label.id, name: label.name });
+    if (!deleted) throw notFound("Label");
+    await audit(actor, "label.delete", labelId, { name: deleted.name }, tx);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Canned responses (workspace-scoped, unique title per workspace)
+// ---------------------------------------------------------------------------
+
+const cannedColumns = {
+  id: cannedResponse.id,
+  title: cannedResponse.title,
+  body: cannedResponse.body,
+  updatedAt: cannedResponse.updatedAt,
+};
+
+/**
+ * The table has no unique index on (workspace, title), so the check runs
+ * under a per-workspace transaction lock to stay race-free.
+ */
+async function assertCannedTitleFree(
+  tx: AuditTx,
+  workspaceId: string,
+  title: string,
+  exceptId?: string,
+) {
+  const lockKey = `canned_response:${workspaceId}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+  );
+  const [clash] = await tx
+    .select({ id: cannedResponse.id })
+    .from(cannedResponse)
+    .where(
+      and(
+        eq(cannedResponse.workspaceId, workspaceId),
+        eq(cannedResponse.title, title),
+        exceptId ? ne(cannedResponse.id, exceptId) : undefined,
+      ),
+    )
+    .limit(1);
+  if (clash) {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "canned_response.title_conflict",
+      message: "A canned response with this title already exists",
+    });
+  }
+}
+
+export function listCannedResponses(workspaceId: string) {
+  return db
+    .select(cannedColumns)
+    .from(cannedResponse)
+    .where(eq(cannedResponse.workspaceId, workspaceId))
+    .orderBy(asc(cannedResponse.title));
+}
+
+export function createCannedResponse(
+  actor: InboxActor,
+  input: { title: string; body: string },
+) {
+  return db.transaction(async (tx) => {
+    await assertCannedTitleFree(tx, actor.workspaceId, input.title);
+    const [created] = await tx
+      .insert(cannedResponse)
+      .values({ workspaceId: actor.workspaceId, ...input })
+      .returning(cannedColumns);
+    if (!created) throw new Error("Failed to create canned response");
+    await audit(
+      actor,
+      "canned_response.create",
+      created.id,
+      { title: input.title },
+      tx,
+    );
+    return created;
+  });
+}
+
+export function updateCannedResponse(
+  actor: InboxActor,
+  cannedResponseId: string,
+  patch: { title?: string; body?: string },
+) {
+  return db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({ id: cannedResponse.id })
+      .from(cannedResponse)
+      .where(
+        and(
+          eq(cannedResponse.id, cannedResponseId),
+          eq(cannedResponse.workspaceId, actor.workspaceId),
+        ),
+      )
+      .limit(1);
+    if (!target) throw notFound("Canned response");
+    if (patch.title !== undefined) {
+      await assertCannedTitleFree(
+        tx,
+        actor.workspaceId,
+        patch.title,
+        cannedResponseId,
+      );
+    }
+    const [updated] = await tx
+      .update(cannedResponse)
+      .set(patch)
+      .where(
+        and(
+          eq(cannedResponse.id, cannedResponseId),
+          eq(cannedResponse.workspaceId, actor.workspaceId),
+        ),
+      )
+      .returning(cannedColumns);
+    if (!updated) throw notFound("Canned response");
+    await audit(
+      actor,
+      "canned_response.update",
+      cannedResponseId,
+      { title: patch.title ?? null, bodyChanged: patch.body !== undefined },
+      tx,
+    );
+    return updated;
+  });
+}
+
+export function deleteCannedResponse(
+  actor: InboxActor,
+  cannedResponseId: string,
+) {
+  return db.transaction(async (tx) => {
+    const [deleted] = await tx
+      .delete(cannedResponse)
+      .where(
+        and(
+          eq(cannedResponse.id, cannedResponseId),
+          eq(cannedResponse.workspaceId, actor.workspaceId),
+        ),
+      )
+      .returning({ id: cannedResponse.id, title: cannedResponse.title });
+    if (!deleted) throw notFound("Canned response");
+    await audit(
+      actor,
+      "canned_response.delete",
+      cannedResponseId,
+      { title: deleted.title },
+      tx,
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Notifications. The schema keeps one read state per workspace (no user
+// column), so "read" is shared by the workspace's staff.
+// ---------------------------------------------------------------------------
+
+export function listNotifications(input: {
+  workspaceId: string;
+  unreadOnly?: boolean;
+  limit: number;
+}) {
+  return db
+    .select({
+      id: notification.id,
+      type: notification.type,
+      title: notification.title,
+      body: notification.body,
+      resourceRef: notification.resourceRef,
+      readAt: notification.readAt,
+      createdAt: notification.createdAt,
+    })
+    .from(notification)
+    .where(
+      and(
+        eq(notification.workspaceId, input.workspaceId),
+        input.unreadOnly ? isNull(notification.readAt) : undefined,
+      ),
+    )
+    .orderBy(desc(notification.createdAt), desc(notification.id))
+    .limit(input.limit);
+}
+
+/** Marks one notification (or, without an id, every unread one) read. */
+export function markNotificationsRead(
+  actor: InboxActor,
+  notificationId?: string,
+) {
+  return db.transaction(async (tx) => {
+    if (notificationId) {
+      const [exists] = await tx
+        .select({ id: notification.id })
+        .from(notification)
+        .where(
+          and(
+            eq(notification.workspaceId, actor.workspaceId),
+            eq(notification.id, notificationId),
+          ),
+        )
+        .limit(1);
+      if (!exists) throw notFound("Notification");
+    }
+    const updated = await tx
+      .update(notification)
+      .set({ readAt: new Date() })
+      .where(
+        and(
+          eq(notification.workspaceId, actor.workspaceId),
+          isNull(notification.readAt),
+          notificationId ? eq(notification.id, notificationId) : undefined,
+        ),
+      )
+      .returning({ id: notification.id });
+    if (updated.length > 0) {
+      await audit(
+        actor,
+        "notification.read",
+        notificationId ?? "*",
+        { ids: updated.map((r) => r.id) },
+        tx,
+      );
+    }
+    return { updated: updated.length };
+  });
+}
