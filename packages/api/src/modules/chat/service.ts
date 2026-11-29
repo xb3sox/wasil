@@ -47,7 +47,11 @@ import {
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import { downloadAttachmentFromStorage } from "./attachments";
 import { applyChatDirectives } from "./directive-actions";
-import { neutralizeDirectiveTokens, parseDirectives } from "./directives";
+import {
+  containsContactDetails,
+  neutralizeDirectiveTokens,
+  parseDirectives,
+} from "./directives";
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
@@ -1182,8 +1186,14 @@ export async function executeGroundedChatTurn(input: {
     refusalPhrase,
     minDenseScore: calibratedThreshold,
   });
+  // A visitor sharing a phone or email is a lead-capture turn: it has no
+  // knowledge answer, but the model must see it to acknowledge and emit
+  // [[LEAD]]. Grounding rule 4 still governs any factual claim.
+  const leadCaptureTurn =
+    refusal.reason === "no_grounded_chunks" &&
+    containsContactDetails(latestUserMessage.content);
 
-  if (refusal.shouldRefuse) {
+  if (refusal.shouldRefuse && !leadCaptureTurn) {
     const totalDurationMs = Date.now() - start;
     const stored = await withAiTurnGuard(aiTurn, async (tx) => {
       const [saved] = await tx
@@ -1372,8 +1382,9 @@ export async function executeGroundedChatTurn(input: {
             .returning({ id: message.id });
           if (visibleText) await queueChannelReply(tx, input, savedMsg?.id);
 
+          // Side effects commit with the message (once per message).
           if (savedMsg) {
-            const outcome = await applyChatDirectives(tx, {
+            await applyChatDirectives(tx, {
               workspaceId: input.workspaceId,
               agentId: input.foundAgent.id,
               conversationId: convId,
@@ -1384,12 +1395,6 @@ export async function executeGroundedChatTurn(input: {
               visitorText,
               latestVisitorMessage: latestUserMessage.content,
             });
-            if (outcome) {
-              await tx
-                .update(message)
-                .set({ metadata: { directives: outcome } })
-                .where(eq(message.id, savedMsg.id));
-            }
           }
 
           if (savedMsg && cited.length > 0) {

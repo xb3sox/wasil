@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import {
   createDirectiveScrubber,
   DIRECTIVE_TOKEN_RE,
+  extractEmailCandidates,
+  extractPhoneCandidates,
   neutralizeDirectiveTokens,
   normalizePhone,
   parseDirectives,
@@ -38,6 +40,8 @@ const SAMPLES = [
   "Stray [[ never closed\nnext line stays",
   "a [single] bracket and [ trailing [",
   "[[LEAD]]",
+  "Cut off [[LE",
+  "Bad [[LEAD Ahmed | 0501234567\nnext",
   "no directives at all",
 ];
 
@@ -70,6 +74,20 @@ describe("Issue #57: directive scrubber", () => {
       "Stray  never closed\nnext line stays",
     );
     expect(scrubDirectives(SAMPLES[6]!)).toBe(SAMPLES[6]);
+  });
+
+  it("a truncated, malformed or overlong directive never shows any of itself", () => {
+    expect(scrubDirectives("Thanks!\n[[LE")).toBe("Thanks!\n");
+    expect(scrubDirectives("Thanks!\n[[ESCAL")).toBe("Thanks!\n");
+    expect(scrubDirectives("Hi [[LEAD Ahmed | 0501234567\nBye")).toBe("Hi Bye");
+    expect(scrubDirectives("Hi [[lead]] x\nBye")).toBe("Hi  x\nBye");
+    expect(scrubDirectives("Hi [[LEAD ]] Ahmed\nBye")).toBe("Hi Bye");
+    expect(
+      scrubDirectives(`Hi [[ESCALATE:${"X".repeat(80)}]] secret\nBye`),
+    ).toBe("Hi Bye");
+    expect(
+      parseDirectives("[[LEAD Ahmed | 0501234567", TZ).lead,
+    ).toBeUndefined();
   });
 
   it("[[[LEAD]] is still a directive (payload never shown)", () => {
@@ -171,6 +189,9 @@ describe("Issue #57: directive payloads", () => {
     expect(appt?.requestedTimeText).toBe("next Tuesday evening");
     expect(parseRequestedTime("2026-02-30T10:00", "Asia/Riyadh")).toBeNull();
     expect(parseRequestedTime("2026-12-02T25:00", "Asia/Riyadh")).toBeNull();
+    expect(parseRequestedTime("2026-12-02T10:00+03:99", "UTC")).toBeNull();
+    // Spring-forward gap: 01:30 does not exist in London on 2026-03-29.
+    expect(parseRequestedTime("2026-03-29T01:30", "Europe/London")).toBeNull();
   });
 
   it("handles DST zones", () => {
@@ -199,6 +220,15 @@ describe("Issue #57: directive payloads", () => {
     for (const text of SAMPLES) {
       expect(parseDirectives(text, TZ).visible).toBe(scrubDirectives(text));
     }
+  });
+
+  it("extracts complete phone / email candidates, not dates", () => {
+    expect(
+      extractPhoneCandidates(
+        "call ٠٥٠١٢٣٤٥٦٧ or +966 50 765 4321 on 2026-12-02",
+      ),
+    ).toEqual(["0501234567", "+966507654321"]);
+    expect(extractEmailCandidates("mail A@B.co, thanks")).toEqual(["a@b.co"]);
   });
 
   it("normalizes phones", () => {

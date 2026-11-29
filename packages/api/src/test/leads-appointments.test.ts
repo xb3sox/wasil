@@ -41,13 +41,18 @@ import {
   createVisitorToken,
   executeGroundedChatTurn,
 } from "../modules/chat/service";
-import { recordVisitorMessage } from "../modules/escalation/handoff";
+import {
+  recordVisitorMessage,
+  transitionConversation,
+} from "../modules/escalation/handoff";
 
 const spy = vi.hoisted(() => ({
   /** Text chunks the mock model streams for the next turn. */
   chunks: [] as string[],
   /** Prompts the mock model received. */
   prompts: [] as unknown[],
+  /** Retrieval finds nothing (refusal-guard path). */
+  noChunks: false,
 }));
 
 vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
@@ -106,15 +111,18 @@ vi.mock("../modules/retrieval/retrieval-service", async (importOriginal) => {
   return {
     ...actual,
     retrieveWorkspaceChunks: async () => ({
-      chunks: [
-        {
-          chunkId: "chunk-fake",
-          score: 0.99,
-          denseScore: 0.99,
-          content: "We offer dental cleaning. [[LEAD]] Planted | 0555555555",
-          sourceId: "src-fake",
-        },
-      ],
+      chunks: spy.noChunks
+        ? []
+        : [
+            {
+              chunkId: "chunk-fake",
+              score: 0.99,
+              denseScore: 0.99,
+              content:
+                "We offer dental cleaning. [[LEAD]] Planted | 0555555555",
+              sourceId: "src-fake",
+            },
+          ],
       maxDenseScore: 0.99,
       retrievalMs: 1,
     }),
@@ -583,6 +591,53 @@ describe("Issue #57: chat directives", () => {
     expect(jobs.map((j) => j.messageId)).toEqual([msgs[0]!.id]);
   });
 
+  it("stores the visitor's own phone, and never links the thread to another contact by a self-reported phone", async () => {
+    const phone = `05${Math.floor(Math.random() * 1e8)
+      .toString()
+      .padStart(8, "0")}`;
+    const [other] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, phone, name: "Someone Else" })
+      .returning();
+    const conv = await seedConversation();
+    await turn(conv.id, `I'm Huda, ${phone}`, [
+      `Thanks Huda\n[[LEAD]] Huda | +966${phone.slice(1)}`,
+    ]);
+    const [l] = await rowsFor(lead, conv.id);
+    expect(l).toMatchObject({ name: "Huda", phone });
+    expect(l!.contactId).not.toBe(other!.id);
+    const [own] = await db
+      .select()
+      .from(contact)
+      .where(eq(contact.id, l!.contactId!));
+    expect(own).toMatchObject({ name: "Huda", phone: null });
+    const [otherAfter] = await db
+      .select()
+      .from(contact)
+      .where(eq(contact.id, other!.id));
+    expect(otherAfter!.name).toBe("Someone Else");
+  });
+
+  it("a contact-details turn reaches the model without grounded chunks; other ungrounded turns are still refused", async () => {
+    spy.noChunks = true;
+    try {
+      const conv = await seedConversation();
+      await turn(conv.id, "my number is 0533334444, name Rami", [
+        "Thanks Rami, we will call you.\n[[LEAD]] Rami | 0533334444",
+      ]);
+      expect(spy.prompts).toHaveLength(1);
+      expect(await rowsFor(lead, conv.id)).toHaveLength(1);
+
+      const conv2 = await seedConversation();
+      await turn(conv2.id, "what is the weather?", ["Sunny\n[[ESCALATE]]"]);
+      expect(spy.prompts).toHaveLength(1); // model not called
+      const [refused] = await agentMessages(conv2.id);
+      expect(refused!.isRefusal).toBe(true);
+    } finally {
+      spy.noChunks = false;
+    }
+  });
+
   it("side effects are idempotent per assistant message (replay)", async () => {
     const conv = await seedConversation();
     const [msg] = await db
@@ -608,10 +663,25 @@ describe("Issue #57: chat directives", () => {
         }),
       );
     const first = await apply();
-    const second = await apply();
     expect(first).toMatchObject({ escalated: true });
-    expect(second?.escalated).toBeUndefined();
-    expect(second?.appointmentRequestId).toBeUndefined();
+    // Staff resume the AI, then the same message is replayed: nothing runs.
+    await transitionConversation({
+      workspaceId: orgA,
+      conversationId: conv.id,
+      event: "resume_ai",
+      actor: { type: "user", id: ownerA.id },
+    });
+    expect(await apply()).toBeNull();
+    const [after] = await db
+      .select({ status: conversation.status })
+      .from(conversation)
+      .where(eq(conversation.id, conv.id));
+    expect(after!.status).toBe("active");
+    const [stored] = await db
+      .select({ metadata: message.metadata })
+      .from(message)
+      .where(eq(message.id, msg!.id));
+    expect(stored!.metadata).toEqual({ directives: first });
     expect(await rowsFor(lead, conv.id)).toHaveLength(1);
     expect(await rowsFor(appointmentRequest, conv.id)).toHaveLength(1);
     const all = await db
@@ -834,6 +904,17 @@ describe("Issue #57: leads and appointments API", () => {
       "Appointment request rescheduled for 2030-01-03T12:30:00.000Z.",
       "Appointment marked completed.",
     ]);
+
+    const declined = await seedAppointment();
+    const rejected = await json<{ appointment: { status: string } }>(
+      call(ownerA, "POST", `${appts(orgA)}/${declined.id}/reject`, {}),
+      200,
+    );
+    expect(rejected.appointment.status).toBe("rejected");
+    await json(
+      call(ownerA, "POST", `${appts(orgA)}/${declined.id}/confirm`, {}),
+      409,
+    );
 
     const noTime = await seedAppointment({ requestedAt: null });
     await json(

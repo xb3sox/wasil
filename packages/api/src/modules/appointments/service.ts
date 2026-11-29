@@ -36,6 +36,7 @@ export const APPOINTMENT_TRANSITIONS = {
     from: ["requested", "confirmed", "rescheduled"],
     to: "rescheduled",
   },
+  reject: { from: ["requested"], to: "rejected" },
   cancel: { from: ["requested", "confirmed", "rescheduled"], to: "cancelled" },
   complete: { from: ["confirmed", "rescheduled"], to: "completed" },
 } as const satisfies Record<
@@ -50,6 +51,7 @@ export type AppointmentAction = keyof typeof APPOINTMENT_TRANSITIONS;
 const SYSTEM_MESSAGES: Record<AppointmentAction, string> = {
   confirm: "Appointment request confirmed",
   reschedule: "Appointment request rescheduled",
+  reject: "Appointment request rejected",
   cancel: "Appointment request cancelled",
   complete: "Appointment marked completed",
 };

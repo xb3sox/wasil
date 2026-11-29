@@ -121,10 +121,13 @@ export async function assertVerifiedMember(
 // ---------------------------------------------------------------------------
 
 /**
- * The conversation's contact: the one already linked, else found by
- * workspace + phone (unique) or email, else created; then linked to the
- * conversation. Runs in the caller's transaction (which holds the
- * conversation row lock during a chat turn).
+ * The conversation's contact: the one already linked (WhatsApp links the
+ * sender's verified number at ingest), else a NEW contact for this
+ * conversation. A self-reported phone or email from an anonymous visitor is
+ * never trusted to link the conversation to an existing contact (that would
+ * let anyone attach their thread to somebody else's record); the phone is
+ * stored on the new contact only when no other contact holds it. Merging
+ * contacts is a staff decision. Runs in the caller's transaction.
  */
 export async function findOrCreateConversationContact(
   tx: AuditTx,
@@ -156,16 +159,8 @@ export async function findOrCreateConversationContact(
     name: contact.name,
     email: contact.email,
   };
-  let found:
-    | {
-        id: string;
-        phone: string | null;
-        name: string | null;
-        email: string | null;
-      }
-    | undefined;
   if (conv.contactId) {
-    [found] = await tx
+    const [linked] = await tx
       .select(select)
       .from(contact)
       .where(
@@ -175,86 +170,56 @@ export async function findOrCreateConversationContact(
         ),
       )
       .limit(1);
+    if (linked) {
+      // Fill gaps on the conversation's own contact; never overwrite.
+      const fill = {
+        ...(!linked.name && input.name ? { name: input.name } : {}),
+        ...(!linked.email && input.email ? { email: input.email } : {}),
+      };
+      if (Object.keys(fill).length > 0) {
+        await tx
+          .update(contact)
+          .set(fill)
+          .where(
+            and(
+              eq(contact.id, linked.id),
+              eq(contact.workspaceId, input.workspaceId),
+            ),
+          );
+      }
+      return { id: linked.id, phone: linked.phone };
+    }
   }
-  if (!found && input.phone) {
-    await tx
-      .insert(contact)
-      .values({
-        workspaceId: input.workspaceId,
-        name: input.name,
-        phone: input.phone,
-        email: input.email,
-        visitorId: input.visitorId,
-        channel: input.channel,
-      })
-      .onConflictDoNothing({ target: [contact.workspaceId, contact.phone] });
-    [found] = await tx
-      .select(select)
-      .from(contact)
-      .where(
-        and(
-          eq(contact.workspaceId, input.workspaceId),
-          eq(contact.phone, input.phone),
-        ),
-      )
-      .limit(1);
-  }
-  if (!found && input.email) {
-    [found] = await tx
-      .select(select)
-      .from(contact)
-      .where(
-        and(
-          eq(contact.workspaceId, input.workspaceId),
-          eq(contact.email, input.email),
-        ),
-      )
-      .orderBy(contact.createdAt)
-      .limit(1);
-  }
-  if (!found) {
-    [found] = await tx
-      .insert(contact)
-      .values({
-        workspaceId: input.workspaceId,
-        name: input.name,
-        email: input.email,
-        visitorId: input.visitorId,
-        channel: input.channel,
-      })
-      .returning(select);
-  }
-  if (!found) throw new Error("Contact could not be resolved");
 
-  // Fill gaps only; never overwrite what staff or another channel recorded.
-  const fill = {
-    ...(!found.name && input.name ? { name: input.name } : {}),
-    ...(!found.email && input.email ? { email: input.email } : {}),
+  const values = {
+    workspaceId: input.workspaceId,
+    name: input.name,
+    email: input.email,
+    visitorId: input.visitorId,
+    channel: input.channel,
   };
-  if (Object.keys(fill).length > 0) {
-    await tx
-      .update(contact)
-      .set(fill)
-      .where(
-        and(
-          eq(contact.id, found.id),
-          eq(contact.workspaceId, input.workspaceId),
-        ),
-      );
-  }
-  if (!conv.contactId) {
-    await tx
-      .update(conversation)
-      .set({ contactId: found.id })
-      .where(
-        and(
-          eq(conversation.id, input.conversationId),
-          eq(conversation.workspaceId, input.workspaceId),
-          isNull(conversation.contactId),
-        ),
-      );
-  }
-  return { id: found.id, phone: found.phone };
+  let [created] = input.phone
+    ? await tx
+        .insert(contact)
+        .values({ ...values, phone: input.phone })
+        .onConflictDoNothing({ target: [contact.workspaceId, contact.phone] })
+        .returning(select)
+    : [];
+  // The phone belongs to another contact: keep it on the lead only.
+  created ??= (await tx.insert(contact).values(values).returning(select))[0];
+  if (!created) throw new Error("Contact could not be created");
+
+  await tx
+    .update(conversation)
+    .set({ contactId: created.id })
+    .where(
+      and(
+        eq(conversation.id, input.conversationId),
+        eq(conversation.workspaceId, input.workspaceId),
+        isNull(conversation.contactId),
+      ),
+    );
+  return { id: created.id, phone: created.phone };
 }
 
 // ---------------------------------------------------------------------------

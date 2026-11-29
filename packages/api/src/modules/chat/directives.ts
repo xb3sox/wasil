@@ -34,6 +34,19 @@ export const ESCALATION_REASONS = [
 ] as const;
 export type EscalationReasonKey = (typeof ESCALATION_REASONS)[number];
 
+const DIRECTIVE_KEYWORDS = ["LEAD", "APPT", "ESCALATE"];
+
+/**
+ * Bracket content that is (or was cut off while becoming) a directive:
+ * starts with a keyword, or is a non-empty prefix of one ("LE", "ESCAL").
+ */
+function looksLikeDirective(content: string): boolean {
+  return DIRECTIVE_KEYWORDS.some(
+    (k) =>
+      content.startsWith(k) || (content.length > 0 && k.startsWith(content)),
+  );
+}
+
 interface RawDirective {
   token: string;
   payload: string;
@@ -45,8 +58,12 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
   let dropping: { token: string; payload: string } | null = null;
 
   const endDirective = () => {
-    if (dropping) onDirective?.(dropping);
+    // Malformed directive lines (empty token) are swallowed, never acted on.
+    if (dropping?.token) onDirective?.(dropping);
     dropping = null;
+  };
+  const dropMalformedLine = () => {
+    dropping = { token: "", payload: "" };
   };
 
   const run = (final: boolean): string => {
@@ -83,9 +100,20 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
         ...[close, newline, reopen].filter((n) => n >= 0),
         Number.POSITIVE_INFINITY,
       );
+      const content = buf.slice(
+        2,
+        first === Number.POSITIVE_INFINITY ? MAX_TOKEN_LENGTH : first,
+      );
       if (first === Number.POSITIVE_INFINITY) {
         if (!final && buf.length < MAX_TOKEN_LENGTH) return out; // wait
-        buf = buf.slice(2); // not a token: drop its brackets
+        // Unterminated / overlong: a would-be directive (even one cut off
+        // at "[[LE") swallows its line; anything else loses its brackets.
+        if (looksLikeDirective(content)) dropMalformedLine();
+        else buf = buf.slice(2);
+        continue;
+      }
+      if (first !== close && looksLikeDirective(content)) {
+        dropMalformedLine();
         continue;
       }
       if (first === reopen) {
@@ -100,6 +128,7 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
       const token = buf.slice(0, close + 2);
       buf = buf.slice(close + 2);
       if (DIRECTIVE_TOKEN_RE.test(token)) dropping = { token, payload: "" };
+      else if (looksLikeDirective(token.slice(2, -2))) dropMalformedLine();
     }
   };
 
@@ -177,6 +206,31 @@ export function toAsciiDigits(value: string): string {
 export function normalizePhone(raw: string): string | null {
   const compact = toAsciiDigits(raw).replace(/[\s\-().]/g, "");
   return /^\+?\d{7,20}$/.test(compact) ? compact : null;
+}
+
+/** Every phone-number-shaped run in free text, normalized. */
+export function extractPhoneCandidates(text: string): string[] {
+  const matches = toAsciiDigits(text).match(/\+?\d[\d\s\-().]{5,22}\d/g) ?? [];
+  return matches
+    .filter((m) => !/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/.test(m.trim())) // dates
+    .map((m) => normalizePhone(m))
+    .filter((p): p is string => p !== null);
+}
+
+const EMAIL_IN_TEXT_RE =
+  /[^\s@|<>(),;:"']{1,64}@[^\s@|<>(),;:"']{1,190}\.[a-z]{2,63}/gi;
+
+/** Every email-shaped run in free text, lowercased. */
+export function extractEmailCandidates(text: string): string[] {
+  return (text.match(EMAIL_IN_TEXT_RE) ?? []).map((e) => e.toLowerCase());
+}
+
+/** The visitor shared a phone number or email (lead capture turn). */
+export function containsContactDetails(text: string): boolean {
+  return (
+    extractPhoneCandidates(text).length > 0 ||
+    extractEmailCandidates(text).length > 0
+  );
 }
 
 const EMAIL_RE = /^[^\s@|]{1,64}@[^\s@|]{1,190}\.[^\s@|]{2,63}$/;
@@ -267,15 +321,20 @@ export function parseRequestedTime(raw: string, timeZone: string): Date | null {
     if (zone === "Z") return new Date(wall);
     const sign = zone.startsWith("-") ? -1 : 1;
     const digits = zone.slice(1).replace(":", "");
-    const offsetMin = Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2));
-    if (offsetMin > 14 * 60) return null;
+    const offsetHours = Number(digits.slice(0, 2));
+    const offsetMinutes = Number(digits.slice(2));
+    if (offsetHours > 14 || offsetMinutes > 59) return null;
+    const offsetMin = offsetHours * 60 + offsetMinutes;
     return new Date(wall - sign * offsetMin * 60_000);
   }
   try {
-    // Two passes settle DST edges.
+    // Two passes settle DST edges; a wall time that does not exist in the
+    // zone (spring-forward gap) does not round-trip and is rejected.
     let utc = wall - zoneOffsetMs(new Date(wall), timeZone);
     utc = wall - zoneOffsetMs(new Date(utc), timeZone);
-    return new Date(utc);
+    return utc + zoneOffsetMs(new Date(utc), timeZone) === wall
+      ? new Date(utc)
+      : null;
   } catch {
     return null;
   }

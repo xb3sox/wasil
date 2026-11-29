@@ -225,6 +225,13 @@
       "when": 1795982428766,
       "tag": "0031_leads_appointments",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795984072593,
+      "tag": "0032_appointment_rejected",
+      "breakpoints": true
     }
   ]
 }

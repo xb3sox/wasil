@@ -21,13 +21,15 @@ export const appointmentStatusEnum = pgEnum("appointment_status", [
   "requested",
   "confirmed",
   "rescheduled",
+  "rejected",
   "cancelled",
   "completed",
 ]);
 
 /**
  * A visitor's appointment REQUEST captured from the conversation (the agent
- * never books a slot). Staff confirm, reschedule, cancel or complete it.
+ * never books a slot). Staff confirm, reschedule, reject, cancel or
+ * complete it.
  */
 export const appointmentRequest = pgTable(
   "appointment_request",

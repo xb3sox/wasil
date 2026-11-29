@@ -12,12 +12,21 @@
  * (or a document) cannot make the model mint a CRM record with invented PII.
  */
 import { and, eq } from "@workspace/db";
-import { contact, conversation, notification } from "@workspace/db/schema";
+import {
+  contact,
+  conversation,
+  message,
+  notification,
+} from "@workspace/db/schema";
 
 import { createAppointmentFromDirective } from "../appointments/service";
 import { transitionConversation } from "../escalation/handoff";
 import { captureLeadFromDirective } from "../leads/service";
-import { toAsciiDigits } from "./directives";
+import {
+  extractEmailCandidates,
+  extractPhoneCandidates,
+  toAsciiDigits,
+} from "./directives";
 
 import type { AuditTx } from "../audit/service";
 import type { LeadDirective, ParsedDirectives } from "./directives";
@@ -31,27 +40,36 @@ export interface DirectiveOutcome {
   simulated?: boolean;
 }
 
-/** Keeps only lead fields that appear in what the visitor wrote. */
+/**
+ * Keeps only lead fields the visitor actually wrote. Phone and email must
+ * match a complete number / address from the visitor's messages, and the
+ * visitor's own value is what gets stored (never the model's rewrite).
+ */
 export function leadFieldsFromVisitor(
   lead: LeadDirective,
   visitorText: string,
 ): LeadDirective {
-  const text = toAsciiDigits(visitorText).toLowerCase();
-  const digits = text.replace(/\D/g, "");
   const kept: LeadDirective = {};
   if (
     lead.name &&
     lead.name.length >= 2 &&
-    text.includes(lead.name.toLowerCase())
+    toAsciiDigits(visitorText).toLowerCase().includes(lead.name.toLowerCase())
   ) {
     kept.name = lead.name;
   }
   if (lead.phone) {
-    // Last 9 digits: "+966501234567" matches a visitor who typed "0501234567".
-    const tail = lead.phone.replace(/\D/g, "").slice(-9);
-    if (tail.length >= 7 && digits.includes(tail)) kept.phone = lead.phone;
+    const leadDigits = lead.phone.replace(/\D/g, "");
+    // Same trailing 9 digits: "+966501234567" matches a typed "0501234567".
+    kept.phone = extractPhoneCandidates(visitorText).find((candidate) => {
+      const digits = candidate.replace(/\D/g, "");
+      const n = Math.min(9, digits.length, leadDigits.length);
+      return n >= 7 && digits.slice(-n) === leadDigits.slice(-n);
+    });
+    if (!kept.phone) delete kept.phone;
   }
-  if (lead.email && text.includes(lead.email)) kept.email = lead.email;
+  if (lead.email && extractEmailCandidates(visitorText).includes(lead.email)) {
+    kept.email = lead.email;
+  }
   return kept;
 }
 
@@ -74,7 +92,30 @@ export async function applyChatDirectives(
 ): Promise<DirectiveOutcome | null> {
   const { parsed } = input;
   if (!parsed.lead && !parsed.appointment && !parsed.escalate) return null;
-  if (input.channel === "playground") return { simulated: true };
+
+  // Durable per-message marker: a message whose directives were applied
+  // carries `metadata.directives`; a replay is a no-op even if the
+  // conversation state changed since (e.g. staff resumed the AI).
+  const [stored] = await tx
+    .select({ metadata: message.metadata })
+    .from(message)
+    .where(
+      and(
+        eq(message.id, input.messageId),
+        eq(message.conversationId, input.conversationId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+  if (!stored || stored.metadata?.directives) return null;
+  const markApplied = async (outcome: DirectiveOutcome) => {
+    await tx
+      .update(message)
+      .set({ metadata: { ...stored.metadata, directives: outcome } })
+      .where(eq(message.id, input.messageId));
+    return outcome;
+  };
+  if (input.channel === "playground") return markApplied({ simulated: true });
 
   const [conv] = await tx
     .select({
@@ -172,5 +213,5 @@ export async function applyChatDirectives(
     outcome.escalationReason = reason;
   }
 
-  return outcome;
+  return markApplied(outcome);
 }

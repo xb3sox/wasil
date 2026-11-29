@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import * as z from "zod";
 
-import { and, eq } from "@workspace/db";
+import { and, desc, eq, isNull, or, sql } from "@workspace/db";
 import {
   agent,
   allowedDomain,
@@ -633,15 +633,19 @@ export const widgetRouter = new Hono()
             and(
               eq(lead.workspaceId, found.workspaceId),
               eq(lead.conversationId, conv.id),
-              eq(lead.email, normalizedEmail),
+              // A chat-captured lead without an email is the same lead.
+              or(eq(lead.email, normalizedEmail), isNull(lead.email)),
             ),
           )
-          .limit(1);
+          .orderBy(sql`${lead.email} is null`, desc(lead.createdAt))
+          .limit(1)
+          .for("update");
 
         if (existingLead) {
           const [updated] = await tx
             .update(lead)
             .set({
+              email: normalizedEmail,
               name: body.name ?? existingLead.name,
               phone: body.phone ?? existingLead.phone,
               company: body.company ?? existingLead.company,
