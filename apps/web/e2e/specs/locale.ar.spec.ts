@@ -38,11 +38,11 @@ test("the URL locale wins over a stale locale cookie without reloading", async (
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
-  health.resetDocumentLoads();
   await page.waitForTimeout(SETTLE_MS);
 
   await expect(page).toHaveURL(/\/ar\/auth\/login/);
-  expect(health.documentLoads()).toBe(0);
+  // The only document load is the goto itself: no redirect, no reload.
+  expect(health.documentLoads()).toBe(1);
   expect(health.errors).toEqual([]);
 });
 
@@ -81,11 +81,11 @@ test("signed in on /ar: Arabic dashboard and inbox render right-to-left without 
 
   try {
     const organization = pathsConfig.dashboard.organization(slug);
+    health.resetDocumentLoads();
     await page.goto(localized(organization.index, "ar"));
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
-    // Client-side navigation: no document load may follow.
-    health.resetDocumentLoads();
+    // Client-side navigation: no document load may follow the goto.
     await page
       .getByRole("link", { name: "صندوق الوارد", exact: true })
       .first()
@@ -97,7 +97,7 @@ test("signed in on /ar: Arabic dashboard and inbox render right-to-left without 
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
     await page.waitForTimeout(SETTLE_MS);
-    expect(health.documentLoads()).toBe(0);
+    expect(health.documentLoads()).toBe(1);
     expect(health.errors).toEqual([]);
   } finally {
     await deleteOrganization(page, slug);

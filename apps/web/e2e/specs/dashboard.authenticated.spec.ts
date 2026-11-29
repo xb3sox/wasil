@@ -16,9 +16,8 @@ test("dashboard loads with a persisted session", async ({ page }) => {
   await dashboard.waitForReady();
 
   // Settle: late hydration errors and reload loops surface after first paint.
-  health.resetDocumentLoads();
   await page.waitForTimeout(3_000);
-  expect(health.documentLoads()).toBe(0);
+  expect(health.documentLoads()).toBe(1);
   expect(health.errors).toEqual([]);
 });
 
