@@ -56,8 +56,7 @@ test("skips any token touching a bracket or an escape (false negative by design)
     String.raw`const cls = "[&[data-label=\"]:pl-4\"]]:ps-4";`,
     String.raw`const cls = "[&[data-label=\"first\\\"]:pl-4\"]]:ps-4"`,
     String.raw`"before:content-['a\'b'] ps-4"`,
-    String.raw`"pl-4
-"`,
+    String.raw`"pl-4\n"`,
   ]) {
     assert.deepEqual(hits(line), [], line);
   }
