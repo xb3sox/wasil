@@ -16,11 +16,17 @@
  * - `escalated`       an external provider (Chatwoot) owns the handoff (AI paused)
  * - `closed`          resolved; the next visitor message reopens it in AI mode
  *
- * In-flight race: an AI reply is persisted only through `withAiTurnGuard`,
- * which re-checks the state under the same row lock. A reply whose stream
- * finishes after a takeover/escalation/close committed is DISCARDED (never
- * stored, so it never reaches history, the inbox, the transcript or a widget
- * reload). Tokens already streamed live to that visitor cannot be recalled.
+ * In-flight race (decision: discard). An AI turn is bound to the visitor
+ * message that started it; it stays valid only while the AI owns the
+ * conversation AND no transition happened since that message (every
+ * transition writes a `system` message, which acts as the revision marker,
+ * so takeover -> resume during one stream still invalidates it).
+ * - AI-authored rows are written only through `withAiTurnGuard`, which checks
+ *   validity under the row lock: a reply finishing after a takeover is never
+ *   stored (no history, inbox, transcript or widget-reload exposure).
+ * - `watchAiTurn` polls validity while the model streams and aborts the
+ *   generation once it is lost, so the visitor stops receiving tokens within
+ *   one poll interval of the takeover committing.
  */
 import { and, eq, sql } from "@workspace/db";
 import { conversation, message } from "@workspace/db/schema";
@@ -109,6 +115,8 @@ export interface TransitionInput {
   event: HandoffEvent;
   actor: HandoffActor;
   reason?: string;
+  /** Narrows the table: the move must start from one of these states. */
+  onlyFrom?: readonly ConversationStatus[];
   /** Extra conversation columns written with the transition. */
   patch?: Partial<
     Pick<typeof conversation.$inferInsert, "escalatedTo" | "leadCaptured">
@@ -149,7 +157,10 @@ async function applyLockedTransition(
   input: TransitionInput,
   from: ConversationStatus,
 ): Promise<{ from: ConversationStatus; to: ConversationStatus }> {
-  if (!canTransition(from, input.event)) {
+  if (
+    !canTransition(from, input.event) ||
+    (input.onlyFrom && !input.onlyFrom.includes(from))
+  ) {
     throw new HandoffTransitionError(input.event, from);
   }
   const to: ConversationStatus = HANDOFF_TRANSITIONS[input.event].to;
@@ -284,11 +295,35 @@ export async function recordVisitorMessage(input: {
   });
 }
 
-/** Non-locking read: lets the chat pipeline skip a model call early. */
-export async function isAiAnswering(
-  workspaceId: string,
-  conversationId: string,
+/** One AI turn: the visitor message the AI is answering. */
+export interface AiTurn {
+  workspaceId: string;
+  conversationId: string;
+  visitorMessageId: string;
+}
+
+async function isTurnValid(
+  executor: AuditTx | typeof db,
+  turn: AiTurn,
+  row: { status: ConversationStatus; handlingMode: HandlingMode } | undefined,
 ): Promise<boolean> {
+  if (!row || !aiMayAnswer(row)) return false;
+  const [transitioned] = await executor
+    .select({ id: message.id })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, turn.conversationId),
+        eq(message.senderType, "system"),
+        sql`${message.createdAt} > (select m.created_at from message m where m.id = ${turn.visitorMessageId})`,
+      ),
+    )
+    .limit(1);
+  return !transitioned;
+}
+
+/** Non-locking check: lets the pipeline skip AI work for a lost turn. */
+export async function isAiTurnCurrent(turn: AiTurn): Promise<boolean> {
   const [row] = await db
     .select({
       status: conversation.status,
@@ -297,30 +332,69 @@ export async function isAiAnswering(
     .from(conversation)
     .where(
       and(
-        eq(conversation.id, conversationId),
-        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.id, turn.conversationId),
+        eq(conversation.workspaceId, turn.workspaceId),
       ),
     )
     .limit(1);
-  return Boolean(row && aiMayAnswer(row));
+  return isTurnValid(db, turn, row);
 }
 
 /**
- * Runs `write` (an AI-authored message insert) only if the AI still owns the
- * conversation, holding the row lock so a concurrent takeover either commits
+ * Runs `write` (an AI-authored message insert) only if the turn is still
+ * valid, holding the row lock so a concurrent transition either commits
  * first (write discarded, returns null) or waits until the write committed.
  */
 export async function withAiTurnGuard<T>(
-  input: { workspaceId: string; conversationId: string },
+  turn: AiTurn,
   write: (tx: AuditTx) => Promise<T>,
 ): Promise<T | null> {
   return db.transaction(async (tx) => {
     const row = await lockConversation(
       tx,
-      input.workspaceId,
-      input.conversationId,
+      turn.workspaceId,
+      turn.conversationId,
     );
-    if (!row || !aiMayAnswer(row)) return null;
+    if (!(await isTurnValid(tx, turn, row))) return null;
     return write(tx);
   });
+}
+
+/**
+ * Polls turn validity while a model stream is open and calls `onLost` once
+ * (e.g. to abort the generation) after a transition took the turn away.
+ * Returns a stop function; it also stops itself after `maxMs`.
+ */
+export function watchAiTurn(
+  turn: AiTurn,
+  onLost: () => void,
+  { intervalMs = 500, maxMs = 120_000 } = {},
+): () => void {
+  let stopped = false;
+  let busy = false;
+  const poll = async () => {
+    if (stopped || busy) return;
+    busy = true;
+    try {
+      const valid = await isAiTurnCurrent(turn);
+      if (!valid && !stopped) {
+        stop();
+        onLost();
+      }
+    } catch {
+      // Transient read failure: try again on the next tick.
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(() => void poll(), intervalMs);
+  const deadline = setTimeout(() => stop(), maxMs);
+  timer.unref?.();
+  deadline.unref?.();
+  function stop() {
+    stopped = true;
+    clearInterval(timer);
+    clearTimeout(deadline);
+  }
+  return stop;
 }

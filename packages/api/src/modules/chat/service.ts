@@ -33,9 +33,11 @@ import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
 import {
   aiMayAnswer,
-  isAiAnswering,
+  HandoffTransitionError,
+  isAiTurnCurrent,
   recordVisitorMessage,
   transitionConversation,
+  watchAiTurn,
   withAiTurnGuard,
 } from "../escalation/handoff";
 import {
@@ -812,12 +814,29 @@ export async function executeGroundedChatTurn(input: {
 
   // Enforce spend cap BEFORE creating conversations, visitor messages, or linking attachments.
   if (aiExpected) {
-    await assertWorkspaceSpendCap({
-      workspaceId: input.workspaceId,
-      agentId: input.foundAgent.id,
-      channel: input.channel,
-      now: input.currentTime,
-    });
+    try {
+      await assertWorkspaceSpendCap({
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+        channel: input.channel,
+        now: input.currentTime,
+      });
+    } catch (error) {
+      // A takeover may have committed since the pre-read: a human-handled
+      // conversation still accepts the message (no AI spend follows).
+      const [live] = input.conversationId
+        ? await db
+            .select({
+              status: conversation.status,
+              handlingMode: conversation.handlingMode,
+            })
+            .from(conversation)
+            .where(eq(conversation.id, convId))
+            .limit(1)
+        : [];
+      if (!live || live.status === "closed" || aiMayAnswer(live)) throw error;
+      aiExpected = false;
+    }
   }
 
   if (!input.conversationId) {
@@ -869,7 +888,11 @@ export async function executeGroundedChatTurn(input: {
     }
   }
 
-  const aiTurn = { workspaceId: input.workspaceId, conversationId: convId };
+  const aiTurn = {
+    workspaceId: input.workspaceId,
+    conversationId: convId,
+    visitorMessageId: ingest.messageId,
+  };
   const humanHandled = () =>
     createHumanHandledResponse({
       conversationId: convId,
@@ -1018,6 +1041,11 @@ export async function executeGroundedChatTurn(input: {
     res.headers.set("X-Visitor-Token", visitorToken);
     res.headers.set("X-Escalated", "true");
     return res;
+  }
+
+  // Taken over since ingest: skip query rewrite, retrieval and the model.
+  if (!(await isAiTurnCurrent(aiTurn))) {
+    return humanHandled();
   }
 
   const retrievalQuery =
@@ -1171,132 +1199,146 @@ export async function executeGroundedChatTurn(input: {
       : latestUserMessage.content;
 
   // Taken over / escalated while retrieving: skip the model call entirely.
-  if (!(await isAiAnswering(input.workspaceId, convId))) {
+  if (!(await isAiTurnCurrent(aiTurn))) {
     return humanHandled();
   }
 
-  const streamOutput = await gateway.streamText({
-    workspaceId: input.workspaceId,
-    agentId: input.foundAgent.id,
-    model: modelName,
-    temperature: activeVersion?.temperature ?? 0.2,
-    maxTokens: activeVersion?.maxTokens ?? 1000,
-    systemInstructions,
-    messages: [
-      ...priorHistory,
-      { role: "user", content: userMessageWithAttachments },
-    ],
-    abortSignal: input.abortSignal,
-    onFinish: async ({
-      text,
-      promptTokens,
-      completionTokens,
-      durationMs,
-      ttftMs,
-    }) => {
-      const normalizedText = text.trim();
-      const isModelRefusal = normalizedText === refusalPhrase.trim();
-      if (isModelRefusal) {
-        await recordUnresolvedInquiry({
+  // Stop generating (and streaming to the visitor) once a takeover lands.
+  const turnAbort = new AbortController();
+  const generationSignal = input.abortSignal
+    ? AbortSignal.any([input.abortSignal, turnAbort.signal])
+    : turnAbort.signal;
+  const stopWatching = watchAiTurn(aiTurn, () => turnAbort.abort());
+  generationSignal.addEventListener("abort", stopWatching, { once: true });
+
+  const streamOutput = await gateway
+    .streamText({
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+      model: modelName,
+      temperature: activeVersion?.temperature ?? 0.2,
+      maxTokens: activeVersion?.maxTokens ?? 1000,
+      systemInstructions,
+      messages: [
+        ...priorHistory,
+        { role: "user", content: userMessageWithAttachments },
+      ],
+      abortSignal: generationSignal,
+      onFinish: async ({
+        text,
+        promptTokens,
+        completionTokens,
+        durationMs,
+        ttftMs,
+      }) => {
+        stopWatching();
+        const normalizedText = text.trim();
+        const isModelRefusal = normalizedText === refusalPhrase.trim();
+        if (isModelRefusal) {
+          await recordUnresolvedInquiry({
+            workspaceId: input.workspaceId,
+            agentId: input.foundAgent.id,
+            conversationId: convId,
+            question: latestUserMessage.content,
+          });
+        }
+        const cited = isModelRefusal
+          ? []
+          : extractCitedIndices(text, retrieval.chunks.length);
+
+        // A takeover/escalation/close that committed while this reply was
+        // generating wins: the reply is discarded, never stored as an AI turn.
+        // Spend is still recorded below - the tokens were consumed.
+        await withAiTurnGuard(aiTurn, async (tx) => {
+          const [savedMsg] = await tx
+            .insert(message)
+            .values({
+              conversationId: convId,
+              senderType: "agent",
+              content: text,
+              isRefusal: isModelRefusal,
+              promptTokens,
+              completionTokens,
+              latencyMs: durationMs,
+            })
+            .returning({ id: message.id });
+
+          if (savedMsg && cited.length > 0) {
+            const sourceRows = cited
+              .map((citationIdx) => {
+                const chunk = retrieval.chunks[citationIdx - 1];
+                if (!chunk) return null;
+                return {
+                  messageId: savedMsg.id,
+                  chunkId: chunk.chunkId,
+                  quotedContent: chunk.content.slice(0, 1000),
+                  similarityScore: chunk.denseScore ?? chunk.score,
+                  citationIndex: citationIdx,
+                };
+              })
+              .filter((r): r is NonNullable<typeof r> => r !== null);
+
+            if (sourceRows.length > 0) {
+              await tx.insert(messageSource).values(sourceRows);
+            }
+          }
+        });
+
+        const estimatedCostUsd = gateway.calculateCost(
+          modelName,
+          promptTokens,
+          completionTokens,
+        );
+
+        await db.insert(aiCostEvent).values({
           workspaceId: input.workspaceId,
           agentId: input.foundAgent.id,
-          conversationId: convId,
-          question: latestUserMessage.content,
+          model: modelName,
+          promptTokens,
+          completionTokens,
+          estimatedCostUsd: estimatedCostUsd.toFixed(6),
         });
-      }
-      const cited = isModelRefusal
-        ? []
-        : extractCitedIndices(text, retrieval.chunks.length);
 
-      // A takeover/escalation/close that committed while this reply was
-      // generating wins: the reply is discarded, never stored as an AI turn.
-      // Spend is still recorded below - the tokens were consumed.
-      await withAiTurnGuard(aiTurn, async (tx) => {
-        const [savedMsg] = await tx
-          .insert(message)
-          .values({
+        dispatchSpanNonBlocking(traceProvider, {
+          workspaceId: input.workspaceId,
+          traceId,
+          spanName: "model.generate",
+          agentId: input.foundAgent.id,
+          model: modelName,
+          tokenCount: { prompt: promptTokens, completion: completionTokens },
+          input: { query: latestUserMessage.content },
+          output: {
+            citedIndices: cited,
+            estimatedCostUsd,
+            ttftMs,
+          },
+          durationMs,
+        });
+        dispatchSpanNonBlocking(traceProvider, {
+          workspaceId: input.workspaceId,
+          traceId,
+          spanName: "chat.request",
+          agentId: input.foundAgent.id,
+          model: modelName,
+          tokenCount: { prompt: promptTokens, completion: completionTokens },
+          input: {
             conversationId: convId,
-            senderType: "agent",
-            content: text,
-            isRefusal: isModelRefusal,
-            promptTokens,
-            completionTokens,
-            latencyMs: durationMs,
-          })
-          .returning({ id: message.id });
-
-        if (savedMsg && cited.length > 0) {
-          const sourceRows = cited
-            .map((citationIdx) => {
-              const chunk = retrieval.chunks[citationIdx - 1];
-              if (!chunk) return null;
-              return {
-                messageId: savedMsg.id,
-                chunkId: chunk.chunkId,
-                quotedContent: chunk.content.slice(0, 1000),
-                similarityScore: chunk.denseScore ?? chunk.score,
-                citationIndex: citationIdx,
-              };
-            })
-            .filter((r): r is NonNullable<typeof r> => r !== null);
-
-          if (sourceRows.length > 0) {
-            await tx.insert(messageSource).values(sourceRows);
-          }
-        }
-      });
-
-      const estimatedCostUsd = gateway.calculateCost(
-        modelName,
-        promptTokens,
-        completionTokens,
-      );
-
-      await db.insert(aiCostEvent).values({
-        workspaceId: input.workspaceId,
-        agentId: input.foundAgent.id,
-        model: modelName,
-        promptTokens,
-        completionTokens,
-        estimatedCostUsd: estimatedCostUsd.toFixed(6),
-      });
-
-      dispatchSpanNonBlocking(traceProvider, {
-        workspaceId: input.workspaceId,
-        traceId,
-        spanName: "model.generate",
-        agentId: input.foundAgent.id,
-        model: modelName,
-        tokenCount: { prompt: promptTokens, completion: completionTokens },
-        input: { query: latestUserMessage.content },
-        output: {
-          citedIndices: cited,
-          estimatedCostUsd,
-          ttftMs,
-        },
-        durationMs,
-      });
-      dispatchSpanNonBlocking(traceProvider, {
-        workspaceId: input.workspaceId,
-        traceId,
-        spanName: "chat.request",
-        agentId: input.foundAgent.id,
-        model: modelName,
-        tokenCount: { prompt: promptTokens, completion: completionTokens },
-        input: {
-          conversationId: convId,
-          query: latestUserMessage.content,
-        },
-        output: {
-          refused: isModelRefusal,
-          citedIndices: cited,
-          estimatedCostUsd,
-          ttftMs,
-        },
-        durationMs: Date.now() - start,
-      });
-    },
-  });
+            query: latestUserMessage.content,
+          },
+          output: {
+            refused: isModelRefusal,
+            citedIndices: cited,
+            estimatedCostUsd,
+            ttftMs,
+          },
+          durationMs: Date.now() - start,
+        });
+      },
+    })
+    .catch((error: unknown) => {
+      stopWatching();
+      throw error;
+    });
 
   const response = streamOutput.toUIMessageStreamResponse();
   response.headers.set("X-Conversation-Id", convId);
@@ -1545,17 +1587,27 @@ export async function executeConversationEscalation(input: {
         },
       });
 
-    await transitionConversation(
-      {
-        workspaceId: input.workspaceId,
-        conversationId: conv.id,
-        event: "external_escalate",
-        actor: { type: "system" },
-        reason: input.reason,
-        patch: conversationPatch,
-      },
-      tx,
-    );
+    try {
+      await transitionConversation(
+        {
+          workspaceId: input.workspaceId,
+          conversationId: conv.id,
+          event: "external_escalate",
+          actor: { type: "system" },
+          reason: input.reason,
+          patch: conversationPatch,
+        },
+        tx,
+      );
+    } catch (error) {
+      // A concurrent request already escalated it: idempotent, as before.
+      if (
+        !(error instanceof HandoffTransitionError) ||
+        error.from !== "escalated"
+      ) {
+        throw error;
+      }
+    }
 
     await tx.insert(message).values({
       conversationId: conv.id,

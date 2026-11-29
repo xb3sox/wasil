@@ -304,6 +304,9 @@ export function createEscalationRouter(webhookSecret?: string) {
                   workspaceId: mapping.workspaceId,
                   conversationId: mapping.conversationId,
                   event,
+                  // Chatwoot may only hand back what Chatwoot owns, never a
+                  // built-in waiting / human_handling session.
+                  onlyFrom: event === "resume_ai" ? ["escalated"] : undefined,
                   actor: { type: "webhook" },
                   reason: `chatwoot:${newChatwootStatus}`,
                 },

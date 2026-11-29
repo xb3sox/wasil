@@ -3,6 +3,7 @@
  * conversation. Model gateway and retrieval are mocked so the tests can
  * assert that no AI work happens and can hold a stream open mid-generation.
  */
+import { createHmac } from "node:crypto";
 import {
   afterAll,
   beforeAll,
@@ -27,6 +28,7 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
+import { env } from "../env";
 import {
   executeConversationEscalation,
   executeGroundedChatTurn,
@@ -37,6 +39,7 @@ import {
   HandoffTransitionError,
   transitionConversation,
 } from "../modules/escalation/handoff";
+import { createEscalationRouter } from "../modules/escalation/webhook";
 
 import type {
   IEscalationProvider,
@@ -50,11 +53,25 @@ import type {
 const AI_TEXT = "Our opening hours are 9 to 5.";
 
 const spy = vi.hoisted(() => ({
-  modelCalls: [] as unknown[],
+  modelCalls: [] as StreamGenerationInput[],
   retrievalCalls: 0,
   // When set, the mocked stream waits on it before finishing (onFinish).
   hold: null as Promise<void> | null,
+  // Runs inside the pipeline after the visitor message is stored.
+  afterIngest: null as (() => Promise<void>) | null,
 }));
+
+vi.mock("../modules/billing/entitlements", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/billing/entitlements")>();
+  return {
+    ...actual,
+    checkWorkspaceChatQuota: async (workspaceId: string) => {
+      await spy.afterIngest?.();
+      return actual.checkWorkspaceChatQuota(workspaceId);
+    },
+  };
+});
 
 vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
   const actual =
@@ -149,6 +166,17 @@ async function seedConversation(status: ConversationStatus = "active") {
   return row!;
 }
 
+function chatTurnResponse(conversationId: string, content: string) {
+  return executeGroundedChatTurn({
+    foundAgent: agentRow,
+    workspaceId: ORG_A,
+    visitorId: "",
+    channel: "widget",
+    conversationId,
+    messages: [{ role: "user", content }],
+  });
+}
+
 async function chatTurn(conversationId: string, content: string) {
   const res = await executeGroundedChatTurn({
     foundAgent: agentRow,
@@ -214,6 +242,7 @@ describe("Issue #54: handoff state machine", () => {
     spy.modelCalls.length = 0;
     spy.retrievalCalls = 0;
     spy.hold = null;
+    spy.afterIngest = null;
   });
 
   it("allows exactly the transitions in the table and rejects the rest", async () => {
@@ -371,6 +400,136 @@ describe("Issue #54: handoff state machine", () => {
     expect(msgs.some((m) => m.senderType === "agent")).toBe(false);
     expect(msgs.map((m) => m.senderType)).toEqual(["visitor", "system"]);
     expect((await readConversation(conv.id)).status).toBe("human_handling");
+  });
+
+  it("aborts the generation once staff takes over mid-stream", async () => {
+    const conv = await seedConversation("active");
+    let release!: () => void;
+    spy.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const res = await chatTurnResponse(conv.id, "What are your opening hours?");
+    const signal = spy.modelCalls[0]?.abortSignal;
+    expect(signal?.aborted).toBe(false);
+
+    await transitionConversation({
+      workspaceId: ORG_A,
+      conversationId: conv.id,
+      event: "takeover",
+      actor: { type: "user", id: STAFF_1 },
+    });
+    await vi.waitFor(() => expect(signal?.aborted).toBe(true), {
+      timeout: 3000,
+    });
+    release();
+    await res.text();
+  });
+
+  it("discards an in-flight reply after takeover then resume (stale turn)", async () => {
+    const conv = await seedConversation("active");
+    let release!: () => void;
+    spy.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const res = await chatTurnResponse(conv.id, "What are your opening hours?");
+    for (const event of ["takeover", "resume_ai"] as const) {
+      await transitionConversation({
+        workspaceId: ORG_A,
+        conversationId: conv.id,
+        event,
+        actor: { type: "user", id: STAFF_1 },
+      });
+    }
+    release();
+    await res.text();
+
+    expect((await readConversation(conv.id)).status).toBe("active");
+    const msgs = await messagesOf(conv.id);
+    expect(msgs.map((m) => m.senderType)).toEqual([
+      "visitor",
+      "system",
+      "system",
+    ]);
+  });
+
+  it("skips retrieval and the model when a takeover lands right after ingest", async () => {
+    const conv = await seedConversation("active");
+    spy.afterIngest = async () => {
+      spy.afterIngest = null;
+      await transitionConversation({
+        workspaceId: ORG_A,
+        conversationId: conv.id,
+        event: "takeover",
+        actor: { type: "user", id: STAFF_2 },
+      });
+    };
+    const { res, body } = await chatTurn(conv.id, "Opening hours?");
+    expect(res.headers.get("X-Escalated")).toBe("true");
+    expect(body).toContain("A teammate will reply here shortly.");
+    expect(spy.retrievalCalls).toBe(0);
+    expect(spy.modelCalls).toHaveLength(0);
+  });
+
+  it("does not let a Chatwoot 'resolved' webhook resume a built-in session", async () => {
+    const secret = `i54-secret-${RUN_ID}`;
+    const accountId = env.CHATWOOT_ACCOUNT_ID ?? "acct_default";
+    const externalId = `cw-stale-${RUN_ID}`;
+    const conv = await seedConversation("human_handling");
+    await db.insert(chatwootMapping).values({
+      workspaceId: ORG_A,
+      conversationId: conv.id,
+      chatwootAccountId: accountId,
+      chatwootInboxId: "inbox-1",
+      chatwootConversationId: externalId,
+    });
+    const payload = JSON.stringify({
+      id: externalId,
+      event: "conversation_status_changed",
+      status: "resolved",
+      account: { id: accountId },
+      conversation: { id: externalId, status: "resolved" },
+    });
+    const res = await createEscalationRouter(secret).request(
+      "http://localhost/webhooks/chatwoot",
+      {
+        method: "POST",
+        headers: {
+          "x-chatwoot-signature": `sha256=${createHmac("sha256", secret).update(payload).digest("hex")}`,
+          "x-chatwoot-timestamp": String(Math.floor(Date.now() / 1000)),
+        },
+        body: payload,
+      },
+    );
+    expect(res.status).toBe(200);
+    expect((await readConversation(conv.id)).status).toBe("human_handling");
+  });
+
+  it("keeps concurrent Chatwoot escalations idempotent", async () => {
+    const conv = await seedConversation("active");
+    const chatwoot: IEscalationProvider = {
+      checkAvailability: async () => ({ available: true, onlineAgents: 1 }),
+      createHandoff: async () => ({
+        externalConversationId: `cw-dup-${RUN_ID}`,
+        inboxId: "inbox-1",
+        status: "assigned",
+        available: true,
+      }),
+      sendMessage: async () => {},
+      verifyWebhookSignature: () => true,
+    };
+    const results = await Promise.all(
+      [1, 2].map(() =>
+        executeConversationEscalation({
+          workspaceId: ORG_A,
+          agentId: agentRow.id,
+          conversationId: conv.id,
+          reason: "user_request",
+          chatwootAdapter: chatwoot,
+        }),
+      ),
+    );
+    expect(results.map((r) => r.status)).toEqual(["escalated", "escalated"]);
+    expect((await readConversation(conv.id)).status).toBe("escalated");
   });
 
   it("lets exactly one of two concurrent takeovers win", async () => {
