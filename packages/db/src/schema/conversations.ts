@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -313,6 +314,14 @@ export const webhookDelivery = pgTable(
   ],
 );
 
+export const leadStatusEnum = pgEnum("lead_status", [
+  "new",
+  "contacted",
+  "qualified",
+  "converted",
+  "lost",
+]);
+
 export const lead = pgTable(
   "lead",
   {
@@ -326,17 +335,43 @@ export const lead = pgTable(
     conversationId: text().references(() => conversation.id, {
       onDelete: "set null",
     }),
+    // Same-workspace is enforced by the hand-written composite FK
+    // lead_contact_workspace_fk (ON DELETE SET NULL (contact_id)).
+    contactId: text().references(() => contact.id, { onDelete: "set null" }),
     visitorId: text().notNull(),
     name: text(),
-    email: text().notNull(),
+    // Nullable: chat- and WhatsApp-captured leads may only have a phone.
+    email: text(),
     phone: text(),
     company: text(),
+    status: leadStatusEnum().notNull().default("new"),
+    interest: text(),
+    notes: text(),
+    // Channel the lead came from.
+    source: conversationChannelEnum().notNull().default("widget"),
+    assignedUserId: text().references(() => user.id, { onDelete: "set null" }),
     metadata: jsonb().$type<Record<string, unknown>>(),
     createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
   },
   (t) => [
     index("lead_workspace_agent_idx").on(t.workspaceId, t.agentId),
     index("lead_conversation_idx").on(t.conversationId),
+    index("lead_workspace_status_created_idx").on(
+      t.workspaceId,
+      t.status,
+      t.createdAt,
+    ),
+    index("lead_workspace_created_idx").on(t.workspaceId, t.createdAt),
+    index("lead_contact_idx").on(t.contactId),
+    index("lead_assigned_user_idx").on(t.assignedUserId),
+    check(
+      "lead_has_identity_check",
+      sql`${t.name} is not null or ${t.phone} is not null or ${t.email} is not null`,
+    ),
   ],
 );
 

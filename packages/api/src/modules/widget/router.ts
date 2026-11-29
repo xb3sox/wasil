@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import * as z from "zod";
 
-import { and, eq } from "@workspace/db";
+import { and, desc, eq, sql } from "@workspace/db";
 import {
   agent,
   allowedDomain,
@@ -626,6 +626,18 @@ export const widgetRouter = new Hono()
       const normalizedEmail = body.email.toLowerCase();
 
       const { savedLead, isUpdate } = await db.transaction(async (tx) => {
+        // Same lock as the chat turn's lead capture: serialises the two
+        // writers so a conversation never gets two leads for one visitor.
+        await tx
+          .select({ id: conversation.id })
+          .from(conversation)
+          .where(
+            and(
+              eq(conversation.id, conv.id),
+              eq(conversation.workspaceId, found.workspaceId),
+            ),
+          )
+          .for("update");
         const [existingLead] = await tx
           .select()
           .from(lead)
@@ -633,15 +645,22 @@ export const widgetRouter = new Hono()
             and(
               eq(lead.workspaceId, found.workspaceId),
               eq(lead.conversationId, conv.id),
-              eq(lead.email, normalizedEmail),
             ),
           )
-          .limit(1);
+          // One lead per conversation, shared with chat capture: prefer the
+          // row with this email, else the newest.
+          .orderBy(
+            sql`${lead.email} = ${normalizedEmail} desc nulls last`,
+            desc(lead.createdAt),
+          )
+          .limit(1)
+          .for("update");
 
         if (existingLead) {
           const [updated] = await tx
             .update(lead)
             .set({
+              email: normalizedEmail,
               name: body.name ?? existingLead.name,
               phone: body.phone ?? existingLead.phone,
               company: body.company ?? existingLead.company,

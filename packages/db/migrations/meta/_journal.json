@@ -225,6 +225,13 @@
       "when": 1795982936827,
       "tag": "0031_payment_attempt",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795985608779,
+      "tag": "0032_leads_appointments",
+      "breakpoints": true
     }
   ]
 }
