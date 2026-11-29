@@ -4,6 +4,7 @@ import { pathsConfig } from "~/config/paths";
 
 import { localized } from "../constants";
 import { installConsentBannerHandler } from "../helpers/consent";
+import { fillPasswordWhenHydrated } from "../helpers/hydration";
 
 export class LoginPage {
   constructor(private readonly page: Page) {}
@@ -21,8 +22,13 @@ export class LoginPage {
   }
 
   async signIn(email: string, password: string) {
+    // Password first: it waits for hydration, which could reset fields.
+    await fillPasswordWhenHydrated(
+      this.page,
+      this.page.locator("#password-login-password"),
+      password,
+    );
     await this.page.locator("#password-login-email").fill(email);
-    await this.page.locator("#password-login-password").fill(password);
     await this.page
       .locator("#password-login-form button[type='submit']")
       .click();

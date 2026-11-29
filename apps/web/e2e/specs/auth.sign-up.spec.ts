@@ -4,6 +4,7 @@ import { pathsConfig } from "~/config/paths";
 
 import { localized, uniqueEmail } from "../constants";
 import { installConsentBannerHandler } from "../helpers/consent";
+import { fillPasswordWhenHydrated } from "../helpers/hydration";
 import { extractVerificationLink, latestEmailHtml } from "../helpers/mailbox";
 import { DashboardPage } from "../pages/dashboard.page";
 
@@ -15,8 +16,12 @@ test("a new user signs up, verifies their email and reaches the dashboard", asyn
 
   await installConsentBannerHandler(page);
   await page.goto(localized(pathsConfig.auth.register));
+  await fillPasswordWhenHydrated(
+    page,
+    page.locator("#register-password"),
+    `E2e-${Date.now()}-pass!`,
+  );
   await page.locator("#register-email").fill(email);
-  await page.locator("#register-password").fill(`E2e-${Date.now()}-pass!`);
   await page.locator("#register-form button[type='submit']").click();
 
   await expect(
