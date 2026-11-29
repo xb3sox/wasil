@@ -1,0 +1,427 @@
+import { Hono } from "hono";
+import { randomBytes } from "node:crypto";
+import * as z from "zod";
+
+import { MemberRole } from "@workspace/auth";
+import { and, desc, eq } from "@workspace/db";
+import { channelConnection } from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
+import { generateId, HttpException } from "@workspace/shared/utils";
+
+import { env } from "../../env";
+import {
+  enforceAuth,
+  enforceMembership,
+  enforceVerifiedUserOnWrites,
+  validate,
+} from "../../middleware";
+import {
+  checkAndConsumeRateLimits,
+  throwRateLimitExceeded,
+} from "../abuse/rate-limiter";
+import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import { assertAgentInWorkspace } from "../chat/service";
+import {
+  encryptConnectionSecret,
+  hashVerifyToken,
+  simulateInboundMessage,
+} from "./service";
+
+import type { User } from "@workspace/auth";
+import type { Context, Next } from "hono";
+
+const metaId = z
+  .string()
+  .trim()
+  .regex(/^\d{5,32}$/, "Must be a numeric Meta id");
+
+const secretValue = z
+  .string()
+  .min(8)
+  .max(4096)
+  .refine(
+    (val) => !/[\r\n\0]/.test(val),
+    "Secret value cannot contain newline or null control characters",
+  );
+
+const verifyToken = z
+  .string()
+  .trim()
+  .min(16)
+  .max(256)
+  .regex(/^[\x21-\x7E]+$/, "Verify token must be printable ASCII");
+
+const createConnectionSchema = z.object({
+  agentId: z.string().trim().min(1).max(128),
+  phoneNumberId: metaId,
+  wabaId: metaId.optional(),
+  displayPhoneNumber: z.string().trim().max(32).optional(),
+  accessToken: secretValue.optional(),
+  appSecret: secretValue.optional(),
+  /** Generated (and returned once) when omitted. */
+  verifyToken: verifyToken.optional(),
+  sandbox: z.boolean().default(false),
+});
+
+const updateConnectionSchema = z
+  .object({
+    agentId: z.string().trim().min(1).max(128).optional(),
+    wabaId: metaId.nullable().optional(),
+    displayPhoneNumber: z.string().trim().max(32).nullable().optional(),
+    accessToken: secretValue.optional(),
+    appSecret: secretValue.optional(),
+    verifyToken: verifyToken.optional(),
+    /** Issues a new random verify token (returned once). */
+    regenerateVerifyToken: z.literal(true).optional(),
+    sandbox: z.boolean().optional(),
+    status: z.enum(["pending", "connected", "disabled"]).optional(),
+  })
+  .refine((v) => Object.values(v).some((field) => field !== undefined), {
+    message: "Nothing to update",
+  });
+
+const simulateSchema = z.object({
+  connectionId: z.string().trim().min(1).max(128),
+  from: z
+    .string()
+    .trim()
+    .regex(/^\+?\d{6,20}$/, "Invalid phone number"),
+  text: z.string().trim().min(1).max(4096),
+  profileName: z.string().trim().max(100).optional(),
+});
+
+const SIMULATIONS_PER_USER_PER_MINUTE = 10;
+
+// ---------------------------------------------------------------------------
+// Simulator gate
+// ---------------------------------------------------------------------------
+
+let simulatorEnabledTestOverride: boolean | null = null;
+
+/** Never in production; elsewhere only with WHATSAPP_SIMULATOR_ENABLED=true. */
+export function isWhatsAppSimulatorAllowed(
+  nodeEnv: string,
+  flag: boolean | undefined,
+): boolean {
+  return nodeEnv !== NodeEnv.PRODUCTION && flag === true;
+}
+
+/** Test hook; ignored in production (the gate itself also refuses there). */
+export function setWhatsAppSimulatorEnabledForTest(value: boolean | null) {
+  if (env.NODE_ENV === NodeEnv.PRODUCTION) return;
+  simulatorEnabledTestOverride = value;
+}
+
+function isSimulatorEnabled(): boolean {
+  return isWhatsAppSimulatorAllowed(
+    env.NODE_ENV,
+    simulatorEnabledTestOverride ?? env.WHATSAPP_SIMULATOR_ENABLED,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+type ConnectionRow = typeof channelConnection.$inferSelect;
+
+const adminOnly = <P extends string>(
+  c: Context<{ Variables: { user: User } }, P>,
+  next: Next,
+) =>
+  enforceMembership({
+    organizationId: c.req.param("id") ?? "",
+    role: MemberRole.ADMIN,
+  })(c, next);
+
+/** Never exposes credentials: only whether each one is set. */
+function serializeConnection(row: ConnectionRow) {
+  return {
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    agentId: row.agentId,
+    phoneNumberId: row.phoneNumberId,
+    wabaId: row.wabaId,
+    displayPhoneNumber: row.displayPhoneNumber,
+    sandbox: row.sandbox,
+    hasAccessToken: row.accessTokenEncrypted !== null,
+    hasAppSecret: row.appSecretEncrypted !== null,
+    hasVerifyToken: row.verifyTokenHash !== null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function generateVerifyToken(): string {
+  return randomBytes(24).toString("base64url");
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return cause?.code === "23505";
+}
+
+function phoneNumberTaken(): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: "whatsapp.phone_number_taken",
+    message: "This WhatsApp phone number is already connected",
+  });
+}
+
+async function findConnection(workspaceId: string, connectionId: string) {
+  const [row] = await db
+    .select()
+    .from(channelConnection)
+    .where(
+      and(
+        eq(channelConnection.id, connectionId),
+        eq(channelConnection.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  if (!row) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "WhatsApp connection not found",
+    });
+  }
+  return row;
+}
+
+// ---------------------------------------------------------------------------
+// Router: /api/organizations/:id/whatsapp
+// ---------------------------------------------------------------------------
+
+export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
+  .use(enforceAuth, enforceVerifiedUserOnWrites)
+  .get("/connections", adminOnly, async (c) => {
+    const rows = await db
+      .select()
+      .from(channelConnection)
+      .where(eq(channelConnection.workspaceId, c.req.param("id") ?? ""))
+      .orderBy(desc(channelConnection.createdAt));
+    return c.json({ connections: rows.map(serializeConnection) });
+  })
+  .post(
+    "/connections",
+    adminOnly,
+    validate("json", createConnectionSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+      await assertAgentInWorkspace(workspaceId, body.agentId);
+
+      const id = generateId();
+      const plainVerifyToken = body.verifyToken ?? generateVerifyToken();
+      const created = await db
+        .transaction(async (tx) => {
+          const [row] = await tx
+            .insert(channelConnection)
+            .values({
+              id,
+              workspaceId,
+              type: "whatsapp",
+              status: "pending",
+              agentId: body.agentId,
+              phoneNumberId: body.phoneNumberId,
+              wabaId: body.wabaId ?? null,
+              displayPhoneNumber: body.displayPhoneNumber ?? null,
+              verifyTokenHash: hashVerifyToken(plainVerifyToken),
+              accessTokenEncrypted: body.accessToken
+                ? encryptConnectionSecret(
+                    workspaceId,
+                    id,
+                    "access_token",
+                    body.accessToken,
+                  )
+                : null,
+              appSecretEncrypted: body.appSecret
+                ? encryptConnectionSecret(
+                    workspaceId,
+                    id,
+                    "app_secret",
+                    body.appSecret,
+                  )
+                : null,
+              sandbox: body.sandbox,
+              createdBy: userId,
+            })
+            .returning();
+          if (!row) throw new Error("Failed to create WhatsApp connection");
+
+          await recordAuditEvent(
+            {
+              workspaceId,
+              actorType: "user",
+              actorId: userId,
+              action: "whatsapp.connection_created",
+              resourceType: "channel_connection",
+              resourceId: row.id,
+              ...extractRequestAuditMeta(c),
+              diff: {
+                agentId: row.agentId,
+                phoneNumberId: row.phoneNumberId,
+                sandbox: row.sandbox,
+                hasAccessToken: row.accessTokenEncrypted !== null,
+                hasAppSecret: row.appSecretEncrypted !== null,
+              },
+            },
+            tx,
+          );
+          return row;
+        })
+        .catch((error: unknown) => {
+          if (isUniqueViolation(error)) throw phoneNumberTaken();
+          throw error;
+        });
+
+      return c.json(
+        {
+          connection: serializeConnection(created),
+          // Shown once: only its hash is stored.
+          verifyToken: plainVerifyToken,
+        },
+        201,
+      );
+    },
+  )
+  .patch(
+    "/connections/:connectionId",
+    adminOnly,
+    validate("json", updateConnectionSchema),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const userId = c.var.user.id;
+      const body = c.req.valid("json");
+      const existing = await findConnection(
+        workspaceId,
+        c.req.param("connectionId"),
+      );
+      if (body.agentId) await assertAgentInWorkspace(workspaceId, body.agentId);
+
+      const newVerifyToken =
+        body.verifyToken ??
+        (body.regenerateVerifyToken ? generateVerifyToken() : undefined);
+
+      const updated = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(channelConnection)
+          .set({
+            ...(body.agentId !== undefined ? { agentId: body.agentId } : {}),
+            ...(body.wabaId !== undefined ? { wabaId: body.wabaId } : {}),
+            ...(body.displayPhoneNumber !== undefined
+              ? { displayPhoneNumber: body.displayPhoneNumber }
+              : {}),
+            ...(body.sandbox !== undefined ? { sandbox: body.sandbox } : {}),
+            ...(body.status !== undefined ? { status: body.status } : {}),
+            ...(newVerifyToken
+              ? { verifyTokenHash: hashVerifyToken(newVerifyToken) }
+              : {}),
+            ...(body.accessToken
+              ? {
+                  accessTokenEncrypted: encryptConnectionSecret(
+                    workspaceId,
+                    existing.id,
+                    "access_token",
+                    body.accessToken,
+                  ),
+                }
+              : {}),
+            ...(body.appSecret
+              ? {
+                  appSecretEncrypted: encryptConnectionSecret(
+                    workspaceId,
+                    existing.id,
+                    "app_secret",
+                    body.appSecret,
+                  ),
+                }
+              : {}),
+          })
+          .where(
+            and(
+              eq(channelConnection.id, existing.id),
+              eq(channelConnection.workspaceId, workspaceId),
+            ),
+          )
+          .returning();
+        if (!row) throw new Error("Failed to update WhatsApp connection");
+
+        await recordAuditEvent(
+          {
+            workspaceId,
+            actorType: "user",
+            actorId: userId,
+            action:
+              body.status === "disabled" && existing.status !== "disabled"
+                ? "whatsapp.connection_disabled"
+                : "whatsapp.connection_updated",
+            resourceType: "channel_connection",
+            resourceId: row.id,
+            ...extractRequestAuditMeta(c),
+            diff: {
+              from: {
+                agentId: existing.agentId,
+                status: existing.status,
+                sandbox: existing.sandbox,
+              },
+              to: {
+                agentId: row.agentId,
+                status: row.status,
+                sandbox: row.sandbox,
+              },
+              accessTokenRotated: Boolean(body.accessToken),
+              appSecretRotated: Boolean(body.appSecret),
+              verifyTokenRotated: Boolean(newVerifyToken),
+            },
+          },
+          tx,
+        );
+        return row;
+      });
+
+      return c.json({
+        connection: serializeConnection(updated),
+        ...(newVerifyToken ? { verifyToken: newVerifyToken } : {}),
+      });
+    },
+  )
+  .post(
+    "/simulate",
+    // Gate first: with the simulator off the route does not exist.
+    async (c, next) => {
+      if (!isSimulatorEnabled()) {
+        throw new HttpException(HttpStatusCode.NOT_FOUND, {
+          code: "error.not_found",
+        });
+      }
+      await next();
+    },
+    adminOnly,
+    validate("json", simulateSchema),
+    async (c) => {
+      const outcome = await checkAndConsumeRateLimits([
+        {
+          scope: "session",
+          key: `whatsapp:simulate:user:${c.var.user.id}`,
+          limit: SIMULATIONS_PER_USER_PER_MINUTE,
+          windowMs: 60_000,
+        },
+      ]);
+      if (!outcome.allowed && outcome.exceeded) {
+        throwRateLimitExceeded(outcome.exceeded);
+      }
+
+      const body = c.req.valid("json");
+      return c.json(
+        await simulateInboundMessage({
+          workspaceId: c.req.param("id") ?? "",
+          ...body,
+        }),
+        200,
+      );
+    },
+  );

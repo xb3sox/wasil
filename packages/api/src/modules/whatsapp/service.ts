@@ -1,0 +1,729 @@
+/**
+ * WhatsApp Cloud API inbound (issue #65).
+ *
+ * Payload parsing, signature verification, tenant routing and persistence for
+ * the webhook in `webhook.ts` and the development simulator in `router.ts`.
+ *
+ * Tenant routing: a delivery is resolved ONLY through the `phone_number_id`
+ * in each change's metadata, matched against `channel_connection` (unique per
+ * number platform-wide). Each change is processed only with its own
+ * connection, and only when the request signature verifies with THAT
+ * connection's app secret — a payload for one number can never touch another
+ * workspace. Idempotency: `message.provider_message_id` is unique, so a
+ * replayed Meta delivery stores nothing twice. Outbound sending is a separate
+ * issue: AI replies are stored with delivery_status `pending`.
+ */
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+import { and, desc, eq, inArray, ne, or, gt, sql } from "@workspace/db";
+import {
+  agent,
+  channelConnection,
+  contact,
+  conversation,
+  message,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
+import { generateId, HttpException } from "@workspace/shared/utils";
+
+import {
+  checkAndConsumeRateLimits,
+  throwRateLimitExceeded,
+} from "../abuse/rate-limiter";
+import { executeGroundedChatTurn } from "../chat/service";
+import { recordVisitorMessage } from "../escalation/handoff";
+import {
+  decryptWorkspaceSecret,
+  encryptWorkspaceSecret,
+} from "../tools/secrets-vault";
+
+type ConnectionRow = typeof channelConnection.$inferSelect;
+type RecordedVisitorMessage = Awaited<ReturnType<typeof recordVisitorMessage>>;
+
+/** Meta's own text body limit; also caps forged oversized bodies. */
+export const MAX_WHATSAPP_TEXT_CHARS = 4096;
+const MAX_PROFILE_NAME_CHARS = 100;
+/** A closed thread younger than this is continued (and reopened). */
+export const THREAD_CONTINUITY_MS = 24 * 60 * 60 * 1000;
+const WEBHOOK_REQUESTS_PER_CONNECTION_PER_MINUTE = 600;
+
+export type WhatsAppSecretName = "access_token" | "app_secret";
+
+export interface InboundWhatsAppMessage {
+  providerMessageId: string;
+  /** Sender in E.164 form (`+` and digits). */
+  from: string;
+  profileName: string | null;
+  type: string;
+  /** Stored message content: the text, or a typed placeholder. */
+  content: string;
+  /** What the AI answers; null for content it cannot read (media, location). */
+  aiText: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface InboundWhatsAppChange {
+  phoneNumberId: string;
+  messages: InboundWhatsAppMessage[];
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asString(value: unknown, maxLength = 512): string | null {
+  return typeof value === "string" && value.length > 0
+    ? value.slice(0, maxLength)
+    : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+// Bidi overrides/isolates (Trojan Source) and C0/C1 controls except \t \n.
+const UNSAFE_CHARS = new RegExp(
+  // oxlint-disable-next-line no-control-regex -- intentional: these are stripped
+  "[\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F\\u202A-\\u202E\\u2066-\\u2069]",
+  "g",
+);
+
+/** Strips bidi overrides and control characters, then caps the length. */
+export function sanitizeInboundText(text: string, maxChars: number): string {
+  return text.replace(UNSAFE_CHARS, "").trim().slice(0, maxChars);
+}
+
+/** Normalizes a WhatsApp id (`9665...`) to E.164; null if not a phone number. */
+export function normalizeWhatsAppPhone(raw: string): string | null {
+  const digits = raw.startsWith("+") ? raw.slice(1) : raw;
+  return /^\d{6,20}$/.test(digits) ? `+${digits}` : null;
+}
+
+/** PII-safe form for logs: only the last two digits stay visible. */
+export function maskPhone(phone: string): string {
+  return `${"*".repeat(Math.max(0, phone.length - 2))}${phone.slice(-2)}`;
+}
+
+export function hashVerifyToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/** `X-Hub-Signature-256` = `sha256=` + HMAC-SHA256(app secret, raw body). */
+export function computeMetaSignature(rawBody: Buffer, appSecret: string) {
+  return `sha256=${createHmac("sha256", appSecret).update(rawBody).digest("hex")}`;
+}
+
+export function verifyMetaSignature(
+  rawBody: Buffer,
+  signatureHeader: string,
+  appSecret: string,
+): boolean {
+  return constantTimeEqual(
+    signatureHeader.trim(),
+    computeMetaSignature(rawBody, appSecret),
+  );
+}
+
+function secretAadName(connectionId: string, name: WhatsAppSecretName) {
+  return `whatsapp:${connectionId}:${name}`;
+}
+
+export function encryptConnectionSecret(
+  workspaceId: string,
+  connectionId: string,
+  name: WhatsAppSecretName,
+  value: string,
+): string {
+  return encryptWorkspaceSecret(
+    workspaceId,
+    secretAadName(connectionId, name),
+    value,
+  );
+}
+
+function decryptAppSecret(conn: ConnectionRow): string | null {
+  if (!conn.appSecretEncrypted) return null;
+  try {
+    return decryptWorkspaceSecret(
+      conn.workspaceId,
+      secretAadName(conn.id, "app_secret"),
+      conn.appSecretEncrypted,
+    );
+  } catch {
+    logger.warn(
+      { connectionId: conn.id },
+      "WhatsApp app secret could not be decrypted; refusing its traffic",
+    );
+    return null;
+  }
+}
+
+function placeholder(type: string, detail?: string | null): string {
+  return detail ? `[${type}] ${detail}` : `[${type}]`;
+}
+
+/** Maps one Meta message object to what is stored; null when malformed. */
+export function toInboundMessage(
+  raw: unknown,
+  profileNames: Map<string, string>,
+): InboundWhatsAppMessage | null {
+  const msg = asRecord(raw);
+  const id = asString(msg?.id, 256);
+  const fromRaw = asString(msg?.from, 32);
+  const from = fromRaw ? normalizeWhatsAppPhone(fromRaw) : null;
+  if (!msg || !id || !fromRaw || !from) return null;
+
+  const type = asString(msg.type, 64) ?? "unknown";
+  const body = asRecord(msg[type]);
+  const metadata: Record<string, unknown> = { channel: "whatsapp", type };
+  let text: string | null = null;
+  let content: string;
+
+  switch (type) {
+    case "text": {
+      text = asString(asRecord(msg.text)?.body, MAX_WHATSAPP_TEXT_CHARS * 2);
+      content = text ?? placeholder(type);
+      break;
+    }
+    case "interactive": {
+      const reply =
+        asRecord(body?.button_reply) ?? asRecord(body?.list_reply) ?? null;
+      text = asString(reply?.title);
+      metadata.interactiveType = asString(body?.type, 64);
+      metadata.replyId = asString(reply?.id, 256);
+      content = text ?? placeholder(type);
+      break;
+    }
+    case "button": {
+      text = asString(body?.text);
+      metadata.payload = asString(body?.payload, 256);
+      content = text ?? placeholder(type);
+      break;
+    }
+    case "image":
+    case "video":
+    case "audio":
+    case "document":
+    case "sticker": {
+      const caption = asString(body?.caption, MAX_WHATSAPP_TEXT_CHARS * 2);
+      metadata.mediaId = asString(body?.id, 256);
+      metadata.mimeType = asString(body?.mime_type, 128);
+      if (type === "document") metadata.filename = asString(body?.filename);
+      text = caption;
+      content = caption ?? placeholder(type);
+      break;
+    }
+    case "location": {
+      metadata.latitude = asNumber(body?.latitude);
+      metadata.longitude = asNumber(body?.longitude);
+      metadata.name = asString(body?.name);
+      metadata.address = asString(body?.address);
+      content = placeholder(
+        type,
+        [metadata.name, metadata.address].filter(Boolean).join(", ") || null,
+      );
+      break;
+    }
+    case "reaction": {
+      metadata.emoji = asString(body?.emoji, 32);
+      metadata.reactedMessageId = asString(body?.message_id, 256);
+      content = placeholder(type, metadata.emoji as string | null);
+      break;
+    }
+    default:
+      content = placeholder(type);
+  }
+
+  const aiText = text ? sanitizeInboundText(text, MAX_WHATSAPP_TEXT_CHARS) : "";
+  const profileName = profileNames.get(fromRaw.replace(/^\+/, ""));
+  return {
+    providerMessageId: id,
+    from,
+    profileName: profileName
+      ? sanitizeInboundText(profileName, MAX_PROFILE_NAME_CHARS) || null
+      : null,
+    type,
+    content:
+      sanitizeInboundText(content, MAX_WHATSAPP_TEXT_CHARS) ||
+      placeholder(type),
+    aiText: aiText.length > 0 ? aiText : null,
+    metadata,
+  };
+}
+
+/**
+ * Flattens a Cloud API payload into per-number message lists. Tolerates
+ * batched entries/changes, unknown fields and message types; changes without
+ * a `phone_number_id` are unroutable and dropped; status-only changes yield
+ * an empty message list (delivery statuses are a later issue).
+ */
+export function parseWhatsAppPayload(
+  payload: unknown,
+): InboundWhatsAppChange[] {
+  const changes: InboundWhatsAppChange[] = [];
+  for (const entry of asArray(asRecord(payload)?.entry)) {
+    for (const change of asArray(asRecord(entry)?.changes)) {
+      const value = asRecord(asRecord(change)?.value);
+      const phoneNumberId = asString(
+        asRecord(value?.metadata)?.phone_number_id,
+        64,
+      );
+      if (!value || !phoneNumberId) continue;
+
+      const profileNames = new Map<string, string>();
+      for (const c of asArray(value.contacts)) {
+        const waId = asString(asRecord(c)?.wa_id, 32);
+        const name = asString(asRecord(asRecord(c)?.profile)?.name);
+        if (waId && name) profileNames.set(waId.replace(/^\+/, ""), name);
+      }
+
+      const messages = asArray(value.messages)
+        .map((m) => toInboundMessage(m, profileNames))
+        .filter((m): m is InboundWhatsAppMessage => m !== null);
+      changes.push({ phoneNumberId, messages });
+    }
+  }
+  return changes;
+}
+
+/**
+ * Log-safe error summary. Driver errors embed query parameters (phone
+ * numbers, message text), so only the error class and SQL state are logged.
+ */
+export function safeErrorInfo(error: unknown): {
+  errorName: string;
+  errorCode: string | null;
+} {
+  const err = error as { name?: unknown; code?: unknown; cause?: unknown };
+  const cause = (err?.cause ?? null) as { code?: unknown } | null;
+  const code = cause?.code ?? err?.code;
+  return {
+    errorName: typeof err?.name === "string" ? err.name : "Error",
+    errorCode: typeof code === "string" ? code : null,
+  };
+}
+
+function invalidSignature(): HttpException {
+  // Same answer for an unknown number and a bad signature: no tenant leak.
+  return new HttpException(HttpStatusCode.UNAUTHORIZED, {
+    code: "whatsapp.invalid_signature",
+    message: "Invalid or missing webhook signature",
+  });
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
+  return (
+    cause?.code === "23505" ||
+    (error as { code?: unknown } | null)?.code === "23505"
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Verify handshake
+// ---------------------------------------------------------------------------
+
+/**
+ * Meta's GET handshake: true when the token belongs to a non-disabled
+ * WhatsApp connection. A pending connection becomes connected.
+ */
+export async function verifyWebhookSubscription(
+  token: string,
+): Promise<boolean> {
+  const hash = hashVerifyToken(token);
+  const [match] = await db
+    .select({
+      id: channelConnection.id,
+      status: channelConnection.status,
+      verifyTokenHash: channelConnection.verifyTokenHash,
+    })
+    .from(channelConnection)
+    .where(
+      and(
+        eq(channelConnection.type, "whatsapp"),
+        eq(channelConnection.verifyTokenHash, hash),
+        ne(channelConnection.status, "disabled"),
+      ),
+    )
+    .limit(1);
+  if (
+    !match?.verifyTokenHash ||
+    !constantTimeEqual(match.verifyTokenHash, hash)
+  )
+    return false;
+
+  if (match.status === "pending") {
+    await db
+      .update(channelConnection)
+      .set({ status: "connected" })
+      .where(
+        and(
+          eq(channelConnection.id, match.id),
+          eq(channelConnection.status, "pending"),
+        ),
+      );
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Persistence
+// ---------------------------------------------------------------------------
+
+async function findOrCreateContact(
+  workspaceId: string,
+  msg: InboundWhatsAppMessage,
+) {
+  await db
+    .insert(contact)
+    .values({
+      workspaceId,
+      phone: msg.from,
+      name: msg.profileName,
+      channel: "whatsapp",
+    })
+    .onConflictDoNothing({ target: [contact.workspaceId, contact.phone] });
+
+  const [row] = await db
+    .select({ id: contact.id, name: contact.name })
+    .from(contact)
+    .where(
+      and(eq(contact.workspaceId, workspaceId), eq(contact.phone, msg.from)),
+    )
+    .limit(1);
+  if (!row) throw new Error("WhatsApp contact could not be resolved");
+
+  if (!row.name && msg.profileName) {
+    await db
+      .update(contact)
+      .set({ name: msg.profileName })
+      .where(and(eq(contact.id, row.id), eq(contact.workspaceId, workspaceId)));
+  }
+  return row.id;
+}
+
+/**
+ * The contact's WhatsApp thread on this connection's agent: the latest one
+ * that is still open, or closed less than 24h ago (it reopens on ingest);
+ * otherwise a new one. A transaction-scoped advisory lock serialises
+ * concurrent deliveries from the same contact across instances.
+ */
+async function findOrCreateConversation(
+  conn: ConnectionRow,
+  contactId: string,
+): Promise<string> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`wa-thread:${conn.workspaceId}:${contactId}`}))`,
+    );
+    const continuityStart = new Date(Date.now() - THREAD_CONTINUITY_MS);
+    const [open] = await tx
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, conn.workspaceId),
+          eq(conversation.contactId, contactId),
+          eq(conversation.agentId, conn.agentId),
+          eq(conversation.channel, "whatsapp"),
+          or(
+            ne(conversation.status, "closed"),
+            gt(conversation.lastMessageAt, continuityStart),
+          ),
+        ),
+      )
+      .orderBy(desc(conversation.lastMessageAt))
+      .limit(1);
+    if (open) return open.id;
+
+    const [created] = await tx
+      .insert(conversation)
+      .values({
+        workspaceId: conn.workspaceId,
+        agentId: conn.agentId,
+        contactId,
+        visitorId: `wa_${contactId}`,
+        channel: "whatsapp",
+        status: "active",
+        handlingMode: "ai",
+      })
+      .returning({ id: conversation.id });
+    if (!created) throw new Error("WhatsApp conversation could not be created");
+    return created.id;
+  });
+}
+
+export interface StoredInboundMessage {
+  conversationId: string;
+  recorded: RecordedVisitorMessage;
+  aiText: string | null;
+}
+
+/**
+ * Stores one inbound message for `conn`'s workspace. Returns null for a
+ * replayed provider message id (already stored: nothing happens).
+ */
+export async function storeInboundMessage(
+  conn: ConnectionRow,
+  msg: InboundWhatsAppMessage,
+): Promise<StoredInboundMessage | null> {
+  const [dupe] = await db
+    .select({ id: message.id })
+    .from(message)
+    .where(eq(message.providerMessageId, msg.providerMessageId))
+    .limit(1);
+  if (dupe) return null;
+
+  const contactId = await findOrCreateContact(conn.workspaceId, msg);
+  const conversationId = await findOrCreateConversation(conn, contactId);
+  try {
+    const recorded = await recordVisitorMessage({
+      workspaceId: conn.workspaceId,
+      conversationId,
+      content: msg.content,
+      providerMessageId: msg.providerMessageId,
+      metadata: msg.metadata,
+    });
+    return { conversationId, recorded, aiText: msg.aiText };
+  } catch (error) {
+    // A concurrent redelivery of the same message won the unique index.
+    if (isUniqueViolation(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * Runs the existing chat pipeline on a stored message: the AI answers when
+ * the handoff state lets it (reply stored `pending`), otherwise stays silent.
+ * Only text the AI can read (text, captions, button titles) starts a turn.
+ */
+export async function runAiTurnForStoredMessage(
+  conn: ConnectionRow,
+  stored: StoredInboundMessage,
+): Promise<void> {
+  if (!stored.aiText) return;
+  const [foundAgent] = await db
+    .select()
+    .from(agent)
+    .where(
+      and(
+        eq(agent.id, conn.agentId),
+        eq(agent.workspaceId, conn.workspaceId),
+        eq(agent.status, "active"),
+      ),
+    )
+    .limit(1);
+  if (!foundAgent) return;
+
+  const res = await executeGroundedChatTurn({
+    foundAgent,
+    workspaceId: conn.workspaceId,
+    visitorId: "",
+    channel: "whatsapp",
+    conversationId: stored.conversationId,
+    recordedVisitorMessage: stored.recorded,
+    messages: [{ role: "user", content: stored.aiText }],
+  });
+  // The reply is persisted when the stream completes; nothing is sent here.
+  await res.text();
+}
+
+// ---------------------------------------------------------------------------
+// Webhook receiver
+// ---------------------------------------------------------------------------
+
+export interface WebhookReceipt {
+  /** AI turns to run after the 200 ack, in payload order. */
+  turns: Array<() => Promise<void>>;
+  stored: number;
+  duplicates: number;
+}
+
+/**
+ * Authenticates and stores a signed delivery. Throws 401 when no referenced
+ * connection verifies the signature (unknown numbers included), 503 when the
+ * referenced connections have no app secret configured, 429 when a
+ * connection exceeds its inbound rate. Nothing is processed before the
+ * signature check passes.
+ */
+export async function receiveWhatsAppWebhook(input: {
+  rawBody: Buffer;
+  signature: string;
+  payload: unknown;
+}): Promise<WebhookReceipt> {
+  const changes = parseWhatsAppPayload(input.payload);
+  const phoneNumberIds = [...new Set(changes.map((c) => c.phoneNumberId))];
+  const connections =
+    phoneNumberIds.length > 0
+      ? await db
+          .select()
+          .from(channelConnection)
+          .where(
+            and(
+              eq(channelConnection.type, "whatsapp"),
+              inArray(channelConnection.phoneNumberId, phoneNumberIds),
+              ne(channelConnection.status, "disabled"),
+            ),
+          )
+      : [];
+  if (connections.length === 0) throw invalidSignature();
+
+  const withSecret = connections
+    .map((conn) => ({ conn, appSecret: decryptAppSecret(conn) }))
+    .filter(
+      (c): c is { conn: ConnectionRow; appSecret: string } =>
+        c.appSecret !== null,
+    );
+  if (withSecret.length === 0) {
+    throw new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
+      code: "whatsapp.not_configured",
+      message: "WhatsApp webhook is not configured",
+    });
+  }
+
+  const verified = new Map<string, ConnectionRow>();
+  for (const { conn, appSecret } of withSecret) {
+    if (verifyMetaSignature(input.rawBody, input.signature, appSecret)) {
+      verified.set(conn.phoneNumberId, conn);
+    }
+  }
+  if (verified.size === 0) throw invalidSignature();
+
+  for (const conn of verified.values()) {
+    const outcome = await checkAndConsumeRateLimits([
+      {
+        scope: "workspace",
+        key: `whatsapp:webhook:${conn.id}`,
+        limit: WEBHOOK_REQUESTS_PER_CONNECTION_PER_MINUTE,
+        windowMs: 60_000,
+      },
+    ]);
+    if (!outcome.allowed && outcome.exceeded) {
+      throwRateLimitExceeded(outcome.exceeded);
+    }
+  }
+
+  const receipt: WebhookReceipt = { turns: [], stored: 0, duplicates: 0 };
+  for (const change of changes) {
+    const conn = verified.get(change.phoneNumberId);
+    // Unknown, disabled or not signed for this connection: never processed.
+    if (!conn) continue;
+    for (const msg of change.messages) {
+      try {
+        const stored = await storeInboundMessage(conn, msg);
+        if (!stored) {
+          receipt.duplicates += 1;
+          continue;
+        }
+        receipt.stored += 1;
+        receipt.turns.push(() => runAiTurnForStoredMessage(conn, stored));
+      } catch (error) {
+        // One bad message never blocks the rest of the batch.
+        logger.error(
+          {
+            ...safeErrorInfo(error),
+            connectionId: conn.id,
+            from: maskPhone(msg.from),
+          },
+          "WhatsApp inbound message could not be stored",
+        );
+      }
+    }
+  }
+  return receipt;
+}
+
+// ---------------------------------------------------------------------------
+// Simulator (development and tests only — gated in router.ts)
+// ---------------------------------------------------------------------------
+
+export async function simulateInboundMessage(input: {
+  workspaceId: string;
+  connectionId: string;
+  from: string;
+  text: string;
+  profileName?: string;
+}) {
+  const [conn] = await db
+    .select()
+    .from(channelConnection)
+    .where(
+      and(
+        eq(channelConnection.id, input.connectionId),
+        eq(channelConnection.workspaceId, input.workspaceId),
+        ne(channelConnection.status, "disabled"),
+      ),
+    )
+    .limit(1);
+  if (!conn) {
+    throw new HttpException(HttpStatusCode.NOT_FOUND, {
+      code: "error.not_found",
+      message: "WhatsApp connection not found",
+    });
+  }
+
+  const from = normalizeWhatsAppPhone(input.from);
+  const msg = from
+    ? toInboundMessage(
+        {
+          id: `sim_${generateId()}`,
+          from: from.slice(1),
+          type: "text",
+          text: { body: input.text },
+        },
+        new Map(input.profileName ? [[from.slice(1), input.profileName]] : []),
+      )
+    : null;
+  if (!msg) {
+    throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
+      code: "whatsapp.invalid_message",
+      message: "Invalid simulated message",
+    });
+  }
+
+  const stored = await storeInboundMessage(conn, msg);
+  if (!stored) throw new Error("Simulated message id collided");
+  await runAiTurnForStoredMessage(conn, stored);
+
+  const [reply] = await db
+    .select({
+      id: message.id,
+      content: message.content,
+      deliveryStatus: message.deliveryStatus,
+    })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, stored.conversationId),
+        eq(message.senderType, "agent"),
+        sql`${message.createdAt} > (select m.created_at from message m where m.id = ${stored.recorded.messageId})`,
+      ),
+    )
+    .orderBy(desc(message.createdAt))
+    .limit(1);
+
+  return {
+    conversationId: stored.conversationId,
+    messageId: stored.recorded.messageId,
+    aiAnswered: Boolean(reply),
+    reply: reply ?? null,
+  };
+}
