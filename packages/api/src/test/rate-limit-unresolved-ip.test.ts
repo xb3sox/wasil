@@ -18,7 +18,7 @@ vi.mock("../env", async (importOriginal) => {
     env: {
       ...actual.env,
       NODE_ENV: NodeEnv.PRODUCTION,
-      TRUSTED_PROXY_PROVIDER: undefined,
+      TRUSTED_PROXY_PROVIDER: "none",
     },
   };
 });
@@ -57,8 +57,8 @@ describe("unresolved client IP in production", () => {
         ),
       );
 
-    // X-Forwarded-For is not trusted without TRUSTED_PROXY_PROVIDER, so a
-    // spoofed header cannot escape the shared bucket.
+    // Provider "none" trusts only the socket address (absent here), so a
+    // spoofed X-Forwarded-For cannot escape the shared bucket.
     const request = (ip: string) =>
       app.request("http://localhost/ping", {
         headers: { "x-forwarded-for": ip },
