@@ -30,109 +30,27 @@ const PHYSICAL = [
   /^slide-(?:in-from|out-to)-(?:left|right)(?:-|$)/,
 ];
 
-/**
- * Index of the ] closing the [ at i, or -1. Quote aware: a quote opened as \" (escaped, as inside a JS
- * string) is closed by \", a plain quote is closed by the same plain quote and treats \q as escaped.
- * Exotic inputs may be missed (false negative) but must never be flagged wrongly (false positive).
- */
-function closeBracket(chars, i) {
-  let depth = 0;
-  let quote = ""; // opening quote char, "" when outside quotes
-  let escapedOpen = false;
-  for (let j = i; j < chars.length; j++) {
-    const c = chars[j];
-    const esc = c === "\\" && (chars[j + 1] === "'" || chars[j + 1] === '"');
-    if (quote) {
-      if (escapedOpen) {
-        if (esc && chars[j + 1] === quote) {
-          j++;
-          quote = "";
-        }
-      } else if (c === "\\") j++;
-      else if (c === quote) quote = "";
-    } else if (esc) {
-      quote = chars[++j];
-      escapedOpen = true;
-    } else if (c === "'" || c === '"') {
-      quote = c;
-      escapedOpen = false;
-    } else if (c === "[") depth++;
-    else if (c === "]" && --depth === 0) return j;
-  }
-  return -1;
-}
-
-/** Splits `a:b:[&>x]:cls` on top-level colons: { variants, base } with !/- modifiers stripped from base. */
-function splitVariants(token) {
-  const chars = [...token];
-  const variants = [];
-  let start = 0;
-  let parens = 0;
-  for (let i = 0; i < chars.length; i++) {
-    const c = chars[i];
-    if (c === "\\") i++;
-    else if (c === "[") i = Math.max(closeBracket(chars, i), i);
-    else if (c === "(") parens++;
-    else if (c === ")") parens--;
-    else if (c === ":" && parens === 0) {
-      variants.push(chars.slice(start, i).join(""));
-      start = i + 1;
-    }
-  }
-  const base = chars
-    .slice(start)
-    .join("")
-    .replace(/^[!-]+/, "")
-    .replace(/!$/, "");
-  return { variants, base };
-}
-
-/** Splits a line into class-like tokens; quotes/spaces inside [...] (arbitrary values/variants) stay in the token. */
-export function tokenize(line) {
-  const tokens = [];
-  let cur = "";
-  const chars = [...line];
-  for (let i = 0; i < chars.length; i++) {
-    const c = chars[i];
-    // A bracket opens an arbitrary value/variant after a utility prefix (`content-[`, `has-[`, `x:[`)
-    // or as a bracketed variant (`[&_p]:`, `[button,a]:`); a bare ["a", "b"] array literal is neither.
-    if (c === "[") {
-      const end = closeBracket(chars, i);
-      if (
-        end !== -1 &&
-        (/[-:]$/.test(cur) || (cur === "" && chars[end + 1] === ":"))
-      ) {
-        cur += chars.slice(i, end + 1).join("");
-        i = end;
-        continue;
-      }
-    }
-    if (/[\s"'`,;]/.test(c)) {
-      if (cur) tokens.push(cur);
-      cur = "";
-    } else cur += c;
-  }
-  if (cur) tokens.push(cur);
-  return tokens;
-}
-
-/** Strips wrapper punctuation left over from JSX/JS ({cn( , )} ) without touching brackets inside a class. */
-export function cleanToken(token) {
-  let t = token.replace(/^[{(]+/, "");
-  const count = (c) => t.split(c).length - 1;
-  while (t.endsWith(")") && count("(") < count(")")) t = t.slice(0, -1);
-  while (t.endsWith("}") && count("{") < count("}")) t = t.slice(0, -1);
-  return t;
-}
+// Deliberately simple scanner. A candidate token is only checked when it contains none of
+// [ ] \ " ' ` : anything touching an arbitrary value/variant bracket or an escape is skipped.
+// That is a false negative by design (e.g. `data-[side=left]:pl-4` is not seen); we never
+// try to parse brackets or quotes, so the guard cannot report a false positive from them.
+const SPLIT = /[\s,;=<>{}()]+/;
+const EDGE = /^["'`]+|["'`]+$/g;
+const UNPARSEABLE = /[[\]\\"'`]/;
 
 /** Returns the physical-direction class tokens found in a line (full token, variants included). */
 export function findPhysicalClasses(line) {
   const hits = [];
   if (/^\s*@utility\s/.test(line)) return hits; // utility definitions, not usages
-  for (const raw of tokenize(line)) {
-    const token = cleanToken(raw);
-    const { variants, base } = splitVariants(token);
-    if (variants.some((v) => v === "rtl" || v === "ltr")) continue; // already direction-aware
+  for (const raw of line.split(SPLIT)) {
+    const token = raw.replace(EDGE, "");
+    if (!token || UNPARSEABLE.test(token)) continue;
+    const parts = token.split(":");
+    const base = parts
+      .pop()
+      .replace(/^[!-]+/, "")
+      .replace(/!$/, "");
+    if (parts.some((v) => v === "rtl" || v === "ltr")) continue; // already direction-aware
     if (PHYSICAL.some((re) => re.test(base))) hits.push(token);
   }
   return hits;
