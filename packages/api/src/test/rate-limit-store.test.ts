@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { and, eq, like } from "@workspace/db";
+import { consumeRateLimitBuckets } from "@workspace/db/rate-limit";
 import { rateLimitBucket } from "@workspace/db/schema";
 import { createDatabase, db } from "@workspace/db/server";
 import { HttpException } from "@workspace/shared/utils";
@@ -138,6 +139,41 @@ describe("Postgres rate-limit store", () => {
   });
 });
 
+describe("expired bucket cleanup", () => {
+  it("prunes expired rows on write", async () => {
+    const expiredKey = `${KEY_PREFIX}expired`;
+    await db.insert(rateLimitBucket).values({
+      scope: "ip",
+      key: expiredKey,
+      windowStartMs: 0,
+      count: 1,
+      maxCount: 1,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+
+    await consumeRateLimitBuckets(
+      db,
+      [bucket("cleanup-trigger", 5)],
+      futureWindowStart(),
+      {
+        cleanupProbability: 1,
+      },
+    );
+
+    let remaining = 1;
+    for (let i = 0; i < 20 && remaining > 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      remaining = (
+        await db
+          .select({ key: rateLimitBucket.key })
+          .from(rateLimitBucket)
+          .where(eq(rateLimitBucket.key, expiredKey))
+      ).length;
+    }
+    expect(remaining).toBe(0);
+  });
+});
+
 describe("limiter store failure modes", () => {
   const failingStore = {
     consume: () => Promise.reject(new Error("store down")),
@@ -163,6 +199,24 @@ describe("limiter store failure modes", () => {
       "open",
     );
     expect(outcome.allowed).toBe(true);
+  });
+
+  it("treats a stalled store as unavailable instead of queueing requests", async () => {
+    setRateLimitStoreForTest({ consume: () => new Promise(() => undefined) });
+    const startedAt = Date.now();
+
+    const open = await checkAndConsumeRateLimits(
+      [bucket("stalled-open", 5)],
+      Date.now(),
+      "open",
+    );
+    expect(open.allowed).toBe(true);
+
+    const closed: unknown = await checkAndConsumeRateLimits([
+      bucket("stalled-closed", 5),
+    ]).catch((e: unknown) => e);
+    expect((closed as HttpException).status).toBe(503);
+    expect(Date.now() - startedAt).toBeLessThan(4000);
   });
 });
 

@@ -1,4 +1,4 @@
-import { lt, sql, TransactionRollbackError } from "drizzle-orm";
+import { sql, TransactionRollbackError } from "drizzle-orm";
 
 import { logger } from "@workspace/shared/logger";
 
@@ -23,14 +23,18 @@ export interface RateLimitBucketState extends RateLimitBucketInput {
 }
 
 /**
- * Chance that a write also prunes expired rows. Every write can trigger it, so
- * the table cannot grow without bound while it is in use; the delete is
- * indexed on `expires_at`.
+ * Chance that a write also prunes expired rows, in bounded batches. A write
+ * adds at most a few rows while a sweep removes up to CLEANUP_BATCH_SIZE, so
+ * the table cannot grow without bound while it is in use. SKIP LOCKED lets
+ * sweeps on different replicas run side by side without contending.
  */
 const CLEANUP_PROBABILITY = 0.01;
+const CLEANUP_BATCH_SIZE = 1000;
 
 /**
  * Records one hit in every bucket, all or nothing, using fixed windows.
+ * Fixed windows can admit up to twice a limit across a window boundary; that
+ * is the accepted cost of a single-statement shared counter.
  *
  * Each bucket is a single atomic `INSERT ... ON CONFLICT DO UPDATE ... WHERE
  * count < max_count RETURNING`, so concurrent requests on any number of app
@@ -130,8 +134,14 @@ export async function consumeRateLimitBuckets(
   const cleanupProbability = options.cleanupProbability ?? CLEANUP_PROBABILITY;
   if (Math.random() < cleanupProbability) {
     void database
-      .delete(rateLimitBucket)
-      .where(lt(rateLimitBucket.expiresAt, sql`now()`))
+      .execute(
+        sql`DELETE FROM ${rateLimitBucket} WHERE ctid IN (
+          SELECT ctid FROM ${rateLimitBucket}
+          WHERE ${rateLimitBucket.expiresAt} < now()
+          LIMIT ${CLEANUP_BATCH_SIZE}
+          FOR UPDATE SKIP LOCKED
+        )`,
+      )
       .catch((error: unknown) => {
         logger.warn("Failed to prune expired rate-limit buckets", error);
       });

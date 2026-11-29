@@ -7,10 +7,14 @@ import * as schema from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { env } from "../../env";
-import { authRateLimit, CLIENT_IP_HEADER } from "../rate-limit";
+import {
+  authRateLimit,
+  CLIENT_IP_HEADER,
+  normalizeAuthRateLimitKey,
+} from "../rate-limit";
 
 const BASE_URL = "http://localhost:3000";
-const SIGN_IN_PATH = "/sign-in/email";
+const SIGN_IN_PATH = "/sign-in/email" as const;
 
 // A random private IP per run keeps this run's buckets apart in the shared DB.
 const CLIENT_IP = `10.${Math.floor(Math.random() * 256)}.${Math.floor(
@@ -56,7 +60,7 @@ afterAll(async () => {
 describe("Better Auth rate limiting on Postgres", () => {
   it("returns 429 on sign-in after the shared limit across instances", async () => {
     const instances = [createInstance(), createInstance()];
-    const { max: limit, window } = authRateLimit.customRules["/sign-in/*"];
+    const { max: limit, window } = authRateLimit.customRules[SIGN_IN_PATH];
 
     // Fixed windows: start well inside one so the counter cannot reset mid-test.
     const windowMs = window * 1000;
@@ -72,9 +76,8 @@ describe("Better Auth rate limiting on Postgres", () => {
       statuses.push((await signIn(instance)).status);
     }
 
-    expect(statuses.slice(0, limit).every((status) => status !== 429)).toBe(
-      true,
-    );
+    // Wrong credentials until the limit, then the shared limit trips.
+    expect(statuses.slice(0, limit)).toEqual(Array(limit).fill(401));
     expect(statuses[limit]).toBe(429);
 
     const [row] = await db
@@ -83,4 +86,15 @@ describe("Better Auth rate limiting on Postgres", () => {
       .where(bucketWhere);
     expect(row?.count).toBe(limit);
   }, 40_000);
+});
+
+describe("normalizeAuthRateLimitKey", () => {
+  it("keeps reset tokens out of stored keys", () => {
+    expect(normalizeAuthRateLimitKey("10.0.0.1|/reset-password/abc123")).toBe(
+      "10.0.0.1|/reset-password/:token",
+    );
+    expect(normalizeAuthRateLimitKey("10.0.0.1|/reset-password")).toBe(
+      "10.0.0.1|/reset-password",
+    );
+  });
 });

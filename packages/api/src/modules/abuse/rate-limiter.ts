@@ -428,6 +428,19 @@ export function setRateLimitStoreForTest(store: RateLimitStore | null): void {
 }
 
 const STORE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5;
+/** A stalled store counts as unavailable, so no limiter can queue requests. */
+const STORE_TIMEOUT_MS = 1000;
+
+function withStoreTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Rate-limit store timed out")),
+      STORE_TIMEOUT_MS,
+    );
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 export async function checkAndConsumeRateLimits(
   buckets: RateLimitBucketSpec[],
@@ -436,7 +449,7 @@ export async function checkAndConsumeRateLimits(
 ): Promise<RateLimitOutcome> {
   const store = rateLimitStoreTestOverride ?? postgresRateLimitStore;
   try {
-    return await store.consume(buckets, nowMs);
+    return await withStoreTimeout(store.consume(buckets, nowMs));
   } catch (error) {
     if (failureMode === "open") {
       logger.warn(

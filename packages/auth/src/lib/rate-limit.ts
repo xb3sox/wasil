@@ -24,13 +24,28 @@ type AuthRateLimitStorage = NonNullable<
  * brute-force limits hold across instances and deploys. Fails closed: if the
  * store is unreachable the request is rejected with 429 rather than allowed.
  */
+/**
+ * Better Auth keys buckets as `ip|path`. The reset-password callback carries
+ * the live reset token in its path; keep tokens out of the table and give the
+ * route one bucket per IP.
+ */
+export const normalizeAuthRateLimitKey = (key: string) =>
+  key.replace(/\|\/reset-password\/[^/?#]+$/, "|/reset-password/:token");
+
 export const authRateLimitStorage: AuthRateLimitStorage = {
   async consume(key, rule) {
     const nowMs = Date.now();
     try {
       const [state] = await consumeRateLimitBuckets(
         db,
-        [{ scope: "auth", key, limit: rule.max, windowMs: rule.window * 1000 }],
+        [
+          {
+            scope: "auth",
+            key: normalizeAuthRateLimitKey(key),
+            limit: rule.max,
+            windowMs: rule.window * 1000,
+          },
+        ],
         nowMs,
       );
       if (state?.allowed) {
@@ -56,20 +71,20 @@ export const authRateLimitStorage: AuthRateLimitStorage = {
 /**
  * Better Auth rate limits (window in seconds, per client IP and path). Enabled
  * in production by Better Auth's default; tests opt in explicitly.
+ *
+ * Custom rules override Better Auth's built-in and plugin rules, so they only
+ * tighten the password endpoints. Magic link (5/60s), email OTP (3/60s), 2FA
+ * (3/10s), verification email and forget-password (3/60s) keep their stricter
+ * Better Auth defaults, now on the shared store.
  */
 export const authRateLimit = {
   window: 60,
   max: 100,
   customStorage: authRateLimitStorage,
   customRules: {
-    "/sign-in/*": { window: 60, max: 10 },
-    "/sign-up/*": { window: 60, max: 5 },
-    "/request-password-reset": { window: 300, max: 5 },
-    "/forget-password/*": { window: 300, max: 5 },
-    "/reset-password": { window: 300, max: 10 },
-    "/send-verification-email": { window: 300, max: 5 },
-    "/email-otp/*": { window: 300, max: 10 },
-    "/magic-link/verify": { window: 60, max: 10 },
-    "/two-factor/*": { window: 60, max: 10 },
+    "/sign-in/email": { window: 60, max: 5 },
+    "/sign-up/email": { window: 60, max: 3 },
+    "/request-password-reset": { window: 300, max: 3 },
+    "/reset-password": { window: 300, max: 5 },
   },
 } satisfies NonNullable<BetterAuthOptions["rateLimit"]>;
