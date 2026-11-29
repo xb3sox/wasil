@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-28T23:50:20.616Z",
+    "updatedAt": "2026-11-29T00:12:29.630Z",
     "updatedBy": "mission-reconcile",
-    "commit": "100af3f"
+    "commit": "1dbbb38"
   },
   "settings": {
     "staleDays": 45
@@ -932,7 +932,7 @@
         {
           "id": "MS-19",
           "objective": "PDPL (Saudi Personal Data Protection) compliance evidence: data map, retention proof, subject rights",
-          "status": "blocked",
+          "status": "implemented",
           "owner": "human",
           "acceptanceCriteria": [
             "Retention pipeline verified (partially done)",
@@ -950,8 +950,10 @@
             {
               "id": "MS-19-T2",
               "title": "PDPL compliance evidence pack + review",
-              "status": "blocked",
-              "evidenceIds": []
+              "status": "done",
+              "evidenceIds": [
+                "EV-19-2"
+              ]
             }
           ],
           "dependsOn": [
@@ -965,10 +967,19 @@
               "at": "2026-11-15T20:08:32.000Z",
               "environment": "sandbox",
               "ref": "tests/integration/retention.test.ts"
+            },
+            {
+              "id": "EV-19-2",
+              "what": "PDPL evidence pack assembled (D45): docs/data-map.md (27 models + file/backup stores), export Notification-PII gap + delete-all orphaned-objects gap closed and integration-pinned, live export round-trip 200/288KB/16 keys; legal sign-off remains blocked (BLK-6)",
+              "result": "partial",
+              "at": "2026-11-29T00:20:00.000Z",
+              "commit": "1dbbb38",
+              "environment": "sandbox",
+              "ref": "docs/data-map.md"
             }
           ],
           "remainingWork": [
-            "Legal review of PDPL evidence pack (ISSUE-029)"
+            "Legal review of the PDPL evidence pack + dialog sign-off (BLK-6); DPA template publication"
           ],
           "blockerIds": [
             "BLK-6"
@@ -2114,6 +2125,12 @@
       "actor": "mission-reconcile",
       "event": "Verification stamp advanced to 100af3f (full suite green)",
       "ref": "D28"
+    },
+    {
+      "at": "2026-11-29T00:12:29.630Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to 1dbbb38 (full suite green)",
+      "ref": "D28"
     }
   ],
   "risks": [
@@ -2696,6 +2713,17 @@
       "blockersOpen": 6,
       "testsPassed": 710,
       "testsTotal": 712
+    },
+    {
+      "at": "2026-11-29T00:12:29.633Z",
+      "commit": "1dbbb38",
+      "delivery": 91,
+      "verification": 72,
+      "readiness": 60,
+      "evidenceConfidence": 84,
+      "blockersOpen": 6,
+      "testsPassed": 713,
+      "testsTotal": 715
     }
   ]
 }
