@@ -41,6 +41,19 @@ jobs:
       - name: 🛻 Lint
         run: pnpm lint -- --format=github
 
+      - name: 🧹 No starter-kit residue
+        run: |
+          set +e
+          grep -rIiE 'turbostarter|\$1M startup' packages/i18n/src/translations packages/email/src/templates apps/web/src/modules/marketing
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::TurboStarter demo copy found in customer-facing translations/emails/marketing"
+            exit 1
+          elif [ "$rc" -ne 1 ]; then
+            echo "::error::residue scan failed (grep exit $rc)"
+            exit "$rc"
+          fi
+
       - name: 🐘 Start services
         uses: ./tooling/github/docker
 

@@ -63,9 +63,15 @@ export default async function BlogPage({
         <SectionDescription>{t("blog.description")}</SectionDescription>
       </SectionHeader>
 
-      <div className="-mt-2 sm:-mt-4 md:-mt-6 lg:-mt-10">
-        <TagsPicker />
-      </div>
+      {items.length > 0 || tag ? (
+        <div className="-mt-2 sm:-mt-4 md:-mt-6 lg:-mt-10">
+          <TagsPicker />
+        </div>
+      ) : null}
+
+      {items.length === 0 ? (
+        <p className="text-muted-foreground text-center">{t("blog.empty")}</p>
+      ) : null}
 
       <div className="grid grid-cols-1 items-start justify-center gap-x-6 gap-y-8 md:grid-cols-2 md:gap-y-12 lg:grid-cols-3 lg:gap-y-16">
         {items.map((post) => (

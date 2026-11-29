@@ -1,9 +1,8 @@
 {
   "pricing": {
     "label": "Precios",
-    "title": "Planifica tu ingreso con precios ajustados",
-    "description": "Configura precios basados en tus necesidades y comienza a cobrar a tus clientes.",
-    "disclaimer": "Combina y ajusta configuraciones para crear el precio perfecto para tu negocio. <reference>Revisa la documentación para más información.</reference>"
+    "title": "Planes y precios",
+    "description": "Elige el plan que mejor se adapte a tu equipo."
   },
   "settings": {
     "subscriptions": {

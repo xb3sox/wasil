@@ -11,48 +11,11 @@ import { TurboLink } from "~/modules/common/turbo-link";
 
 const links = [
   {
-    label: "common:product",
-    items: [
-      {
-        title: "marketing:product.mobile.ios.title",
-        href: "https://apps.apple.com/app/id6754278899",
-      },
-      {
-        title: "marketing:product.mobile.android.title",
-        href: "https://play.google.com/store/apps/details?id=com.turbostarter.core",
-      },
-      {
-        title: "marketing:product.extension.chrome.title",
-        href: "https://chromewebstore.google.com/detail/bcjmonmlfbnngpkllpnpmnjajaciaboo",
-      },
-      {
-        title: "marketing:product.extension.firefox.title",
-        href: "https://addons.mozilla.org/addon/turbostarter_",
-      },
-      {
-        title: "marketing:product.extension.edge.title",
-        href: "https://microsoftedge.microsoft.com/addons/detail/turbostarter/ianbflanmmoeleokihabnmmcahhfijig",
-      },
-    ],
-  },
-  {
     label: "resources",
     items: [
       {
         title: "marketing:contact.label",
         href: pathsConfig.marketing.contact,
-      },
-      {
-        title: "marketing:roadmap.title",
-        href: "https://github.com/orgs/turbostarter/projects/1",
-      },
-      {
-        title: "marketing:docs.title",
-        href: "https://www.turbostarter.dev/docs/web",
-      },
-      {
-        title: "marketing:api.title",
-        href: "#",
       },
     ],
   },
@@ -62,10 +25,6 @@ const links = [
       {
         title: "billing:pricing.label",
         href: pathsConfig.marketing.pricing,
-      },
-      {
-        title: "marketing:blog.label",
-        href: pathsConfig.marketing.blog.index,
       },
     ],
   },
