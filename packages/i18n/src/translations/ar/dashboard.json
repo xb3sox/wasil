@@ -1,0 +1,150 @@
+{
+  "user": {
+    "home": {
+      "title": "لوحة التحكم",
+      "description": "نظرة عامة على نشاط حسابك الشخصي في جميع مشاريعك."
+    }
+  },
+  "organization": {
+    "home": {
+      "title": "لوحة تحكم مساحة العمل",
+      "description": "نظرة عامة على نشاط مساحة عملك وأدائها في جميع المشاريع.",
+      "mrr": {
+        "title": "الإيراد الشهري المتكرر",
+        "description": "الإيرادات الشهرية المتكررة",
+        "label": "عرض الإيرادات لآخر 5 أشهر"
+      },
+      "customers": {
+        "title": "العملاء",
+        "description": "المستخدمون المدفوعون عبر الزمن"
+      },
+      "visitors": {
+        "title": "الزوّار",
+        "description": "عرض الزوّار خلال الفترة الأخيرة"
+      },
+      "pageViews": {
+        "title": "مشاهدات الصفحات",
+        "description": "عرض إجمالي مشاهدات الصفحات خلال آخر 90 يومًا"
+      },
+      "activation": {
+        "title": "معدل التفعيل",
+        "description": "نسبة التجارب التي وصلت إلى مرحلة التفعيل",
+        "label": "التجارب المفعّلة"
+      },
+      "engagement": {
+        "title": "التفاعل حسب المنصة",
+        "description": "المستخدمون النشطون على الويب والجوال"
+      },
+      "planDistribution": {
+        "title": "توزيع الخطط",
+        "description": "الاشتراكات الفعّالة حسب الخطة",
+        "plans": {
+          "starter": "البداية",
+          "growth": "النمو",
+          "pro": "الاحترافية",
+          "scale": "التوسّع",
+          "enterprise": "المؤسسات"
+        }
+      }
+    }
+  },
+  "trendingUp": "ارتفاع بنسبة {{percentage}}% هذا الشهر",
+  "trendingDown": "انخفاض بنسبة {{percentage}}% هذا الشهر",
+  "notifications": {
+    "description": "أدر الإشعارات وأرسلها عن بُعد باستخدام رمز الإشعارات.",
+    "status": {
+      "enabled": "جاهز لاستقبال الإشعارات",
+      "disabled": "الإشعارات غير مفعّلة",
+      "permissions": "الأذونات - {{status}}",
+      "unknown": "لم يتم طلب الأذونات بعد."
+    },
+    "token": {
+      "title": "رمز الإشعارات",
+      "placeholder": "فعّل الإشعارات لإنشاء رمز لهذا الجهاز."
+    },
+    "notification": {
+      "title": "كل شيء جاهز! 🎉",
+      "body": "هذا إشعار تجريبي."
+    },
+    "note": "احفظ هذا الرمز في الخادم لديك عندما تكون مستعدًا لإرسال إشعارات عن بُعد إلى هذا المستخدم.",
+    "tool": "استخدم <a>expo.dev/notifications</a> لاختبار الإشعارات عن بُعد بسرعة وبشكل فوري.",
+    "cta": "إرسال إشعار"
+  },
+  "agents": {
+    "retry": "إعادة المحاولة",
+    "loadError": "تعذّر تحميل الوكلاء",
+    "createTitle": "إنشاء وكيل ذكاء اصطناعي",
+    "createDescription": "اضبط وكيل دعم عملاء يعتمد على مصادر موثوقة لـ {{name}}.",
+    "nameLabel": "اسم الوكيل",
+    "slugLabel": "المعرّف المختصر",
+    "promptLabel": "تعليمات النظام",
+    "creating": "جارٍ الإنشاء...",
+    "createCta": "إنشاء الوكيل",
+    "emptyTitle": "لا يوجد وكلاء بعد",
+    "emptyDescription": "أنشئ أول وكيل لك من الأعلى، وارفع ملف PDF في المعرفة، ثم جرّب الإجابات في بيئة التجربة.",
+    "overview": "نظرة عامة",
+    "knowledge": "المعرفة",
+    "playground": "بيئة التجربة",
+    "publish": "نشر الإصدار",
+    "publishing": "جارٍ النشر...",
+    "defaultName": "وكيل",
+    "knowledgeLoadError": "تعذّر تحميل مصادر المعرفة",
+    "uploadTitle": "رفع ملف PDF للمعرفة",
+    "uploadDescription": "ملف PDF بحد أقصى 25 ميغابايت. تُفهرس المقاطع المستخرجة لكل مساحة عمل في pgvector.",
+    "pdfLabel": "مستند PDF",
+    "indexing": "جارٍ الفهرسة...",
+    "uploadCta": "رفع وفهرسة",
+    "knowledgeEmptyTitle": "لا توجد مصادر معرفة بعد",
+    "knowledgeEmptyDescription": "ارفع مستند PDF من الأعلى ليتمكن هذا الوكيل من الاستشهاد بمعلومات موثّقة.",
+    "chunkStats": "{{chunks}} مقطع · {{tokens}} رمز",
+    "strictToggle": "حد الاستناد الصارم (0.75)",
+    "strictHint": "فعّله للتحقق من سلوك الاعتذار عند ضعف تطابق المصادر.",
+    "playgroundEmpty": "اطرح سؤالًا لاختبار الاستشهادات الموثّقة أو الاعتذار عن الأسئلة خارج النطاق.",
+    "agentCreated": "تم إنشاء الوكيل",
+    "releasePublished": "تم نشر الإصدار",
+    "uploadReady": "تمت فهرسة الملف وهو جاهز للاسترجاع",
+    "sourceDeleted": "تم حذف المصدر",
+    "fileTooLarge": "حجم ملف PDF يتجاوز الحد المسموح (25 ميغابايت).",
+    "invalidPdf": "يُدعم ملفات PDF فقط.",
+    "retryIndex": "إعادة الفهرسة",
+    "navLabel": "أقسام الوكيل",
+    "deleteSourceLabel": "حذف {{name}}",
+    "messageLabel": "رسالة بيئة التجربة",
+    "messagePlaceholder": "اطرح سؤالًا على وكيلك...",
+    "sendMessage": "إرسال الرسالة",
+    "citationsHeading": "الاستشهادات الموثّقة",
+    "newConversation": "محادثة جديدة",
+    "overviewTitle": "إعدادات الوكيل",
+    "overviewDescription": "الإصدار النشط وإعدادات التعليمات للوكيل {{slug}}.",
+    "modelLabel": "النموذج",
+    "temperatureLabel": "درجة الإبداع",
+    "refusalPhraseLabel": "عبارة الاعتذار",
+    "hostedNotFoundTitle": "الوكيل غير موجود",
+    "hostedNotFoundDescription": "دردشة الدعم هذه غير متاحة أو لم تُنشر بعد.",
+    "talkToHuman": "التحدث مع موظف",
+    "escalating": "جارٍ الاتصال...",
+    "poweredByRelluma": "مدعوم من Relluma",
+    "escalatedBanner": "تم تحويلك إلى الدعم البشري. الرسائل هنا تصل مباشرة إلى فريقنا.",
+    "escalateError": "تعذّر الاتصال بالدعم حاليًا.",
+    "hostedEmpty": "اطرح سؤالًا للبدء.",
+    "hostedMessageLabel": "رسالة الدعم",
+    "hostedMessagePlaceholder": "اكتب رسالتك...",
+    "hostedMessageTooLong": "الرسالة طويلة جدًا. الحد الأقصى {{max}} حرف.",
+    "analyticsTitle": "التحليلات التشغيلية",
+    "resolutionRate": "معدل الحل",
+    "escalationRate": "معدل التحويل للموظفين",
+    "avgLatency": "متوسط زمن الاستجابة",
+    "p95Latency": "زمن الاستجابة (النسبة المئوية 95)",
+    "totalCost": "التكلفة التقديرية",
+    "totalLeads": "العملاء المحتملون المسجّلون",
+    "openInquiries": "الاستفسارات المفتوحة",
+    "inquiriesTitle": "الاستفسارات غير المحلولة",
+    "inquiriesEmpty": "لا توجد استفسارات غير محلولة حاليًا.",
+    "resolveToQa": "إضافة إلى المعرفة",
+    "answerPlaceholder": "اكتب الإجابة الموثّقة...",
+    "inquiryResolved": "تمت إضافة السؤال والجواب إلى معرفة الوكيل.",
+    "inquiryResolveError": "تعذّرت إضافة الإجابة إلى المعرفة.",
+    "analyticsError": "تعذّر تحميل التحليلات التشغيلية.",
+    "inquiriesError": "تعذّر تحميل الاستفسارات غير المحلولة."
+  }
+}

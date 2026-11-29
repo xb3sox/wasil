@@ -1,6 +1,11 @@
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 
-import { I18nProvider, loadLocaleResources } from "@workspace/i18n";
+import {
+  getLanguageDirection,
+  I18nProvider,
+  loadLocaleResources,
+} from "@workspace/i18n";
+import { DirectionProvider } from "@workspace/ui-web/direction";
 
 import { appConfig } from "~/config/app";
 import { QueryClientProvider } from "~/lib/query/client";
@@ -21,26 +26,28 @@ export const Providers = async ({ children, locale }: ProvidersProps) => {
   const resources = await loadLocaleResources(locale);
 
   return (
-    <ConsentProvider locale={locale}>
-      <I18nProvider
-        locale={locale}
-        defaultLocale={appConfig.locale}
-        resources={resources}
-      >
-        <QueryClientProvider>
-          <NuqsAdapter>
-            <AnalyticsProvider>
-              <MonitoringProvider>
-                <FlagsProvider>
-                  <ThemeProvider>
-                    <MotionProvider>{children}</MotionProvider>
-                  </ThemeProvider>
-                </FlagsProvider>
-              </MonitoringProvider>
-            </AnalyticsProvider>
-          </NuqsAdapter>
-        </QueryClientProvider>
-      </I18nProvider>
-    </ConsentProvider>
+    <DirectionProvider direction={getLanguageDirection(locale)}>
+      <ConsentProvider locale={locale}>
+        <I18nProvider
+          locale={locale}
+          defaultLocale={appConfig.locale}
+          resources={resources}
+        >
+          <QueryClientProvider>
+            <NuqsAdapter>
+              <AnalyticsProvider>
+                <MonitoringProvider>
+                  <FlagsProvider>
+                    <ThemeProvider>
+                      <MotionProvider>{children}</MotionProvider>
+                    </ThemeProvider>
+                  </FlagsProvider>
+                </MonitoringProvider>
+              </AnalyticsProvider>
+            </NuqsAdapter>
+          </QueryClientProvider>
+        </I18nProvider>
+      </ConsentProvider>
+    </DirectionProvider>
   );
 };

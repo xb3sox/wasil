@@ -1,12 +1,11 @@
+import { ar } from "./ar";
 import { en } from "./en";
-import { es } from "./es";
 
 import type { config } from "../config";
 
-export const translations: Record<
-  (typeof config.locales)[number],
-  typeof en & typeof es
-> = {
+// `en` is the source of truth for typed keys (see typings/i18n.d.ts); `ar` adds
+// the extra plural forms Arabic needs, so the locales are not type-identical.
+export const translations = {
+  ar,
   en,
-  es,
-} as const;
+} as const satisfies Record<(typeof config.locales)[number], unknown>;

@@ -8,7 +8,7 @@ type ExtractDefault<T> = T extends () => Promise<infer R>
     : never
   : never;
 
-type Translation = (typeof translations)[keyof typeof translations];
+type Translation = (typeof translations)["en"];
 
 declare module "i18next" {
   interface CustomTypeOptions {

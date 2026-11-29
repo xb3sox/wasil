@@ -1,6 +1,6 @@
-export const es = {
+export const ar = {
   common: async () => {
-    await import("dayjs/locale/es");
+    await import("dayjs/locale/ar");
     return import("./common.json");
   },
   auth: () => import("./auth.json"),

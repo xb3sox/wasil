@@ -3,6 +3,14 @@
 @source "../../../../../packages/ui";
 @source "../../../../../node_modules/streamdown/dist/*.js";
 
+/* Arabic pages swap in the Arabic typeface. */
+html[lang="ar"] {
+  --font-sans: var(--font-arabic);
+}
+html[dir="rtl"] {
+  letter-spacing: 0;
+}
+
 /* c15t consent styles */
 html:root[data-theme] {
   --c15t-primary: var(--primary);

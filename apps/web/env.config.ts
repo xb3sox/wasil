@@ -38,7 +38,7 @@ export default defineEnv({
 
     NEXT_PUBLIC_PRODUCT_NAME: z.string(),
     NEXT_PUBLIC_URL: z.url(),
-    NEXT_PUBLIC_DEFAULT_LOCALE: z.string().optional().default("en"),
+    NEXT_PUBLIC_DEFAULT_LOCALE: z.string().optional().default("ar"),
     NEXT_PUBLIC_THEME_MODE: z
       .enum(ThemeMode)
       .optional()

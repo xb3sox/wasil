@@ -11,7 +11,7 @@ export const preset = {
   id: "i18n",
   clientPrefix: "NEXT_PUBLIC_",
   client: {
-    NEXT_PUBLIC_DEFAULT_LOCALE: z.enum(Locale).optional().default(Locale.EN),
+    NEXT_PUBLIC_DEFAULT_LOCALE: z.enum(Locale).optional().default(Locale.AR),
   },
   server: {
     DEFAULT_LOCALE: z.enum(Locale).optional(),
