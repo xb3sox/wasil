@@ -18,6 +18,10 @@ import {
 } from "@workspace/shared/constants";
 
 import { appRouter } from "../index";
+import {
+  GENERIC_FAILURE_REASON,
+  publicFailureReason,
+} from "../modules/knowledge/failure-reason";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -208,6 +212,32 @@ describe("knowledge sources API used by the Add sources sheet", () => {
     expect(
       listed.sources.find((item) => item.id === source.id)?.lastError,
     ).toBe("latest reason");
+  });
+
+  it("never lists an internal error as the failure reason", () => {
+    expect(publicFailureReason(null)).toBeNull();
+    expect(publicFailureReason("  ")).toBeNull();
+    expect(publicFailureReason("Invalid PDF signature")).toBe(
+      "Invalid PDF signature",
+    );
+    expect(
+      publicFailureReason("Invalid Q&A JSON format; each item needs an answer"),
+    ).toMatch(/^Invalid Q&A JSON format/);
+    for (const internal of [
+      "Failed query: insert into data_source (id) values ($1) params: abc",
+      "fetch failed",
+      "connect ECONNREFUSED 127.0.0.1:5432",
+      "Blocked private storageUrl hostname",
+      "The request signature we calculated does not match: SignatureDoesNotMatch",
+    ]) {
+      expect(publicFailureReason(internal)).toBe(GENERIC_FAILURE_REASON);
+    }
+    expect(
+      publicFailureReason(`See https://x.example/a?id=1 ${"y".repeat(500)}`),
+    ).toMatch(/^See \[link\] y+$/);
+    expect(publicFailureReason("a ".repeat(400))?.length).toBeLessThanOrEqual(
+      300,
+    );
   });
 
   it("validates upload requests against the shared types and size limit", async () => {

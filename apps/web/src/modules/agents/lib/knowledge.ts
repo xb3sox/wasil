@@ -81,7 +81,7 @@ export function sourceStatus(status: string): SourceStatus {
 }
 
 /** A source still "processing" after this long is treated as stuck, not live. */
-export const STALE_PROCESSING_MS = 10 * 60_000;
+export const STALE_PROCESSING_MS = 30 * 60_000;
 
 export interface PollableSource {
   status: string;

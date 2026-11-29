@@ -6,43 +6,53 @@ import { localized } from "../constants";
 import { deleteOrganization } from "../helpers/organization";
 import { DashboardPage } from "../pages/dashboard.page";
 
+import type { Page } from "@playwright/test";
+
 /**
  * The Add sources sheet on an agent's knowledge page. Text needs no S3 and no
- * network (the API falls back to a local embedder), so the whole path runs in
- * CI: open from the overview card, add text, see it listed, delete it. The
- * Files tab is checked for what it must reject in the browser; a real upload
- * needs S3 and is covered by the API tests.
+ * network (the API falls back to a local embedder), so that path runs for
+ * real. File uploads go through a mocked storage URL and process call, which
+ * keeps the browser states (progress, cancel, retry) deterministic; the real
+ * upload allocation is covered by the API tests.
  */
-test("agent knowledge: add a text source from the sheet, see it listed, delete it, and reject unsupported files", async ({
-  page,
-}) => {
-  test.setTimeout(90_000);
+
+const noop = (): void => undefined;
+
+/** A fresh workspace with one agent, created through the API. */
+async function createAgent(page: Page, label: string) {
   const runId = Date.now().toString(36);
   const dashboard = new DashboardPage(page);
   await dashboard.goto();
   await dashboard.waitForReady();
-  const slug = await dashboard.createOrganization(`E2E Knowledge ${runId}`);
+  const slug = await dashboard.createOrganization(`E2E ${label} ${runId}`);
   const origin = new URL(page.url()).origin;
+  const orgs = await page.request.get("/api/auth/organization/list");
+  const orgId = ((await orgs.json()) as { id: string; slug: string }[]).find(
+    (item) => item.slug === slug,
+  )?.id;
+  expect(orgId).toBeTruthy();
+  const created = await page.request.post(
+    `/api/organizations/${orgId}/agents`,
+    {
+      data: { name: "Knowledge agent", slug: `know-${runId}` },
+      headers: { origin },
+    },
+  );
+  expect(created.status()).toBe(201);
+  const { agent } = (await created.json()) as { agent: { id: string } };
+  return { slug, origin, agentId: agent.id };
+}
+
+test("agent knowledge: add a text source from the sheet, see it listed, delete it, and reject unsupported files", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { slug, agentId } = await createAgent(page, "Knowledge");
   const organization = pathsConfig.dashboard.organization(slug);
 
   try {
-    const orgs = await page.request.get("/api/auth/organization/list");
-    const orgId = ((await orgs.json()) as { id: string; slug: string }[]).find(
-      (item) => item.slug === slug,
-    )?.id;
-    expect(orgId).toBeTruthy();
-    const created = await page.request.post(
-      `/api/organizations/${orgId}/agents`,
-      {
-        data: { name: "Knowledge agent", slug: `know-${runId}` },
-        headers: { origin },
-      },
-    );
-    expect(created.status()).toBe(201);
-    const { agent } = (await created.json()) as { agent: { id: string } };
-
     // The overview card's button deep-links to the sheet.
-    await page.goto(localized(organization.agents.detail(agent.id)));
+    await page.goto(localized(organization.agents.detail(agentId)));
     await page.getByRole("button", { name: "Add sources" }).click();
     await expect(page).toHaveURL(/\/knowledge\?add=website$/);
     const sheet = page.getByRole("dialog", { name: "Add sources" });
@@ -94,6 +104,152 @@ test("agent knowledge: add a text source from the sheet, see it listed, delete i
     await confirm.getByRole("button", { name: "Delete" }).click();
     await expect(row).toHaveCount(0);
     await expect(page.getByText("No knowledge sources yet")).toBeVisible();
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});
+
+test("agent knowledge files: a failed processing step retries without uploading again, and a canceled upload cleans up and can be retried", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { slug, origin, agentId } = await createAgent(page, "Files");
+  const organization = pathsConfig.dashboard.organization(slug);
+
+  // Storage and processing are mocked; everything else is the real API.
+  let uploadsRequested = 0;
+  let processCalls = 0;
+  const deleted: string[] = [];
+  let storageGate: Promise<void> = Promise.resolve();
+  let releaseStorage: () => void = noop;
+
+  await page.route("**/agents/*/sources/upload-url", async (route) => {
+    uploadsRequested += 1;
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        sourceId: `mock-${uploadsRequested}`,
+        uploadUrl: `${origin}/mock-storage/${uploadsRequested}`,
+        storagePath: "mock",
+      }),
+    });
+  });
+  await page.route("**/mock-storage/**", async (route) => {
+    await storageGate;
+    await route.fulfill({ status: 200, body: "" });
+  });
+  await page.route("**/agents/*/sources/mock-*/process", async (route) => {
+    processCalls += 1;
+    if (processCalls === 1) {
+      await route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "failed",
+          errorMessage: "Invalid PDF signature",
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "ready" }),
+    });
+  });
+  await page.route("**/agents/*/sources/mock-*", async (route) => {
+    if (route.request().method() === "DELETE") {
+      deleted.push(new URL(route.request().url()).pathname.split("/").at(-1)!);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ deleted: true }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  try {
+    await page.goto(
+      localized(`${organization.agents.knowledge(agentId)}?add=files`),
+    );
+    const sheet = page.getByRole("dialog", { name: "Add sources" });
+    await expect(sheet).toBeVisible();
+    const input = page.getByTestId("knowledge-file-input");
+
+    // Processing fails with the server's reason, then succeeds on retry.
+    await input.setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Refunds within 14 days."),
+    });
+    const notes = sheet.getByRole("listitem").filter({ hasText: "notes.txt" });
+    await expect(notes).toContainText("We couldn't process this file.");
+    await expect(notes).toContainText("Invalid PDF signature");
+    await notes.getByRole("button", { name: "Try again" }).click();
+    await expect(notes).toContainText("Ready");
+    expect(uploadsRequested).toBe(1);
+
+    // Cancel while the transfer is held, then retry.
+    storageGate = new Promise<void>((resolve) => {
+      releaseStorage = resolve;
+    });
+    await input.setInputFiles({
+      name: "slow.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("# Hours"),
+    });
+    const slow = sheet.getByRole("listitem").filter({ hasText: "slow.md" });
+    await expect(slow).toContainText("Uploading");
+    await slow.getByRole("button", { name: "Cancel" }).click();
+    await expect(slow).toContainText("Canceled");
+    await expect.poll(() => deleted).toEqual(["mock-2"]);
+
+    releaseStorage();
+    await slow.getByRole("button", { name: "Try again" }).click();
+    await expect(slow).toContainText("Ready");
+    expect(uploadsRequested).toBe(3);
+  } finally {
+    releaseStorage();
+    await deleteOrganization(page, slug);
+  }
+});
+
+test("agent knowledge sheet in Arabic at phone width is right-to-left, full width and does not scroll sideways", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { slug, agentId } = await createAgent(page, "Arabic");
+  const organization = pathsConfig.dashboard.organization(slug);
+
+  try {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(
+      localized(`${organization.agents.knowledge(agentId)}?add=files`, "ar"),
+    );
+    const sheet = page.getByRole("dialog", { name: "إضافة مصادر" });
+    await expect(sheet).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    for (const name of ["موقع إلكتروني", "ملفات", "نص", "أسئلة وأجوبة"]) {
+      await expect(sheet.getByRole("tab", { name })).toBeVisible();
+    }
+    const box = await sheet.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(360);
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await page.getByTestId("knowledge-file-input").setInputFiles({
+      name: "عقد.docx",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from("x"),
+    });
+    await expect(sheet.getByRole("alert")).toContainText("نوع الملف غير مدعوم");
   } finally {
     await deleteOrganization(page, slug);
   }

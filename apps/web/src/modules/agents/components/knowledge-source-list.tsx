@@ -90,8 +90,12 @@ function SourceRow({
   const stalled = !retrying && isStalled(source, now);
   // Only an uploaded file can be processed again; text and Q&A content is not
   // kept, so those are added again instead.
+  // The API refuses to process a source that claims to be indexing, so a stuck
+  // one is only offered when it never started.
   const canRetry =
-    kind === "file" && !retrying && (status === "failed" || stalled);
+    kind === "file" &&
+    !retrying &&
+    (status === "failed" || (stalled && source.status === "pending"));
   const sizeBytes = metaNumber(source, "sizeBytes");
   const pages = metaNumber(source, "pagesCount");
   const isTechnical = kind === "file" || kind === "url";

@@ -35,8 +35,10 @@ export function useKnowledgeUploads(orgId: string, agentId: string) {
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
   const [items, dispatch] = useReducer(uploadReducer, []);
-  const controllers = useRef(new Map<string, AbortController>());
-  const inFlight = useRef(new Set<string>());
+  // One controller per file while it is running. It doubles as the "already
+  // running" marker, and a finished or canceled run only releases its own, so a
+  // retry started before the old run has cleaned up is never blocked or stolen.
+  const runs = useRef(new Map<string, AbortController>());
   const files = useRef(new Map<string, File>());
   const counter = useRef(0);
 
@@ -59,62 +61,64 @@ export function useKnowledgeUploads(orgId: string, agentId: string) {
     [errorText, t],
   );
 
+  const release = useCallback((id: string, run: AbortController) => {
+    if (runs.current.get(id) === run) runs.current.delete(id);
+  }, []);
+
   const runProcess = useCallback(
-    async (item: UploadItem) => {
+    async (item: UploadItem, run: AbortController) => {
       if (!item.sourceId) return;
       try {
         await processSource(orgId, agentId, item.sourceId);
-        // Release the slot before the state change, so a retry clicked right
-        // after the failure is not skipped as "already running".
-        inFlight.current.delete(item.id);
+        // Release before the state change, so a retry clicked right after is
+        // not skipped as "already running".
+        release(item.id, run);
         dispatch({ type: "ready", id: item.id });
       } catch (error) {
-        inFlight.current.delete(item.id);
+        release(item.id, run);
         dispatch({ type: "fail", id: item.id, error: processFailure(error) });
       }
       void refreshSources();
     },
-    [agentId, orgId, processFailure, refreshSources],
+    [agentId, orgId, processFailure, refreshSources, release],
   );
 
   const runUpload = useCallback(
-    async (item: UploadItem) => {
+    async (item: UploadItem, run: AbortController) => {
       const file = files.current.get(item.id);
-      const controller = new AbortController();
-      controllers.current.set(item.id, controller);
       let createdSourceId: string | null = null;
       try {
         if (!file) throw new Error("File is no longer available");
         const check = checkKnowledgeFile(file);
         if (!check.ok) throw new Error("File is not accepted");
-        const { sourceId, uploadUrl } = await requestUpload(
-          orgId,
-          agentId,
-          { name: file.name, size: file.size, contentType: check.contentType },
-          controller.signal,
-        );
+        // Not abortable: the server makes a source row when it answers, and
+        // we need its id to clean up if the file is canceled meanwhile.
+        const { sourceId, uploadUrl } = await requestUpload(orgId, agentId, {
+          name: file.name,
+          size: file.size,
+          contentType: check.contentType,
+        });
         createdSourceId = sourceId;
         await putFile(
           uploadUrl,
           file,
           check.contentType,
           (progress) => dispatch({ type: "progress", id: item.id, progress }),
-          controller.signal,
+          run.signal,
         );
         dispatch({ type: "uploaded", id: item.id, sourceId });
         createdSourceId = null;
-        await runProcess({ ...item, sourceId });
+        await runProcess({ ...item, sourceId }, run);
       } catch (error) {
-        // The server made a source row when it handed out the URL; without
-        // the file it would sit "processing" for ever.
+        // Without the file the row would sit "processing" for ever.
         if (createdSourceId) {
           await deleteSource(orgId, agentId, createdSourceId).catch(
             () => undefined,
           );
-          await refreshSources();
+          void refreshSources();
         }
-        if (!controller.signal.aborted) {
-          inFlight.current.delete(item.id);
+        if (!run.signal.aborted) {
+          release(item.id, run);
           dispatch({
             type: "fail",
             id: item.id,
@@ -125,37 +129,39 @@ export function useKnowledgeUploads(orgId: string, agentId: string) {
           });
         }
       } finally {
-        controllers.current.delete(item.id);
+        release(item.id, run);
       }
     },
-    [agentId, errorText, orgId, refreshSources, runProcess, t],
+    [agentId, errorText, orgId, refreshSources, release, runProcess, t],
   );
 
   // Start whatever may start: queued files while a slot is free, and files
   // that reached the server but need processing again after a retry.
   useEffect(() => {
     for (const item of nextToStart(items)) {
-      if (inFlight.current.has(item.id)) continue;
-      inFlight.current.add(item.id);
+      if (runs.current.has(item.id)) continue;
+      const run = new AbortController();
+      runs.current.set(item.id, run);
       dispatch({ type: "start", id: item.id });
-      void runUpload(item).finally(() => inFlight.current.delete(item.id));
+      void runUpload(item, run);
     }
     for (const item of items) {
       if (
         item.stage === "processing" &&
         item.sourceId &&
-        !inFlight.current.has(item.id)
+        !runs.current.has(item.id)
       ) {
-        inFlight.current.add(item.id);
-        void runProcess(item).finally(() => inFlight.current.delete(item.id));
+        const run = new AbortController();
+        runs.current.set(item.id, run);
+        void runProcess(item, run);
       }
     }
   }, [items, runProcess, runUpload]);
 
   useEffect(() => {
-    const running = controllers.current;
+    const running = runs.current;
     return () => {
-      for (const controller of running.values()) controller.abort();
+      for (const run of running.values()) run.abort();
     };
   }, []);
 
@@ -185,7 +191,10 @@ export function useKnowledgeUploads(orgId: string, agentId: string) {
   }, []);
 
   const cancel = useCallback((id: string) => {
-    controllers.current.get(id)?.abort();
+    runs.current.get(id)?.abort();
+    // Free the file now: a retry must be able to start while the canceled run
+    // is still cleaning up after itself.
+    runs.current.delete(id);
     dispatch({ type: "cancel", id });
   }, []);
 

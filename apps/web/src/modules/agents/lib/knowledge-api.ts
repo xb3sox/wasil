@@ -106,12 +106,10 @@ export async function requestUpload(
   orgId: string,
   agentId: string,
   file: { name: string; size: number; contentType: KnowledgeUploadType },
-  signal: AbortSignal,
 ) {
   const res = await fetch(`${base(orgId, agentId)}/upload-url`, {
     ...json,
     method: "POST",
-    signal,
     body: JSON.stringify({
       filename: file.name,
       contentType: file.contentType,

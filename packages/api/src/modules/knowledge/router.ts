@@ -33,6 +33,7 @@ import {
 import { assertAgentInWorkspace } from "../chat/service";
 import { crawlWebsite } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
+import { publicFailureReason } from "./failure-reason";
 import { ingestInlineKnowledgeSource, processSourceIngestion } from "./indexer";
 import { createPgVectorStore } from "./vector-store";
 
@@ -134,8 +135,9 @@ export const knowledgeRouter = new Hono()
           )
           .orderBy(desc(ingestionJob.createdAt));
         for (const job of failedJobs) {
-          if (job.errorMessage && !lastErrors.has(job.sourceId)) {
-            lastErrors.set(job.sourceId, job.errorMessage);
+          const reason = publicFailureReason(job.errorMessage);
+          if (reason && !lastErrors.has(job.sourceId)) {
+            lastErrors.set(job.sourceId, reason);
           }
         }
       }
