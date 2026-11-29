@@ -1,0 +1,340 @@
+/**
+ * Chat directive protocol (ported from the old app's `directives.ts`).
+ *
+ * The model ends a reply with a machine-only line when it has something for
+ * the server to do:
+ *
+ *   [[LEAD]] name | phone | email
+ *   [[APPT]] service | 2026-12-02T16:00:00+03:00 | the visitor's own words for the time | notes
+ *   [[ESCALATE]]   or   [[ESCALATE:CUSTOMER_REQUEST]]
+ *
+ * A complete directive token swallows the rest of its line (the payload never
+ * reaches the visitor). Any other complete `[[...]]` pair drops only the
+ * token. The same state machine scrubs the live stream and the final text, so
+ * the streamed text and the stored text never diverge, however the provider
+ * splits the chunks.
+ *
+ * Differences from the old scrubber (both keep a stray "[[" from stalling or
+ * eating a reply): a "[[" with no "]]" before the next newline, another "[["
+ * or 64 characters is not a token — its brackets are dropped and the text
+ * after it stays visible (the old one held everything after it until the end
+ * of the turn, then dropped it all).
+ */
+
+export const DIRECTIVE_TOKEN_RE = /^\[\[(LEAD|APPT|ESCALATE(?::[A-Z_]+)?)\]\]$/;
+
+/** Longest bracket token the scanner waits for before giving up. */
+const MAX_TOKEN_LENGTH = 64;
+
+export const ESCALATION_REASONS = [
+  "CUSTOMER_REQUEST",
+  "INSUFFICIENT_INFO",
+  "BUSINESS_RULE",
+  "REPEATED_UNRESOLVED",
+] as const;
+export type EscalationReasonKey = (typeof ESCALATION_REASONS)[number];
+
+interface RawDirective {
+  token: string;
+  payload: string;
+}
+
+function createScanner(onDirective?: (d: RawDirective) => void) {
+  let buf = "";
+  // Inside a directive line: swallowing to end of line.
+  let dropping: { token: string; payload: string } | null = null;
+
+  const endDirective = () => {
+    if (dropping) onDirective?.(dropping);
+    dropping = null;
+  };
+
+  const run = (final: boolean): string => {
+    let out = "";
+    for (;;) {
+      if (dropping) {
+        const nl = buf.indexOf("\n");
+        if (nl < 0) {
+          dropping.payload += buf;
+          buf = "";
+          if (final) endDirective();
+          return out;
+        }
+        dropping.payload += buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        endDirective();
+        continue;
+      }
+      const idx = buf.indexOf("[[");
+      if (idx < 0) {
+        // A trailing "[" may start a token: hold it until more text arrives.
+        const hold = !final && buf.endsWith("[") ? 1 : 0;
+        out += buf.slice(0, buf.length - hold);
+        buf = buf.slice(buf.length - hold);
+        return out;
+      }
+      out += buf.slice(0, idx);
+      buf = buf.slice(idx);
+      const window = buf.slice(0, MAX_TOKEN_LENGTH);
+      const close = window.indexOf("]]", 2);
+      const newline = window.indexOf("\n");
+      const reopen = window.indexOf("[[", 1);
+      const first = Math.min(
+        ...[close, newline, reopen].filter((n) => n >= 0),
+        Number.POSITIVE_INFINITY,
+      );
+      if (first === Number.POSITIVE_INFINITY) {
+        if (!final && buf.length < MAX_TOKEN_LENGTH) return out; // wait
+        buf = buf.slice(2); // not a token: drop its brackets
+        continue;
+      }
+      if (first === reopen) {
+        // Another "[[" starts first: drop these brackets ("[[[" drops one).
+        buf = buf.slice(Math.min(reopen, 2));
+        continue;
+      }
+      if (first === newline) {
+        buf = buf.slice(2);
+        continue;
+      }
+      const token = buf.slice(0, close + 2);
+      buf = buf.slice(close + 2);
+      if (DIRECTIVE_TOKEN_RE.test(token)) dropping = { token, payload: "" };
+    }
+  };
+
+  return {
+    feed: (chunk: string) => {
+      buf += chunk;
+      return run(false);
+    },
+    flush: () => {
+      const out = run(true);
+      buf = "";
+      return out;
+    },
+  };
+}
+
+/** Stream scrubber: `feed` each chunk, `flush` once at the end of the turn. */
+export function createDirectiveScrubber() {
+  const scanner = createScanner();
+  return { feed: scanner.feed, flush: scanner.flush };
+}
+
+/** The visitor-visible text of a complete reply. */
+export function scrubDirectives(text: string): string {
+  const s = createDirectiveScrubber();
+  return s.feed(text) + s.flush();
+}
+
+/**
+ * Prompt-side neutralisation for untrusted text (visitor messages, retrieved
+ * documents): a directive token there cannot be copied into the reply as a
+ * working directive.
+ */
+export function neutralizeDirectiveTokens(text: string): string {
+  return text.replace(/\[\[(LEAD|APPT|ESCALATE)/g, "〔$1");
+}
+
+// ---------------------------------------------------------------------------
+// Payload parsing
+// ---------------------------------------------------------------------------
+
+export interface LeadDirective {
+  name?: string;
+  phone?: string;
+  email?: string;
+}
+
+export interface AppointmentDirective {
+  service?: string;
+  /** UTC instant, null when the time could not be parsed. */
+  requestedAt: Date | null;
+  /** The time as written (always kept when present). */
+  requestedTimeText?: string;
+  notes?: string;
+}
+
+export interface ParsedDirectives {
+  /** What the visitor sees (identical to the streamed text). */
+  visible: string;
+  lead?: LeadDirective;
+  appointment?: AppointmentDirective;
+  escalate?: { reason: EscalationReasonKey };
+}
+
+const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
+
+/** Arabic-Indic and Persian digits to ASCII. */
+export function toAsciiDigits(value: string): string {
+  return value.replace(ARABIC_DIGITS, (ch) => {
+    const code = ch.charCodeAt(0);
+    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
+  });
+}
+
+export function normalizePhone(raw: string): string | null {
+  const compact = toAsciiDigits(raw).replace(/[\s\-().]/g, "");
+  return /^\+?\d{7,20}$/.test(compact) ? compact : null;
+}
+
+const EMAIL_RE = /^[^\s@|]{1,64}@[^\s@|]{1,190}\.[^\s@|]{2,63}$/;
+
+function clip(value: string | undefined, max: number): string | undefined {
+  const v = value?.trim();
+  return v ? v.slice(0, max) : undefined;
+}
+
+function parseLead(payload: string): LeadDirective | undefined {
+  const lead: LeadDirective = {};
+  // Fields are classified by shape, so a model that reorders or skips a
+  // field ("[[LEAD]] | 0501234567") still yields the right columns.
+  for (const field of payload.split("|").map((f) => f.trim())) {
+    if (!field) continue;
+    if (!lead.email && EMAIL_RE.test(field)) {
+      lead.email = field.toLowerCase();
+    } else if (!lead.phone && normalizePhone(field)) {
+      lead.phone = normalizePhone(field) ?? undefined;
+    } else if (!lead.name && !/\d{3,}|@/.test(toAsciiDigits(field))) {
+      lead.name = clip(field, 120);
+    }
+  }
+  return lead.name || lead.phone || lead.email ? lead : undefined;
+}
+
+/** Offset (ms) of `timeZone` from UTC at `at`. */
+function zoneOffsetMs(at: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(at);
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value ?? "0");
+  const asUtc = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour") % 24,
+    get("minute"),
+    get("second"),
+  );
+  return asUtc - at.getTime();
+}
+
+const ISO_WITH_ZONE =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i;
+const ISO_LOCAL = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+/**
+ * ISO-8601 to a UTC instant. A value without an offset is read as local time
+ * in `timeZone`. Anything else (free text, impossible dates) is null.
+ */
+export function parseRequestedTime(raw: string, timeZone: string): Date | null {
+  const value = toAsciiDigits(raw.trim());
+  const zoned = ISO_WITH_ZONE.exec(value);
+  const local = zoned ? null : ISO_LOCAL.exec(value);
+  const m = zoned ?? local;
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map((n) => Number(n ?? 0)) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const wall = Date.UTC(y, mo - 1, d, h, mi, s);
+  const check = new Date(wall);
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== mo - 1 ||
+    check.getUTCDate() !== d ||
+    h > 23 ||
+    mi > 59 ||
+    s > 59
+  ) {
+    return null;
+  }
+  if (zoned) {
+    const zone = zoned[7]!.toUpperCase();
+    if (zone === "Z") return new Date(wall);
+    const sign = zone.startsWith("-") ? -1 : 1;
+    const digits = zone.slice(1).replace(":", "");
+    const offsetMin = Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2));
+    if (offsetMin > 14 * 60) return null;
+    return new Date(wall - sign * offsetMin * 60_000);
+  }
+  try {
+    // Two passes settle DST edges.
+    let utc = wall - zoneOffsetMs(new Date(wall), timeZone);
+    utc = wall - zoneOffsetMs(new Date(utc), timeZone);
+    return new Date(utc);
+  } catch {
+    return null;
+  }
+}
+
+function parseAppointment(
+  payload: string,
+  timeZone: string,
+): AppointmentDirective | undefined {
+  const fields = payload.split("|").map((f) => f.trim());
+  let [service, when, text, notes] = fields;
+  // Old grammar: service | YYYY-MM-DD | HH:mm
+  if (
+    when &&
+    /^\d{4}-\d{2}-\d{2}$/.test(toAsciiDigits(when)) &&
+    text &&
+    /^\d{1,2}:\d{2}$/.test(toAsciiDigits(text))
+  ) {
+    when = `${when}T${toAsciiDigits(text).padStart(5, "0")}`;
+    text = undefined;
+  }
+  const requestedAt = when ? parseRequestedTime(when, timeZone) : null;
+  const requestedTimeText = clip(text, 200) ?? clip(when, 200);
+  const appt: AppointmentDirective = {
+    service: clip(service, 160),
+    requestedAt,
+    requestedTimeText,
+    notes: clip(notes, 1000),
+  };
+  return appt.service || appt.requestedTimeText ? appt : undefined;
+}
+
+/**
+ * Parses the model's FINAL output: the visible text plus the directives in
+ * it (the last of each kind wins). Only model output is ever passed here.
+ */
+export function parseDirectives(
+  text: string,
+  options: { timeZone: string },
+): ParsedDirectives {
+  const raw: RawDirective[] = [];
+  const scanner = createScanner((d) => raw.push(d));
+  const visible = scanner.feed(text) + scanner.flush();
+  const result: ParsedDirectives = { visible };
+  for (const { token, payload } of raw) {
+    const kind = token.slice(2, -2);
+    if (kind === "LEAD") {
+      const lead = parseLead(payload);
+      if (lead) result.lead = lead;
+    } else if (kind === "APPT") {
+      const appt = parseAppointment(payload, options.timeZone);
+      if (appt) result.appointment = appt;
+    } else {
+      const key = kind.split(":")[1] as EscalationReasonKey | undefined;
+      result.escalate = {
+        reason:
+          key && ESCALATION_REASONS.includes(key) ? key : "CUSTOMER_REQUEST",
+      };
+    }
+  }
+  return result;
+}

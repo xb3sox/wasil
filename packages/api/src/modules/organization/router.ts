@@ -30,8 +30,10 @@ import {
 import { getInvitationsInputSchema, getMembersInputSchema } from "../../schema";
 import { abuseControlsRouter } from "../abuse/router";
 import { agentsRouter } from "../agents/router";
+import { appointmentsRouter } from "../appointments/router";
 import { auditRouter } from "../audit/router";
 import { inboxRouter } from "../inbox/router";
+import { leadsRouter } from "../leads/router";
 import { secretsRouter } from "../tools/router";
 import { whatsappRouter } from "../whatsapp/router";
 import { generateSlug } from "./queries/generate-slug";
@@ -167,6 +169,8 @@ export const organizationRouter = new Hono()
   .route("/:id/abuse-controls", abuseControlsRouter)
   .route("/:id/audit", auditRouter)
   .route("/:id/inbox", inboxRouter)
+  .route("/:id/leads", leadsRouter)
+  .route("/:id/appointments", appointmentsRouter)
   .route("/:id/secrets", secretsRouter)
   .route("/:id/whatsapp", whatsappRouter)
   .route("/:id/agents", agentsRouter);
