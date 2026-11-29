@@ -6,7 +6,9 @@ import {
   subscription,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
+import { HttpException } from "@workspace/shared/utils";
 
 import { BillingProvider } from "../types";
 import { fetchInvoice, fetchPayment, MoyasarNotFoundError } from "./api";
@@ -233,6 +235,17 @@ const activate = async (
   return { orderId: null, subscriptionId: row?.id ?? null };
 };
 
+const isLockNotAvailable = (error: unknown): boolean => {
+  for (
+    let e = error;
+    e && typeof e === "object";
+    e = (e as { cause?: unknown }).cause
+  ) {
+    if ((e as { code?: unknown }).code === "55P03") return true;
+  }
+  return false;
+};
+
 const fetchInvoiceOrEmpty = async (id: string): Promise<MoyasarInvoice> => {
   try {
     return await fetchInvoice(id);
@@ -282,11 +295,22 @@ export const processPayment = async (
   }
 
   await db.transaction(async (tx) => {
+    // NOWAIT: a concurrent delivery for this invoice is being applied. Answer
+    // non-2xx at once (Moyasar retries) instead of parking a pooled
+    // connection behind the holder's provider calls.
     const [attempt] = await tx
       .select()
       .from(paymentAttempt)
       .where(eq(paymentAttempt.id, target.id))
-      .for("update");
+      .for("update", { noWait: true })
+      .catch((error: unknown) => {
+        if (isLockNotAvailable(error)) {
+          throw new HttpException(HttpStatusCode.CONFLICT, {
+            code: "billing:error.webhook.unhandledEvent",
+          });
+        }
+        throw error;
+      });
     if (!attempt) return;
 
     const payment = await fetchPayment(paymentId);

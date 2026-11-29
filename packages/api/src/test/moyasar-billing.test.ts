@@ -366,12 +366,17 @@ describe("moyasar webhook", () => {
     const attempt = await startCheckout(owner, referenceId);
     const payment = sim.pay(attempt.providerInvoiceId!);
 
+    // Concurrent deliveries: one applies, the others are answered 409 at
+    // once (Moyasar retries) or see the applied state.
     const results = await Promise.all([
       webhook(payment.id),
       webhook(payment.id),
-      webhook(payment.id, "payment_paid"),
+      webhook(payment.id),
     ]);
-    expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
+    for (const res of results) expect([200, 409]).toContain(res.status);
+    expect(results.some((res) => res.status === 200)).toBe(true);
+    // Retries land after the first delivery committed.
+    expect((await webhook(payment.id)).status).toBe(200);
     expect((await webhook(payment.id)).status).toBe(200);
 
     const subs = await subscriptionsOf(referenceId);
@@ -421,6 +426,42 @@ describe("moyasar webhook", () => {
     expect(
       await auditsOf(referenceId, "billing.payment.refunded"),
     ).toHaveLength(1);
+  });
+
+  it("a paid delivery paused before the lock cannot grant after a refund", async () => {
+    const referenceId = await createOrg(owner, "race");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!);
+
+    // Delivery 1 reads "paid" for routing, then stalls before locking.
+    const paused = sim.pauseNext(`/payments/${payment.id}`);
+    const late = webhook(payment.id, "payment_paid");
+    await paused.reached;
+
+    // Meanwhile the payment is refunded and that delivery commits.
+    sim.setPayment(payment.id, { status: "refunded", refunded: 9_900 });
+    expect((await webhook(payment.id, "payment_refunded")).status).toBe(200);
+
+    paused.release();
+    expect((await late).status).toBe(200);
+    expect(await subscriptionsOf(referenceId)).toHaveLength(0);
+    expect((await attemptById(attempt.id)).status).toBe("failed");
+  });
+
+  it("answers 409 instead of waiting while another delivery holds the invoice", async () => {
+    const referenceId = await createOrg(owner, "nowait");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!);
+
+    // Delivery 1 stalls on its re-fetch, i.e. while holding the row lock.
+    const paused = sim.pauseNext(`/payments/${payment.id}`, 1);
+    const first = webhook(payment.id);
+    await paused.reached;
+    expect((await webhook(payment.id)).status).toBe(409);
+
+    paused.release();
+    expect((await first).status).toBe(200);
+    expect((await attemptById(attempt.id)).status).toBe("paid");
   });
 
   it("records a failed payment without changing the plan", async () => {

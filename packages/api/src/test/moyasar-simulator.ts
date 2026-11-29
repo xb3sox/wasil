@@ -42,6 +42,11 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
   const invoices = new Map<string, SimInvoice>();
   const payments = new Map<string, SimPayment>();
   const requests: SimRequest[] = [];
+  let gate: {
+    path: string;
+    reached: () => void;
+    release: Promise<void>;
+  } | null = null;
 
   const fetchImpl = async (
     input: string | URL | Request,
@@ -68,6 +73,12 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
       authorization: headers.get("authorization"),
       body,
     });
+    if (gate && method === "GET" && path === gate.path && gate.skip-- <= 0) {
+      const current = gate;
+      gate = null;
+      current.reached();
+      await current.release;
+    }
 
     if (method === "POST" && path === "/invoices" && body) {
       const id = crypto.randomUUID();
@@ -134,8 +145,23 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
     Object.assign(invoice, patch);
   };
 
+  /** Holds a GET of `path` (after `skip` passes) until `release()`. */
+  const pauseNext = (path: string, skip = 0) => {
+    let reached!: () => void;
+    let release!: () => void;
+    const reachedPromise = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const releasePromise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    gate = { path, skip, reached, release: releasePromise };
+    return { reached: reachedPromise, release };
+  };
+
   return {
     fetch: fetchImpl as typeof fetch,
+    pauseNext,
     requests,
     invoices,
     pay,
