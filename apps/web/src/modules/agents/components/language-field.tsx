@@ -39,16 +39,18 @@ export function LanguageField({
         className="flex flex-wrap gap-2"
       >
         {AGENT_LANGUAGES.map((language) => (
+          // The wrapping label forwards clicks to the radio's hidden input
+          // (Base UI generates the radio's own id, so htmlFor cannot be used);
+          // aria-labelledby gives the radio its accessible name.
           <FieldLabel
             key={language}
-            htmlFor={`${idPrefix}-language-${language}`}
             className="has-data-checked:border-primary has-data-checked:bg-primary/5 flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-3 py-2"
           >
             <RadioGroupItem
-              id={`${idPrefix}-language-${language}`}
               value={language}
+              aria-labelledby={`${idPrefix}-language-${language}-name`}
             />
-            <span lang={language}>
+            <span id={`${idPrefix}-language-${language}-name`} lang={language}>
               {t(`agents.create.language.${language}`)}
             </span>
           </FieldLabel>

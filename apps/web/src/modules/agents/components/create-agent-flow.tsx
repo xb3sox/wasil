@@ -820,7 +820,9 @@ function WebsiteStatus({
   checkFailed: boolean;
 }) {
   const { t } = useTranslation("dashboard");
-  const host = site ? new URL(site).hostname : "";
+  // Bidi-isolate the Latin hostname so Arabic sentences around it (and the
+  // page count after it) keep their order.
+  const host = site ? `\u2068${new URL(site).hostname}\u2069` : "";
 
   // After a refresh the original request may still be running on the
   // server (the source only appears once it finishes), so a second read is
