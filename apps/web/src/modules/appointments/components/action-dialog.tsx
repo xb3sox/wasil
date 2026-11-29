@@ -113,7 +113,12 @@ function ActionDialogBody({
   const submit = (event: React.SyntheticEvent) => {
     event.preventDefault();
     if (!withTime) return onSubmit(target, undefined);
-    const iso = fromZonedInputValue(value, timeZone);
+    // An untouched picker keeps the stored instant: a wall time that repeats
+    // when clocks go back would otherwise resolve to the earlier hour.
+    const iso =
+      initial && value === toZonedInputValue(initial, timeZone)
+        ? new Date(initial).toISOString()
+        : fromZonedInputValue(value, timeZone);
     if (!iso) {
       setError(
         value

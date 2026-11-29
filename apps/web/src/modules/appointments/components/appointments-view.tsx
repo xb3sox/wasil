@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
@@ -33,6 +33,8 @@ import type { AppointmentFilters } from "../lib/api";
 import type { AppointmentAction, AppointmentStatus } from "../lib/state";
 import type { AppointmentSummary } from "../lib/types";
 import type { DialogTarget } from "./action-dialog";
+
+const CLOCK_TICK_MS = 60_000;
 
 export function AppointmentsView() {
   const { activeOrganization } = useActiveOrganization();
@@ -74,7 +76,13 @@ function Appointments({
     () => (query.data?.pages ?? []).flatMap((page) => page.appointments),
     [query.data],
   );
-  const groups = useMemo(() => groupAppointments(rows), [rows]);
+  // Re-evaluate "upcoming" as time passes, not only when the data changes.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  const groups = useMemo(() => groupAppointments(rows, now), [rows, now]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
   const action = useAppointmentAction(organizationId, (appointmentId) => {
