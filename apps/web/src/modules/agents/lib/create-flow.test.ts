@@ -1,0 +1,226 @@
+import { describe, expect, it } from "vitest";
+
+import { ApiError, classifyApiError } from "./api-error";
+import {
+  buildFlowSearch,
+  cleanSiteTitle,
+  crawlReducer,
+  nameFromHostname,
+  normalizeWebsiteUrl,
+  parseFlowParams,
+} from "./create-flow";
+
+import type { CrawlState } from "./create-flow";
+
+describe("normalizeWebsiteUrl", () => {
+  it.each([
+    ["example.sa", "https://example.sa/", "example.sa"],
+    [
+      "  www.Example.SA/about  ",
+      "https://www.example.sa/about",
+      "www.example.sa",
+    ],
+    ["http://shop.example.com", "http://shop.example.com/", "shop.example.com"],
+    [
+      "https://example.com/a?b=1#top",
+      "https://example.com/a?b=1",
+      "example.com",
+    ],
+    ["https://example.com.", "https://example.com/", "example.com"],
+    [
+      "مثال.السعودية",
+      "https://xn--mgbh0fb.xn--mgberp4a5d4ar/",
+      "xn--mgbh0fb.xn--mgberp4a5d4ar",
+    ],
+  ])("accepts %s", (raw, url, hostname) => {
+    expect(normalizeWebsiteUrl(raw)).toEqual({ ok: true, url, hostname });
+  });
+
+  it("asks for a value when empty", () => {
+    expect(normalizeWebsiteUrl("   ")).toEqual({ ok: false, reason: "empty" });
+  });
+
+  it.each([
+    "localhost",
+    "localhost:3000",
+    "192.168.1.1",
+    "ftp://example.com",
+    "javascript:alert(1)",
+    "https://user:pass@example.com",
+    "exa mple.com",
+    "https://",
+    "example",
+    `https://example.com/${"a".repeat(2100)}`,
+  ])("rejects %s", (raw) => {
+    expect(normalizeWebsiteUrl(raw)).toEqual({ ok: false, reason: "invalid" });
+  });
+});
+
+describe("agent naming", () => {
+  it("drops www from the hostname", () => {
+    expect(nameFromHostname("www.acme.sa")).toBe("acme.sa");
+    expect(nameFromHostname("shop.acme.sa")).toBe("shop.acme.sa");
+  });
+
+  it("keeps the first part of a site title", () => {
+    expect(cleanSiteTitle("Acme Dental | Riyadh clinic")).toBe("Acme Dental");
+    expect(cleanSiteTitle("عيادة الابتسامة - الرياض")).toBe("عيادة الابتسامة");
+    expect(cleanSiteTitle("  Plain   title ")).toBe("Plain title");
+    expect(cleanSiteTitle("")).toBeNull();
+    expect(cleanSiteTitle(null)).toBeNull();
+    expect(cleanSiteTitle("x")).toBeNull();
+    expect(cleanSiteTitle("a".repeat(150))).toHaveLength(100);
+  });
+});
+
+const read = (query: string) =>
+  parseFlowParams(new URLSearchParams(query), "ar");
+
+describe("flow params", () => {
+  it("defaults to the start step in the UI language", () => {
+    expect(read("")).toEqual({
+      step: "start",
+      agentId: null,
+      language: "ar",
+      site: null,
+    });
+  });
+
+  it("needs an agent for the later steps", () => {
+    expect(read("step=preview").step).toBe("start");
+    expect(read("step=live&agent=a1").step).toBe("live");
+  });
+
+  it("ignores unknown steps, languages and invalid sites", () => {
+    expect(read("step=nope&agent=a1&lang=fr&site=javascript:x")).toEqual({
+      step: "start",
+      agentId: "a1",
+      language: "ar",
+      site: null,
+    });
+  });
+
+  it("round-trips through the query string", () => {
+    const params = {
+      step: "preview" as const,
+      agentId: "agt_1",
+      language: "en" as const,
+      site: "https://acme.sa/",
+    };
+    expect(read(buildFlowSearch(params).slice(1))).toEqual(params);
+  });
+});
+
+describe("crawlReducer", () => {
+  const url = "https://acme.sa/";
+
+  it("walks queued -> reading -> slow -> done", () => {
+    let state: CrawlState = { status: "idle" };
+    state = crawlReducer(state, { type: "queue", url });
+    state = crawlReducer(state, { type: "start" });
+    expect(state).toEqual({ status: "reading", url, slow: false });
+    state = crawlReducer(state, { type: "slow" });
+    expect(state).toEqual({ status: "reading", url, slow: true });
+    state = crawlReducer(state, {
+      type: "succeed",
+      pagesCount: 12,
+      skippedCount: 3,
+    });
+    expect(state).toEqual({
+      status: "done",
+      url,
+      pagesCount: 12,
+      skippedCount: 3,
+    });
+  });
+
+  it("records a failure reason and can retry", () => {
+    let state = crawlReducer(
+      crawlReducer(crawlReducer({ status: "idle" }, { type: "queue", url }), {
+        type: "start",
+      }),
+      { type: "fail", reason: "timeout" },
+    );
+    expect(state).toEqual({ status: "failed", url, reason: "timeout" });
+    state = crawlReducer(state, { type: "queue", url });
+    expect(state.status).toBe("queued");
+  });
+
+  it("ignores late results once the state moved on", () => {
+    const done: CrawlState = {
+      status: "done",
+      url,
+      pagesCount: 1,
+      skippedCount: 0,
+    };
+    expect(crawlReducer(done, { type: "fail", reason: "x" })).toBe(done);
+    expect(crawlReducer(done, { type: "slow" })).toBe(done);
+  });
+
+  it("restores after a refresh from the stored source", () => {
+    const idle: CrawlState = { status: "idle" };
+    expect(crawlReducer(idle, { type: "restore", url, source: null })).toEqual({
+      status: "unknown",
+      url,
+    });
+    expect(
+      crawlReducer(
+        { status: "unknown", url },
+        {
+          type: "restore",
+          url,
+          source: { status: "ready", pagesCount: 7, errorMessage: null },
+        },
+      ),
+    ).toEqual({ status: "done", url, pagesCount: 7, skippedCount: 0 });
+    expect(
+      crawlReducer(idle, {
+        type: "restore",
+        url,
+        source: { status: "indexing", pagesCount: null, errorMessage: null },
+      }),
+    ).toEqual({ status: "reading", url, slow: false });
+  });
+
+  it("never lets a restore override a request running in this tab", () => {
+    const reading: CrawlState = { status: "reading", url, slow: false };
+    expect(crawlReducer(reading, { type: "restore", url, source: null })).toBe(
+      reading,
+    );
+  });
+});
+
+describe("classifyApiError", () => {
+  const forbidden = new ApiError(403, "error.forbidden", "No permission");
+
+  it("tells an unverified email apart from a missing permission", () => {
+    expect(classifyApiError(forbidden, { emailVerified: false })).toBe(
+      "verifyEmail",
+    );
+    expect(classifyApiError(forbidden, { emailVerified: true })).toBe(
+      "forbidden",
+    );
+  });
+
+  it.each([
+    ["knowledge.crawl_empty", "crawlEmpty"],
+    ["ssrf.dns_resolution_failed", "siteNotFound"],
+    ["http.timeout", "siteTimeout"],
+    ["ssrf.blocked_private_ip", "siteBlocked"],
+    ["http.response_too_large", "siteUnreadable"],
+    ["billing.agent_quota_exceeded", "agentQuota"],
+    ["knowledge.source_limit_reached", "sourceLimit"],
+    ["billing.storage_quota_exceeded", "storageQuota"],
+    ["something.else", "server"],
+  ])("maps %s", (code, kind) => {
+    expect(
+      classifyApiError(new ApiError(422, code, ""), { emailVerified: true }),
+    ).toBe(kind);
+  });
+
+  it("treats non-API failures as network errors", () => {
+    expect(
+      classifyApiError(new TypeError("fetch failed"), { emailVerified: true }),
+    ).toBe("network");
+  });
+});

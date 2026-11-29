@@ -56,19 +56,34 @@ import { ingestInlineKnowledgeSource } from "../knowledge/indexer";
 import { knowledgeRouter } from "../knowledge/router";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
+import {
+  agentLanguageSchema,
+  getAgentLanguageDefaults,
+  resolveLanguageSwitch,
+} from "./defaults";
+import { AGENT_SLUG_PATTERN, insertAgentWithSlug } from "./slug";
+
+const agentSlugSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(64)
+  .regex(AGENT_SLUG_PATTERN, "Slug must be lowercase kebab-case");
 
 const createAgentSchema = z.object({
   name: z.string().trim().min(1).max(100),
-  slug: z
-    .string()
-    .trim()
-    .min(2)
-    .max(64)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug must be lowercase kebab-case"),
+  /** Optional: generated server-side from the name when omitted. */
+  slug: agentSlugSchema.optional(),
+  /** Picks the default instructions, refusal phrase and suggested questions. */
+  language: agentLanguageSchema.optional(),
   description: z.string().trim().max(500).optional(),
   systemPrompt: z.string().trim().min(1).max(10_000).optional(),
   refusalPhrase: z.string().trim().min(1).max(500).optional(),
 });
+
+/** Kept for callers that create an agent without choosing a language. */
+const LEGACY_DEFAULT_SYSTEM_PROMPT =
+  "You are a helpful customer support assistant. Answer strictly from verified sources.";
 
 const agentBrandingSchema = z.object({
   primaryColor: z
@@ -168,16 +183,16 @@ const updateAgentSchema = z.object({
   businessHours: agentBusinessHoursSchema.optional(),
   promptVariables: promptVariablesRecordSchema.optional(),
   visionEnabled: z.boolean().optional(),
+  /**
+   * Switches the agent's language: instructions, refusal phrase and suggested
+   * questions not given in the same request reset to that language's defaults.
+   */
+  language: agentLanguageSchema.optional(),
 });
 
 const onboardingWizardSchema = z.object({
   name: z.string().trim().min(1).max(100),
-  slug: z
-    .string()
-    .trim()
-    .min(2)
-    .max(64)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug must be lowercase kebab-case"),
+  slug: agentSlugSchema.optional(),
   description: z.string().trim().max(500).optional(),
   systemPrompt: z.string().trim().min(1).max(10_000).optional(),
   promptVariables: promptVariablesRecordSchema.optional(),
@@ -252,50 +267,46 @@ export const agentsRouter = new Hono()
 
       await assertWorkspaceAgentQuota(workspaceId);
 
-      const [existing] = await db
-        .select({ id: agent.id })
-        .from(agent)
-        .where(
-          and(eq(agent.workspaceId, workspaceId), eq(agent.slug, body.slug)),
-        )
-        .limit(1);
+      const defaults = body.language
+        ? await getAgentLanguageDefaults(body.language)
+        : null;
 
-      if (existing) {
-        throw new HttpException(HttpStatusCode.CONFLICT, {
-          code: "agent.slug_conflict",
-          message: "An agent with this slug already exists in this workspace",
-        });
-      }
+      const { created, v1 } = await insertAgentWithSlug(body, (slug) =>
+        db.transaction(async (tx) => {
+          const agentId = generateId();
+          const [createdAgent] = await tx
+            .insert(agent)
+            .values({
+              id: agentId,
+              workspaceId,
+              name: body.name,
+              slug,
+              description: body.description,
+              status: "draft",
+              suggestedPrompts: defaults?.suggestedPrompts,
+            })
+            .returning();
 
-      const agentId = generateId();
-      const { created, v1 } = await db.transaction(async (tx) => {
-        const [createdAgent] = await tx
-          .insert(agent)
-          .values({
-            id: agentId,
-            workspaceId,
-            name: body.name,
-            slug: body.slug,
-            description: body.description,
-            status: "draft",
-          })
-          .returning();
+          const [firstVersion] = await tx
+            .insert(agentVersion)
+            .values({
+              agentId,
+              versionNumber: 1,
+              systemPrompt:
+                body.systemPrompt ??
+                defaults?.systemPrompt ??
+                LEGACY_DEFAULT_SYSTEM_PROMPT,
+              refusalPhrase:
+                body.refusalPhrase ??
+                defaults?.refusalPhrase ??
+                DEFAULT_REFUSAL_PHRASE,
+              createdBy: userId,
+            })
+            .returning();
 
-        const [firstVersion] = await tx
-          .insert(agentVersion)
-          .values({
-            agentId,
-            versionNumber: 1,
-            systemPrompt:
-              body.systemPrompt ??
-              "You are a helpful customer support assistant. Answer strictly from verified sources.",
-            refusalPhrase: body.refusalPhrase ?? DEFAULT_REFUSAL_PHRASE,
-            createdBy: userId,
-          })
-          .returning();
-
-        return { created: createdAgent, v1: firstVersion };
-      });
+          return { created: createdAgent, v1: firstVersion };
+        }),
+      );
 
       return c.json({ agent: created, version: v1 }, 201);
     },
@@ -315,8 +326,7 @@ export const agentsRouter = new Hono()
       const start = Date.now();
 
       const effectiveSystemPrompt =
-        body.systemPrompt ??
-        "You are a helpful customer support assistant. Answer strictly from verified sources.";
+        body.systemPrompt ?? LEGACY_DEFAULT_SYSTEM_PROMPT;
 
       const unknownVariables = findUnknownPromptVariables(
         effectiveSystemPrompt,
@@ -346,50 +356,40 @@ export const agentsRouter = new Hono()
         channel: "playground",
       });
 
-      const [existing] = await db
-        .select({ id: agent.id })
-        .from(agent)
-        .where(
-          and(eq(agent.workspaceId, workspaceId), eq(agent.slug, body.slug)),
-        )
-        .limit(1);
+      const { createdAgent, firstVersion } = await insertAgentWithSlug(
+        body,
+        (slug) =>
+          db.transaction(async (tx) => {
+            const agentId = generateId();
+            const [insertedAgent] = await tx
+              .insert(agent)
+              .values({
+                id: agentId,
+                workspaceId,
+                name: body.name,
+                slug,
+                description: body.description,
+                status: "draft",
+                promptVariables: body.promptVariables,
+              })
+              .returning();
 
-      if (existing) {
-        throw new HttpException(HttpStatusCode.CONFLICT, {
-          code: "agent.slug_conflict",
-          message: "An agent with this slug already exists in this workspace",
-        });
-      }
+            const [insertedVersion] = await tx
+              .insert(agentVersion)
+              .values({
+                agentId,
+                versionNumber: 1,
+                systemPrompt: effectiveSystemPrompt,
+                refusalPhrase: DEFAULT_REFUSAL_PHRASE,
+                createdBy: userId,
+              })
+              .returning();
 
-      const agentId = generateId();
-      const { createdAgent, firstVersion } = await db.transaction(
-        async (tx) => {
-          const [insertedAgent] = await tx
-            .insert(agent)
-            .values({
-              id: agentId,
-              workspaceId,
-              name: body.name,
-              slug: body.slug,
-              description: body.description,
-              status: "draft",
-              promptVariables: body.promptVariables,
-            })
-            .returning();
-
-          const [insertedVersion] = await tx
-            .insert(agentVersion)
-            .values({
-              agentId,
-              versionNumber: 1,
-              systemPrompt: effectiveSystemPrompt,
-              refusalPhrase: DEFAULT_REFUSAL_PHRASE,
-              createdBy: userId,
-            })
-            .returning();
-
-          return { createdAgent: insertedAgent, firstVersion: insertedVersion };
-        },
+            return {
+              createdAgent: insertedAgent,
+              firstVersion: insertedVersion,
+            };
+          }),
       );
 
       if (!createdAgent || !firstVersion) {
@@ -590,6 +590,9 @@ export const agentsRouter = new Hono()
         agent: found,
         latestVersion: versions[0] ?? null,
         releases,
+        // Without a provider key the chat runs its offline fallback; the
+        // preview says so instead of passing quotes off as AI answers.
+        modelConfigured: Boolean(env.OPENAI_API_KEY),
       });
     },
   )
@@ -605,9 +608,41 @@ export const agentsRouter = new Hono()
       const workspaceId = c.req.param("id") ?? "";
       const agentId = c.req.param("agentId") ?? "";
       const userId = c.var.user.id;
-      const body = c.req.valid("json");
+      const input = c.req.valid("json");
 
       const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      let body = input;
+      if (input.language) {
+        const [current] = await db
+          .select({
+            systemPrompt: agentVersion.systemPrompt,
+            refusalPhrase: agentVersion.refusalPhrase,
+          })
+          .from(agentVersion)
+          .where(eq(agentVersion.agentId, found.id))
+          .orderBy(desc(agentVersion.versionNumber))
+          .limit(1);
+        const languagePatch = await resolveLanguageSwitch(
+          input.language,
+          {
+            systemPrompt: current?.systemPrompt ?? null,
+            refusalPhrase: current?.refusalPhrase ?? null,
+            suggestedPrompts: found.suggestedPrompts,
+          },
+          {
+            systemPrompt: LEGACY_DEFAULT_SYSTEM_PROMPT,
+            refusalPhrase: DEFAULT_REFUSAL_PHRASE,
+          },
+        );
+        body = {
+          ...input,
+          systemPrompt: input.systemPrompt ?? languagePatch.systemPrompt,
+          refusalPhrase: input.refusalPhrase ?? languagePatch.refusalPhrase,
+          suggestedPrompts:
+            input.suggestedPrompts ?? languagePatch.suggestedPrompts,
+        };
+      }
 
       if (body.promptVariables !== undefined && found.currentReleaseId) {
         const [liveRelease] = await db

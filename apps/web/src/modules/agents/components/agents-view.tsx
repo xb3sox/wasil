@@ -1,8 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
@@ -16,13 +14,10 @@ import {
   CardTitle,
 } from "@workspace/ui-web/card";
 import { Icons } from "@workspace/ui-web/icons";
-import { Input } from "@workspace/ui-web/input";
-import { Label } from "@workspace/ui-web/label";
 import { Skeleton } from "@workspace/ui-web/skeleton";
-import { Textarea } from "@workspace/ui-web/textarea";
-import { toast } from "@workspace/ui-web/toast";
 
 import { pathsConfig } from "~/config/paths";
+import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 const agentRecordSchema = z.object({
@@ -39,31 +34,11 @@ const agentsListSchema = z.object({
   agents: z.array(agentRecordSchema),
 });
 
-const apiErrorSchema = z.object({
-  message: z.string().optional(),
-});
-
-function toSlug(value: string): string {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
-}
-
 export function AgentsView() {
   const { t } = useTranslation("dashboard");
   const { activeOrganization } = useActiveOrganization();
-  const queryClient = useQueryClient();
   const orgId = activeOrganization?.id ?? "";
   const orgSlug = activeOrganization?.slug ?? "";
-
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [systemPrompt, setSystemPrompt] = useState(
-    "You are a helpful customer support assistant. Answer strictly from verified sources.",
-  );
 
   const agentsQuery = useQuery({
     queryKey: ["agents", orgId],
@@ -74,41 +49,6 @@ export function AgentsView() {
       });
       if (!res.ok) throw new Error(`Failed to load agents (${res.status})`);
       return agentsListSchema.parse(await res.json());
-    },
-  });
-
-  const createMutation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/organizations/${orgId}/agents`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          slug: (slug.trim() || toSlug(name)).toLowerCase(),
-          systemPrompt: systemPrompt.trim(),
-        }),
-      });
-      if (!res.ok) {
-        const parsedErr = apiErrorSchema.safeParse(
-          await res.json().catch(() => null),
-        );
-        throw new Error(
-          parsedErr.success && parsedErr.data.message
-            ? parsedErr.data.message
-            : `Create failed (${res.status})`,
-        );
-      }
-      return res.json();
-    },
-    onSuccess: async () => {
-      toast.add({ title: t("agents.agentCreated"), type: "success" });
-      setName("");
-      setSlug("");
-      await queryClient.invalidateQueries({ queryKey: ["agents", orgId] });
-    },
-    onError: (error: Error) => {
-      toast.add({ title: error.message, type: "error" });
     },
   });
 
@@ -142,69 +82,29 @@ export function AgentsView() {
   }
 
   const agents = agentsQuery.data?.agents ?? [];
+  const newAgentHref = pathsConfig.dashboard.organization(orgSlug).agents.new;
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("agents.createTitle")}</CardTitle>
-          <CardDescription>
-            {t("agents.createDescription", {
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-xl font-semibold">{t("agents.listTitle")}</h1>
+          <p className="text-muted-foreground text-sm">
+            {t("agents.listDescription", {
               name: activeOrganization?.name ?? "",
             })}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="grid gap-4 md:grid-cols-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!name.trim()) return;
-              createMutation.mutate();
-            }}
+          </p>
+        </div>
+        {agents.length > 0 && (
+          <Button
+            nativeButton={false}
+            render={<TurboLink href={newAgentHref} />}
           >
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="agent-name">{t("agents.nameLabel")}</Label>
-              <Input
-                id="agent-name"
-                placeholder="Support Guide"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  if (!slug) setSlug(toSlug(e.target.value));
-                }}
-                required
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="agent-slug">{t("agents.slugLabel")}</Label>
-              <Input
-                id="agent-slug"
-                placeholder="support-guide"
-                value={slug}
-                onChange={(e) => setSlug(toSlug(e.target.value))}
-                required
-              />
-            </div>
-            <div className="flex flex-col gap-2 md:col-span-2">
-              <Label htmlFor="agent-prompt">{t("agents.promptLabel")}</Label>
-              <Textarea
-                id="agent-prompt"
-                rows={3}
-                value={systemPrompt}
-                onChange={(e) => setSystemPrompt(e.target.value)}
-              />
-            </div>
-            <div className="md:col-span-2">
-              <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending
-                  ? t("agents.creating")
-                  : t("agents.createCta")}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+            <Icons.Plus />
+            {t("agents.newAgent")}
+          </Button>
+        )}
+      </div>
 
       {agents.length === 0 ? (
         <Card>
@@ -212,6 +112,15 @@ export function AgentsView() {
             <CardTitle>{t("agents.emptyTitle")}</CardTitle>
             <CardDescription>{t("agents.emptyDescription")}</CardDescription>
           </CardHeader>
+          <CardContent>
+            <Button
+              nativeButton={false}
+              render={<TurboLink href={newAgentHref} />}
+            >
+              <Icons.Plus />
+              {t("agents.newAgent")}
+            </Button>
+          </CardContent>
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -221,7 +130,14 @@ export function AgentsView() {
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <Icons.Brain className="size-4" />
-                    {item.name}
+                    <TurboLink
+                      href={pathsConfig.dashboard
+                        .organization(orgSlug)
+                        .agents.detail(item.id)}
+                      className="hover:underline"
+                    >
+                      <bdi>{item.name}</bdi>
+                    </TurboLink>
                   </CardTitle>
                   <CardDescription>{item.slug}</CardDescription>
                 </div>
@@ -237,7 +153,7 @@ export function AgentsView() {
                   size="sm"
                   nativeButton={false}
                   render={
-                    <Link
+                    <TurboLink
                       href={pathsConfig.dashboard
                         .organization(orgSlug)
                         .agents.knowledge(item.id)}
@@ -250,7 +166,7 @@ export function AgentsView() {
                   size="sm"
                   nativeButton={false}
                   render={
-                    <Link
+                    <TurboLink
                       href={pathsConfig.dashboard
                         .organization(orgSlug)
                         .agents.playground(item.id)}

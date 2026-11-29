@@ -7,6 +7,7 @@ import { Streamdown } from "streamdown";
 import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
+import { cn } from "@workspace/ui";
 import { Badge } from "@workspace/ui-web/badge";
 import { Bubble, BubbleContent } from "@workspace/ui-web/bubble";
 import { Button } from "@workspace/ui-web/button";
@@ -63,7 +64,16 @@ const conversationDetailSchema = z.object({
 
 type CitationSource = z.infer<typeof messageSourceSchema>;
 
-export function PlaygroundView({ agentId }: { agentId: string }) {
+export function PlaygroundView({
+  agentId,
+  suggestions = [],
+  className,
+}: {
+  agentId: string;
+  /** Starter questions shown while the conversation is empty. */
+  suggestions?: string[];
+  className?: string;
+}) {
   const { t } = useTranslation("dashboard");
   const { activeOrganization } = useActiveOrganization();
   const orgId = activeOrganization?.id ?? "";
@@ -221,7 +231,12 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100svh-14rem)] w-full max-w-3xl flex-col gap-4">
+    <div
+      className={cn(
+        "mx-auto flex h-[calc(100svh-14rem)] w-full max-w-3xl flex-col gap-4",
+        className,
+      )}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-2">
         <div className="flex flex-col">
           <Label htmlFor="strict-grounding-toggle" className="font-medium">
@@ -270,6 +285,29 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
                 <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center py-12 text-center text-sm">
                   <Icons.MessageCircle className="mb-2 size-8 opacity-60" />
                   <p>{t("agents.playgroundEmpty")}</p>
+                  {suggestions.length > 0 && (
+                    <div className="mt-4 flex flex-col items-center gap-2">
+                      <p className="text-foreground text-xs font-medium">
+                        {t("agents.suggestionsLabel")}
+                      </p>
+                      <ul className="flex flex-wrap justify-center gap-2">
+                        {suggestions.map((question) => (
+                          <li key={question}>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              dir="auto"
+                              className="h-auto min-h-9 text-start whitespace-normal"
+                              onClick={() => submit(question)}
+                            >
+                              {question}
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               ) : (
                 messagesToDisplay.map((msg, msgIdx) => {
@@ -299,9 +337,12 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
                           <Bubble variant={isUser ? "muted" : "ghost"}>
                             <BubbleContent>
                               {isUser ? (
-                                text
+                                <span dir="auto">{text}</span>
                               ) : (
-                                <div className="typeset typeset-chat">
+                                <div
+                                  dir="auto"
+                                  className="typeset typeset-chat"
+                                >
                                   <Streamdown>{text}</Streamdown>
                                 </div>
                               )}
