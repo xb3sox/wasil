@@ -645,17 +645,22 @@ describe("Issue #55: inbox module", () => {
     // Wait until the assignment (holding the row lock) is blocked by the
     // webhook transaction; only then let the webhook insert its message.
     let blocked = false;
-    for (let i = 0; i < 250 && !blocked; i++) {
-      const [row] = await db.execute<{ waiting: number }>(
-        sql`select count(*)::int as waiting from pg_stat_activity
-            where ${webhookPid}::int = any(pg_blocking_pids(pid))`,
-      );
-      blocked = (row?.waiting ?? 0) > 0;
-      if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+    try {
+      for (let i = 0; i < 250 && !blocked; i++) {
+        const [row] = await db.execute<{ waiting: number }>(
+          sql`select count(*)::int as waiting from pg_stat_activity
+              where ${webhookPid}::int = any(pg_blocking_pids(pid))`,
+        );
+        blocked = (row?.waiting ?? 0) > 0;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    } finally {
+      // Never leave the audit lock held for later tests.
+      release();
     }
-    release();
+    const settled = await Promise.allSettled([webhook, assign]);
     expect(blocked).toBe(true);
-    await expect(Promise.all([webhook, assign])).resolves.toBeDefined();
+    expect(settled.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
     const [row] = await db
       .select()
       .from(conversation)
