@@ -36,6 +36,19 @@ import type { DialogTarget } from "./action-dialog";
 
 const CLOCK_TICK_MS = 60_000;
 
+interface FocusedControl {
+  element: HTMLElement;
+  cardId: string;
+  /** Position among the card's buttons and links, -1 for the card itself. */
+  index: number;
+}
+
+function controlsOf(card: HTMLElement | null): HTMLElement[] {
+  return card
+    ? Array.from(card.querySelectorAll<HTMLElement>("button, a[href]"))
+    : [];
+}
+
 export function AppointmentsView() {
   const { activeOrganization } = useActiveOrganization();
   if (!activeOrganization) return <ViewSkeleton />;
@@ -85,22 +98,25 @@ function Appointments({
   const groups = useMemo(() => groupAppointments(rows, now), [rows, now]);
 
   // A card that changes group (its time passed, or an action moved it) is
-  // remounted under another heading. Keep the keyboard where it was by moving
-  // focus to that card when the focused control disappeared.
-  const lastFocusedId = useRef<string | undefined>(undefined);
+  // remounted under another heading, which drops the focused control. When
+  // that happens, put focus on the equivalent control of the same card, or on
+  // the card itself if that control is gone.
+  const focused = useRef<FocusedControl | undefined>(undefined);
   useLayoutEffect(() => {
+    const last = focused.current;
     if (
       groups.length === 0 ||
-      document.activeElement !== document.body ||
-      !lastFocusedId.current
+      !last ||
+      last.element.isConnected ||
+      document.activeElement !== document.body
     ) {
       return;
     }
-    document
-      .querySelector<HTMLElement>(
-        `[data-appointment-id="${CSS.escape(lastFocusedId.current)}"]`,
-      )
-      ?.focus();
+    focused.current = undefined;
+    const card = document.querySelector<HTMLElement>(
+      `[data-appointment-id="${CSS.escape(last.cardId)}"]`,
+    );
+    (controlsOf(card)[last.index] ?? card)?.focus();
   }, [groups]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
@@ -223,11 +239,15 @@ function Appointments({
         <div
           className="flex flex-col gap-4"
           onFocusCapture={(event) => {
-            lastFocusedId.current = (
-              event.target as HTMLElement
-            ).closest<HTMLElement>(
-              "[data-appointment-id]",
-            )?.dataset.appointmentId;
+            const element = event.target as HTMLElement;
+            const card = element.closest<HTMLElement>("[data-appointment-id]");
+            focused.current = card?.dataset.appointmentId
+              ? {
+                  element,
+                  cardId: card.dataset.appointmentId,
+                  index: controlsOf(card).indexOf(element),
+                }
+              : undefined;
           }}
         >
           {groups.map((group) => (
