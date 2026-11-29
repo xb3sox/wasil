@@ -64,9 +64,13 @@
 
   var shadow = root.attachShadow({ mode: "open" });
 
+  // Must match PUBLIC_MESSAGE_MAX_CHARS in packages/api chat/service.ts.
+  var MAX_MESSAGE_CHARS = 4000;
+
   var state = {
     open: false,
     loading: false,
+    overLimit: false,
     escalated: false,
     offline: typeof navigator !== "undefined" && !navigator.onLine,
     agent: null,
@@ -196,7 +200,13 @@
 
   function updateStatusBanner() {
     if (!statusEl) return;
-    if (state.offline) {
+    if (state.overLimit) {
+      statusEl.textContent =
+        "Message is too long. The limit is " +
+        MAX_MESSAGE_CHARS +
+        " characters.";
+      statusEl.className = "rw-status show";
+    } else if (state.offline) {
       statusEl.textContent =
         "You appear offline. Reconnecting automatically when back online.";
       statusEl.className = "rw-status show";
@@ -298,17 +308,12 @@
 
   async function sendChatMessage(text) {
     var trimmed = (text || "").trim();
-    if (!trimmed || state.loading) return;
+    if (!trimmed || state.loading || trimmed.length > MAX_MESSAGE_CHARS) return;
 
     var userEntry = { role: "user", content: trimmed };
     var assistantEntry = { role: "assistant", content: "" };
-    var priorForPayload = state.messages.map(function (m) {
-      return {
-        role: m.role === "user" ? "user" : "assistant",
-        content: m.content,
-      };
-    });
-    priorForPayload.push({ role: "user", content: trimmed });
+    // The server keeps the conversation history; send only the new turn.
+    var payloadMessages = [{ role: "user", content: trimmed }];
 
     state.messages.push(userEntry);
     state.messages.push(assistantEntry);
@@ -338,7 +343,7 @@
             conversationId: state.conversationId || undefined,
             visitorId: getOrCreateVisitorId(),
             channel: "widget",
-            messages: priorForPayload,
+            messages: payloadMessages,
           }),
         },
       );
@@ -417,7 +422,7 @@
       }
     } finally {
       state.loading = false;
-      if (sendBtn) sendBtn.disabled = false;
+      if (sendBtn) sendBtn.disabled = state.overLimit;
     }
   }
 
@@ -497,11 +502,19 @@
     sendBtn.type = "submit";
     sendBtn.className = "rw-send";
     sendBtn.textContent = "Send";
+    inputEl.addEventListener("input", function () {
+      var over = inputEl.value.trim().length > MAX_MESSAGE_CHARS;
+      if (over === state.overLimit) return;
+      state.overLimit = over;
+      sendBtn.disabled = state.loading || over;
+      updateStatusBanner();
+    });
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       if (state.loading) return;
       var val = inputEl.value.trim();
-      if (!val) return;
+      // Keep an over-limit draft editable instead of sending it.
+      if (!val || val.length > MAX_MESSAGE_CHARS) return;
       inputEl.value = "";
       void sendChatMessage(val);
     });
