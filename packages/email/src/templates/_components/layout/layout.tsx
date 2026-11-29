@@ -10,9 +10,9 @@ import { Header } from "./header";
 
 import type { PropsWithChildren } from "react";
 
-// Env validation can be skipped (seed, CI), so an old or missing theme name
-// must not crash: fall back to the only theme.
-const variables = (themes[env.EMAIL_THEME] ?? themes.wasil)[ThemeMode.LIGHT];
+// One theme only. Reading it directly (not via env.EMAIL_THEME) keeps a stale or
+// unvalidated value from crashing every email at import.
+const variables = themes.wasil[ThemeMode.LIGHT];
 const colors = mapValues(variables, ([l, c, h, alpha]) =>
   formatHex(
     oklch({
