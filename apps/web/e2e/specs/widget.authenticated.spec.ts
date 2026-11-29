@@ -1,13 +1,16 @@
 import { expect, test } from "@playwright/test";
+import { createServer } from "node:http";
 
 import { DashboardPage } from "../pages/dashboard.page";
 
 import type { Page } from "@playwright/test";
+import type { AddressInfo } from "node:net";
 
 /**
  * The embed contract from the Deploy tab, on a cross-origin host page with
- * hostile global CSS. The host is 127.0.0.1 (a different origin from the app
- * on localhost, both loopback), added to the agent's allowed domains. Without
+ * hostile global CSS, served by a real server on 127.0.0.1 (a different origin
+ * from the app on localhost; both loopback, so no local-network permission
+ * prompt) and added to the agent's allowed domains. Without
  * a model provider or knowledge the server streams the agent's grounded
  * refusal, which is a real stored reply.
  */
@@ -21,6 +24,7 @@ test("embedded widget opens in Arabic, right-to-left, and answers", async ({
   const slug = await dashboard.createOrganization(`E2E Widget ${runId}`);
   const origin = new URL(page.url()).origin;
   const orgId = await organizationId(page, slug);
+  let hostServer: ReturnType<typeof createServer> | undefined;
 
   try {
     const created = await page.request.post(
@@ -38,26 +42,26 @@ test("embedded widget opens in Arabic, right-to-left, and answers", async ({
     );
     expect(published.ok()).toBe(true);
 
-    const appUrl = new URL(origin);
-    const hostOrigin = `${appUrl.protocol}//127.0.0.1:${appUrl.port || "80"}`;
+    const html = `<!doctype html><html lang="ar"><head><meta charset="utf-8">
+<style>* { all: unset; font-size: 40px !important; } body { direction: ltr; }</style>
+</head><body><p>Host page</p>
+<script src="${origin}/widget.js" data-agent-id="${agent.id}" data-theme="light" defer></script>
+</body></html>`;
+    hostServer = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(html);
+    });
+    const server = hostServer;
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const hostOrigin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const domain = await page.request.post(
       `/api/organizations/${orgId}/agents/${agent.id}/domains`,
       { data: { domain: new URL(hostOrigin).host }, headers: { origin } },
     );
     expect(domain.status()).toBe(201);
-
-    const hostUrl = `${hostOrigin}/e2e-widget-host`;
-    await page.route(hostUrl, (route) =>
-      route.fulfill({
-        contentType: "text/html; charset=utf-8",
-        body: `<!doctype html><html lang="ar"><head><meta charset="utf-8">
-<style>* { all: unset; font-size: 40px !important; } body { direction: ltr; }</style>
-</head><body><p>Host page</p>
-<script src="${origin}/widget.js" data-agent-id="${agent.id}" data-theme="light" defer></script>
-</body></html>`,
-      }),
-    );
-    await page.goto(hostUrl);
+    await page.goto(`${hostOrigin}/`);
 
     const launcher = page.getByRole("button", { name: "افتح المحادثة" });
     await expect(launcher).toBeVisible({ timeout: 15_000 });
@@ -111,6 +115,7 @@ test("embedded widget opens in Arabic, right-to-left, and answers", async ({
     await expect(dialog).toBeHidden();
     await expect(launcher).toBeFocused();
   } finally {
+    hostServer?.close();
     await page.request
       .post("/api/auth/organization/delete", {
         data: { organizationId: orgId },

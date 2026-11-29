@@ -688,6 +688,8 @@ function boot() {
         showError(kind, canRetry ? () => void send(text, userMsg) : undefined);
       };
       setBusy(true);
+      // Stored before this turn: recovery must not match an older, identical question.
+      const storedBefore = new Set(messages.map((m) => m.id));
       let reply = null as Msg | null;
       try {
         let res: Response;
@@ -757,25 +759,28 @@ function boot() {
         if (!complete) broken = true;
         cancelAnimationFrame(frame);
         if (reply) render(reply);
-        setBusy(false);
+        // Still busy while reconciling, so a second send cannot interleave.
+        typing.hidden = true;
         const added = (await sync(true)) ?? [];
         // This turn's stored answer, whichever read (this one or a poll) fetched it.
         const turn = messages.findLastIndex(
-          (m) => m.id && m.role === "user" && m.text === text,
+          (m) =>
+            m.id &&
+            !storedBefore.has(m.id) &&
+            m.role === "user" &&
+            m.text === text,
         );
         const answer =
           turn === -1
             ? undefined
             : messages.slice(turn + 1).find((m) => m.id && m.role !== "user");
-        const others = added.filter((m) => m.role === "human" && m !== answer);
-        if (broken && !answer) {
+        const done = reply && !broken ? reply : answer;
+        const others = added.filter((m) => m.role === "human" && m !== done);
+        if (!done) {
           // No stored answer to this turn: offer to send it again.
           fail("network");
-          announce(others);
-        } else {
-          const done = reply && !broken ? reply : answer;
-          announce(done ? [done, ...others] : others);
         }
+        announce(done ? [done, ...others] : others);
         schedulePoll(true);
       } finally {
         if (busy) setBusy(false);
