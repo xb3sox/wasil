@@ -11,12 +11,16 @@ import { logger } from "@workspace/shared/logger";
 import { BillingProvider } from "../types";
 import { fetchInvoice, fetchPayment, MoyasarNotFoundError } from "./api";
 
-import type { BillingPaymentEvent } from "../types";
+import type {
+  BillingPaymentEvent,
+  BillingTx,
+  PaymentEventCallback,
+} from "../types";
 import type { MoyasarInvoice, MoyasarPayment } from "./api";
 import type { SelectPaymentAttempt } from "@workspace/db/schema";
 
 type AttemptStatus = SelectPaymentAttempt["status"];
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Tx = BillingTx;
 
 type Outcome = "paid" | "failed" | "refunded" | "voided";
 
@@ -28,7 +32,11 @@ type Outcome = "paid" | "failed" | "refunded" | "voided";
 const toOutcome = (payment: MoyasarPayment): Outcome | null => {
   switch (payment.status) {
     case "paid":
-      return (payment.refunded ?? 0) > 0 ? "refunded" : "paid";
+      if (payment.refunded === 0) return "paid";
+      // A refund amount, or a missing/malformed one, never grants.
+      return typeof payment.refunded === "number" && payment.refunded > 0
+        ? "refunded"
+        : null;
     case "failed":
     case "expired":
       return "failed";
@@ -89,7 +97,8 @@ const decide = (
 
   if (
     attempt.status === decision.next &&
-    attempt.providerPaymentId === paymentId
+    attempt.providerPaymentId === paymentId &&
+    attempt.failureReason === decision.reason
   ) {
     return null;
   }
@@ -224,21 +233,79 @@ const activate = async (
   return { orderId: null, subscriptionId: row?.id ?? null };
 };
 
-const transition = (
-  attemptId: string,
-  outcome: Outcome,
-  payment: MoyasarPayment,
-  mismatch: string | null,
-) =>
-  db.transaction(async (tx) => {
+const fetchInvoiceOrEmpty = async (id: string): Promise<MoyasarInvoice> => {
+  try {
+    return await fetchInvoice(id);
+  } catch (error) {
+    if (!(error instanceof MoyasarNotFoundError)) throw error;
+    return { id: "", status: "", amount: -1, currency: "" };
+  }
+};
+
+/**
+ * Applies one authenticated webhook. Nothing from the webhook body is trusted
+ * beyond the payment id: status, amount, currency and invoice come from
+ * Moyasar's API with our secret key, fetched again while the attempt row is
+ * locked so concurrent deliveries for one invoice act on the latest state in
+ * order. The audit callback runs in the same transaction: if it fails,
+ * nothing commits and Moyasar's retry redelivers the event.
+ */
+export const processPayment = async (
+  paymentId: string,
+  onPaymentEvent?: PaymentEventCallback,
+) => {
+  let routing: MoyasarPayment;
+  try {
+    routing = await fetchPayment(paymentId);
+  } catch (error) {
+    if (error instanceof MoyasarNotFoundError) {
+      logger.warn(`[moyasar] payment ${paymentId} not found, ignoring`);
+      return;
+    }
+    throw error;
+  }
+  const invoiceId = routing.invoice_id;
+  if (!invoiceId) return;
+
+  const [target] = await db
+    .select({ id: paymentAttempt.id })
+    .from(paymentAttempt)
+    .where(
+      and(
+        eq(paymentAttempt.provider, BillingProvider.MOYASAR),
+        eq(paymentAttempt.providerInvoiceId, invoiceId),
+      ),
+    );
+  if (!target) {
+    logger.warn(`[moyasar] payment ${paymentId} has no checkout, ignoring`);
+    return;
+  }
+
+  await db.transaction(async (tx) => {
     const [attempt] = await tx
       .select()
       .from(paymentAttempt)
-      .where(eq(paymentAttempt.id, attemptId))
+      .where(eq(paymentAttempt.id, target.id))
       .for("update");
-    if (!attempt) return null;
+    if (!attempt) return;
+
+    const payment = await fetchPayment(paymentId);
+    const outcome = toOutcome(payment);
+    if (!outcome || payment.invoice_id !== invoiceId) {
+      logger.info(`[moyasar] payment ${paymentId}: nothing to record`);
+      return;
+    }
+    const invoice = await fetchInvoiceOrEmpty(invoiceId);
+    const mismatch = findMismatch(attempt, payment, invoice);
+    if (mismatch) {
+      logger.warn(`[moyasar] payment ${payment.id} failed check: ${mismatch}`);
+    }
+
     const decision = decide(attempt, outcome, payment.id, mismatch);
-    if (!decision) return null;
+    if (!decision) {
+      logger.info(`[moyasar] payment ${payment.id}: no change (${outcome})`);
+      return;
+    }
 
     const paidAt = new Date();
     const links =
@@ -257,76 +324,21 @@ const transition = (
       })
       .where(eq(paymentAttempt.id, attempt.id));
 
-    return { attempt, decision };
-  });
+    logger.info(`[moyasar] attempt ${attempt.id} -> ${decision.next}`);
 
-/**
- * Applies one authenticated webhook. Nothing from the webhook body is trusted
- * beyond the payment id: status, amount, currency and invoice come from
- * Moyasar's API with our secret key.
- */
-export const processPayment = async (
-  paymentId: string,
-  onPaymentEvent?: (event: BillingPaymentEvent) => Promise<void> | void,
-) => {
-  let payment: MoyasarPayment;
-  try {
-    payment = await fetchPayment(paymentId);
-  } catch (error) {
-    if (error instanceof MoyasarNotFoundError) {
-      logger.warn(`[moyasar] payment ${paymentId} not found, ignoring`);
-      return;
-    }
-    throw error;
-  }
-
-  const outcome = toOutcome(payment);
-  if (!outcome || !payment.invoice_id) return;
-
-  const [attempt] = await db
-    .select()
-    .from(paymentAttempt)
-    .where(
-      and(
-        eq(paymentAttempt.provider, BillingProvider.MOYASAR),
-        eq(paymentAttempt.providerInvoiceId, payment.invoice_id),
-      ),
+    await onPaymentEvent?.(
+      {
+        type: decision.type,
+        provider: BillingProvider.MOYASAR,
+        referenceId: attempt.referenceId,
+        attemptId: attempt.id,
+        paymentId: payment.id,
+        variantId: attempt.variantId,
+        amount: payment.amount,
+        currency: payment.currency,
+        ...(decision.reason ? { reason: decision.reason } : {}),
+      },
+      tx,
     );
-  if (!attempt) {
-    logger.warn(`[moyasar] payment ${payment.id} has no checkout, ignoring`);
-    return;
-  }
-
-  let invoice: MoyasarInvoice;
-  try {
-    invoice = await fetchInvoice(payment.invoice_id);
-  } catch (error) {
-    if (!(error instanceof MoyasarNotFoundError)) throw error;
-    invoice = { id: "", status: "", amount: -1, currency: "" };
-  }
-
-  const mismatch = findMismatch(attempt, payment, invoice);
-  if (mismatch) {
-    logger.warn(`[moyasar] payment ${payment.id} failed check: ${mismatch}`);
-  }
-
-  const result = await transition(attempt.id, outcome, payment, mismatch);
-  if (!result) {
-    logger.info(`[moyasar] payment ${payment.id}: no change (${outcome})`);
-    return;
-  }
-  const { decision } = result;
-  logger.info(`[moyasar] attempt ${attempt.id} -> ${decision.next}`);
-
-  await onPaymentEvent?.({
-    type: decision.type,
-    provider: BillingProvider.MOYASAR,
-    referenceId: attempt.referenceId,
-    attemptId: attempt.id,
-    paymentId: payment.id,
-    variantId: attempt.variantId,
-    amount: payment.amount,
-    currency: payment.currency,
-    ...(decision.reason ? { reason: decision.reason } : {}),
   });
 };

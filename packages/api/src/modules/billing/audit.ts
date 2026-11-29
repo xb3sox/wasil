@@ -5,44 +5,60 @@ import { logger } from "@workspace/shared/logger";
 
 import { recordAuditEvent } from "../audit/service";
 
-import type { RecordAuditEventInput } from "../audit/service";
-import type { BillingPaymentEvent } from "@workspace/billing-web/server";
+import type { AuditTx, RecordAuditEventInput } from "../audit/service";
+import type {
+  BillingPaymentEvent,
+  BillingTx,
+} from "@workspace/billing-web/server";
+
+type BillingAuditInput = Omit<RecordAuditEventInput, "workspaceId"> & {
+  referenceId: string;
+};
 
 /**
  * The audit trail is workspace-scoped, so billing for a personal (user)
- * reference is logged but not audited. A failed audit write never undoes a
- * committed payment state change.
+ * reference is logged but not audited.
  */
-export const recordBillingAudit = async (
-  input: Omit<RecordAuditEventInput, "workspaceId"> & { referenceId: string },
-) => {
+const writeBillingAudit = async (input: BillingAuditInput, tx: AuditTx) => {
   const { referenceId, ...event } = input;
+  const [workspace] = await tx
+    .select({ id: organization.id })
+    .from(organization)
+    .where(eq(organization.id, referenceId))
+    .limit(1);
+  if (!workspace) return;
+  await recordAuditEvent({ ...event, workspaceId: workspace.id }, tx);
+};
+
+/** Checkout creation: best effort, the provider checkout already exists. */
+export const recordBillingAudit = async (input: BillingAuditInput) => {
   try {
-    const [workspace] = await db
-      .select({ id: organization.id })
-      .from(organization)
-      .where(eq(organization.id, referenceId))
-      .limit(1);
-    if (!workspace) return;
-    await recordAuditEvent({ ...event, workspaceId: workspace.id });
+    await db.transaction((tx) => writeBillingAudit(input, tx));
   } catch (error) {
     logger.error(`[billing] audit ${input.action} failed: ${String(error)}`);
   }
 };
 
-export const auditPaymentEvent = (event: BillingPaymentEvent) =>
-  recordBillingAudit({
-    referenceId: event.referenceId,
-    actorType: "webhook",
-    action: `billing.${event.type}`,
-    resourceType: "payment_attempt",
-    resourceId: event.attemptId,
-    diff: {
-      provider: event.provider,
-      paymentId: event.paymentId,
-      variantId: event.variantId,
-      amount: event.amount,
-      currency: event.currency,
-      ...(event.reason ? { reason: event.reason } : {}),
+/**
+ * Payment state changes: written in the payment's own transaction, so a
+ * failed audit write rolls the change back and the webhook is retried.
+ */
+export const auditPaymentEvent = (event: BillingPaymentEvent, tx: BillingTx) =>
+  writeBillingAudit(
+    {
+      referenceId: event.referenceId,
+      actorType: "webhook",
+      action: `billing.${event.type}`,
+      resourceType: "payment_attempt",
+      resourceId: event.attemptId,
+      diff: {
+        provider: event.provider,
+        paymentId: event.paymentId,
+        variantId: event.variantId,
+        amount: event.amount,
+        currency: event.currency,
+        ...(event.reason ? { reason: event.reason } : {}),
+      },
     },
-  });
+    tx,
+  );

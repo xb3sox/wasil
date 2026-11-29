@@ -67,7 +67,8 @@ vi.mock("@workspace/billing", async (importOriginal) => {
 });
 
 const { appRouter } = await import("../index");
-const { addInterval } = await import("@workspace/billing-web/moyasar");
+const { addInterval, strategy: moyasar } =
+  await import("@workspace/billing-web/moyasar");
 const { preset } = await import("@workspace/billing-web/moyasar/env");
 
 const ORIGIN = "http://localhost:3000";
@@ -566,9 +567,53 @@ describe("moyasar webhook", () => {
     const referenceId = await createOrg(owner, "capture");
     const attempt = await startCheckout(owner, referenceId);
     const payment = sim.pay(attempt.providerInvoiceId!, { status: "captured" });
-    await webhook(payment.id, "payment_captured");
+    // A paid event whose re-fetch says captured must not grant.
+    await webhook(payment.id, "payment_paid");
     expect((await attemptById(attempt.id)).status).toBe("pending");
     expect(await subscriptionsOf(referenceId)).toHaveLength(0);
+  });
+
+  it("never grants when the refunded amount is missing", async () => {
+    const referenceId = await createOrg(owner, "norefund");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!, {
+      refunded: undefined,
+    });
+    await webhook(payment.id);
+    expect((await attemptById(attempt.id)).status).toBe("pending");
+  });
+
+  it("rolls the activation back when the audit write fails", async () => {
+    const referenceId = await createOrg(owner, "auditfail");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!);
+    const request = () =>
+      new Request(`${ORIGIN}/api/billing/webhook/moyasar`, {
+        method: "POST",
+        body: JSON.stringify({
+          id: crypto.randomUUID(),
+          type: "payment_paid",
+          secret_token: SECRET,
+          data: { id: payment.id },
+        }),
+      });
+
+    await expect(
+      moyasar.webhookHandler(request(), {
+        onPaymentEvent: () => {
+          throw new Error("audit store down");
+        },
+      }),
+    ).rejects.toThrow("audit store down");
+    expect((await attemptById(attempt.id)).status).toBe("pending");
+    expect(await subscriptionsOf(referenceId)).toHaveLength(0);
+
+    // Moyasar's retry then lands normally.
+    expect((await webhook(payment.id)).status).toBe(200);
+    expect((await attemptById(attempt.id)).status).toBe("paid");
+    expect(
+      await auditsOf(referenceId, "billing.payment.confirmed"),
+    ).toHaveLength(1);
   });
 
   it("answers webhook verification without touching any payment", async () => {

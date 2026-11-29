@@ -1,6 +1,6 @@
 import { strategy } from "./providers";
 
-export type { BillingPaymentEvent } from "./providers/types";
+export type { BillingPaymentEvent, BillingTx } from "./providers/types";
 
 export const {
   webhookHandler,

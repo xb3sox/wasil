@@ -1,6 +1,19 @@
 import { GetUsagePayload } from "../schema/usage";
 
 import type { CheckoutPayload, GetBillingPortalPayload } from "../schema";
+import type { db } from "@workspace/db/server";
+
+/** The transaction a payment state change commits in. */
+export type BillingTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Runs inside the payment's transaction: throwing rolls the state change
+ * back, so the provider retries and the event is never lost.
+ */
+export type PaymentEventCallback = (
+  event: BillingPaymentEvent,
+  tx: BillingTx,
+) => Promise<void> | void;
 
 export interface BillingUser {
   id: string;
@@ -37,7 +50,7 @@ export interface WebhookCallbacks {
   onSubscriptionUpdated?: (subscriptionId: string) => Promise<void> | void;
   onSubscriptionDeleted?: (subscriptionId: string) => Promise<void> | void;
   onEvent?: (event: unknown) => Promise<void> | void;
-  onPaymentEvent?: (event: BillingPaymentEvent) => Promise<void> | void;
+  onPaymentEvent?: PaymentEventCallback;
 }
 
 export interface BillingProviderStrategy {
