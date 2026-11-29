@@ -43,9 +43,15 @@ jobs:
 
       - name: 🧹 No starter-kit residue
         run: |
-          if grep -rIiE 'turbostarter|\$1M startup' packages/i18n/src/translations apps/web/src/modules/marketing; then
-            echo "::error::TurboStarter demo copy found in customer-facing translations/marketing"
+          set +e
+          grep -rIiE 'turbostarter|\$1M startup' packages/i18n/src/translations packages/email/src/templates apps/web/src/modules/marketing
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::TurboStarter demo copy found in customer-facing translations/emails/marketing"
             exit 1
+          elif [ "$rc" -ne 1 ]; then
+            echo "::error::residue scan failed (grep exit $rc)"
+            exit "$rc"
           fi
 
       - name: 🐘 Start services
