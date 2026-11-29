@@ -156,6 +156,18 @@ and per issue.
   green end-to-end; s3 leg executed-in-CI (no endpoint in sandbox).
 
 ### Changed
+- **CI blocker precisely diagnosed — account billing, not code (ISSUE-036):**
+  token-authenticated API inspection (2026-11-29) shows workflows trigger on
+  every push but **every CI job dies at runner start** ("recent account
+  payments have failed or your spending limit needs to be increased") —
+  34/34 CI runs failed with zero steps executed, and **CI has never been
+  green on this repo**. The 15 green runs are Dependabot's GitHub-hosted
+  jobs (free tier), proving the workflow file itself is fine. BLK-4
+  re-scoped from "allowance exhausted" to the exact billing failure with
+  the single owner action (Billing & plans → fix payment / raise limit →
+  re-run latest CI on main; merge draft PR #15 first to cut minute spend).
+  Gate §1 + the 2026-11-29 re-run block record the diagnosis; verdict
+  unchanged: NO-GO.
 - **Readiness-gate re-run + mission reconciliation (ISSUE-036, @9b4afd6):**
   gate surface `docs/QUALITY_BASELINE.md` §6 re-verified post the
   014/015/107/027 wave (lint 0 errors · typecheck exit 0 · suite 693

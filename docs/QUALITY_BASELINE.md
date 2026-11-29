@@ -355,14 +355,16 @@ a false go is a failure.**
 files, 693 passed / 2 todo) · `/api/health` 200 · readiness 6/10 mandatory
 gates · verdict: NO-GO.**
 
-- [ ] **1. CI green incl. build (ISSUE-004)** — ⬜ BLOCKED BY ALLOWANCE: repo
-  now lives on GitHub (`xb3sox/wasil`, main pushed through 9b4afd6) and
-  `ci.yml` is in place (i18n → lint → typecheck → build → perf:budget →
-  Sentry sourcemaps → artifacts; test; e2e-smoke 12 Phase-A targets;
-  BUN 1.3.14 pinned) — but the **shared GitHub Actions allowance is
-  exhausted**, so no run can execute. Draft PR #15 (`nox/ci-minute-savings`,
-  3 jobs → 1 runner with shared install/build) waits for the allowance to
-  restore. First green run on main is the validator; local builds stay
+- [ ] **1. CI green incl. build (ISSUE-004)** — 🔴 BLOCKED BY ACCOUNT BILLING:
+  repo is on GitHub (`xb3sox/wasil`) and `ci.yml` triggers on every push
+  (i18n → lint → typecheck → build → perf:budget → Sentry sourcemaps →
+  artifacts; test; e2e-smoke 12 Phase-A targets; BUN 1.3.14 pinned) — but
+  **every CI run dies at runner start** with the platform billing error
+  ("payments failed or spending limit", 2026-11-29 API diagnosis: 34/34
+  failed, zero steps executed; Dependabot's GitHub-hosted runs pass 15/15 —
+  account billing, not the workflow). CI has never been green here. Fix:
+  Billing & plans → re-run latest on main; draft PR #15
+  (`nox/ci-minute-savings`, 3 jobs → 1 runner) cuts spend. Local builds stay
   banned (D18b).
 - [x] **2. Test suite green (ISSUE-031)** — §1 above.
 - [x] **3. Load-validate green (D18/D18b)** — Phase A 12 warm routes `A_fail=0`,
@@ -418,6 +420,18 @@ GATE-07 live-DSN drill + CI observation + container-level verification. None
 resolvable inside this sandbox; every sandbox-resolvable item is green with
 linked evidence. A no-go verdict with precise blockers is a successful
 completion of the gate.
+
+**Re-run 2026-11-29 @ 7e8e6cf (CI diagnosis, token-authenticated API):** the
+Actions allowance narrative is now precise — workflows trigger on every push
+but **every CI job dies at runner start** ("recent account payments have
+failed or your spending limit needs to be increased"). 34/34 CI runs failed
+with zero steps executed; the 15 green runs are Dependabot's GitHub-hosted
+jobs (free tier), proving the workflow file is fine — it is account billing.
+**CI has never been green on this repo.** Single unblocking action (account
+owner): GitHub Settings → Billing & plans → fix payment / raise limit →
+re-run latest CI on main; merge draft PR #15 first to cut spend. Verdict
+unchanged: **NO-GO** (BLK-1 critical + live PSP/WhatsApp/ZATCA/PDPL legs +
+GATE-07 drill + this billing block + container verification).
 
 **Re-run 2026-11-28 @ 9b4afd6 (post 014/015/107/027 wave):** verify exit 0
 (693 passed / 2 todo, 63 files) · lint 0 errors · typecheck exit 0 ·

@@ -87,11 +87,14 @@ grep -n "D1[0-9]\|D[1-9]" DECISIONS.md | tail -5   # ADR log current
       links or explicit red status per item. (2026-11-17: all 10 sections;
       verdict NO-GO with named blockers — honest red outcome.)
 - [ ] CI run (ISSUE-004) green incl. build on the gating commit.
-      *Repo is on GitHub now (xb3sox/wasil, main through 9b4afd6) with ci.yml
-      in place — but the shared GitHub Actions allowance is exhausted, so no
-      run can execute. Draft PR #15 (nox/ci-minute-savings: 3 jobs → 1 runner)
-      waits for the allowance. First green run on main is the validator;
-      checklist §1 records this explicitly.*
+      *2026-11-29 diagnosis (token-authenticated API): workflows trigger on
+      every push, but EVERY CI job dies at runner start — "recent account
+      payments have failed or your spending limit needs to be increased."
+      34/34 CI runs failed, zero steps executed; the 15 green runs are
+      Dependabot's GitHub-hosted jobs (free tier), proving it is account
+      billing, not the workflow. CI has NEVER been green on this repo. Owner
+      action: GitHub Settings → Billing & plans → fix payment / raise limit
+      → re-run latest CI on main; merge draft PR #15 first to cut spend.*
 - [x] `bun test` + load-validate green with output pasted.
       *verify exit 0 (371 passed / 2 todo) pasted in checklist §2 + EV-15-2;
       load-validate last green 1.35–1.57GB (D18a, EV-17-1) + perf:budget
