@@ -770,10 +770,12 @@ function boot() {
             m.role === "user" &&
             m.text === text,
         );
-        const answer =
-          turn === -1
-            ? undefined
-            : messages.slice(turn + 1).find((m) => m.id && m.role !== "user");
+        // Its answer comes before the next visitor turn (e.g. from another tab).
+        const after = turn === -1 ? [] : messages.slice(turn + 1);
+        const nextTurn = after.findIndex((m) => m.role === "user");
+        const answer = (
+          nextTurn === -1 ? after : after.slice(0, nextTurn)
+        ).find((m) => m.id && m.role !== "user");
         const done = reply && !broken ? reply : answer;
         const others = added.filter((m) => m.role === "human" && m !== done);
         if (!done) {
