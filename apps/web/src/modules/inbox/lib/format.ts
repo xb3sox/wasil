@@ -1,0 +1,62 @@
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** "5 minutes ago" for recent activity, a short date once it is a week old. */
+export function formatRelativeTime(
+  value: string | Date,
+  locale: string,
+  now: number = Date.now(),
+): string {
+  const date = new Date(value);
+  const seconds = Math.round((date.getTime() - now) / 1000);
+  const abs = Math.abs(seconds);
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+
+  if (abs < MINUTE) return rtf.format(0, "second");
+  if (abs < HOUR) return rtf.format(Math.round(seconds / MINUTE), "minute");
+  if (abs < DAY) return rtf.format(Math.round(seconds / HOUR), "hour");
+  if (abs < 7 * DAY) return rtf.format(Math.round(seconds / DAY), "day");
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+  }).format(date);
+}
+
+export function formatClock(value: string | Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+/** Local calendar-day key, used to place day separators in the thread. */
+export function dayKey(value: string | Date): string {
+  const d = new Date(value);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+/** "Today" / "Yesterday" in the UI language, otherwise a medium date. */
+export function formatDayLabel(
+  value: string | Date,
+  locale: string,
+  now: number = Date.now(),
+): string {
+  const date = new Date(value);
+  const days = Math.round(
+    (startOfDay(date.getTime()).getTime() - startOfDay(now).getTime()) /
+      (DAY * 1000),
+  );
+  if (days === 0 || days === -1) {
+    return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(
+      days,
+      "day",
+    );
+  }
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(date);
+}
+
+function startOfDay(ts: number): Date {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}

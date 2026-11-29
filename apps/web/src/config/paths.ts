@@ -60,6 +60,11 @@ const pathsConfig = {
         playground: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}/playground`,
       },
+      inbox: {
+        index: `${DASHBOARD_PREFIX}/${slug}/inbox`,
+        conversation: (conversationId: string) =>
+          `${DASHBOARD_PREFIX}/${slug}/inbox/${conversationId}`,
+      },
       settings: {
         index: `${DASHBOARD_PREFIX}/${slug}/settings`,
         billing: `${DASHBOARD_PREFIX}/${slug}/settings/billing`,

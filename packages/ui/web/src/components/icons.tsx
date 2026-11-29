@@ -1,5 +1,12 @@
 import {
   ArrowRight,
+  Inbox,
+  Mail,
+  Phone,
+  Bot,
+  StickyNote,
+  UserCheck,
+  Headset,
   LogIn,
   UserRound,
   SunMoon,
@@ -175,6 +182,13 @@ export const Icons = {
   TrendingUp,
   MoreHorizontal,
   Circle,
+  Inbox,
+  Mail,
+  Phone,
+  Bot,
+  StickyNote,
+  UserCheck,
+  Headset,
 };
 
 export type Icon = (typeof Icons)[keyof typeof Icons];

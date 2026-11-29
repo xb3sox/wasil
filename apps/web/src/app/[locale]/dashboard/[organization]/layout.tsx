@@ -42,6 +42,12 @@ const menu = ({
         icon: <Icons.Home />,
       },
       {
+        title: "inbox",
+        href: pathsConfig.dashboard.organization(slug).inbox.index,
+        icon: <Icons.Inbox />,
+        exact: false,
+      },
+      {
         title: "agents",
         href: pathsConfig.dashboard.organization(slug).agents.index,
         icon: <Icons.Brain />,

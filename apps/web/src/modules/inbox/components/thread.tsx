@@ -1,0 +1,301 @@
+"use client";
+
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
+
+import { useTranslation } from "@workspace/i18n";
+import { buttonVariants } from "@workspace/ui-web/button";
+import { Button } from "@workspace/ui-web/button";
+import { Marker, MarkerContent } from "@workspace/ui-web/marker";
+import { Skeleton } from "@workspace/ui-web/skeleton";
+
+import { inbox, InboxApiError } from "../lib/api";
+import { dayKey, formatDayLabel } from "../lib/format";
+import { useConversationActions } from "../lib/use-conversation-actions";
+import { Composer } from "./composer";
+import { MessageItem } from "./message-item";
+import { Notice } from "./notice";
+import { ThreadHeader } from "./thread-header";
+
+import type { InboxMessage } from "../lib/types";
+
+const STICK_TO_BOTTOM_PX = 96;
+
+export function Thread({
+  organizationId,
+  conversationId,
+  currentUserId,
+  backHref,
+}: {
+  organizationId: string;
+  conversationId: string;
+  currentUserId: string | undefined;
+  backHref: string;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const conversationQuery = useQuery(
+    inbox.queries.conversation(organizationId, conversationId),
+  );
+  const messagesQuery = useInfiniteQuery(
+    inbox.queries.messages(organizationId, conversationId),
+  );
+  const { action, assign, markRead, send } = useConversationActions({
+    organizationId,
+    conversationId,
+  });
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+  const restoreFrom = useRef<{ height: number; top: number } | null>(null);
+
+  // Pages come newest first; each page is oldest-to-newest. Polling can make
+  // pages overlap briefly, so de-duplicate by id.
+  const messages = useMemo(() => {
+    const seen = new Set<string>();
+    const out: InboxMessage[] = [];
+    for (const page of [...(messagesQuery.data?.pages ?? [])].reverse()) {
+      for (const message of page.messages) {
+        if (seen.has(message.id)) continue;
+        seen.add(message.id);
+        out.push(message);
+      }
+    }
+    return out;
+  }, [messagesQuery.data]);
+
+  const conversation = conversationQuery.data?.conversation;
+  const unread = conversation?.unreadCount ?? 0;
+
+  // Opening a conversation reads it, and so does a visitor message that
+  // arrives while it is open. One attempt per unread value: a failing request
+  // must not turn into a retry loop.
+  const lastReadAttempt = useRef(0);
+  useEffect(() => {
+    if (unread === 0) {
+      lastReadAttempt.current = 0;
+      return;
+    }
+    if (!messagesQuery.isSuccess || unread === lastReadAttempt.current) return;
+    lastReadAttempt.current = unread;
+    markRead.mutate({ organizationId, conversationId });
+  }, [
+    unread,
+    messagesQuery.isSuccess,
+    markRead,
+    organizationId,
+    conversationId,
+  ]);
+
+  // On a narrow screen the list is hidden once a thread opens, so focus would
+  // fall back to the page. Move it to the thread title instead. On wide
+  // screens the list stays visible and keeps focus for arrow-key browsing.
+  const focusTitle = useCallback((node: HTMLHeadingElement | null) => {
+    const narrow = !window.matchMedia("(min-width: 1024px)").matches;
+    if (node && (narrow || document.activeElement === document.body)) {
+      node.focus({ preventScroll: true });
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !conversation || messages.length === 0) return;
+    if (restoreFrom.current) {
+      // Older messages were prepended: keep what the agent was reading in place.
+      el.scrollTop =
+        el.scrollHeight - restoreFrom.current.height + restoreFrom.current.top;
+      restoreFrom.current = null;
+    } else if (stickToBottom.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, conversation]);
+
+  const loadOlder = () => {
+    const el = scrollRef.current;
+    if (el)
+      restoreFrom.current = { height: el.scrollHeight, top: el.scrollTop };
+    void messagesQuery.fetchNextPage();
+  };
+
+  if (conversationQuery.isError) {
+    const notFound =
+      conversationQuery.error instanceof InboxApiError &&
+      conversationQuery.error.status === 404;
+    return (
+      <div className="flex flex-1 flex-col">
+        <Notice
+          title={
+            notFound ? t("inbox.thread.notFoundTitle") : t("inbox.thread.error")
+          }
+          description={
+            notFound ? t("inbox.thread.notFoundDescription") : undefined
+          }
+          action={
+            notFound ? (
+              <Link
+                href={backHref}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                {t("inbox.back")}
+              </Link>
+            ) : (
+              <Button
+                variant="outline"
+                onClick={() => void conversationQuery.refetch()}
+              >
+                {t("inbox.retry")}
+              </Button>
+            )
+          }
+        />
+      </div>
+    );
+  }
+
+  if (!conversation) {
+    return <ThreadSkeleton label={t("inbox.thread.label")} />;
+  }
+
+  const busy = action.isPending || assign.isPending;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ThreadHeader
+        conversation={conversation}
+        currentUserId={currentUserId}
+        backHref={backHref}
+        busy={busy}
+        titleRef={focusTitle}
+        onAction={(name) =>
+          action.mutate({ organizationId, conversationId, action: name })
+        }
+        onAssignMe={() =>
+          currentUserId
+            ? assign.mutate({
+                organizationId,
+                conversationId,
+                userId: currentUserId,
+              })
+            : undefined
+        }
+      />
+
+      <div
+        ref={scrollRef}
+        role="log"
+        aria-label={t("inbox.thread.label")}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stickToBottom.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight <
+            STICK_TO_BOTTOM_PX;
+        }}
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+      >
+        {messagesQuery.isError ? (
+          <Notice
+            title={t("inbox.thread.error")}
+            action={
+              <Button
+                variant="outline"
+                onClick={() => void messagesQuery.refetch()}
+              >
+                {t("inbox.retry")}
+              </Button>
+            }
+          />
+        ) : messagesQuery.isPending ? (
+          <MessagesSkeleton />
+        ) : (
+          <>
+            {messagesQuery.hasNextPage ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-center"
+                disabled={messagesQuery.isFetchingNextPage}
+                onClick={loadOlder}
+              >
+                {messagesQuery.isFetchingNextPage
+                  ? t("inbox.thread.loadingOlder")
+                  : t("inbox.thread.loadOlder")}
+              </Button>
+            ) : null}
+            {messages.length === 0 ? (
+              <Notice title={t("inbox.noMessages")} />
+            ) : null}
+            {messages.map((message, index) => {
+              const previous = messages[index - 1];
+              const newDay =
+                !previous ||
+                dayKey(previous.createdAt) !== dayKey(message.createdAt);
+              return (
+                <Fragment key={message.id}>
+                  {newDay ? (
+                    <Marker variant="separator">
+                      <MarkerContent>
+                        {formatDayLabel(message.createdAt, i18n.language)}
+                      </MarkerContent>
+                    </Marker>
+                  ) : null}
+                  <MessageItem
+                    message={message}
+                    currentUserId={currentUserId}
+                    assigneeId={conversation.assignee?.id}
+                    assigneeName={conversation.assignee?.name}
+                  />
+                </Fragment>
+              );
+            })}
+          </>
+        )}
+      </div>
+
+      <Composer
+        // A new conversation starts with an empty draft and reply mode.
+        key={conversationId}
+        status={conversation.status}
+        isSending={send.isPending}
+        onSend={({ content, internal }) =>
+          send.mutateAsync({
+            organizationId,
+            conversationId,
+            content,
+            internal,
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function ThreadSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="flex flex-1 flex-col">
+      <div className="flex flex-col gap-2 border-b p-3">
+        <Skeleton className="h-5 w-1/3" />
+        <Skeleton className="h-8 w-2/3" />
+      </div>
+      <div className="flex-1 p-4">
+        <MessagesSkeleton />
+      </div>
+    </div>
+  );
+}
+
+function MessagesSkeleton() {
+  return (
+    <div className="flex flex-col gap-4">
+      <Skeleton className="h-12 w-3/5" />
+      <Skeleton className="ms-auto h-16 w-1/2" />
+      <Skeleton className="h-10 w-2/5" />
+    </div>
+  );
+}
