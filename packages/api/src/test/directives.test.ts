@@ -80,7 +80,10 @@ describe("Issue #57: directive scrubber", () => {
     expect(scrubDirectives("Thanks!\n[[LE")).toBe("Thanks!\n");
     expect(scrubDirectives("Thanks!\n[[ESCAL")).toBe("Thanks!\n");
     expect(scrubDirectives("Hi [[LEAD Ahmed | 0501234567\nBye")).toBe("Hi Bye");
-    expect(scrubDirectives("Hi [[lead]] x\nBye")).toBe("Hi  x\nBye");
+    expect(scrubDirectives("Hi [[lead]] x\nBye")).toBe("Hi Bye");
+    expect(scrubDirectives("Hi [[ LEAD]] Ahmed | 0501234567\nBye")).toBe(
+      "Hi Bye",
+    );
     expect(scrubDirectives("Hi [[LEAD ]] Ahmed\nBye")).toBe("Hi Bye");
     expect(
       scrubDirectives(`Hi [[ESCALATE:${"X".repeat(80)}]] secret\nBye`),
@@ -190,6 +193,7 @@ describe("Issue #57: directive payloads", () => {
     expect(parseRequestedTime("2026-02-30T10:00", "Asia/Riyadh")).toBeNull();
     expect(parseRequestedTime("2026-12-02T25:00", "Asia/Riyadh")).toBeNull();
     expect(parseRequestedTime("2026-12-02T10:00+03:99", "UTC")).toBeNull();
+    expect(parseRequestedTime("2026-12-02T10:00+14:30", "UTC")).toBeNull();
     // Spring-forward gap: 01:30 does not exist in London on 2026-03-29.
     expect(parseRequestedTime("2026-03-29T01:30", "Europe/London")).toBeNull();
   });
@@ -229,6 +233,8 @@ describe("Issue #57: directive payloads", () => {
       ),
     ).toEqual(["0501234567", "+966507654321"]);
     expect(extractEmailCandidates("mail A@B.co, thanks")).toEqual(["a@b.co"]);
+    // Separate messages (joined by newlines) never stitch into one number.
+    expect(extractPhoneCandidates("code 123\n4567 is fine")).toEqual([]);
   });
 
   it("normalizes phones", () => {

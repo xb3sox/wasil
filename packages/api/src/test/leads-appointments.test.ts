@@ -388,7 +388,8 @@ describe("Issue #57: chat directives", () => {
       .select()
       .from(contact)
       .where(eq(contact.id, convRow!.contactId!));
-    expect(contactRow).toMatchObject({ phone: "0501234567", name: "Ahmed" });
+    // The self-reported phone stays on the lead, never on a contact.
+    expect(contactRow).toMatchObject({ phone: null, name: "Ahmed" });
 
     expect(await notificationsFor(leads[0]!.id)).toHaveLength(1);
     const [audit] = await db
@@ -631,6 +632,12 @@ describe("Issue #57: chat directives", () => {
       const conv2 = await seedConversation();
       await turn(conv2.id, "what is the weather?", ["Sunny\n[[ESCALATE]]"]);
       expect(spy.prompts).toHaveLength(1); // model not called
+      const conv3 = await seedConversation();
+      await turn(conv3.id, "أبي أحجز موعد بكرة الساعة ٤", [
+        "تم إرسال طلبك\n[[APPT]] | 2026-12-02T16:00:00+03:00 | بكرة الساعة ٤",
+      ]);
+      expect(spy.prompts).toHaveLength(2);
+      expect(await rowsFor(appointmentRequest, conv3.id)).toHaveLength(1);
       const [refused] = await agentMessages(conv2.id);
       expect(refused!.isRefusal).toBe(true);
     } finally {

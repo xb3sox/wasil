@@ -626,6 +626,18 @@ export const widgetRouter = new Hono()
       const normalizedEmail = body.email.toLowerCase();
 
       const { savedLead, isUpdate } = await db.transaction(async (tx) => {
+        // Same lock as the chat turn's lead capture: serialises the two
+        // writers so a conversation never gets two leads for one visitor.
+        await tx
+          .select({ id: conversation.id })
+          .from(conversation)
+          .where(
+            and(
+              eq(conversation.id, conv.id),
+              eq(conversation.workspaceId, found.workspaceId),
+            ),
+          )
+          .for("update");
         const [existingLead] = await tx
           .select()
           .from(lead)

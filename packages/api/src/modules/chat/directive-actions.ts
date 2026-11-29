@@ -40,6 +40,8 @@ export interface DirectiveOutcome {
   simulated?: boolean;
 }
 
+const digitsOf = (value: string) => value.replace(/\D/g, "");
+
 /**
  * Keeps only lead fields the visitor actually wrote. Phone and email must
  * match a complete number / address from the visitor's messages, and the
@@ -58,13 +60,16 @@ export function leadFieldsFromVisitor(
     kept.name = lead.name;
   }
   if (lead.phone) {
-    const leadDigits = lead.phone.replace(/\D/g, "");
+    const leadDigits = digitsOf(lead.phone);
     // Same trailing 9 digits: "+966501234567" matches a typed "0501234567".
-    kept.phone = extractPhoneCandidates(visitorText).find((candidate) => {
-      const digits = candidate.replace(/\D/g, "");
-      const n = Math.min(9, digits.length, leadDigits.length);
-      return n >= 7 && digits.slice(-n) === leadDigits.slice(-n);
-    });
+    const candidates = extractPhoneCandidates(visitorText);
+    kept.phone =
+      candidates.find((candidate) => digitsOf(candidate) === leadDigits) ??
+      candidates.find((candidate) => {
+        const digits = digitsOf(candidate);
+        const n = Math.min(9, digits.length, leadDigits.length);
+        return n >= 7 && digits.slice(-n) === leadDigits.slice(-n);
+      });
     if (!kept.phone) delete kept.phone;
   }
   if (lead.email && extractEmailCandidates(visitorText).includes(lead.email)) {

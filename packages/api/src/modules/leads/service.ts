@@ -125,8 +125,9 @@ export async function assertVerifiedMember(
  * sender's verified number at ingest), else a NEW contact for this
  * conversation. A self-reported phone or email from an anonymous visitor is
  * never trusted to link the conversation to an existing contact (that would
- * let anyone attach their thread to somebody else's record); the phone is
- * stored on the new contact only when no other contact holds it. Merging
+ * let anyone attach their thread to somebody else's record), and an
+ * unverified phone is never put on a contact either (channel ingest such as
+ * WhatsApp resolves contacts by phone): it stays on the lead. Merging
  * contacts is a staff decision. Runs in the caller's transaction.
  */
 export async function findOrCreateConversationContact(
@@ -137,7 +138,6 @@ export async function findOrCreateConversationContact(
     visitorId: string;
     channel: ChannelValue;
     name?: string;
-    phone?: string;
     email?: string;
   },
 ): Promise<{ id: string; phone: string | null }> {
@@ -191,22 +191,16 @@ export async function findOrCreateConversationContact(
     }
   }
 
-  const values = {
-    workspaceId: input.workspaceId,
-    name: input.name,
-    email: input.email,
-    visitorId: input.visitorId,
-    channel: input.channel,
-  };
-  let [created] = input.phone
-    ? await tx
-        .insert(contact)
-        .values({ ...values, phone: input.phone })
-        .onConflictDoNothing({ target: [contact.workspaceId, contact.phone] })
-        .returning(select)
-    : [];
-  // The phone belongs to another contact: keep it on the lead only.
-  created ??= (await tx.insert(contact).values(values).returning(select))[0];
+  const [created] = await tx
+    .insert(contact)
+    .values({
+      workspaceId: input.workspaceId,
+      name: input.name,
+      email: input.email,
+      visitorId: input.visitorId,
+      channel: input.channel,
+    })
+    .returning(select);
   if (!created) throw new Error("Contact could not be created");
 
   await tx
@@ -250,7 +244,8 @@ export async function captureLeadFromDirective(
     conversationId: input.conversationId,
     visitorId: input.visitorId,
     channel: input.channel,
-    ...fields,
+    name: fields.name,
+    email: fields.email,
   });
 
   const [existing] = await tx

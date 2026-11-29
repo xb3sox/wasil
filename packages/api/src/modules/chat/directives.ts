@@ -40,7 +40,9 @@ const DIRECTIVE_KEYWORDS = ["LEAD", "APPT", "ESCALATE"];
  * Bracket content that is (or was cut off while becoming) a directive:
  * starts with a keyword, or is a non-empty prefix of one ("LE", "ESCAL").
  */
-function looksLikeDirective(content: string): boolean {
+function looksLikeDirective(raw: string): boolean {
+  // Case- and leading-space-insensitive: "[[ lead]]" is still a directive.
+  const content = raw.trimStart().toUpperCase();
   return DIRECTIVE_KEYWORDS.some(
     (k) =>
       content.startsWith(k) || (content.length > 0 && k.startsWith(content)),
@@ -208,9 +210,13 @@ export function normalizePhone(raw: string): string | null {
   return /^\+?\d{7,20}$/.test(compact) ? compact : null;
 }
 
-/** Every phone-number-shaped run in free text, normalized. */
+/**
+ * Every phone-number-shaped run in free text, normalized. A number never
+ * spans lines, so separate visitor messages (joined by newlines) cannot be
+ * stitched into one.
+ */
 export function extractPhoneCandidates(text: string): string[] {
-  const matches = toAsciiDigits(text).match(/\+?\d[\d\s\-().]{5,22}\d/g) ?? [];
+  const matches = toAsciiDigits(text).match(/\+?\d[\d \t\-().]{5,22}\d/g) ?? [];
   return matches
     .filter((m) => !/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/.test(m.trim())) // dates
     .map((m) => normalizePhone(m))
@@ -231,6 +237,18 @@ export function containsContactDetails(text: string): boolean {
     extractPhoneCandidates(text).length > 0 ||
     extractEmailCandidates(text).length > 0
   );
+}
+
+// Booking or "talk to a person" requests, English and Arabic.
+const ACTION_INTENT_RE =
+  /\b(appointments?|book(ing)?|schedule|reserv(e|ation)|human|person|representative|real agent|live agent|staff)\b|موعد|مواعيد|حجز|احجز|أحجز|موظف|شخص|إنسان|انسان|بشري|خدمة العملاء/i;
+
+/**
+ * A turn the directives exist for (contact details, a booking, a handoff
+ * request): it must reach the model even when retrieval found nothing.
+ */
+export function isDirectiveTurn(text: string): boolean {
+  return containsContactDetails(text) || ACTION_INTENT_RE.test(text);
 }
 
 const EMAIL_RE = /^[^\s@|]{1,64}@[^\s@|]{1,190}\.[^\s@|]{2,63}$/;
@@ -323,8 +341,8 @@ export function parseRequestedTime(raw: string, timeZone: string): Date | null {
     const digits = zone.slice(1).replace(":", "");
     const offsetHours = Number(digits.slice(0, 2));
     const offsetMinutes = Number(digits.slice(2));
-    if (offsetHours > 14 || offsetMinutes > 59) return null;
     const offsetMin = offsetHours * 60 + offsetMinutes;
+    if (offsetMinutes > 59 || offsetMin > 14 * 60) return null;
     return new Date(wall - sign * offsetMin * 60_000);
   }
   try {
