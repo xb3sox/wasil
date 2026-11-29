@@ -982,6 +982,35 @@ export const agentsRouter = new Hono()
       return c.json({ domains });
     },
   )
+  .get(
+    "/:agentId/widget-activity",
+    (c, next) =>
+      enforceMembership({
+        organizationId: c.req.param("id") ?? "",
+      })(c, next),
+    async (c) => {
+      const workspaceId = c.req.param("id") ?? "";
+      const agentId = c.req.param("agentId") ?? "";
+      const found = await assertAgentInWorkspace(workspaceId, agentId);
+
+      // Derived from existing rows: the widget does not record the embedding
+      // origin, so the last widget conversation is the only honest signal.
+      const [latest] = await db
+        .select({ createdAt: conversation.createdAt })
+        .from(conversation)
+        .where(
+          and(
+            eq(conversation.workspaceId, workspaceId),
+            eq(conversation.agentId, found.id),
+            eq(conversation.channel, "widget"),
+          ),
+        )
+        .orderBy(desc(conversation.createdAt))
+        .limit(1);
+
+      return c.json({ lastConversationAt: latest?.createdAt ?? null });
+    },
+  )
   .post(
     "/:agentId/domains",
     (c, next) =>
