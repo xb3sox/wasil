@@ -1,0 +1,185 @@
+/**
+ * Security headers and the per-request CSP. Pure functions (no imports) so
+ * both `next.config.ts` and `proxy.ts` can use them and tests can pin them.
+ */
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * The hosted chat page (`/[locale]/chat/[slug]` and
+ * `/[locale]/chat/[workspace]/[agent]`) is the only page other sites may
+ * frame. The unprefixed form is included because it redirects to the
+ * prefixed one inside the same frame.
+ */
+export const isEmbeddablePath = (
+  pathname: string,
+  locales: readonly string[],
+) => {
+  const match = /^(?:\/([^/]+))?\/chat\/[^/]+(?:\/[^/]+)?\/?$/.exec(pathname);
+  return !!match && (match[1] === undefined || locales.includes(match[1]));
+};
+
+/**
+ * `headers()` source for a static `X-Frame-Options: DENY` on exactly what
+ * the proxy matcher skips (static files, `/static`, `/_next`, bare `/api`,
+ * and the HTML 404s Next renders for them), except `/api/...`, where the API
+ * sets its own. Keep it in sync with `config.matcher` in proxy.ts (a test
+ * checks they never overlap or leave a gap).
+ */
+export const FRAME_DENY_SOURCE =
+  "/:path((?!api/)(?:(?:api|static|_next).*|.*[.](?:js|css|map|json|txt|xml|webmanifest|ico|png|jpe?g|gif|svg|webp|avif|woff2?)$))";
+
+const GOOGLE_GSI = "https://accounts.google.com/gsi/";
+
+const origin = (value: string | undefined) => {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Placeholder values such as `<your-client-id>` count as unset. */
+const isSet = (value: string | undefined) =>
+  !!value?.trim() && !value.trim().startsWith("<");
+
+export const isGoogleOneTapEnabled = (env: Env) =>
+  isSet(env.NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID);
+
+/**
+ * S3 origins the browser talks to: presigned PUT/GET URLs use the endpoint
+ * itself (path style), public avatar URLs use `<bucket>.<endpoint host>`
+ * (see packages/storage s3 `getPublicUrl`).
+ */
+const storageOrigins = (env: Env) => {
+  const endpoint = origin(env.S3_ENDPOINT);
+  if (!endpoint) return [];
+  const url = new URL(endpoint);
+  const bucket = env.S3_BUCKET?.trim();
+  return bucket && /^[a-z0-9.-]+$/.test(bucket)
+    ? [endpoint, `${url.protocol}//${bucket}.${url.host}`]
+    : [endpoint];
+};
+
+const unique = (values: (string | null | false | undefined)[]) => [
+  ...new Set(values.filter((value): value is string => !!value)),
+];
+
+interface CspOptions {
+  readonly nonce: string;
+  readonly isDev: boolean;
+  /** Hosted chat: any site may frame it. Everything else: nobody. */
+  readonly embeddable: boolean;
+  readonly env: Env;
+}
+
+export const buildCsp = ({ nonce, isDev, embeddable, env }: CspOptions) => {
+  const oneTap = isGoogleOneTapEnabled(env);
+  const storage = storageOrigins(env);
+
+  const img = unique([
+    ...storage,
+    // Social sign-in stores the provider avatar URL on the user.
+    isSet(env.GOOGLE_CLIENT_ID) && "https://*.googleusercontent.com",
+    isSet(env.GITHUB_CLIENT_ID) && "https://avatars.githubusercontent.com",
+    // Seeded dev users (packages/auth seed) use generated avatars.
+    isDev && "https://avatar.vercel.sh",
+  ]);
+
+  const connect = unique([
+    ...storage,
+    isSet(env.NEXT_PUBLIC_POSTHOG_KEY) &&
+      origin(env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com"),
+    origin(env.NEXT_PUBLIC_SENTRY_DSN),
+    origin(env.NEXT_PUBLIC_C15T_BACKEND_URL),
+    oneTap && GOOGLE_GSI,
+  ]);
+
+  const directives: [string, ...string[]][] = [
+    ["default-src", "'self'"],
+    // 'strict-dynamic' lets nonced scripts load their chunks (and One Tap's
+    // gsi/client); host allowlists are ignored under it, so none are listed.
+    // React needs eval only in development.
+    [
+      "script-src",
+      "'self'",
+      `'nonce-${nonce}'`,
+      "'strict-dynamic'",
+      ...(isDev ? ["'unsafe-eval'"] : []),
+    ],
+    // Inline styles stay allowed: Radix/motion/sonner and the consent banner
+    // set `style` attributes and inject <style> tags without a nonce. A nonce
+    // here would make browsers ignore 'unsafe-inline'. Scripts stay strict.
+    ["style-src", "'self'", "'unsafe-inline'", ...(oneTap ? [GOOGLE_GSI] : [])],
+    ["img-src", "'self'", "data:", "blob:", ...img],
+    ["font-src", "'self'", "data:"],
+    ["connect-src", "'self'", ...connect],
+    ["frame-src", "'self'", ...(oneTap ? [GOOGLE_GSI] : [])],
+    ["object-src", "'none'"],
+    ["base-uri", "'self'"],
+    ["form-action", "'self'"],
+    // The allowed-domains list lives per agent in the database; the proxy
+    // does not query it, so the hosted chat page is framable by any site.
+    ["frame-ancestors", embeddable ? "*" : "'none'"],
+    ...(isDev ? [] : [["upgrade-insecure-requests"] as [string]]),
+  ];
+
+  return directives.map((parts) => parts.join(" ")).join("; ");
+};
+
+export const createNonce = () => {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes));
+};
+
+/** Headers for every response (set in next.config.ts `headers()`). */
+export const getSecurityHeaders = ({
+  isProduction,
+  env,
+}: {
+  isProduction: boolean;
+  env: Env;
+}) => [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  {
+    key: "Permissions-Policy",
+    value: [
+      "camera=()",
+      "microphone=()",
+      "geolocation=()",
+      "payment=()",
+      "usb=()",
+      "serial=()",
+      "hid=()",
+      "midi=()",
+      "magnetometer=()",
+      "gyroscope=()",
+      "accelerometer=()",
+      "display-capture=()",
+      "browsing-topics=()",
+    ].join(", "),
+  },
+  // Google One Tap runs in ux_mode "popup" (better-auth default) and its
+  // popup fallback needs to talk back to the opener; 'same-origin' would cut
+  // it off. Without One Tap every sign-in is a full-page redirect.
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: isGoogleOneTapEnabled(env)
+      ? "same-origin-allow-popups"
+      : "same-origin",
+  },
+  ...(isProduction
+    ? [
+        {
+          key: "Strict-Transport-Security",
+          value: "max-age=31536000; includeSubDomains",
+        },
+      ]
+    : []),
+];

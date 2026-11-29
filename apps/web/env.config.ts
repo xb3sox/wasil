@@ -21,6 +21,8 @@ export default defineEnv({
    */
   server: {
     CONTACT_EMAIL: z.email(),
+    /** Send the CSP as Report-Only (rollout escape hatch). Default enforces. */
+    CSP_REPORT_ONLY: castStringToBool.optional().default(false),
   },
 
   /**

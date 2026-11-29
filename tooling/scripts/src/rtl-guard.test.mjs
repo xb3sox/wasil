@@ -5,7 +5,7 @@ import { findPhysicalClasses, scan } from "./rtl-guard.mjs";
 
 const hits = (line) => findPhysicalClasses(line);
 
-test("catches physical-direction utilities, with simple variants and modifiers", () => {
+await test("catches physical-direction utilities, with simple variants and modifiers", () => {
   assert.deepEqual(hits('className="pl-4"'), ["pl-4"]);
   assert.deepEqual(hits('cn("flex md:mr-2", cond && "-ml-1")'), [
     "md:mr-2",
@@ -27,7 +27,7 @@ test("catches physical-direction utilities, with simple variants and modifiers",
   ]);
 });
 
-test("ignores logical utilities and unrelated words", () => {
+await test("ignores logical utilities and unrelated words", () => {
   for (const line of [
     '"ps-4 pe-2 ms-auto me-1 text-start text-end border-s rounded-e start-0 end-3"',
     '"translate-y-1 translate-x-0 space-x-2 inset-x-0 apply"',
@@ -39,12 +39,12 @@ test("ignores logical utilities and unrelated words", () => {
   }
 });
 
-test("ignores rtl:/ltr: variants and @utility definitions", () => {
+await test("ignores rtl:/ltr: variants and @utility definitions", () => {
   assert.deepEqual(hits('"rtl:translate-x-1/2 ltr:ml-2"'), []);
   assert.deepEqual(hits("@utility slide-in-from-left {"), []);
 });
 
-test("skips any token touching a bracket or an escape (false negative by design)", () => {
+await test("skips any token touching a bracket or an escape (false negative by design)", () => {
   for (const line of [
     '"[button,a]:pl-4"',
     '"[&>svg]:pl-2 data-[x=y]:ml-auto has-[>a]:pr-2"',
@@ -62,7 +62,7 @@ test("skips any token touching a bracket or an escape (false negative by design)
   }
 });
 
-test("allowlist silences matching entries and reports stale ones", () => {
+await test("allowlist silences matching entries and reports stale ones", () => {
   const { violations } = scan({ allowlist: [] });
   assert.ok(
     violations.length > 0,

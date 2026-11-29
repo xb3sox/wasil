@@ -12,21 +12,21 @@ Nothing was run in a browser and no builds or tests were executed for this audit
 
 ## Top findings
 
-| ID | Sev | Finding | Checked by Codex |
-|---|---|---|---|
-| BASE-01 | P0 | Production boots without an AI key and silently serves fake embeddings and canned answers | confirmed |
-| BASE-02 | P0 | Public chat accepts client-supplied history (up to 49 forged turns, ~100k tokens per request) | confirmed |
-| BASE-03 | P0 | Rate limits live in process memory: per instance, reset on deploy | confirmed |
-| UX-01 / PORT-03 | P0 | No Arabic, no RTL, Latin-only fonts, ~110 physical-direction classes | confirmed |
-| UX-02 | P0 | TurboStarter sales dialog and demo content reach customers | confirmed |
-| UX-03 | P0 | Template orange theme; primary button contrast 3.51:1 (AA needs 4.5:1) | confirmed |
-| UX-04 | P0 | No embed snippet in the UI; Arabic agent names produce an empty slug | confirmed (knowledge UI is PDF-only, but the API already supports text and website) |
-| PORT-01 | P0 | No built-in staff inbox; handoff only through one global Chatwoot account | confirmed |
-| PORT-02 | P0 | Old wasil WhatsApp is inbound-only; the send leg must be built | confirmed |
-| PORT-04 | P0 | No Moyasar provider in the billing package | confirmed |
-| PORT-05 | P0 | ZATCA is a QR encoder plus stubs; no invoice entity or numbering | confirmed |
-| MKT-01 | P0 | Arabic has no own URL, no hreflang; one canonical for both languages | confirmed |
-| MKT-03 | P0 | Privacy and terms are one draft paragraph; no refund, DPA, sub-processor or security page | not re-checked |
+| ID              | Sev | Finding                                                                                       | Checked by Codex                                                                    |
+| --------------- | --- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| BASE-01         | P0  | Production boots without an AI key and silently serves fake embeddings and canned answers     | confirmed                                                                           |
+| BASE-02         | P0  | Public chat accepts client-supplied history (up to 49 forged turns, ~100k tokens per request) | confirmed                                                                           |
+| BASE-03         | P0  | Rate limits live in process memory: per instance, reset on deploy                             | confirmed                                                                           |
+| UX-01 / PORT-03 | P0  | No Arabic, no RTL, Latin-only fonts, ~110 physical-direction classes                          | confirmed                                                                           |
+| UX-02           | P0  | TurboStarter sales dialog and demo content reach customers                                    | confirmed                                                                           |
+| UX-03           | P0  | Template orange theme; primary button contrast 3.51:1 (AA needs 4.5:1)                        | confirmed                                                                           |
+| UX-04           | P0  | No embed snippet in the UI; Arabic agent names produce an empty slug                          | confirmed (knowledge UI is PDF-only, but the API already supports text and website) |
+| PORT-01         | P0  | No built-in staff inbox; handoff only through one global Chatwoot account                     | confirmed                                                                           |
+| PORT-02         | P0  | Old wasil WhatsApp is inbound-only; the send leg must be built                                | confirmed                                                                           |
+| PORT-04         | P0  | No Moyasar provider in the billing package                                                    | confirmed                                                                           |
+| PORT-05         | P0  | ZATCA is a QR encoder plus stubs; no invoice entity or numbering                              | confirmed                                                                           |
+| MKT-01          | P0  | Arabic has no own URL, no hreflang; one canonical for both languages                          | confirmed                                                                           |
+| MKT-03          | P0  | Privacy and terms are one draft paragraph; no refund, DPA, sub-processor or security page     | not re-checked                                                                      |
 
 Also important (P1): anonymous sign-in always on server-side, no CSP or security headers, type errors ignored in the build, full-text search hard-coded to English, aborted streams never billed, crawl and PDF parsing inside API requests, worker can loop under memory pressure.
 
