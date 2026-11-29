@@ -855,6 +855,16 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect(deliveryErrorOf(row)?.code).toBe("delivery_unconfirmed");
       expect((await jobRow(seeded.jobId)).status).toBe("failed");
       expect(fake.calls).toHaveLength(1);
+      // It may have reached the customer: no casual re-send.
+      const refused = await json<{ code: string }>(
+        call(
+          ownerA,
+          "POST",
+          `${inboxPath(orgA, seeded.conversationId)}/messages/${seeded.messageId}/retry`,
+        ),
+        409,
+      );
+      expect(refused.code).toBe("message.delivery_unconfirmed");
 
       await postSigned(
         statusPayload(connA.phoneNumberId, [
@@ -1138,6 +1148,57 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect((await jobRow(seeded.jobId)).status).toBe("done");
     });
 
+    it("an old attempt's provider result never settles a newer attempt", async () => {
+      const seeded = await seedOutbound({
+        workspaceId: orgA,
+        agentId: agentA,
+        connectionId: connA.id,
+      });
+      const retryPath = `${inboxPath(orgA, seeded.conversationId)}/messages/${seeded.messageId}/retry`;
+      const second = countingProvider(() => ({
+        ok: false,
+        kind: "ambiguous",
+        code: "timeout",
+        message: "timed out",
+      }));
+      const slowFirst: WhatsAppProvider = {
+        name: "simulator",
+        async sendText(input) {
+          // While attempt 1 is in flight: Meta fails it, staff retry, and
+          // attempt 2 is claimed and left in flight.
+          await postSigned(
+            statusPayload(connA.phoneNumberId, [
+              {
+                id: `wamid.old.${RUN_ID}.${nextSeq()}`,
+                status: "failed",
+                callbackData: input.callbackData,
+                errors: [{ code: 131026, title: "Undeliverable" }],
+              },
+            ]),
+            SECRET_A,
+          );
+          await json(call(ownerA, "POST", retryPath), 200);
+          const attempt2 = await processNextWhatsAppSendJob(using(second), {
+            workspaceId: orgA,
+            jobId: seeded.jobId,
+          });
+          expect(attempt2?.result).toBe("unconfirmed");
+          return { ok: true, providerMessageId: `wamid.stale.${RUN_ID}` };
+        },
+      };
+      const attempt1 = await processNextWhatsAppSendJob(using(slowFirst), {
+        workspaceId: orgA,
+        jobId: seeded.jobId,
+      });
+      expect(attempt1?.result).toBe("skipped");
+      expect(second.calls).toHaveLength(1);
+      expect(await messageRow(seeded.messageId)).toMatchObject({
+        deliveryStatus: "pending",
+        providerMessageId: null,
+      });
+      expect((await jobRow(seeded.jobId)).status).toBe("sending");
+    });
+
     it("a late status of an earlier attempt never settles a retried send", async () => {
       const seeded = await seedOutbound({
         workspaceId: orgA,
@@ -1281,6 +1342,47 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect(await sendOk(seeded)).toMatch(/^wamid\.sim\./);
       // Not failed any more: a second retry is refused.
       await json(call(ownerA, "POST", retryPath), 409);
+    });
+
+    it("re-sends an unconfirmed message only when the duplicate risk is accepted", async () => {
+      const seeded = await seedOutbound({
+        workspaceId: orgA,
+        agentId: agentA,
+        connectionId: connA.id,
+      });
+      await processNextWhatsAppSendJob(
+        using(
+          countingProvider(() => ({
+            ok: false,
+            kind: "ambiguous",
+            code: "timeout",
+            message: "timed out",
+          })),
+        ),
+        { workspaceId: orgA, jobId: seeded.jobId },
+      );
+      await sweepWhatsAppOutbox({ unconfirmedAfterMs: 0, workspaceId: orgA });
+      const retryPath = `${inboxPath(orgA, seeded.conversationId)}/messages/${seeded.messageId}/retry`;
+      await json(call(ownerA, "POST", retryPath, {}), 409);
+      await json(
+        call(ownerA, "POST", retryPath, { acceptDuplicateRisk: true }),
+        200,
+      );
+      const [audit] = await db
+        .select()
+        .from(auditEvent)
+        .where(
+          and(
+            eq(auditEvent.workspaceId, orgA),
+            eq(auditEvent.action, "conversation.retry_send"),
+            eq(auditEvent.resourceId, seeded.conversationId),
+          ),
+        );
+      expect(audit?.diff).toMatchObject({
+        previousError: "delivery_unconfirmed",
+        acceptDuplicateRisk: true,
+      });
+      expect(await sendOk(seeded)).toMatch(/^wamid\.sim\./);
     });
 
     it("refuses other tenants, non-failed and non-WhatsApp messages", async () => {

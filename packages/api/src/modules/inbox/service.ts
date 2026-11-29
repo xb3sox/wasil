@@ -835,12 +835,15 @@ export async function sendStaffReply(
 /**
  * Re-queues a failed WhatsApp send (agent or staff message) through the same
  * send entry point. Only `failed` outbound messages of a WhatsApp
- * conversation in the actor's workspace qualify; audited.
+ * conversation in the actor's workspace qualify; audited. A send whose
+ * outcome Meta never confirmed (`delivery_unconfirmed`) may have reached the
+ * customer, so it is re-sent only when the caller accepts that duplicate risk.
  */
 export async function retryMessageSend(
   actor: InboxActor,
   conversationId: string,
   messageId: string,
+  options: { acceptDuplicateRisk?: boolean } = {},
 ) {
   return db.transaction(async (tx) => {
     const row = await assertConversation(
@@ -890,6 +893,16 @@ export async function retryMessageSend(
         message: "Only failed WhatsApp replies can be re-sent",
       });
     }
+    if (
+      msg.errorCode === "delivery_unconfirmed" &&
+      options.acceptDuplicateRisk !== true
+    ) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "message.delivery_unconfirmed",
+        message:
+          "WhatsApp never confirmed this message; it may already have been delivered. Retry with acceptDuplicateRisk to send it again.",
+      });
+    }
 
     const [updated] = await tx
       .update(message)
@@ -909,7 +922,11 @@ export async function retryMessageSend(
       actor,
       "conversation.retry_send",
       conversationId,
-      { messageId, previousError: msg.errorCode },
+      {
+        messageId,
+        previousError: msg.errorCode,
+        acceptDuplicateRisk: options.acceptDuplicateRisk === true,
+      },
       tx,
     );
     return updated;

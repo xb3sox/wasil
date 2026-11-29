@@ -445,11 +445,13 @@ async function recordSendResult(
         and(
           eq(whatsappSendJob.id, send.jobId),
           eq(whatsappSendJob.status, "sending"),
+          // Same attempt only: a retry re-queued meanwhile has a new id.
+          eq(whatsappSendJob.callbackId, send.callbackId),
         ),
       )
       .limit(1)
       .for("update");
-    // Settled meanwhile (status webhook or sweeper): nothing to record.
+    // Settled or re-queued meanwhile (webhook, sweeper, retry): drop it.
     if (!job) return { ...base, result: "skipped" as const };
 
     if (result.ok) {
@@ -624,19 +626,17 @@ export async function sweepWhatsAppOutbox(
     update message m
     set delivery_status = 'failed',
         metadata = coalesce(m.metadata, '{}'::jsonb) || jsonb_build_object('deliveryError', ${JSON.stringify(expiredError)}::jsonb)
-    from conversation c
-    where c.id = m.conversation_id
-      and m.id in (
+    where m.id in (
         select m2.id from message m2
-        join conversation c2 on c2.id = m2.conversation_id
+        join conversation c on c.id = m2.conversation_id
         where m2.delivery_status = 'pending'
           and m2.sender_type in ('agent', 'human')
-          and c2.channel = 'whatsapp'
+          and c.channel = 'whatsapp'
           and m2.created_at <= ${beforeMs(BACKFILL_MAX_AGE_MS)}
           and not exists (select 1 from whatsapp_send_job j where j.message_id = m2.id)
+          ${wsFilter}
         limit ${SWEEP_BATCH}
       )
-      ${wsFilter}
     returning m.id
   `);
 

@@ -71,6 +71,10 @@ const messageBodySchema = z.object({
   content: z.string().trim().min(1).max(4000),
 });
 
+const retryBodySchema = z.object({
+  acceptDuplicateRisk: z.boolean().optional(),
+});
+
 const assignBodySchema = z.object({ userId: id.nullable() });
 
 const flagsBodySchema = z
@@ -190,14 +194,19 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
         201,
       ),
   )
-  .post(`${conversationPath}/messages/:messageId/retry`, member(), async (c) =>
-    c.json({
-      message: await retryMessageSend(
-        actorOf(c),
-        c.req.param("conversationId"),
-        c.req.param("messageId"),
-      ),
-    }),
+  .post(
+    `${conversationPath}/messages/:messageId/retry`,
+    member(),
+    validate("json", retryBodySchema),
+    async (c) =>
+      c.json({
+        message: await retryMessageSend(
+          actorOf(c),
+          c.req.param("conversationId"),
+          c.req.param("messageId"),
+          c.req.valid("json"),
+        ),
+      }),
   )
   .post(
     `${conversationPath}/notes`,
