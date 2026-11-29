@@ -23,6 +23,7 @@
     "test:projects": "vitest run",
     "test:projects:watch": "vitest --watch",
     "gen": "turbo gen",
+    "i18n:check": "node tooling/scripts/src/i18n-terms.mjs && pnpm --filter @workspace/i18n exec vitest run src/translations/parity.test.ts",
     "with-env": "dotenv -c --"
   },
   "devDependencies": {

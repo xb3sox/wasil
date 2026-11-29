@@ -1,6 +1,9 @@
 pre-commit:
   parallel: true
   commands:
+    i18n:
+      glob: "packages/i18n/src/translations/{ar,en}/*.json"
+      run: pnpm i18n:check
     format:
       run: pnpm format:fix {staged_files}
       stage_fixed: true

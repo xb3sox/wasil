@@ -44,6 +44,9 @@ jobs:
       - name: 🔀 RTL guard (no physical-direction classes)
         run: pnpm lint:rtl
 
+      - name: 🌐 Translation parity and glossary
+        run: pnpm i18n:check
+
       - name: 🧹 No starter-kit residue
         run: |
           set +e
