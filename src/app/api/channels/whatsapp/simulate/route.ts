@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { handleApiError, parseBody, jsonOk, HttpError } from "@/lib/server/http";
 import { requireAuth } from "@/lib/server/guard";
+import { isWhatsAppLiveConfigured } from "@/lib/server/config";
 import { runChatTurn, resolveWhatsAppConversation } from "@/lib/server/chat-engine";
 import { assertMessageQuota } from "@/lib/server/usage";
 import { rateLimit } from "@/lib/server/ratelimit";
@@ -28,6 +29,18 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAuth("ADMIN");
+    // ISSUE-030: the simulator is a NON-PRODUCTION surface. When live
+    // credentials are configured ("live" defined in exactly one place — the
+    // config slot the webhook verifies against), simulate must be unreachable:
+    // a spoofed inbound would otherwise inject unverified traffic into the
+    // live pipeline. Loud 403, never a silent fallback.
+    if (isWhatsAppLiveConfigured()) {
+      throw new HttpError(
+        API_ERROR_CODES.FORBIDDEN,
+        "المحاكاة معطّلة عند تهيئة بيانات اعتماد حقيقية — استخدم رقم اختبار معتمدًا من Meta",
+        403,
+      );
+    }
     // Full AI turn per call — a runaway client could burn the monthly quota in
     // seconds, so rate-limit per user like the other AI entry points.
     const rl = rateLimit(`sim:${ctx.userId}`, 10, 60_000);

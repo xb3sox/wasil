@@ -542,9 +542,17 @@ function WhatsappCard({ canAdmin, channelsQ }: { canAdmin: boolean; channelsQ: U
               ) : null}
             </div>
 
-            {/* Simulator */}
+            {/* Simulator — ISSUE-030: a NON-PRODUCTION surface, permanently
+                labeled as such. With live credentials configured, the API
+                refuses simulate outright (loud 403 — the toast carries the
+                reason); this badge keeps the truth visible pre-click. */}
             <div className="rounded-xl border p-4">
-              <h3 className="text-sm font-semibold">{t("ch.simulator")}</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-semibold">{t("ch.simulator")}</h3>
+                <Badge variant="outline" className="text-muted-foreground">
+                  {t("ch.simNonProd")}
+                </Badge>
+              </div>
               <p className="mb-3 mt-0.5 text-xs text-muted-foreground">{t("ch.simulatorSub")}</p>
               <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1.5">

@@ -209,6 +209,15 @@ export const S3_ACCESS_KEY_ID = env.S3_ACCESS_KEY_ID ?? "";
 export const S3_SECRET_ACCESS_KEY = env.S3_SECRET_ACCESS_KEY ?? "";
 
 /**
+ * ISSUE-030: "live WhatsApp" is defined in exactly ONE place — the same
+ * slot the webhook verifies against (WHATSAPP_APP_SECRET). The simulator
+ * reads this gate so a spoofed inbound can never enter a live pipeline.
+ */
+export function isWhatsAppLiveConfigured(): boolean {
+  return WHATSAPP_APP_SECRET.length > 0;
+}
+
+/**
  * Live Stripe billing gate: secret key + all three paid-plan prices configured.
  * Partial setups stay sandbox EXCEPT for the subscribe route, which treats a
  * present secret with a missing per-plan price as "plan not enabled for live

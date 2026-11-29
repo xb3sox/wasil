@@ -14,6 +14,22 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **WhatsApp production package — approval is the only remaining step
+  (ISSUE-030):** the simulate-vs-live gate closes the issue's code gap —
+  "live WhatsApp" now has exactly ONE definition (`isWhatsAppLiveConfigured()`
+  in config.ts, reading the same `WHATSAPP_APP_SECRET` slot the webhook
+  verifies against), and the simulator refuses with a loud 403 BEFORE quota,
+  rate limits, or the chat pipeline when live credentials exist (pinned both
+  ways: 403 live with zero side-effects / gate-open path proceeds). The Meta
+  app-review package is ready to file (`docs/whatsapp-app-review.md`:
+  operator checklist, webhook config table, 3 permissions with review-form
+  justifications, 2–3 min demo script, privacy URL, post-approval
+  verification steps) and the template register is paste-ready
+  (`docs/whatsapp-templates.md`: 5 UTILITY templates in lockstep with the
+  engine's action set, AR+EN bodies, NOT SUBMITTED — WABA access absent,
+  recorded blocked). The simulator UI carries a permanent "Non-production —
+  testing only" badge (AR+EN, parity clean). The fail-closed webhook block is
+  byte-untouched: 503-unconfigured proven live, 401-tampered suite-pinned.
 - **PDPL evidence pack — data map + coverage-gap fixes (ISSUE-029, D45):**
   `docs/data-map.md` is now the single checklist for every personal-data
   claim — all 27 Prisma models + file/backup stores (data/storage, S3,

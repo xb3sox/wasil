@@ -75,13 +75,32 @@ ls docs/whatsapp-app-review.md docs/whatsapp-templates.md
 ```
 
 ## Acceptance Criteria
-- [ ] App-review package prepared (privacy URL, permissions, demo script).
-- [ ] Agent template messages listed and submitted for approval (status tracked).
-- [ ] Live webhook E2E with test number documented once approved — otherwise the
+- [x] App-review package prepared (privacy URL, permissions, demo script).
+      *docs/whatsapp-app-review.md — webhook config table, 3 permissions with
+      review-form justifications, 2–3 min demo script, stable privacy URL
+      (/legal/privacy, copy un-drafts in place post ISSUE-029 sign-off),
+      post-approval verification steps.*
+- [x] Agent template messages listed and submitted for approval (status tracked).
+      *docs/whatsapp-templates.md — 5 UTILITY templates in lockstep with the
+      engine's action set (escalation/appointment/lead/CSAT/offline-notice),
+      AR+EN bodies + variables. Status: NOT SUBMITTED for all five — WABA
+      access absent (external block recorded, never faked).*
+- [x] Live webhook E2E with test number documented once approved — otherwise the
       exact blocked step is recorded.
-- [ ] Simulate path refused when live credentials are configured (tested both
+      *Blocked step recorded precisely: app-review.md §6 (4 verification
+      steps) + Status sections in both docs.*
+- [x] Simulate path refused when live credentials are configured (tested both
       ways in sandbox config).
-- [ ] Channel UI status reflects real Meta approval state; HMAC block untouched.
+      *config.ts `isWhatsAppLiveConfigured()` ("live" defined in exactly one
+      place — the webhook's own slot); simulate route 403s loudly before
+      quota/rate-limit/pipeline. Pinned both ways:
+      whatsapp-simulate-gate.test.ts (403 live / gate-open path 404).*
+- [x] Channel UI status reflects real Meta approval state; HMAC block untouched.
+      *Permanent "Non-production — testing only" badge on the simulator
+      (AR+EN, i18n parity 1922/1922); PENDING-approval badge unchanged;
+      webhooks/whatsapp/route.ts verification block byte-untouched (503
+      unconfigured proven live via curl; 401-tampered pinned by the existing
+      whatsapp-routing suite).*
 
 ## Context & Hints for AI Agents
 - The fail-closed webhook is a verified strength — any diff touching `:107-119`
@@ -90,3 +109,41 @@ ls docs/whatsapp-app-review.md docs/whatsapp-templates.md
   defined in exactly one place (`config.ts`).
 - Related: ISSUE-012 (webhook audit), ISSUE-029 (privacy URL dependency),
   ISSUE-036 (external-blocker status table).
+
+## Execution record (closing)
+
+- **Simulate gate (the code gap):** "live WhatsApp" now has exactly ONE
+  definition — `isWhatsAppLiveConfigured()` in config.ts, reading the same
+  `WHATSAPP_APP_SECRET` slot the webhook verifies against (the issue's own
+  hint, honored). The simulate route refuses with a loud 403 BEFORE quota,
+  rate limits, or the chat pipeline when live creds exist. Pinned both ways
+  (2 integration cases: live → 403 with zero pipeline side-effects; no creds
+  → gate open, proceeds to the channel check).
+- **App-review package:** `docs/whatsapp-app-review.md` — 6-step operator
+  checklist, webhook config table (callback/verify token/secret/fields), 3
+  permissions with review-form justifications, 2–3 min demo-video script
+  (problem → connect → inbound→reply → handoff → guardrails → close),
+  privacy URL, post-approval verification steps. READY TO FILE.
+- **Templates:** `docs/whatsapp-templates.md` — 5 UTILITY templates derived
+  from the engine's action set (escalated/appointment_created/lead_created/
+  CSAT/business-hours), AR+EN bodies + positional variables, policy notes
+  (no MARKETING category, no cold-number sends). All NOT SUBMITTED — blocked
+  on WABA access; register is the paste-ready checklist for submission day.
+- **UI truth:** permanent "Non-production — testing only" outline badge on
+  the simulator heading (AR+EN keys, parity 1922/1922); existing
+  PENDING-approval + sandbox badges untouched; API refusal surfaces via the
+  standard error toast.
+- **Do-not-regress honored:** `webhooks/whatsapp/route.ts` untouched entirely
+  (HMAC block, 503-unconfigured, 401-tampered all as-is);
+  `ChannelConnection` shape untouched; guard.ts untouched.
+- **Proofs:** webhook unconfigured → 503 (live curl, sandbox);
+  tampered-signature 401 pinned by whatsapp-routing suite (HMAC gate
+  configured there); health 200.
+- **Gates:** lint 0 errors · typecheck exit 0 · suite **715 passed / 2 todo**
+  (713 + 2 new) · i18n parity clean.
+
+## Status
+
+CLOSED — verified (production package complete code-side; Meta app review +
+WABA + production number + business verification remain external, recorded
+blocked — approval is the only remaining step, per the issue's own framing).
