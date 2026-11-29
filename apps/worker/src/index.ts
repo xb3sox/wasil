@@ -1,9 +1,17 @@
+import {
+  processNextWhatsAppSendJob,
+  sweepWhatsAppOutbox,
+} from "@workspace/api/whatsapp-outbox";
 import { claimAndProcessNextJob } from "@workspace/api/worker";
 import { and, eq, gte, inArray, lt } from "@workspace/db";
 import { dataSource, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
+import type {
+  WhatsAppOutboxDependencies,
+  WhatsAppSendOutcome,
+} from "@workspace/api/whatsapp-outbox";
 import type {
   IndexerDependencies,
   IngestionOutcome,
@@ -13,6 +21,7 @@ const MAX_ATTEMPTS = 3;
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAX_RSS_MB = 512;
+const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 
 export interface EnqueueIngestionJobInput {
   workspaceId: string;
@@ -169,6 +178,31 @@ export async function runWorkerTick(
   return { outcome, reaped };
 }
 
+/** Sends at most one due WhatsApp message. */
+export function runWhatsAppOutboxTick(
+  deps: WhatsAppOutboxDependencies = {},
+  options: JobQueueOptions = {},
+): Promise<WhatsAppSendOutcome | null> {
+  return processNextWhatsAppSendJob(deps, options);
+}
+
+/** Driver errors embed query parameters (phone numbers, message text). */
+function safeErrorSummary(error: unknown): { errorName: string } {
+  return { errorName: error instanceof Error ? error.name : "Error" };
+}
+
+/** Outbox backfill + unconfirmed-send sweep; failures are logged only. */
+async function sweepOutboxSafely(options: JobQueueOptions): Promise<void> {
+  try {
+    const swept = await sweepWhatsAppOutbox(options);
+    if (swept.enqueued + swept.expired + swept.unconfirmed > 0) {
+      logger.info(swept, "WhatsApp outbox swept");
+    }
+  } catch (error) {
+    logger.error(safeErrorSummary(error), "WhatsApp outbox sweep failed");
+  }
+}
+
 function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
@@ -184,17 +218,33 @@ function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+export interface WorkerLoopOptions {
+  pollIntervalMs?: number;
+  staleAfterMs?: number;
+  maxRssMb?: number;
+  maxIterations?: number;
+  workspaceId?: string;
+  signal?: AbortSignal;
+  deps?: IndexerDependencies;
+  whatsappDeps?: WhatsAppOutboxDependencies;
+  outboxSweepIntervalMs?: number;
+}
+
+/**
+ * Ingestion and the WhatsApp outbox run as two independent loops in one
+ * process, so slow or failing indexing never delays outbound replies.
+ */
 export async function startWorkerLoop(
-  options: {
-    pollIntervalMs?: number;
-    staleAfterMs?: number;
-    maxRssMb?: number;
-    maxIterations?: number;
-    workspaceId?: string;
-    signal?: AbortSignal;
-    deps?: IndexerDependencies;
-  } = {},
+  options: WorkerLoopOptions = {},
 ): Promise<{ processedCount: number }> {
+  const [ingested, sent] = await Promise.all([
+    runIngestionLoop(options),
+    runWhatsAppOutboxLoop(options),
+  ]);
+  return { processedCount: ingested + sent };
+}
+
+async function runIngestionLoop(options: WorkerLoopOptions): Promise<number> {
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
   const maxRssMb = options.maxRssMb ?? DEFAULT_MAX_RSS_MB;
@@ -236,5 +286,46 @@ export async function startWorkerLoop(
     await waitWithSignal(pollIntervalMs, options.signal);
   }
 
-  return { processedCount };
+  return processedCount;
+}
+
+async function runWhatsAppOutboxLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+  const sweepIntervalMs =
+    options.outboxSweepIntervalMs ?? DEFAULT_OUTBOX_SWEEP_INTERVAL_MS;
+  const scope = { workspaceId: options.workspaceId };
+  // First sweep at start: backfills messages left pending before a deploy.
+  let lastSweepAt = Number.NEGATIVE_INFINITY;
+  let processedCount = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    iterations += 1;
+
+    if (Date.now() - lastSweepAt >= sweepIntervalMs) {
+      lastSweepAt = Date.now();
+      await sweepOutboxSafely(scope);
+    }
+
+    try {
+      if (await runWhatsAppOutboxTick(options.whatsappDeps, scope)) {
+        processedCount += 1;
+        continue;
+      }
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "WhatsApp send job failed");
+    }
+
+    await waitWithSignal(pollIntervalMs, options.signal);
+  }
+
+  return processedCount;
 }

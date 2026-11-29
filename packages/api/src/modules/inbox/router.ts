@@ -34,6 +34,7 @@ import {
   markConversationRead,
   markNotificationsRead,
   removeConversationLabel,
+  retryMessageSend,
   sendStaffReply,
   updateCannedResponse,
   updateConversationFlags,
@@ -68,6 +69,10 @@ const readBodySchema = z.object({ throughMessageId: id });
 
 const messageBodySchema = z.object({
   content: z.string().trim().min(1).max(4000),
+});
+
+const retryBodySchema = z.object({
+  acceptDuplicateRisk: z.boolean().optional(),
 });
 
 const assignBodySchema = z.object({ userId: id.nullable() });
@@ -188,6 +193,20 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
         },
         201,
       ),
+  )
+  .post(
+    `${conversationPath}/messages/:messageId/retry`,
+    member(),
+    validate("json", retryBodySchema),
+    async (c) =>
+      c.json({
+        message: await retryMessageSend(
+          actorOf(c),
+          c.req.param("conversationId"),
+          c.req.param("messageId"),
+          c.req.valid("json"),
+        ),
+      }),
   )
   .post(
     `${conversationPath}/notes`,

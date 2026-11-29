@@ -31,4 +31,19 @@ describe("TRUSTED_PROXY_PROVIDER in production", () => {
   it("starts with an explicit provider, including none", async () => {
     await expect(loadLimiterWith("none")).resolves.toBeDefined();
   });
+
+  it("does not gate the worker's WhatsApp outbox (no HTTP limiter import)", async () => {
+    vi.resetModules();
+    vi.doMock("../env", () => ({
+      env: { NODE_ENV: NodeEnv.PRODUCTION, TRUSTED_PROXY_PROVIDER: undefined },
+    }));
+    vi.doMock("@workspace/shared/constants", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@workspace/shared/constants")>();
+      return { ...actual, envConfig: { skip: false } };
+    });
+    await expect(import("../modules/whatsapp/outbox")).resolves.toHaveProperty(
+      "processNextWhatsAppSendJob",
+    );
+  });
 });
