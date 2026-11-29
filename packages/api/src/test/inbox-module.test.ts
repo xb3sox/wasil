@@ -645,6 +645,7 @@ describe("Issue #55: inbox module", () => {
     // Wait until the assignment (holding the row lock) is blocked by the
     // webhook transaction; only then let the webhook insert its message.
     let blocked = false;
+    let settled: PromiseSettledResult<unknown>[] = [];
     try {
       for (let i = 0; i < 250 && !blocked; i++) {
         const [row] = await db.execute<{ waiting: number }>(
@@ -657,8 +658,9 @@ describe("Issue #55: inbox module", () => {
     } finally {
       // Never leave the audit lock held for later tests.
       release();
+      // Both transactions finish before any polling error propagates.
+      settled = await Promise.allSettled([webhook, assign]);
     }
-    const settled = await Promise.allSettled([webhook, assign]);
     expect(blocked).toBe(true);
     expect(settled.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
     const [row] = await db
