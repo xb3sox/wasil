@@ -54,6 +54,20 @@ export function Thread({
   });
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Last acknowledgement sent (newest id + unread count). Owned here, not by
+  // the list, so it survives the list remounting after a failed poll. Thread
+  // is keyed by conversation, so it resets when the conversation changes.
+  const lastAcknowledged = useRef<string | null>(null);
+  const { mutate: sendRead } = markRead;
+  const acknowledge = useCallback(
+    (throughMessageId: string, unread: number) => {
+      const key = `${throughMessageId}:${unread}`;
+      if (lastAcknowledged.current === key) return;
+      lastAcknowledged.current = key;
+      sendRead({ organizationId, conversationId, throughMessageId });
+    },
+    [sendRead, organizationId, conversationId],
+  );
   const stickToBottom = useRef(true);
   const restoreFrom = useRef<{ height: number; top: number } | null>(null);
 
@@ -219,9 +233,7 @@ export function Thread({
               <AcknowledgeRead
                 unread={conversation.unreadCount}
                 newestId={messages[messages.length - 1]!.id}
-                organizationId={organizationId}
-                conversationId={conversationId}
-                mutate={markRead.mutate}
+                acknowledge={acknowledge}
               />
             )}
             {messages.map((message, index) => {
@@ -302,24 +314,14 @@ function MessagesSkeleton() {
 function AcknowledgeRead({
   unread,
   newestId,
-  organizationId,
-  conversationId,
-  mutate,
+  acknowledge,
 }: {
   unread: number;
   newestId: string;
-  organizationId: string;
-  conversationId: string;
-  mutate: (input: {
-    organizationId: string;
-    conversationId: string;
-    throughMessageId: string;
-  }) => void;
+  acknowledge: (throughMessageId: string, unread: number) => void;
 }) {
   useEffect(() => {
-    if (unread > 0) {
-      mutate({ organizationId, conversationId, throughMessageId: newestId });
-    }
-  }, [unread, newestId, organizationId, conversationId, mutate]);
+    if (unread > 0) acknowledge(newestId, unread);
+  }, [unread, newestId, acknowledge]);
   return null;
 }
