@@ -354,5 +354,182 @@
     "errorNotFound": "هذه المحادثة لم تعد موجودة.",
     "errorInvalidAssignee": "لا يمكن إسناد هذه المحادثة إلى هذا الشخص.",
     "errorGeneric": "حدث خطأ ما. حاول مرة أخرى."
+  },
+  "records": {
+    "all": "الكل",
+    "agent": "الوكيل",
+    "allAgents": "كل الوكلاء",
+    "from": "من",
+    "to": "إلى",
+    "clearFilters": "مسح الفلاتر",
+    "retry": "إعادة المحاولة",
+    "loading": "جارٍ التحميل",
+    "loadMore": "عرض المزيد",
+    "loadingMore": "جارٍ التحميل...",
+    "notProvided": "غير متوفر",
+    "unassigned": "غير مسند",
+    "formerMember": "عضو سابق",
+    "assignedMember": "عضو مسند إليه",
+    "copyValue": "نسخ {{label}}",
+    "copied": "تم نسخ {{label}}",
+    "copyFailed": "تعذّر النسخ",
+    "cancel": "إلغاء",
+    "errorForbidden": "ليست لديك صلاحية لتنفيذ هذا الإجراء. وثّق بريدك الإلكتروني أو راجع مسؤول مساحة العمل.",
+    "errorConflict": "تغيّر هذا السجل قبل قليل وتم تحديث الصفحة. حاول مرة أخرى.",
+    "errorNotFound": "لم يعد هذا السجل موجوداً.",
+    "errorTimeRequired": "اختر التاريخ والوقت أولاً.",
+    "errorInvalidAssignee": "لا يمكن إسناد هذا العميل المحتمل إلى هذا الشخص.",
+    "errorIdentityRequired": "يجب أن يتوفر للعميل المحتمل اسم أو رقم جوال أو بريد إلكتروني.",
+    "errorGeneric": "حدث خطأ ما. حاول مرة أخرى."
+  },
+  "leads": {
+    "title": "العملاء المحتملون",
+    "description": "أشخاص تركوا بياناتهم أثناء محادثتهم مع وكيلك. تابعهم وحافظ على تحديث حالة كل عميل.",
+    "searchLabel": "البحث في العملاء المحتملين",
+    "searchPlaceholder": "ابحث بالاسم أو الجوال أو البريد",
+    "statusFilterLabel": "تصفية حسب الحالة",
+    "listError": "تعذّر تحميل العملاء المحتملين",
+    "loading": "جارٍ تحميل العملاء المحتملين",
+    "listLabel": "العملاء المحتملون",
+    "tableLabel": "العملاء المحتملون",
+    "emptyTitle": "لا يوجد عملاء محتملون بعد",
+    "emptyDescription": "يظهر العميل المحتمل هنا عندما يلتقط وكيلك اسم الزائر أو جواله أو بريده الإلكتروني أثناء المحادثة.",
+    "emptyFilteredTitle": "لا توجد نتائج مطابقة",
+    "emptyFilteredDescription": "جرّب تغيير الفلاتر أو كلمات البحث.",
+    "guest": "عميل بلا اسم",
+    "columns": {
+      "contact": "بيانات التواصل",
+      "sourceAgent": "المصدر والوكيل"
+    },
+    "fields": {
+      "name": "الاسم",
+      "status": "الحالة",
+      "assignee": "المسؤول",
+      "phone": "الجوال",
+      "email": "البريد الإلكتروني",
+      "company": "الشركة",
+      "interest": "الاهتمام",
+      "source": "المصدر",
+      "agent": "الوكيل",
+      "created": "تاريخ الإنشاء",
+      "updated": "آخر تحديث",
+      "notes": "ملاحظات"
+    },
+    "status": {
+      "new": "جديد",
+      "contacted": "تم التواصل",
+      "qualified": "مؤهَّل",
+      "converted": "تم التحويل",
+      "lost": "فرصة ضائعة"
+    },
+    "updated": {
+      "status": "تم تغيير الحالة إلى {{status}}",
+      "notes": "تم حفظ الملاحظات",
+      "assignee": "تم تحديث المسؤول"
+    },
+    "notesPlaceholder": "أضف ملاحظات لفريقك",
+    "saveNotes": "حفظ الملاحظات",
+    "openConversation": "فتح المحادثة في صندوق الوارد",
+    "detail": {
+      "label": "تفاصيل العميل المحتمل",
+      "error": "تعذّر تحميل هذا العميل المحتمل",
+      "notFound": "العميل المحتمل غير موجود",
+      "notFoundDescription": "ربما تم حذفه أو أن الرابط غير صحيح."
+    }
+  },
+  "appointments": {
+    "title": "المواعيد",
+    "description": "طلبات المواعيد التي سجّلها وكيلك في المحادثات. يبقى كل طلب طلباً حتى يؤكده فريقك.",
+    "statusFilterLabel": "تصفية حسب الحالة",
+    "listError": "تعذّر تحميل المواعيد",
+    "loading": "جارٍ تحميل المواعيد",
+    "emptyTitle": "لا توجد طلبات مواعيد بعد",
+    "emptyDescription": "عندما يطلب الزائر حجز موعد أثناء المحادثة، يسجّل وكيلك طلب موعد هنا ليؤكده فريقك.",
+    "emptyFilteredTitle": "لا توجد طلبات مطابقة",
+    "emptyFilteredDescription": "جرّب تغيير الفلاتر أو التواريخ.",
+    "status": {
+      "requested": "طلب جديد",
+      "confirmed": "مؤكد",
+      "rescheduled": "أُعيدت جدولته",
+      "rejected": "مرفوض",
+      "cancelled": "ملغي",
+      "completed": "مكتمل"
+    },
+    "groups": {
+      "upcoming": {
+        "title": "القادمة",
+        "description": "الأقرب موعداً أولاً."
+      },
+      "noTime": {
+        "title": "الوقت غير محدد",
+        "description": "لم يذكر الزائر وقتاً واضحاً. حدّد الوقت عند التأكيد أو أعد الجدولة."
+      },
+      "earlier": {
+        "title": "السابقة والمغلقة",
+        "description": "مواعيد انتهى وقتها وطلبات تمت معالجتها."
+      }
+    },
+    "kicker": {
+      "appointment": "موعد",
+      "request": "طلب موعد"
+    },
+    "untitledAppointment": "موعد",
+    "untitledRequest": "طلب موعد",
+    "timeNotSpecified": "الوقت غير محدد",
+    "timeKind": {
+      "confirmed": "الوقت المؤكد",
+      "requested": "الوقت المطلوب"
+    },
+    "visitorWrote": "كتب الزائر: «{{text}}»",
+    "received": "وصل {{time}}",
+    "actionsLabel": "إجراءات الموعد",
+    "actions": {
+      "confirm": "تأكيد",
+      "reschedule": "إعادة جدولة",
+      "reject": "رفض",
+      "cancel": "إلغاء",
+      "complete": "إتمام الموعد"
+    },
+    "done": {
+      "confirm": "تم تأكيد الموعد",
+      "reschedule": "تمت إعادة جدولة الموعد",
+      "reject": "تم رفض الطلب",
+      "cancel": "تم الإلغاء",
+      "complete": "تم تسجيل الموعد كمكتمل"
+    },
+    "dialog": {
+      "confirm": {
+        "request": "تأكيد طلب الموعد",
+        "appointment": "تأكيد الموعد",
+        "description": "راجع الوقت. على فريقك إبلاغ العميل، فهو لا يصله إشعار تلقائي."
+      },
+      "reschedule": {
+        "request": "إعادة جدولة الطلب",
+        "appointment": "إعادة جدولة الموعد",
+        "description": "اختر التاريخ والوقت الجديدين. لا يصل العميل إشعار تلقائي."
+      },
+      "reject": {
+        "request": "رفض هذا الطلب؟",
+        "appointment": "رفض هذا الموعد؟",
+        "description": "سيُغلق الطلب. لا يصل العميل إشعار تلقائي."
+      },
+      "cancel": {
+        "request": "إلغاء هذا الطلب؟",
+        "appointment": "إلغاء هذا الموعد؟",
+        "description": "سيتم تسجيله كملغي. لا يصل العميل إشعار تلقائي."
+      },
+      "timeLabel": "التاريخ والوقت",
+      "timeZone": "المنطقة الزمنية: {{zone}}",
+      "current": "الوقت الحالي: {{time}}"
+    },
+    "timeRequired": "اختر التاريخ والوقت.",
+    "timeInvalid": "هذا الوقت غير موجود في {{zone}} بسبب تغيير الساعة. اختر وقتاً آخر.",
+    "partialHint": "التجميع والترتيب يشملان الطلبات المحمّلة حتى الآن. اعرض المزيد لإضافة الأقدم.",
+    "keep": "تراجع",
+    "details": "التفاصيل",
+    "openConversation": "فتح المحادثة",
+    "detailsError": "تعذّر تحميل التفاصيل",
+    "contact": "العميل",
+    "notes": "ملاحظات"
   }
 }
