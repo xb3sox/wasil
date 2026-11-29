@@ -96,7 +96,7 @@ To prevent unauthorized actions or tool hijacking, external integrations via MCP
 
 ### 4.4 Cross-Workspace Isolation Invariants
 
-- **Pre-Filtering:** Vector search queries apply hard `{ workspace_id }` pre-filtering at the database/Qdrant layer before distance calculations.
+- **Tenant-Filtered Ranking:** Vector and full-text queries filter by `{ workspace_id, agent_id }` inside the SQL that ranks and limits results; other tenants' rows are never returned. The HNSW index is global, so the filter runs during the index walk (iterative scan, bounded by `hnsw.max_scan_tuples`); when that walk returns fewer rows than requested, the dense leg re-ranks the tenant's own rows exactly, so a small tenant is not starved.
 - **Zero Cross-Workspace Fallbacks:** If a workspace has zero matching chunks, the system must immediately trigger a polite refusal rather than falling back to global or unpartitioned indexes.
 
 ---

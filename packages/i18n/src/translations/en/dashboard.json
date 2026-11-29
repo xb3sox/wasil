@@ -73,15 +73,10 @@
   "agents": {
     "retry": "Retry",
     "loadError": "Unable to load agents",
-    "createTitle": "Create AI Agent",
-    "createDescription": "Configure a grounded customer support agent for {{name}}.",
     "nameLabel": "Agent Name",
-    "slugLabel": "Slug",
     "promptLabel": "System Instructions",
-    "creating": "Creating...",
-    "createCta": "Create Agent",
     "emptyTitle": "No agents yet",
-    "emptyDescription": "Create your first agent above, upload a PDF in Knowledge, and test answers in the Playground.",
+    "emptyDescription": "Create your first agent from your website address. It takes about a minute.",
     "overview": "Overview",
     "knowledge": "Knowledge",
     "playground": "Playground",
@@ -100,7 +95,6 @@
     "strictToggle": "Strict Grounding Threshold (0.75)",
     "strictHint": "Toggle on to verify refusal behavior on weak matches.",
     "playgroundEmpty": "Ask a question to test grounded citations or out-of-domain refusal.",
-    "agentCreated": "Agent created",
     "releasePublished": "Release published",
     "uploadReady": "PDF indexed and ready for retrieval",
     "sourceDeleted": "Source deleted",
@@ -235,6 +229,131 @@
           "step3": "Save and publish the site.",
           "step4": "Open the published site and look for the chat button."
         }
+      }
+    },
+    "listTitle": "Agents",
+    "listDescription": "AI agents for {{name}} that answer only from your verified knowledge.",
+    "newAgent": "New agent",
+    "suggestionsLabel": "Try one of these",
+    "overviewKnowledgeEmpty": "No sources yet. Your agent can only answer once you add knowledge.",
+    "overviewKnowledgeCount": "Sources: {{total}} ({{ready}} ready)",
+    "addSources": "Add sources",
+    "defaults": {
+      "instructions": "You are the customer support assistant for this business. Answer questions about its products, services, prices, opening hours and policies using only the verified sources you are given. Keep answers short, friendly and clear. If the sources do not cover a question, say so and offer to connect the customer with the team. Never invent prices, dates or promises. Reply in English unless the customer writes in another language.",
+      "refusalPhrase": "I could not verify that from the available sources.",
+      "question1": "What services do you offer?",
+      "question2": "What are your opening hours?",
+      "question3": "How can I contact your team?"
+    },
+    "create": {
+      "title": "New agent",
+      "subtitle": "Three steps: add your website, try the agent, then put it live.",
+      "back": "Back",
+      "steps": {
+        "label": "Setup steps",
+        "start": "Your website",
+        "preview": "Preview",
+        "live": "Go live",
+        "goTo": "Go to step {{index}}:",
+        "number": "Step {{index}}:"
+      },
+      "missing": {
+        "title": "We couldn't find this agent",
+        "body": "It may have been deleted, or it belongs to another workspace.",
+        "restart": "Start a new agent"
+      },
+      "start": {
+        "title": "Start with your website",
+        "description": "Paste your website address. We create the agent, and it learns from your pages while you try it.",
+        "blankDescription": "Name your agent. You can add a website, files or text to its knowledge later.",
+        "createdTitle": "Your agent is ready",
+        "createdBody": "You already created {{name}}. Continue to the preview, or start over with a new agent.",
+        "continue": "Continue to preview",
+        "another": "Create a different agent",
+        "urlLabel": "Website address",
+        "urlPlaceholder": "example.com",
+        "urlHint": "We read up to 50 public pages from this site. https:// is added for you.",
+        "urlError": {
+          "empty": "Enter your website address.",
+          "invalid": "Enter a valid public website address, such as example.com."
+        },
+        "nameError": "Enter a name for the agent.",
+        "namePlaceholder": "Customer support",
+        "nameHint": "Any language works, including Arabic. Customers see this name in the chat.",
+        "creating": "Creating...",
+        "submitWebsite": "Create agent and read my site",
+        "submitBlank": "Create agent",
+        "switchToBlank": "Start without a website",
+        "switchToWebsite": "Use my website instead"
+      },
+      "language": {
+        "label": "Agent language",
+        "hint": "The agent replies and suggests questions in this language. You can change it later.",
+        "ar": "العربية",
+        "en": "English"
+      },
+      "preview": {
+        "title": "Try your agent",
+        "description": "This is the real chat your customers will use. Ask it something about your business.",
+        "loadError": "Couldn't load the agent",
+        "offlineTitle": "Preview without an AI model",
+        "offlineBody": "No AI model is connected in this environment, so replies quote the closest passage from the agent's knowledge, or say they can't verify it, instead of writing a full answer.",
+        "next": "Continue to go live"
+      },
+      "website": {
+        "noneTitle": "No knowledge yet",
+        "noneBody": "Until you add a source in Knowledge, the agent replies that it can't verify answers.",
+        "doneTitle": "Pages read from {{host}}: {{pages}}",
+        "doneBody": "The agent now answers from these pages.",
+        "failedTitle": "Couldn't read {{host}}",
+        "retry": "Try again",
+        "unknownTitle": "Still checking {{host}}",
+        "unknownBody": "We couldn't confirm that reading the site finished. If you just refreshed, it may still be running; we check again every few seconds. If nothing arrives within a few minutes, you can read the site again.",
+        "checkAgain": "Check now",
+        "readAgain": "Read the site again",
+        "readingTitle": "Reading {{host}}",
+        "queuedTitle": "Getting ready to read {{host}}",
+        "checkingTitle": "Checking {{host}}",
+        "checkFailedTitle": "Couldn't check {{host}}",
+        "readingBody": "This usually takes under a minute. You can start testing now; answers improve once it's done.",
+        "slowBody": "Still reading. Large sites can take a few minutes. Keep testing; this updates when it's done.",
+        "manageSources": "Manage sources in Knowledge"
+      },
+      "live": {
+        "title": "Go live",
+        "description": "Publishing makes this version of the agent the one your website widget and chat link use; you can keep editing and publish again any time.",
+        "published": "{{name}} is published.",
+        "draft": "{{name}} is a draft. Customers can't reach it until you publish.",
+        "openDeploy": "Get the embed code",
+        "publishAgain": "Publish again",
+        "publish": "Publish",
+        "deployHint": "Next, copy the embed code from the Deploy tab and paste it into your website.",
+        "openOverview": "Go to agent overview"
+      },
+      "settings": {
+        "open": "Edit name, instructions and language",
+        "title": "Agent settings",
+        "description": "Changes show in the preview right away. Publish to update what customers see.",
+        "instructionsLabel": "Instructions",
+        "instructionsHint": "How the agent should behave. It always answers from its knowledge only.",
+        "languageHint": "Switching language also switches the instructions, suggested questions and refusal message, unless you have edited them.",
+        "saved": "Agent updated",
+        "saving": "Saving...",
+        "save": "Save changes"
+      },
+      "errors": {
+        "verifyEmail": "Verify your email address first. Open the link we emailed you, then try again.",
+        "forbidden": "You don't have permission to do this in this workspace.",
+        "crawlEmpty": "We couldn't find readable text on that site. Check the address, or add files in Knowledge instead.",
+        "siteNotFound": "We couldn't find that website. Check the address and try again.",
+        "siteTimeout": "The website took too long to respond. Try again in a moment.",
+        "siteBlocked": "This address can't be read. Use a public website address.",
+        "siteUnreadable": "We couldn't read that website. Try again, or add files in Knowledge instead.",
+        "agentQuota": "Your plan's agent limit is reached. Upgrade the plan or remove an agent.",
+        "sourceLimit": "This agent has reached its source limit for your plan.",
+        "storageQuota": "Your workspace storage is full for this plan.",
+        "network": "We couldn't reach the server. Check your connection and try again.",
+        "server": "Something went wrong. Please try again."
       }
     }
   },

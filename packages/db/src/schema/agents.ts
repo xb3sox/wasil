@@ -28,6 +28,8 @@ export interface AgentBranding {
   avatarUrl?: string;
   position?: "bottom-right" | "bottom-left";
   showPoweredBy?: boolean;
+  /** The language the agent answers in, chosen at creation or switched later. */
+  language?: "ar" | "en";
 }
 
 export interface AgentBusinessHours {

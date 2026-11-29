@@ -376,7 +376,11 @@ describe("Issue #57: chat directives", () => {
       status: "new",
       source: "widget",
     });
-    expect(stored!.metadata).toEqual({ directives: { leadId: leads[0]!.id } });
+    // Directive outcomes merge with the turn link set when the reply is stored.
+    expect(stored!.metadata).toEqual({
+      directives: { leadId: leads[0]!.id },
+      replyTo: expect.any(String),
+    });
 
     const [convRow] = await db
       .select()
@@ -534,7 +538,10 @@ describe("Issue #57: chat directives", () => {
     expect(await rowsFor(lead, conv.id)).toHaveLength(0);
     const [stored] = await agentMessages(conv.id);
     expect(stored!.content).toBe("Hi Omar");
-    expect(stored!.metadata).toEqual({ directives: { simulated: true } });
+    expect(stored!.metadata).toEqual({
+      directives: { simulated: true },
+      replyTo: expect.any(String),
+    });
   });
 
   it("WhatsApp: the lead phone comes from the contact; the queued send carries clean text; a directive-only reply queues nothing", async () => {

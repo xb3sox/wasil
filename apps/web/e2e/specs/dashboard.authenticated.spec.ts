@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { pathsConfig } from "~/config/paths";
 
@@ -34,6 +34,8 @@ test("user can open account settings", async ({ page }) => {
 test("user creates an organization and an agent, and opens the inbox", async ({
   page,
 }) => {
+  // Organization + three-step flow + publish + deploy + inbox in one journey.
+  test.setTimeout(90_000);
   const runId = Date.now().toString(36);
   const health = watchPageHealth(page);
   const dashboard = new DashboardPage(page);
@@ -44,10 +46,41 @@ test("user creates an organization and an agent, and opens the inbox", async ({
   const organization = pathsConfig.dashboard.organization(slug);
 
   try {
+    // Empty agents list points to the new three-step flow.
     await page.goto(localized(organization.agents.index));
+    await page.getByRole("button", { name: "New agent" }).click();
+    await expect(page).toHaveURL(/\/agents\/new/);
+    await expect(
+      page.getByRole("navigation", { name: "Setup steps" }),
+    ).toBeVisible();
+
+    // No outbound internet or model key in E2E: use the no-website path.
+    await page.getByRole("button", { name: "Start without a website" }).click();
     await page.getByLabel("Agent Name").fill("E2E Support Bot");
-    await page.getByLabel("Slug").fill(`e2e-bot-${runId}`);
-    await page.getByRole("button", { name: "Create Agent" }).click();
+    await page.getByRole("button", { name: "Create agent" }).click();
+
+    // Step 2: the real playground chat for this agent.
+    await expect(
+      page.getByRole("heading", { name: "Try your agent" }),
+    ).toBeFocused();
+    await expect(page).toHaveURL(/step=preview&agent=/);
+    await expect(page.getByLabel("Playground message")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "What services do you offer?" }),
+    ).toBeVisible();
+
+    // Step 3: publish, then hand off to the Deploy tab.
+    await page.getByRole("button", { name: "Continue to go live" }).click();
+    await expect(page.getByRole("heading", { name: "Go live" })).toBeVisible();
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(page.getByText("E2E Support Bot is published.")).toBeVisible();
+    await page.getByRole("button", { name: "Get the embed code" }).click();
+    await expect(page).toHaveURL(/\/agents\/[^/]+\/deploy$/);
+    await expect(
+      page.getByRole("heading", { name: "Put the agent on your website" }),
+    ).toBeVisible();
+
+    await page.goto(localized(organization.agents.index));
     await expect(page.getByText("E2E Support Bot").first()).toBeVisible();
 
     await page.goto(localized(organization.inbox.index));
@@ -60,3 +93,52 @@ test("user creates an organization and an agent, and opens the inbox", async ({
     await deleteOrganization(page, slug);
   }
 });
+
+test("an Arabic-named agent is created from the Arabic flow", async ({
+  page,
+}) => {
+  const runId = Date.now().toString(36);
+  const dashboard = new DashboardPage(page);
+
+  await dashboard.goto();
+  await dashboard.waitForReady();
+  const slug = await dashboard.createOrganization(`E2E Arabic ${runId}`);
+  const organization = pathsConfig.dashboard.organization(slug);
+  const arabicName = "مساعد خدمة العملاء";
+
+  try {
+    await page.goto(localized(organization.agents.new, "ar"));
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await page.getByRole("button", { name: "ابدأ بدون موقع" }).click();
+    await page.getByLabel("اسم الوكيل").fill(arabicName);
+    await page.getByRole("button", { name: "أنشئ الوكيل" }).click();
+    await expect(
+      page.getByRole("heading", { name: "جرّب وكيلك" }),
+    ).toBeVisible();
+
+    // The old client-side slug was empty for Arabic names; the server now
+    // generates a valid one.
+    const agentId = new URL(page.url()).searchParams.get("agent");
+    expect(agentId).toBeTruthy();
+    const orgId = await organizationId(page, slug);
+    const res = await page.request.get(
+      `/api/organizations/${orgId}/agents/${agentId}`,
+    );
+    expect(res.ok()).toBe(true);
+    const body = (await res.json()) as {
+      agent: { name: string; slug: string };
+    };
+    expect(body.agent.name).toBe(arabicName);
+    expect(body.agent.slug).toMatch(/^agent-[a-z0-9]{5}$/);
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});
+
+const organizationId = async (page: Page, slug: string) => {
+  const list = await page.request.get("/api/auth/organization/list");
+  const orgs = list.ok()
+    ? ((await list.json()) as { id: string; slug: string }[])
+    : [];
+  return orgs.find((org) => org.slug === slug)?.id;
+};

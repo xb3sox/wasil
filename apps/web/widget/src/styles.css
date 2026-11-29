@@ -1,0 +1,537 @@
+/*
+ * Widget styles, adopted into the shadow root. Logical properties only (a
+ * test fails on physical left/right). px only: rem would follow the host
+ * page's root font size. Colours are the Wasil tokens (docs/BRAND.md),
+ * converted from oklch to hex; contrast ratios are in widget/README.md.
+ */
+
+:host {
+  all: initial !important;
+  display: block !important;
+  position: fixed !important;
+  inset-block-end: 0 !important;
+  inset-inline-end: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  z-index: 2147483000 !important;
+}
+
+.w {
+  --bg: #fafaf7;
+  --card: #ffffff;
+  --fg: #171f28;
+  --mfg: #5e6771;
+  --bd: #dfded8;
+  --p: #076f6f;
+  --op: #fbfaf6;
+  --ring: #076f6f;
+  --ai: #e7f8f5;
+  --aifg: #004444;
+  --acc: #ddf2ed;
+  --warn: #975800;
+  --err: #c9302d;
+  --code: rgba(127, 127, 127, 0.16);
+  color-scheme: light;
+  font:
+    400 15px/1.6 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Tahoma,
+    "Geeza Pro",
+    "Noto Sans Arabic",
+    "Noto Naskh Arabic",
+    Roboto,
+    Arial,
+    sans-serif;
+  color: var(--fg);
+  text-align: start;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.w[lang="ar"] {
+  line-height: 1.75;
+}
+
+.w[data-t="dark"] {
+  --bg: #0d131a;
+  --card: #151c24;
+  --fg: #ecebe7;
+  --mfg: #9299a1;
+  --bd: #2a3139;
+  --p: #4eb9ad;
+  --op: #01151b;
+  --ring: #4eb9ad;
+  --ai: #0e2626;
+  --aifg: #b3e3dc;
+  --acc: #163333;
+  --warn: #dea143;
+  --err: #ea6a64;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  .w[data-t="auto"] {
+    --bg: #0d131a;
+    --card: #151c24;
+    --fg: #ecebe7;
+    --mfg: #9299a1;
+    --bd: #2a3139;
+    --p: #4eb9ad;
+    --op: #01151b;
+    --ring: #4eb9ad;
+    --ai: #0e2626;
+    --aifg: #b3e3dc;
+    --acc: #163333;
+    --warn: #dea143;
+    --err: #ea6a64;
+    color-scheme: dark;
+  }
+}
+
+.w *,
+.w *::before,
+.w *::after {
+  box-sizing: border-box;
+}
+
+.w [hidden] {
+  display: none !important;
+}
+
+/* Zero-specificity resets, so component classes (.input, .send) win. */
+:where(.w) button,
+:where(.w) textarea {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  cursor: pointer;
+}
+
+:where(.w) textarea {
+  cursor: text;
+}
+
+.w :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.w svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.launcher {
+  position: fixed;
+  inset-block-end: 20px;
+  inset-inline-end: 20px;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--p);
+  color: var(--op);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 28px -8px rgba(13, 19, 26, 0.45);
+}
+
+.launcher:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow:
+    0 0 0 3px var(--card),
+    0 0 0 6px var(--ring);
+}
+
+.start .launcher,
+.start .panel {
+  inset-inline-start: 20px;
+  inset-inline-end: auto;
+}
+
+.launcher .ix,
+.open .launcher .ic {
+  display: none;
+}
+
+.open .launcher .ix {
+  display: block;
+}
+
+.panel {
+  position: fixed;
+  inset-block-end: 88px;
+  inset-inline-end: 20px;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  height: 600px;
+  max-height: calc(100vh - 112px);
+  max-height: calc(100dvh - 112px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--bd);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px -16px rgba(13, 19, 26, 0.4);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 16px 6px;
+  background: var(--p);
+  color: var(--op);
+}
+
+.head :focus-visible {
+  outline-color: var(--op);
+}
+
+.head div {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub {
+  margin: 0;
+  font-size: 12px;
+}
+
+.close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.banner {
+  padding-block: 8px;
+  padding-inline: 16px;
+  font-size: 13px;
+  color: var(--warn);
+  background: var(--card);
+  border-block-end: 1px solid var(--bd);
+}
+
+.log {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.msg {
+  max-width: 85%;
+  padding-block: 8px;
+  padding-inline: 12px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  background: var(--ai);
+  color: var(--fg);
+  align-self: flex-start;
+  border-end-start-radius: 4px;
+}
+
+.msg.user {
+  align-self: flex-end;
+  background: var(--p);
+  color: var(--op);
+  white-space: pre-wrap;
+  border-end-start-radius: 14px;
+  border-end-end-radius: 4px;
+}
+
+.msg.human {
+  background: var(--acc);
+}
+
+.msg.failed {
+  box-shadow: 0 0 0 2px var(--err);
+}
+
+.msg p,
+.msg ul,
+.msg ol,
+.msg pre {
+  margin: 0;
+}
+
+.msg * + p,
+.msg * + ul,
+.msg * + ol,
+.msg * + pre {
+  margin-block-start: 6px;
+}
+
+.msg ul,
+.msg ol {
+  padding-inline-start: 20px;
+}
+
+.msg a {
+  color: inherit;
+  text-decoration: underline;
+  unicode-bidi: isolate;
+}
+
+.msg code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: var(--code);
+  padding-inline: 4px;
+  border-radius: 4px;
+  unicode-bidi: isolate;
+}
+
+.msg pre {
+  white-space: pre-wrap;
+  text-align: start;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--code);
+}
+
+.msg pre code {
+  padding: 0;
+  background: none;
+}
+
+.who {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--aifg);
+}
+
+.cite {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--aifg);
+  unicode-bidi: isolate;
+}
+
+.src {
+  display: block;
+  margin-block-start: 6px;
+  font-size: 12px;
+  color: var(--mfg);
+}
+
+.typing {
+  display: flex;
+  gap: 4px;
+  padding-block: 14px;
+}
+
+.typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mfg);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 0 8px;
+  padding-inline: 16px;
+}
+
+.chip {
+  min-height: 44px;
+  padding-block: 8px;
+  padding-inline: 14px;
+  border: 1px solid var(--p);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 14px;
+  text-align: start;
+}
+
+.err {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 16px;
+  font-size: 13px;
+  color: var(--err);
+  background: var(--card);
+  border-block-start: 1px solid var(--bd);
+}
+
+.err span {
+  flex: 1;
+}
+
+.retry {
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: transparent;
+  font-weight: 600;
+}
+
+.form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-block: 8px;
+  padding-inline: 12px;
+  background: var(--card);
+  border-block-start: 1px solid var(--bd);
+}
+
+.input {
+  flex: 1;
+  min-height: 44px;
+  max-height: 128px;
+  resize: none;
+  padding-block: 10px;
+  padding-inline: 12px;
+  border: 1px solid var(--mfg);
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.input::placeholder {
+  color: var(--mfg);
+  opacity: 1;
+}
+
+.send {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--p);
+  color: var(--op);
+  display: grid;
+  place-items: center;
+}
+
+.send:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.w[dir="rtl"] .send svg {
+  transform: scaleX(-1);
+}
+
+.count {
+  padding-inline: 16px;
+  font-size: 12px;
+  text-align: end;
+  color: var(--mfg);
+  background: var(--card);
+}
+
+.count.over {
+  color: var(--err);
+  font-weight: 600;
+}
+
+.foot {
+  padding-block: 2px 8px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--mfg);
+  background: var(--card);
+}
+
+@media (max-width: 480px) {
+  .panel,
+  .start .panel {
+    inset: 0;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .open .launcher {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel {
+    animation: w-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .typing i {
+    animation: w-dot 1.2s infinite ease-in-out;
+  }
+
+  .typing i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .typing i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+@keyframes w-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes w-dot {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (forced-colors: active) {
+  .msg,
+  .launcher,
+  .send,
+  .chip {
+    border: 1px solid CanvasText;
+  }
+}

@@ -722,6 +722,8 @@ export async function executeGroundedChatTurn(input: {
   downloadAttachmentBuffer?: (
     storagePath: string,
   ) => Promise<Buffer | undefined>;
+  /** Called with the stored visitor message id once this turn is recorded. */
+  onVisitorMessageStored?: (messageId: string) => void;
 }): Promise<Response> {
   const start = Date.now();
   const activeVersion = await resolveActiveVersion(input.foundAgent);
@@ -934,6 +936,7 @@ export async function executeGroundedChatTurn(input: {
       },
     }));
   const savedVisitorMsg = { id: ingest.messageId };
+  input.onVisitorMessageStored?.(ingest.messageId);
 
   if (matchedAttachments.length > 0) {
     const linked = await db
@@ -963,6 +966,9 @@ export async function executeGroundedChatTurn(input: {
     conversationId: convId,
     visitorMessageId: ingest.messageId,
   };
+  // Every reply stored for this turn names the visitor message it answers,
+  // so clients can match a reply to its turn without relying on ordering.
+  const replyMetadata = { replyTo: ingest.messageId };
   const humanHandled = () =>
     createHumanHandledResponse({
       conversationId: convId,
@@ -994,6 +1000,7 @@ export async function executeGroundedChatTurn(input: {
           .values({
             conversationId: convId,
             senderType: "agent",
+            metadata: replyMetadata,
             deliveryStatus: agentReplyDelivery,
             content: outOfHoursText,
           })
@@ -1112,6 +1119,7 @@ export async function executeGroundedChatTurn(input: {
         .values({
           conversationId: convId,
           senderType: "agent",
+          metadata: replyMetadata,
           deliveryStatus: agentReplyDelivery,
           content: ackText,
         })
@@ -1208,6 +1216,7 @@ export async function executeGroundedChatTurn(input: {
         .values({
           conversationId: convId,
           senderType: "agent",
+          metadata: replyMetadata,
           deliveryStatus: agentReplyDelivery,
           content: refusal.refusalText,
           isRefusal: true,
@@ -1378,6 +1387,7 @@ export async function executeGroundedChatTurn(input: {
             .values({
               conversationId: convId,
               senderType: "agent",
+              metadata: replyMetadata,
               // A directive-only reply has nothing to deliver.
               deliveryStatus: visibleText ? agentReplyDelivery : "sent",
               content: visibleText,

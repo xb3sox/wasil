@@ -1,0 +1,609 @@
+{
+  "version": "ar-v1",
+  "description": "Arabic-first bilingual retrieval evaluation set. Three invented Saudi businesses (a dental clinic, an online dates and coffee store, a seafood restaurant) share one knowledge base so every question competes against 24 chunks. Each case names the chunk(s) that answer it; unanswerable cases expect nothing and must be refused.",
+  "categories": {
+    "msa": "Modern Standard Arabic question, standard spelling",
+    "dialect": "Saudi/Gulf dialect phrasing of a covered intent (وش، ايش، كم، متى، وين، أبغى، ودي، فيه)",
+    "spelling": "Spelling variation: hamza forms, taa marbuta ة/ه, alef maqsura ى/ي, tashkeel, tatweel",
+    "digits": "Arabic-Indic digits in the question or the chunk (the other side uses Latin digits)",
+    "prefix": "Attached prefixes (ال، و، ب، ل، ك، ف and combinations) that differ between question and chunk",
+    "code_switch": "Arabic question about an English product name, or an English question quoting Arabic",
+    "english": "English question over an English chunk",
+    "cross_lingual": "English question whose answer exists only in an Arabic chunk",
+    "unanswerable": "Nothing in the knowledge base answers it; the refusal path must trigger"
+  },
+  "chunks": [
+    {
+      "id": "clinic-hours",
+      "business": "clinic",
+      "heading": "أوقات العمل",
+      "content": "أوقات العمل في عيادة ابتسامة الندى لطب الأسنان: نستقبل المراجعين من السبت إلى الخميس من الساعة 9 صباحاً حتى 9 مساءً، ويوم الجمعة العيادة مغلقة. في شهر رمضان تتغير المواعيد لتكون من 8 مساءً حتى 2 بعد منتصف الليل."
+    },
+    {
+      "id": "clinic-booking",
+      "business": "clinic",
+      "heading": "حجز المواعيد",
+      "content": "حجز المواعيد: يمكنك حجز موعد عبر الواتساب على الرقم 0551234567 أو من خلال الموقع الإلكتروني للعيادة. لإلغاء الموعد أو تأجيله نرجو إبلاغنا قبل 24 ساعة على الأقل، وفي حال عدم الحضور بدون إلغاء تُحتسب رسوم 50 ريالاً."
+    },
+    {
+      "id": "clinic-prices",
+      "business": "clinic",
+      "heading": "أسعار الخدمات",
+      "content": "أسعار الخدمات: الكشف والاستشارة 150 ريالاً، تنظيف الأسنان وإزالة الجير 250 ريالاً، الحشوة التجميلية تبدأ من 350 ريالاً، وتبييض الأسنان بالليزر 1200 ريال. جميع الأسعار شاملة ضريبة القيمة المضافة."
+    },
+    {
+      "id": "clinic-insurance",
+      "business": "clinic",
+      "heading": "التأمين الطبي",
+      "content": "التأمين الطبي: نقبل بطاقات التأمين الطبي لمعظم شركات التأمين في المملكة، ويدفع المريض نسبة التحمل المذكورة في وثيقته. خدمات التجميل مثل التبييض والقشور لا يغطيها التأمين."
+    },
+    {
+      "id": "clinic-location",
+      "business": "clinic",
+      "heading": "موقع العيادة",
+      "content": "موقع العيادة: الرياض، حي الياسمين، شارع الورود، مبنى رقم 12 الدور الأول. يوجد موقف سيارات مجاني خلف المبنى، والمدخل مهيأ لذوي الإعاقة."
+    },
+    {
+      "id": "clinic-ortho-en",
+      "business": "clinic",
+      "heading": "Orthodontics",
+      "content": "Orthodontics at Nada Smile Dental Clinic: we offer ClearFit Aligners and traditional metal braces. The first orthodontic consultation is free. ClearFit Aligners treatment starts from 9500 SAR and can be paid in 6 monthly installments."
+    },
+    {
+      "id": "clinic-kids",
+      "business": "clinic",
+      "heading": "طب أسنان الأطفال",
+      "content": "طب أسنان الأطفال: نستقبل الأطفال من عمر 3 سنوات، ولدينا طبيبة متخصصة في علاج أسنان الأطفال. نوفر جلسات الفلورايد والمادة الحافظة لحماية الأسنان من التسوس."
+    },
+    {
+      "id": "clinic-emergency",
+      "business": "clinic",
+      "heading": "الحالات الطارئة",
+      "content": "الحالات الطارئة: في حالات الألم الشديد أو كسر السن أو التورم يمكنك الاتصال على خط الطوارئ 0559876543 خارج أوقات الدوام، ونحاول تحديد موعد لك في نفس اليوم."
+    },
+    {
+      "id": "store-shipping",
+      "business": "store",
+      "heading": "الشحن والتوصيل",
+      "content": "الشحن والتوصيل في متجر نخلة للتمور والقهوة: نوصل لجميع مدن المملكة. التوصيل داخل الرياض خلال يومي عمل برسوم 25 ريالاً، وإلى باقي المدن خلال 3 إلى 5 أيام عمل برسوم 35 ريالاً. الشحن مجاني للطلبات التي تزيد قيمتها على 299 ريالاً، ونشحن أيضاً إلى دول الخليج برسوم 60 ريالاً."
+    },
+    {
+      "id": "store-returns",
+      "business": "store",
+      "heading": "الاستبدال والاسترجاع",
+      "content": "سياسة الاستبدال والاسترجاع: يحق لك إرجاع المنتج خلال 7 أيام من تاريخ الاستلام إذا كان مغلقاً وبحالته الأصلية. التمور والقهوة المفتوحة لا يمكن إرجاعها لأسباب صحية، ويُعاد المبلغ إلى وسيلة الدفع نفسها خلال 5 إلى 10 أيام عمل."
+    },
+    {
+      "id": "store-payment",
+      "business": "store",
+      "heading": "طرق الدفع",
+      "content": "طرق الدفع: نقبل البطاقات البنكية والبطاقات الائتمانية والتحويل البنكي. الدفع عند الاستلام متاح برسوم إضافية 15 ريالاً، ويمكنك تقسيط المبلغ على 4 دفعات بدون فوائد للطلبات فوق 200 ريال."
+    },
+    {
+      "id": "store-products-en",
+      "business": "store",
+      "heading": "Best sellers",
+      "content": "Best sellers: the Royal Majdool Box (1 kg) costs 120 SAR, the Sukkari Gift Tray (750 g) costs 95 SAR, and Saffron Gold Blend Arabic coffee (250 g) costs 65 SAR. All our dates are harvested in Al-Qassim and packed fresh every week."
+    },
+    {
+      "id": "store-coffee-ar",
+      "business": "store",
+      "heading": "القهوة العربية",
+      "content": "القهوة العربية: خلطة الهيل الذهبية قهوة سعودية شقراء محمصة تحميصاً خفيفاً مع الهيل والزعفران، وتُباع بعبوات 250 غرام و500 غرام. ننصح بحفظها في مكان بارد وجاف واستهلاكها خلال 3 أشهر من فتح العبوة."
+    },
+    {
+      "id": "store-wholesale",
+      "business": "store",
+      "heading": "طلبات الشركات والجملة",
+      "content": "طلبات الشركات والجملة: نوفر باقات هدايا مخصصة للشركات والمناسبات مع إمكانية طباعة الشعار على العلب، وخصم 15% للطلبات التي تتجاوز 50 علبة. للتواصل مع فريق المبيعات راسلنا على البريد sales@nakhla.example."
+    },
+    {
+      "id": "store-tracking",
+      "business": "store",
+      "heading": "تتبع الطلب",
+      "content": "تتبع الطلب: بعد شحن الطلب تصلك رسالة نصية فيها رقم الشحنة ورابط التتبع. إذا لم تصلك الشحنة في الموعد المتوقع تواصل مع خدمة العملاء وسنتابع مع شركة الشحن."
+    },
+    {
+      "id": "store-support",
+      "business": "store",
+      "heading": "خدمة العملاء",
+      "content": "خدمة العملاء متاحه من الاحد الى الخميس من الساعه ١٠ صباحا الى ٦ مساء على الواتساب والبريد الالكتروني، ونرد على الرسائل خلال ٢٤ ساعه."
+    },
+    {
+      "id": "rest-hours",
+      "business": "restaurant",
+      "heading": "أوقات العمل",
+      "content": "أوقات العمل: مطعم بيت السمك في جدة يفتح يومياً من الساعة 1 ظهراً حتى 1 بعد منتصف الليل، ويوم الجمعة من 4 عصراً حتى 2 فجراً."
+    },
+    {
+      "id": "rest-menu",
+      "business": "restaurant",
+      "heading": "قائمة الأسعار",
+      "content": "قائمة الأسعار: سمك الهامور المشوي 95 ريالاً للكيلو، الروبيان الجامبو المقلي 85 ريالاً للطبق، أرز الصيادية 20 ريالاً، وشوربة السمك 18 ريالاً. يُطهى السمك حسب اختيارك: مشوي أو مقلي أو على الفحم."
+    },
+    {
+      "id": "rest-delivery",
+      "business": "restaurant",
+      "heading": "التوصيل",
+      "content": "التوصيل: نوصل داخل جدة فقط إلى أحياء الشاطئ والروضة والحمراء والزهراء والنعيم. رسوم التوصيل 15 ريالاً والحد الأدنى للطلب 60 ريالاً، ومدة التوصيل من 45 إلى 60 دقيقة."
+    },
+    {
+      "id": "rest-reservations",
+      "business": "restaurant",
+      "heading": "حجز الطاولات",
+      "content": "حجز الطاولات: يمكنك حجز طاولة عبر الاتصال أو الواتساب. للمجموعات من 8 أشخاص فأكثر نطلب عربوناً قدره 200 ريال يُخصم من الفاتورة. لدينا قسم للعائلات وجلسات خارجية مطلة على البحر."
+    },
+    {
+      "id": "rest-family-en",
+      "business": "restaurant",
+      "heading": "Family Platter",
+      "content": "Family Platter: our Family Platter serves 4 to 5 people and includes grilled hamour, fried shrimp, sayadiya rice, salads and two drinks for 289 SAR. A Kids Meal with fish fingers and juice costs 35 SAR."
+    },
+    {
+      "id": "rest-allergens",
+      "business": "restaurant",
+      "heading": "الحساسية والخيارات الصحية",
+      "content": "الحساسية والخيارات الصحية: نوفر أطباقاً خالية من الجلوتين عند الطلب، ويمكن طهي السمك بدون زبدة أو بزيت الزيتون. يرجى إبلاغ النادل بأي حساسية غذائية مثل حساسية المحار أو المكسرات قبل الطلب."
+    },
+    {
+      "id": "rest-catering",
+      "business": "restaurant",
+      "heading": "تموين الحفلات",
+      "content": "تموين الحفلات والمناسبات: نقدم خدمة البوفيه للمناسبات من 30 شخصاً فأكثر بسعر يبدأ من 110 ريالات للشخص، ويجب الحجز قبل 3 أيام على الأقل."
+    },
+    {
+      "id": "rest-parking-en",
+      "business": "restaurant",
+      "heading": "Parking and access",
+      "content": "Parking and access: Bayt Al Samak restaurant is on the Corniche road in Jeddah with free valet parking after 6 PM. The restaurant is wheelchair accessible and has a prayer room."
+    }
+  ],
+  "cases": [
+    {
+      "id": "msa-01",
+      "category": "msa",
+      "question": "ما هي أوقات عمل عيادة الأسنان؟",
+      "expected": ["clinic-hours"]
+    },
+    {
+      "id": "msa-02",
+      "category": "msa",
+      "question": "كم تكلفة تنظيف الأسنان؟",
+      "expected": ["clinic-prices"]
+    },
+    {
+      "id": "msa-03",
+      "category": "msa",
+      "question": "هل تقبلون بطاقات التأمين الطبي؟",
+      "expected": ["clinic-insurance"]
+    },
+    {
+      "id": "msa-04",
+      "category": "msa",
+      "question": "ما هي سياسة إرجاع المنتجات؟",
+      "expected": ["store-returns"]
+    },
+    {
+      "id": "msa-05",
+      "category": "msa",
+      "question": "ما رسوم الشحن إلى باقي المدن خارج الرياض؟",
+      "expected": ["store-shipping"]
+    },
+    {
+      "id": "msa-06",
+      "category": "msa",
+      "question": "ما هي طرق الدفع المتاحة في المتجر؟",
+      "expected": ["store-payment"]
+    },
+    {
+      "id": "msa-07",
+      "category": "msa",
+      "question": "ما الأحياء التي يشملها التوصيل في جدة؟",
+      "expected": ["rest-delivery"]
+    },
+    {
+      "id": "msa-08",
+      "category": "msa",
+      "question": "كيف يمكنني حجز طاولة لعشرة أشخاص؟",
+      "expected": ["rest-reservations"]
+    },
+    {
+      "id": "msa-09",
+      "category": "msa",
+      "question": "هل يوجد علاج لأسنان الأطفال؟",
+      "expected": ["clinic-kids"]
+    },
+
+    {
+      "id": "dia-01",
+      "category": "dialect",
+      "question": "وش أوقات الدوام عندكم بالعيادة؟",
+      "expected": ["clinic-hours"]
+    },
+    {
+      "id": "dia-02",
+      "category": "dialect",
+      "question": "أبغى أحجز موعد، كيف أسويها؟",
+      "expected": ["clinic-booking"]
+    },
+    {
+      "id": "dia-03",
+      "category": "dialect",
+      "question": "كم يكلف تبييض الأسنان عندكم؟",
+      "expected": ["clinic-prices"]
+    },
+    {
+      "id": "dia-04",
+      "category": "dialect",
+      "question": "وين موقع العيادة بالضبط؟",
+      "expected": ["clinic-location"]
+    },
+    {
+      "id": "dia-05",
+      "category": "dialect",
+      "question": "ايش طرق الدفع اللي عندكم؟",
+      "expected": ["store-payment"]
+    },
+    {
+      "id": "dia-06",
+      "category": "dialect",
+      "question": "متى توصل الطلبية لو أنا برا الرياض؟",
+      "expected": ["store-shipping"]
+    },
+    {
+      "id": "dia-07",
+      "category": "dialect",
+      "question": "ودي أرجع علبة تمر ما فتحتها",
+      "expected": ["store-returns"]
+    },
+    {
+      "id": "dia-08",
+      "category": "dialect",
+      "question": "فيه توصيل لحي الروضة؟",
+      "expected": ["rest-delivery"]
+    },
+    {
+      "id": "dia-09",
+      "category": "dialect",
+      "question": "وش أسعار الهامور عندكم؟",
+      "expected": ["rest-menu"]
+    },
+    {
+      "id": "dia-10",
+      "category": "dialect",
+      "question": "أبي أحجز طاولة لثمانية أشخاص، لازم عربون؟",
+      "expected": ["rest-reservations"]
+    },
+    {
+      "id": "dia-11",
+      "category": "dialect",
+      "question": "الشحنة تأخرت علي وش أسوي؟",
+      "expected": ["store-tracking"]
+    },
+
+    {
+      "id": "spl-01",
+      "category": "spelling",
+      "question": "اوقات العمل في العياده",
+      "expected": ["clinic-hours"]
+    },
+    {
+      "id": "spl-02",
+      "category": "spelling",
+      "question": "مَا هِيَ أَسْعَارُ الْخَدَمَاتِ فِي الْعِيَادَةِ؟",
+      "expected": ["clinic-prices"]
+    },
+    {
+      "id": "spl-03",
+      "category": "spelling",
+      "question": "قائمـــة الأســـعار في المطعـــم",
+      "expected": ["rest-menu"]
+    },
+    {
+      "id": "spl-04",
+      "category": "spelling",
+      "question": "هل الدفع عند الإستلام متاح؟",
+      "expected": ["store-payment"]
+    },
+    {
+      "id": "spl-05",
+      "category": "spelling",
+      "question": "متي تفتح العياده يوم الجمعه؟",
+      "expected": ["clinic-hours"]
+    },
+    {
+      "id": "spl-06",
+      "category": "spelling",
+      "question": "متى تكون خدمة العملاء متاحة؟",
+      "expected": ["store-support"]
+    },
+    {
+      "id": "spl-07",
+      "category": "spelling",
+      "question": "سياسه الاستبدال والاسترجاع",
+      "expected": ["store-returns"]
+    },
+    {
+      "id": "spl-08",
+      "category": "spelling",
+      "question": "هل يوجد موقف سيارات مجانى؟",
+      "expected": ["clinic-location"]
+    },
+    {
+      "id": "spl-09",
+      "category": "spelling",
+      "question": "آلية حجز المواعيد والالغاء",
+      "expected": ["clinic-booking"]
+    },
+
+    {
+      "id": "dig-01",
+      "category": "digits",
+      "question": "هل الشحن مجاني للطلبات فوق ٢٩٩ ريال؟",
+      "expected": ["store-shipping"]
+    },
+    {
+      "id": "dig-02",
+      "category": "digits",
+      "question": "وش الطبق اللي سعره ٨٥ ريال؟",
+      "expected": ["rest-menu"]
+    },
+    {
+      "id": "dig-03",
+      "category": "digits",
+      "question": "رسوم عدم الحضور ٥٠ ريال صحيح؟",
+      "expected": ["clinic-booking"]
+    },
+    {
+      "id": "dig-04",
+      "category": "digits",
+      "question": "هل خدمة العملاء ترد على الرسائل خلال 24 ساعة؟",
+      "expected": ["store-support"]
+    },
+    {
+      "id": "dig-05",
+      "category": "digits",
+      "question": "رقم الطوارئ ٠٥٥٩٨٧٦٥٤٣ يرد بعد الدوام؟",
+      "expected": ["clinic-emergency"]
+    },
+    {
+      "id": "dig-06",
+      "category": "digits",
+      "question": "تسوون بوفيه لـ ٣٠ شخص؟",
+      "expected": ["rest-catering"]
+    },
+    {
+      "id": "dig-07",
+      "category": "digits",
+      "question": "هل خصم ١٥٪ للشركات يشمل طباعة الشعار؟",
+      "expected": ["store-wholesale"]
+    },
+
+    {
+      "id": "pfx-01",
+      "category": "prefix",
+      "question": "للتوصيل داخل الرياض كم الرسوم؟",
+      "expected": ["store-shipping"]
+    },
+    {
+      "id": "pfx-02",
+      "category": "prefix",
+      "question": "بالتأمين أقدر أسوي تبييض؟",
+      "expected": ["clinic-insurance"]
+    },
+    {
+      "id": "pfx-03",
+      "category": "prefix",
+      "question": "وللأطفال عندكم طبيبة؟",
+      "expected": ["clinic-kids"]
+    },
+    {
+      "id": "pfx-04",
+      "category": "prefix",
+      "question": "فالمكسرات عندي حساسية منها",
+      "expected": ["rest-allergens"]
+    },
+    {
+      "id": "pfx-05",
+      "category": "prefix",
+      "question": "وبالتتبع وين ألقى رقم الشحنة؟",
+      "expected": ["store-tracking"]
+    },
+    {
+      "id": "pfx-06",
+      "category": "prefix",
+      "question": "وللعائلات فيه قسم خاص؟",
+      "expected": ["rest-reservations"]
+    },
+    {
+      "id": "pfx-07",
+      "category": "prefix",
+      "question": "بالزعفران عندكم قهوة؟",
+      "expected": ["store-coffee-ar"]
+    },
+    {
+      "id": "pfx-08",
+      "category": "prefix",
+      "question": "وبالفحم تشوون السمك؟",
+      "expected": ["rest-menu"]
+    },
+    {
+      "id": "pfx-09",
+      "category": "prefix",
+      "question": "كالعادة أبغى التقسيط، وش شروطه؟",
+      "expected": ["store-payment"]
+    },
+
+    {
+      "id": "cs-01",
+      "category": "code_switch",
+      "question": "كم سعر Royal Majdool Box؟",
+      "expected": ["store-products-en"]
+    },
+    {
+      "id": "cs-02",
+      "category": "code_switch",
+      "question": "هل عندكم ClearFit Aligners وكم سعرها؟",
+      "expected": ["clinic-ortho-en"]
+    },
+    {
+      "id": "cs-03",
+      "category": "code_switch",
+      "question": "وش يشمل الـ Family Platter؟",
+      "expected": ["rest-family-en"]
+    },
+    {
+      "id": "cs-04",
+      "category": "code_switch",
+      "question": "Do you sell خلطة الهيل الذهبية in 500 g packs?",
+      "expected": ["store-coffee-ar"]
+    },
+    {
+      "id": "cs-05",
+      "category": "code_switch",
+      "question": "Is الدفع عند الاستلام available?",
+      "expected": ["store-payment"]
+    },
+    {
+      "id": "cs-06",
+      "category": "code_switch",
+      "question": "كم وزن Saffron Gold Blend؟",
+      "expected": ["store-products-en"]
+    },
+    {
+      "id": "cs-07",
+      "category": "code_switch",
+      "question": "الـ valet parking متوفر بالليل؟",
+      "expected": ["rest-parking-en"]
+    },
+
+    {
+      "id": "en-01",
+      "category": "english",
+      "question": "How much does the ClearFit Aligners treatment cost?",
+      "expected": ["clinic-ortho-en"]
+    },
+    {
+      "id": "en-02",
+      "category": "english",
+      "question": "Is the first orthodontic consultation free?",
+      "expected": ["clinic-ortho-en"]
+    },
+    {
+      "id": "en-03",
+      "category": "english",
+      "question": "What does the Family Platter include?",
+      "expected": ["rest-family-en"]
+    },
+    {
+      "id": "en-04",
+      "category": "english",
+      "question": "How much is the kids meal?",
+      "expected": ["rest-family-en"]
+    },
+    {
+      "id": "en-05",
+      "category": "english",
+      "question": "Where are your dates harvested?",
+      "expected": ["store-products-en"]
+    },
+    {
+      "id": "en-06",
+      "category": "english",
+      "question": "Is there valet parking at the restaurant?",
+      "expected": ["rest-parking-en"]
+    },
+    {
+      "id": "en-07",
+      "category": "english",
+      "question": "Is the restaurant wheelchair accessible?",
+      "expected": ["rest-parking-en"]
+    },
+
+    {
+      "id": "xl-01",
+      "category": "cross_lingual",
+      "question": "Can I return opened coffee?",
+      "expected": ["store-returns"]
+    },
+    {
+      "id": "xl-02",
+      "category": "cross_lingual",
+      "question": "Do you deliver to Al Rawdah district in Jeddah?",
+      "expected": ["rest-delivery"]
+    },
+    {
+      "id": "xl-03",
+      "category": "cross_lingual",
+      "question": "How much is teeth whitening?",
+      "expected": ["clinic-prices"]
+    },
+    {
+      "id": "xl-04",
+      "category": "cross_lingual",
+      "question": "What are the clinic opening hours during Ramadan?",
+      "expected": ["clinic-hours"]
+    },
+
+    {
+      "id": "un-01",
+      "category": "unanswerable",
+      "question": "هل تسوون زراعة أسنان؟",
+      "expected": []
+    },
+    {
+      "id": "un-02",
+      "category": "unanswerable",
+      "question": "كم سعر تذكرة الطيران من الرياض إلى جدة؟",
+      "expected": []
+    },
+    {
+      "id": "un-03",
+      "category": "unanswerable",
+      "question": "وش أفضل جوال للتصوير؟",
+      "expected": []
+    },
+    {
+      "id": "un-04",
+      "category": "unanswerable",
+      "question": "هل عندكم سوشي؟",
+      "expected": []
+    },
+    {
+      "id": "un-05",
+      "category": "unanswerable",
+      "question": "What is the weather in Jeddah tomorrow?",
+      "expected": []
+    },
+    {
+      "id": "un-06",
+      "category": "unanswerable",
+      "question": "Do you sell laptops?",
+      "expected": []
+    },
+    {
+      "id": "un-07",
+      "category": "unanswerable",
+      "question": "متى يبدأ الدوري السعودي؟",
+      "expected": []
+    },
+    {
+      "id": "un-08",
+      "category": "unanswerable",
+      "question": "كيف أجدد رخصة القيادة؟",
+      "expected": []
+    },
+    {
+      "id": "un-09",
+      "category": "unanswerable",
+      "question": "Can you recommend a good hotel in Riyadh?",
+      "expected": []
+    },
+    {
+      "id": "un-10",
+      "category": "unanswerable",
+      "question": "هل تبيعون عسل سدر؟",
+      "expected": []
+    }
+  ]
+}
