@@ -265,5 +265,7 @@
   "goBackHome": "Go back home",
   "handoff": {
     "teammateWillReply": "Thanks! A teammate will reply here shortly."
-  }
+  },
+  "leads": "Leads",
+  "appointments": "Appointments"
 }

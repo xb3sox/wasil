@@ -48,6 +48,16 @@ const menu = ({
         exact: false,
       },
       {
+        title: "leads",
+        href: pathsConfig.dashboard.organization(slug).leads,
+        icon: <Icons.UserRoundPlus />,
+      },
+      {
+        title: "appointments",
+        href: pathsConfig.dashboard.organization(slug).appointments,
+        icon: <Icons.Calendar />,
+      },
+      {
         title: "agents",
         href: pathsConfig.dashboard.organization(slug).agents.index,
         icon: <Icons.Brain />,
