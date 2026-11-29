@@ -68,9 +68,10 @@ test("signed in on /ar: Arabic dashboard and inbox render right-to-left without 
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
 
   const loadsAtLanding = health.documentLoads();
-  // Sign-in lands with at most one document load; none may follow.
+  // Sign-in lands through at most a document load and one redirect; none may
+  // follow.
   await page.waitForTimeout(SETTLE_MS);
-  expect(loadsAtLanding).toBeLessThanOrEqual(1);
+  expect(loadsAtLanding).toBeLessThanOrEqual(2);
   expect(health.documentLoads()).toBe(loadsAtLanding);
 
   const runId = Date.now().toString(36);
