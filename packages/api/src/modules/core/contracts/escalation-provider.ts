@@ -57,6 +57,11 @@ export type EscalationAvailability = z.infer<
 >;
 
 export interface IEscalationProvider {
+  /**
+   * `builtin`: staff answer inside this app (conversation goes to `waiting`).
+   * Omitted / `external`: an external inbox (Chatwoot) owns the handoff.
+   */
+  readonly kind?: "builtin" | "external";
   checkAvailability(workspaceId: string): Promise<EscalationAvailability>;
   createHandoff(
     input: EscalationHandoffInput,

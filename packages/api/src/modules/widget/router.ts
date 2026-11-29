@@ -517,6 +517,7 @@ export const widgetRouter = new Hono()
         attachmentIds: body.attachmentIds,
         messages: body.messages,
         abortSignal: c.req.raw.signal,
+        locale: c.var.locale,
       });
 
       for (const [header, value] of Object.entries(rateLimitHeaders)) {
@@ -589,6 +590,7 @@ export const widgetRouter = new Hono()
         visitorEmail: body.visitorEmail,
         visitorName: body.visitorName,
         availableAgentsOverride,
+        locale: c.var.locale,
       });
 
       for (const [header, value] of Object.entries(rateLimitHeaders)) {

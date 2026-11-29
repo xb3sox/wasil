@@ -261,5 +261,8 @@
       "type": "Only {{types}} files are accepted."
     }
   },
-  "goBackHome": "Go back home"
+  "goBackHome": "Go back home",
+  "handoff": {
+    "teammateWillReply": "Thanks! A teammate will reply here shortly."
+  }
 }
