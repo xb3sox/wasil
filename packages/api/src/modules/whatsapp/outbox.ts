@@ -658,46 +658,51 @@ export async function sweepWhatsAppOutbox(
     ),
     "system",
   );
-  const expired = await db.execute(sql`
-    update message m
-    set delivery_status = 'failed',
-        metadata = coalesce(m.metadata, '{}'::jsonb) || jsonb_build_object('deliveryError', ${JSON.stringify(expiredError)}::jsonb)
-    where m.id in (
-        select m2.id from message m2
-        join conversation c on c.id = m2.conversation_id
-        where m2.delivery_status = 'pending'
-          and m2.sender_type in ('agent', 'human')
-          and c.channel = 'whatsapp'
-          and m2.created_at <= ${beforeMs(BACKFILL_MAX_AGE_MS)}
-          and not exists (select 1 from whatsapp_send_job j where j.message_id = m2.id)
-          ${wsFilter}
-        limit ${SWEEP_BATCH}
-      )
-    returning m.id, m.conversation_id
-  `);
-  // One notification per affected thread, so staff see what was not sent.
-  const expiredConversations = [
-    ...new Set(
-      expired.map((row) =>
-        String((row as { conversation_id: unknown }).conversation_id),
+  // Expiry and its notifications commit together: a crash cannot leave a
+  // failed message nobody was told about.
+  const expired = await db.transaction(async (tx) => {
+    const rows = await tx.execute(sql`
+      update message m
+      set delivery_status = 'failed',
+          metadata = coalesce(m.metadata, '{}'::jsonb) || jsonb_build_object('deliveryError', ${JSON.stringify(expiredError)}::jsonb)
+      where m.id in (
+          select m2.id from message m2
+          join conversation c on c.id = m2.conversation_id
+          where m2.delivery_status = 'pending'
+            and m2.sender_type in ('agent', 'human')
+            and c.channel = 'whatsapp'
+            and m2.created_at <= ${beforeMs(BACKFILL_MAX_AGE_MS)}
+            and not exists (select 1 from whatsapp_send_job j where j.message_id = m2.id)
+            ${wsFilter}
+          limit ${SWEEP_BATCH}
+        )
+      returning m.id, m.conversation_id
+    `);
+    // One notification per affected thread, so staff see what was not sent.
+    const expiredConversations = [
+      ...new Set(
+        rows.map((row) =>
+          String((row as { conversation_id: unknown }).conversation_id),
+        ),
       ),
-    ),
-  ];
-  if (expiredConversations.length > 0) {
-    const threads = await db
-      .select({ id: conversation.id, workspaceId: conversation.workspaceId })
-      .from(conversation)
-      .where(inArray(conversation.id, expiredConversations));
-    await db.insert(notification).values(
-      threads.map((thread) => ({
-        workspaceId: thread.workspaceId,
-        type: "system" as const,
-        title: "A WhatsApp message could not be sent",
-        body: `${expiredError.code}: ${expiredError.message}`,
-        resourceRef: thread.id,
-      })),
-    );
-  }
+    ];
+    if (expiredConversations.length > 0) {
+      const threads = await tx
+        .select({ id: conversation.id, workspaceId: conversation.workspaceId })
+        .from(conversation)
+        .where(inArray(conversation.id, expiredConversations));
+      await tx.insert(notification).values(
+        threads.map((thread) => ({
+          workspaceId: thread.workspaceId,
+          type: "system" as const,
+          title: "A WhatsApp message could not be sent",
+          body: `${expiredError.code}: ${expiredError.message}`,
+          resourceRef: thread.id,
+        })),
+      );
+    }
+    return rows;
+  });
 
   const unconfirmed = await db.transaction(async (tx) => {
     const stale = await tx
