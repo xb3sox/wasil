@@ -41,7 +41,9 @@ const run = (root) => {
     .sort();
   for (const file of files) {
     const dictionary = JSON.parse(readFileSync(join(root, file), "utf8"));
-    for (const { path, term, replacement } of findGlossaryWarnings(dictionary)) {
+    for (const { path, term, replacement } of findGlossaryWarnings(
+      dictionary,
+    )) {
       console.warn(
         `i18n warning: ar/${file}:${path}: prefer "${replacement}" over "${term}" when referring to the product concept.`,
       );
@@ -49,7 +51,10 @@ const run = (root) => {
   }
 };
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   run(
     fileURLToPath(
       new URL("../../../packages/i18n/src/translations/ar/", import.meta.url),
