@@ -1,0 +1,73 @@
+/** Mirrors addAllowedDomainSchema in packages/api agents/router.ts. */
+const DOMAIN_PATTERN =
+  /^(localhost(:[0-9]{1,5})?|(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?)$/;
+
+/** Accepts what people paste (a full URL, trailing slash) and returns a bare host. */
+export function normalizeDomainInput(raw: string): string {
+  const value = raw.trim().toLowerCase();
+  if (/^[a-z][a-z0-9+.-]*:\/\//.test(value)) {
+    try {
+      // URL.host drops default ports, matching what browsers send as Origin.
+      return new URL(value).host;
+    } catch {
+      return value;
+    }
+  }
+  return value.replace(/[/?#].*$/, "");
+}
+
+export function isValidDomain(domain: string): boolean {
+  return (
+    domain.length > 0 && domain.length <= 253 && DOMAIN_PATTERN.test(domain)
+  );
+}
+
+/**
+ * The tag widget.js reads: `data-agent-id` on its own script element.
+ * `defer` (not `async`) because the widget appends to document.body on load.
+ */
+export function buildEmbedSnippet(origin: string, agentId: string): string {
+  return [
+    "<script",
+    `  src="${origin}/widget.js"`,
+    `  data-agent-id="${agentId}"`,
+    "  defer",
+    "></script>",
+  ].join("\n");
+}
+
+export function buildHostedChatUrl(
+  origin: string,
+  locale: string,
+  workspaceSlug: string,
+  agentSlug: string,
+): string {
+  return `${origin}/${locale}/chat/${workspaceSlug}/${agentSlug}`;
+}
+
+/** Clipboard API first; a hidden textarea + execCommand where it is blocked. */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Permission denied or insecure context: fall through to the fallback.
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+  }
+}

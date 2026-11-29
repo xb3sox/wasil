@@ -44,6 +44,7 @@ import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
 } from "../retrieval/retrieval-service";
+import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import { downloadAttachmentFromStorage } from "./attachments";
 import {
   createDefaultModelGateway,
@@ -56,6 +57,7 @@ import {
   DEFAULT_REFUSAL_PHRASE,
 } from "./refusal-guard";
 
+import type { AuditTx } from "../audit/service";
 import type {
   EscalationAttachment,
   IEscalationProvider,
@@ -659,6 +661,19 @@ export async function submitMessageFeedback(input: {
   return saved;
 }
 
+/**
+ * Queues a stored `pending` reply for its channel sender in the same
+ * transaction. Only WhatsApp has an outbound sender today.
+ */
+async function queueChannelReply(
+  tx: AuditTx,
+  input: { channel: string; workspaceId: string },
+  messageId: string | undefined,
+): Promise<void> {
+  if (input.channel !== "whatsapp" || !messageId) return;
+  await sendWhatsAppMessage(tx, { workspaceId: input.workspaceId, messageId });
+}
+
 export async function executeGroundedChatTurn(input: {
   foundAgent: AgentRow;
   workspaceId: string;
@@ -950,14 +965,19 @@ export async function executeGroundedChatTurn(input: {
     if (!businessHoursCheck.isOpen) {
       const outOfHoursText =
         businessHoursCheck.outOfHoursMessage ?? DEFAULT_OUT_OF_HOURS_MESSAGE;
-      const stored = await withAiTurnGuard(aiTurn, (tx) =>
-        tx.insert(message).values({
-          conversationId: convId,
-          senderType: "agent",
-          deliveryStatus: agentReplyDelivery,
-          content: outOfHoursText,
-        }),
-      );
+      const stored = await withAiTurnGuard(aiTurn, async (tx) => {
+        const [saved] = await tx
+          .insert(message)
+          .values({
+            conversationId: convId,
+            senderType: "agent",
+            deliveryStatus: agentReplyDelivery,
+            content: outOfHoursText,
+          })
+          .returning({ id: message.id });
+        await queueChannelReply(tx, input, saved?.id);
+        return saved;
+      });
       if (stored === null) return humanHandled();
       const res = createStaticStreamResponse(outOfHoursText);
       res.headers.set("X-Conversation-Id", convId);
@@ -1063,11 +1083,17 @@ export async function executeGroundedChatTurn(input: {
     }
 
     const ackText = "Your message has been sent to our human support team.";
-    await db.insert(message).values({
-      conversationId: convId,
-      senderType: "agent",
-      deliveryStatus: agentReplyDelivery,
-      content: ackText,
+    await db.transaction(async (tx) => {
+      const [saved] = await tx
+        .insert(message)
+        .values({
+          conversationId: convId,
+          senderType: "agent",
+          deliveryStatus: agentReplyDelivery,
+          content: ackText,
+        })
+        .returning({ id: message.id });
+      await queueChannelReply(tx, input, saved?.id);
     });
 
     const res = createStaticStreamResponse(ackText);
@@ -1140,16 +1166,21 @@ export async function executeGroundedChatTurn(input: {
 
   if (refusal.shouldRefuse) {
     const totalDurationMs = Date.now() - start;
-    const stored = await withAiTurnGuard(aiTurn, (tx) =>
-      tx.insert(message).values({
-        conversationId: convId,
-        senderType: "agent",
-        deliveryStatus: agentReplyDelivery,
-        content: refusal.refusalText,
-        isRefusal: true,
-        latencyMs: totalDurationMs,
-      }),
-    );
+    const stored = await withAiTurnGuard(aiTurn, async (tx) => {
+      const [saved] = await tx
+        .insert(message)
+        .values({
+          conversationId: convId,
+          senderType: "agent",
+          deliveryStatus: agentReplyDelivery,
+          content: refusal.refusalText,
+          isRefusal: true,
+          latencyMs: totalDurationMs,
+        })
+        .returning({ id: message.id });
+      await queueChannelReply(tx, input, saved?.id);
+      return saved;
+    });
     if (stored === null) return humanHandled();
     if (refusal.reason === "no_grounded_chunks") {
       await recordUnresolvedInquiry({
@@ -1298,6 +1329,7 @@ export async function executeGroundedChatTurn(input: {
               latencyMs: durationMs,
             })
             .returning({ id: message.id });
+          await queueChannelReply(tx, input, savedMsg?.id);
 
           if (savedMsg && cited.length > 0) {
             const sourceRows = cited

@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { sendWhatsAppMessage } from "@workspace/api/whatsapp-outbox";
 import { and, eq } from "@workspace/db";
 import {
   agent,
+  channelConnection,
+  contact,
+  conversation,
   dataSource,
   documentChunk,
   ingestionJob,
+  message,
   organization,
+  whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
@@ -15,14 +21,46 @@ import { generateId } from "@workspace/shared/utils";
 import {
   createPostgresJobQueue,
   reapStaleIngestionJobs,
+  runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
 
+import type { WhatsAppOutboxDependencies } from "@workspace/api/whatsapp-outbox";
 import type { IndexerDependencies } from "@workspace/api/worker";
 
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const ORG_ID = `wrk_org_${RUN_ID}`;
 const AGENT_ID = `wrk_agt_${RUN_ID}`;
+
+function recordingProvider(sent: string[]): WhatsAppOutboxDependencies {
+  return {
+    resolveProvider: () => ({
+      name: "simulator",
+      sendText: async (input) => {
+        sent.push(input.text);
+        return {
+          ok: true,
+          providerMessageId: `wamid.worker.${generateId()}`,
+        };
+      },
+    }),
+  };
+}
+
+async function deliveryStatusOf(messageId: string) {
+  const [row] = await db
+    .select({ deliveryStatus: message.deliveryStatus })
+    .from(message)
+    .where(eq(message.id, messageId));
+  return row?.deliveryStatus;
+}
+
+async function waitFor(check: () => Promise<boolean> | boolean) {
+  const deadline = Date.now() + 10_000;
+  while (!(await check()) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
 
 describe("@workspace/worker Background Ingestion Worker", () => {
   beforeAll(async () => {
@@ -328,5 +366,120 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       .where(eq(dataSource.id, staleSourceC))
       .limit(1);
     expect(srcCAfter?.status).toBe("failed");
+  }, 30_000);
+
+  async function seedWhatsAppReply(content: string, phoneSuffix: string) {
+    const [conn] = await db
+      .insert(channelConnection)
+      .values({
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        phoneNumberId: `${Date.now()}${phoneSuffix}`.slice(-14),
+        status: "connected",
+      })
+      .returning({ id: channelConnection.id });
+    const [c] = await db
+      .insert(contact)
+      .values({ workspaceId: ORG_ID, phone: `+96650000${phoneSuffix}` })
+      .returning({ id: contact.id });
+    const [conv] = await db
+      .insert(conversation)
+      .values({
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        contactId: c!.id,
+        visitorId: `wa:${conn!.id}:${c!.id}`,
+        channel: "whatsapp",
+      })
+      .returning({ id: conversation.id });
+    return db.transaction(async (tx) => {
+      const [m] = await tx
+        .insert(message)
+        .values({
+          conversationId: conv!.id,
+          senderType: "agent",
+          content,
+          deliveryStatus: "pending",
+        })
+        .returning({ id: message.id });
+      await sendWhatsAppMessage(tx, { workspaceId: ORG_ID, messageId: m!.id });
+      return m!.id;
+    });
+  }
+
+  it("drains a queued WhatsApp send job", async () => {
+    const messageId = await seedWhatsAppReply("queued reply", "0771");
+    const sent: string[] = [];
+    const outcome = await runWhatsAppOutboxTick(recordingProvider(sent), {
+      workspaceId: ORG_ID,
+    });
+    expect(outcome).toMatchObject({ messageId, result: "sent" });
+    expect(sent).toEqual(["queued reply"]);
+    expect(await deliveryStatusOf(messageId)).toBe("sent");
+    const [job] = await db
+      .select({ status: whatsappSendJob.status })
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, messageId));
+    expect(job?.status).toBe("done");
+  }, 30_000);
+
+  it("sends WhatsApp replies while ingestion is stalled", async () => {
+    const sourceId = generateId();
+    const text = "Stalled ingestion source.";
+    const hash = createHash("sha256").update(text).digest("hex");
+    await db.insert(dataSource).values({
+      id: sourceId,
+      workspaceId: ORG_ID,
+      agentId: AGENT_ID,
+      type: "text",
+      name: "stalled.txt",
+      status: "pending",
+      storagePath: `${ORG_ID}/worker/${sourceId}.txt`,
+      contentHash: hash,
+      metadata: { contentType: "text/plain", sizeBytes: text.length },
+    });
+    await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `${sourceId}:${hash}`,
+    });
+    let release: (() => void) | undefined;
+    const stalled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let parseStarted = false;
+    const stallDeps: IndexerDependencies = {
+      parser: {
+        supportsContentType: () => true,
+        async parse() {
+          parseStarted = true;
+          await stalled;
+          throw new Error("released");
+        },
+      },
+    };
+
+    const sent: string[] = [];
+    const controller = new AbortController();
+    const loop = startWorkerLoop({
+      workspaceId: ORG_ID,
+      pollIntervalMs: 10,
+      signal: controller.signal,
+      deps: stallDeps,
+      whatsappDeps: recordingProvider(sent),
+    });
+    try {
+      // Ingestion is stuck inside its job before the reply is queued.
+      await waitFor(() => parseStarted);
+      expect(parseStarted).toBe(true);
+      const messageId = await seedWhatsAppReply("while indexing", "0772");
+      await waitFor(async () => (await deliveryStatusOf(messageId)) === "sent");
+      expect(await deliveryStatusOf(messageId)).toBe("sent");
+      expect(sent).toEqual(["while indexing"]);
+    } finally {
+      controller.abort();
+      release?.();
+      await loop;
+    }
   }, 30_000);
 });

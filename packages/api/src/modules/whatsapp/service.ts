@@ -10,8 +10,8 @@
  * connection, and only when the request signature verifies with THAT
  * connection's app secret — a payload for one number can never touch another
  * workspace. Idempotency: `message.provider_message_id` is unique, so a
- * replayed Meta delivery stores nothing twice. Outbound sending is a separate
- * issue: AI replies are stored with delivery_status `pending`.
+ * replayed Meta delivery stores nothing twice. Outbound sends and their
+ * delivery statuses live in `outbox.ts` (issue #66).
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
@@ -38,6 +38,11 @@ import {
   decryptWorkspaceSecret,
   encryptWorkspaceSecret,
 } from "../tools/secrets-vault";
+import { applyWhatsAppStatus } from "./outbox";
+import { whatsappSecretAad } from "./provider";
+
+import type { WhatsAppStatusEvent } from "./outbox";
+import type { WhatsAppSecretName } from "./provider";
 
 type ConnectionRow = typeof channelConnection.$inferSelect;
 type RecordedVisitorMessage = Awaited<ReturnType<typeof recordVisitorMessage>>;
@@ -48,8 +53,6 @@ const MAX_PROFILE_NAME_CHARS = 100;
 /** A closed thread younger than this is continued (and reopened). */
 export const THREAD_CONTINUITY_MS = 24 * 60 * 60 * 1000;
 const WEBHOOK_REQUESTS_PER_CONNECTION_PER_MINUTE = 600;
-
-export type WhatsAppSecretName = "access_token" | "app_secret";
 
 export interface InboundWhatsAppMessage {
   providerMessageId: string;
@@ -67,6 +70,8 @@ export interface InboundWhatsAppMessage {
 export interface InboundWhatsAppChange {
   phoneNumberId: string;
   messages: InboundWhatsAppMessage[];
+  /** Delivery statuses of our outbound messages. */
+  statuses: WhatsAppStatusEvent[];
 }
 
 // ---------------------------------------------------------------------------
@@ -142,10 +147,6 @@ export function verifyMetaSignature(
   );
 }
 
-function secretAadName(connectionId: string, name: WhatsAppSecretName) {
-  return `whatsapp:${connectionId}:${name}`;
-}
-
 export function encryptConnectionSecret(
   workspaceId: string,
   connectionId: string,
@@ -154,7 +155,7 @@ export function encryptConnectionSecret(
 ): string {
   return encryptWorkspaceSecret(
     workspaceId,
-    secretAadName(connectionId, name),
+    whatsappSecretAad(connectionId, name),
     value,
   );
 }
@@ -164,7 +165,7 @@ function decryptAppSecret(conn: ConnectionRow): string | null {
   try {
     return decryptWorkspaceSecret(
       conn.workspaceId,
-      secretAadName(conn.id, "app_secret"),
+      whatsappSecretAad(conn.id, "app_secret"),
       conn.appSecretEncrypted,
     );
   } catch {
@@ -269,11 +270,35 @@ export function toInboundMessage(
   };
 }
 
+const STATUS_VALUES = new Set(["sent", "delivered", "read", "failed"]);
+
+/** Maps one Meta status object; null when malformed or of an unknown kind. */
+export function toStatusEvent(raw: unknown): WhatsAppStatusEvent | null {
+  const st = asRecord(raw);
+  const id = asString(st?.id, 256);
+  const status = asString(st?.status, 32);
+  if (!id || !status || !STATUS_VALUES.has(status)) return null;
+  const firstError = asRecord(asArray(st?.errors)[0]);
+  return {
+    providerMessageId: id,
+    status: status as WhatsAppStatusEvent["status"],
+    callbackData: asString(st?.biz_opaque_callback_data, 512),
+    error: firstError
+      ? {
+          code: asNumber(firstError.code),
+          title: sanitizeInboundText(
+            asString(firstError.title) ?? asString(firstError.message) ?? "",
+            300,
+          ),
+        }
+      : null,
+  };
+}
+
 /**
- * Flattens a Cloud API payload into per-number message lists. Tolerates
- * batched entries/changes, unknown fields and message types; changes without
- * a `phone_number_id` are unroutable and dropped; status-only changes yield
- * an empty message list (delivery statuses are a later issue).
+ * Flattens a Cloud API payload into per-number message and status lists.
+ * Tolerates batched entries/changes, unknown fields and message types;
+ * changes without a `phone_number_id` are unroutable and dropped.
  */
 export function parseWhatsAppPayload(
   payload: unknown,
@@ -298,7 +323,10 @@ export function parseWhatsAppPayload(
       const messages = asArray(value.messages)
         .map((m) => toInboundMessage(m, profileNames))
         .filter((m): m is InboundWhatsAppMessage => m !== null);
-      changes.push({ phoneNumberId, messages });
+      const statuses = asArray(value.statuses)
+        .map(toStatusEvent)
+        .filter((s): s is WhatsAppStatusEvent => s !== null);
+      changes.push({ phoneNumberId, messages, statuses });
     }
   }
   return changes;
@@ -563,6 +591,9 @@ export interface WebhookReceipt {
   turns: Array<() => Promise<void>>;
   stored: number;
   duplicates: number;
+  /** Status events that advanced a message / were stale or unknown. */
+  statusesApplied: number;
+  statusesIgnored: number;
   /** Messages that failed to store: the request must not be acked 200. */
   failed: number;
   /** Changes for a known connection without a usable app secret. */
@@ -654,6 +685,8 @@ export async function receiveWhatsAppWebhook(input: {
     turns: [],
     stored: 0,
     duplicates: 0,
+    statusesApplied: 0,
+    statusesIgnored: 0,
     failed: 0,
     unconfigured: 0,
   };
@@ -684,6 +717,20 @@ export async function receiveWhatsAppWebhook(input: {
             from: maskPhone(msg.from),
           },
           "WhatsApp inbound message could not be stored",
+        );
+      }
+    }
+    // Payload order; out-of-order events are dropped by the monotonic rule.
+    for (const status of change.statuses) {
+      try {
+        const applied = await applyWhatsAppStatus(conn, status);
+        if (applied === "applied") receipt.statusesApplied += 1;
+        else receipt.statusesIgnored += 1;
+      } catch (error) {
+        receipt.failed += 1;
+        logger.error(
+          { ...safeErrorInfo(error), connectionId: conn.id },
+          "WhatsApp status could not be applied",
         );
       }
     }

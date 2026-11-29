@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -67,10 +67,12 @@ export const messageSenderTypeEnum = pgEnum("message_sender_type", [
   "system",
 ]);
 
+// Channel delivery lifecycle: pending → sent → delivered → read, or failed.
 export const messageDeliveryStatusEnum = pgEnum("message_delivery_status", [
   "pending",
   "sent",
   "delivered",
+  "read",
   "failed",
 ]);
 
@@ -240,6 +242,10 @@ export const message = pgTable(
     index("message_conversation_idx").on(t.conversationId),
     index("message_created_at_idx").on(t.createdAt),
     uniqueIndex("message_provider_message_id_idx").on(t.providerMessageId),
+    // Outbox sweeper: finds undelivered messages without scanning history.
+    index("message_pending_delivery_idx")
+      .on(t.createdAt)
+      .where(sql`${t.deliveryStatus} = 'pending'`),
   ],
 );
 
