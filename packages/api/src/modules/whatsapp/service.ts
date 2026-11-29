@@ -421,8 +421,16 @@ async function findOrCreateContact(
 }
 
 /**
- * The contact's WhatsApp thread on this connection's agent: the latest one
- * that is still open, or closed less than 24h ago (it reopens on ingest);
+ * Thread key: one WhatsApp thread per (connection, contact), so two business
+ * numbers of one workspace never share history or handoff state.
+ */
+export function whatsappThreadKey(connectionId: string, contactId: string) {
+  return `wa:${connectionId}:${contactId}`;
+}
+
+/**
+ * The contact's thread on this connection and its agent: the latest one that
+ * is still open, or closed less than 24h ago (it reopens on ingest);
  * otherwise a new one. A transaction-scoped advisory lock serialises
  * concurrent deliveries from the same contact across instances.
  */
@@ -430,10 +438,9 @@ async function findOrCreateConversation(
   conn: ConnectionRow,
   contactId: string,
 ): Promise<string> {
+  const threadKey = whatsappThreadKey(conn.id, contactId);
   return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${`wa-thread:${conn.workspaceId}:${contactId}`}))`,
-    );
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${threadKey}))`);
     const continuityStart = new Date(Date.now() - THREAD_CONTINUITY_MS);
     const [open] = await tx
       .select({ id: conversation.id })
@@ -442,6 +449,7 @@ async function findOrCreateConversation(
         and(
           eq(conversation.workspaceId, conn.workspaceId),
           eq(conversation.contactId, contactId),
+          eq(conversation.visitorId, threadKey),
           eq(conversation.agentId, conn.agentId),
           eq(conversation.channel, "whatsapp"),
           or(
@@ -460,7 +468,7 @@ async function findOrCreateConversation(
         workspaceId: conn.workspaceId,
         agentId: conn.agentId,
         contactId,
-        visitorId: `wa_${contactId}`,
+        visitorId: threadKey,
         channel: "whatsapp",
         status: "active",
         handlingMode: "ai",
@@ -551,10 +559,14 @@ export async function runAiTurnForStoredMessage(
 // ---------------------------------------------------------------------------
 
 export interface WebhookReceipt {
-  /** AI turns to run after the 200 ack, in payload order. */
+  /** AI turns to run after the ack, in payload order. */
   turns: Array<() => Promise<void>>;
   stored: number;
   duplicates: number;
+  /** Messages that failed to store: the request must not be acked 200. */
+  failed: number;
+  /** Changes for a known connection without a usable app secret. */
+  unconfigured: number;
 }
 
 /**
@@ -562,7 +574,9 @@ export interface WebhookReceipt {
  * connection verifies the signature (unknown numbers included), 503 when the
  * referenced connections have no app secret configured, 429 when a
  * connection exceeds its inbound rate. Nothing is processed before the
- * signature check passes.
+ * signature check passes. A partly processed batch reports `failed` /
+ * `unconfigured` so the caller answers non-200 and Meta redelivers (stored
+ * messages are then no-ops).
  */
 export async function receiveWhatsAppWebhook(input: {
   rawBody: Buffer;
@@ -607,6 +621,21 @@ export async function receiveWhatsAppWebhook(input: {
   }
   if (verified.size === 0) throw invalidSignature();
 
+  const unconfiguredIds = new Set(
+    connections
+      .filter((conn) => !withSecret.some((c) => c.conn.id === conn.id))
+      .map((conn) => conn.phoneNumberId),
+  );
+  for (const { conn } of withSecret) {
+    if (!verified.has(conn.phoneNumberId)) {
+      // Known number, wrong signature, inside an otherwise valid batch.
+      logger.warn(
+        { connectionId: conn.id },
+        "WhatsApp change dropped: signature does not match its connection",
+      );
+    }
+  }
+
   for (const conn of verified.values()) {
     const outcome = await checkAndConsumeRateLimits([
       {
@@ -621,11 +650,20 @@ export async function receiveWhatsAppWebhook(input: {
     }
   }
 
-  const receipt: WebhookReceipt = { turns: [], stored: 0, duplicates: 0 };
+  const receipt: WebhookReceipt = {
+    turns: [],
+    stored: 0,
+    duplicates: 0,
+    failed: 0,
+    unconfigured: 0,
+  };
   for (const change of changes) {
     const conn = verified.get(change.phoneNumberId);
     // Unknown, disabled or not signed for this connection: never processed.
-    if (!conn) continue;
+    if (!conn) {
+      if (unconfiguredIds.has(change.phoneNumberId)) receipt.unconfigured += 1;
+      continue;
+    }
     for (const msg of change.messages) {
       try {
         const stored = await storeInboundMessage(conn, msg);
@@ -636,7 +674,9 @@ export async function receiveWhatsAppWebhook(input: {
         receipt.stored += 1;
         receipt.turns.push(() => runAiTurnForStoredMessage(conn, stored));
       } catch (error) {
-        // One bad message never blocks the rest of the batch.
+        // One bad message never blocks the rest of the batch; the request
+        // is answered non-200 so Meta redelivers it.
+        receipt.failed += 1;
         logger.error(
           {
             ...safeErrorInfo(error),

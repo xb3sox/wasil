@@ -284,8 +284,12 @@ export const VISITOR_VISIBLE_SENDER_TYPES = [
 /** Server-stored history fed to the model on public surfaces (last 20 turns). */
 export async function loadStoredChatHistory(
   conversationId: string,
-  /** Only messages stored before this one (a turn on an already-stored message). */
-  beforeMessageId?: string,
+  /**
+   * A turn on an already-stored visitor message: that message and later
+   * visitor messages are left out; replies stored since (to earlier messages
+   * of the same batch) stay in, so the model knows what it already said.
+   */
+  answeringMessageId?: string,
 ): Promise<Array<{ role: "user" | "assistant"; content: string }>> {
   const rows = await db
     .select({
@@ -297,8 +301,8 @@ export async function loadStoredChatHistory(
       and(
         eq(message.conversationId, conversationId),
         inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
-        beforeMessageId
-          ? sql`${message.createdAt} < (select m.created_at from message m where m.id = ${beforeMessageId})`
+        answeringMessageId
+          ? sql`${message.id} <> ${answeringMessageId} and (${message.senderType} <> 'visitor' or ${message.createdAt} < (select m.created_at from message m where m.id = ${answeringMessageId}))`
           : undefined,
       ),
     )

@@ -19,7 +19,10 @@ import { billingRouter } from "./modules/billing/router";
 import { escalationRouter } from "./modules/escalation/webhook";
 import { organizationRouter } from "./modules/organization/router";
 import { userRouter } from "./modules/user/router";
-import { whatsappWebhookRouter } from "./modules/whatsapp/webhook";
+import {
+  redactWebhookSecrets,
+  whatsappWebhookRouter,
+} from "./modules/whatsapp/webhook";
 import { widgetRouter } from "./modules/widget/router";
 import { monitor } from "./monitor";
 import { onError } from "./utils/on-error";
@@ -72,7 +75,11 @@ const appRouter = new Hono()
   )
   .use(createGlobalIpRateLimitMiddleware())
   .use(requestBodyLimit)
-  .use(loggerMiddleware((...args) => logger.info(...args)))
+  .use(
+    loggerMiddleware((line, ...rest) =>
+      logger.info(redactWebhookSecrets(line), ...rest),
+    ),
+  )
   .use(delay)
   .use(localize)
   .use(monitor.middleware)

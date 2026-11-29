@@ -32,6 +32,7 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { NodeEnv } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
@@ -56,7 +57,26 @@ const AI_TEXT = "We open at 9.";
 
 const spy = vi.hoisted(() => ({
   modelCalls: [] as StreamGenerationInput[],
+  // Visitor content whose store fails once (a transient DB error).
+  failOnce: null as string | null,
 }));
+
+vi.mock("../modules/escalation/handoff", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/escalation/handoff")>();
+  return {
+    ...actual,
+    recordVisitorMessage: async (
+      input: Parameters<typeof actual.recordVisitorMessage>[0],
+    ) => {
+      if (spy.failOnce !== null && input.content === spy.failOnce) {
+        spy.failOnce = null;
+        throw new Error("connection reset");
+      }
+      return actual.recordVisitorMessage(input);
+    },
+  };
+});
 
 vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
   const actual =
@@ -409,6 +429,7 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
 
   beforeEach(() => {
     spy.modelCalls.length = 0;
+    spy.failOnce = null;
   });
 
   describe("connection management", () => {
@@ -548,6 +569,26 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
       expect(row!.status).toBe("connected");
     });
 
+    it("never writes the verify token to the request log (production router)", async () => {
+      const info = vi.spyOn(logger, "info");
+      try {
+        const res = await appRouter.request(
+          `${ORIGIN}/api/whatsapp/webhook?${new URLSearchParams({
+            "hub.mode": "subscribe",
+            "hub.verify_token": VERIFY_A,
+            "hub.challenge": "42",
+          })}`,
+        );
+        expect(res.status).toBe(200);
+        const logged = info.mock.calls.flat().map(String).join("\n");
+        expect(logged).toContain("/api/whatsapp/webhook");
+        expect(logged).toContain("[REDACTED]");
+        expect(logged).not.toContain(VERIFY_A);
+      } finally {
+        info.mockRestore();
+      }
+    });
+
     it("refuses a wrong token, a wrong mode or a missing challenge", async () => {
       for (const query of [
         {
@@ -675,6 +716,49 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
   });
 
   describe("idempotency and batching", () => {
+    it("answers non-200 when a message fails to store, and a redelivery completes the batch", async () => {
+      const raw = payload(
+        change(connA.phoneNumberId, [
+          { from: "966500000210", body: "kept" },
+          { from: "966500000210", body: "flaky" },
+          { from: "966500000210", body: "after" },
+        ]),
+      );
+      spy.failOnce = "flaky";
+      expect((await postSigned(raw, SECRET_A)).status).toBe(500);
+      let thread = await threadFor(orgA, "+966500000210");
+      expect(
+        thread.messages
+          .filter((m) => m.senderType === "visitor")
+          .map((m) => m.content),
+      ).toEqual(["kept", "after"]);
+
+      // Meta redelivers the same payload: only the missing message is added.
+      expect((await postSigned(raw, SECRET_A)).status).toBe(200);
+      thread = await threadFor(orgA, "+966500000210");
+      expect(
+        thread.messages
+          .filter((m) => m.senderType === "visitor")
+          .map((m) => m.content),
+      ).toEqual(["kept", "after", "flaky"]);
+      expect(
+        thread.messages.filter((m) => m.senderType === "agent"),
+      ).toHaveLength(3);
+    });
+
+    it("gives a later message in the same batch the earlier reply as history", async () => {
+      const raw = payload(
+        change(connA.phoneNumberId, [
+          { from: "966500000211", body: "first" },
+          { from: "966500000211", body: "second" },
+        ]),
+      );
+      expect((await postSigned(raw, SECRET_A)).status).toBe(200);
+      expect(
+        spy.modelCalls.map((c) => c.messages.map((m) => m.content)),
+      ).toEqual([["first"], ["first", AI_TEXT, "second"]]);
+    });
+
     it("a replayed Meta delivery is a no-op: one message, one AI turn", async () => {
       const raw = payload(
         change(connA.phoneNumberId, [{ from: "966500000201" }]),
@@ -805,6 +889,60 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
   });
 
   describe("tenant routing and isolation", () => {
+    it("keeps one thread per business number when two numbers share an agent", async () => {
+      const second = await json<{ connection: { phoneNumberId: string } }>(
+        call(ownerA, "POST", connectionsPath(orgA), {
+          agentId: agentA,
+          phoneNumberId: phoneNumberId(),
+          appSecret: SECRET_A,
+        }),
+        201,
+      );
+      const raw = payload(
+        change(connA.phoneNumberId, [
+          { from: "966500000310", body: "to number 1" },
+        ]),
+        change(second.connection.phoneNumberId, [
+          { from: "966500000310", body: "to number 2" },
+        ]),
+      );
+      expect((await postSigned(raw, SECRET_A)).status).toBe(200);
+      const contacts = await contactsOf(orgA, "+966500000310");
+      expect(contacts).toHaveLength(1);
+      const convs = await waConversations(orgA, contacts[0]!.id);
+      expect(convs).toHaveLength(2);
+      const contents = await Promise.all(
+        convs.map(async (c) =>
+          (await messagesOf(c.id))
+            .filter((m) => m.senderType === "visitor")
+            .map((m) => m.content),
+        ),
+      );
+      expect(
+        contents.map((c) => c.join("|")).sort((x, y) => x.localeCompare(y)),
+      ).toEqual(["to number 1", "to number 2"]);
+    });
+
+    it("answers 503 for a batch that also targets an unconfigured connection", async () => {
+      const bare = await json<{ connection: { phoneNumberId: string } }>(
+        call(ownerA, "POST", connectionsPath(orgA), {
+          agentId: agentA,
+          phoneNumberId: phoneNumberId(),
+        }),
+        201,
+      );
+      const raw = payload(
+        change(connA.phoneNumberId, [{ from: "966500000311", body: "signed" }]),
+        change(bare.connection.phoneNumberId, [
+          { from: "966500000312", body: "no secret" },
+        ]),
+      );
+      expect((await postSigned(raw, SECRET_A)).status).toBe(503);
+      // The verified change is stored (a redelivery is then a no-op).
+      await threadFor(orgA, "+966500000311");
+      expect(await contactsOf(orgA, "+966500000312")).toHaveLength(0);
+    });
+
     it("routes each number to the workspace that owns it — never another", async () => {
       const resA = await postSigned(
         payload(change(connA.phoneNumberId, [{ from: "966500000301" }])),

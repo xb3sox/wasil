@@ -18,6 +18,8 @@ import {
   verifyWebhookSubscription,
 } from "./service";
 
+import type { Context } from "hono";
+
 const VERIFY_ATTEMPTS_PER_IP_PER_MINUTE = 30;
 // Meta sends a numeric challenge; anything else is never reflected.
 const CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -31,6 +33,30 @@ const runDetached: BackgroundScheduler = (task) => {
   });
 };
 
+/** Keeps the turn alive on runtimes that offer `waitUntil` (edge, workers). */
+function scheduleWithContext(c: Context, task: () => Promise<void>): boolean {
+  let executionCtx: Context["executionCtx"] | null = null;
+  try {
+    executionCtx = c.executionCtx;
+  } catch {
+    // Node / Next.js route handler: no execution context.
+  }
+  if (!executionCtx) return false;
+  executionCtx.waitUntil(
+    task().catch((error: unknown) => {
+      logger.error(safeErrorInfo(error), "WhatsApp AI turn failed");
+    }),
+  );
+  return true;
+}
+
+const VERIFY_TOKEN_IN_URL = /(hub\.verify_token=)[^&#\s]*/g;
+
+/** Request-log redaction: the verify token is a credential. */
+export function redactWebhookSecrets(line: string): string {
+  return line.replace(VERIFY_TOKEN_IN_URL, "$1[REDACTED]");
+}
+
 /**
  * Public WhatsApp Cloud API webhook: `GET /webhook` verification handshake
  * and `POST /webhook` signed event receiver (issue #65). The 200 ack goes out
@@ -39,8 +65,6 @@ const runDetached: BackgroundScheduler = (task) => {
 export function createWhatsAppWebhookRouter(
   options: { schedule?: BackgroundScheduler } = {},
 ) {
-  const schedule = options.schedule ?? runDetached;
-
   return new Hono()
     .use(localize)
     .onError(onError)
@@ -112,7 +136,7 @@ export function createWhatsAppWebhookRouter(
       });
       if (receipt.turns.length > 0) {
         const turns = receipt.turns;
-        schedule(async () => {
+        const task = async () => {
           // Sequential: replies keep the visitor's message order.
           for (const turn of turns) {
             try {
@@ -121,6 +145,23 @@ export function createWhatsAppWebhookRouter(
               logger.error(safeErrorInfo(error), "WhatsApp AI turn failed");
             }
           }
+        };
+        if (options.schedule) options.schedule(task);
+        else if (!scheduleWithContext(c, task)) runDetached(task);
+      }
+
+      // Acked 200 only when the whole batch is accounted for; otherwise
+      // Meta redelivers and the already-stored messages are no-ops.
+      if (receipt.failed > 0) {
+        throw new HttpException(HttpStatusCode.INTERNAL_SERVER_ERROR, {
+          code: "whatsapp.processing_failed",
+          message: "Webhook could not be processed",
+        });
+      }
+      if (receipt.unconfigured > 0) {
+        throw new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
+          code: "whatsapp.not_configured",
+          message: "WhatsApp webhook is not configured",
         });
       }
       return c.json({ received: true }, 200);
