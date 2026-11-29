@@ -1,0 +1,230 @@
+import {
+  infiniteQueryOptions,
+  mutationOptions,
+  queryOptions,
+} from "@tanstack/react-query";
+
+import { api } from "~/lib/api/client";
+
+import type { InboxView } from "./state";
+
+const KEY = "inbox";
+const LIST_LIMIT = 25;
+const MESSAGES_LIMIT = 50;
+
+/** A failed inbox call, with the HTTP status and API error code kept. */
+export class InboxApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined,
+    message: string,
+  ) {
+    super(message);
+    this.name = "InboxApiError";
+  }
+}
+
+interface ApiResponse<T> {
+  ok: boolean;
+  status: number;
+  json: () => Promise<T>;
+}
+
+/**
+ * Like `handle` from `@workspace/api/utils`, but keeps the status and error
+ * code so the UI can show a translated message for 403/409/404.
+ */
+async function unwrap<T>(request: Promise<ApiResponse<T>>): Promise<T> {
+  const res = await request;
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const error = (body ?? {}) as { code?: string; message?: string };
+    throw new InboxApiError(
+      res.status,
+      error.code,
+      error.message ?? `Request failed (${res.status})`,
+    );
+  }
+  return body as T;
+}
+
+interface ListParams {
+  view: InboxView;
+  userId: string;
+  search: string;
+}
+
+/** Maps a saved-view chip to the inbox API's filters. */
+function viewQuery(view: InboxView) {
+  switch (view) {
+    case "mine":
+      return { status: "open", assignee: "me" } as const;
+    case "unassigned":
+      return { status: "open", assignee: "unassigned" } as const;
+    case "waiting":
+      return { status: "waiting" } as const;
+    case "closed":
+      return { status: "closed" } as const;
+    default:
+      return { status: "open" } as const;
+  }
+}
+
+const conversationParam = (id: string, conversationId: string) => ({
+  id,
+  conversationId,
+});
+
+const queries = {
+  conversations: ({
+    organizationId,
+    view,
+    search,
+  }: Omit<ListParams, "userId"> & { organizationId: string }) =>
+    infiniteQueryOptions({
+      queryKey: [KEY, organizationId, "conversations", view, search],
+      initialPageParam: undefined as string | undefined,
+      queryFn: ({ pageParam }) =>
+        unwrap(
+          api.organizations[":id"].inbox.conversations.$get({
+            param: { id: organizationId },
+            query: {
+              ...viewQuery(view),
+              ...(search ? { q: search } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
+              limit: String(LIST_LIMIT),
+            },
+          }),
+        ),
+      getNextPageParam: (last) => last.nextCursor ?? undefined,
+      refetchInterval: 20_000,
+    }),
+  conversation: (organizationId: string, conversationId: string) =>
+    queryOptions({
+      queryKey: [KEY, organizationId, "conversation", conversationId],
+      queryFn: () =>
+        unwrap(
+          api.organizations[":id"].inbox.conversations[":conversationId"].$get({
+            param: conversationParam(organizationId, conversationId),
+          }),
+        ),
+      refetchInterval: 10_000,
+    }),
+  messages: (organizationId: string, conversationId: string) =>
+    infiniteQueryOptions({
+      queryKey: [KEY, organizationId, "messages", conversationId],
+      initialPageParam: undefined as string | undefined,
+      queryFn: ({ pageParam }) =>
+        unwrap(
+          api.organizations[":id"].inbox.conversations[
+            ":conversationId"
+          ].messages.$get({
+            param: conversationParam(organizationId, conversationId),
+            query: {
+              ...(pageParam ? { cursor: pageParam } : {}),
+              limit: String(MESSAGES_LIMIT),
+            },
+          }),
+        ),
+      getNextPageParam: (last) => last.nextCursor ?? undefined,
+      refetchInterval: 5_000,
+    }),
+};
+
+export type HandoffAction = "takeover" | "resume-ai" | "resolve" | "reopen";
+
+const mutations = {
+  action: mutationOptions({
+    mutationKey: [KEY, "action"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      action,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      action: HandoffAction;
+    }) => {
+      const param = conversationParam(organizationId, conversationId);
+      const route =
+        api.organizations[":id"].inbox.conversations[":conversationId"];
+      switch (action) {
+        case "takeover":
+          return unwrap(route.takeover.$post({ param }));
+        case "resume-ai":
+          return unwrap(route["resume-ai"].$post({ param }));
+        case "resolve":
+          return unwrap(route.resolve.$post({ param }));
+        case "reopen":
+          return unwrap(route.reopen.$post({ param }));
+      }
+    },
+  }),
+  assign: mutationOptions({
+    mutationKey: [KEY, "assign"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      userId,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      userId: string | null;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations[
+          ":conversationId"
+        ].assign.$post({
+          param: conversationParam(organizationId, conversationId),
+          json: { userId },
+        }),
+      ),
+  }),
+  markRead: mutationOptions({
+    mutationKey: [KEY, "read"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      throughMessageId,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      throughMessageId: string;
+    }) =>
+      unwrap(
+        api.organizations[":id"].inbox.conversations[
+          ":conversationId"
+        ].read.$post({
+          param: conversationParam(organizationId, conversationId),
+          json: { throughMessageId },
+        }),
+      ),
+  }),
+  send: mutationOptions({
+    mutationKey: [KEY, "send"],
+    mutationFn: ({
+      organizationId,
+      conversationId,
+      content,
+      internal,
+    }: {
+      organizationId: string;
+      conversationId: string;
+      content: string;
+      internal: boolean;
+    }) => {
+      const route =
+        api.organizations[":id"].inbox.conversations[":conversationId"];
+      const param = conversationParam(organizationId, conversationId);
+      return internal
+        ? unwrap(route.notes.$post({ param, json: { content } }))
+        : unwrap(route.messages.$post({ param, json: { content } }));
+    },
+  }),
+};
+
+export const inbox = {
+  queries,
+  mutations,
+  key: (organizationId: string) => [KEY, organizationId],
+};

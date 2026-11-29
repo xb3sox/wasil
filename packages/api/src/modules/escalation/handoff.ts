@@ -73,6 +73,10 @@ const SYSTEM_MESSAGES: Record<HandoffEvent, string> = {
   reopen: "Conversation reopened by a new visitor message. AI replies resumed.",
 };
 
+/** A teammate reopening gets its own text, so the two causes stay distinguishable. */
+const STAFF_REOPEN_MESSAGE =
+  "Conversation reopened by a teammate. AI replies resumed.";
+
 export function handlingModeFor(status: ConversationStatus): HandlingMode {
   return status === "active" || status === "closed" ? "ai" : "human";
 }
@@ -190,7 +194,10 @@ async function applyLockedTransition(
     conversationId: input.conversationId,
     senderType: "system",
     senderRef: input.actor.type === "user" ? (input.actor.id ?? null) : null,
-    content: SYSTEM_MESSAGES[input.event],
+    content:
+      input.event === "reopen" && input.actor.type === "user"
+        ? STAFF_REOPEN_MESSAGE
+        : SYSTEM_MESSAGES[input.event],
     createdAt: sql`clock_timestamp()`,
   });
 

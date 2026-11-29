@@ -146,5 +146,122 @@
     "inquiryResolveError": "Failed to add answer to knowledge.",
     "analyticsError": "Failed to load operational analytics.",
     "inquiriesError": "Failed to load unresolved inquiries."
+  },
+  "inbox": {
+    "title": "Inbox",
+    "description": "Reply to customers, take over from the AI and resolve conversations.",
+    "searchLabel": "Search conversations",
+    "searchPlaceholder": "Search name, phone, message",
+    "viewsLabel": "Conversation views",
+    "views": {
+      "open": "All open",
+      "mine": "Mine",
+      "unassigned": "Unassigned",
+      "waiting": "Waiting for human",
+      "closed": "Closed"
+    },
+    "listLabel": "Conversations",
+    "listError": "Unable to load conversations",
+    "retry": "Retry",
+    "loadMore": "Load more",
+    "loadingMore": "Loading...",
+    "emptyTitle": "No conversations here",
+    "empty": {
+      "open": "New customer conversations will appear here.",
+      "mine": "Conversations assigned to you will appear here.",
+      "unassigned": "Every open conversation has an owner.",
+      "waiting": "Nobody is waiting for a human right now.",
+      "closed": "Resolved conversations will appear here."
+    },
+    "emptySearchTitle": "No results",
+    "emptySearchDescription": "Nothing matches “{{query}}”. Try a different name or word.",
+    "selectTitle": "Select a conversation",
+    "selectDescription": "Choose a conversation from the list to read it and reply.",
+    "back": "Back to conversations",
+    "guest": "Guest",
+    "unread": "{{unread}} unread",
+    "noMessages": "No messages yet",
+    "assignedTo": "Assigned to {{name}}",
+    "unassigned": "Unassigned",
+    "channels": {
+      "widget": "Website chat",
+      "hosted": "Hosted page",
+      "api": "API",
+      "whatsapp": "WhatsApp",
+      "email": "Email",
+      "playground": "Playground"
+    },
+    "handling": {
+      "ai": "AI",
+      "waiting": "Waiting for human",
+      "human": "Human",
+      "external": "External inbox",
+      "closed": "Resolved"
+    },
+    "senders": {
+      "visitor": "Customer",
+      "agent": "AI assistant",
+      "staff": "Team",
+      "you": "You",
+      "note": "Internal note",
+      "system": "System"
+    },
+    "actionsLabel": "Conversation actions",
+    "actions": {
+      "takeover": "Take over",
+      "resumeAi": "Resume AI",
+      "resolve": "Resolve",
+      "reopen": "Reopen",
+      "assignMe": "Assign to me"
+    },
+    "actionDone": {
+      "takeover": "You took over the conversation",
+      "resumeAi": "AI replies resumed",
+      "resolve": "Conversation resolved",
+      "reopen": "Conversation reopened",
+      "assignMe": "Conversation assigned to you"
+    },
+    "externalHint": "This conversation is handled in the external support inbox, so it cannot be changed here.",
+    "thread": {
+      "label": "Messages",
+      "loadOlder": "Load earlier messages",
+      "loadingOlder": "Loading...",
+      "error": "Unable to load messages",
+      "queued": "Queued for delivery",
+      "failed": "Not delivered",
+      "notFoundTitle": "Conversation not found",
+      "notFoundDescription": "It may have been deleted, or the link is wrong."
+    },
+    "composer": {
+      "replyLabel": "Reply to customer",
+      "noteLabel": "Internal note",
+      "noteToggle": "Internal note",
+      "replyPlaceholder": "Write a reply",
+      "notePlaceholder": "Write a note for your team",
+      "send": "Send reply",
+      "addNote": "Add note",
+      "takeoverHint": "Sending a reply takes over this conversation and pauses the AI.",
+      "noteHint": "Only your team can see this. It is never sent to the customer.",
+      "blockedAi": "The AI is answering this conversation. Take over to reply.",
+      "blockedClosed": "This conversation is resolved. Reopen it to reply.",
+      "blockedExternal": "This conversation is handled in the external support inbox.",
+      "blockedNoteOnly": "You can still leave an internal note.",
+      "noteAdded": "Note added"
+    },
+    "systemEvents": {
+      "handoff": "Handoff requested: waiting for a teammate. AI replies paused.",
+      "external": "Handed off to the external support inbox. AI replies paused.",
+      "takeover": "A teammate took over the conversation. AI replies paused.",
+      "resumeAi": "AI replies resumed.",
+      "resolve": "Conversation resolved.",
+      "reopen": "Conversation reopened by a new customer message. AI replies resumed.",
+      "reopenStaff": "Conversation reopened by a teammate. AI replies resumed."
+    },
+    "errorForbidden": "You do not have permission to do that. Verify your email or ask a workspace admin.",
+    "errorConflict": "The conversation changed in the meantime. It has been refreshed, try again.",
+    "errorNotHumanHandled": "Take over the conversation before replying.",
+    "errorNotFound": "This conversation no longer exists.",
+    "errorInvalidAssignee": "That person cannot be assigned to this conversation.",
+    "errorGeneric": "Something went wrong. Please try again."
   }
 }
