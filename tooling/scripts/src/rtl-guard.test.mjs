@@ -49,6 +49,17 @@ test("does not treat JS array brackets or quoted brackets as arbitrary-value bra
   ]);
 });
 
+test("handles selector variants, escaped quotes and rtl-looking selector values", () => {
+  assert.deepEqual(hits('"[button,a]:pl-4"'), ["[button,a]:pl-4"]);
+  assert.deepEqual(hits(String.raw`"[&[data-label='can\'t']]:pl-4"`), [
+    String.raw`[&[data-label='can\'t']]:pl-4`,
+  ]);
+  assert.deepEqual(hits(String.raw`"before:content-['a\'b'] pl-4"`), ["pl-4"]);
+  assert.deepEqual(hits(String.raw`"[&[data-label=':rtl:']]:pl-4"`), [
+    String.raw`[&[data-label=':rtl:']]:pl-4`,
+  ]);
+});
+
 test("ignores logical utilities and unrelated words", () => {
   for (const line of [
     '"ps-4 pe-2 ms-auto me-1 text-start text-end border-s rounded-e start-0 end-3"',

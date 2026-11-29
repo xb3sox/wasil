@@ -30,51 +30,68 @@ const PHYSICAL = [
   /^slide-(?:in-from|out-to)-(?:left|right)(?:-|$)/,
 ];
 
-/** Splits `a:b:[&>x]:cls` on top-level colons and returns the utility without variants/important/negative. */
-function baseUtility(token) {
+/** Index of the ] closing the [ at i (quote/escape aware), or -1. */
+function closeBracket(chars, i) {
   let depth = 0;
-  let start = 0;
   let quote = "";
-  for (let i = 0; i < token.length; i++) {
-    const c = token[i];
-    if (quote) {
+  for (let j = i; j < chars.length; j++) {
+    const c = chars[j];
+    if (c === "\\") j++;
+    else if (quote) {
       if (c === quote) quote = "";
-    } else if (depth > 0 && (c === "'" || c === '"')) quote = c;
-    else if (c === "[" || c === "(") depth++;
-    else if (c === "]" || c === ")") depth--;
-    else if (c === ":" && depth === 0) start = i + 1;
+    } else if (j > i && (c === "'" || c === '"')) quote = c;
+    else if (c === "[") depth++;
+    else if (c === "]" && --depth === 0) return j;
   }
-  return token
+  return -1;
+}
+
+/** Splits `a:b:[&>x]:cls` on top-level colons: { variants, base } with !/- modifiers stripped from base. */
+function splitVariants(token) {
+  const chars = [...token];
+  const variants = [];
+  let start = 0;
+  let parens = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === "\\") i++;
+    else if (c === "[") i = Math.max(closeBracket(chars, i), i);
+    else if (c === "(") parens++;
+    else if (c === ")") parens--;
+    else if (c === ":" && parens === 0) {
+      variants.push(chars.slice(start, i).join(""));
+      start = i + 1;
+    }
+  }
+  const base = chars
     .slice(start)
+    .join("")
     .replace(/^[!-]+/, "")
     .replace(/!$/, "");
+  return { variants, base };
 }
 
 /** Splits a line into class-like tokens; quotes/spaces inside [...] (arbitrary values/variants) stay in the token. */
 export function tokenize(line) {
   const tokens = [];
   let cur = "";
-  let depth = 0;
-  let quote = "";
   const chars = [...line];
-  for (const [i, c] of chars.entries()) {
-    if (depth > 0) {
-      // inside an arbitrary value/variant: quoted text (and any brackets in it) is opaque
-      if (quote) {
-        if (c === quote) quote = "";
-      } else if (c === "'" || c === '"') quote = c;
-      else if (c === "[") depth++;
-      else if (c === "]") depth--;
-      cur += c;
-    } else if (
-      c === "[" &&
-      (/[-:]$/.test(cur) || (cur === "" && /[&@*-]/.test(chars[i + 1] ?? "")))
-    ) {
-      // a bracket opens an arbitrary value/variant only after a utility prefix or as `[&...]`/`[@...]`;
-      // a bare `["a", "b"]` array literal is not one
-      depth = 1;
-      cur += c;
-    } else if (/[\s"'`,;]/.test(c)) {
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    // A bracket opens an arbitrary value/variant after a utility prefix (`content-[`, `has-[`, `x:[`)
+    // or as a bracketed variant (`[&_p]:`, `[button,a]:`); a bare ["a", "b"] array literal is neither.
+    if (c === "[") {
+      const end = closeBracket(chars, i);
+      if (
+        end !== -1 &&
+        (/[-:]$/.test(cur) || (cur === "" && chars[end + 1] === ":"))
+      ) {
+        cur += chars.slice(i, end + 1).join("");
+        i = end;
+        continue;
+      }
+    }
+    if (/[\s"'`,;]/.test(c)) {
       if (cur) tokens.push(cur);
       cur = "";
     } else cur += c;
@@ -98,8 +115,9 @@ export function findPhysicalClasses(line) {
   if (/^\s*@utility\s/.test(line)) return hits; // utility definitions, not usages
   for (const raw of tokenize(line)) {
     const token = cleanToken(raw);
-    if (/(^|:)(?:rtl|ltr):/.test(token)) continue; // already direction-aware
-    if (PHYSICAL.some((re) => re.test(baseUtility(token)))) hits.push(token);
+    const { variants, base } = splitVariants(token);
+    if (variants.some((v) => v === "rtl" || v === "ltr")) continue; // already direction-aware
+    if (PHYSICAL.some((re) => re.test(base))) hits.push(token);
   }
   return hits;
 }
