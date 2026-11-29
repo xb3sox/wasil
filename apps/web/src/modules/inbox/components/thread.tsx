@@ -64,7 +64,16 @@ export function Thread({
       const key = `${throughMessageId}:${unread}`;
       if (lastAcknowledged.current === key) return;
       lastAcknowledged.current = key;
-      sendRead({ organizationId, conversationId, throughMessageId });
+      sendRead(
+        { organizationId, conversationId, throughMessageId },
+        {
+          // Let a later remount retry after a transient failure.
+          onError: () => {
+            if (lastAcknowledged.current === key)
+              lastAcknowledged.current = null;
+          },
+        },
+      );
     },
     [sendRead, organizationId, conversationId],
   );
