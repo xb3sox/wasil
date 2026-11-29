@@ -66,7 +66,10 @@ export const channelConnection = pgTable(
     // One phone number maps to exactly one workspace, platform-wide.
     uniqueIndex("channel_connection_phone_number_id_idx").on(t.phoneNumberId),
     index("channel_connection_workspace_idx").on(t.workspaceId),
-    index("channel_connection_verify_token_hash_idx").on(t.verifyTokenHash),
+    // Each verify token identifies exactly one connection in the handshake.
+    uniqueIndex("channel_connection_verify_token_hash_idx").on(
+      t.verifyTokenHash,
+    ),
   ],
 );
 

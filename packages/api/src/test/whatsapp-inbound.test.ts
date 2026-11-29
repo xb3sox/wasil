@@ -526,6 +526,16 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
         }),
         404,
       );
+      // A verify token identifies exactly one connection.
+      const taken = await json<{ code: string }>(
+        call(ownerB, "POST", connectionsPath(orgB), {
+          agentId: agentB,
+          phoneNumberId: phoneNumberId(),
+          verifyToken: VERIFY_A,
+        }),
+        409,
+      );
+      expect(taken.code).toBe("whatsapp.verify_token_taken");
       // One number, one workspace — platform-wide.
       await json(
         call(ownerB, "POST", connectionsPath(orgB), {
@@ -1084,6 +1094,37 @@ describe("Issue #65: WhatsApp inbound webhook", () => {
   });
 
   describe("chat pipeline and handoff", () => {
+    it("keeps the AI turn alive through the runtime's waitUntil (production router)", async () => {
+      const kept: Promise<unknown>[] = [];
+      const raw = payload(
+        change(connA.phoneNumberId, [{ from: "966500000510", body: "Hours?" }]),
+      );
+      const res = await appRouter.fetch(
+        new Request(`${ORIGIN}/api/whatsapp/webhook`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-hub-signature-256": sign(raw, SECRET_A),
+          },
+          body: raw,
+        }),
+        undefined,
+        {
+          waitUntil: (promise) => kept.push(promise),
+          passThroughOnException: () => undefined,
+          props: undefined,
+        },
+      );
+      expect(res.status).toBe(200);
+      expect(kept).toHaveLength(1);
+      await Promise.all(kept);
+      const { messages } = await threadFor(orgA, "+966500000510");
+      expect(messages.find((m) => m.senderType === "agent")).toMatchObject({
+        content: AI_TEXT,
+        deliveryStatus: "pending",
+      });
+    });
+
     it("answers when AI-handled and stores the reply as pending (nothing sent)", async () => {
       await postSigned(
         payload(

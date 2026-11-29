@@ -24,4 +24,4 @@ ALTER TABLE "channel_connection" ADD CONSTRAINT "channel_connection_agent_id_age
 ALTER TABLE "channel_connection" ADD CONSTRAINT "channel_connection_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "channel_connection_phone_number_id_idx" ON "channel_connection" USING btree ("phone_number_id");--> statement-breakpoint
 CREATE INDEX "channel_connection_workspace_idx" ON "channel_connection" USING btree ("workspace_id");--> statement-breakpoint
-CREATE INDEX "channel_connection_verify_token_hash_idx" ON "channel_connection" USING btree ("verify_token_hash");
+CREATE UNIQUE INDEX "channel_connection_verify_token_hash_idx" ON "channel_connection" USING btree ("verify_token_hash");

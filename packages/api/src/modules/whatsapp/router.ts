@@ -158,13 +158,19 @@ function generateVerifyToken(): string {
   return randomBytes(24).toString("base64url");
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
-  return cause?.code === "23505";
-}
-
-function phoneNumberTaken(): HttpException {
-  return new HttpException(HttpStatusCode.CONFLICT, {
+/** Maps a unique violation to its 409; rethrows anything else. */
+function rethrowConflict(error: unknown): never {
+  const cause = (
+    error as { cause?: { code?: unknown; constraint_name?: unknown } } | null
+  )?.cause;
+  if (cause?.code !== "23505") throw error;
+  if (cause.constraint_name === "channel_connection_verify_token_hash_idx") {
+    throw new HttpException(HttpStatusCode.CONFLICT, {
+      code: "whatsapp.verify_token_taken",
+      message: "Choose a different verify token",
+    });
+  }
+  throw new HttpException(HttpStatusCode.CONFLICT, {
     code: "whatsapp.phone_number_taken",
     message: "This WhatsApp phone number is already connected",
   });
@@ -273,10 +279,7 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
           );
           return row;
         })
-        .catch((error: unknown) => {
-          if (isUniqueViolation(error)) throw phoneNumberTaken();
-          throw error;
-        });
+        .catch(rethrowConflict);
 
       return c.json(
         {
@@ -306,82 +309,84 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
         body.verifyToken ??
         (body.regenerateVerifyToken ? generateVerifyToken() : undefined);
 
-      const updated = await db.transaction(async (tx) => {
-        const [row] = await tx
-          .update(channelConnection)
-          .set({
-            ...(body.agentId !== undefined ? { agentId: body.agentId } : {}),
-            ...(body.wabaId !== undefined ? { wabaId: body.wabaId } : {}),
-            ...(body.displayPhoneNumber !== undefined
-              ? { displayPhoneNumber: body.displayPhoneNumber }
-              : {}),
-            ...(body.sandbox !== undefined ? { sandbox: body.sandbox } : {}),
-            ...(body.status !== undefined ? { status: body.status } : {}),
-            ...(newVerifyToken
-              ? { verifyTokenHash: hashVerifyToken(newVerifyToken) }
-              : {}),
-            ...(body.accessToken
-              ? {
-                  accessTokenEncrypted: encryptConnectionSecret(
-                    workspaceId,
-                    existing.id,
-                    "access_token",
-                    body.accessToken,
-                  ),
-                }
-              : {}),
-            ...(body.appSecret
-              ? {
-                  appSecretEncrypted: encryptConnectionSecret(
-                    workspaceId,
-                    existing.id,
-                    "app_secret",
-                    body.appSecret,
-                  ),
-                }
-              : {}),
-          })
-          .where(
-            and(
-              eq(channelConnection.id, existing.id),
-              eq(channelConnection.workspaceId, workspaceId),
-            ),
-          )
-          .returning();
-        if (!row) throw new Error("Failed to update WhatsApp connection");
+      const updated = await db
+        .transaction(async (tx) => {
+          const [row] = await tx
+            .update(channelConnection)
+            .set({
+              ...(body.agentId !== undefined ? { agentId: body.agentId } : {}),
+              ...(body.wabaId !== undefined ? { wabaId: body.wabaId } : {}),
+              ...(body.displayPhoneNumber !== undefined
+                ? { displayPhoneNumber: body.displayPhoneNumber }
+                : {}),
+              ...(body.sandbox !== undefined ? { sandbox: body.sandbox } : {}),
+              ...(body.status !== undefined ? { status: body.status } : {}),
+              ...(newVerifyToken
+                ? { verifyTokenHash: hashVerifyToken(newVerifyToken) }
+                : {}),
+              ...(body.accessToken
+                ? {
+                    accessTokenEncrypted: encryptConnectionSecret(
+                      workspaceId,
+                      existing.id,
+                      "access_token",
+                      body.accessToken,
+                    ),
+                  }
+                : {}),
+              ...(body.appSecret
+                ? {
+                    appSecretEncrypted: encryptConnectionSecret(
+                      workspaceId,
+                      existing.id,
+                      "app_secret",
+                      body.appSecret,
+                    ),
+                  }
+                : {}),
+            })
+            .where(
+              and(
+                eq(channelConnection.id, existing.id),
+                eq(channelConnection.workspaceId, workspaceId),
+              ),
+            )
+            .returning();
+          if (!row) throw new Error("Failed to update WhatsApp connection");
 
-        await recordAuditEvent(
-          {
-            workspaceId,
-            actorType: "user",
-            actorId: userId,
-            action:
-              body.status === "disabled" && existing.status !== "disabled"
-                ? "whatsapp.connection_disabled"
-                : "whatsapp.connection_updated",
-            resourceType: "channel_connection",
-            resourceId: row.id,
-            ...extractRequestAuditMeta(c),
-            diff: {
-              from: {
-                agentId: existing.agentId,
-                status: existing.status,
-                sandbox: existing.sandbox,
+          await recordAuditEvent(
+            {
+              workspaceId,
+              actorType: "user",
+              actorId: userId,
+              action:
+                body.status === "disabled" && existing.status !== "disabled"
+                  ? "whatsapp.connection_disabled"
+                  : "whatsapp.connection_updated",
+              resourceType: "channel_connection",
+              resourceId: row.id,
+              ...extractRequestAuditMeta(c),
+              diff: {
+                from: {
+                  agentId: existing.agentId,
+                  status: existing.status,
+                  sandbox: existing.sandbox,
+                },
+                to: {
+                  agentId: row.agentId,
+                  status: row.status,
+                  sandbox: row.sandbox,
+                },
+                accessTokenRotated: Boolean(body.accessToken),
+                appSecretRotated: Boolean(body.appSecret),
+                verifyTokenRotated: Boolean(newVerifyToken),
               },
-              to: {
-                agentId: row.agentId,
-                status: row.status,
-                sandbox: row.sandbox,
-              },
-              accessTokenRotated: Boolean(body.accessToken),
-              appSecretRotated: Boolean(body.appSecret),
-              verifyTokenRotated: Boolean(newVerifyToken),
             },
-          },
-          tx,
-        );
-        return row;
-      });
+            tx,
+          );
+          return row;
+        })
+        .catch(rethrowConflict);
 
       return c.json({
         connection: serializeConnection(updated),
