@@ -386,6 +386,12 @@ export async function getConversation(
   return summary;
 }
 
+/**
+ * `lock` takes FOR NO KEY UPDATE: it serialises inbox writers but, unlike
+ * FOR UPDATE, does not block the KEY SHARE lock a concurrent message insert
+ * (e.g. the Chatwoot webhook, which holds the audit lock first) needs for its
+ * foreign key, so the two cannot deadlock.
+ */
 async function assertConversation(
   executor: AuditTx | typeof db,
   workspaceId: string,
@@ -411,7 +417,7 @@ async function assertConversation(
       ),
     )
     .limit(1);
-  const [row] = await (lock ? query.for("update") : query);
+  const [row] = await (lock ? query.for("no key update") : query);
   if (!row) throw notFound();
   return row;
 }

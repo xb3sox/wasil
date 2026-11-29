@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { and, eq, inArray } from "@workspace/db";
+import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   auditEvent,
@@ -28,6 +28,7 @@ import {
   loadStoredChatHistory,
 } from "../modules/chat/service";
 import { recordVisitorMessage } from "../modules/escalation/handoff";
+import { assignConversation } from "../modules/inbox/service";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -607,6 +608,54 @@ describe("Issue #55: inbox module", () => {
       ]),
     );
   }, 60_000);
+
+  it("does not deadlock with a webhook that holds the audit lock and inserts a message", async () => {
+    const conv = await seedConversation(orgA, { status: "escalated" });
+    const lockKey = `audit_chain:${orgA}`;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const hasAuditLock = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    // Same order as the Chatwoot webhook: audit lock, then message insert.
+    const webhook = db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+      );
+      locked();
+      await gate;
+      await tx.insert(message).values({
+        conversationId: conv.id,
+        senderType: "human",
+        content: "from chatwoot",
+      });
+    });
+    await hasAuditLock;
+    const assign = assignConversation(
+      { workspaceId: orgA, userId: staffA.id },
+      conv.id,
+      ownerA.id,
+    );
+    // Wait until the assignment holds the row lock and waits on the audit lock.
+    for (let i = 0; i < 100; i++) {
+      const [row] = await db.execute<{ waiting: number }>(
+        sql`select count(*)::int as waiting from pg_locks
+            where locktype = 'advisory' and not granted`,
+      );
+      if ((row?.waiting ?? 0) > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    release();
+    await expect(Promise.all([webhook, assign])).resolves.toBeDefined();
+    const [row] = await db
+      .select()
+      .from(conversation)
+      .where(eq(conversation.id, conv.id));
+    expect(row?.assignedUserId).toBe(ownerA.id);
+  }, 30_000);
 
   it("leaves Chatwoot-owned conversations to the external provider", async () => {
     const conv = await seedConversation(orgA, { status: "escalated" });
