@@ -13,7 +13,6 @@ const getEntry = (path: string) => ({
     getPathname({
       path,
       locale: appConfig.locale,
-      defaultLocale: appConfig.locale,
     }),
   ),
   alternates: {
@@ -24,7 +23,6 @@ const getEntry = (path: string) => ({
           getPathname({
             path,
             locale,
-            defaultLocale: appConfig.locale,
           }),
         ),
       ]),

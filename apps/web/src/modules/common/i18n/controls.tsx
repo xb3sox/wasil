@@ -6,8 +6,6 @@ import { useCallback } from "react";
 import { getPathname } from "@workspace/i18n";
 import { LocaleCustomizer } from "@workspace/ui-web/i18n";
 
-import { appConfig } from "~/config/app";
-
 import { setLocaleCookie } from "./actions";
 
 import type { Locale } from "@workspace/i18n";
@@ -23,7 +21,6 @@ export const I18nControls = () => {
         getPathname({
           locale,
           path,
-          defaultLocale: appConfig.locale,
         }),
       );
       router.refresh();

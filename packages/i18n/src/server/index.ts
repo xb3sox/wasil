@@ -1,8 +1,6 @@
-import { match } from "@formatjs/intl-localematcher";
 import dayjs from "dayjs";
 import { createInstance } from "i18next";
 import resourcesToBackend from "i18next-resources-to-backend";
-import Negotiator from "negotiator";
 import { initReactI18next } from "react-i18next/initReactI18next";
 import * as z from "zod";
 
@@ -10,6 +8,7 @@ import { logger } from "@workspace/shared/logger";
 
 import { config, getInitOptions } from "../config";
 import { env } from "../env";
+import { getCookieValue, resolveLocale } from "../locale";
 import { getValidationLocale, loadTranslation } from "../utils";
 
 import type { i18n, Namespace, TFunction } from "i18next";
@@ -124,36 +123,16 @@ export const getLocaleFromCookies = async () => {
 };
 
 export const getLocaleFromRequest = (request?: Request) => {
-  if (!request) return env.DEFAULT_LOCALE ?? config.defaultLocale;
+  const defaultLocale = env.DEFAULT_LOCALE ?? config.defaultLocale;
+  if (!request) return defaultLocale;
 
-  const localeCookie = request.headers
-    .get("cookie")
-    ?.split(";")
-    .find((cookie) => cookie.trim().startsWith(`${config.cookie}=`))
-    ?.split("=")[1]
-    ?.trim()
-    .replace(/[.,]/g, "");
-
-  if (localeCookie) {
-    return localeCookie;
-  }
-
-  const negotiatorHeaders: Record<string, string> = {};
-  request.headers.forEach((value: string, key: string) => {
-    negotiatorHeaders[key] = value;
+  return resolveLocale({
+    pathname: new URL(request.url).pathname,
+    cookie: getCookieValue(request.headers.get("cookie"), config.cookie),
+    acceptLanguage: request.headers.get("accept-language"),
+    locales: config.locales,
+    defaultLocale,
   });
-
-  const languages = new Negotiator({ headers: negotiatorHeaders }).languages();
-
-  try {
-    return match(
-      languages,
-      config.locales,
-      env.DEFAULT_LOCALE ?? config.defaultLocale,
-    );
-  } catch {
-    return env.DEFAULT_LOCALE ?? config.defaultLocale;
-  }
 };
 
 export const getTranslation = async <T extends Namespace>({
