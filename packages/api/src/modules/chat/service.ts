@@ -1601,13 +1601,17 @@ export async function executeConversationEscalation(input: {
       ) {
         throw error;
       }
-      // Keep whatever contact details this request adds; never clear them.
+      // Add contact details this request brings, merged against the locked
+      // row: only fill an empty escalated_to (keeps an existing address and
+      // its ":unsubscribed" marker), never clear anything.
       if (conversationPatch.escalatedTo || conversationPatch.leadCaptured) {
         await tx
           .update(conversation)
           .set({
             ...(conversationPatch.escalatedTo
-              ? { escalatedTo: conversationPatch.escalatedTo }
+              ? {
+                  escalatedTo: sql`coalesce(${conversation.escalatedTo}, ${conversationPatch.escalatedTo})`,
+                }
               : {}),
             ...(conversationPatch.leadCaptured ? { leadCaptured: true } : {}),
           })
