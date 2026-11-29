@@ -60,15 +60,18 @@ test("signed in on /ar: Arabic dashboard and inbox render right-to-left without 
     "إظهار كلمة المرور",
   );
   await page.locator("#password-login-email").fill(e2eUser.email);
+  health.resetDocumentLoads();
   await page.locator("#password-login-form button[type='submit']").click();
 
   await expect(page).toHaveURL(/\/ar\/dashboard\/?$/, { timeout: 15_000 });
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
 
-  health.resetDocumentLoads();
+  const loadsAtLanding = health.documentLoads();
+  // Sign-in lands with at most one document load; none may follow.
   await page.waitForTimeout(SETTLE_MS);
-  expect(health.documentLoads()).toBe(0);
+  expect(loadsAtLanding).toBeLessThanOrEqual(1);
+  expect(health.documentLoads()).toBe(loadsAtLanding);
 
   const runId = Date.now().toString(36);
   const slug = `e2e-ar-${runId}`;
