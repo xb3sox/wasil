@@ -12,7 +12,10 @@ import {
   notification,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { HttpStatusCode } from "@workspace/shared/constants";
+import {
+  APPOINTMENT_TRANSITIONS,
+  HttpStatusCode,
+} from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
 import { recordAuditEvent } from "../audit/service";
@@ -25,26 +28,14 @@ import {
 import type { AuditTx } from "../audit/service";
 import type { AppointmentDirective } from "../chat/directives";
 import type { StaffActor } from "../leads/service";
+import type { AppointmentAction } from "@workspace/shared/constants";
 
 type AppointmentRow = typeof appointmentRequest.$inferSelect;
 export type AppointmentStatus = AppointmentRow["status"];
 
-/** Staff actions: illegal moves are a 409. */
-export const APPOINTMENT_TRANSITIONS = {
-  confirm: { from: ["requested", "rescheduled"], to: "confirmed" },
-  reschedule: {
-    from: ["requested", "confirmed", "rescheduled"],
-    to: "rescheduled",
-  },
-  reject: { from: ["requested"], to: "rejected" },
-  cancel: { from: ["requested", "confirmed", "rescheduled"], to: "cancelled" },
-  complete: { from: ["confirmed", "rescheduled"], to: "completed" },
-} as const satisfies Record<
-  string,
-  { from: readonly AppointmentStatus[]; to: AppointmentStatus }
->;
-
-export type AppointmentAction = keyof typeof APPOINTMENT_TRANSITIONS;
+/** Staff actions: illegal moves are a 409. The table lives in shared. */
+export { APPOINTMENT_TRANSITIONS };
+export type { AppointmentAction };
 
 // Conversation timeline entries (staff-only `system` rows; customer
 // notification of these actions is a separate issue).

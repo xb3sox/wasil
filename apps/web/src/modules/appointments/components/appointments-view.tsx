@@ -1,0 +1,277 @@
+"use client";
+
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+
+import { useTranslation } from "@workspace/i18n";
+import { Button } from "@workspace/ui-web/button";
+import { Icons } from "@workspace/ui-web/icons";
+import { Skeleton } from "@workspace/ui-web/skeleton";
+
+import { errorKeyOf } from "~/modules/common/records/errors";
+import {
+  AgentSelect,
+  DateRangeFilter,
+  StatusChips,
+} from "~/modules/common/records/filters";
+import { dayRangeToIso } from "~/modules/common/records/format";
+import { useAgents } from "~/modules/common/records/use-workspace-lookups";
+import { Notice } from "~/modules/inbox/components/notice";
+import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
+
+import { appointments } from "../lib/api";
+import {
+  APPOINTMENT_STATUSES,
+  effectiveTime,
+  groupAppointments,
+} from "../lib/state";
+import { useAppointmentAction } from "../lib/use-appointment-action";
+import { ActionDialog } from "./action-dialog";
+import { AppointmentCard } from "./appointment-card";
+
+import type { AppointmentFilters } from "../lib/api";
+import type { AppointmentAction, AppointmentStatus } from "../lib/state";
+import type { AppointmentSummary } from "../lib/types";
+import type { DialogTarget } from "./action-dialog";
+
+export function AppointmentsView() {
+  const { activeOrganization } = useActiveOrganization();
+  if (!activeOrganization) return <ViewSkeleton />;
+  return (
+    <Appointments
+      organizationId={activeOrganization.id}
+      organizationSlug={activeOrganization.slug}
+    />
+  );
+}
+
+function Appointments({
+  organizationId,
+  organizationSlug,
+}: {
+  organizationId: string;
+  organizationSlug: string;
+}) {
+  const { t } = useTranslation("dashboard");
+  const [status, setStatus] = useState<AppointmentStatus | undefined>();
+  const [agentId, setAgentId] = useState<string | undefined>();
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [dialog, setDialog] = useState<DialogTarget | null>(null);
+  const [focusSignal, setFocusSignal] = useState(0);
+
+  const { agents, nameOf: agentName } = useAgents(organizationId);
+
+  const filters: AppointmentFilters = useMemo(
+    () => ({ status, agentId, ...dayRangeToIso(range.from, range.to) }),
+    [status, agentId, range],
+  );
+  const hasFilters = Boolean(status || agentId || range.from || range.to);
+
+  const query = useInfiniteQuery(
+    appointments.queries.list(organizationId, filters),
+  );
+  const rows = useMemo(
+    () => (query.data?.pages ?? []).flatMap((page) => page.appointments),
+    [query.data],
+  );
+  const groups = useMemo(() => groupAppointments(rows), [rows]);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+
+  const action = useAppointmentAction(organizationId, (appointmentId) => {
+    // The API wanted a time: open the picker, or point at it if already open.
+    const appointment = rows.find((row) => row.id === appointmentId);
+    setDialog(
+      (current) =>
+        current ??
+        (appointment
+          ? { appointment, action: "confirm" as const, timeRequired: true }
+          : null),
+    );
+    setFocusSignal((n) => n + 1);
+  });
+  const busyId = action.isPending ? action.variables.appointmentId : undefined;
+
+  const run = (appointmentId: string, name: AppointmentAction, time?: string) =>
+    action.mutate(
+      { organizationId, appointmentId, action: name, time },
+      {
+        onSuccess: () => setDialog(null),
+        // A missing time keeps the dialog open; anything else (a stale
+        // screen, no permission) has already been explained and refreshed.
+        onError: (error) => {
+          if (errorKeyOf(error) !== "errorTimeRequired") setDialog(null);
+        },
+      },
+    );
+
+  const onAction = (
+    appointment: AppointmentSummary,
+    name: AppointmentAction,
+  ) => {
+    if (name === "complete") return run(appointment.id, name);
+    if (name === "confirm" && effectiveTime(appointment)) {
+      return run(appointment.id, name);
+    }
+    setDialog({ appointment, action: name });
+  };
+
+  const clearFilters = () => {
+    setStatus(undefined);
+    setAgentId(undefined);
+    setRange({ from: "", to: "" });
+  };
+
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {t("appointments.title")}
+        </h1>
+        <p className="text-muted-foreground text-sm">
+          {t("appointments.description")}
+        </p>
+      </header>
+
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+          <AgentSelect agents={agents} value={agentId} onChange={setAgentId} />
+          <DateRangeFilter
+            from={range.from}
+            to={range.to}
+            onChange={setRange}
+          />
+          {hasFilters ? (
+            <Button variant="ghost" size="sm" onClick={clearFilters}>
+              <Icons.X aria-hidden />
+              {t("records.clearFilters")}
+            </Button>
+          ) : null}
+        </div>
+        <StatusChips
+          statuses={APPOINTMENT_STATUSES}
+          value={status}
+          onChange={setStatus}
+          label={t("appointments.statusFilterLabel")}
+          labelOf={(s) => t(`appointments.status.${s}`)}
+        />
+      </div>
+
+      {query.isError ? (
+        <Notice
+          title={t("appointments.listError")}
+          action={
+            <Button variant="outline" onClick={() => void query.refetch()}>
+              {t("records.retry")}
+            </Button>
+          }
+        />
+      ) : query.isPending ? (
+        <ListSkeleton label={t("appointments.loading")} />
+      ) : rows.length === 0 ? (
+        hasFilters ? (
+          <Notice
+            title={t("appointments.emptyFilteredTitle")}
+            description={t("appointments.emptyFilteredDescription")}
+            action={
+              <Button variant="outline" onClick={clearFilters}>
+                {t("records.clearFilters")}
+              </Button>
+            }
+          />
+        ) : (
+          <Notice
+            title={t("appointments.emptyTitle")}
+            description={t("appointments.emptyDescription")}
+          />
+        )
+      ) : (
+        <>
+          {groups.map((group) => (
+            <section
+              key={group.id}
+              aria-labelledby={`appointments-group-${group.id}`}
+              className="flex flex-col gap-3"
+            >
+              <div className="flex flex-col gap-0.5">
+                <h2
+                  id={`appointments-group-${group.id}`}
+                  className="text-base font-semibold"
+                >
+                  {t(`appointments.groups.${group.id}.title`)}{" "}
+                  <span className="text-muted-foreground font-normal">
+                    ({group.items.length})
+                  </span>
+                </h2>
+                <p className="text-muted-foreground text-sm">
+                  {t(`appointments.groups.${group.id}.description`)}
+                </p>
+              </div>
+              <ul className="grid gap-3 2xl:grid-cols-2">
+                {group.items.map((appointment) => (
+                  <AppointmentCard
+                    key={appointment.id}
+                    appointment={appointment}
+                    organizationId={organizationId}
+                    organizationSlug={organizationSlug}
+                    agentName={agentName(appointment.agentId)}
+                    busy={busyId === appointment.id}
+                    onAction={onAction}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+          {hasNextPage ? (
+            <Button
+              variant="outline"
+              className="self-center"
+              disabled={isFetchingNextPage}
+              onClick={() => void fetchNextPage()}
+            >
+              {isFetchingNextPage
+                ? t("records.loadingMore")
+                : t("records.loadMore")}
+            </Button>
+          ) : null}
+        </>
+      )}
+
+      <ActionDialog
+        target={dialog}
+        pending={action.isPending}
+        focusSignal={focusSignal}
+        onSubmit={(target, time) =>
+          run(target.appointment.id, target.action, time)
+        }
+        onClose={() => setDialog(null)}
+      />
+    </div>
+  );
+}
+
+function ListSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="flex flex-col gap-3">
+      {Array.from({ length: 4 }, (_, i) => (
+        <div
+          key={i}
+          className="bg-card flex flex-col gap-3 rounded-xl border p-4"
+        >
+          <Skeleton className="h-5 w-1/3" />
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-8 w-2/3" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ViewSkeleton() {
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}

@@ -354,5 +354,179 @@
     "errorNotFound": "This conversation no longer exists.",
     "errorInvalidAssignee": "That person cannot be assigned to this conversation.",
     "errorGeneric": "Something went wrong. Please try again."
+  },
+  "records": {
+    "all": "All",
+    "agent": "Agent",
+    "allAgents": "All agents",
+    "from": "From",
+    "to": "To",
+    "clearFilters": "Clear filters",
+    "retry": "Retry",
+    "loading": "Loading",
+    "loadMore": "Load more",
+    "loadingMore": "Loading...",
+    "notProvided": "Not provided",
+    "unassigned": "Unassigned",
+    "formerMember": "Former member",
+    "copyValue": "Copy {{label}}",
+    "copied": "{{label}} copied",
+    "copyFailed": "Could not copy",
+    "cancel": "Cancel",
+    "errorForbidden": "You do not have permission to do that. Verify your email or ask a workspace admin.",
+    "errorConflict": "This was changed in the meantime. It has been refreshed, try again.",
+    "errorNotFound": "This record no longer exists.",
+    "errorTimeRequired": "Pick a date and time first.",
+    "errorInvalidAssignee": "That person cannot be assigned to this lead.",
+    "errorIdentityRequired": "A lead needs a name, phone or email.",
+    "errorGeneric": "Something went wrong. Please try again."
+  },
+  "leads": {
+    "title": "Leads",
+    "description": "People who shared their details while chatting with your agent. Follow up and keep each status current.",
+    "searchLabel": "Search leads",
+    "searchPlaceholder": "Search name, phone, email",
+    "statusFilterLabel": "Filter by status",
+    "listError": "Unable to load leads",
+    "loading": "Loading leads",
+    "listLabel": "Leads",
+    "tableLabel": "Leads",
+    "emptyTitle": "No leads yet",
+    "emptyDescription": "A lead appears here when your agent captures a visitor's name, phone or email during a chat.",
+    "emptyFilteredTitle": "No matching leads",
+    "emptyFilteredDescription": "Try changing the filters or the search words.",
+    "guest": "Unnamed lead",
+    "columns": {
+      "contact": "Contact",
+      "sourceAgent": "Source and agent"
+    },
+    "fields": {
+      "name": "Name",
+      "status": "Status",
+      "assignee": "Assigned to",
+      "phone": "Phone",
+      "email": "Email",
+      "company": "Company",
+      "interest": "Interest",
+      "source": "Source",
+      "agent": "Agent",
+      "created": "Created",
+      "updated": "Last updated",
+      "notes": "Notes"
+    },
+    "status": {
+      "new": "New",
+      "contacted": "Contacted",
+      "qualified": "Qualified",
+      "converted": "Converted",
+      "lost": "Lost"
+    },
+    "updated": {
+      "status": "Status changed to {{status}}",
+      "notes": "Notes saved",
+      "assignee": "Assignment updated"
+    },
+    "notesPlaceholder": "Add notes for your team",
+    "saveNotes": "Save notes",
+    "openConversation": "Open conversation in inbox",
+    "detail": {
+      "label": "Lead details",
+      "error": "Unable to load this lead",
+      "notFound": "Lead not found",
+      "notFoundDescription": "It may have been deleted, or the link is wrong."
+    }
+  },
+  "appointments": {
+    "title": "Appointments",
+    "description": "Appointment requests your agent took in chat. Each one stays a request until your team confirms it.",
+    "statusFilterLabel": "Filter by status",
+    "listError": "Unable to load appointments",
+    "loading": "Loading appointments",
+    "emptyTitle": "No appointment requests yet",
+    "emptyDescription": "When a visitor asks to book during a chat, your agent records an appointment request here for your team to confirm.",
+    "emptyFilteredTitle": "No matching requests",
+    "emptyFilteredDescription": "Try changing the filters or the dates.",
+    "status": {
+      "requested": "Requested",
+      "confirmed": "Confirmed",
+      "rescheduled": "Rescheduled",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled",
+      "completed": "Completed"
+    },
+    "groups": {
+      "upcoming": {
+        "title": "Upcoming",
+        "description": "Soonest first."
+      },
+      "noTime": {
+        "title": "Time not specified",
+        "description": "The visitor did not give a time we could read. Set one when you confirm, or reschedule."
+      },
+      "earlier": {
+        "title": "Earlier and closed",
+        "description": "Past times and requests that are already handled."
+      }
+    },
+    "kicker": {
+      "appointment": "Appointment",
+      "request": "Appointment request"
+    },
+    "untitledAppointment": "Appointment",
+    "untitledRequest": "Appointment request",
+    "timeNotSpecified": "Time not specified",
+    "timeKind": {
+      "confirmed": "Confirmed time",
+      "requested": "Requested time"
+    },
+    "visitorWrote": "Visitor wrote: “{{text}}”",
+    "received": "Received {{time}}",
+    "actionsLabel": "Appointment actions",
+    "actions": {
+      "confirm": "Confirm",
+      "reschedule": "Reschedule",
+      "reject": "Reject",
+      "cancel": "Cancel",
+      "complete": "Mark completed"
+    },
+    "done": {
+      "confirm": "Appointment confirmed",
+      "reschedule": "Appointment rescheduled",
+      "reject": "Request rejected",
+      "cancel": "Cancelled",
+      "complete": "Marked as completed"
+    },
+    "dialog": {
+      "confirm": {
+        "request": "Confirm appointment request",
+        "appointment": "Confirm appointment",
+        "description": "Check the time. Your team should let the customer know, they are not notified automatically."
+      },
+      "reschedule": {
+        "request": "Reschedule request",
+        "appointment": "Reschedule appointment",
+        "description": "Choose the new date and time. The customer is not notified automatically."
+      },
+      "reject": {
+        "request": "Reject this request?",
+        "appointment": "Reject this appointment?",
+        "description": "The request is closed. The customer is not notified automatically."
+      },
+      "cancel": {
+        "request": "Cancel this request?",
+        "appointment": "Cancel this appointment?",
+        "description": "It will be marked as cancelled. The customer is not notified automatically."
+      },
+      "timeLabel": "Date and time",
+      "timeZone": "Time zone: {{zone}}",
+      "current": "Current time: {{time}}"
+    },
+    "timeRequired": "Pick a date and time.",
+    "keep": "Go back",
+    "details": "Details",
+    "openConversation": "Open conversation",
+    "detailsError": "Unable to load details",
+    "contact": "Customer",
+    "notes": "Notes"
   }
 }

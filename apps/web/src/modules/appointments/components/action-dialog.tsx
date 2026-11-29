@@ -1,0 +1,213 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { useTranslation } from "@workspace/i18n";
+import { Button } from "@workspace/ui-web/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui-web/dialog";
+import { Input } from "@workspace/ui-web/input";
+import { Label } from "@workspace/ui-web/label";
+
+import {
+  formatDateTime,
+  fromZonedInputValue,
+  isolate,
+  timeZoneLabel,
+  toZonedInputValue,
+} from "~/modules/common/records/format";
+
+import { effectiveTime, isConfirmedAppointment } from "../lib/state";
+
+import type { AppointmentSummary } from "../lib/types";
+
+export type DialogAction = "confirm" | "reschedule" | "reject" | "cancel";
+
+export interface DialogTarget {
+  appointment: AppointmentSummary;
+  action: DialogAction;
+  /** Opened because the API said this request has no time yet. */
+  timeRequired?: boolean;
+}
+
+/** Confirm needs a picker only when there is no time yet; the rest always do. */
+export function needsTime(action: DialogAction): boolean {
+  return action === "confirm" || action === "reschedule";
+}
+
+export function ActionDialog({
+  target,
+  pending,
+  focusSignal,
+  onSubmit,
+  onClose,
+}: {
+  target: DialogTarget | null;
+  pending: boolean;
+  /** Bumped when the API said a time is missing: refocus the picker. */
+  focusSignal: number;
+  onSubmit: (target: DialogTarget, time: string | undefined) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={!!target} onOpenChange={(open) => !open && onClose()}>
+      {target ? (
+        <ActionDialogBody
+          key={`${target.appointment.id}-${target.action}`}
+          target={target}
+          pending={pending}
+          focusSignal={focusSignal}
+          onSubmit={onSubmit}
+          onClose={onClose}
+        />
+      ) : null}
+    </Dialog>
+  );
+}
+
+function ActionDialogBody({
+  target,
+  pending,
+  focusSignal,
+  onSubmit,
+  onClose,
+}: {
+  target: DialogTarget;
+  pending: boolean;
+  focusSignal: number;
+  onSubmit: (target: DialogTarget, time: string | undefined) => void;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const { appointment, action } = target;
+  const timeZone = appointment.timezone;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const initial = effectiveTime(appointment);
+  const [value, setValue] = useState(
+    initial ? toZonedInputValue(initial, timeZone) : "",
+  );
+  const [error, setError] = useState<string | null>(
+    target.timeRequired ? t("appointments.timeRequired") : null,
+  );
+  const withTime = needsTime(action);
+  const noun = isConfirmedAppointment(appointment.status)
+    ? "appointment"
+    : "request";
+
+  // The API reported a missing time: show it and put the cursor in the picker.
+  const [seenSignal, setSeenSignal] = useState(focusSignal);
+  if (focusSignal !== seenSignal) {
+    setSeenSignal(focusSignal);
+    if (withTime) setError(t("appointments.timeRequired"));
+  }
+  useEffect(() => {
+    if (focusSignal > 0 && withTime) inputRef.current?.focus();
+  }, [focusSignal, withTime]);
+
+  const submit = (event: React.SyntheticEvent) => {
+    event.preventDefault();
+    if (!withTime) return onSubmit(target, undefined);
+    const iso = fromZonedInputValue(value, timeZone);
+    if (!iso) {
+      setError(t("appointments.timeRequired"));
+      inputRef.current?.focus();
+      return;
+    }
+    setError(null);
+    onSubmit(target, iso);
+  };
+
+  const destructive = action === "reject" || action === "cancel";
+
+  return (
+    <DialogContent
+      initialFocus={withTime ? inputRef : undefined}
+      className="sm:max-w-md"
+    >
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <DialogHeader>
+          <DialogTitle>
+            {t(`appointments.dialog.${action}.${noun}`)}
+          </DialogTitle>
+          <DialogDescription>
+            {t(`appointments.dialog.${action}.description`)}
+          </DialogDescription>
+        </DialogHeader>
+
+        {withTime ? (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="appointment-time">
+              {t("appointments.dialog.timeLabel")}
+            </Label>
+            <Input
+              ref={inputRef}
+              id="appointment-time"
+              type="datetime-local"
+              value={value}
+              aria-required
+              aria-invalid={error ? true : undefined}
+              aria-describedby="appointment-time-zone appointment-time-error"
+              onChange={(e) => {
+                setValue(e.target.value);
+                setError(null);
+              }}
+            />
+            <p
+              id="appointment-time-zone"
+              className="text-muted-foreground text-xs"
+            >
+              {t("appointments.dialog.timeZone", {
+                zone: timeZoneLabel(timeZone, i18n.language),
+              })}
+            </p>
+            {appointment.requestedTimeText ? (
+              <p className="text-muted-foreground text-xs">
+                {t("appointments.visitorWrote", {
+                  text: isolate(appointment.requestedTimeText),
+                })}
+              </p>
+            ) : null}
+            {initial ? (
+              <p className="text-muted-foreground text-xs">
+                {t("appointments.dialog.current", {
+                  time: formatDateTime(initial, i18n.language, timeZone),
+                })}
+              </p>
+            ) : null}
+            <p
+              id="appointment-time-error"
+              role="alert"
+              className="text-destructive text-sm"
+            >
+              {error}
+            </p>
+          </div>
+        ) : null}
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={onClose}
+          >
+            {destructive ? t("appointments.keep") : t("records.cancel")}
+          </Button>
+          <Button
+            type="submit"
+            variant={destructive ? "destructive" : "default"}
+            disabled={pending}
+          >
+            {t(`appointments.actions.${action}`)}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
