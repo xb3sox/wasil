@@ -12,6 +12,7 @@ import {
   authRateLimitStorage,
   CLIENT_IP_HEADER,
   normalizeAuthRateLimitKey,
+  scaleRules,
 } from "../rate-limit";
 
 const BASE_URL = "http://localhost:3000";
@@ -150,5 +151,23 @@ describe("normalizeAuthRateLimitKey", () => {
     expect(normalizeAuthRateLimitKey("10.0.0.1|/reset-password")).toBe(
       "10.0.0.1|/reset-password",
     );
+  });
+});
+
+describe("scaleRules", () => {
+  const rules = { "/sign-in/email": { window: 60, max: 5 } };
+
+  it("keeps production limits by default", () => {
+    expect(authRateLimit.customRules["/sign-in/email"]).toEqual({
+      window: 60,
+      max: 5,
+    });
+    expect(scaleRules(rules, 1)).toBe(rules);
+  });
+
+  it("multiplies max but not the window for E2E runs", () => {
+    expect(scaleRules(rules, 10)).toEqual({
+      "/sign-in/email": { window: 60, max: 50 },
+    });
   });
 });

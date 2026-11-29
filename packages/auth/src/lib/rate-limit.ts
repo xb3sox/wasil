@@ -5,6 +5,8 @@ import {
 } from "@workspace/db/rate-limit";
 import { logger } from "@workspace/shared/logger";
 
+import { env } from "../env";
+
 import type { BetterAuthOptions } from "better-auth";
 
 /**
@@ -73,6 +75,27 @@ export const authRateLimitStorage: AuthRateLimitStorage = {
   },
 };
 
+type Rule = { window: number; max: number };
+
+/** Applies the test-only AUTH_RATE_LIMIT_MULTIPLIER (1 keeps the defaults). */
+export const scaleRules = <T extends Record<string, Rule>>(
+  rules: T,
+  multiplier: number,
+): T => {
+  if (multiplier === 1) {
+    return rules;
+  }
+  logger.warn(
+    `AUTH_RATE_LIMIT_MULTIPLIER=${multiplier}: auth limits are relaxed; use only in tests`,
+  );
+  return Object.fromEntries(
+    Object.entries(rules).map(([path, rule]) => [
+      path,
+      { ...rule, max: rule.max * multiplier },
+    ]),
+  ) as T;
+};
+
 /**
  * Better Auth rate limits (window in seconds, per client IP and path). Enabled
  * in production by Better Auth's default; tests opt in explicitly.
@@ -86,10 +109,13 @@ export const authRateLimit = {
   // Other endpoints keep Better Auth's default (100 per 10s), which session
   // polling behind a shared NAT needs.
   customStorage: authRateLimitStorage,
-  customRules: {
-    "/sign-in/email": { window: 60, max: 5 },
-    "/sign-up/email": { window: 60, max: 3 },
-    "/request-password-reset": { window: 300, max: 3 },
-    "/reset-password": { window: 300, max: 5 },
-  },
+  customRules: scaleRules(
+    {
+      "/sign-in/email": { window: 60, max: 5 },
+      "/sign-up/email": { window: 60, max: 3 },
+      "/request-password-reset": { window: 300, max: 3 },
+      "/reset-password": { window: 300, max: 5 },
+    },
+    env.AUTH_RATE_LIMIT_MULTIPLIER,
+  ),
 } satisfies NonNullable<BetterAuthOptions["rateLimit"]>;
