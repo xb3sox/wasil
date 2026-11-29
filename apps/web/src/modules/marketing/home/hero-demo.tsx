@@ -128,6 +128,12 @@ export const HeroDemo = async () => {
               <Agent label={t("home.demo.aiChip")} text={t("home.demo.a2")} />
             </Step>
             <Step at={2850}>
+              <Customer
+                label={t("home.demo.customer")}
+                text={t("home.demo.q3")}
+              />
+            </Step>
+            <Step at={3350}>
               <Marker className="justify-center">
                 <MarkerIcon>
                   <Icons.Headset className="text-warning" />

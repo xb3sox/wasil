@@ -1,7 +1,7 @@
 {
   "product": {
     "title": "Wasil",
-    "description": "Wasil is an Arabic-first AI agent for customer service. It answers visitors on your website from your own content, shows its sources, and hands the conversation to your team when it should."
+    "description": "Wasil is an Arabic-first AI agent for customer service. It answers visitors on your website from your own content, shows its sources, says when it can't verify an answer, and lets your team take over any conversation."
   },
   "cta": {
     "button": "Start free"
@@ -112,12 +112,12 @@
     "example": "Illustrative example",
     "meta": {
       "title": "Arabic AI customer service agent for your website",
-      "description": "Create an AI agent from your website link. It answers your customers in Arabic and English from your own content, shows its sources, and hands off to your team."
+      "description": "Create an AI agent from your website link. It answers your customers in Arabic and English from your own content, shows its sources, and your team can take over any conversation."
     },
     "hero": {
       "eyebrow": "AI customer service, Arabic first",
       "title": "Your customers ask. Wasil answers in Arabic.",
-      "subtitle": "An AI agent that answers visitors on your website from your own content, shows the source with each answer, and hands the conversation to your team when it can't find one.",
+      "subtitle": "An AI agent that answers visitors on your website from your own content and shows where its answers come from. When it can't verify something it says so, and your team can take over any conversation.",
       "primaryCta": "Create your agent",
       "secondaryCta": "See how it works",
       "trust": {
@@ -137,7 +137,8 @@
       "source": "Source",
       "sourceName": "Shipping policy",
       "q2": "Can you gift-wrap it with a custom name card?",
-      "a2": "I couldn't find that in the available information. I'll connect you with a team member.",
+      "a2": "I could not verify that from the available sources.",
+      "q3": "Can I talk to someone from the team?",
       "handoff": "Waiting for a team member. Automatic replies are paused.",
       "composer": "Write a message",
       "caption": "Illustrative example with sample data, not a real customer conversation."
@@ -156,7 +157,7 @@
         },
         "preview": {
           "title": "Preview it before you publish",
-          "description": "Ask it what your customers ask, and check the source behind every answer before anyone else sees it.",
+          "description": "Ask it what your customers ask, and check the sources behind its answers before anyone else sees them.",
           "q": "Do you deliver on Fridays?",
           "a": "Yes, deliveries run every day including Friday, from 4 to 10 pm."
         },
@@ -170,9 +171,9 @@
     "grounded": {
       "eyebrow": "Answers from your sources",
       "title": "It answers from what you know, and says when it doesn't",
-      "body": "The agent builds each answer from your website pages and the files you add, and shows the source next to it. When it can't find anything to back an answer, it says so and passes the conversation to your team instead of guessing.",
+      "body": "The agent builds its answers from your website pages and the PDF files you add, and shows the sources it used. When it can't find anything to back an answer, it says so instead of guessing. If the customer wants a person, the conversation goes to your team.",
       "points": {
-        "source": "The source is shown with each answer",
+        "source": "Answers from your content show their sources",
         "refuse": "A clear refusal when it can't verify",
         "control": "You choose what it learns from"
       },
@@ -202,7 +203,7 @@
     "inbox": {
       "eyebrow": "Shared inbox",
       "title": "Your team steps in any time, and the agent picks up after",
-      "body": "Every conversation lands in one shared inbox. When a customer asks for a person, or the agent can't find the answer, the conversation waits for your team. Take over with one click to pause automatic replies, then hand it back to the agent when you're done.",
+      "body": "Every conversation lands in one shared inbox. When a customer asks for a person, the conversation waits for your team. Take over with one click to pause automatic replies, then hand it back to the agent when you're done.",
       "list": "Conversations",
       "rows": {
         "one": {
@@ -254,7 +255,7 @@
       },
       "whatsapp": {
         "title": "WhatsApp",
-        "body": "WhatsApp support is being prepared and needs Meta's business verification. It isn't available to customers yet."
+        "body": "WhatsApp support is being prepared. It isn't available to customers yet; we'll announce it here when it is."
       },
       "publish": {
         "title": "You decide when it goes live",
@@ -262,7 +263,7 @@
       },
       "data": {
         "title": "Your data",
-        "body": "How we collect, use and keep data is set out in our privacy policy.",
+        "body": "Questions about your data? Read our privacy policy or contact us.",
         "link": "Read the privacy policy"
       }
     },
@@ -288,7 +289,7 @@
         },
         "unknown": {
           "q": "What if the agent doesn't know the answer?",
-          "a": "It answers from your sources and shows the source with the answer. When it can't find anything to back an answer, it says so and passes the conversation to your team. No AI model can guarantee every answer is right, which is why you preview it before publishing."
+          "a": "It answers from your sources and shows the sources it used. When it can't find anything to back an answer, it says so instead of guessing, and the customer can ask for a person from your team. No AI model can guarantee every answer is right, which is why you preview it before publishing."
         },
         "sources": {
           "q": "Where does the agent learn about my business?",
@@ -296,7 +297,7 @@
         },
         "data": {
           "q": "How do you handle my data?",
-          "a": "How we collect, use and keep data is set out in our <policy>privacy policy</policy>. If it doesn't answer your question, contact us."
+          "a": "Start with our <policy>privacy policy</policy>, and contact us with any question it doesn't answer."
         },
         "setup": {
           "q": "Do I need a developer to set it up?",
@@ -304,7 +305,7 @@
         },
         "whatsapp": {
           "q": "Does it work on WhatsApp?",
-          "a": "Not yet. WhatsApp support is being prepared and needs Meta's business verification. Today the agent runs on your website, and we'll announce WhatsApp when it's available."
+          "a": "Not yet. WhatsApp support is being prepared. Today the agent runs on your website, and we'll announce WhatsApp when it's available."
         },
         "handoff": {
           "q": "Can my team reply themselves?",
@@ -319,7 +320,7 @@
       "secondary": "Contact us"
     },
     "footer": {
-      "tagline": "Customer questions answered from your own content, or handed to your team.",
+      "tagline": "Customer questions answered from your own content, with your team a click away.",
       "product": "Product",
       "account": "Account"
     }

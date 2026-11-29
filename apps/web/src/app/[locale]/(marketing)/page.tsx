@@ -1,4 +1,4 @@
-import { getPathname } from "@workspace/i18n";
+import { config, getPathname } from "@workspace/i18n";
 
 import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
@@ -48,9 +48,18 @@ const JsonLd = async () => {
         "@type": "WebSite",
         "@id": `${base}/#website`,
         name: appConfig.name,
-        url,
-        inLanguage: locale,
+        url: base,
+        inLanguage: [...config.locales],
         publisher: { "@id": `${base}/#organization` },
+      },
+      {
+        "@type": "WebPage",
+        "@id": `${url}#webpage`,
+        url,
+        name: t("home.meta.title"),
+        description: t("home.meta.description"),
+        inLanguage: locale,
+        isPartOf: { "@id": `${base}/#website` },
       },
       {
         "@type": "SoftwareApplication",

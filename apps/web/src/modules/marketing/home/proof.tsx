@@ -100,12 +100,6 @@ export const Grounded = async () => {
             >
               {t("home.demo.a2")}
             </p>
-            <Marker className="text-xs">
-              <MarkerIcon>
-                <Icons.Headset className="text-warning" />
-              </MarkerIcon>
-              <MarkerContent>{t("home.demo.handoff")}</MarkerContent>
-            </Marker>
           </div>
         </MockFrame>
       }
