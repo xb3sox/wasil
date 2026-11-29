@@ -5,6 +5,7 @@ import { auth, CLIENT_IP_HEADER } from "@workspace/auth/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException, isHttpStatus } from "@workspace/shared/utils";
 
+import { rebuildRequest } from "../../utils/request";
 import { extractClientIpFromContext } from "../abuse/rate-limiter";
 
 import type { AuthErrorCode } from "@workspace/auth";
@@ -18,7 +19,9 @@ export const authRouter = new Hono().on(["GET", "POST"], "*", async (c) => {
   if (clientIp) {
     headers.set(CLIENT_IP_HEADER, clientIp);
   }
-  const res = await auth.handler(new Request(c.req.raw, { headers }));
+  // Rebuild from fields: `new Request(c.req.raw, …)` fails on the Proxy that
+  // Next.js route handlers wrap the request in.
+  const res = await auth.handler(rebuildRequest(c.req.raw, { headers }));
 
   if (["2", "3"].includes(res.status.toString().slice(0, 1))) {
     return res;

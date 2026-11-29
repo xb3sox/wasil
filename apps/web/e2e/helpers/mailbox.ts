@@ -12,10 +12,6 @@ interface MailpitMessageResponse {
 
 const mailpitApi = (path: string) => `${mailpitUrl}/api/v1${path}`;
 
-export const clearMailbox = async () => {
-  await fetch(mailpitApi("/messages"), { method: "DELETE" });
-};
-
 const searchMessages = async (email: string) => {
   const query = encodeURIComponent(`to:"${email}"`);
   const response = await fetch(mailpitApi(`/search?query=${query}&limit=1`));
@@ -38,40 +34,17 @@ const getMessage = async (id: string) => {
   return (await response.json()) as MailpitMessageResponse;
 };
 
-export const waitForEmailHtml = async (
-  email: string,
-  options?: { subject?: string },
-) => {
-  const messages = await searchMessages(email);
-  const message = messages.at(0);
-
+/** Latest message sent to `email`, or null while it has not arrived. */
+export const latestEmailHtml = async (email: string) => {
+  const message = (await searchMessages(email)).at(0);
   if (!message) {
     return null;
   }
-
-  if (options?.subject && !message.Subject.includes(options.subject)) {
-    return null;
-  }
-
-  const full = await getMessage(message.ID);
-  return full.HTML;
+  return (await getMessage(message.ID)).HTML;
 };
 
-export const extractMagicLink = (html: string) => {
-  const hrefMatch = html.match(
-    /href="([^"]*\/api\/auth\/magic-link\/verify[^"]*)"/,
-  );
-  if (hrefMatch?.[1]) {
-    return hrefMatch[1].replace(/&amp;/g, "&");
-  }
-
-  const textMatch = html.match(
-    /https?:\/\/[^\s<"]+\/api\/auth\/magic-link\/verify[^\s<"]*/,
-  );
-  return textMatch?.[0] ?? null;
-};
-
-export const extractOtp = (html: string) => {
-  const match = html.match(/\b(\d{6})\b/);
-  return match?.[1] ?? null;
+/** The Better Auth email verification link in a confirm-email message. */
+export const extractVerificationLink = (html: string) => {
+  const match = html.match(/href="([^"]*\/api\/auth\/verify-email[^"]*)"/);
+  return match?.[1]?.replace(/&amp;/g, "&") ?? null;
 };

@@ -2,12 +2,16 @@ import { expect, type Page } from "@playwright/test";
 
 import { pathsConfig } from "~/config/paths";
 
+import { localized } from "../constants";
+import { installConsentBannerHandler } from "../helpers/consent";
+
 export class SettingsPage {
   constructor(private readonly page: Page) {}
 
   async goto() {
-    await this.page.goto(pathsConfig.dashboard.user.settings.index);
-    await expect(this.page).toHaveURL(/\/dashboard\/settings/);
+    await installConsentBannerHandler(this.page);
+    await this.page.goto(localized(pathsConfig.dashboard.user.settings.index));
+    await expect(this.page).toHaveURL(/\/en\/dashboard\/settings/);
   }
 
   async waitForReady() {

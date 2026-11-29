@@ -1,15 +1,12 @@
 import type { Page } from "@playwright/test";
 
 /**
- * Auto-dismiss the c15t consent banner when it would intercept clicks.
- * Cache Components keeps overlays more sticky across navigations, so auth
- * flows need this for reliable submit clicks.
+ * Dismiss the c15t consent banner (choosing "Reject All") whenever it would
+ * intercept a click. Matches the English and Arabic labels.
  */
 export const installConsentBannerHandler = async (page: Page) => {
-  await page.addLocatorHandler(
-    page.getByTestId("consent-banner-root"),
-    async () => {
-      await page.getByRole("button", { name: "Accept All" }).click();
-    },
-  );
+  const banner = page.getByTestId("consent-banner-root");
+  await page.addLocatorHandler(banner, async () => {
+    await banner.getByRole("button", { name: /Reject All|رفض/ }).click();
+  });
 };

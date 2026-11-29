@@ -1,1 +1,0 @@
-ALTER TYPE "public"."appointment_status" ADD VALUE 'rejected' BEFORE 'cancelled';

@@ -1,4 +1,4 @@
-CREATE TYPE "public"."appointment_status" AS ENUM('requested', 'confirmed', 'rescheduled', 'cancelled', 'completed');--> statement-breakpoint
+CREATE TYPE "public"."appointment_status" AS ENUM('requested', 'confirmed', 'rescheduled', 'rejected', 'cancelled', 'completed');--> statement-breakpoint
 CREATE TYPE "public"."lead_status" AS ENUM('new', 'contacted', 'qualified', 'converted', 'lost');--> statement-breakpoint
 CREATE TABLE "appointment_request" (
 	"id" text PRIMARY KEY NOT NULL,
