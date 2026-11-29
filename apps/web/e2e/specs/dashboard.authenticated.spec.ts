@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { pathsConfig } from "~/config/paths";
 
 import { e2eUser, localized } from "../constants";
+import { deleteOrganization } from "../helpers/organization";
 import { DashboardPage } from "../pages/dashboard.page";
 import { SettingsPage } from "../pages/settings.page";
 
@@ -131,16 +132,4 @@ const organizationId = async (page: Page, slug: string) => {
     ? ((await list.json()) as { id: string; slug: string }[])
     : [];
   return orgs.find((org) => org.slug === slug)?.id;
-};
-
-/** Best-effort cleanup so reused local databases do not pile up orgs. */
-const deleteOrganization = async (page: Page, slug: string) => {
-  const origin = new URL(page.url()).origin;
-  const id = await organizationId(page, slug);
-  if (id) {
-    await page.request.post("/api/auth/organization/delete", {
-      data: { organizationId: id },
-      headers: { origin },
-    });
-  }
 };

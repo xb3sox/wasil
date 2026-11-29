@@ -46,6 +46,12 @@ import {
 } from "../retrieval/retrieval-service";
 import { sendWhatsAppMessage } from "../whatsapp/outbox";
 import { downloadAttachmentFromStorage } from "./attachments";
+import { applyChatDirectives } from "./directive-actions";
+import {
+  isDirectiveTurn,
+  neutralizeDirectiveTokens,
+  parseDirectives,
+} from "./directives";
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
@@ -433,6 +439,23 @@ export async function enrichConversationMessages(
   }));
 }
 
+const DEFAULT_TIME_ZONE = "Asia/Riyadh";
+
+/** The agent's business-hours zone when valid, else Asia/Riyadh. */
+export function resolveWorkspaceTimeZone(
+  businessHours: AgentBusinessHours | null | undefined,
+): string {
+  const zone = businessHours?.timezone?.trim();
+  if (!zone) return DEFAULT_TIME_ZONE;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+    }).resolvedOptions().timeZone;
+  } catch {
+    return DEFAULT_TIME_ZONE;
+  }
+}
+
 const PROMPT_VARIABLE_REGEX = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 const BUILTIN_PROMPT_VARIABLES = new Set(["company_name"]);
 
@@ -699,6 +722,8 @@ export async function executeGroundedChatTurn(input: {
   downloadAttachmentBuffer?: (
     storagePath: string,
   ) => Promise<Buffer | undefined>;
+  /** Called with the stored visitor message id once this turn is recorded. */
+  onVisitorMessageStored?: (messageId: string) => void;
 }): Promise<Response> {
   const start = Date.now();
   const activeVersion = await resolveActiveVersion(input.foundAgent);
@@ -911,6 +936,7 @@ export async function executeGroundedChatTurn(input: {
       },
     }));
   const savedVisitorMsg = { id: ingest.messageId };
+  input.onVisitorMessageStored?.(ingest.messageId);
 
   if (matchedAttachments.length > 0) {
     const linked = await db
@@ -940,6 +966,9 @@ export async function executeGroundedChatTurn(input: {
     conversationId: convId,
     visitorMessageId: ingest.messageId,
   };
+  // Every reply stored for this turn names the visitor message it answers,
+  // so clients can match a reply to its turn without relying on ordering.
+  const replyMetadata = { replyTo: ingest.messageId };
   const humanHandled = () =>
     createHumanHandledResponse({
       conversationId: convId,
@@ -971,6 +1000,7 @@ export async function executeGroundedChatTurn(input: {
           .values({
             conversationId: convId,
             senderType: "agent",
+            metadata: replyMetadata,
             deliveryStatus: agentReplyDelivery,
             content: outOfHoursText,
           })
@@ -1089,6 +1119,7 @@ export async function executeGroundedChatTurn(input: {
         .values({
           conversationId: convId,
           senderType: "agent",
+          metadata: replyMetadata,
           deliveryStatus: agentReplyDelivery,
           content: ackText,
         })
@@ -1163,8 +1194,21 @@ export async function executeGroundedChatTurn(input: {
     refusalPhrase,
     minDenseScore: calibratedThreshold,
   });
+  // Contact details, booking and handoff requests have no knowledge answer,
+  // but the model must see them to acknowledge and emit the directive.
+  // Grounding rule 4 still governs any factual claim.
+  // The last 3 visitor turns count: "book a cleaning" then "tomorrow at 4".
+  const directiveTurn =
+    refusal.reason === "no_grounded_chunks" &&
+    [
+      ...priorHistory
+        .filter((m) => m.role === "user")
+        .slice(-2)
+        .map((m) => m.content),
+      latestUserMessage.content,
+    ].some((text) => isDirectiveTurn(text));
 
-  if (refusal.shouldRefuse) {
+  if (refusal.shouldRefuse && !directiveTurn) {
     const totalDurationMs = Date.now() - start;
     const stored = await withAiTurnGuard(aiTurn, async (tx) => {
       const [saved] = await tx
@@ -1172,6 +1216,7 @@ export async function executeGroundedChatTurn(input: {
         .values({
           conversationId: convId,
           senderType: "agent",
+          metadata: replyMetadata,
           deliveryStatus: agentReplyDelivery,
           content: refusal.refusalText,
           isRefusal: true,
@@ -1241,11 +1286,18 @@ export async function executeGroundedChatTurn(input: {
     mergedVariables,
   );
 
+  const timeZone = resolveWorkspaceTimeZone(input.foundAgent.businessHours);
   const systemInstructions = buildGroundedSystemPrompt({
     baseInstructions: interpolatedBaseInstructions,
     refusalPhrase,
     chunks: retrieval.chunks,
+    directives: { timeZone, now: input.currentTime ?? new Date() },
   });
+  // Lead fields are honoured only if the visitor actually wrote them.
+  const visitorText = [
+    ...priorHistory.filter((m) => m.role === "user").map((m) => m.content),
+    latestUserMessage.content,
+  ].join("\n");
 
   const modelName = activeVersion?.modelName ?? "gpt-4o-mini";
   const gateway = createDefaultModelGateway();
@@ -1285,9 +1337,17 @@ export async function executeGroundedChatTurn(input: {
       temperature: activeVersion?.temperature ?? 0.2,
       maxTokens: activeVersion?.maxTokens ?? 1000,
       systemInstructions,
+      // Visitor text cannot carry a working directive into the model.
       messages: [
-        ...priorHistory,
-        { role: "user", content: userMessageWithAttachments },
+        ...priorHistory.map((m) =>
+          m.role === "user"
+            ? { ...m, content: neutralizeDirectiveTokens(m.content) }
+            : m,
+        ),
+        {
+          role: "user",
+          content: neutralizeDirectiveTokens(userMessageWithAttachments),
+        },
       ],
       abortSignal: generationSignal,
       onFinish: async ({
@@ -1298,7 +1358,13 @@ export async function executeGroundedChatTurn(input: {
         ttftMs,
       }) => {
         stopWatching();
-        const normalizedText = text.trim();
+        // `text` is the raw model output. The stored message keeps only what
+        // the visitor saw (directives stripped, same scrubber as the stream);
+        // what the directives did goes to `message.metadata.directives`. Model
+        // history therefore never contains directive lines.
+        const directives = parseDirectives(text, { timeZone });
+        const visibleText = directives.visible.trim();
+        const normalizedText = visibleText;
         const isModelRefusal = normalizedText === refusalPhrase.trim();
         if (isModelRefusal) {
           await recordUnresolvedInquiry({
@@ -1310,7 +1376,7 @@ export async function executeGroundedChatTurn(input: {
         }
         const cited = isModelRefusal
           ? []
-          : extractCitedIndices(text, retrieval.chunks.length);
+          : extractCitedIndices(visibleText, retrieval.chunks.length);
 
         // A takeover/escalation/close that committed while this reply was
         // generating wins: the reply is discarded, never stored as an AI turn.
@@ -1321,15 +1387,32 @@ export async function executeGroundedChatTurn(input: {
             .values({
               conversationId: convId,
               senderType: "agent",
-              deliveryStatus: agentReplyDelivery,
-              content: text,
+              metadata: replyMetadata,
+              // A directive-only reply has nothing to deliver.
+              deliveryStatus: visibleText ? agentReplyDelivery : "sent",
+              content: visibleText,
               isRefusal: isModelRefusal,
               promptTokens,
               completionTokens,
               latencyMs: durationMs,
             })
             .returning({ id: message.id });
-          await queueChannelReply(tx, input, savedMsg?.id);
+          if (visibleText) await queueChannelReply(tx, input, savedMsg?.id);
+
+          // Side effects commit with the message (once per message).
+          if (savedMsg) {
+            await applyChatDirectives(tx, {
+              workspaceId: input.workspaceId,
+              agentId: input.foundAgent.id,
+              conversationId: convId,
+              messageId: savedMsg.id,
+              channel: input.channel,
+              timeZone,
+              parsed: directives,
+              visitorText,
+              latestVisitorMessage: latestUserMessage.content,
+            });
+          }
 
           if (savedMsg && cited.length > 0) {
             const sourceRows = cited

@@ -23,6 +23,7 @@
     "test:projects": "vitest run",
     "test:projects:watch": "vitest --watch",
     "gen": "turbo gen",
+    "widget:build": "pnpm --filter web build:widget",
     "with-env": "dotenv -c --"
   },
   "devDependencies": {

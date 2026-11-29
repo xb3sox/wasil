@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import * as z from "zod";
 
-import { and, eq } from "@workspace/db";
+import { and, desc, eq, sql } from "@workspace/db";
 import {
   agent,
   allowedDomain,
@@ -305,8 +305,9 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
     slug: found.slug,
     description: found.description,
     visionEnabled: found.visionEnabled,
+    // No primaryColor fallback: clients use their own default (the widget's
+    // is the Wasil teal token).
     branding: found.branding ?? {
-      primaryColor: "#2563eb",
       position: "bottom-right" as const,
       showPoweredBy: true,
     },
@@ -328,6 +329,7 @@ export const widgetRouter = new Hono()
       exposeHeaders: [
         "X-Conversation-Id",
         "X-Visitor-Token",
+        "X-Visitor-Message-Id",
         "X-Escalated",
         "X-Refusal",
         "X-Out-Of-Hours",
@@ -463,7 +465,13 @@ export const widgetRouter = new Hono()
     return c.json({
       conversationId: conv.id,
       status: conv.status,
-      messages,
+      // Visitors get `replyTo` (the turn a reply answers), never the raw
+      // metadata (directive outcomes, delivery errors are internal).
+      messages: messages.map(({ metadata, ...rest }) => ({
+        ...rest,
+        replyTo:
+          typeof metadata?.replyTo === "string" ? metadata.replyTo : null,
+      })),
     });
   })
   .post(
@@ -506,6 +514,7 @@ export const widgetRouter = new Hono()
       });
       const rateLimitHeaders = mergeRateLimitHeaders(ipHeaders, sessionHeaders);
 
+      let visitorMessageId: string | undefined;
       const response = await executeGroundedChatTurn({
         foundAgent: found,
         workspaceId: found.workspaceId,
@@ -518,10 +527,18 @@ export const widgetRouter = new Hono()
         messages: body.messages,
         abortSignal: c.req.raw.signal,
         locale: c.var.locale,
+        onVisitorMessageStored: (id) => {
+          visitorMessageId = id;
+        },
       });
 
       for (const [header, value] of Object.entries(rateLimitHeaders)) {
         response.headers.set(header, value);
+      }
+      // Lets the widget tell whether this exact turn was stored and answered
+      // when the stream breaks (no text matching across tabs).
+      if (visitorMessageId) {
+        response.headers.set("X-Visitor-Message-Id", visitorMessageId);
       }
 
       return response;
@@ -626,6 +643,18 @@ export const widgetRouter = new Hono()
       const normalizedEmail = body.email.toLowerCase();
 
       const { savedLead, isUpdate } = await db.transaction(async (tx) => {
+        // Same lock as the chat turn's lead capture: serialises the two
+        // writers so a conversation never gets two leads for one visitor.
+        await tx
+          .select({ id: conversation.id })
+          .from(conversation)
+          .where(
+            and(
+              eq(conversation.id, conv.id),
+              eq(conversation.workspaceId, found.workspaceId),
+            ),
+          )
+          .for("update");
         const [existingLead] = await tx
           .select()
           .from(lead)
@@ -633,15 +662,22 @@ export const widgetRouter = new Hono()
             and(
               eq(lead.workspaceId, found.workspaceId),
               eq(lead.conversationId, conv.id),
-              eq(lead.email, normalizedEmail),
             ),
           )
-          .limit(1);
+          // One lead per conversation, shared with chat capture: prefer the
+          // row with this email, else the newest.
+          .orderBy(
+            sql`${lead.email} = ${normalizedEmail} desc nulls last`,
+            desc(lead.createdAt),
+          )
+          .limit(1)
+          .for("update");
 
         if (existingLead) {
           const [updated] = await tx
             .update(lead)
             .set({
+              email: normalizedEmail,
               name: body.name ?? existingLead.name,
               phone: body.phone ?? existingLead.phone,
               company: body.company ?? existingLead.company,
