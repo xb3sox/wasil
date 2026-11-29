@@ -146,7 +146,7 @@
     "how": {
       "eyebrow": "How it works",
       "title": "From your website link to a live agent, in three steps",
-      "subtitle": "No coding. You only need your website link.",
+      "subtitle": "No coding. You start from your website link.",
       "stepLabel": "Step {{step}}",
       "steps": {
         "paste": {
@@ -163,7 +163,7 @@
         },
         "embed": {
           "title": "Embed it on your site",
-          "description": "Add your site's domain to the agent's allowed list, then add one script tag to your site. The chat widget supports Arabic, right-to-left layout and dark mode.",
+          "description": "Publish the agent, add your site's domain to its allowed list, then add one script tag to your site. The chat widget supports Arabic, right-to-left layout and dark mode.",
           "codeLabel": "The one line you paste"
         }
       }
@@ -301,7 +301,7 @@
         },
         "setup": {
           "q": "Do I need a developer to set it up?",
-          "a": "No coding is needed. Paste your website link, preview the agent, add your site's domain to its allowed list, then add one script tag to your site. If you can't edit your site's code yourself, send the line to whoever manages your site."
+          "a": "No coding is needed. Paste your website link, preview the agent and publish it, add your site's domain to its allowed list, then add one script tag to your site. If you can't edit your site's code yourself, send the line to whoever manages your site."
         },
         "whatsapp": {
           "q": "Does it work on WhatsApp?",
