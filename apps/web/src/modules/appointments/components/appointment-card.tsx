@@ -64,7 +64,8 @@ export function AppointmentCard({
       <article
         aria-labelledby={headingId}
         data-appointment-id={appointment.id}
-        className="bg-card flex flex-col gap-3 rounded-xl border p-4"
+        tabIndex={-1}
+        className="bg-card focus-visible:outline-ring flex flex-col gap-3 rounded-xl border p-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         <header className="flex items-start gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">

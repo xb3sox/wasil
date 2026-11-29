@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
@@ -83,6 +83,25 @@ function Appointments({
     return () => clearInterval(timer);
   }, []);
   const groups = useMemo(() => groupAppointments(rows, now), [rows, now]);
+
+  // A card that changes group (its time passed, or an action moved it) is
+  // remounted under another heading. Keep the keyboard where it was by moving
+  // focus to that card when the focused control disappeared.
+  const lastFocusedId = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (
+      groups.length === 0 ||
+      document.activeElement !== document.body ||
+      !lastFocusedId.current
+    ) {
+      return;
+    }
+    document
+      .querySelector<HTMLElement>(
+        `[data-appointment-id="${CSS.escape(lastFocusedId.current)}"]`,
+      )
+      ?.focus();
+  }, [groups]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
   const action = useAppointmentAction(organizationId, (appointmentId) => {
@@ -201,7 +220,16 @@ function Appointments({
           />
         )
       ) : (
-        <>
+        <div
+          className="flex flex-col gap-4"
+          onFocusCapture={(event) => {
+            lastFocusedId.current = (
+              event.target as HTMLElement
+            ).closest<HTMLElement>(
+              "[data-appointment-id]",
+            )?.dataset.appointmentId;
+          }}
+        >
           {groups.map((group) => (
             <section
               key={group.id}
@@ -253,7 +281,7 @@ function Appointments({
               </Button>
             </div>
           ) : null}
-        </>
+        </div>
       )}
 
       <ActionDialog
