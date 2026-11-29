@@ -46,7 +46,9 @@ export default defineEnv({
     NEXT_PUBLIC_THEME_COLOR: z
       .enum(ThemeColor)
       .optional()
-      .default(ThemeColor.WASIL),
+      .default(ThemeColor.WASIL)
+      // Old preset names (orange, blue, ...) fall back to the single theme.
+      .catch(ThemeColor.WASIL),
 
     NEXT_PUBLIC_C15T_BACKEND_URL: z.url().optional(),
   },

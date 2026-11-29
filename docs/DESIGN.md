@@ -133,6 +133,12 @@ Dark:
 Every listed pair passes. Translucent tints (`bg-primary/10` and the like)
 are not in this table; check them with axe when a screen uses them.
 
+Solid buttons keep these ratios on hover. The primary and destructive
+buttons use their `-foreground` token and darken (light) or lighten (dark)
+on hover by mixing 15 % of `foreground` into the fill, which only raises the
+contrast with the label. A translucent hover (`bg-primary/80`) would drop the
+light primary button to about 3.9:1, so do not use one on filled buttons.
+
 ## Typography
 
 | Role                           | Family               | Weights                                         | Loaded as                     |

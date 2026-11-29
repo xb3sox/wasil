@@ -22,10 +22,27 @@ export const useThemeConfig = create<{
     }),
     {
       name: "theme-config",
-      // v1: the colour presets and the serif font were removed; drop any
-      // stored choice so old values fall back to the wasil defaults.
+      // v1: the colour presets and the serif font were removed. Keep a stored
+      // radius or font that still exists; everything else takes the default.
       version: 1,
-      migrate: () => ({ config: appConfig.theme }),
+      migrate: (persisted) => {
+        const stored = (persisted as { config?: Partial<ThemeConfig> } | null)
+          ?.config;
+        const radius = Object.values(ThemeRadius).find(
+          (value) => value === stored?.radius,
+        );
+        const font = Object.values(ThemeFont).find(
+          (value) => value === stored?.font,
+        );
+
+        return {
+          config: {
+            ...appConfig.theme,
+            radius: radius ?? appConfig.theme.radius,
+            font: font ?? appConfig.theme.font,
+          },
+        };
+      },
     },
   ),
 );
