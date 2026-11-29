@@ -1,7 +1,7 @@
 {
   "product": {
     "title": "Wasil",
-    "description": "Wasil is an Arabic-first AI agent for customer service. It answers visitors on your website from your own content, shows its sources, says when it can't verify an answer, and lets your team take over any open conversation."
+    "description": "Wasil is an Arabic-first AI agent for customer service. It answers visitors on your website from your own content, can show the sources behind its answers, says when it can't verify one, and lets your team take over any open conversation."
   },
   "cta": {
     "button": "Start free"
@@ -112,12 +112,12 @@
     "example": "Illustrative example",
     "meta": {
       "title": "Arabic AI customer service agent for your website",
-      "description": "Create an AI agent from your website link. It answers your customers in Arabic and English from your own content, shows its sources, and your team can take over any open conversation."
+      "description": "Create an AI agent from your website link. It answers your customers in Arabic and English from your own content, can show its sources, and your team can take over any open conversation."
     },
     "hero": {
       "eyebrow": "AI customer service, Arabic first",
       "title": "Your customers ask. Wasil answers in Arabic.",
-      "subtitle": "An AI agent that answers visitors on your website from your own content and shows where its answers come from. When it can't verify something it says so, and your team can take over any open conversation.",
+      "subtitle": "An AI agent that answers visitors on your website from your own content and can show the sources behind its answers. When it can't verify something it says so, and your team can take over any open conversation.",
       "primaryCta": "Create your agent",
       "secondaryCta": "See how it works",
       "trust": {
@@ -138,8 +138,8 @@
       "sourceName": "Shipping policy",
       "q2": "Can you gift-wrap it with a custom name card?",
       "a2": "I could not verify that from the available sources.",
-      "q3": "Can I talk to someone from the team?",
-      "handoff": "Waiting for a team member. Automatic replies are paused.",
+      "q3": "Can I talk to a person?",
+      "handoff": "In your team's inbox: waiting for a team member, automatic replies paused.",
       "composer": "Write a message",
       "caption": "Illustrative example with sample data, not a real customer conversation."
     },
@@ -163,7 +163,7 @@
         },
         "embed": {
           "title": "Embed it on your site",
-          "description": "Add one script tag to your site. The chat widget supports Arabic, right-to-left layout and dark mode.",
+          "description": "Add your site's domain to the agent's allowed list, then add one script tag to your site. The chat widget supports Arabic, right-to-left layout and dark mode.",
           "codeLabel": "The one line you paste"
         }
       }
@@ -171,9 +171,9 @@
     "grounded": {
       "eyebrow": "Answers from your sources",
       "title": "It answers from what you know, and says when it doesn't",
-      "body": "The agent builds its answers from your website pages and the PDF files you add, and shows the sources it used. When it can't find anything to back an answer, it says so instead of guessing. If the customer wants a person, the conversation goes to your team.",
+      "body": "The agent builds its answers from your website pages and the PDF files you add, and can show the sources it drew on. When it can't find anything to back an answer, it says so instead of guessing. If the customer asks to talk to a person, the conversation goes to your team.",
       "points": {
-        "source": "Answers from your content show their sources",
+        "source": "Answers can point to the sources they came from",
         "refuse": "A clear refusal when it can't verify",
         "control": "You choose what it learns from"
       },
@@ -203,7 +203,7 @@
     "inbox": {
       "eyebrow": "Shared inbox",
       "title": "Your team steps in when it matters, and the agent picks up after",
-      "body": "Every conversation lands in one shared inbox. When a customer asks for a person, the conversation waits for your team. Take over an open conversation with one click to pause automatic replies, then hand it back to the agent when you're done.",
+      "body": "Customer conversations land in one shared inbox. When a customer asks to talk to a person, the conversation waits for your team. Take over an open conversation with one click to pause automatic replies, then hand it back to the agent when you're done.",
       "list": "Conversations",
       "rows": {
         "one": {
@@ -229,7 +229,7 @@
     "leads": {
       "eyebrow": "Leads and appointment requests",
       "title": "From a question in chat to a lead your team follows up",
-      "body": "When a visitor leaves a phone number or email in chat, the agent saves them as a lead. When they ask for an appointment and give the service and a time that suits them, it records an appointment request, and it stays a request until your team confirms it.",
+      "body": "When a visitor leaves a phone number or email in chat, the agent saves them as a lead. When they ask for an appointment and give the service and a time that suits them, it records an appointment request, and your team decides whether to confirm it.",
       "mockLabel": "Example lead and appointment request captured from chat",
       "lead": {
         "title": "New lead",
@@ -251,7 +251,7 @@
       "soon": "Coming soon",
       "website": {
         "title": "Website widget",
-        "body": "One script tag on any site where you can edit the code. It supports Arabic, right-to-left layout and dark mode."
+        "body": "One script tag on any site where you can edit the code, once its domain is on the agent's allowed list. It supports Arabic, right-to-left layout and dark mode."
       },
       "whatsapp": {
         "title": "WhatsApp",
@@ -259,7 +259,7 @@
       },
       "publish": {
         "title": "You decide when it goes live",
-        "body": "Preview the agent before you publish it, and change its sources whenever you need to."
+        "body": "Preview the agent before you publish it, and update its sources as your content changes."
       },
       "data": {
         "title": "Your data",
@@ -269,8 +269,8 @@
     },
     "pricing": {
       "eyebrow": "Pricing",
-      "title": "Plans and prices aren't announced yet",
-      "body": "You can create an account and start free within the free plan's limits, with no card. When paid plans are announced, their prices will be listed here.",
+      "title": "Plans and prices aren't final yet",
+      "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
       "cta": "Ask us about plans"
     },
     "faq": {
@@ -281,7 +281,7 @@
       "items": {
         "price": {
           "q": "How much does it cost?",
-          "a": "Prices aren't announced yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us."
+          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, contact us."
         },
         "arabic": {
           "q": "Does it understand Arabic dialects?",
@@ -289,11 +289,11 @@
         },
         "unknown": {
           "q": "What if the agent doesn't know the answer?",
-          "a": "It answers from your sources and shows the sources it used. When it can't find anything to back an answer, it says so instead of guessing, and the customer can ask for a person from your team. No AI model can guarantee every answer is right, which is why you preview it before publishing."
+          "a": "It answers from your sources and can show the sources it drew on. When it can't find anything to back an answer, it says so instead of guessing, and the customer can ask to talk to a person from your team. No AI model can guarantee every answer is right, which is why you preview it before publishing."
         },
         "sources": {
           "q": "Where does the agent learn about my business?",
-          "a": "From your website pages and the PDF files you upload. You can add or remove sources at any time."
+          "a": "From your website pages and the PDF files you upload. You can add or remove sources as your content changes, within your plan's limits."
         },
         "data": {
           "q": "How do you handle my data?",
@@ -301,7 +301,7 @@
         },
         "setup": {
           "q": "Do I need a developer to set it up?",
-          "a": "No coding is needed. Paste your website link, preview the agent, then add one script tag to your site. If you can't edit your site's code yourself, send the line to whoever manages your site."
+          "a": "No coding is needed. Paste your website link, preview the agent, add your site's domain to its allowed list, then add one script tag to your site. If you can't edit your site's code yourself, send the line to whoever manages your site."
         },
         "whatsapp": {
           "q": "Does it work on WhatsApp?",
@@ -309,7 +309,7 @@
         },
         "handoff": {
           "q": "Can my team reply themselves?",
-          "a": "Yes. Every conversation is in a shared inbox. Take over any open conversation to pause automatic replies, then hand it back to the agent whenever you like."
+          "a": "Yes. Customer conversations are in a shared inbox. Take over any open conversation to pause automatic replies, then hand it back to the agent whenever you like."
         }
       }
     },
