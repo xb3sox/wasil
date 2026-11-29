@@ -58,8 +58,20 @@ export function AgentSettingsSheet({
   const [nameError, setNameError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // What the form showed when it opened: only fields changed since then are
+  // sent, so a rename that lands meanwhile (site title) is not reverted.
+  const [snapshot, setSnapshot] = useState({
+    name: agent.agent.name,
+    instructions: savedInstructions,
+    language,
+  });
 
   const reset = () => {
+    setSnapshot({
+      name: agent.agent.name,
+      instructions: savedInstructions,
+      language,
+    });
     setName(agent.agent.name);
     setInstructions(savedInstructions);
     setNextLanguage(language);
@@ -74,14 +86,17 @@ export function AgentSettingsSheet({
       return;
     }
     const body: Record<string, string> = {};
-    if (trimmedName !== agent.agent.name) body.name = trimmedName;
+    if (trimmedName !== snapshot.name) body.name = trimmedName;
     const trimmedInstructions = instructions.trim();
-    if (trimmedInstructions && trimmedInstructions !== savedInstructions) {
+    if (
+      trimmedInstructions &&
+      trimmedInstructions !== snapshot.instructions.trim()
+    ) {
       body.systemPrompt = trimmedInstructions;
     }
     // The server switches instructions, refusal phrase and suggested
     // questions that are still at a default; edited ones are kept.
-    if (nextLanguage !== language) body.language = nextLanguage;
+    if (nextLanguage !== snapshot.language) body.language = nextLanguage;
 
     if (Object.keys(body).length === 0) {
       setOpen(false);

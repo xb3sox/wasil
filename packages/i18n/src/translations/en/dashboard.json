@@ -308,7 +308,7 @@
         "failedTitle": "Couldn't read {{host}}",
         "retry": "Try again",
         "unknownTitle": "Still checking {{host}}",
-        "unknownBody": "We couldn't confirm that reading the site finished. If you just refreshed, it may still be running; we check again every few seconds.",
+        "unknownBody": "We couldn't confirm that reading the site finished. If you just refreshed, it may still be running; we check again every few seconds. If nothing arrives within a few minutes, you can read the site again.",
         "checkAgain": "Check now",
         "readAgain": "Read the site again",
         "readingTitle": "Reading {{host}}",

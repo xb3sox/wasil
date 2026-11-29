@@ -13,6 +13,12 @@ export type FlowStep = (typeof FLOW_STEPS)[number];
 /** After this long the "reading your site" state says it is taking a while. */
 export const CRAWL_SLOW_AFTER_MS = 45_000;
 
+/**
+ * After a refresh, how long to wait for the lost request's source before
+ * offering to read the site again (a crawl is capped at 50 pages).
+ */
+export const CRAWL_READ_AGAIN_AFTER_MS = 180_000;
+
 const MAX_URL_LENGTH = 2048;
 const HOSTNAME_PATTERN =
   /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/;

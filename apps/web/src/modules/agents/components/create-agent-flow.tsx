@@ -40,6 +40,7 @@ import { useActiveOrganization } from "~/modules/organization/hooks/use-active-o
 import { useApiErrorText } from "../hooks/use-api-error-text";
 import { ApiError, toApiError } from "../lib/api-error";
 import {
+  CRAWL_READ_AGAIN_AFTER_MS,
   CRAWL_SLOW_AFTER_MS,
   buildFlowSearch,
   cleanSiteTitle,
@@ -775,6 +776,7 @@ function PreviewStep({
             </Alert>
           )}
           <PlaygroundView
+            key={`${orgId}:${agent.agent.id}`}
             agentId={agent.agent.id}
             suggestions={agent.agent.suggestedPrompts ?? []}
             className="h-[34rem] max-h-[75svh]"
@@ -812,6 +814,21 @@ function WebsiteStatus({
   const { t } = useTranslation("dashboard");
   const host = site ? new URL(site).hostname : "";
 
+  // After a refresh the original request may still be running on the
+  // server (the source only appears once it finishes), so a second read is
+  // offered only after it has had time to finish, to avoid duplicates.
+  const unknownKey = crawl.status === "unknown" ? crawl.key : null;
+  const [readAgainKey, setReadAgainKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!unknownKey) return;
+    const timer = window.setTimeout(
+      () => setReadAgainKey(unknownKey),
+      CRAWL_READ_AGAIN_AFTER_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [unknownKey]);
+  const canReadAgain = unknownKey !== null && readAgainKey === unknownKey;
+
   let icon: React.ReactNode;
   let title: string;
   let body: string | null = null;
@@ -846,9 +863,11 @@ function WebsiteStatus({
         <Button size="sm" variant="outline" onClick={onCheckAgain}>
           {t("agents.create.website.checkAgain")}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onRetry}>
-          {t("agents.create.website.readAgain")}
-        </Button>
+        {canReadAgain && (
+          <Button size="sm" variant="ghost" onClick={onRetry}>
+            {t("agents.create.website.readAgain")}
+          </Button>
+        )}
       </>
     );
   } else {
