@@ -2,7 +2,8 @@
  * Issue #53: built-in inbox data layer (contact, label, conversation_label,
  * canned_response, notification + conversation/message inbox columns).
  * Proves the migration's tables exist and accept rows, tenant columns are
- * NOT NULL, uniques are per-workspace, and FK delete behaviour is as designed.
+ * NOT NULL, uniques are per-workspace, cross-workspace links are rejected,
+ * internal messages stay off visitor reads, and FK delete behaviour holds.
  */
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -21,6 +22,8 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
+import { getEnrichedConversationMessages } from "../modules/chat/service";
+
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const ORG_A = `i53-org-a-${RUN_ID}`;
 const ORG_B = `i53-org-b-${RUN_ID}`;
@@ -34,6 +37,23 @@ const NEW_TABLES = [
   "canned_response",
   "notification",
 ] as const;
+
+/** Asserts a Postgres error with the given SQLSTATE and constraint name. */
+async function expectPgError(
+  query: PromiseLike<unknown>,
+  code: "23503" | "23505",
+  constraint: string,
+) {
+  const error: unknown = await Promise.resolve(query).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  const cause = (error as { cause?: Record<string, unknown> } | null)?.cause;
+  expect({
+    code: cause?.code,
+    constraint: cause?.constraint_name,
+  }).toEqual({ code, constraint });
+}
 
 async function seedWorkspace(orgId: string) {
   await db.insert(organization).values({
@@ -89,12 +109,15 @@ describe("Issue #53: inbox schema", () => {
       .insert(contact)
       .values({ workspaceId: ORG_A, phone: PHONE, channel: "whatsapp" })
       .returning();
-    await expect(
+    await expectPgError(
       db.insert(contact).values({ workspaceId: ORG_A, phone: PHONE }),
-    ).rejects.toThrow(
-      /Failed query|contact_workspace_phone_idx|duplicate key/i,
+      "23505",
+      "contact_workspace_phone_idx",
     );
-    await db.insert(contact).values({ workspaceId: ORG_B, phone: PHONE });
+    const [contactB] = await db
+      .insert(contact)
+      .values({ workspaceId: ORG_B, phone: PHONE })
+      .returning();
     // NULL phones (widget visitors) do not collide.
     await db.insert(contact).values([
       { workspaceId: ORG_A, visitorId: "v-1" },
@@ -145,15 +168,15 @@ describe("Issue #53: inbox schema", () => {
       },
       { conversationId: conv!.id, senderType: "system", content: "handoff" },
     ]);
-    await expect(
+    await expectPgError(
       db.insert(message).values({
         conversationId: conv!.id,
         senderType: "visitor",
         content: "retry",
         providerMessageId: wamid,
       }),
-    ).rejects.toThrow(
-      /Failed query|message_provider_message_id_idx|duplicate key/i,
+      "23505",
+      "message_provider_message_id_idx",
     );
     const [staffMsg] = await db
       .select({ deliveryStatus: message.deliveryStatus })
@@ -172,22 +195,64 @@ describe("Issue #53: inbox schema", () => {
       .values({ workspaceId: ORG_A, name: "VIP" })
       .returning();
     expect(labelA?.color).toBe("primary");
-    await expect(
+    await expectPgError(
       db.insert(label).values({ workspaceId: ORG_A, name: "VIP" }),
-    ).rejects.toThrow(/Failed query|label_workspace_name_idx|duplicate key/i);
-    await db.insert(label).values({ workspaceId: ORG_B, name: "VIP" });
+      "23505",
+      "label_workspace_name_idx",
+    );
+    const [labelB] = await db
+      .insert(label)
+      .values({ workspaceId: ORG_B, name: "VIP" })
+      .returning();
     await db.insert(conversationLabel).values({
       workspaceId: ORG_A,
       conversationId: conv!.id,
       labelId: labelA!.id,
     });
-    await expect(
+    await expectPgError(
       db.insert(conversationLabel).values({
         workspaceId: ORG_A,
         conversationId: conv!.id,
         labelId: labelA!.id,
       }),
-    ).rejects.toThrow(/Failed query|conversation_label_.*_pk|duplicate key/i);
+      "23505",
+      "conversation_label_conversation_id_label_id_pk",
+    );
+
+    // Tenant-qualified FKs: no join row or contact link may cross workspaces.
+    await expectPgError(
+      db.insert(conversationLabel).values({
+        workspaceId: ORG_A,
+        conversationId: conv!.id,
+        labelId: labelB!.id,
+      }),
+      "23503",
+      "conversation_label_label_workspace_fk",
+    );
+    await expectPgError(
+      db.insert(conversationLabel).values({
+        workspaceId: ORG_B,
+        conversationId: conv!.id,
+        labelId: labelB!.id,
+      }),
+      "23503",
+      "conversation_label_conversation_workspace_fk",
+    );
+    await expectPgError(
+      db
+        .update(conversation)
+        .set({ contactId: contactB!.id })
+        .where(eq(conversation.id, conv!.id)),
+      "23503",
+      "conversation_contact_workspace_fk",
+    );
+
+    // Internal note/system rows never reach visitor-facing message reads.
+    const visible = await getEnrichedConversationMessages({
+      conversationId: conv!.id,
+      workspaceId: ORG_A,
+    });
+    expect(visible.map((m) => m.senderType)).toEqual(["visitor"]);
 
     await db
       .insert(cannedResponse)

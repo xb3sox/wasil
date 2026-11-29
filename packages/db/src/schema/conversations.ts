@@ -9,6 +9,7 @@ import {
   real,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -104,6 +105,8 @@ export const contact = pgTable(
     uniqueIndex("contact_workspace_phone_idx").on(t.workspaceId, t.phone),
     index("contact_workspace_email_idx").on(t.workspaceId, t.email),
     index("contact_workspace_visitor_idx").on(t.workspaceId, t.visitorId),
+    // Target of conversation's (contact_id, workspace_id) tenant FK.
+    unique("contact_id_workspace_unique").on(t.id, t.workspaceId),
   ],
 );
 
@@ -157,6 +160,9 @@ export const conversation = pgTable(
     handlingMode: conversationHandlingModeEnum().notNull().default("ai"),
     priority: conversationPriorityEnum().notNull().default("normal"),
     assignedUserId: text().references(() => user.id, { onDelete: "set null" }),
+    // Same-workspace is also enforced by the hand-written composite FK
+    // conversation_contact_workspace_fk (ON DELETE SET NULL (contact_id)) in
+    // migration 0025 — drizzle cannot express a column-list SET NULL.
     contactId: text().references(() => contact.id, { onDelete: "set null" }),
     title: text(),
     escalationReason: text(),
@@ -202,6 +208,8 @@ export const conversation = pgTable(
     ),
     index("conversation_contact_idx").on(t.contactId),
     index("conversation_assigned_user_idx").on(t.assignedUserId),
+    // Target of tenant-qualified FKs (e.g. conversation_label).
+    unique("conversation_id_workspace_unique").on(t.id, t.workspaceId),
   ],
 );
 

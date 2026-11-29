@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as z from "zod";
 
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "@workspace/db";
+import { and, asc, desc, eq, inArray, isNull, sql } from "@workspace/db";
 import {
   agent,
   agentRelease,
@@ -241,6 +241,14 @@ async function resolveActiveVersion(foundAgent: AgentRow) {
   return latest ?? null;
 }
 
+// `note` (internal staff note) and `system` (state events) never reach the
+// visitor-facing chat surfaces, the model prompt, or the Chatwoot transcript.
+export const VISITOR_VISIBLE_SENDER_TYPES = [
+  "visitor",
+  "agent",
+  "human",
+] as const;
+
 export async function getEnrichedConversationMessages(input: {
   conversationId: string;
   workspaceId?: string;
@@ -249,7 +257,12 @@ export async function getEnrichedConversationMessages(input: {
   const allMsgs = await db
     .select()
     .from(message)
-    .where(eq(message.conversationId, input.conversationId))
+    .where(
+      and(
+        eq(message.conversationId, input.conversationId),
+        inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+      ),
+    )
     .orderBy(asc(message.createdAt), asc(message.id));
 
   let msgs = allMsgs;
@@ -532,7 +545,7 @@ export async function submitMessageFeedback(input: {
         eq(conversation.id, input.conversationId),
         eq(conversation.workspaceId, input.workspaceId),
         eq(conversation.agentId, input.agentId),
-        ne(message.senderType, "visitor"),
+        inArray(message.senderType, ["agent", "human"]),
       ),
     )
     .limit(1);
@@ -705,7 +718,12 @@ export async function executeGroundedChatTurn(input: {
           content: message.content,
         })
         .from(message)
-        .where(eq(message.conversationId, existingConv.id))
+        .where(
+          and(
+            eq(message.conversationId, existingConv.id),
+            inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+          ),
+        )
         .orderBy(asc(message.createdAt), asc(message.id));
 
       priorHistory = dbHistory
@@ -1279,7 +1297,12 @@ export async function executeConversationEscalation(input: {
     db
       .select()
       .from(message)
-      .where(eq(message.conversationId, conv.id))
+      .where(
+        and(
+          eq(message.conversationId, conv.id),
+          inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+        ),
+      )
       .orderBy(desc(message.createdAt), desc(message.id))
       .limit(5),
     db

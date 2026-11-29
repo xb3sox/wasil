@@ -176,6 +176,13 @@
       "when": 1795960862148,
       "tag": "0024_inbox_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795961522345,
+      "tag": "0025_inbox_tenant_fks",
+      "breakpoints": true
     }
   ]
 }
