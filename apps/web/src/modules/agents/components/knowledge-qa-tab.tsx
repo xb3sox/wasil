@@ -1,0 +1,232 @@
+"use client";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+
+import { useTranslation } from "@workspace/i18n";
+import { KNOWLEDGE_MAX_NAME_CHARS } from "@workspace/shared/constants";
+import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
+import { Button } from "@workspace/ui-web/button";
+import {
+  Field,
+  FieldError,
+  FieldLabel,
+  FieldSet,
+} from "@workspace/ui-web/field";
+import { Icons } from "@workspace/ui-web/icons";
+import { Input } from "@workspace/ui-web/input";
+import { Spinner } from "@workspace/ui-web/spinner";
+import { Textarea } from "@workspace/ui-web/textarea";
+import { toast } from "@workspace/ui-web/toast";
+
+import { useApiErrorText } from "../hooks/use-api-error-text";
+import { buildQaContent } from "../lib/knowledge";
+import { addInlineSource, sourcesKey } from "../lib/knowledge-api";
+
+interface PairDraft {
+  id: number;
+  question: string;
+  answer: string;
+}
+
+/** Question and answer pairs the agent should answer word for word. */
+export function KnowledgeQaTab({
+  orgId,
+  agentId,
+  onAdded,
+}: {
+  orgId: string;
+  agentId: string;
+  onAdded: () => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const queryClient = useQueryClient();
+  const errorText = useApiErrorText();
+  const nextId = useRef(2);
+  const [name, setName] = useState("");
+  const [pairs, setPairs] = useState<PairDraft[]>([
+    { id: 1, question: "", answer: "" },
+  ]);
+  const [errors, setErrors] = useState<{ name?: string; pairs?: string }>({});
+  const lastQuestion = useRef<HTMLTextAreaElement>(null);
+
+  const add = useMutation({
+    mutationFn: (content: string) =>
+      addInlineSource(orgId, agentId, {
+        name: name.trim(),
+        type: "qa",
+        contentType: "application/x-qa+json",
+        content,
+      }),
+    onSuccess: async () => {
+      toast.add({ title: t("agents.sources.qa.added"), type: "success" });
+      setName("");
+      setPairs([{ id: nextId.current++, question: "", answer: "" }]);
+      await queryClient.invalidateQueries({
+        queryKey: sourcesKey(orgId, agentId),
+      });
+      onAdded();
+    },
+  });
+
+  const setPair = (id: number, change: Partial<PairDraft>) => {
+    setPairs((current) =>
+      current.map((pair) => (pair.id === id ? { ...pair, ...change } : pair)),
+    );
+    if (errors.pairs) setErrors({ ...errors, pairs: undefined });
+  };
+
+  const submit = () => {
+    const built = buildQaContent(pairs);
+    const next: typeof errors = {};
+    if (!name.trim()) next.name = t("agents.sources.qa.nameError");
+    if (!built.ok) next.pairs = t(`agents.sources.qa.error.${built.reason}`);
+    setErrors(next);
+    if (next.name || !built.ok) return;
+    add.mutate(built.content);
+  };
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!add.isPending) submit();
+      }}
+    >
+      <Field data-invalid={!!errors.name}>
+        <FieldLabel htmlFor="source-qa-name">
+          {t("agents.sources.qa.nameLabel")}
+        </FieldLabel>
+        <Input
+          id="source-qa-name"
+          name="title"
+          dir="auto"
+          maxLength={KNOWLEDGE_MAX_NAME_CHARS}
+          value={name}
+          placeholder={t("agents.sources.qa.namePlaceholder")}
+          aria-invalid={!!errors.name}
+          aria-describedby={errors.name ? "source-qa-name-error" : undefined}
+          onChange={(event) => {
+            setName(event.target.value);
+            if (errors.name) setErrors({ ...errors, name: undefined });
+          }}
+        />
+        {errors.name && (
+          <FieldError id="source-qa-name-error">{errors.name}</FieldError>
+        )}
+      </Field>
+
+      <ol className="flex flex-col gap-3">
+        {pairs.map((pair, index) => (
+          <li key={pair.id}>
+            <FieldSet className="bg-card rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">
+                  {t("agents.sources.qa.pairTitle", { index: index + 1 })}
+                </p>
+                {pairs.length > 1 && (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={t("agents.sources.qa.removePair", {
+                      index: index + 1,
+                    })}
+                    onClick={() =>
+                      setPairs((current) =>
+                        current.filter((item) => item.id !== pair.id),
+                      )
+                    }
+                  >
+                    <Icons.Trash />
+                  </Button>
+                )}
+              </div>
+              <Field>
+                <FieldLabel htmlFor={`source-qa-q-${pair.id}`}>
+                  {t("agents.sources.qa.question")}
+                </FieldLabel>
+                <Textarea
+                  id={`source-qa-q-${pair.id}`}
+                  ref={index === pairs.length - 1 ? lastQuestion : undefined}
+                  dir="auto"
+                  rows={2}
+                  className="min-h-16"
+                  value={pair.question}
+                  placeholder={t("agents.sources.qa.questionPlaceholder")}
+                  onChange={(event) =>
+                    setPair(pair.id, { question: event.target.value })
+                  }
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`source-qa-a-${pair.id}`}>
+                  {t("agents.sources.qa.answer")}
+                </FieldLabel>
+                <Textarea
+                  id={`source-qa-a-${pair.id}`}
+                  dir="auto"
+                  rows={3}
+                  className="min-h-20"
+                  value={pair.answer}
+                  placeholder={t("agents.sources.qa.answerPlaceholder")}
+                  onChange={(event) =>
+                    setPair(pair.id, { answer: event.target.value })
+                  }
+                />
+              </Field>
+            </FieldSet>
+          </li>
+        ))}
+      </ol>
+
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full sm:w-fit"
+        onClick={() => {
+          setPairs((current) => [
+            ...current,
+            { id: nextId.current++, question: "", answer: "" },
+          ]);
+          // Move focus to the new question once it has rendered.
+          requestAnimationFrame(() => lastQuestion.current?.focus());
+        }}
+      >
+        <Icons.Plus />
+        {t("agents.sources.qa.addPair")}
+      </Button>
+
+      {errors.pairs && (
+        <p role="alert" className="text-destructive text-sm">
+          {errors.pairs}
+        </p>
+      )}
+
+      {add.isError && (
+        <Alert variant="destructive">
+          <Icons.TriangleAlert />
+          <AlertTitle className="line-clamp-none">
+            {t("agents.sources.qa.failed")}
+          </AlertTitle>
+          <AlertDescription>
+            <p dir="auto">{errorText(add.error)}</p>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <Button
+        type="submit"
+        disabled={add.isPending}
+        className="w-full sm:w-fit"
+      >
+        {add.isPending ? <Spinner aria-hidden /> : <Icons.Plus />}
+        {add.isPending
+          ? t("agents.sources.qa.adding")
+          : t("agents.sources.qa.submit")}
+      </Button>
+    </form>
+  );
+}

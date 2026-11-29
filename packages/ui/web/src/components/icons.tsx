@@ -7,6 +7,9 @@ import {
   StickyNote,
   UserCheck,
   Headset,
+  FileText,
+  Upload,
+  MessageCircleQuestion,
   LogIn,
   UserRound,
   SunMoon,
@@ -189,6 +192,9 @@ export const Icons = {
   StickyNote,
   UserCheck,
   Headset,
+  FileText,
+  Upload,
+  MessageCircleQuestion,
 };
 
 export type Icon = (typeof Icons)[keyof typeof Icons];

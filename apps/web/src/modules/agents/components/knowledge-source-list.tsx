@@ -1,0 +1,262 @@
+"use client";
+
+import { useState } from "react";
+
+import { useTranslation } from "@workspace/i18n";
+import { Badge } from "@workspace/ui-web/badge";
+import { Button } from "@workspace/ui-web/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@workspace/ui-web/dialog";
+import { Icons } from "@workspace/ui-web/icons";
+import { Spinner } from "@workspace/ui-web/spinner";
+
+import {
+  formatBytes,
+  isStalled,
+  sourceKind,
+  sourceStatus,
+} from "../lib/knowledge";
+
+import type { SourceKind } from "../lib/knowledge";
+import type { KnowledgeSource } from "../lib/knowledge-api";
+
+const KIND_ICONS: Record<SourceKind, (typeof Icons)[keyof typeof Icons]> = {
+  file: Icons.FileText,
+  url: Icons.Globe2,
+  text: Icons.StickyNote,
+  qa: Icons.MessageCircleQuestion,
+};
+
+function metaNumber(source: KnowledgeSource, key: string): number | null {
+  const value = source.metadata?.[key];
+  return typeof value === "number" ? value : null;
+}
+
+/** One card per source on a phone; the same markup lays out as a row from `sm`. */
+export function KnowledgeSourceList({
+  sources,
+  now,
+  retryingIds,
+  onRetry,
+  onDelete,
+}: {
+  sources: readonly KnowledgeSource[];
+  /** When the list was last fetched, to tell a stuck source from a live one. */
+  now: number;
+  retryingIds: ReadonlySet<string>;
+  onRetry: (source: KnowledgeSource) => void;
+  onDelete: (source: KnowledgeSource) => void;
+}) {
+  return (
+    <ul className="flex flex-col gap-3">
+      {sources.map((source) => (
+        <SourceRow
+          key={source.id}
+          source={source}
+          now={now}
+          retrying={retryingIds.has(source.id)}
+          onRetry={onRetry}
+          onDelete={onDelete}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function SourceRow({
+  source,
+  now,
+  retrying,
+  onRetry,
+  onDelete,
+}: {
+  source: KnowledgeSource;
+  now: number;
+  retrying: boolean;
+  onRetry: (source: KnowledgeSource) => void;
+  onDelete: (source: KnowledgeSource) => void;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const [showReason, setShowReason] = useState(false);
+  const kind = sourceKind(source.type);
+  const Icon = KIND_ICONS[kind];
+  const status = retrying ? "processing" : sourceStatus(source.status);
+  const stalled = !retrying && isStalled(source, now);
+  // Only an uploaded file can be processed again; text and Q&A content is not
+  // kept, so those are added again instead.
+  const canRetry =
+    kind === "file" && !retrying && (status === "failed" || stalled);
+  const sizeBytes = metaNumber(source, "sizeBytes");
+  const pages = metaNumber(source, "pagesCount");
+  const isTechnical = kind === "file" || kind === "url";
+
+  const details = [
+    t(`agents.sources.kind.${kind}`),
+    kind === "url" && pages !== null
+      ? t("agents.sources.list.pages", { count: pages })
+      : null,
+    sizeBytes !== null && kind !== "url"
+      ? formatBytes(sizeBytes, i18n.language)
+      : null,
+    status === "ready"
+      ? t("agents.sources.list.chunks", { count: source.totalChunks })
+      : null,
+    t("agents.sources.list.added", {
+      time: new Intl.DateTimeFormat(i18n.language, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(source.createdAt)),
+    }),
+  ].filter((part): part is string => part !== null);
+
+  return (
+    <li className="bg-card flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-start">
+      <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+        <Icon aria-hidden className="size-4" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="min-w-0 truncate font-medium">
+            {isTechnical ? (
+              <bdi dir="ltr">{source.name}</bdi>
+            ) : (
+              <bdi dir="auto">{source.name}</bdi>
+            )}
+          </p>
+          <StatusBadge status={status} />
+        </div>
+        <p className="text-muted-foreground text-xs">
+          {details.map((part, index) => (
+            <span key={index}>
+              {index > 0 && " · "}
+              {part}
+            </span>
+          ))}
+        </p>
+        {stalled && (
+          <p className="text-muted-foreground text-xs">
+            {t("agents.sources.list.stalled")}
+          </p>
+        )}
+        {status === "failed" && (
+          <div className="text-xs">
+            <button
+              type="button"
+              aria-expanded={showReason}
+              className="text-primary focus-visible:outline-ring rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+              onClick={() => setShowReason((value) => !value)}
+            >
+              {showReason
+                ? t("agents.sources.list.hideReason")
+                : t("agents.sources.list.showReason")}
+            </button>
+            {showReason && (
+              <p className="text-muted-foreground mt-1 break-words" dir="auto">
+                {source.lastError ?? t("agents.sources.list.noReason")}
+              </p>
+            )}
+            {kind !== "file" && (
+              <p className="text-muted-foreground mt-1">
+                {t("agents.sources.list.addAgain")}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="flex shrink-0 gap-1 sm:ms-2">
+        {canRetry && (
+          <Button size="sm" variant="outline" onClick={() => onRetry(source)}>
+            {t("agents.sources.list.retry")}
+          </Button>
+        )}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={t("agents.sources.list.delete", { name: source.name })}
+          disabled={retrying}
+          onClick={() => onDelete(source)}
+        >
+          <Icons.Trash />
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function StatusBadge({
+  status,
+}: {
+  status: "processing" | "ready" | "failed";
+}) {
+  const { t } = useTranslation("dashboard");
+  if (status === "ready") {
+    return (
+      <Badge variant="success">
+        <Icons.CircleCheck aria-hidden />
+        {t("agents.sources.status.ready")}
+      </Badge>
+    );
+  }
+  if (status === "failed") {
+    return (
+      <Badge variant="destructive">
+        <Icons.TriangleAlert aria-hidden />
+        {t("agents.sources.status.failed")}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="secondary">
+      <Spinner aria-hidden className="size-3" />
+      {t("agents.sources.status.processing")}
+    </Badge>
+  );
+}
+
+export function DeleteSourceDialog({
+  source,
+  pending,
+  onConfirm,
+  onClose,
+}: {
+  source: KnowledgeSource | null;
+  pending: boolean;
+  onConfirm: (source: KnowledgeSource) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <Dialog open={source !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>{t("agents.sources.delete.title")}</DialogTitle>
+          <DialogDescription>
+            {t("agents.sources.delete.description")}{" "}
+            <bdi dir="auto" className="text-foreground font-medium">
+              {source?.name}
+            </bdi>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" disabled={pending} onClick={onClose}>
+            {t("agents.sources.delete.cancel")}
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() => source && onConfirm(source)}
+          >
+            {pending ? <Spinner aria-hidden /> : <Icons.Trash />}
+            {t("agents.sources.delete.confirm")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

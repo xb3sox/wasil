@@ -84,25 +84,12 @@
     "publishing": "Publishing...",
     "defaultName": "Agent",
     "knowledgeLoadError": "Failed to load knowledge sources",
-    "uploadTitle": "Upload Knowledge PDF",
-    "uploadDescription": "Max 25 MB PDF. Extracted chunks are indexed per workspace in pgvector.",
-    "pdfLabel": "PDF Document",
-    "indexing": "Indexing...",
-    "uploadCta": "Upload & Index",
     "knowledgeEmptyTitle": "No knowledge sources yet",
-    "knowledgeEmptyDescription": "Upload a PDF document above so this agent can cite verified facts.",
-    "chunkStats": "{{chunks}} chunks · {{tokens}} tokens",
     "strictToggle": "Strict Grounding Threshold (0.75)",
     "strictHint": "Toggle on to verify refusal behavior on weak matches.",
     "playgroundEmpty": "Ask a question to test grounded citations or out-of-domain refusal.",
     "releasePublished": "Release published",
-    "uploadReady": "PDF indexed and ready for retrieval",
-    "sourceDeleted": "Source deleted",
-    "fileTooLarge": "PDF exceeds the 25 MB limit.",
-    "invalidPdf": "Only PDF files are supported.",
-    "retryIndex": "Retry Indexing",
     "navLabel": "Agent sections",
-    "deleteSourceLabel": "Delete {{name}}",
     "messageLabel": "Playground message",
     "messagePlaceholder": "Ask your agent a question...",
     "sendMessage": "Send message",
@@ -354,6 +341,141 @@
         "storageQuota": "Your workspace storage is full for this plan.",
         "network": "We couldn't reach the server. Check your connection and try again.",
         "server": "Something went wrong. Please try again."
+      }
+    },
+    "sources": {
+      "title": "Knowledge sources",
+      "description": "Everything your agent answers from. It only uses these sources.",
+      "tabs": {
+        "website": "Website",
+        "files": "Files",
+        "text": "Text",
+        "qa": "Q&A"
+      },
+      "kind": {
+        "file": "File",
+        "url": "Website",
+        "text": "Text",
+        "qa": "Q&A"
+      },
+      "sheet": {
+        "title": "Add sources",
+        "description": "Choose where your agent should learn from.",
+        "tabsLabel": "Source type"
+      },
+      "status": {
+        "processing": "Processing",
+        "ready": "Ready",
+        "failed": "Failed"
+      },
+      "website": {
+        "label": "Website address",
+        "placeholder": "example.com",
+        "hint": "We read up to 50 public pages from this site. https:// is added for you.",
+        "submit": "Read website",
+        "reading": "Reading {{host}}",
+        "readingBody": "This usually takes under a minute. You can close this panel; we keep reading.",
+        "slowBody": "Still reading. Large sites can take a few minutes.",
+        "done": "Pages read from {{host}}: {{pages}}",
+        "doneBody": "The agent now answers from these pages.",
+        "skipped": "Pages skipped: {{count}}",
+        "failed": "Couldn't read {{host}}",
+        "retry": "Try again",
+        "another": "Add another site",
+        "duplicate": "{{host}} is already in your sources. Delete the existing source first if you want to read the site again.",
+        "urlError": {
+          "empty": "Enter your website address.",
+          "invalid": "Enter a valid public website address, such as example.com."
+        },
+        "toastDone": "Website read",
+        "toastFailed": "Couldn't read the website"
+      },
+      "files": {
+        "drop": "Drop files here or choose files",
+        "hint": "{{types}} · up to {{size}} each",
+        "rejected": {
+          "type": "This file type isn't supported. Use {{types}}.",
+          "size": "The file is larger than {{size}}.",
+          "empty": "The file is empty."
+        },
+        "stage": {
+          "queued": "Waiting",
+          "uploading": "Uploading {{percent}}%",
+          "processing": "Processing",
+          "ready": "Ready",
+          "failed": "Failed",
+          "canceled": "Canceled"
+        },
+        "cancel": "Cancel",
+        "retry": "Try again",
+        "remove": "Remove {{name}} from the list",
+        "progressLabel": "Upload progress for {{name}}",
+        "uploadFailed": "The upload didn't finish. Check your connection and try again.",
+        "processFailed": "We couldn't process this file.",
+        "announce": "Ready: {{ready}}, failed: {{failed}}, in progress: {{active}}",
+        "clearFinished": "Clear finished files",
+        "working": "Adding files: {{count}} in progress",
+        "someFailed": "Files that couldn't be added: {{count}}",
+        "review": "Review"
+      },
+      "text": {
+        "nameLabel": "Title",
+        "namePlaceholder": "Return policy",
+        "contentLabel": "Content",
+        "contentPlaceholder": "Paste a policy, FAQ or any text your agent should know.",
+        "counter": "{{count}} / {{max}} characters",
+        "nameError": "Enter a title for this text.",
+        "contentError": "Paste the text you want to add.",
+        "tooLong": "The text is longer than the limit of {{max}} characters.",
+        "submit": "Add text",
+        "adding": "Adding...",
+        "added": "Text added",
+        "failed": "Couldn't add the text"
+      },
+      "qa": {
+        "nameLabel": "Set title",
+        "namePlaceholder": "Common customer questions",
+        "pairTitle": "Question and answer {{index}}",
+        "removePair": "Remove question and answer {{index}}",
+        "question": "Question",
+        "questionPlaceholder": "What are your opening hours?",
+        "answer": "Answer",
+        "answerPlaceholder": "We are open Sunday to Thursday, 9am to 9pm.",
+        "addPair": "Add another question",
+        "submit": "Add Q&A",
+        "adding": "Adding...",
+        "added": "Q&A added",
+        "failed": "Couldn't add the Q&A",
+        "nameError": "Enter a title for this set.",
+        "error": {
+          "empty": "Add at least one question with its answer.",
+          "incomplete": "Fill in both the question and the answer for each pair, or remove the empty one.",
+          "tooLong": "The Q&A is longer than the limit. Split it into two sets."
+        }
+      },
+      "list": {
+        "pages": "Pages: {{count}}",
+        "chunks": "Sections: {{count}}",
+        "added": "Added {{time}}",
+        "stalled": "Processing is taking longer than usual.",
+        "showReason": "Show reason",
+        "hideReason": "Hide reason",
+        "noReason": "No specific reason was recorded.",
+        "addAgain": "Delete this source and add it again.",
+        "retry": "Process again",
+        "retried": "Processing finished",
+        "delete": "Delete {{name}}"
+      },
+      "delete": {
+        "title": "Delete this source?",
+        "description": "Your agent will stop answering from it. This can't be undone.",
+        "cancel": "Cancel",
+        "confirm": "Delete",
+        "done": "Source deleted",
+        "busy": "A source can't be deleted while it is processing. Try again in a moment."
+      },
+      "empty": {
+        "description": "Add your website, files, text or questions and answers. Your agent only answers from what you add here."
       }
     }
   },

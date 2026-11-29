@@ -1,0 +1,214 @@
+import {
+  KNOWLEDGE_MAX_FILE_BYTES,
+  KNOWLEDGE_MAX_INLINE_CHARS,
+  KNOWLEDGE_UPLOAD_EXTENSIONS,
+  KNOWLEDGE_UPLOAD_TYPES,
+} from "@workspace/shared/constants";
+
+import { canonicalSeedUrl } from "./create-flow";
+
+import type { KnowledgeUploadType } from "@workspace/shared/constants";
+
+/**
+ * Pure helpers for the knowledge page: which files the server accepts, how a
+ * stored source maps to a status, when to poll, and how Q&A pairs become the
+ * JSON the API stores. The accepted types and limits come from
+ * `@workspace/shared/constants`, the same values the router validates with.
+ */
+
+export const SOURCE_TABS = ["website", "files", "text", "qa"] as const;
+export type SourceTab = (typeof SOURCE_TABS)[number];
+
+/** `?add=files` opens the sheet on that tab; any other value opens the first. */
+export function parseAddParam(raw: string | null): SourceTab | null {
+  if (raw === null) return null;
+  return SOURCE_TABS.find((tab) => tab === raw) ?? SOURCE_TABS[0];
+}
+
+/** The value for the file input's `accept` attribute. */
+export const KNOWLEDGE_FILE_ACCEPT = KNOWLEDGE_UPLOAD_TYPES.flatMap(
+  (type) => KNOWLEDGE_UPLOAD_EXTENSIONS[type],
+).join(",");
+
+/** For the hint under the drop zone: ["PDF", "TXT", "MD", "CSV", "JSON"]. */
+export const KNOWLEDGE_FILE_LABELS = KNOWLEDGE_UPLOAD_TYPES.map((type) =>
+  (KNOWLEDGE_UPLOAD_EXTENSIONS[type][0] ?? "").slice(1).toUpperCase(),
+);
+
+export type FileCheck =
+  | { ok: true; contentType: KnowledgeUploadType }
+  | { ok: false; reason: "type" | "size" | "empty" };
+
+/**
+ * The extension decides the type (browsers misreport .md and .csv); the
+ * browser's MIME type is only the fallback for a file with no known extension.
+ */
+export function checkKnowledgeFile(file: {
+  name: string;
+  size: number;
+  type?: string;
+}): FileCheck {
+  const name = file.name.toLowerCase();
+  const byExtension = KNOWLEDGE_UPLOAD_TYPES.find((type) =>
+    KNOWLEDGE_UPLOAD_EXTENSIONS[type].some((extension) =>
+      name.endsWith(extension),
+    ),
+  );
+  const contentType =
+    byExtension ??
+    KNOWLEDGE_UPLOAD_TYPES.find((type) => type === file.type?.toLowerCase());
+  if (!contentType) return { ok: false, reason: "type" };
+  if (file.size <= 0) return { ok: false, reason: "empty" };
+  if (file.size > KNOWLEDGE_MAX_FILE_BYTES) {
+    return { ok: false, reason: "size" };
+  }
+  return { ok: true, contentType };
+}
+
+export type SourceKind = "file" | "url" | "text" | "qa";
+
+export function sourceKind(type: string): SourceKind {
+  return type === "file" || type === "url" || type === "qa" ? type : "text";
+}
+
+export type SourceStatus = "processing" | "ready" | "failed";
+
+/** The API's pending and indexing both mean "not finished yet". */
+export function sourceStatus(status: string): SourceStatus {
+  if (status === "ready") return "ready";
+  if (status === "failed") return "failed";
+  return "processing";
+}
+
+/** A source still "processing" after this long is treated as stuck, not live. */
+export const STALE_PROCESSING_MS = 10 * 60_000;
+
+export interface PollableSource {
+  status: string;
+  updatedAt: string;
+}
+
+export function isStalled(source: PollableSource, now: number): boolean {
+  return (
+    sourceStatus(source.status) === "processing" &&
+    now - new Date(source.updatedAt).getTime() > STALE_PROCESSING_MS
+  );
+}
+
+const POLL_DELAYS_MS = [3_000, 5_000, 8_000, 15_000, 30_000] as const;
+
+/**
+ * How long to wait before asking again, or false to stop. Only sources that
+ * are really processing count; a stalled one would keep the page polling for
+ * ever. `attempt` is how many polls in a row found the same set processing,
+ * so the wait grows from 3 s to 30 s.
+ */
+export function nextPollDelay(
+  sources: readonly PollableSource[] | undefined,
+  attempt: number,
+  now: number = Date.now(),
+): number | false {
+  const active = sources?.some(
+    (source) =>
+      sourceStatus(source.status) === "processing" && !isStalled(source, now),
+  );
+  if (!active) return false;
+  const index = Math.min(Math.max(attempt, 0), POLL_DELAYS_MS.length - 1);
+  return POLL_DELAYS_MS[index] ?? 30_000;
+}
+
+/** Same string while the same sources are processing; resets the backoff. */
+export function processingKey(
+  sources: readonly (PollableSource & { id: string })[] | undefined,
+  now: number = Date.now(),
+): string {
+  return (sources ?? [])
+    .filter(
+      (source) =>
+        sourceStatus(source.status) === "processing" && !isStalled(source, now),
+    )
+    .map((source) => source.id)
+    .join(",");
+}
+
+/** True when this site was already read: the crawl API would add a second copy. */
+export function findDuplicateWebsite(
+  sources: readonly { type: string; name: string }[],
+  url: string,
+): boolean {
+  const wanted = canonicalSeedUrl(url);
+  return sources.some((source) => {
+    if (source.type !== "url") return false;
+    try {
+      return canonicalSeedUrl(source.name) === wanted;
+    } catch {
+      return false;
+    }
+  });
+}
+
+export interface CharCounter {
+  count: number;
+  max: number;
+  over: boolean;
+  /** 90% or more of the limit: time to warn. */
+  near: boolean;
+}
+
+export function charCounter(
+  value: string,
+  max: number = KNOWLEDGE_MAX_INLINE_CHARS,
+): CharCounter {
+  const count = value.length;
+  return { count, max, over: count > max, near: count >= max * 0.9 };
+}
+
+export interface QaPairDraft {
+  question: string;
+  answer: string;
+}
+
+export type QaBuild =
+  | { ok: true; content: string; count: number }
+  | { ok: false; reason: "empty" | "incomplete" | "tooLong" };
+
+/**
+ * Blank pairs are dropped; a pair with only one side filled is an error, since
+ * the API rejects the whole source when any item lacks a question or answer.
+ */
+export function buildQaContent(pairs: readonly QaPairDraft[]): QaBuild {
+  const filled: QaPairDraft[] = [];
+  for (const pair of pairs) {
+    const question = pair.question.trim();
+    const answer = pair.answer.trim();
+    if (!question && !answer) continue;
+    if (!question || !answer) return { ok: false, reason: "incomplete" };
+    filled.push({ question, answer });
+  }
+  if (filled.length === 0) return { ok: false, reason: "empty" };
+  const content = JSON.stringify(filled);
+  if (content.length > KNOWLEDGE_MAX_INLINE_CHARS) {
+    return { ok: false, reason: "tooLong" };
+  }
+  return { ok: true, content, count: filled.length };
+}
+
+/** "512 byte" / "820 kB" / "1.5 MB" in the UI language. */
+export function formatBytes(bytes: number, locale: string): string {
+  const unit =
+    bytes >= 1024 * 1024 ? "megabyte" : bytes >= 1024 ? "kilobyte" : "byte";
+  const divisor = { megabyte: 1024 * 1024, kilobyte: 1024, byte: 1 }[unit];
+  return new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit,
+    maximumFractionDigits: unit === "megabyte" ? 1 : 0,
+  }).format(bytes / divisor);
+}
+
+/**
+ * Wraps text that is not in the UI language (a host name, a file name) in
+ * Unicode isolates so it keeps its own direction inside an Arabic sentence.
+ */
+export function isolate(text: string): string {
+  return `⁨${text}⁩`;
+}
