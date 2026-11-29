@@ -1,5 +1,3 @@
-import { getPathname } from "@workspace/i18n";
-
 import { appConfig } from "~/config/app";
 import { pathsConfig } from "~/config/paths";
 import { getTranslation } from "~/lib/i18n";
@@ -8,10 +6,8 @@ import type { MetadataRoute } from "next";
 
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const { t } = await getTranslation({ locale: appConfig.locale });
-  const startUrl = getPathname({
-    path: pathsConfig.index,
-    locale: appConfig.locale,
-  });
+  // "/" resolves to the visitor's locale; keeps the installed PWA id stable.
+  const startUrl = pathsConfig.index;
 
   return {
     id: startUrl,

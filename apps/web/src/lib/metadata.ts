@@ -1,4 +1,4 @@
-import { isKey } from "@workspace/i18n";
+import { config, getPathname, isKey } from "@workspace/i18n";
 
 import { appConfig } from "~/config/app";
 import { getTranslation } from "~/lib/i18n";
@@ -61,9 +61,12 @@ export const getMetadata =
   }: {
     params?: Promise<{ locale: string }>;
   }): Promise<Metadata> => {
-    const { t, i18n } = await getTranslation({
-      locale: (await params)?.locale,
-    });
+    const locale = (await params)?.locale ?? appConfig.locale;
+    const { t, i18n } = await getTranslation({ locale });
+    // Every locale is its own indexable URL: self-canonical plus hreflang.
+    const localized = (l: string) =>
+      canonical &&
+      `${appConfig.url}${getPathname({ locale: l, path: canonical })}`;
 
     const common = {
       ...(title && {
@@ -78,14 +81,17 @@ export const getMetadata =
       ...common,
       openGraph: {
         ...common,
-        url: url ?? canonical ?? appConfig.url,
+        url: url ?? localized(locale) ?? appConfig.url,
         siteName: appConfig.name,
         type,
         images,
       },
       ...(canonical && {
         alternates: {
-          canonical,
+          canonical: localized(locale),
+          languages: Object.fromEntries(
+            config.locales.map((l) => [l, localized(l)]),
+          ),
         },
       }),
       twitter: {
