@@ -107,19 +107,41 @@ describe("agent widget-activity", () => {
     expect(await empty.json()).toEqual({ lastConversationAt: null });
   });
 
-  it("returns the latest widget conversation time", async () => {
-    await db.insert(conversation).values({
-      workspaceId: a.orgId,
-      agentId,
-      visitorId: `vis_${RUN_ID}_w`,
-      channel: "widget",
-    });
+  it("returns the newest widget conversation, ignoring newer hosted ones", async () => {
+    const older = new Date("2026-01-01T10:00:00.000Z");
+    const newest = new Date("2026-01-02T10:00:00.000Z");
+    const hosted = new Date("2026-01-03T10:00:00.000Z");
+    await db.insert(conversation).values([
+      {
+        workspaceId: a.orgId,
+        agentId,
+        visitorId: `vis_${RUN_ID}_w1`,
+        channel: "widget",
+        createdAt: older,
+      },
+      {
+        workspaceId: a.orgId,
+        agentId,
+        visitorId: `vis_${RUN_ID}_w2`,
+        channel: "widget",
+        createdAt: newest,
+      },
+      {
+        workspaceId: a.orgId,
+        agentId,
+        visitorId: `vis_${RUN_ID}_h`,
+        channel: "hosted",
+        createdAt: hosted,
+      },
+    ]);
     const res = await get(a);
     expect(res.status).toBe(200);
     const body = z
       .object({ lastConversationAt: z.string() })
       .parse(await res.json());
-    expect(Number.isNaN(Date.parse(body.lastConversationAt))).toBe(false);
+    expect(new Date(body.lastConversationAt).toISOString()).toBe(
+      newest.toISOString(),
+    );
   });
 
   it("does not leak across workspaces", async () => {

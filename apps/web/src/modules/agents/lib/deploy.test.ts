@@ -27,6 +27,12 @@ describe("deploy helpers", () => {
       "shop.example.com",
     );
     expect(normalizeDomainInput("localhost:3000/")).toBe("localhost:3000");
+    expect(normalizeDomainInput("https://example.com:443/x")).toBe(
+      "example.com",
+    );
+    expect(normalizeDomainInput("http://example.com:8080")).toBe(
+      "example.com:8080",
+    );
   });
 
   it("validates like the API", () => {

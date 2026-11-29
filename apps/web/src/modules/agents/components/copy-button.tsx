@@ -43,14 +43,17 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         ) : (
           <Icons.Copy aria-hidden="true" />
         )}
-        {state === "copied"
-          ? t("agents.deploy.copied")
-          : t("agents.deploy.copy")}
+        {t("agents.deploy.copy")}
       </Button>
       <span role="status" aria-live="polite" className="sr-only">
         {state === "copied" && t("agents.deploy.copied")}
         {state === "failed" && t("agents.deploy.copyFailed")}
       </span>
+      {state === "copied" && (
+        <span className="text-success text-xs" aria-hidden="true">
+          {t("agents.deploy.copied")}
+        </span>
+      )}
       {state === "failed" && (
         <span className="text-destructive text-xs" aria-hidden="true">
           {t("agents.deploy.copyFailed")}

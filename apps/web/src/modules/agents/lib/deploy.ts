@@ -4,11 +4,16 @@ const DOMAIN_PATTERN =
 
 /** Accepts what people paste (a full URL, trailing slash) and returns a bare host. */
 export function normalizeDomainInput(raw: string): string {
-  return raw
-    .trim()
-    .toLowerCase()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
-    .replace(/[/?#].*$/, "");
+  const value = raw.trim().toLowerCase();
+  if (/^[a-z][a-z0-9+.-]*:\/\//.test(value)) {
+    try {
+      // URL.host drops default ports, matching what browsers send as Origin.
+      return new URL(value).host;
+    } catch {
+      return value;
+    }
+  }
+  return value.replace(/[/?#].*$/, "");
 }
 
 export function isValidDomain(domain: string): boolean {
