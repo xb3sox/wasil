@@ -159,3 +159,4 @@ export const config = billingConfigSchema.parse({
 }) satisfies BillingConfig;
 
 export const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "trialing"] as const;
+export const PERIOD_BOUND_STORES: readonly string[] = ["moyasar"];

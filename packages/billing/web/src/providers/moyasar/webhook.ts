@@ -16,8 +16,19 @@ const PAYMENT_EVENTS = new Set([
   "payment_failed",
   "payment_refunded",
   "payment_voided",
-  "payment_captured",
 ]);
+
+/**
+ * Moyasar sends no events to an unverified dashboard webhook until the
+ * operator enters the 6-digit `data.verification_code` it delivers here
+ * (https://docs.moyasar.com/guides/dashboard/setting-up-webhooks). The docs do
+ * not say whether this event carries `secret_token`, so the code is logged
+ * for the operator and nothing else happens; it grants nothing.
+ */
+const verificationSchema = z.object({
+  type: z.literal("webhook_verification"),
+  data: z.object({ verification_code: z.string().regex(/^\d{6}$/) }),
+});
 
 const webhookSchema = z.object({
   id: z.string().min(1),
@@ -56,6 +67,14 @@ export const webhookHandler = async (
     throw new HttpException(HttpStatusCode.BAD_REQUEST, {
       code: "billing:error.webhook.dataInvalid",
     });
+  }
+
+  const verification = verificationSchema.safeParse(body);
+  if (verification.success) {
+    logger.info(
+      `[moyasar] webhook verification code: ${verification.data.data.verification_code}`,
+    );
+    return ok();
   }
 
   // Moyasar authenticates a webhook with the endpoint's `secret_token` in the

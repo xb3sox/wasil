@@ -459,6 +459,12 @@ export const ACTIVE_SUBSCRIPTION_STATUSES = [
   SubscriptionStatus.TRIALING,
 ];
 
+/**
+ * Stores whose subscription rows are paid periods with no provider-side
+ * renewal (Moyasar invoices): active only until `periodEndsAt`.
+ */
+export const PERIOD_BOUND_STORES: readonly string[] = ["moyasar"];
+
 export const MOBILE_STORE_LINKS = {
   [MobileStore.APP_STORE]: "https://apps.apple.com/account/subscriptions",
   [MobileStore.PLAY_STORE]:

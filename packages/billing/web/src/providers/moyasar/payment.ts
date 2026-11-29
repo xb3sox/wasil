@@ -18,26 +18,17 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
 type AttemptStatus = SelectPaymentAttempt["status"];
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/**
- * Allowed transitions. The re-fetched payment status is the truth, so a late
- * or duplicate event can never move an attempt backwards: a refunded payment
- * never activates, and a paid attempt is activated exactly once.
- */
-const NEXT: Record<AttemptStatus, readonly AttemptStatus[]> = {
-  pending: ["paid", "failed", "refunded", "voided", "rejected"],
-  failed: ["paid", "refunded", "voided", "rejected"],
-  paid: ["refunded", "voided"],
-  refunded: [],
-  voided: [],
-  rejected: [],
-};
+type Outcome = "paid" | "failed" | "refunded" | "voided";
 
-/** Moyasar payment status → attempt status; null = nothing to record yet. */
-const toAttemptStatus = (status: string): AttemptStatus | null => {
-  switch (status) {
+/**
+ * Moyasar payment status → outcome; null = not a final money movement
+ * (initiated, authorized, captured, verified). Hosted invoices are captured
+ * automatically, so `paid` with nothing refunded is the only grant.
+ */
+const toOutcome = (payment: MoyasarPayment): Outcome | null => {
+  switch (payment.status) {
     case "paid":
-    case "captured":
-      return "paid";
+      return (payment.refunded ?? 0) > 0 ? "refunded" : "paid";
     case "failed":
     case "expired":
       return "failed";
@@ -46,18 +37,75 @@ const toAttemptStatus = (status: string): AttemptStatus | null => {
     case "voided":
       return "voided";
     default:
-      // initiated, authorized, verified: not a final money movement.
       return null;
   }
 };
 
-const EVENT_TYPE: Record<AttemptStatus, BillingPaymentEvent["type"] | null> = {
-  pending: null,
-  paid: "payment.confirmed",
-  failed: "payment.failed",
-  refunded: "payment.refunded",
-  voided: "payment.voided",
-  rejected: "payment.rejected",
+interface Decision {
+  next: AttemptStatus;
+  type: BillingPaymentEvent["type"];
+  reason: string | null;
+}
+
+/**
+ * The attempt is the invoice; an invoice can see several payments. Only the
+ * payment that paid it can refund or void it. Until it is paid, a failed,
+ * refunded, voided or rejected payment leaves it payable by the next one.
+ * Re-delivery of the same payment and outcome is a no-op, so the period is
+ * granted exactly once and never moves backwards.
+ */
+const decide = (
+  attempt: SelectPaymentAttempt,
+  outcome: Outcome,
+  paymentId: string,
+  mismatch: string | null,
+): Decision | null => {
+  if (attempt.status === "refunded" || attempt.status === "voided") return null;
+
+  if (attempt.status === "paid") {
+    if (attempt.providerPaymentId !== paymentId) {
+      if (outcome === "paid" && !mismatch) {
+        logger.warn(
+          `[moyasar] second paid payment ${paymentId} on paid attempt ${attempt.id}`,
+        );
+      }
+      return null;
+    }
+    if (mismatch || (outcome !== "refunded" && outcome !== "voided")) {
+      return null;
+    }
+    return { next: outcome, type: `payment.${outcome}`, reason: null };
+  }
+
+  const decision: Decision = mismatch
+    ? { next: "rejected", type: "payment.rejected", reason: mismatch }
+    : outcome === "paid"
+      ? { next: "paid", type: "payment.confirmed", reason: null }
+      : {
+          next: "failed",
+          type: `payment.${outcome}`,
+          reason: outcome === "failed" ? null : outcome,
+        };
+
+  if (
+    attempt.status === decision.next &&
+    attempt.providerPaymentId === paymentId
+  ) {
+    return null;
+  }
+  return decision;
+};
+
+/** Calendar months, clamped: Jan 31 + 1 month = Feb 28/29, not Mar 3. */
+const addMonths = (start: Date, months: number) => {
+  const end = new Date(start);
+  end.setUTCDate(1);
+  end.setUTCMonth(end.getUTCMonth() + months);
+  const lastDay = new Date(
+    Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  end.setUTCDate(Math.min(start.getUTCDate(), lastDay));
+  return end;
 };
 
 export const addInterval = (start: Date, interval: string) => {
@@ -70,11 +118,9 @@ export const addInterval = (start: Date, interval: string) => {
       end.setUTCDate(end.getUTCDate() + 7);
       break;
     case "month":
-      end.setUTCMonth(end.getUTCMonth() + 1);
-      break;
+      return addMonths(start, 1);
     case "year":
-      end.setUTCFullYear(end.getUTCFullYear() + 1);
-      break;
+      return addMonths(start, 12);
     default:
       throw new Error(`Unsupported interval: ${interval}`);
   }
@@ -180,9 +226,9 @@ const activate = async (
 
 const transition = (
   attemptId: string,
-  next: AttemptStatus,
+  outcome: Outcome,
   payment: MoyasarPayment,
-  reason: string | null,
+  mismatch: string | null,
 ) =>
   db.transaction(async (tx) => {
     const [attempt] = await tx
@@ -190,31 +236,28 @@ const transition = (
       .from(paymentAttempt)
       .where(eq(paymentAttempt.id, attemptId))
       .for("update");
-    if (!attempt || !NEXT[attempt.status].includes(next)) return null;
-    // Refund/void must concern the payment that paid this attempt.
-    if (attempt.status === "paid" && attempt.providerPaymentId !== payment.id) {
-      return null;
-    }
+    if (!attempt) return null;
+    const decision = decide(attempt, outcome, payment.id, mismatch);
+    if (!decision) return null;
 
     const paidAt = new Date();
     const links =
-      next === "paid"
+      decision.next === "paid"
         ? await activate(tx, attempt, payment.id, paidAt)
-        : undefined;
+        : {};
 
     await tx
       .update(paymentAttempt)
       .set({
-        status: next,
-        failureReason: reason,
-        ...(next === "paid" ? { paidAt, ...links } : {}),
-        ...(next === "failed" || next === "rejected"
-          ? {}
-          : { providerPaymentId: payment.id }),
+        status: decision.next,
+        // The payment behind the current status (the paying one once paid).
+        providerPaymentId: payment.id,
+        failureReason: decision.reason,
+        ...(decision.next === "paid" ? { paidAt, ...links } : {}),
       })
       .where(eq(paymentAttempt.id, attempt.id));
 
-    return attempt;
+    return { attempt, decision };
   });
 
 /**
@@ -237,8 +280,8 @@ export const processPayment = async (
     throw error;
   }
 
-  const status = toAttemptStatus(payment.status);
-  if (!status || !payment.invoice_id) return;
+  const outcome = toOutcome(payment);
+  if (!outcome || !payment.invoice_id) return;
 
   const [attempt] = await db
     .select()
@@ -263,30 +306,27 @@ export const processPayment = async (
   }
 
   const mismatch = findMismatch(attempt, payment, invoice);
-  const next = mismatch ? "rejected" : status;
-  const before = await transition(attempt.id, next, payment, mismatch);
-
   if (mismatch) {
     logger.warn(`[moyasar] payment ${payment.id} failed check: ${mismatch}`);
   }
-  if (!before) {
-    logger.info(`[moyasar] payment ${payment.id}: no change (${next})`);
+
+  const result = await transition(attempt.id, outcome, payment, mismatch);
+  if (!result) {
+    logger.info(`[moyasar] payment ${payment.id}: no change (${outcome})`);
     return;
   }
-  logger.info(`[moyasar] attempt ${attempt.id} -> ${next}`);
+  const { decision } = result;
+  logger.info(`[moyasar] attempt ${attempt.id} -> ${decision.next}`);
 
-  const type = EVENT_TYPE[next];
-  if (type) {
-    await onPaymentEvent?.({
-      type,
-      provider: BillingProvider.MOYASAR,
-      referenceId: attempt.referenceId,
-      attemptId: attempt.id,
-      paymentId: payment.id,
-      variantId: attempt.variantId,
-      amount: payment.amount,
-      currency: payment.currency,
-      ...(mismatch ? { reason: mismatch } : {}),
-    });
-  }
+  await onPaymentEvent?.({
+    type: decision.type,
+    provider: BillingProvider.MOYASAR,
+    referenceId: attempt.referenceId,
+    attemptId: attempt.id,
+    paymentId: payment.id,
+    variantId: attempt.variantId,
+    amount: payment.amount,
+    currency: payment.currency,
+    ...(decision.reason ? { reason: decision.reason } : {}),
+  });
 };

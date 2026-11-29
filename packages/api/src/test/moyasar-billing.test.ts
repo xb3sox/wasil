@@ -67,6 +67,7 @@ vi.mock("@workspace/billing", async (importOriginal) => {
 });
 
 const { appRouter } = await import("../index");
+const { addInterval } = await import("@workspace/billing-web/moyasar");
 const { preset } = await import("@workspace/billing-web/moyasar/env");
 
 const ORIGIN = "http://localhost:3000";
@@ -367,7 +368,7 @@ describe("moyasar webhook", () => {
     const results = await Promise.all([
       webhook(payment.id),
       webhook(payment.id),
-      webhook(payment.id, "payment_captured"),
+      webhook(payment.id, "payment_paid"),
     ]);
     expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
     expect((await webhook(payment.id)).status).toBe(200);
@@ -411,7 +412,11 @@ describe("moyasar webhook", () => {
     expect((await webhook(payment.id, "payment_refunded")).status).toBe(200);
 
     expect(await subscriptionsOf(referenceId)).toHaveLength(0);
-    expect((await attemptById(attempt.id)).status).toBe("refunded");
+    // Unpaid invoice: recorded, still payable, never activated.
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "failed",
+      failureReason: "refunded",
+    });
     expect(
       await auditsOf(referenceId, "billing.payment.refunded"),
     ).toHaveLength(1);
@@ -513,5 +518,88 @@ describe("moyasar webhook", () => {
       store: "moyasar",
     });
     expect(await subscriptionsOf(referenceId)).toHaveLength(0);
+  });
+
+  it("lets a later payment pay an invoice after an earlier one was voided", async () => {
+    const referenceId = await createOrg(owner, "multi");
+    const attempt = await startCheckout(owner, referenceId);
+    const voided = sim.pay(attempt.providerInvoiceId!, { status: "voided" });
+    await webhook(voided.id, "payment_voided");
+    await webhook(voided.id, "payment_voided");
+    expect(await auditsOf(referenceId, "billing.payment.voided")).toHaveLength(
+      1,
+    );
+
+    const paid = sim.pay(attempt.providerInvoiceId!);
+    await webhook(paid.id);
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "paid",
+      providerPaymentId: paid.id,
+    });
+    // The earlier payment's late events no longer touch the paid invoice.
+    await webhook(voided.id, "payment_voided");
+    expect((await attemptById(attempt.id)).status).toBe("paid");
+    expect(await subscriptionsOf(referenceId)).toHaveLength(1);
+  });
+
+  it("records a refund of the paying payment once; partial refunds never grant", async () => {
+    const referenceId = await createOrg(owner, "refund");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!);
+    await webhook(payment.id);
+    sim.setPayment(payment.id, { status: "refunded", refunded: 9_900 });
+    await webhook(payment.id, "payment_refunded");
+    await webhook(payment.id, "payment_refunded");
+    expect((await attemptById(attempt.id)).status).toBe("refunded");
+    expect(
+      await auditsOf(referenceId, "billing.payment.refunded"),
+    ).toHaveLength(1);
+
+    const partialRef = await createOrg(owner, "partial");
+    const partial = await startCheckout(owner, partialRef);
+    const p = sim.pay(partial.providerInvoiceId!, { refunded: 100 });
+    await webhook(p.id);
+    expect(await subscriptionsOf(partialRef)).toHaveLength(0);
+  });
+
+  it("does not treat a captured (manual-capture) payment as paid", async () => {
+    const referenceId = await createOrg(owner, "capture");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!, { status: "captured" });
+    await webhook(payment.id, "payment_captured");
+    expect((await attemptById(attempt.id)).status).toBe("pending");
+    expect(await subscriptionsOf(referenceId)).toHaveLength(0);
+  });
+
+  it("answers webhook verification without touching any payment", async () => {
+    const before = sim.requests.length;
+    const res = await appRouter.request(
+      `${ORIGIN}/api/billing/webhook/moyasar`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: crypto.randomUUID(),
+          type: "webhook_verification",
+          data: { verification_code: "123456" },
+        }),
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(sim.requests.length).toBe(before);
+  });
+});
+
+describe("moyasar period arithmetic", () => {
+  it.each([
+    ["2025-01-31T10:00:00Z", "month", "2025-02-28T10:00:00.000Z"],
+    ["2024-01-31T10:00:00Z", "month", "2024-02-29T10:00:00.000Z"],
+    ["2025-03-15T00:00:00Z", "month", "2025-04-15T00:00:00.000Z"],
+    ["2025-12-31T00:00:00Z", "month", "2026-01-31T00:00:00.000Z"],
+    ["2024-02-29T00:00:00Z", "year", "2025-02-28T00:00:00.000Z"],
+    ["2025-01-01T00:00:00Z", "week", "2025-01-08T00:00:00.000Z"],
+    ["2025-01-31T00:00:00Z", "day", "2025-02-01T00:00:00.000Z"],
+  ])("%s + 1 %s = %s", (start, interval, end) => {
+    expect(addInterval(new Date(start), interval).toISOString()).toBe(end);
   });
 });

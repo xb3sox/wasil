@@ -14,6 +14,8 @@ export interface MoyasarPayment {
   status: string;
   amount: number;
   currency: string;
+  /** Amount already refunded, in minor units. */
+  refunded?: number;
   invoice_id?: string | null;
   metadata?: Record<string, string> | null;
 }

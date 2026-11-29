@@ -19,6 +19,7 @@ interface SimPayment {
   status: string;
   amount: number;
   currency: string;
+  refunded: number;
   invoice_id: string | null;
   metadata: Record<string, string> | null;
   source: { type: string; number: string; token: string };
@@ -106,6 +107,7 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
       status: "paid",
       amount: invoice.amount,
       currency: invoice.currency,
+      refunded: 0,
       invoice_id: invoiceId,
       metadata: invoice.metadata,
       source: {

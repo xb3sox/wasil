@@ -7,6 +7,8 @@ import { webhookHandler } from "./webhook";
 
 import type { BillingProviderStrategy } from "../types";
 
+export { addInterval } from "./payment";
+
 /**
  * Moyasar is a payment gateway, not a subscription system: checkout is one
  * hosted invoice per plan period, and the authenticated webhook (re-fetched
