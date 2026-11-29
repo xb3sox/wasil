@@ -14,21 +14,9 @@ import { Navigation } from "./navigation/navigation";
 import type { Session } from "~/lib/auth/client";
 
 const links = [
-  {
-    label: "resources",
-    items: [
-      {
-        title: "marketing:contact.label",
-        description: "marketing:contact.description",
-        href: pathsConfig.marketing.contact,
-        icon: Icons.SendHorizontal,
-      },
-    ],
-  },
-  {
-    label: "billing:pricing.label",
-    href: pathsConfig.marketing.pricing,
-  },
+  { label: "marketing:nav.how", href: `${pathsConfig.index}#how-it-works` },
+  { label: "marketing:nav.faq", href: `${pathsConfig.index}#faq` },
+  { label: "marketing:contact.label", href: pathsConfig.marketing.contact },
 ] as const;
 
 export const Header = ({
@@ -39,7 +27,7 @@ export const Header = ({
   const { t } = useTranslation("common");
   return (
     <header className="bg-background/80 sticky inset-0 top-(--banner-height,0px) z-40 w-full py-3 backdrop-blur-sm">
-      <div className="flex items-center justify-between px-6 pe-4 sm:container">
+      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <TurboLink
           href={pathsConfig.index}
           className="flex shrink-0 items-center gap-3"

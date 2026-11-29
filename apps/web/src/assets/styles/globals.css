@@ -15,6 +15,25 @@ html:not(:lang(ar)) {
     var(--font-inter), var(--font-arabic), ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Landing hero: the page's single authored motion moment. Opacity and
+   transform only, applied through `motion-safe:` so reduced motion shows the
+   final state with no animation at all. Each step sets --hero-delay. */
+@theme {
+  --animate-hero-rise: hero-rise var(--duration-sheet) var(--ease-wasil)
+    var(--hero-delay, 0ms) both;
+
+  @keyframes hero-rise {
+    from {
+      opacity: 0;
+      transform: translateY(0.5rem);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
 /* c15t consent styles */
 html:root[data-theme] {
   --c15t-primary: var(--primary);

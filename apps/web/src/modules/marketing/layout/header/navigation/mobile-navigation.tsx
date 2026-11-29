@@ -96,11 +96,11 @@ export const MobileNavigation = ({
 
         <div className="flex w-full flex-col gap-2">
           <TurboLink
-            href={pathsConfig.marketing.contact}
+            href={pathsConfig.auth.login}
             className={buttonVariants({ variant: "outline" })}
             onClick={() => setOpen(false)}
           >
-            {t("marketing:contact.cta")}
+            {t("marketing:nav.signIn")}
           </TurboLink>
           <CtaButton initialSession={initialSession} />
         </div>

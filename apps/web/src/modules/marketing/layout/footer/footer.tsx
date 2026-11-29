@@ -14,10 +14,10 @@ export const Footer = async () => {
   });
 
   return (
-    <footer className="mt-auto w-full border-t px-6 pt-8 pb-6 sm:pt-10 sm:pb-8 md:pt-14 md:pb-10 lg:pt-16">
-      <div className="sm:container">
+    <footer className="mt-auto w-full border-t px-4 pt-12 pb-8 sm:px-6 md:pt-16 lg:px-8">
+      <div className="mx-auto w-full max-w-6xl">
         <div className="flex w-full flex-col items-start justify-between gap-10 md:gap-16 lg:flex-row lg:gap-24 xl:gap-32">
-          <div className="flex flex-col items-start justify-center gap-2">
+          <div className="flex max-w-xs flex-col items-start gap-4">
             <TurboLink
               href={pathsConfig.index}
               className="flex shrink-0 items-center gap-3"
@@ -28,7 +28,7 @@ export const Footer = async () => {
             </TurboLink>
 
             <p className="text-muted-foreground text-sm text-pretty">
-              {t("product.description")}
+              {t("home.footer.tagline")}
             </p>
 
             <I18nControls />
@@ -36,7 +36,7 @@ export const Footer = async () => {
 
           <FooterNavigation />
         </div>
-        <div className="mt-8 pt-6">
+        <div className="mt-10 border-t pt-6">
           <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
             <div className="flex flex-col items-center gap-2 sm:items-start">
               <p className="text-muted-foreground text-sm">
