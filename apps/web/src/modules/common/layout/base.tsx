@@ -17,6 +17,9 @@ const inter = Inter({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-inter",
+  // The generated "Inter Fallback" face is local Arial, which has Arabic
+  // glyphs and would win over Plex for Arabic text on non-Arabic pages.
+  adjustFontFallback: false,
 });
 
 const mono = IBM_Plex_Mono({
