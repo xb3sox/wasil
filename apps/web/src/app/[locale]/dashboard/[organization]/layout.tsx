@@ -1,6 +1,5 @@
 import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
 import { redirect } from "next/navigation";
-import { Suspense } from "react";
 
 import { getBillingSummaryResponseSchema } from "@workspace/api/schema";
 import { handle } from "@workspace/api/utils";
@@ -21,7 +20,6 @@ import { billing } from "~/modules/billing/lib/api";
 import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar";
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
-import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
 import { organization } from "~/modules/organization/lib/api";
 
 import type { Menu } from "~/modules/common/layout/dashboard/sidebar/types";
@@ -107,30 +105,6 @@ const menu = ({
   },
 ];
 
-export default function DashboardLayout({
-  children,
-  params,
-}: {
-  children: React.ReactNode;
-  params: Promise<{
-    organization: string;
-  }>;
-}) {
-  return (
-    <SidebarProvider>
-      <Suspense fallback={<DashboardSidebarSkeleton />}>
-        <AuthenticatedOrgSidebar params={params} />
-      </Suspense>
-      <SidebarInset>
-        <Suspense fallback={<div className="h-14 border-b" />}>
-          <AuthenticatedOrgActionBar params={params} />
-        </Suspense>
-        <DashboardInset>{children}</DashboardInset>
-      </SidebarInset>
-    </SidebarProvider>
-  );
-}
-
 async function getWorkspace(params: Promise<{ organization: string }>) {
   const session = await getSession();
 
@@ -158,10 +132,20 @@ async function getWorkspace(params: Promise<{ organization: string }>) {
   return { user, activeOrganization, organizationSlug, items };
 }
 
-async function AuthenticatedOrgSidebar({
+/**
+ * One boundary above every consumer. The sidebar and the page views read the
+ * same organization and billing queries; a boundary that only wrapped the
+ * sidebar was applied before or after a page view created the pending query,
+ * so the server and the first client render could disagree (sidebar avatar).
+ */
+export default async function DashboardLayout({
+  children,
   params,
 }: {
-  params: Promise<{ organization: string }>;
+  children: React.ReactNode;
+  params: Promise<{
+    organization: string;
+  }>;
 }) {
   const { user, activeOrganization, organizationSlug, items } =
     await getWorkspace(params);
@@ -175,6 +159,9 @@ async function AuthenticatedOrgSidebar({
     organization.queries.get({ id: activeOrganization.id }).queryKey,
     activeOrganization,
   );
+  // Awaited: a streamed pending query can resolve before the client hydrates,
+  // so the first client render would show the plan where the server showed
+  // the skeleton.
   await queryClient.query({
     ...billing.queries.summary.get(activeOrganization.id),
     queryFn: () =>
@@ -187,16 +174,13 @@ async function AuthenticatedOrgSidebar({
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <DashboardSidebar user={user} menu={items} />
+      <SidebarProvider>
+        <DashboardSidebar user={user} menu={items} />
+        <SidebarInset>
+          <DashboardActionBar menu={items} />
+          <DashboardInset>{children}</DashboardInset>
+        </SidebarInset>
+      </SidebarProvider>
     </HydrationBoundary>
   );
-}
-
-async function AuthenticatedOrgActionBar({
-  params,
-}: {
-  params: Promise<{ organization: string }>;
-}) {
-  const { items } = await getWorkspace(params);
-  return <DashboardActionBar menu={items} />;
 }

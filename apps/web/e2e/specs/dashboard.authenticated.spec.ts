@@ -4,14 +4,22 @@ import { pathsConfig } from "~/config/paths";
 
 import { e2eUser, localized } from "../constants";
 import { deleteOrganization } from "../helpers/organization";
+import { watchPageHealth } from "../helpers/page-health";
 import { DashboardPage } from "../pages/dashboard.page";
 import { SettingsPage } from "../pages/settings.page";
 
 test("dashboard loads with a persisted session", async ({ page }) => {
+  const health = watchPageHealth(page);
   const dashboard = new DashboardPage(page);
 
   await dashboard.goto();
   await dashboard.waitForReady();
+
+  // Settle: late hydration errors and reload loops surface after first paint.
+  health.resetDocumentLoads();
+  await page.waitForTimeout(3_000);
+  expect(health.documentLoads()).toBe(0);
+  expect(health.errors).toEqual([]);
 });
 
 test("user can open account settings", async ({ page }) => {
@@ -28,6 +36,7 @@ test("user creates an organization and an agent, and opens the inbox", async ({
   page,
 }) => {
   const runId = Date.now().toString(36);
+  const health = watchPageHealth(page);
   const dashboard = new DashboardPage(page);
 
   await dashboard.goto();
@@ -47,6 +56,7 @@ test("user creates an organization and an agent, and opens the inbox", async ({
       page.getByRole("complementary", { name: "Conversations" }),
     ).toBeVisible();
     await expect(page.getByText("No conversations here")).toBeVisible();
+    expect(health.errors).toEqual([]);
   } finally {
     await deleteOrganization(page, slug);
   }

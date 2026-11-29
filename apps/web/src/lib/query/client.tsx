@@ -3,9 +3,6 @@
 import { QueryClientProvider as TanstackQueryClientProvider } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 
-import { NodeEnv } from "@workspace/shared/constants";
-
-import env from "../../../env.config";
 import { createQueryClient } from "./utils";
 
 import type { QueryClient } from "@tanstack/react-query";
@@ -35,7 +32,12 @@ export function QueryClientProvider(props: { children: React.ReactNode }) {
   return (
     <TanstackQueryClientProvider client={queryClient}>
       {props.children}
-      {env.NODE_ENV === NodeEnv.DEVELOPMENT ? <ReactQueryDevtools /> : null}
+      {
+        // Read process.env directly: Next inlines it in the client bundle. The
+        // env.config copy has no NODE_ENV on the client and falls back to
+        // "development", so production rendered the devtools on the client only.
+        process.env.NODE_ENV === "development" ? <ReactQueryDevtools /> : null
+      }
     </TanstackQueryClientProvider>
   );
 }
