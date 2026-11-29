@@ -53,6 +53,7 @@ const pathsConfig = {
       index: `${DASHBOARD_PREFIX}/${slug}`,
       agents: {
         index: `${DASHBOARD_PREFIX}/${slug}/agents`,
+        new: `${DASHBOARD_PREFIX}/${slug}/agents/new`,
         detail: (agentId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/agents/${agentId}`,
         knowledge: (agentId: string) =>

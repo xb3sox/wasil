@@ -369,11 +369,17 @@ export const knowledgeRouter = new Hono()
         });
       }
 
+      const firstPage = crawlResult.pages[0];
       return c.json(
         {
           jobId,
           pagesCount: crawlResult.pages.length,
           skippedCount: crawlResult.skippedCount,
+          // The crawler falls back to the URL when a page has no <title>.
+          siteTitle:
+            firstPage && !/^https?:\/\//i.test(firstPage.title)
+              ? firstPage.title.slice(0, 200)
+              : null,
           ...outcome,
         },
         outcome.status === "ready" ? 201 : 422,
