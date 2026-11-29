@@ -6,7 +6,7 @@ const MAX_REASON_CHARS = 300;
  * credentials) is replaced, because the stored message is the raw exception.
  */
 const INTERNAL_PATTERN =
-  /failed query|\bparams?:|\b(select|insert|update|delete)\b.+\b(from|into|set)\b|relation ".+"|constraint|econn|enotfound|etimedout|eai_again|fetch failed|socket|\bs3\b|bucket|credential|signaturedoesnotmatch|storageurl|access ?key|secret|token|password|postgres|stack|at \S+ \(/i;
+  /failed query|\bparams?:|\b(select|insert|update|delete)\b.+\b(from|into|set)\b|relation ".+"|constraint|econn|enotfound|etimedout|eai_again|fetch failed|socket|\bs3\b|bucket|api[ _-]?key|openai|provider|credential|signaturedoesnotmatch|storageurl|access ?key|secret|token|password|postgres|stack|at \S+ \(/i;
 
 export const GENERIC_FAILURE_REASON =
   "Processing failed. Try again, or delete the source and add it again.";
@@ -25,4 +25,17 @@ export function publicFailureReason(
   return compact
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[link]")
     .slice(0, MAX_REASON_CHARS);
+}
+
+/**
+ * An ingestion outcome as returned to the caller: the same fields, with the
+ * failure reason made safe to show.
+ */
+export function withPublicReason<T extends { errorMessage?: string }>(
+  outcome: T,
+): T {
+  if (!outcome.errorMessage) return outcome;
+  const errorMessage =
+    publicFailureReason(outcome.errorMessage) ?? GENERIC_FAILURE_REASON;
+  return { ...outcome, errorMessage };
 }

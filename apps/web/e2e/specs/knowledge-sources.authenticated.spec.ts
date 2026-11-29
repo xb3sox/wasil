@@ -43,14 +43,33 @@ async function createAgent(page: Page, label: string) {
   return { slug, origin, agentId: agent.id };
 }
 
-test("agent knowledge: add a text source from the sheet, see it listed, delete it, and reject unsupported files", async ({
+test("agent knowledge: open the sheet from the overview, reject unsupported files, list a processing source and delete it", async ({
   page,
 }) => {
   test.setTimeout(90_000);
-  const { slug, agentId } = await createAgent(page, "Knowledge");
+  const { slug, origin, agentId } = await createAgent(page, "Knowledge");
   const organization = pathsConfig.dashboard.organization(slug);
 
   try {
+    // A real source row in "processing" (an upload that was asked for but
+    // not finished): no embedding provider or storage needed to list it.
+    const orgs = await page.request.get("/api/auth/organization/list");
+    const workspaceId = (
+      (await orgs.json()) as { id: string; slug: string }[]
+    ).find((item) => item.slug === slug)?.id;
+    const allocated = await page.request.post(
+      `/api/organizations/${workspaceId}/agents/${agentId}/sources/upload-url`,
+      {
+        data: {
+          filename: "refund-policy.pdf",
+          contentType: "application/pdf",
+          sizeBytes: 2048,
+        },
+        headers: { origin },
+      },
+    );
+    expect(allocated.status()).toBe(201);
+
     // The overview card's button deep-links to the sheet.
     await page.goto(localized(organization.agents.detail(agentId)));
     await page.getByRole("button", { name: "Add sources" }).click();
@@ -74,36 +93,99 @@ test("agent knowledge: add a text source from the sheet, see it listed, delete i
     ).toContainText("This file type isn't supported");
     await expect(sheet.getByText("Uploading")).toHaveCount(0);
 
-    // Text: add a source and see it in the list.
-    await sheet.getByRole("tab", { name: "Text" }).click();
+    // Closing returns focus to the control that opened the sheet.
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(page).toHaveURL(/\/knowledge$/);
+    await expect(
+      page.getByRole("button", { name: "Add sources" }).first(),
+    ).toBeFocused();
+
+    // The source is listed as processing, with its type and size.
+    const row = page
+      .getByRole("listitem")
+      .filter({ hasText: "refund-policy.pdf" });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("Processing");
+    await expect(row).toContainText("File");
+    await expect(row).toContainText("2 kB");
+
+    // Delete asks first.
+    await row.getByRole("button", { name: "Delete refund-policy.pdf" }).click();
+    const confirm = page.getByRole("dialog", { name: "Delete this source?" });
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "Delete refund-policy.pdf" }).click();
+    await confirm.getByRole("button", { name: "Delete" }).click();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByText("No knowledge sources yet")).toBeVisible();
+  } finally {
+    await deleteOrganization(page, slug);
+  }
+});
+
+test("agent knowledge text: the sheet closes on success and keeps the text and the reason on failure", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const { slug, agentId } = await createAgent(page, "Text");
+  const organization = pathsConfig.dashboard.organization(slug);
+
+  // The embedding provider is not available in CI, so the add call is
+  // answered here; the real indexing path is covered by the API tests.
+  let fail = true;
+  await page.route("**/agents/*/sources/inline", async (route) => {
+    if (fail) {
+      await route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "failed",
+          errorMessage: "Invalid JSON document",
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "ready", sourceId: "mock-text" }),
+    });
+  });
+
+  try {
+    await page.goto(
+      localized(`${organization.agents.knowledge(agentId)}?add=text`),
+    );
+    const sheet = page.getByRole("dialog", { name: "Add sources" });
     const panel = sheet.getByRole("tabpanel");
+    await expect(panel).toBeVisible();
+
+    await panel.getByRole("button", { name: "Add text" }).click();
+    await expect(panel.getByText("Enter a title for this text.")).toBeVisible();
+    await expect(
+      panel.getByText("Paste the text you want to add."),
+    ).toBeVisible();
+
     await panel.getByLabel("Title").fill("Return policy");
     await panel
       .getByLabel("Content")
       .fill("Returns are accepted within 14 days with the receipt.");
     await expect(panel.getByText("53 / 500,000 characters")).toBeVisible();
-    await panel.getByRole("button", { name: "Add text" }).click();
 
+    await panel.getByRole("button", { name: "Add text" }).click();
+    await expect(panel.getByRole("alert")).toContainText(
+      "Couldn't add the text",
+    );
+    await expect(panel.getByRole("alert")).toContainText(
+      "Invalid JSON document",
+    );
+    await expect(panel.getByLabel("Title")).toHaveValue("Return policy");
+
+    fail = false;
+    await panel.getByRole("button", { name: "Add text" }).click();
     await expect(sheet).toBeHidden();
     await expect(page).toHaveURL(/\/knowledge$/);
-    const row = page.getByRole("listitem").filter({ hasText: "Return policy" });
-    await expect(row).toBeVisible();
-    await expect(row).toContainText(/Ready|Processing/);
-    await expect(row).toContainText("Ready", { timeout: 20_000 });
-    // Focus returns to the control that opened the sheet.
-    await expect(
-      page.getByRole("button", { name: "Add sources" }).first(),
-    ).toBeFocused();
-
-    // Delete asks first.
-    await row.getByRole("button", { name: "Delete Return policy" }).click();
-    const confirm = page.getByRole("dialog", { name: "Delete this source?" });
-    await confirm.getByRole("button", { name: "Cancel" }).click();
-    await expect(row).toBeVisible();
-    await row.getByRole("button", { name: "Delete Return policy" }).click();
-    await confirm.getByRole("button", { name: "Delete" }).click();
-    await expect(row).toHaveCount(0);
-    await expect(page.getByText("No knowledge sources yet")).toBeVisible();
   } finally {
     await deleteOrganization(page, slug);
   }

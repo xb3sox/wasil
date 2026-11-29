@@ -21,6 +21,7 @@ import { appRouter } from "../index";
 import {
   GENERIC_FAILURE_REASON,
   publicFailureReason,
+  withPublicReason,
 } from "../modules/knowledge/failure-reason";
 
 const ORIGIN = "http://localhost:3000";
@@ -226,6 +227,7 @@ describe("knowledge sources API used by the Add sources sheet", () => {
     for (const internal of [
       "Failed query: insert into data_source (id) values ($1) params: abc",
       "fetch failed",
+      "Incorrect API key provided: <your-op*********key>.",
       "connect ECONNREFUSED 127.0.0.1:5432",
       "Blocked private storageUrl hostname",
       "The request signature we calculated does not match: SignatureDoesNotMatch",
@@ -235,6 +237,18 @@ describe("knowledge sources API used by the Add sources sheet", () => {
     expect(
       publicFailureReason(`See https://x.example/a?id=1 ${"y".repeat(500)}`),
     ).toMatch(/^See \[link\] y+$/);
+    const ready: { status: string; errorMessage?: string } = {
+      status: "ready",
+    };
+    const failed: { status: string; errorMessage?: string } = {
+      status: "failed",
+      errorMessage: "fetch failed",
+    };
+    expect(withPublicReason(ready)).toEqual({ status: "ready" });
+    expect(withPublicReason(failed)).toEqual({
+      status: "failed",
+      errorMessage: GENERIC_FAILURE_REASON,
+    });
     expect(publicFailureReason("a ".repeat(400))?.length).toBeLessThanOrEqual(
       300,
     );

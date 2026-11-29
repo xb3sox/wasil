@@ -33,7 +33,7 @@ import {
 import { assertAgentInWorkspace } from "../chat/service";
 import { crawlWebsite } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
-import { publicFailureReason } from "./failure-reason";
+import { publicFailureReason, withPublicReason } from "./failure-reason";
 import { ingestInlineKnowledgeSource, processSourceIngestion } from "./indexer";
 import { createPgVectorStore } from "./vector-store";
 
@@ -288,7 +288,7 @@ export const knowledgeRouter = new Hono()
       return c.json(
         {
           jobId,
-          ...outcome,
+          ...withPublicReason(outcome),
         },
         outcome.status === "ready" ? statusCode : 422,
       );
@@ -413,7 +413,7 @@ export const knowledgeRouter = new Hono()
             firstPage && !/^https?:\/\//i.test(firstPage.title)
               ? firstPage.title.slice(0, 200)
               : null,
-          ...outcome,
+          ...withPublicReason(outcome),
         },
         outcome.status === "ready" ? 201 : 422,
       );
@@ -798,7 +798,7 @@ export const knowledgeRouter = new Hono()
           {
             jobId: job?.id,
             unchanged: false,
-            ...outcome,
+            ...withPublicReason(outcome),
           },
           outcome.status === "ready" ? 200 : 422,
         );
@@ -834,7 +834,7 @@ export const knowledgeRouter = new Hono()
         {
           jobId: job?.id,
           unchanged: outcome.deduplicated,
-          ...outcome,
+          ...withPublicReason(outcome),
         },
         outcome.status === "ready" ? 200 : 422,
       );
@@ -920,7 +920,7 @@ export const knowledgeRouter = new Hono()
       return c.json(
         {
           jobId: job?.id,
-          ...outcome,
+          ...withPublicReason(outcome),
         },
         outcome.status === "ready" ? 200 : 422,
       );
