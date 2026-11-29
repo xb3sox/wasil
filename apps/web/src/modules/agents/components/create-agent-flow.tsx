@@ -557,7 +557,7 @@ function StartStep({
         }
       />
       <Card>
-        <CardContent>
+        <CardContent className="pt-6">
           <form
             noValidate
             className="flex flex-col gap-5"
@@ -958,7 +958,7 @@ function LiveStep({
         </Alert>
       ) : (
         <Card>
-          <CardContent className="flex flex-col gap-4">
+          <CardContent className="flex flex-col gap-4 pt-6">
             <div role="status" aria-live="polite" className="min-h-6">
               {published ? (
                 <p className="text-success flex items-center gap-2 text-sm font-medium">

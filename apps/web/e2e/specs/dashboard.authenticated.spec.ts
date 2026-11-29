@@ -26,6 +26,8 @@ test("user can open account settings", async ({ page }) => {
 test("user creates an organization and an agent, and opens the inbox", async ({
   page,
 }) => {
+  // Organization + three-step flow + publish + deploy + inbox in one journey.
+  test.setTimeout(90_000);
   const runId = Date.now().toString(36);
   const dashboard = new DashboardPage(page);
 
@@ -37,7 +39,7 @@ test("user creates an organization and an agent, and opens the inbox", async ({
   try {
     // Empty agents list points to the new three-step flow.
     await page.goto(localized(organization.agents.index));
-    await page.getByRole("link", { name: "New agent" }).click();
+    await page.getByRole("button", { name: "New agent" }).click();
     await expect(page).toHaveURL(/\/agents\/new/);
     await expect(
       page.getByRole("navigation", { name: "Setup steps" }),
@@ -63,7 +65,7 @@ test("user creates an organization and an agent, and opens the inbox", async ({
     await expect(page.getByRole("heading", { name: "Go live" })).toBeVisible();
     await page.getByRole("button", { name: "Publish", exact: true }).click();
     await expect(page.getByText("E2E Support Bot is published.")).toBeVisible();
-    await page.getByRole("link", { name: "Get the embed code" }).click();
+    await page.getByRole("button", { name: "Get the embed code" }).click();
     await expect(page).toHaveURL(/\/agents\/[^/]+\/deploy$/);
     await expect(
       page.getByRole("heading", { name: "Put the agent on your website" }),
