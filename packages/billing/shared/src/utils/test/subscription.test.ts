@@ -2,7 +2,7 @@ import dayjs from "dayjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SubscriptionStatus } from "../../types";
-import { getBillingPeriod } from "../subscription";
+import { getBillingPeriod, isSubscriptionActive } from "../subscription";
 
 describe("getBillingPeriod", () => {
   beforeEach(() => {
@@ -406,5 +406,49 @@ describe("getBillingPeriod", () => {
       expect(result.daysRemaining).toBeGreaterThanOrEqual(24);
       expect(result.daysRemaining).toBeLessThanOrEqual(25);
     });
+  });
+});
+
+describe("isSubscriptionActive", () => {
+  const now = new Date(Date.UTC(2025, 0, 15, 12, 0, 0));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("ends a period-bound (moyasar) subscription at periodEndsAt", () => {
+    const row = { status: SubscriptionStatus.ACTIVE, store: "moyasar" };
+    expect(
+      isSubscriptionActive({
+        ...row,
+        periodEndsAt: new Date(now.getTime() + 1),
+      }),
+    ).toBe(true);
+    expect(isSubscriptionActive({ ...row, periodEndsAt: now })).toBe(false);
+    // Summary rows arrive over JSON with string dates.
+    expect(
+      isSubscriptionActive({
+        ...row,
+        periodEndsAt: new Date(now.getTime() - 1).toISOString(),
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps provider-renewed subscriptions on status alone", () => {
+    expect(
+      isSubscriptionActive({
+        status: SubscriptionStatus.ACTIVE,
+        store: "stripe",
+        periodEndsAt: new Date(now.getTime() - 1),
+      }),
+    ).toBe(true);
+    expect(isSubscriptionActive({ status: SubscriptionStatus.CANCELED })).toBe(
+      false,
+    );
   });
 });

@@ -1,6 +1,6 @@
 import dayjs from "dayjs";
 
-import { ACTIVE_SUBSCRIPTION_STATUSES } from "../config";
+import { ACTIVE_SUBSCRIPTION_STATUSES, PERIOD_BOUND_STORES } from "../config";
 import { SubscriptionStatus } from "../types";
 
 export const getBillingPeriod = <
@@ -48,9 +48,23 @@ export const getBillingPeriod = <
 export const isSubscriptionActive = <
   Subscription extends {
     status: SubscriptionStatus;
+    store?: string;
+    periodEndsAt?: Date | string;
   },
 >(
   subscription: Subscription,
 ) => {
-  return ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status);
+  if (!ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status)) {
+    return false;
+  }
+  // No provider-side renewal moves these rows out of `active`: the paid
+  // period itself is the entitlement.
+  if (
+    subscription.store &&
+    PERIOD_BOUND_STORES.includes(subscription.store) &&
+    subscription.periodEndsAt !== undefined
+  ) {
+    return new Date(subscription.periodEndsAt).getTime() > Date.now();
+  }
+  return true;
 };

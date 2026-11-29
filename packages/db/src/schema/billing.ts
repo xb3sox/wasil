@@ -1,6 +1,9 @@
 import { relations } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import {
+  check,
   index,
+  integer,
   pgEnum,
   pgTable,
   text,
@@ -105,6 +108,54 @@ export const order = pgTable(
   ],
 );
 
+export const paymentAttemptStatusEnum = pgEnum("payment_attempt_status", [
+  "pending",
+  "paid",
+  "failed",
+  "refunded",
+  "voided",
+  "rejected",
+]);
+
+/**
+ * One server-priced checkout for a gateway provider that has no native
+ * subscriptions (Moyasar). The provider invoice id binds a webhook back to the
+ * tenant; money is integer minor units (halalas for SAR), never floats.
+ */
+export const paymentAttempt = pgTable(
+  "payment_attempt",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    provider: text().notNull(),
+    referenceId: text().notNull(),
+    variantId: text().notNull(),
+    amount: integer().notNull(),
+    currency: text().notNull(),
+    /** Recurring interval of the purchased period; null for one-time. */
+    interval: text(),
+    status: paymentAttemptStatusEnum().notNull().default("pending"),
+    providerInvoiceId: text(),
+    providerPaymentId: text(),
+    failureReason: text(),
+    subscriptionId: text().references(() => subscription.id, {
+      onDelete: "set null",
+    }),
+    orderId: text().references(() => order.id, { onDelete: "set null" }),
+    paidAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    unique().on(t.provider, t.providerInvoiceId),
+    unique().on(t.provider, t.providerPaymentId),
+    index("payment_attempt_reference_idx").on(t.referenceId),
+    check("payment_attempt_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
 export const customerRelations = relations(customer, ({ many }) => ({
   subscriptions: many(subscription),
   orders: many(order),
@@ -143,6 +194,9 @@ export type UpdateCustomer = z.infer<typeof updateCustomerSchema>;
 export type SelectSubscription = z.infer<typeof selectSubscriptionSchema>;
 export type InsertSubscription = z.infer<typeof insertSubscriptionSchema>;
 export type UpdateSubscription = z.infer<typeof updateSubscriptionSchema>;
+
+export type SelectPaymentAttempt = typeof paymentAttempt.$inferSelect;
+export type InsertPaymentAttempt = typeof paymentAttempt.$inferInsert;
 
 export type SelectOrder = z.infer<typeof selectOrderSchema>;
 export type InsertOrder = z.infer<typeof insertOrderSchema>;

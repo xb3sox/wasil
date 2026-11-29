@@ -11,6 +11,7 @@ import {
   assertWorkspaceId,
   streamGenerationInputSchema,
 } from "../core/contracts";
+import { createDirectiveScrubber, scrubDirectives } from "./directives";
 
 import type {
   GenerationMetrics,
@@ -18,6 +19,7 @@ import type {
   StreamGenerationInput,
   StreamGenerationOutput,
 } from "../core/contracts";
+import type { LanguageModel, StreamTextTransform, ToolSet } from "ai";
 
 const MODEL_PRICING_PER_1M: Record<
   string,
@@ -59,7 +61,49 @@ export function calculateModelCostUsd(
   return Number((inputCost + outputCost).toFixed(6));
 }
 
-export function createVercelModelGateway(): IModelGateway {
+/**
+ * Stream transform that removes chat directives ([[LEAD]] ...) from what the
+ * visitor receives, buffering at token boundaries so a partial "[[LE" never
+ * leaves the server. `onRawText` receives the unscrubbed model text.
+ */
+export function createDirectiveStreamTransform(
+  onRawText: (text: string) => void,
+): StreamTextTransform<ToolSet> {
+  return () => {
+    const scrubber = createDirectiveScrubber();
+    let raw = "";
+    let lastId: string | undefined;
+    return new TransformStream({
+      transform(part, controller) {
+        if (part.type === "text-delta") {
+          raw += part.text;
+          onRawText(raw);
+          lastId = part.id;
+          const text = scrubber.feed(part.text);
+          if (text) controller.enqueue({ ...part, text });
+          return;
+        }
+        if (part.type === "text-end") {
+          const tail = scrubber.flush();
+          if (tail) {
+            controller.enqueue({ type: "text-delta", id: part.id, text: tail });
+          }
+        }
+        controller.enqueue(part);
+      },
+      flush(controller) {
+        const tail = scrubber.flush();
+        if (tail && lastId) {
+          controller.enqueue({ type: "text-delta", id: lastId, text: tail });
+        }
+      },
+    });
+  };
+}
+
+export function createVercelModelGateway(
+  resolveModel: (modelName: string) => LanguageModel = (name) => openai(name),
+): IModelGateway {
   const calculateCost: IModelGateway["calculateCost"] = (
     model,
     promptTokens,
@@ -86,20 +130,26 @@ export function createVercelModelGateway(): IModelGateway {
         resolveDone = resolve;
       });
       let firstChunkMs: number | undefined;
+      let rawText = "";
 
       const result = streamText({
-        model: openai(parsed.model),
+        model: resolveModel(parsed.model),
         system: parsed.systemInstructions,
         messages: parsed.messages,
         temperature: parsed.temperature,
         maxOutputTokens: parsed.maxTokens,
         abortSignal: input.abortSignal,
+        experimental_transform: createDirectiveStreamTransform((text) => {
+          rawText = text;
+        }),
         onChunk: () => {
           if (firstChunkMs === undefined) {
             firstChunkMs = Math.max(1, Date.now() - start);
           }
         },
-        onFinish: async ({ text, usage }) => {
+        // `text` here is the scrubbed stream; the raw model text (with its
+        // directives) is what onFinish hands to the caller to parse.
+        onFinish: async ({ usage }) => {
           const promptTokens = usage.inputTokens ?? 0;
           const completionTokens = usage.outputTokens ?? 0;
           const durationMs = Date.now() - start;
@@ -115,7 +165,7 @@ export function createVercelModelGateway(): IModelGateway {
           };
           if (input.onFinish) {
             await input.onFinish({
-              text,
+              text: rawText,
               promptTokens,
               completionTokens,
               durationMs,
@@ -182,6 +232,8 @@ export function createDeterministicModelGateway(): IModelGateway {
       );
       const completionTokens = Math.ceil(answerText.length / 4);
       const durationMs = Math.max(1, Date.now() - start);
+      // Same contract as the live gateway: the visitor never sees directives.
+      const visibleText = scrubDirectives(answerText);
 
       const metrics: GenerationMetrics = {
         promptTokens,
@@ -199,7 +251,7 @@ export function createDeterministicModelGateway(): IModelGateway {
           const id = `txt_${crypto.randomUUID().slice(0, 8)}`;
           writer.write({ type: "text-start", id });
           const ttftMs = Math.max(1, Date.now() - start);
-          writer.write({ type: "text-delta", id, delta: answerText });
+          writer.write({ type: "text-delta", id, delta: visibleText });
           writer.write({ type: "text-end", id });
           if (input.onFinish) {
             await input.onFinish({
@@ -214,7 +266,7 @@ export function createDeterministicModelGateway(): IModelGateway {
       });
 
       async function* iterateText() {
-        yield answerText;
+        yield visibleText;
       }
 
       return {
