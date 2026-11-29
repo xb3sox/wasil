@@ -149,7 +149,9 @@ export function createDeterministicEmbeddingProvider(
         const vec = Array.from({ length: dimensions }, () => 0);
         const tokens = text
           .toLowerCase()
-          .replace(/[^a-z0-9\s]/g, " ")
+          // Unicode-aware so Arabic text gets a real (lexical) vector, not
+          // an all-zero one whose cosine distance is NaN.
+          .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
           .split(/\s+/)
           .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 

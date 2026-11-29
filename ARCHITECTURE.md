@@ -170,7 +170,7 @@ sequenceDiagram
     API->>API: Resolve agent published release & prompt template
     API->>Qdrant: Hybrid query (dense + sparse BM25) with {workspace_id, agent_id}
     Qdrant-->>API: Top matching chunks with similarity scores
-    alt Dense relevance score < 0.65 (or normalized hybrid score < 0.65)
+    alt No chunk with dense relevance score >= 0.25
         API->>Widget: Stream polite refusal: "I could not verify that from the available sources."
         API->>Trace: Record ungrounded refusal event
     else Chunks match grounding threshold
