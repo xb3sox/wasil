@@ -6,8 +6,14 @@ export default defineConfig({
   tabWidth: 2,
   useTabs: false,
   printWidth: 80,
-  // Drizzle snapshots are generated; formatting them only creates churn.
-  ignorePatterns: ["**/.*", "**/*.hbs", "**/migrations/meta/**"],
+  // Generated files (Drizzle snapshots, the widget bundle from
+  // `pnpm widget:build`): formatting them only creates churn.
+  ignorePatterns: [
+    "**/.*",
+    "**/*.hbs",
+    "**/migrations/meta/**",
+    "**/public/widget.js",
+  ],
   sortImports: {
     internalPattern: ["#", "~/", "@/", "@workspace/"],
     customGroups: [

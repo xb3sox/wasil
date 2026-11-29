@@ -1,0 +1,738 @@
+/**
+ * Wasil chat widget. Embed contract (unchanged since PR #169):
+ *   <script src="https://APP/widget.js" data-agent-id="AGENT_ID" defer></script>
+ * Optional: data-lang="ar|en", data-theme="light|dark|auto", data-host="https://APP".
+ * Build: `pnpm widget:build` (see ../README.md). Do not edit public/widget.js.
+ */
+import { isHexColor, textOn, toTheme } from "./color";
+import { dirOf, resolveLang, STRINGS } from "./i18n";
+import { renderMarkdown } from "./markdown";
+import {
+  clearSession,
+  getStore,
+  getVisitorId,
+  readSession,
+  writeSession,
+} from "./session";
+import { createSseParser } from "./sse";
+
+import type { Lang, Strings } from "./i18n";
+import type { StoredSession } from "./session";
+
+declare const __WIDGET_CSS__: string;
+
+interface EmbedConfig {
+  agentId?: string;
+  host?: string;
+  lang?: string;
+  theme?: string;
+}
+
+interface PublicAgent {
+  name?: unknown;
+  branding?: {
+    primaryColor?: unknown;
+    position?: unknown;
+    showPoweredBy?: unknown;
+  };
+  suggestedPrompts?: unknown;
+}
+
+interface ServerMessage {
+  id?: unknown;
+  senderType?: unknown;
+  content?: unknown;
+  sources?: unknown;
+}
+
+type Role = "user" | "assistant" | "human";
+
+interface Msg {
+  id?: string;
+  role: Role;
+  text: string;
+  sources?: string[];
+  el?: HTMLElement;
+}
+
+type ErrorKind = "network" | "rate" | "unavailable" | "generic";
+
+// Must match PUBLIC_MESSAGE_MAX_CHARS in packages/api chat/service.ts.
+const MAX_CHARS = 4000;
+const COUNTER_FROM = 3600;
+const POLL_MIN_MS = 5000;
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+declare global {
+  interface Window {
+    RellumaWidgetConfig?: EmbedConfig;
+    __wasilWidget?: boolean;
+  }
+}
+
+// ── DOM helpers ──
+const h = <K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  cls?: string,
+  attrs?: Record<string, string>,
+  text?: string,
+): HTMLElementTagNameMap[K] => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  for (const [k, v] of Object.entries(attrs ?? {})) el.setAttribute(k, v);
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+const icon = (d: string, cls = "") => {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  if (cls) svg.setAttribute("class", cls);
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", d);
+  svg.appendChild(path);
+  return svg;
+};
+const X_PATH = "M18 6 6 18M6 6l12 12";
+
+const isSmall = () => window.matchMedia("(max-width: 480px)").matches;
+
+const script = document.currentScript as HTMLScriptElement | null;
+
+function boot() {
+  if (window.__wasilWidget) return;
+  const embed = window.RellumaWidgetConfig ?? {};
+  const attr = (name: string) =>
+    script?.getAttribute(`data-${name}`) ?? undefined;
+  const configuredId = attr("agent-id") ?? embed.agentId;
+  if (!configuredId) return;
+  const agentId: string = configuredId;
+  window.__wasilWidget = true;
+
+  let scriptOrigin = "";
+  try {
+    scriptOrigin = script?.src ? new URL(script.src).origin : "";
+  } catch {
+    scriptOrigin = "";
+  }
+  const host = (
+    attr("host") ??
+    embed.host ??
+    (scriptOrigin || window.location.origin)
+  ).replace(/\/+$/, "");
+  const api = `${host}/api/widget/${encodeURIComponent(agentId)}`;
+
+  const start = () => {
+    const run = () => void loadConfig();
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(run, { timeout: 3000 });
+    } else {
+      setTimeout(run, 1);
+    }
+  };
+
+  async function loadConfig() {
+    try {
+      const res = await fetch(`${api}/config`, { credentials: "omit" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { agent?: PublicAgent } | null;
+      // Fail closed: a disallowed origin or inactive agent shows nothing.
+      if (data?.agent) mount(data.agent);
+    } catch {
+      // Network failure: stay invisible.
+    }
+  }
+
+  function mount(agent: PublicAgent) {
+    const lang: Lang = resolveLang({
+      configured: attr("lang") ?? embed.lang,
+      hostLang: document.documentElement.lang,
+      browser: navigator.languages,
+    });
+    const t: Strings = STRINGS[lang];
+    const nf = new Intl.NumberFormat(lang);
+    const store = getStore();
+    const branding = agent.branding ?? {};
+    const name =
+      typeof agent.name === "string" && agent.name.trim()
+        ? agent.name.trim()
+        : t.title;
+    const prompts = Array.isArray(agent.suggestedPrompts)
+      ? agent.suggestedPrompts
+          .filter((p): p is string => typeof p === "string" && !!p.trim())
+          .slice(0, 6)
+      : [];
+
+    let session: StoredSession | null = readSession(store, agentId, Date.now());
+    let messages: Msg[] = [];
+    let lastId: string | null = null;
+    let isOpen = false;
+    let busy = false;
+    let syncing = false;
+    let escalated = false;
+    let expired = false;
+    let historyLoaded = false;
+    let pollDelay = POLL_MIN_MS;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let built = false;
+
+    // ── Shell: host element, shadow root, launcher ──
+    document.getElementById("relluma-widget-root")?.remove();
+    const hostEl = h("div", "", { id: "relluma-widget-root" });
+    // Open root: assistive tech and automated tests can reach inside; isolation
+    // comes from the shadow boundary itself, not from hiding the tree.
+    const shadow = hostEl.attachShadow({ mode: "open" });
+    if (
+      "adoptedStyleSheets" in Document.prototype &&
+      "replaceSync" in CSSStyleSheet.prototype
+    ) {
+      // Constructed stylesheet: not an inline <style>, so strict CSPs allow it.
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(__WIDGET_CSS__);
+      shadow.adoptedStyleSheets = [sheet];
+    } else {
+      shadow.appendChild(h("style", "", {}, __WIDGET_CSS__));
+    }
+
+    const root = h(
+      "div",
+      `w${branding.position === "bottom-left" ? " start" : ""}`,
+      {
+        dir: dirOf(lang),
+        lang,
+        "data-t": toTheme(attr("theme") ?? embed.theme),
+      },
+    );
+    if (isHexColor(branding.primaryColor)) {
+      root.style.setProperty("--p", branding.primaryColor);
+      root.style.setProperty("--op", textOn(branding.primaryColor));
+    }
+
+    const launcher = h("button", "launcher", {
+      type: "button",
+      "aria-expanded": "false",
+      "aria-controls": "w-panel",
+      "aria-label": t.open,
+    });
+    launcher.append(
+      icon("M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z", "ic"),
+      icon(X_PATH, "ix"),
+    );
+    launcher.addEventListener("click", () => (isOpen ? close() : open()));
+    root.appendChild(launcher);
+    shadow.appendChild(root);
+    document.body.appendChild(hostEl);
+
+    // ── Panel (built on first open) ──
+    let panel: HTMLElement;
+    let banner: HTMLElement;
+    let log: HTMLElement;
+    let typing: HTMLElement;
+    let chips: HTMLElement | null = null;
+    let errRow: HTMLElement;
+    let errText: HTMLElement;
+    let retryBtn: HTMLButtonElement;
+    let input: HTMLTextAreaElement;
+    let sendBtn: HTMLButtonElement;
+    let counter: HTMLElement;
+    let live: HTMLElement;
+    let retryAction: (() => void) | null = null;
+
+    function build() {
+      built = true;
+      panel = h("section", "panel", {
+        id: "w-panel",
+        role: "dialog",
+        "aria-labelledby": "w-title",
+      });
+      panel.hidden = true;
+
+      const head = h("header", "head");
+      const titles = h("div");
+      titles.append(
+        h("h2", "title", { id: "w-title", dir: "auto" }, name),
+        h("p", "sub", {}, t.sub),
+      );
+      const closeBtn = h("button", "close", {
+        type: "button",
+        "aria-label": t.close,
+      });
+      closeBtn.appendChild(icon(X_PATH));
+      closeBtn.addEventListener("click", close);
+      head.append(titles, closeBtn);
+
+      banner = h("div", "banner", { role: "status" });
+      log = h("div", "log", {
+        tabindex: "0",
+        role: "region",
+        "aria-label": t.log,
+      });
+      const greet = h("div", "msg greet");
+      greet.appendChild(h("p", "", { dir: "auto" }, t.greeting));
+      // Visual only: the finished reply is announced once through `live`.
+      typing = h("div", "msg typing", { "aria-hidden": "true" });
+      typing.append(h("i"), h("i"), h("i"));
+      typing.hidden = true;
+      log.append(greet, typing);
+
+      if (prompts.length) {
+        chips = h("div", "chips");
+        for (const prompt of prompts) {
+          const chip = h(
+            "button",
+            "chip",
+            { type: "button", dir: "auto" },
+            prompt,
+          );
+          chip.addEventListener("click", () => void send(prompt));
+          chips.appendChild(chip);
+        }
+      }
+
+      errRow = h("div", "err", { role: "alert" });
+      errText = h("span");
+      retryBtn = h("button", "retry", { type: "button" }, t.retry);
+      retryBtn.addEventListener("click", () => retryAction?.());
+      errRow.append(errText, retryBtn);
+      errRow.hidden = true;
+
+      const form = h("form", "form");
+      input = h("textarea", "input", {
+        rows: "1",
+        dir: "auto",
+        "aria-label": t.input,
+        "aria-describedby": "w-count",
+        placeholder: t.placeholder,
+      });
+      sendBtn = h("button", "send", { type: "submit", "aria-label": t.send });
+      sendBtn.appendChild(icon("M5 12h14M13 6l6 6-6 6"));
+      form.append(input, sendBtn);
+      counter = h("div", "count", { id: "w-count" });
+      counter.hidden = true;
+
+      input.addEventListener("input", onInput);
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          form.requestSubmit();
+        }
+      });
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text || text.length > MAX_CHARS || busy) return;
+        input.value = "";
+        onInput();
+        void send(text);
+      });
+
+      live = h("div", "sr", { "aria-live": "polite" });
+      panel.append(head, banner, log);
+      if (chips) panel.appendChild(chips);
+      panel.append(errRow, form, counter);
+      if (branding.showPoweredBy !== false) {
+        panel.appendChild(h("div", "foot", {}, t.powered));
+      }
+      panel.appendChild(live);
+      panel.addEventListener("keydown", trapFocus);
+      root.insertBefore(panel, launcher);
+      updateBanner();
+      onInput();
+    }
+
+    function open() {
+      if (!built) build();
+      isOpen = true;
+      panel.hidden = false;
+      panel.setAttribute("aria-modal", String(isSmall()));
+      root.classList.add("open");
+      launcher.setAttribute("aria-expanded", "true");
+      launcher.setAttribute("aria-label", t.close);
+      onInput();
+      input.focus();
+      if (session && !historyLoaded) void sync();
+      schedulePoll(true);
+    }
+
+    function close() {
+      if (!isOpen) return;
+      isOpen = false;
+      panel.hidden = true;
+      root.classList.remove("open");
+      launcher.setAttribute("aria-expanded", "false");
+      launcher.setAttribute("aria-label", t.open);
+      clearTimeout(pollTimer);
+      launcher.focus();
+    }
+
+    function trapFocus(e: KeyboardEvent) {
+      if (e.key !== "Tab" || !isSmall()) return;
+      const items = [
+        ...panel.querySelectorAll<HTMLElement>(
+          "button:not(:disabled),textarea,a[href],[tabindex='0']",
+        ),
+      ].filter((el) => !el.closest("[hidden]"));
+      const first = items[0];
+      const last = items.at(-1);
+      const active = shadow.activeElement;
+      if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first?.focus();
+      }
+    }
+
+    root.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && isOpen) {
+        e.stopPropagation();
+        close();
+      }
+    });
+
+    // ── State → UI ──
+    function onInput() {
+      const len = input.value.trim().length;
+      const over = len > MAX_CHARS;
+      counter.hidden = len < COUNTER_FROM;
+      counter.className = over ? "count over" : "count";
+      counter.textContent = `${over ? `${t.tooLong} ` : ""}${nf.format(len)} / ${nf.format(MAX_CHARS)}`;
+      sendBtn.disabled = busy || over || len === 0;
+      // Grow with the text up to the CSS max-height, then scroll.
+      input.style.height = "auto";
+      const wanted = input.scrollHeight + 2;
+      input.style.height = `${Math.min(wanted, 128)}px`;
+      input.style.overflowY = wanted > 128 ? "auto" : "hidden";
+    }
+
+    function updateBanner() {
+      if (!built) return;
+      const text = navigator.onLine
+        ? escalated
+          ? t.handoff
+          : expired
+            ? t.expired
+            : ""
+        : t.offline;
+      banner.textContent = text;
+      banner.hidden = !text;
+    }
+
+    function showError(kind: ErrorKind | null, action?: () => void) {
+      retryAction = action ?? null;
+      errRow.hidden = !kind;
+      retryBtn.hidden = !action;
+      errText.textContent = kind ? t[kind] : "";
+    }
+
+    function scrollDown() {
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function render(msg: Msg) {
+      if (!msg.el) {
+        msg.el = h("div", `msg ${msg.role}`);
+        log.insertBefore(msg.el, typing);
+      }
+      const el = msg.el;
+      el.textContent = "";
+      if (msg.role === "user") {
+        el.appendChild(h("p", "", { dir: "auto" }, msg.text));
+      } else {
+        if (msg.role === "human") el.appendChild(h("span", "who", {}, t.team));
+        el.appendChild(renderMarkdown(document, msg.text));
+        if (msg.sources?.length) {
+          el.appendChild(
+            h(
+              "span",
+              "src",
+              { dir: "auto" },
+              `${t.sources} ${msg.sources.join(" · ")}`,
+            ),
+          );
+        }
+      }
+      scrollDown();
+    }
+
+    function add(msg: Msg) {
+      messages.push(msg);
+      if (chips) chips.hidden = true;
+      render(msg);
+      return msg;
+    }
+
+    function announce(msg: Msg) {
+      // Once per completed message, never per streamed token.
+      live.textContent = "";
+      setTimeout(() => {
+        // Rendered text, so markdown markers are not read out.
+        const text = renderMarkdown(document, msg.text).textContent ?? "";
+        live.textContent = msg.role === "human" ? `${t.team}: ${text}` : text;
+      }, 50);
+    }
+
+    function setBusy(value: boolean) {
+      busy = value;
+      typing.hidden = !value;
+      if (value) scrollDown();
+      onInput();
+    }
+
+    function saveSession(res: Response) {
+      const conversationId = res.headers.get("X-Conversation-Id");
+      const token = res.headers.get("X-Visitor-Token") ?? session?.token;
+      if (conversationId && token) {
+        session = writeSession(
+          store,
+          agentId,
+          { conversationId, token },
+          Date.now(),
+        );
+      }
+      if (res.headers.get("X-Escalated") === "true") escalated = true;
+    }
+
+    function expire() {
+      clearSession(store, agentId);
+      session = null;
+      lastId = null;
+      escalated = false;
+      expired = true;
+      clearTimeout(pollTimer);
+      for (const msg of messages) msg.el?.remove();
+      messages = [];
+      updateBanner();
+    }
+
+    // ── Server sync: history on open, ids/citations after a reply, staff replies while open ──
+    async function sync(): Promise<boolean> {
+      const current = session;
+      if (!current || syncing || !navigator.onLine) return false;
+      syncing = true;
+      try {
+        const query = lastId
+          ? `?afterMessageId=${encodeURIComponent(lastId)}`
+          : "";
+        const res = await fetch(
+          `${api}/conversations/${encodeURIComponent(current.conversationId)}/messages${query}`,
+          {
+            headers: { "X-Visitor-Token": current.token },
+            credentials: "omit",
+          },
+        );
+        if (res.status === 401 || res.status === 404) {
+          expire();
+          return false;
+        }
+        if (!res.ok) return false;
+        const data = (await res.json()) as {
+          status?: unknown;
+          messages?: unknown;
+        };
+        historyLoaded = true;
+        escalated =
+          data.status === "escalated" || data.status === "human_handling";
+        updateBanner();
+        const incoming = (
+          Array.isArray(data.messages) ? (data.messages as ServerMessage[]) : []
+        ).filter(
+          (m): m is ServerMessage & { id: string; content: string } =>
+            typeof m.id === "string" && typeof m.content === "string",
+        );
+        if (!incoming.length) return false;
+        // A streamed reply that is not stored yet: keep the local copy, try later.
+        if (
+          messages.some((m) => !m.id) &&
+          incoming.at(-1)?.senderType === "visitor"
+        ) {
+          return false;
+        }
+        for (const msg of messages.filter((m) => !m.id)) msg.el?.remove();
+        messages = messages.filter((m) => m.id);
+        const known = new Set(messages.map((m) => m.id));
+        let fresh: Msg | null = null;
+        for (const m of incoming) {
+          lastId = m.id;
+          if (known.has(m.id)) continue;
+          const role: Role =
+            m.senderType === "visitor"
+              ? "user"
+              : m.senderType === "human"
+                ? "human"
+                : "assistant";
+          const sources = Array.isArray(m.sources)
+            ? [
+                ...new Set(
+                  (m.sources as { sourceName?: unknown }[])
+                    .map((s) => s.sourceName)
+                    .filter((s): s is string => typeof s === "string" && !!s),
+                ),
+              ]
+            : [];
+          const msg = add({ id: m.id, role, text: m.content, sources });
+          if (role === "human") fresh = msg;
+        }
+        if (fresh) announce(fresh);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        syncing = false;
+      }
+    }
+
+    function schedulePoll(reset = false) {
+      clearTimeout(pollTimer);
+      if (reset) pollDelay = POLL_MIN_MS;
+      if (!isOpen || !session || document.hidden) return;
+      pollTimer = setTimeout(async () => {
+        if (!busy) {
+          const changed = await sync();
+          pollDelay = changed
+            ? POLL_MIN_MS
+            : Math.min(pollDelay * 1.5, escalated ? 10_000 : 30_000);
+        }
+        schedulePoll();
+      }, pollDelay);
+    }
+
+    document.addEventListener("visibilitychange", () => schedulePoll(true));
+    window.addEventListener("online", () => {
+      updateBanner();
+      void sync();
+    });
+    window.addEventListener("offline", updateBanner);
+
+    // ── Sending ──
+    function post(text: string) {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "Accept-Language": lang,
+      };
+      if (session) headers["X-Visitor-Token"] = session.token;
+      return fetch(`${api}/chat/stream`, {
+        method: "POST",
+        credentials: "omit",
+        headers,
+        body: JSON.stringify({
+          conversationId: session?.conversationId,
+          // getRandomValues, not randomUUID: customer sites may be plain http.
+          visitorId: getVisitorId(store, agentId, () =>
+            Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+              b.toString(16).padStart(2, "0"),
+            ).join(""),
+          ),
+          channel: "widget",
+          // The server keeps the history: send only the new turn.
+          messages: [{ role: "user", content: text }],
+        }),
+      });
+    }
+
+    async function send(text: string, pending?: Msg, isRestart = false) {
+      if (busy || !text || text.length > MAX_CHARS) return;
+      expired = false;
+      updateBanner();
+      showError(null);
+      const userMsg = pending ?? { role: "user", text };
+      if (!userMsg.el?.isConnected) {
+        userMsg.el = undefined;
+        add(userMsg);
+      }
+      userMsg.el?.classList.remove("failed");
+      const fail = (kind: ErrorKind, canRetry = true) => {
+        userMsg.el?.classList.add("failed");
+        showError(kind, canRetry ? () => void send(text, userMsg) : undefined);
+      };
+      setBusy(true);
+      let reply = null as Msg | null;
+      try {
+        let res: Response;
+        try {
+          res = await post(text);
+        } catch {
+          fail("network");
+          return;
+        }
+        const hadSession = !!session;
+        if (
+          (res.status === 401 || res.status === 404) &&
+          hadSession &&
+          !isRestart
+        ) {
+          // The stored conversation is gone or its token was rejected: start fresh once.
+          expire();
+          setBusy(false);
+          await send(text, userMsg, true);
+          return;
+        }
+        if (!res.ok || !res.body) {
+          fail(
+            res.status === 429
+              ? "rate"
+              : res.status === 403 || res.status === 404
+                ? "unavailable"
+                : "generic",
+            res.status !== 403,
+          );
+          return;
+        }
+        saveSession(res);
+        updateBanner();
+
+        let broken = false;
+        let frame = 0;
+        const parse = createSseParser((event) => {
+          if (event.type === "text-delta" && typeof event.delta === "string") {
+            reply ??= add({ role: "assistant", text: "" });
+            reply.text += event.delta;
+            typing.hidden = true;
+            frame ||= requestAnimationFrame(() => {
+              frame = 0;
+              if (reply) render(reply);
+            });
+          } else if (event.type === "error") {
+            broken = true;
+          }
+        });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        try {
+          for (;;) {
+            const step = await reader.read();
+            if (step.done) break;
+            parse(decoder.decode(step.value, { stream: true }));
+          }
+          parse(decoder.decode(), true);
+        } catch {
+          broken = true;
+        }
+        cancelAnimationFrame(frame);
+        if (reply) render(reply);
+        setBusy(false);
+        const stored = await sync();
+        if (broken && !stored) {
+          fail("network");
+        } else if (reply && !stored) {
+          announce(reply);
+        } else {
+          const last = messages.at(-1);
+          if (last && last.role !== "user") announce(last);
+        }
+        schedulePoll(true);
+      } finally {
+        if (busy) setBusy(false);
+      }
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
+}
+
+boot();

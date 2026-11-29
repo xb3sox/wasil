@@ -48,6 +48,14 @@ jobs:
       - name: 🔀 RTL guard (no physical-direction classes)
         run: pnpm lint:rtl
 
+      - name: 💬 Widget bundle is current and within its 20 KB gzip budget
+        run: |
+          pnpm widget:build
+          git diff --quiet -- apps/web/public/widget.js || {
+            echo "::error file=apps/web/public/widget.js::Out of date with apps/web/widget/src. Run pnpm widget:build and commit the result."
+            exit 1
+          }
+
       - name: 🧹 No starter-kit residue
         run: |
           set +e

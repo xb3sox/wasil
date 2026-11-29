@@ -1,0 +1,81 @@
+export type Lang = "ar" | "en";
+
+/** UI copy shipped inside the bundle. Arabic is written as Arabic, not a word-by-word translation. */
+export const STRINGS = {
+  ar: {
+    open: "افتح المحادثة",
+    close: "إغلاق المحادثة",
+    title: "الدعم",
+    sub: "مساعد ذكي يرد فورًا",
+    greeting: "مرحبًا! كيف أقدر أخدمك اليوم؟",
+    placeholder: "اكتب رسالتك…",
+    input: "رسالتك",
+    send: "إرسال",
+    log: "المحادثة",
+    team: "أحد أعضاء الفريق",
+    handoff: "انضم أحد أعضاء فريقنا، وستظهر ردوده هنا.",
+    offline: "أنت غير متصل الآن. سنعيد الاتصال عند عودة الشبكة.",
+    expired: "انتهت محادثتك السابقة. يمكنك بدء محادثة جديدة.",
+    network: "انقطع الاتصال قبل وصول الرد.",
+    rate: "أرسلت رسائل كثيرة. انتظر قليلًا ثم أعد المحاولة.",
+    unavailable: "المحادثة غير متاحة الآن.",
+    generic: "حدث خطأ. حاول مرة أخرى.",
+    retry: "أعد المحاولة",
+    tooLong: "الرسالة أطول من الحد المسموح.",
+    sources: "المصادر:",
+    powered: "مدعوم من واصل",
+  },
+  en: {
+    open: "Open chat",
+    close: "Close chat",
+    title: "Support",
+    sub: "AI assistant, replies instantly",
+    greeting: "Hi! How can I help you today?",
+    placeholder: "Type a message…",
+    input: "Your message",
+    send: "Send",
+    log: "Conversation",
+    team: "Team member",
+    handoff: "A teammate has joined. Their replies will appear here.",
+    offline: "You are offline. We will reconnect when you are back.",
+    expired: "Your previous conversation ended. You can start a new one.",
+    network: "The connection dropped before the reply arrived.",
+    rate: "Too many messages. Wait a moment and try again.",
+    unavailable: "Chat is unavailable right now.",
+    generic: "Something went wrong. Please try again.",
+    retry: "Try again",
+    tooLong: "This message is over the limit.",
+    sources: "Sources:",
+    powered: "Powered by Wasil",
+  },
+} satisfies Record<Lang, Record<string, string>>;
+
+export type Strings = (typeof STRINGS)["en"];
+
+/** "ar-EG" → "ar"; anything we do not ship copy for → null. */
+export function toLang(value?: string | null): Lang | null {
+  const base = value?.trim().toLowerCase().split(/[-_]/)[0];
+  return base === "ar" || base === "en" ? base : null;
+}
+
+export interface LangSources {
+  /** `data-lang` on the script tag, or `RellumaWidgetConfig.lang`. */
+  configured?: string | null;
+  /** `<html lang>` of the host page. */
+  hostLang?: string | null;
+  /** `navigator.languages`, most preferred first. */
+  browser?: readonly string[];
+}
+
+/** Embed config, else host page language, else the first supported browser language, else Arabic. */
+export function resolveLang(sources: LangSources): Lang {
+  return (
+    toLang(sources.configured) ??
+    toLang(sources.hostLang) ??
+    (sources.browser ?? []).map(toLang).find((lang) => lang !== null) ??
+    "ar"
+  );
+}
+
+export const dirOf = (lang: Lang): "rtl" | "ltr" =>
+  lang === "ar" ? "rtl" : "ltr";

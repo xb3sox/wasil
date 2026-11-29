@@ -1,0 +1,110 @@
+import { expect, test } from "@playwright/test";
+
+import { DashboardPage } from "../pages/dashboard.page";
+
+import type { Page } from "@playwright/test";
+
+/**
+ * The embed contract from the Deploy tab, on a host page with hostile global
+ * CSS. The page is served at the app origin (always allowed for an agent), so
+ * no domain allowlist is needed. The E2E environment has no model provider:
+ * a reply is the deterministic "could not verify" answer, or the widget's
+ * translated error with a retry button. Both are accepted.
+ */
+test("embedded widget opens in Arabic, right-to-left, and answers", async ({
+  page,
+}) => {
+  const runId = Date.now().toString(36);
+  const dashboard = new DashboardPage(page);
+  await dashboard.goto();
+  await dashboard.waitForReady();
+  const slug = await dashboard.createOrganization(`E2E Widget ${runId}`);
+  const origin = new URL(page.url()).origin;
+  const orgId = await organizationId(page, slug);
+
+  try {
+    const created = await page.request.post(
+      `/api/organizations/${orgId}/agents`,
+      {
+        data: { name: "مساعد واصل", slug: `widget-${runId}` },
+        headers: { origin },
+      },
+    );
+    expect(created.status()).toBe(201);
+    const { agent } = (await created.json()) as { agent: { id: string } };
+    const published = await page.request.post(
+      `/api/organizations/${orgId}/agents/${agent.id}/releases`,
+      { data: {}, headers: { origin } },
+    );
+    expect(published.ok()).toBe(true);
+
+    const hostUrl = `${origin}/e2e-widget-host`;
+    await page.route(hostUrl, (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: `<!doctype html><html lang="ar"><head><meta charset="utf-8">
+<style>* { all: unset; font-size: 40px !important; } body { direction: ltr; }</style>
+</head><body><p>Host page</p>
+<script src="/widget.js" data-agent-id="${agent.id}" data-theme="light" defer></script>
+</body></html>`,
+      }),
+    );
+    await page.goto(hostUrl);
+
+    const launcher = page.getByRole("button", { name: "افتح المحادثة" });
+    await expect(launcher).toBeVisible({ timeout: 15_000 });
+    // No custom brand colour: the Wasil teal token, not a server default.
+    await expect(launcher).toHaveCSS("background-color", "rgb(7, 111, 111)");
+    await launcher.click();
+
+    const dialog = page.getByRole("dialog", { name: "مساعد واصل" });
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("#relluma-widget-root .w")).toHaveAttribute(
+      "dir",
+      "rtl",
+    );
+    const input = dialog.getByRole("textbox", { name: "رسالتك" });
+    await expect(input).toBeFocused();
+    // Host CSS does not reach inside the shadow root.
+    await expect(input).toHaveCSS("font-size", "16px");
+
+    await input.fill("ما هي ساعات العمل؟ What are your hours?");
+    await input.press("Enter");
+
+    await expect(dialog.locator(".msg.user")).toContainText("ساعات العمل");
+    const reply = dialog.locator(".msg:not(.user):not(.greet):not(.typing)");
+    const error = dialog.getByRole("alert");
+    await expect(reply.or(error).first()).toBeVisible({ timeout: 30_000 });
+    if (await reply.count()) {
+      await expect(reply.first()).not.toBeEmpty();
+      const stored = await page.evaluate(
+        (id) => localStorage.getItem(`relluma_session_${id}`),
+        agent.id,
+      );
+      expect(stored).toContain("conversationId");
+    } else {
+      await expect(
+        error.getByRole("button", { name: "أعد المحاولة" }),
+      ).toBeVisible();
+    }
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(launcher).toBeFocused();
+  } finally {
+    await page.request
+      .post("/api/auth/organization/delete", {
+        data: { organizationId: orgId },
+        headers: { origin },
+      })
+      .catch(() => undefined);
+  }
+});
+
+const organizationId = async (page: Page, slug: string) => {
+  const list = await page.request.get("/api/auth/organization/list");
+  const orgs = (await list.json()) as { id: string; slug: string }[];
+  const id = orgs.find((org) => org.slug === slug)?.id;
+  expect(id).toBeTruthy();
+  return id ?? "";
+};

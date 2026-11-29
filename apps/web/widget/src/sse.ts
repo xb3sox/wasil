@@ -1,0 +1,38 @@
+/** One event of the AI SDK UI message stream (`data: {...}` lines). */
+export interface StreamEvent {
+  type: string;
+  delta?: unknown;
+  errorText?: unknown;
+}
+
+/**
+ * Incremental SSE parser: feed decoded text chunks as they arrive, then call
+ * with `end = true` once the body is done so a trailing unterminated line is
+ * not lost. Keepalives, comments and non-JSON lines are skipped.
+ */
+export function createSseParser(onEvent: (event: StreamEvent) => void) {
+  let buffer = "";
+  return (chunk: string, end = false) => {
+    buffer += chunk;
+    const lines = buffer.split(/\r?\n/);
+    buffer = end ? "" : (lines.pop() ?? "");
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      try {
+        const event: unknown = JSON.parse(data);
+        if (
+          event !== null &&
+          typeof event === "object" &&
+          "type" in event &&
+          typeof event.type === "string"
+        ) {
+          onEvent(event as StreamEvent);
+        }
+      } catch {
+        // Not JSON: ignore.
+      }
+    }
+  };
+}

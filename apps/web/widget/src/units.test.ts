@@ -1,0 +1,243 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { contrastRatio, textOn, toTheme } from "./color";
+import { dirOf, resolveLang, STRINGS, toLang } from "./i18n";
+import {
+  clearSession,
+  getVisitorId,
+  readSession,
+  SESSION_TTL_MS,
+  writeSession,
+} from "./session";
+import { createSseParser } from "./sse";
+
+import type { KeyValueStore } from "./session";
+import type { StreamEvent } from "./sse";
+
+const memoryStore = (): KeyValueStore & { data: Map<string, string> } => {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => void data.set(k, v),
+    removeItem: (k) => void data.delete(k),
+  };
+};
+
+describe("language and direction", () => {
+  it("prefers the embed config, then the host page, then the browser", () => {
+    expect(resolveLang({ configured: "en", hostLang: "ar" })).toBe("en");
+    expect(resolveLang({ configured: "fr", hostLang: "en-US" })).toBe("en");
+    expect(resolveLang({ hostLang: "", browser: ["fr-FR", "ar-SA"] })).toBe(
+      "ar",
+    );
+    expect(resolveLang({ hostLang: "de", browser: ["en-GB"] })).toBe("en");
+  });
+
+  it("defaults to Arabic", () => {
+    expect(resolveLang({})).toBe("ar");
+    expect(resolveLang({ hostLang: "fr", browser: ["de"] })).toBe("ar");
+  });
+
+  it("normalises region tags and maps direction", () => {
+    expect(toLang(" AR_eg ")).toBe("ar");
+    expect(toLang("english")).toBeNull();
+    expect(dirOf("ar")).toBe("rtl");
+    expect(dirOf("en")).toBe("ltr");
+  });
+
+  it("ships the same keys in both languages", () => {
+    expect(Object.keys(STRINGS.ar).toSorted()).toEqual(
+      Object.keys(STRINGS.en).toSorted(),
+    );
+  });
+});
+
+describe("theme and contrast", () => {
+  it("accepts only light, dark or auto", () => {
+    expect(toTheme("dark")).toBe("dark");
+    expect(toTheme("DARK")).toBe("auto");
+    expect(toTheme(undefined)).toBe("auto");
+  });
+
+  it("meets AA for every default text pair in both themes", () => {
+    const pairs = {
+      light: [
+        ["#171f28", "#fafaf7"],
+        ["#171f28", "#e7f8f5"],
+        ["#171f28", "#ddf2ed"],
+        ["#fbfaf6", "#076f6f"],
+        ["#5e6771", "#ffffff"],
+        ["#5e6771", "#e7f8f5"],
+        ["#004444", "#ddf2ed"],
+        ["#975800", "#ffffff"],
+        ["#c9302d", "#ffffff"],
+      ],
+      dark: [
+        ["#ecebe7", "#0d131a"],
+        ["#ecebe7", "#0e2626"],
+        ["#ecebe7", "#163333"],
+        ["#01151b", "#4eb9ad"],
+        ["#9299a1", "#151c24"],
+        ["#9299a1", "#0e2626"],
+        ["#b3e3dc", "#163333"],
+        ["#dea143", "#151c24"],
+        ["#ea6a64", "#151c24"],
+      ],
+    };
+    for (const list of Object.values(pairs)) {
+      for (const [fg, bg] of list) {
+        expect(contrastRatio(fg ?? "", bg ?? "")).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("keeps the CSS tokens in sync with the tested values", () => {
+    const css = readFileSync(new URL("styles.css", import.meta.url), "utf8");
+    for (const hex of ["#076f6f", "#fbfaf6", "#4eb9ad", "#01151b", "#e7f8f5"]) {
+      expect(css).toContain(hex);
+    }
+  });
+
+  it("picks a readable text colour for a custom brand", () => {
+    for (const brand of ["#2563eb", "#facc15", "#000000", "#ffffff"]) {
+      expect(contrastRatio(textOn(brand), brand)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe("styles", () => {
+  it("uses logical properties only and px, never rem", () => {
+    const css = readFileSync(
+      new URL("styles.css", import.meta.url),
+      "utf8",
+    ).replaceAll(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toMatch(
+      /(?:^|[\s;{])(?:left|right|margin-(?:left|right)|padding-(?:left|right)|border-(?:left|right)[\w-]*)\s*:/,
+    );
+    expect(css).not.toMatch(/text-align:\s*(?:left|right)|float:/);
+    expect(css).not.toMatch(/\d+(?:\.\d+)?rem\b/);
+  });
+});
+
+describe("session storage", () => {
+  const now = 1_700_000_000_000;
+
+  it("round-trips a session", () => {
+    const store = memoryStore();
+    writeSession(store, "agt", { conversationId: "c1", token: "v:sig" }, now);
+    expect(readSession(store, "agt", now + 1000)).toEqual({
+      conversationId: "c1",
+      token: "v:sig",
+      savedAt: now,
+    });
+    expect(readSession(store, "other", now)).toBeNull();
+  });
+
+  it("expires idle sessions and clears them", () => {
+    const store = memoryStore();
+    writeSession(store, "agt", { conversationId: "c1", token: "t" }, now);
+    expect(readSession(store, "agt", now + SESSION_TTL_MS)).toBeNull();
+    expect(store.data.size).toBe(0);
+  });
+
+  it("clears malformed or future-dated entries", () => {
+    const store = memoryStore();
+    store.setItem("relluma_session_agt", "{not json");
+    expect(readSession(store, "agt", now)).toBeNull();
+    store.setItem(
+      "relluma_session_agt",
+      JSON.stringify({ conversationId: "c", token: "t", savedAt: now + 5 }),
+    );
+    expect(readSession(store, "agt", now)).toBeNull();
+    expect(store.data.size).toBe(0);
+  });
+
+  it("migrates the pre-v2 two-key format", () => {
+    const store = memoryStore();
+    store.setItem("relluma_conv_agt", "c9");
+    store.setItem("relluma_tok_agt", "vis_1:sig");
+    expect(readSession(store, "agt", now)?.conversationId).toBe("c9");
+    expect(store.data.has("relluma_conv_agt")).toBe(false);
+    expect(store.data.has("relluma_session_agt")).toBe(true);
+  });
+
+  it("clears on server rejection and survives blocked storage", () => {
+    const store = memoryStore();
+    writeSession(store, "agt", { conversationId: "c1", token: "t" }, now);
+    clearSession(store, "agt");
+    expect(readSession(store, "agt", now)).toBeNull();
+
+    const blocked: KeyValueStore = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+      removeItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    expect(readSession(blocked, "agt", now)).toBeNull();
+    expect(
+      writeSession(blocked, "agt", { conversationId: "c", token: "t" }, now),
+    ).toMatchObject({ conversationId: "c" });
+    expect(readSession(null, "agt", now)).toBeNull();
+  });
+
+  it("refuses ids the server would reject", () => {
+    expect(
+      writeSession(
+        memoryStore(),
+        "agt",
+        { conversationId: "", token: "t" },
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps a stable visitor id per agent", () => {
+    const store = memoryStore();
+    const id = getVisitorId(store, "agt", () => "abcdef0123456789");
+    expect(id).toBe("vis_abcdef0123456789");
+    expect(getVisitorId(store, "agt", () => "ffffffffffffffff")).toBe(id);
+  });
+});
+
+const collect = () => {
+  const events: StreamEvent[] = [];
+  return { events, parse: createSseParser((e) => events.push(e)) };
+};
+describe("stream parser", () => {
+  it("parses AI SDK UI message stream events split across chunks", () => {
+    const { events, parse } = collect();
+    parse('data: {"type":"start"}\n\ndata: {"type":"text-de');
+    parse('lta","id":"t","delta":"مرحبا "}\n\n');
+    parse('data: {"type":"text-delta","id":"t","delta":"world"}\r\n\r\n');
+    parse("data: [DONE]\n\n", true);
+    expect(events.map((e) => e.type)).toEqual([
+      "start",
+      "text-delta",
+      "text-delta",
+    ]);
+    expect(events.map((e) => e.delta).join("")).toBe("مرحبا world");
+  });
+
+  it("skips keepalives, comments and garbage", () => {
+    const { events, parse } = collect();
+    parse(
+      ': ping\n\ndata:\n\ndata: not-json\n\ndata: 42\n\ndata: {"no":"type"}\n\n',
+    );
+    expect(events).toEqual([]);
+  });
+
+  it("flushes a final line without a trailing newline", () => {
+    const { events, parse } = collect();
+    parse('data: {"type":"error","errorText":"boom"}');
+    expect(events).toEqual([]);
+    parse("", true);
+    expect(events).toEqual([{ type: "error", errorText: "boom" }]);
+  });
+});
