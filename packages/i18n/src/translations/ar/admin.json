@@ -104,7 +104,7 @@
     "cannotDeleteUsers": "لا تملك صلاحية حذف المستخدمين.",
     "cannotListUsersSessions": "لا تملك صلاحية عرض جلسات المستخدمين.",
     "cannotBanUsers": "لا تملك صلاحية حظر المستخدمين.",
-    "cannotImpersonateUsers": "لا تملك صلاحية انتحال دخول المستخدمين.",
+    "cannotImpersonateUsers": "لا تملك صلاحية تسجيل الدخول نيابةً عن المستخدمين.",
     "cannotRevokeUsersSessions": "لا تملك صلاحية إلغاء جلسات المستخدمين.",
     "cannotSetUsersPassword": "لا تملك صلاحية تعيين كلمات مرور المستخدمين.",
     "cannotSetUsersEmail": "لا تملك صلاحية تعيين البريد الإلكتروني للمستخدمين.",

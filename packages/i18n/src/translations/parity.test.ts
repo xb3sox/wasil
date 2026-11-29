@@ -15,24 +15,27 @@ const read = (locale: string, namespace: string): Tree =>
     readFileSync(join(ROOT, locale, `${namespace}.json`), "utf8"),
   ) as Tree;
 
-/** Flattens a tree to `path -> value`, merging plural variants into one key. */
+const PLURAL_FORMS = ["zero", "one", "two", "few", "many", "other"];
+
+/** `path -> { form -> value }`; non-plural keys use the form "". */
 const flatten = (
   tree: Tree,
   prefix = "",
-  out = new Map<string, string[]>(),
+  out = new Map<string, Record<string, string>>(),
 ) => {
   for (const [key, value] of Object.entries(tree)) {
-    if (typeof value === "string") {
-      const path = `${prefix}${key.replace(PLURAL_SUFFIX, "")}`;
-      out.set(path, [...(out.get(path) ?? []), value]);
-    } else {
+    if (typeof value !== "string") {
       flatten(value, `${prefix}${key}.`, out);
+      continue;
     }
+    const form = key.match(PLURAL_SUFFIX)?.[1] ?? "";
+    const path = `${prefix}${key.replace(PLURAL_SUFFIX, "")}`;
+    out.set(path, { ...out.get(path), [form]: value });
   }
   return out;
 };
 
-/** Interpolation variables and rich-text tags used across all plural forms. */
+/** Interpolation variables and rich-text tags used in the given strings. */
 const tokens = (values: string[]) =>
   [
     ...new Set(
@@ -62,18 +65,36 @@ describe("translation parity (en vs ar)", () => {
       expect([...ar.keys()].sort()).toEqual([...en.keys()].sort());
     });
 
-    it("keeps interpolation placeholders and rich-text tags", () => {
-      for (const [key, values] of en) {
-        expect({ key, tokens: tokens(ar.get(key) ?? []) }).toEqual({
+    it("keeps placeholders and rich-text tags", () => {
+      for (const [key, forms] of en) {
+        const arForms = ar.get(key) ?? {};
+        // Non-plural keys and the `other` form always carry every token;
+        // the other plural forms may spell a count out in words.
+        const required = forms.other ?? forms[""];
+        const arRequired = arForms.other ?? arForms[""];
+        expect({ key, tokens: tokens([arRequired ?? ""]) }).toEqual({
           key,
-          tokens: tokens(values),
+          tokens: tokens([required ?? ""]),
+        });
+      }
+    });
+
+    it("defines all six Arabic plural forms wherever en is plural", () => {
+      for (const [key, forms] of en) {
+        if (!("other" in forms)) continue;
+        expect({ key, forms: Object.keys(ar.get(key) ?? {}).sort() }).toEqual({
+          key,
+          forms: [...PLURAL_FORMS].sort(),
         });
       }
     });
 
     it("has no empty Arabic values", () => {
-      for (const [key, values] of ar) {
-        expect({ key, empty: values.some((v) => v.trim() === "") }).toEqual({
+      for (const [key, forms] of ar) {
+        expect({
+          key,
+          empty: Object.values(forms).some((v) => v.trim() === ""),
+        }).toEqual({
           key,
           empty: false,
         });
