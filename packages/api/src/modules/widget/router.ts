@@ -33,6 +33,7 @@ import {
   executeConversationEscalation,
   executeGroundedChatTurn,
   getEnrichedConversationMessages,
+  incomingMessageSchema,
   messageFeedbackInputSchema,
   publicIncomingMessageSchema,
   submitMessageFeedback,
@@ -43,8 +44,25 @@ const widgetChatStreamSchema = z.object({
   conversationId: z.string().min(1).max(128).optional(),
   visitorId: z.string().min(1).max(128).optional(),
   channel: z.enum(["widget", "hosted"]).default("widget"),
-  // History comes from the server-stored conversation, never the client.
-  messages: z.array(publicIncomingMessageSchema).length(1),
+  // Legacy clients may still send the full transcript. History comes from the
+  // server-stored conversation, so only the final user turn is kept.
+  messages: z
+    .array(incomingMessageSchema)
+    .min(1)
+    .max(50)
+    .transform((msgs, ctx) => {
+      const latest = publicIncomingMessageSchema.safeParse(msgs.at(-1));
+      if (!latest.success) {
+        ctx.addIssue({
+          code: "custom",
+          path: [msgs.length - 1],
+          message:
+            "The last message must be a user message within the size limit",
+        });
+        return z.NEVER;
+      }
+      return [latest.data];
+    }),
   attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
 });
 

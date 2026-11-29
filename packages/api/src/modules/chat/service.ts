@@ -38,12 +38,7 @@ import {
   createStaticStreamResponse,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
-import {
-  buildGroundedSystemPrompt,
-  DEFAULT_PROMPT_TOKEN_BUDGET,
-  escapeXmlText,
-  fitHistoryToTokenBudget,
-} from "./prompt-builder";
+import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
@@ -1096,12 +1091,7 @@ export async function executeGroundedChatTurn(input: {
     maxTokens: activeVersion?.maxTokens ?? 1000,
     systemInstructions,
     messages: [
-      ...fitHistoryToTokenBudget({
-        systemPrompt: systemInstructions,
-        history: priorHistory,
-        latestMessage: userMessageWithAttachments,
-        budget: env.CHAT_PROMPT_TOKEN_BUDGET ?? DEFAULT_PROMPT_TOKEN_BUDGET,
-      }),
+      ...priorHistory,
       { role: "user", content: userMessageWithAttachments },
     ],
     abortSignal: input.abortSignal,
