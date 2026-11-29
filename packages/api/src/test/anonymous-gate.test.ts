@@ -114,7 +114,7 @@ describe("anonymous gate (integration, plugin off)", () => {
       const res = await appRouter.request(`${ORIGIN}${path}`, {
         headers: { cookie, origin: ORIGIN },
       });
-      expect(res.status, path).toBe(403);
+      expect(`${path} ${res.status}`).toBe(`${path} 403`);
     }
   }, 30_000);
 
