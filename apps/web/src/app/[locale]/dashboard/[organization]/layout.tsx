@@ -187,7 +187,11 @@ async function AuthenticatedOrgSidebar({
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <DashboardSidebar user={user} menu={items} />
+      <DashboardSidebar
+        user={user}
+        menu={items}
+        organization={activeOrganization}
+      />
     </HydrationBoundary>
   );
 }

@@ -103,8 +103,11 @@ export const documentChunk = pgTable(
     pageNumber: integer(),
     heading: text(),
     embedding: vector({ dimensions: 1536 }).notNull(),
+    // Arabic-normalised `simple` vector plus English stems of the Latin
+    // text. kb_search_document() is defined in migration 0033 and must stay
+    // in step with kb_search_query(), which builds the query side.
     fts: tsvector().generatedAlwaysAs(
-      (): SQL => sql`to_tsvector('english', content)`,
+      (): SQL => sql`kb_search_document(content)`,
     ),
     createdAt: timestamp().notNull().defaultNow(),
   },

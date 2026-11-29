@@ -69,7 +69,8 @@ In addition to CI pipeline gates, Phase 1 deliverables must satisfy the followin
 - **Faithfulness / Grounding Score:** >= **0.95** measured via automated Ragas / test suite on standard Q&A ground-truth eval set.
 - **Citation Validity:** Exactly **100%** of emitted citations must correspond to valid, chunk-verified IDs present in the retrieved context payload.
 - **Hallucinated Citations:** Exactly **0%** fabricated citations or phantom URLs.
-- **Refusal Precision:** **100%** refusal rate on ungrounded, adversarial, or out-of-domain questions when cosine similarity falls below the calibrated threshold (`0.65`).
+- **Refusal Precision:** **100%** refusal rate on ungrounded, adversarial, or out-of-domain questions when no retrieved chunk reaches the calibrated dense cosine threshold (`0.25`, `DEFAULT_CALIBRATED_THRESHOLD`). The value is chosen on the Arabic set (`docs/fixtures/README.md`): 0.25 keeps unanswerable false positives at 0% (Arabic) / 7% (English v0) with the offline embedder; 0.65 would refuse every Arabic and most English answerable questions. Recalibrate with the production embedding model.
+- **Arabic Retrieval Gate:** `packages/api/src/test/arabic-retrieval-eval.test.ts` fails if recall@5 or MRR on `golden-set-ar-v1` drops below the floors recorded in `docs/fixtures/README.md`, or if the English golden set regresses.
 - **Context-Aware Retrieval Benchmark Gate:** Context-aware chunking requires >= **15% NDCG@10 improvement** and retrieval p95 < **200ms** before replacing baseline chunking.
 
 ### 3. Latency Gates (p95 at Staging Load)

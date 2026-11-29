@@ -33,15 +33,17 @@ import { useMenu } from "./use-menu";
 
 import type { Menu } from "./types";
 import type { User } from "@workspace/auth";
+import type { AccountSwitcherOrganization } from "~/modules/organization/account-switcher";
 
 interface DashboardSidebarProps {
   readonly header?: React.ReactNode;
   readonly user: User;
   readonly menu: Menu;
+  readonly organization?: AccountSwitcherOrganization;
 }
 
 export const DashboardSidebar = memo<DashboardSidebarProps>(
-  ({ header, user, menu }) => {
+  ({ header, user, menu, organization }) => {
     const { t, i18n } = useTranslation("common");
     const { setOpenMobile } = useSidebar();
     const {
@@ -60,7 +62,9 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
         className="top-(--banner-height,0px) h-[calc(100svh-var(--banner-height,0px))]"
       >
         <SidebarHeader>
-          {header ?? <AccountSwitcher user={user} />}
+          {header ?? (
+            <AccountSwitcher user={user} organization={organization} />
+          )}
         </SidebarHeader>
 
         <div className="relative h-full overflow-clip">

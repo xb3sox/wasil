@@ -12,8 +12,9 @@ export const fillPasswordWhenHydrated = async (
   page: Page,
   field: Locator,
   value: string,
+  toggleName: string | RegExp = "Show password",
 ) => {
-  const toggle = page.getByRole("button", { name: "Show password" });
+  const toggle = page.getByRole("button", { name: toggleName });
   await expect(async () => {
     await field.fill(value);
     await expect(toggle).toBeEnabled({ timeout: 1_000 });

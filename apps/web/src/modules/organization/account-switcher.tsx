@@ -39,194 +39,212 @@ import { useActiveOrganization } from "./hooks/use-active-organization";
 
 import type { User } from "@workspace/auth";
 
-interface AccountSwitcherProps {
-  readonly user: User;
+export interface AccountSwitcherOrganization {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly logo?: string | null;
 }
 
-export const AccountSwitcher = memo<AccountSwitcherProps>(({ user }) => {
-  const { t } = useTranslation(["common", "auth", "billing", "organization"]);
-  const { isMobile } = useSidebar();
-  const router = useRouter();
+interface AccountSwitcherProps {
+  readonly user: User;
+  /**
+   * The organization the server already resolved. The query cache can be
+   * empty on the server render and filled on the first client render
+   * (whichever consumer creates the query first wins), so the avatar and plan
+   * must not depend on it alone.
+   */
+  readonly organization?: AccountSwitcherOrganization;
+}
 
-  const [open, setOpen] = useState(false);
-  const [createOrganizationOpen, setCreateOrganizationOpen] = useState(false);
+export const AccountSwitcher = memo<AccountSwitcherProps>(
+  ({ user, organization: serverOrganization }) => {
+    const { t } = useTranslation(["common", "auth", "billing", "organization"]);
+    const { isMobile } = useSidebar();
+    const router = useRouter();
 
-  const { data: organizations } = authClient.useListOrganizations();
-  const { activeOrganization } = useActiveOrganization();
+    const [open, setOpen] = useState(false);
+    const [createOrganizationOpen, setCreateOrganizationOpen] = useState(false);
 
-  const referenceId = activeOrganization?.id ?? user.id;
-  const summary = useQuery(billing.queries.summary.get(referenceId));
-  const activePlan = getActivePlan(summary.data);
+    const { data: organizations } = authClient.useListOrganizations();
+    const { activeOrganization: queriedOrganization } = useActiveOrganization();
+    const activeOrganization = queriedOrganization ?? serverOrganization;
 
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <Popover open={open} onOpenChange={setOpen} modal>
-          <PopoverTrigger
-            render={
-              <SidebarMenuButton
-                size="lg"
-                className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground"
-              >
-                <Avatar className="size-8">
-                  {activeOrganization ? (
-                    <>
-                      <AvatarImage
-                        src={activeOrganization.logo ?? undefined}
-                        alt={activeOrganization.name}
-                      />
-                      <AvatarFallback>
-                        <span className="text-muted-foreground text-sm uppercase">
-                          {activeOrganization.name.charAt(0)}
-                        </span>
-                      </AvatarFallback>
-                    </>
-                  ) : (
-                    <>
-                      <AvatarImage
-                        src={user.image ?? undefined}
-                        alt={user.name}
-                      />
-                      <AvatarFallback>
-                        <Icons.UserRound className="w-5" />
-                      </AvatarFallback>
-                    </>
-                  )}
-                </Avatar>
+    const referenceId = activeOrganization?.id ?? user.id;
+    const summary = useQuery(billing.queries.summary.get(referenceId));
+    const activePlan = getActivePlan(summary.data);
 
-                <div className="grid flex-1 text-start text-sm leading-tight">
-                  <span className="truncate font-medium">
-                    {activeOrganization
-                      ? activeOrganization.name
-                      : t("account.personal")}
-                  </span>
-                  {summary.isPending ? (
-                    <Skeleton className="mt-1 h-3 w-20" />
-                  ) : (
-                    <span className="text-muted-foreground truncate text-xs capitalize">
-                      {t(`plan.${activePlan}.name`)}
-                    </span>
-                  )}
-                </div>
-
-                <Icons.ChevronsUpDown className="ms-auto" />
-              </SidebarMenuButton>
-            }
-          />
-
-          <PopoverContent
-            className="w-60 rounded-lg p-0"
-            align="start"
-            side={isMobile ? "bottom" : "right"}
-            sideOffset={4}
-          >
-            <Command
-              defaultValue={activeOrganization?.slug ?? "personal-account"}
-            >
-              <CommandInput placeholder={`${t("search")}...`} autoFocus />
-              <CommandList>
-                <CommandGroup>
-                  <CommandItem
-                    asChild
-                    value="personal-account"
-                    className="p-2"
-                    onSelect={() => {
-                      setOpen(false);
-                      router.replace(pathsConfig.dashboard.user.index);
-                    }}
-                  >
-                    <TurboLink href={pathsConfig.dashboard.user.index}>
-                      <Avatar className="size-6">
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <Popover open={open} onOpenChange={setOpen} modal>
+            <PopoverTrigger
+              render={
+                <SidebarMenuButton
+                  size="lg"
+                  className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground"
+                >
+                  <Avatar className="size-8">
+                    {activeOrganization ? (
+                      <>
+                        <AvatarImage
+                          src={activeOrganization.logo ?? undefined}
+                          alt={activeOrganization.name}
+                        />
+                        <AvatarFallback>
+                          <span className="text-muted-foreground text-sm uppercase">
+                            {activeOrganization.name.charAt(0)}
+                          </span>
+                        </AvatarFallback>
+                      </>
+                    ) : (
+                      <>
                         <AvatarImage
                           src={user.image ?? undefined}
                           alt={user.name}
                         />
                         <AvatarFallback>
-                          <Icons.UserRound className="size-3.5" />
+                          <Icons.UserRound className="w-5" />
                         </AvatarFallback>
-                      </Avatar>
-                      {t("account.personal")}
-                      {!activeOrganization && (
-                        <Icons.Check className="ms-auto" />
-                      )}
-                    </TurboLink>
-                  </CommandItem>
-                </CommandGroup>
-                <CommandSeparator />
-                {organizations && organizations.length > 0 && (
-                  <>
-                    <CommandGroup
-                      heading={`${t("organizations")} (${organizations.length})`}
+                      </>
+                    )}
+                  </Avatar>
+
+                  <div className="grid flex-1 text-start text-sm leading-tight">
+                    <span className="truncate font-medium">
+                      {activeOrganization
+                        ? activeOrganization.name
+                        : t("account.personal")}
+                    </span>
+                    {summary.isPending ? (
+                      <Skeleton className="mt-1 h-3 w-20" />
+                    ) : (
+                      <span className="text-muted-foreground truncate text-xs capitalize">
+                        {t(`plan.${activePlan}.name`)}
+                      </span>
+                    )}
+                  </div>
+
+                  <Icons.ChevronsUpDown className="ms-auto" />
+                </SidebarMenuButton>
+              }
+            />
+
+            <PopoverContent
+              className="w-60 rounded-lg p-0"
+              align="start"
+              side={isMobile ? "bottom" : "right"}
+              sideOffset={4}
+            >
+              <Command
+                defaultValue={activeOrganization?.slug ?? "personal-account"}
+              >
+                <CommandInput placeholder={`${t("search")}...`} autoFocus />
+                <CommandList>
+                  <CommandGroup>
+                    <CommandItem
+                      asChild
+                      value="personal-account"
+                      className="p-2"
+                      onSelect={() => {
+                        setOpen(false);
+                        router.replace(pathsConfig.dashboard.user.index);
+                      }}
                     >
-                      {organizations.map((organization) => (
-                        <CommandItem
-                          asChild
-                          value={organization.slug}
-                          key={organization.id}
-                          className="p-2"
-                          onSelect={() => {
-                            router.replace(
-                              pathsConfig.dashboard.organization(
-                                organization.slug,
-                              ).index,
-                            );
-                          }}
-                        >
-                          <TurboLink
-                            href={
-                              pathsConfig.dashboard.organization(
-                                organization.slug,
-                              ).index
-                            }
-                            className="leading-tight"
+                      <TurboLink href={pathsConfig.dashboard.user.index}>
+                        <Avatar className="size-6">
+                          <AvatarImage
+                            src={user.image ?? undefined}
+                            alt={user.name}
+                          />
+                          <AvatarFallback>
+                            <Icons.UserRound className="size-3.5" />
+                          </AvatarFallback>
+                        </Avatar>
+                        {t("account.personal")}
+                        {!activeOrganization && (
+                          <Icons.Check className="ms-auto" />
+                        )}
+                      </TurboLink>
+                    </CommandItem>
+                  </CommandGroup>
+                  <CommandSeparator />
+                  {organizations && organizations.length > 0 && (
+                    <>
+                      <CommandGroup
+                        heading={`${t("organizations")} (${organizations.length})`}
+                      >
+                        {organizations.map((organization) => (
+                          <CommandItem
+                            asChild
+                            value={organization.slug}
+                            key={organization.id}
+                            className="p-2"
+                            onSelect={() => {
+                              router.replace(
+                                pathsConfig.dashboard.organization(
+                                  organization.slug,
+                                ).index,
+                              );
+                            }}
                           >
-                            <Avatar className="size-6">
-                              <AvatarImage
-                                src={organization.logo ?? undefined}
-                                alt={organization.name}
-                              />
-                              <AvatarFallback>
-                                <span className="text-muted-foreground text-sm uppercase">
-                                  {organization.name.charAt(0)}
-                                </span>
-                              </AvatarFallback>
-                            </Avatar>
-                            {organization.name}
+                            <TurboLink
+                              href={
+                                pathsConfig.dashboard.organization(
+                                  organization.slug,
+                                ).index
+                              }
+                              className="leading-tight"
+                            >
+                              <Avatar className="size-6">
+                                <AvatarImage
+                                  src={organization.logo ?? undefined}
+                                  alt={organization.name}
+                                />
+                                <AvatarFallback>
+                                  <span className="text-muted-foreground text-sm uppercase">
+                                    {organization.name.charAt(0)}
+                                  </span>
+                                </AvatarFallback>
+                              </Avatar>
+                              {organization.name}
 
-                            {activeOrganization?.slug === organization.slug && (
-                              <Icons.Check className="ms-auto" />
-                            )}
-                          </TurboLink>
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                    <CommandSeparator />
-                  </>
-                )}
+                              {activeOrganization?.slug ===
+                                organization.slug && (
+                                <Icons.Check className="ms-auto" />
+                              )}
+                            </TurboLink>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                      <CommandSeparator />
+                    </>
+                  )}
 
-                <CommandGroup forceMount>
-                  <CommandItem
-                    className="p-2"
-                    onSelect={() => setCreateOrganizationOpen(true)}
-                  >
-                    <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
-                      <Icons.Plus className="size-4" />
-                    </div>
-                    {t("create.cta")}
-                  </CommandItem>
-                </CommandGroup>
-              </CommandList>
-            </Command>
-          </PopoverContent>
-        </Popover>
+                  <CommandGroup forceMount>
+                    <CommandItem
+                      className="p-2"
+                      onSelect={() => setCreateOrganizationOpen(true)}
+                    >
+                      <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
+                        <Icons.Plus className="size-4" />
+                      </div>
+                      {t("create.cta")}
+                    </CommandItem>
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
 
-        <CreateOrganizationModal
-          open={createOrganizationOpen}
-          onOpenChange={setCreateOrganizationOpen}
-        />
-      </SidebarMenuItem>
-    </SidebarMenu>
-  );
-});
+          <CreateOrganizationModal
+            open={createOrganizationOpen}
+            onOpenChange={setCreateOrganizationOpen}
+          />
+        </SidebarMenuItem>
+      </SidebarMenu>
+    );
+  },
+);
 
 AccountSwitcher.displayName = "AccountSwitcher";
