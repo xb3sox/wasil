@@ -28,23 +28,6 @@ import { ThreadHeader } from "./thread-header";
 import type { InboxMessage } from "../lib/types";
 
 const STICK_TO_BOTTOM_PX = 96;
-const LATEST_TOLERANCE_MS = 2000;
-
-/**
- * The detail poll can see a new visitor message before the messages poll does.
- * Only mark read once the newest loaded message is (about) the conversation's
- * last activity, so unread is never cleared for a message not yet on screen.
- */
-function showsLatest(
-  lastMessageAt: string,
-  newestMessageAt: string | undefined,
-) {
-  if (!newestMessageAt) return false;
-  return (
-    new Date(lastMessageAt).getTime() - new Date(newestMessageAt).getTime() <
-    LATEST_TOLERANCE_MS
-  );
-}
 
 export function Thread({
   organizationId,
@@ -106,8 +89,9 @@ export function Thread({
       !messagesQuery.isSuccess ||
       messagesQuery.isFetching ||
       unread === lastReadAttempt.current ||
-      !conversation ||
-      !showsLatest(conversation.lastMessageAt, messages.at(-1)?.createdAt)
+      // The messages must have been fetched after the poll that reported the
+      // unread count, so the newest message is already on screen.
+      messagesQuery.dataUpdatedAt < conversationQuery.dataUpdatedAt
     ) {
       return;
     }
@@ -117,8 +101,8 @@ export function Thread({
     unread,
     messagesQuery.isSuccess,
     messagesQuery.isFetching,
-    conversation,
-    messages,
+    messagesQuery.dataUpdatedAt,
+    conversationQuery.dataUpdatedAt,
     markRead,
     organizationId,
     conversationId,
