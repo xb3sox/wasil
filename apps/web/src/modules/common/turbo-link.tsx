@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 
-import { config, getPathname, isLocaleSupported } from "@workspace/i18n";
+import {
+  getPathname,
+  hasLocalePrefix,
+  isLocaleSupported,
+} from "@workspace/i18n";
 
 import type { LinkProps } from "next/link";
 import type { AnchorHTMLAttributes } from "react";
@@ -25,9 +29,7 @@ export const TurboLink = (props: TurboLinkProps) => {
     !rawHref.startsWith("/api") &&
     locale &&
     isLocaleSupported(locale) &&
-    !config.locales.some(
-      (l) => rawHref === `/${l}` || rawHref.startsWith(`/${l}/`),
-    )
+    !hasLocalePrefix(rawHref)
       ? getPathname({ locale, path: rawHref })
       : rawHref;
 

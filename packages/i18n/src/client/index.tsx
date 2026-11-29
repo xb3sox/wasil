@@ -219,7 +219,9 @@ export const I18nProvider = ({
     if (isBrowser) {
       client = instance;
     }
-    z.config(getValidationLocale(instance.language)());
+    if (isBrowser) {
+      z.config(getValidationLocale(instance.language)());
+    }
     return instance;
   });
 
@@ -244,8 +246,12 @@ export const I18nProvider = ({
     return null;
   }
 
-  z.config(getValidationLocale(i18nClient.language)());
-  dayjs.locale(locale);
+  // zod/dayjs locales are process-wide; never write them from an SSR render,
+  // where overlapping requests would pick up each other's language.
+  if (typeof window !== "undefined") {
+    z.config(getValidationLocale(i18nClient.language)());
+    dayjs.locale(locale);
+  }
 
   return <I18nextProvider i18n={i18nClient}>{children}</I18nextProvider>;
 };

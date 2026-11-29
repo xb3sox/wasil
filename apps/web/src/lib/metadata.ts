@@ -66,7 +66,7 @@ export const getMetadata =
     // Every locale is its own indexable URL: self-canonical plus hreflang.
     const localized = (l: string) =>
       canonical &&
-      `${appConfig.url}${getPathname({ locale: l, path: canonical })}`;
+      `${appConfig.url.replace(/\/+$/, "")}${getPathname({ locale: l, path: canonical })}`;
 
     const common = {
       ...(title && {

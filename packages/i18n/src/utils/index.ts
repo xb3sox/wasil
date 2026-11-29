@@ -62,6 +62,11 @@ export const loadLocaleResources = async (
 export const getValidationLocale = (locale?: string) =>
   locale && isLocaleSupported(locale) ? z.locales[locale] : z.locales.en;
 
+const LOCALE_PREFIX = () =>
+  new RegExp(`^/(${config.locales.join("|")})(?=[/?#]|$)`);
+
+export const hasLocalePrefix = (path: string) => LOCALE_PREFIX().test(path);
+
 /** Every locale is prefixed (`/ar/...`, `/en/...`): one indexable URL per language. */
 export const getPathname = ({
   locale,
@@ -70,13 +75,8 @@ export const getPathname = ({
   locale: string;
   path: string;
 }) => {
-  const pathname = path.replace(
-    new RegExp(`^/(${config.locales.join("|")})(?=/|$)`),
-    "",
-  );
+  const rest = path.replace(LOCALE_PREFIX(), "");
+  const tail = /^[/?#]/.test(rest) || rest === "" ? rest : `/${rest}`;
 
-  return `/${locale}${pathname.startsWith("/") ? pathname : `/${pathname}`}`.replace(
-    /\/$/,
-    "",
-  );
+  return `/${locale}${tail === "/" ? "" : tail}`;
 };
