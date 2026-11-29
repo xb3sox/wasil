@@ -84,6 +84,16 @@ describe("Issue #57: directive scrubber", () => {
     expect(scrubDirectives("Hi [[ LEAD]] Ahmed | 0501234567\nBye")).toBe(
       "Hi Bye",
     );
+    // Swallowed, but never acted on: only exact tokens are directives.
+    expect(
+      parseDirectives("Hi [[ LEAD]] Ahmed | 0501234567", TZ).lead,
+    ).toBeUndefined();
+    const spacedStream = createDirectiveScrubber();
+    expect(
+      spacedStream.feed("[[ ") +
+        spacedStream.feed("LEAD]] x") +
+        spacedStream.flush(),
+    ).toBe("");
     expect(scrubDirectives("Hi [[LEAD ]] Ahmed\nBye")).toBe("Hi Bye");
     expect(
       scrubDirectives(`Hi [[ESCALATE:${"X".repeat(80)}]] secret\nBye`),

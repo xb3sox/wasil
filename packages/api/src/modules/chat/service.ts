@@ -1189,13 +1189,13 @@ export async function executeGroundedChatTurn(input: {
   // Contact details, booking and handoff requests have no knowledge answer,
   // but the model must see them to acknowledge and emit the directive.
   // Grounding rule 4 still governs any factual claim.
-  // Recent visitor turns count too: "book a cleaning" then "tomorrow at 4".
+  // The last 3 visitor turns count: "book a cleaning" then "tomorrow at 4".
   const directiveTurn =
     refusal.reason === "no_grounded_chunks" &&
     [
       ...priorHistory
         .filter((m) => m.role === "user")
-        .slice(-3)
+        .slice(-2)
         .map((m) => m.content),
       latestUserMessage.content,
     ].some((text) => isDirectiveTurn(text));

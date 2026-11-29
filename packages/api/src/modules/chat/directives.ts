@@ -58,6 +58,8 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
   let buf = "";
   // Inside a directive line: swallowing to end of line.
   let dropping: { token: string; payload: string } | null = null;
+  // The held "[[" had spaces after it: whatever it becomes is malformed.
+  let spacedToken = false;
 
   const endDirective = () => {
     // Malformed directive lines (empty token) are swallowed, never acted on.
@@ -95,7 +97,11 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
       out += buf.slice(0, idx);
       // Spaces right after "[[" never count toward the token window, so
       // "[[      LEAD]]" is classified like "[[LEAD]]" however long the gap.
-      buf = `[[${buf.slice(idx + 2).replace(/^[ \t]+/, "")}`;
+      // A spaced token is never a valid directive, only a malformed one.
+      const rest = buf.slice(idx + 2);
+      const trimmed = rest.replace(/^[ \t]+/, "");
+      if (trimmed.length !== rest.length) spacedToken = true;
+      buf = `[[${trimmed}`;
       const window = buf.slice(0, MAX_TOKEN_LENGTH);
       const close = window.indexOf("]]", 2);
       const newline = window.indexOf("\n");
@@ -108,8 +114,17 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
         2,
         first === Number.POSITIVE_INFINITY ? MAX_TOKEN_LENGTH : first,
       );
+      if (
+        first === Number.POSITIVE_INFINITY &&
+        !final &&
+        buf.length < MAX_TOKEN_LENGTH
+      ) {
+        return out; // wait for more text
+      }
+      // Decided below: this "[[" is resolved one way or another.
+      const spaced = spacedToken;
+      spacedToken = false;
       if (first === Number.POSITIVE_INFINITY) {
-        if (!final && buf.length < MAX_TOKEN_LENGTH) return out; // wait
         // Unterminated / overlong: a would-be directive (even one cut off
         // at "[[LE") swallows its line; anything else loses its brackets.
         if (looksLikeDirective(content)) dropMalformedLine();
@@ -131,8 +146,9 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
       }
       const token = buf.slice(0, close + 2);
       buf = buf.slice(close + 2);
-      if (DIRECTIVE_TOKEN_RE.test(token)) dropping = { token, payload: "" };
-      else if (looksLikeDirective(token.slice(2, -2))) dropMalformedLine();
+      if (DIRECTIVE_TOKEN_RE.test(token) && !spaced) {
+        dropping = { token, payload: "" };
+      } else if (looksLikeDirective(token.slice(2, -2))) dropMalformedLine();
     }
   };
 
