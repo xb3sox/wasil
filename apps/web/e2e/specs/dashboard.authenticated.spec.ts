@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { pathsConfig } from "~/config/paths";
 
@@ -34,15 +34,35 @@ test("user creates an organization and an agent, and opens the inbox", async ({
   const slug = await dashboard.createOrganization(`E2E Workspace ${runId}`);
   const organization = pathsConfig.dashboard.organization(slug);
 
-  await page.goto(localized(organization.agents.index));
-  await page.getByLabel("Agent Name").fill("E2E Support Bot");
-  await page.getByLabel("Slug").fill(`e2e-bot-${runId}`);
-  await page.getByRole("button", { name: "Create Agent" }).click();
-  await expect(page.getByText("E2E Support Bot").first()).toBeVisible();
+  try {
+    await page.goto(localized(organization.agents.index));
+    await page.getByLabel("Agent Name").fill("E2E Support Bot");
+    await page.getByLabel("Slug").fill(`e2e-bot-${runId}`);
+    await page.getByRole("button", { name: "Create Agent" }).click();
+    await expect(page.getByText("E2E Support Bot").first()).toBeVisible();
 
-  await page.goto(localized(organization.inbox.index));
-  await expect(
-    page.getByRole("complementary", { name: "Conversations" }),
-  ).toBeVisible();
-  await expect(page.getByText("No conversations here")).toBeVisible();
+    await page.goto(localized(organization.inbox.index));
+    await expect(
+      page.getByRole("complementary", { name: "Conversations" }),
+    ).toBeVisible();
+    await expect(page.getByText("No conversations here")).toBeVisible();
+  } finally {
+    await deleteOrganization(page, slug);
+  }
 });
+
+/** Best-effort cleanup so reused local databases do not pile up orgs. */
+const deleteOrganization = async (page: Page, slug: string) => {
+  const origin = new URL(page.url()).origin;
+  const list = await page.request.get("/api/auth/organization/list");
+  const orgs = list.ok()
+    ? ((await list.json()) as { id: string; slug: string }[])
+    : [];
+  const id = orgs.find((org) => org.slug === slug)?.id;
+  if (id) {
+    await page.request.post("/api/auth/organization/delete", {
+      data: { organizationId: id },
+      headers: { origin },
+    });
+  }
+};

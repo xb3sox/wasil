@@ -24,7 +24,8 @@ export const preset = {
     /**
      * Test-only: multiplies the password endpoint rate limits (sign-in,
      * sign-up, password reset) for E2E runs that sign in repeatedly from one
-     * address. Leave unset (1) everywhere else.
+     * address. Ignored unless URL (the app URL) is a localhost URL.
+     * Leave unset (1) everywhere else.
      */
     AUTH_RATE_LIMIT_MULTIPLIER: z.coerce
       .number()

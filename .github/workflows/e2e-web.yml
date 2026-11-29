@@ -4,7 +4,6 @@ name: CI / E2E / Web
 # branches, merge queues and manual runs.
 on:
   pull_request:
-    branches: [main, v2]
     types: [opened, synchronize, reopened]
   push:
     branches: [main, v2]
@@ -19,9 +18,9 @@ env:
   FORCE_COLOR: "1"
   # The app refuses to run in production mode without an explicit proxy policy.
   TRUSTED_PROXY_PROVIDER: none
-  # Test-only: the suite signs in several times per minute from one address,
-  # above the production sign-in limit (5/min). Never set this in production.
-  AUTH_RATE_LIMIT_MULTIPLIER: "10"
+  # The suite runs against a local production build over plain http.
+  NEXT_PUBLIC_URL: http://localhost:3000
+  URL: http://localhost:3000
   TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 

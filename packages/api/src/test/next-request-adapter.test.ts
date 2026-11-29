@@ -38,7 +38,9 @@ describe("Next.js route handler requests", () => {
   it("cannot be re-wrapped with new Request(raw, init)", () => {
     const proxied = nextRouteHandlerRequest(new Request("http://localhost/x"));
     expect(proxied).toBeInstanceOf(Request);
-    expect(() => new Request(proxied, {})).toThrow(/parse URL/);
+    // The message differs by Node/undici version ("Failed to parse URL from
+    // [object Request]" or "Cannot read private member #state").
+    expect(() => new Request(proxied, {})).toThrow(TypeError);
   });
 
   it("fails in bodyLimit without normalizeRequest", async () => {
@@ -50,7 +52,7 @@ describe("Next.js route handler requests", () => {
       })
       .fetch(chunkedRequest("DELETE", "{}"));
     expect(res.status).toBe(500);
-    expect(String(error)).toMatch(/parse URL/);
+    expect(error).toBeInstanceOf(TypeError);
   });
 
   it("passes bodyLimit once normalized", async () => {

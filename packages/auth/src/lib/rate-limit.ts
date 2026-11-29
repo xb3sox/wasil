@@ -77,16 +77,37 @@ export const authRateLimitStorage: AuthRateLimitStorage = {
 
 type Rule = { window: number; max: number };
 
-/** Applies the test-only AUTH_RATE_LIMIT_MULTIPLIER (1 keeps the defaults). */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** True only for an app served from this machine (E2E, local builds). */
+export const isLocalAppUrl = (value: string | undefined) => {
+  try {
+    return !!value && LOCAL_HOSTS.has(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Applies the test-only AUTH_RATE_LIMIT_MULTIPLIER. It is ignored unless the
+ * app URL is local, so a stray value cannot relax a real deployment.
+ */
 export const scaleRules = <T extends Record<string, Rule>>(
   rules: T,
   multiplier: number,
+  appUrl: string | undefined,
 ): T => {
   if (multiplier === 1) {
     return rules;
   }
+  if (!isLocalAppUrl(appUrl)) {
+    logger.warn(
+      "AUTH_RATE_LIMIT_MULTIPLIER is ignored: the app URL is not local",
+    );
+    return rules;
+  }
   logger.warn(
-    `AUTH_RATE_LIMIT_MULTIPLIER=${multiplier}: auth limits are relaxed; use only in tests`,
+    `AUTH_RATE_LIMIT_MULTIPLIER=${multiplier}: auth limits relaxed for local tests`,
   );
   return Object.fromEntries(
     Object.entries(rules).map(([path, rule]) => [
@@ -117,5 +138,6 @@ export const authRateLimit = {
       "/reset-password": { window: 300, max: 5 },
     },
     env.AUTH_RATE_LIMIT_MULTIPLIER,
+    process.env.URL,
   ),
 } satisfies NonNullable<BetterAuthOptions["rateLimit"]>;
