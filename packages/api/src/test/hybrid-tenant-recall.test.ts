@@ -101,6 +101,7 @@ function cosine(a: number[], b: number[]): number {
 describe("hybrid search keeps a small tenant's top-k next to a big neighbour", () => {
   let noise: Awaited<ReturnType<typeof seedTenant>>;
   let small: Awaited<ReturnType<typeof seedTenant>>;
+  let tiny: Awaited<ReturnType<typeof seedTenant>>;
   let exactTop5: string[] = [];
 
   beforeAll(async () => {
@@ -118,6 +119,12 @@ describe("hybrid search keeps a small tenant's top-k next to a big neighbour", (
       .sort((a, b) => b.cos - a.cos)
       .slice(0, 5)
       .map((x) => x.id);
+    // Tiny tenant: fewer chunks than the dense candidate limit, which takes
+    // the exact-scan fallback path.
+    tiny = await seedTenant(
+      "tiny",
+      Array.from({ length: 3 }, () => near(0.1)),
+    );
     await db.execute(sql`ANALYZE document_chunk`);
   }, 120_000);
 
@@ -161,6 +168,17 @@ describe("hybrid search keeps a small tenant's top-k next to a big neighbour", (
       scoreThreshold: 0.1,
     });
     expect(denseOnly.map((r) => r.chunkId)).toEqual(exactTop5);
+
+    const tinyResults = await store.search({
+      workspaceId: tiny.orgId,
+      agentId: tiny.agentId,
+      denseVector: query,
+      limit: 5,
+      scoreThreshold: 0.1,
+    });
+    expect(new Set(tinyResults.map((r) => r.chunkId))).toEqual(
+      new Set(tiny.ids),
+    );
 
     const smallIds = new Set(small.ids);
     const hybrid = await store.search({

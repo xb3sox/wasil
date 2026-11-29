@@ -50,10 +50,13 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS $$
     )
 $$;--> statement-breakpoint
 
--- Query: the same lexemes as kb_search_document(question), minus Arabic
--- (MSA + Gulf dialect) and English function words, OR-ed together so a
--- question only needs to share content words with a chunk; ts_rank_cd then
--- ranks by how many matched and how close they are. NULL when nothing is left.
+-- Query: the same lexemes as kb_search_document(question), minus function
+-- words, OR-ed together so a question only needs to share content words with
+-- a chunk; ts_rank_cd then ranks by how many matched and how close they are.
+-- English function words are whatever the stock `english` stop list drops
+-- (a lexeme `english` reduces to nothing), plus a few it keeps; Arabic MSA and
+-- Gulf dialect function words are listed in normalised form. NULL when nothing
+-- is left.
 CREATE OR REPLACE FUNCTION kb_search_query(input text) RETURNS tsquery
 LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS $$
   SELECT pg_catalog.string_agg(
@@ -62,6 +65,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS $$
     )::tsquery
   FROM pg_catalog.unnest(pg_catalog.tsvector_to_array(public.kb_search_document(input))) AS lexeme
   WHERE (pg_catalog.length(lexeme) > 1 OR lexeme ~ '^[0-9]$')
+    AND pg_catalog.length(pg_catalog.to_tsvector('pg_catalog.english'::regconfig, lexeme)) > 0
     AND lexeme <> ALL (ARRAY[
       'في','من','الي','علي','عن','هل','ما','ماذا','هذا','هذه','ذلك','التي','الذي',
       'او','ان','كان','يكون','مع','كل','بعد','قبل','عند','عندما','حتي','اذا','لا',
@@ -69,11 +73,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT AS $$
       'به','له','بها','لها','يمكن','يرجي','اريد','مرحبا','شكرا','لو','انا','يا',
       'وش','ايش','شو','وين','متي','كيف','ليش','كم','ابغي','ابي','ودي','فيه',
       'عندكم','عندك','اللي','اقدر','اسوي','ممكن','لازم','بس','شي',
-      'the','a','an','is','are','was','were','be','been','to','of','in','on','at',
-      'for','with','and','or','but','if','then','when','what','which','who',
-      'this','that','these','those','it','its','as','by','from','do','does','did',
-      'can','could','should','would','will','have','has','had','i','you','we',
-      'they','your','my','our','me','us','how','much','many','there','any','please'
+      'could','would','much','many','please','us'
     ]::text[])
 $$;--> statement-breakpoint
 

@@ -103,7 +103,13 @@ const RANKING_FLOORS: Record<string, { recall: number; mrr: number }> = {
   english: { recall: 0.85, mrr: 0.9 },
   "arabic answerable": { recall: 0.94, mrr: 0.85 },
 };
-const PIPELINE_FLOOR_AR = { recall: 0.65, mrr: 0.65, maxFalsePositive: 0.1 };
+const PIPELINE_FLOOR_AR = {
+  recall: 0.65,
+  mrr: 0.65,
+  // dense-only refusal with the offline embedder answers 25% (13 of 52)
+  answered: 0.23,
+  maxFalsePositive: 0.1,
+};
 // English golden set v0: 100% recall and 1 of 15 false positives before and
 // after; the tolerance is one question.
 const ENGLISH_FLOOR = { recall: 0.97, mrr: 0.97, maxFalsePositive: 0.14 };
@@ -401,6 +407,9 @@ describe("Arabic retrieval evaluation (golden-set-ar-v1)", () => {
       PIPELINE_FLOOR_AR.recall,
     );
     expect(arAnswerable.mrr).toBeGreaterThanOrEqual(PIPELINE_FLOOR_AR.mrr);
+    expect(arAnswerable.answered).toBeGreaterThanOrEqual(
+      PIPELINE_FLOOR_AR.answered,
+    );
     expect(
       find(arPipeline.metrics, "unanswerable").falsePositive,
     ).toBeLessThanOrEqual(PIPELINE_FLOOR_AR.maxFalsePositive);

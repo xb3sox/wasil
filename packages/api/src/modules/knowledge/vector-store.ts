@@ -88,6 +88,12 @@ export function createPgVectorStore(
             )})`
           : sql``;
 
+      const tenantFilter = sql`
+            dc.workspace_id = ${parsed.workspaceId}
+            AND dc.agent_id = ${parsed.agentId}
+            AND ds.status = 'ready'
+            ${sourceFilter}`;
+
       // kb_search_query() (migration 0033) normalises the question exactly
       // like the stored dc.fts vector and ORs its content words.
       const ftsCte = trimmedText
@@ -101,16 +107,13 @@ export function createPgVectorStore(
             dc.content,
             dc.page_number,
             dc.heading,
-            (1 - (dc.embedding <=> ${vectorLiteral}::vector))::float8 AS dense_score,
+            COALESCE(1 - NULLIF(dc.embedding <=> ${vectorLiteral}::vector, 'NaN'::float8), 0)::float8 AS dense_score,
             ts_rank_cd(dc.fts, fq.q) AS fts_score
           FROM document_chunk dc
           INNER JOIN data_source ds ON ds.id = dc.source_id
           CROSS JOIN fts_query fq
-          WHERE dc.workspace_id = ${parsed.workspaceId}
-            AND dc.agent_id = ${parsed.agentId}
-            AND ds.status = 'ready'
+          WHERE ${tenantFilter}
             AND dc.fts @@ fq.q
-            ${sourceFilter}
           ORDER BY fts_score DESC, dc.id
           LIMIT ${candidateLimit}
         ),
@@ -136,40 +139,56 @@ export function createPgVectorStore(
 
       // The HNSW index is global across tenants, so the tenant filter is
       // applied while the index is walked. Without iterative scan pgvector
-      // stops after ef_search (default 40) neighbours and a small tenant
-      // behind a big one gets few or no rows. relaxed_order keeps scanning
-      // until LIMIT rows pass the filter (bounded by hnsw.max_scan_tuples);
-      // dense_ranked re-sorts because relaxed order may be slightly off.
-      // SET LOCAL needs a transaction; set_config(..., true) is the
-      // parameterisable form of it.
+      // stops after ef_search neighbours and a small tenant behind a big one
+      // gets few or no rows. relaxed_order keeps walking until LIMIT rows pass
+      // the filter, but only up to hnsw.max_scan_tuples, so dense_exact
+      // re-runs the leg exactly whenever dense_ann comes back short (the
+      // tenant has fewer rows than the limit, or the walk hit its budget).
+      // "+ 0" keeps the planner off the HNSW index there: it ranks the
+      // tenant's own rows via the (workspace_id, agent_id) index. Relaxed
+      // order can be slightly out of order, so ranks re-sort on "distance + 0"
+      // (a bare "distance" could reuse the CTE's claimed ordering).
+      // SET LOCAL needs a transaction; set_config(..., true) is its
+      // parameterisable form.
       const rawRows = await db.transaction(async (tx) => {
         await tx.execute(
           sql`SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true), set_config('hnsw.ef_search', ${String(Math.max(candidateLimit, HNSW_EF_SEARCH))}, true)`,
         );
         return tx.execute(sql`
-        WITH dense_raw AS MATERIALIZED (
+        WITH dense_ann AS MATERIALIZED (
           SELECT
-            dc.id,
-            dc.source_id,
-            ds.name AS source_name,
-            dc.content,
-            dc.page_number,
-            dc.heading,
+            dc.id, dc.source_id, ds.name AS source_name, dc.content,
+            dc.page_number, dc.heading,
             dc.embedding <=> ${vectorLiteral}::vector AS distance
           FROM document_chunk dc
           INNER JOIN data_source ds ON ds.id = dc.source_id
-          WHERE dc.workspace_id = ${parsed.workspaceId}
-            AND dc.agent_id = ${parsed.agentId}
-            AND ds.status = 'ready'
-            ${sourceFilter}
+          WHERE ${tenantFilter}
           ORDER BY dc.embedding <=> ${vectorLiteral}::vector ASC
           LIMIT ${candidateLimit}
+        ),
+        dense_exact AS MATERIALIZED (
+          SELECT
+            dc.id, dc.source_id, ds.name AS source_name, dc.content,
+            dc.page_number, dc.heading,
+            (dc.embedding <=> ${vectorLiteral}::vector) + 0 AS distance
+          FROM document_chunk dc
+          INNER JOIN data_source ds ON ds.id = dc.source_id
+          WHERE (SELECT count(*) FROM dense_ann) < ${candidateLimit}
+            AND ${tenantFilter}
+          ORDER BY (dc.embedding <=> ${vectorLiteral}::vector) + 0 ASC
+          LIMIT ${candidateLimit}
+        ),
+        dense_raw AS (
+          SELECT * FROM dense_exact
+          UNION ALL
+          SELECT * FROM dense_ann WHERE NOT EXISTS (SELECT 1 FROM dense_exact)
         ),
         dense_candidates AS (
           SELECT
             id, source_id, source_name, content, page_number, heading,
-            (1 - distance)::float8 AS dense_score,
-            ROW_NUMBER() OVER (ORDER BY distance ASC, id) AS dense_rank
+            -- a zero vector has NaN cosine distance; score it 0, not NaN
+            COALESCE(1 - NULLIF(distance, 'NaN'::float8), 0)::float8 AS dense_score,
+            ROW_NUMBER() OVER (ORDER BY distance + 0 ASC, id) AS dense_rank
           FROM dense_raw
         )
         ${ftsCte}

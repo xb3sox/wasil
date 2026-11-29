@@ -66,7 +66,7 @@ pnpm -F @workspace/api exec vitest run src/test/arabic-retrieval-eval.test.ts
 Baseline: `to_tsvector('english', content)` + `plainto_tsquery('english', q)`
 (AND of English stems), FTS candidates cut by `LIMIT` before ordering, no
 iterative scan. After: migration 0033 (`kb_search_document` /
-`kb_search_query`), ordered FTS candidates, iterative HNSW scan. Both columns
+`kb_search_query`), ordered FTS candidates, iterative HNSW scan with an exact per-tenant fallback. Both columns
 use the Unicode-aware offline embedder from this PR; with the embedder as it
 was on `v2` (ASCII only) every Arabic text embeds to the zero vector, the
 cosine is NaN and Arabic retrieval throws.

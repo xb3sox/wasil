@@ -88,6 +88,8 @@ describe("kb_search_query", () => {
     expect(await queryOf("How much is the kids meal?")).toBe(
       "'kid' | 'kids' | 'meal'",
     );
+    // the whole stock English stop list applies, not only a custom subset
+    expect(await queryOf("where is the parking?")).toBe("'park' | 'parking'");
   });
 
   it("is NULL when only function words remain", async () => {
