@@ -1,0 +1,202 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildCsp,
+  createNonce,
+  getSecurityHeaders,
+  isEmbeddablePath,
+} from "./security";
+
+const NONCE = "dGVzdC1ub25jZQ==";
+const LOCALES = ["ar", "en"];
+
+const directives = (csp: string) =>
+  new Map(
+    csp.split("; ").map((part) => {
+      const [name = "", ...values] = part.split(" ");
+      return [name, values] as const;
+    }),
+  );
+
+const build = (
+  overrides: Partial<Parameters<typeof buildCsp>[0]> = {},
+): Map<string, readonly string[]> =>
+  directives(
+    buildCsp({
+      nonce: NONCE,
+      isDev: false,
+      embeddable: false,
+      env: {},
+      ...overrides,
+    }),
+  );
+
+describe("buildCsp", () => {
+  it("allows scripts only by nonce + strict-dynamic in production", () => {
+    const csp = build();
+
+    expect(csp.get("script-src")).toEqual([
+      "'self'",
+      `'nonce-${NONCE}'`,
+      "'strict-dynamic'",
+    ]);
+    expect(csp.get("default-src")).toEqual(["'self'"]);
+    expect(csp.get("object-src")).toEqual(["'none'"]);
+    expect(csp.get("base-uri")).toEqual(["'self'"]);
+    expect(csp.get("form-action")).toEqual(["'self'"]);
+    expect(csp.has("upgrade-insecure-requests")).toBe(true);
+  });
+
+  it("never allows inline scripts, and adds eval only in development", () => {
+    for (const isDev of [true, false]) {
+      const scriptSrc = build({ isDev }).get("script-src");
+      expect(scriptSrc).not.toContain("'unsafe-inline'");
+      expect(scriptSrc).toContain(`'nonce-${NONCE}'`);
+      expect(scriptSrc?.includes("'unsafe-eval'")).toBe(isDev);
+    }
+    expect(build({ isDev: true }).has("upgrade-insecure-requests")).toBe(false);
+  });
+
+  it("keeps inline styles without a style nonce (a nonce would void it)", () => {
+    const styleSrc = build().get("style-src");
+    expect(styleSrc).toContain("'unsafe-inline'");
+    expect(styleSrc?.some((value) => value.startsWith("'nonce-"))).toBe(false);
+  });
+
+  it("lists no third-party origins when nothing is configured", () => {
+    const csp = build();
+    expect(csp.get("img-src")).toEqual(["'self'", "data:", "blob:"]);
+    expect(csp.get("connect-src")).toEqual(["'self'"]);
+    expect(csp.get("frame-src")).toEqual(["'self'"]);
+  });
+
+  it("adds each optional origin only when its env var is set", () => {
+    const csp = build({
+      env: {
+        S3_ENDPOINT: "https://s3.example.com/ignored-path",
+        S3_BUCKET: "uploads",
+        NEXT_PUBLIC_POSTHOG_KEY: "phc_test",
+        NEXT_PUBLIC_POSTHOG_HOST: "https://eu.i.posthog.com",
+        NEXT_PUBLIC_SENTRY_DSN: "https://key@o1.ingest.sentry.io/42",
+        NEXT_PUBLIC_C15T_BACKEND_URL: "https://consent.example.com/api",
+        NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID: "123.apps.googleusercontent.com",
+        GOOGLE_CLIENT_ID: "google-id",
+        GITHUB_CLIENT_ID: "github-id",
+      },
+    });
+
+    expect(csp.get("img-src")).toEqual([
+      "'self'",
+      "data:",
+      "blob:",
+      "https://s3.example.com",
+      "https://uploads.s3.example.com",
+      "https://*.googleusercontent.com",
+      "https://avatars.githubusercontent.com",
+    ]);
+    expect(csp.get("connect-src")).toEqual([
+      "'self'",
+      "https://s3.example.com",
+      "https://uploads.s3.example.com",
+      "https://eu.i.posthog.com",
+      "https://o1.ingest.sentry.io",
+      "https://consent.example.com",
+      "https://accounts.google.com/gsi/",
+    ]);
+    expect(csp.get("frame-src")).toContain("https://accounts.google.com/gsi/");
+    expect(csp.get("style-src")).toContain("https://accounts.google.com/gsi/");
+    // Host allowlists are ignored under 'strict-dynamic'; none are added.
+    expect(csp.get("script-src")).toHaveLength(3);
+  });
+
+  it("ignores placeholders, a PostHog host without a key, and bad URLs", () => {
+    const csp = build({
+      env: {
+        NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID: "<your-client-id>",
+        NEXT_PUBLIC_POSTHOG_HOST: "https://eu.i.posthog.com",
+        NEXT_PUBLIC_SENTRY_DSN: "not a url",
+        S3_ENDPOINT: "javascript:alert(1)",
+      },
+    });
+
+    expect(csp.get("connect-src")).toEqual(["'self'"]);
+    expect(csp.get("img-src")).toEqual(["'self'", "data:", "blob:"]);
+    expect(csp.get("frame-src")).toEqual(["'self'"]);
+  });
+
+  it("forbids framing unless the route is embeddable", () => {
+    expect(build().get("frame-ancestors")).toEqual(["'none'"]);
+    expect(build({ embeddable: true }).get("frame-ancestors")).toEqual(["*"]);
+  });
+});
+
+describe("isEmbeddablePath", () => {
+  it.each([
+    "/ar/chat/support",
+    "/en/chat/support/",
+    "/en/chat/acme/support",
+    "/chat/support",
+  ])("allows framing the hosted chat page %s", (path) => {
+    expect(isEmbeddablePath(path, LOCALES)).toBe(true);
+  });
+
+  it.each([
+    "/",
+    "/ar",
+    "/en/auth/login",
+    "/ar/dashboard",
+    "/ar/dashboard/acme/agents/1/playground",
+    "/en/chat",
+    "/en/chat/acme/support/extra",
+    "/en/dashboard/chat/x",
+    "/fr/chat/support",
+  ])("denies framing %s", (path) => {
+    expect(isEmbeddablePath(path, LOCALES)).toBe(false);
+  });
+});
+
+describe("createNonce", () => {
+  it("returns a fresh 128-bit base64 value", () => {
+    const nonce = createNonce();
+    expect(nonce).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+    expect(createNonce()).not.toBe(nonce);
+  });
+});
+
+const get = (...args: Parameters<typeof getSecurityHeaders>) =>
+  new Map(getSecurityHeaders(...args).map((h) => [h.key, h.value]));
+
+describe("getSecurityHeaders", () => {
+  it("sends the static set, with HSTS only in production", () => {
+    const prod = get({ isProduction: true, env: {} });
+    expect(prod.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(prod.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+    expect(prod.get("Strict-Transport-Security")).toBe(
+      "max-age=31536000; includeSubDomains",
+    );
+    expect(prod.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
+    for (const feature of ["camera", "microphone", "geolocation", "payment"]) {
+      expect(prod.get("Permissions-Policy")).toContain(`${feature}=()`);
+    }
+    // Passkeys and FedCM (One Tap) must stay available.
+    expect(prod.get("Permissions-Policy")).not.toMatch(
+      /publickey-credentials|identity-credentials/,
+    );
+
+    expect(
+      get({ isProduction: false, env: {} }).has("Strict-Transport-Security"),
+    ).toBe(false);
+  });
+
+  it("relaxes COOP to allow popups only when Google One Tap is configured", () => {
+    const headers = get({
+      isProduction: true,
+      env: {
+        NEXT_PUBLIC_GOOGLE_ONE_TAP_CLIENT_ID: "123.apps.googleusercontent.com",
+      },
+    });
+    expect(headers.get("Cross-Origin-Opener-Policy")).toBe(
+      "same-origin-allow-popups",
+    );
+  });
+});

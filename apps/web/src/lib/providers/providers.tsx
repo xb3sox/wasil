@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 
 import {
@@ -24,6 +25,8 @@ interface ProvidersProps {
 
 export const Providers = async ({ children, locale }: ProvidersProps) => {
   const resources = await loadLocaleResources(locale);
+  // Set by src/proxy.ts; next-themes stamps it on its inline theme script.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (
     <DirectionProvider direction={getLanguageDirection(locale)}>
@@ -38,7 +41,7 @@ export const Providers = async ({ children, locale }: ProvidersProps) => {
               <AnalyticsProvider>
                 <MonitoringProvider>
                   <FlagsProvider>
-                    <ThemeProvider>
+                    <ThemeProvider nonce={nonce}>
                       <MotionProvider>{children}</MotionProvider>
                     </ThemeProvider>
                   </FlagsProvider>

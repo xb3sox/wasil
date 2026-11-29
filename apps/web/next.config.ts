@@ -1,5 +1,7 @@
 import { withConsentManifest } from "@c15t/nextjs/build";
 
+import { FRAME_DENY_SOURCE, getSecurityHeaders } from "./src/lib/security";
+
 import type { NextConfig } from "next";
 import "./env.config";
 
@@ -64,6 +66,36 @@ const config: NextConfig = {
    * uses the project-local TypeScript CLI (supports TypeScript 7).
    */
   typescript: { ignoreBuildErrors: true },
+
+  /** The CSP is per request, set in src/proxy.ts. */
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: getSecurityHeaders({
+          isProduction: process.env.NODE_ENV === "production",
+          env: process.env,
+        }),
+      },
+      {
+        source: FRAME_DENY_SOURCE,
+        headers: [{ key: "X-Frame-Options", value: "DENY" }],
+      },
+      {
+        // Embedded on customer sites at a fixed, unversioned URL: cache for a
+        // day and revalidate in the background, so a fix ships within a day.
+        source: "/widget.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+          { key: "Content-Type", value: "text/javascript; charset=utf-8" },
+          { key: "Cross-Origin-Resource-Policy", value: "cross-origin" },
+        ],
+      },
+    ];
+  },
 };
 
 export default withConsentManifest(config);
