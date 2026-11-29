@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-29T01:30:01.253Z",
+    "updatedAt": "2026-11-29T02:07:14.282Z",
     "updatedBy": "mission-reconcile",
-    "commit": "d3a4f02"
+    "commit": "2742c0a"
   },
   "settings": {
     "staleDays": 45
@@ -801,7 +801,7 @@
         {
           "id": "MS-16",
           "objective": "Browser E2E automation (AR/EN × light/dark × mobile) replacing manual agent-browser audits",
-          "status": "not-started",
+          "status": "implemented",
           "owner": "agent",
           "acceptanceCriteria": [
             "Headless E2E for critical journeys runs in CI",
@@ -811,21 +811,34 @@
             {
               "id": "MS-16-T1",
               "title": "Choose runner + wire journeys",
-              "status": "not-started",
-              "evidenceIds": []
+              "status": "done",
+              "evidenceIds": [
+                "EV-16-1"
+              ]
             }
           ],
           "dependsOn": [
             "MS-15"
           ],
-          "evidence": [],
+          "evidence": [
+            {
+              "id": "EV-16-1",
+              "what": "Browser E2E journey harness green on the live dev server: 14/14 (8-cell landing matrix AR/EN x light/dark x mobile/desktop, differential reduced-motion contract, auth AR+EN, inbox triage -> resolve, chat share page SSE AI turn desktop+mobile) via bun run e2e — pinned playwright@1.65.1, workers=1, settle windows (memory law; one OOM incident recorded + fixed in-harness)",
+              "result": "pass",
+              "at": "2026-11-29T02:10:00.000Z",
+              "commit": "2742c0a",
+              "environment": "sandbox",
+              "ref": "tests/e2e/ + playwright.config.ts"
+            }
+          ],
           "remainingWork": [
-            "Runner selection blocked on CI availability (ISSUE-004)"
+            "CI execution of the journey suite (BLK-4: Actions billing — workflow deliberately untouched; wire the browser job only when CI can run)",
+            "2FA challenge journey (no seeded authenticator account — credential law)"
           ],
           "blockerIds": [
             "BLK-4"
           ],
-          "issue": "ISSUE-023"
+          "issue": "ISSUE-135"
         },
         {
           "id": "MS-17",
@@ -2152,6 +2165,12 @@
       "actor": "mission-reconcile",
       "event": "Verification stamp advanced to d3a4f02 (full suite green)",
       "ref": "D28"
+    },
+    {
+      "at": "2026-11-29T02:07:14.282Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to 2742c0a (full suite green)",
+      "ref": "D28"
     }
   ],
   "risks": [
@@ -2764,6 +2783,17 @@
       "verification": 72,
       "readiness": 60,
       "evidenceConfidence": 84,
+      "blockersOpen": 6,
+      "testsPassed": 715,
+      "testsTotal": 717
+    },
+    {
+      "at": "2026-11-29T02:07:14.285Z",
+      "commit": "2742c0a",
+      "delivery": 94,
+      "verification": 70,
+      "readiness": 60,
+      "evidenceConfidence": 88,
       "blockersOpen": 6,
       "testsPassed": 715,
       "testsTotal": 717
