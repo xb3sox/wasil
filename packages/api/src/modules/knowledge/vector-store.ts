@@ -25,6 +25,8 @@ const rawHybridRowSchema = z.object({
 });
 
 export const DEFAULT_VECTOR_DIMENSIONS = 1536;
+/** Floor for hnsw.ef_search; pgvector's default is 40. */
+const HNSW_EF_SEARCH = 100;
 
 export interface WorkspaceVectorStore extends IVectorStore {
   deleteSourceRecord(workspaceId: string, sourceId: string): Promise<void>;
@@ -86,9 +88,12 @@ export function createPgVectorStore(
             )})`
           : sql``;
 
+      // kb_search_query() (migration 0033) normalises the question exactly
+      // like the stored dc.fts vector and ORs its content words.
       const ftsCte = trimmedText
         ? sql`,
-        fts_candidates AS (
+        fts_query AS (SELECT kb_search_query(${trimmedText}) AS q),
+        fts_ranked AS (
           SELECT
             dc.id,
             dc.source_id,
@@ -97,15 +102,23 @@ export function createPgVectorStore(
             dc.page_number,
             dc.heading,
             (1 - (dc.embedding <=> ${vectorLiteral}::vector))::float8 AS dense_score,
-            ROW_NUMBER() OVER (ORDER BY ts_rank_cd(dc.fts, plainto_tsquery('english', ${trimmedText})) DESC) AS fts_rank
+            ts_rank_cd(dc.fts, fq.q) AS fts_score
           FROM document_chunk dc
           INNER JOIN data_source ds ON ds.id = dc.source_id
+          CROSS JOIN fts_query fq
           WHERE dc.workspace_id = ${parsed.workspaceId}
             AND dc.agent_id = ${parsed.agentId}
             AND ds.status = 'ready'
-            AND dc.fts @@ plainto_tsquery('english', ${trimmedText})
+            AND dc.fts @@ fq.q
             ${sourceFilter}
+          ORDER BY fts_score DESC, dc.id
           LIMIT ${candidateLimit}
+        ),
+        fts_candidates AS (
+          SELECT
+            id, source_id, source_name, content, page_number, heading, dense_score,
+            ROW_NUMBER() OVER (ORDER BY fts_score DESC, id) AS fts_rank
+          FROM fts_ranked
         )`
         : sql`,
         fts_candidates AS (
@@ -121,8 +134,20 @@ export function createPgVectorStore(
           WHERE false
         )`;
 
-      const rawRows = await db.execute(sql`
-        WITH dense_candidates AS (
+      // The HNSW index is global across tenants, so the tenant filter is
+      // applied while the index is walked. Without iterative scan pgvector
+      // stops after ef_search (default 40) neighbours and a small tenant
+      // behind a big one gets few or no rows. relaxed_order keeps scanning
+      // until LIMIT rows pass the filter (bounded by hnsw.max_scan_tuples);
+      // dense_ranked re-sorts because relaxed order may be slightly off.
+      // SET LOCAL needs a transaction; set_config(..., true) is the
+      // parameterisable form of it.
+      const rawRows = await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true), set_config('hnsw.ef_search', ${String(Math.max(candidateLimit, HNSW_EF_SEARCH))}, true)`,
+        );
+        return tx.execute(sql`
+        WITH dense_raw AS MATERIALIZED (
           SELECT
             dc.id,
             dc.source_id,
@@ -130,8 +155,7 @@ export function createPgVectorStore(
             dc.content,
             dc.page_number,
             dc.heading,
-            (1 - (dc.embedding <=> ${vectorLiteral}::vector))::float8 AS dense_score,
-            ROW_NUMBER() OVER (ORDER BY dc.embedding <=> ${vectorLiteral}::vector ASC) AS dense_rank
+            dc.embedding <=> ${vectorLiteral}::vector AS distance
           FROM document_chunk dc
           INNER JOIN data_source ds ON ds.id = dc.source_id
           WHERE dc.workspace_id = ${parsed.workspaceId}
@@ -140,6 +164,13 @@ export function createPgVectorStore(
             ${sourceFilter}
           ORDER BY dc.embedding <=> ${vectorLiteral}::vector ASC
           LIMIT ${candidateLimit}
+        ),
+        dense_candidates AS (
+          SELECT
+            id, source_id, source_name, content, page_number, heading,
+            (1 - distance)::float8 AS dense_score,
+            ROW_NUMBER() OVER (ORDER BY distance ASC, id) AS dense_rank
+          FROM dense_raw
         )
         ${ftsCte}
         SELECT
@@ -164,6 +195,7 @@ export function createPgVectorStore(
         ORDER BY rrf_score DESC, dense_score DESC
         LIMIT ${parsed.limit}
       `);
+      });
 
       const rows = z.array(rawHybridRowSchema).parse(rawRows);
 
