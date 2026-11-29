@@ -249,10 +249,39 @@ export const VISITOR_VISIBLE_SENDER_TYPES = [
   "human",
 ] as const;
 
+/** Server-stored history fed to the model on public surfaces (last 20 turns). */
+export async function loadStoredChatHistory(
+  conversationId: string,
+): Promise<Array<{ role: "user" | "assistant"; content: string }>> {
+  const rows = await db
+    .select({
+      senderType: message.senderType,
+      content: message.content,
+    })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, conversationId),
+        inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+      ),
+    )
+    .orderBy(asc(message.createdAt), asc(message.id));
+
+  return rows
+    .filter((m) => m.content.trim().length > 0)
+    .slice(-20)
+    .map((m) => ({
+      role: m.senderType === "visitor" ? "user" : "assistant",
+      content: m.content,
+    }));
+}
+
 export async function getEnrichedConversationMessages(input: {
   conversationId: string;
   workspaceId?: string;
   afterMessageId?: string;
+  /** Staff (workspace-member) reads only: include `note`/`system` rows. */
+  includeInternal?: boolean;
 }) {
   const allMsgs = await db
     .select()
@@ -260,7 +289,9 @@ export async function getEnrichedConversationMessages(input: {
     .where(
       and(
         eq(message.conversationId, input.conversationId),
-        inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+        input.includeInternal
+          ? undefined
+          : inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
       ),
     )
     .orderBy(asc(message.createdAt), asc(message.id));
@@ -712,27 +743,7 @@ export async function executeGroundedChatTurn(input: {
       }
 
       // Load authoritative conversation history from Postgres so public visitors cannot forge prior assistant turns.
-      const dbHistory = await db
-        .select({
-          senderType: message.senderType,
-          content: message.content,
-        })
-        .from(message)
-        .where(
-          and(
-            eq(message.conversationId, existingConv.id),
-            inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
-          ),
-        )
-        .orderBy(asc(message.createdAt), asc(message.id));
-
-      priorHistory = dbHistory
-        .filter((m) => m.content.trim().length > 0)
-        .slice(-20)
-        .map((m) => ({
-          role: m.senderType === "visitor" ? "user" : "assistant",
-          content: m.content,
-        }));
+      priorHistory = await loadStoredChatHistory(existingConv.id);
     }
 
     if (uniqueAttachmentIds.length > 0) {

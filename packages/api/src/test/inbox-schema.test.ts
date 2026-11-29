@@ -22,7 +22,16 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
-import { getEnrichedConversationMessages } from "../modules/chat/service";
+import {
+  executeConversationEscalation,
+  getEnrichedConversationMessages,
+  loadStoredChatHistory,
+} from "../modules/chat/service";
+
+import type {
+  EscalationHandoffInput,
+  IEscalationProvider,
+} from "../modules/core/contracts/escalation-provider";
 
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const ORG_A = `i53-org-a-${RUN_ID}`;
@@ -305,6 +314,79 @@ describe("Issue #53: inbox schema", () => {
       .from(contact)
       .where(eq(contact.workspaceId, ORG_B));
     expect(survivors).toHaveLength(1);
+  });
+
+  it("keeps note/system rows out of model history and the Chatwoot transcript", async () => {
+    const [agentB] = await db
+      .select({ id: agent.id })
+      .from(agent)
+      .where(eq(agent.workspaceId, ORG_B));
+    const [conv] = await db
+      .insert(conversation)
+      .values({ workspaceId: ORG_B, agentId: agentB!.id, visitorId: "v-h" })
+      .returning();
+    const base = Date.now() - 60_000;
+    // Internal rows are the newest 6, so a missing filter would fill the
+    // transcript's 5-row window and the tail of the model history.
+    await db.insert(message).values([
+      {
+        conversationId: conv!.id,
+        senderType: "visitor",
+        content: "question",
+        createdAt: new Date(base),
+      },
+      {
+        conversationId: conv!.id,
+        senderType: "agent",
+        content: "answer",
+        createdAt: new Date(base + 1000),
+      },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        conversationId: conv!.id,
+        senderType: i % 2 === 0 ? ("note" as const) : ("system" as const),
+        content: `internal ${i}`,
+        createdAt: new Date(base + 2000 + i * 1000),
+      })),
+    ]);
+
+    expect(await loadStoredChatHistory(conv!.id)).toEqual([
+      { role: "user", content: "question" },
+      { role: "assistant", content: "answer" },
+    ]);
+
+    const staffView = await getEnrichedConversationMessages({
+      conversationId: conv!.id,
+      workspaceId: ORG_B,
+      includeInternal: true,
+    });
+    expect(staffView).toHaveLength(8);
+
+    let handoff: EscalationHandoffInput | undefined;
+    const fakeAdapter: IEscalationProvider = {
+      checkAvailability: async () => ({ available: true, onlineAgents: 1 }),
+      createHandoff: async (input) => {
+        handoff = input;
+        return {
+          externalConversationId: `cw-${RUN_ID}`,
+          inboxId: "inbox-1",
+          status: "assigned",
+          available: true,
+        };
+      },
+      sendMessage: async () => {},
+      verifyWebhookSignature: () => true,
+    };
+    await executeConversationEscalation({
+      workspaceId: ORG_B,
+      agentId: agentB!.id,
+      conversationId: conv!.id,
+      reason: "user_request",
+      chatwootAdapter: fakeAdapter,
+    });
+    expect(handoff?.recentMessages.map((m) => m.content)).toEqual([
+      "question",
+      "answer",
+    ]);
   });
 
   it("deleting the assignee keeps the conversation unassigned", async () => {

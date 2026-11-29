@@ -94,6 +94,7 @@ export const chatRouter = new Hono()
       const enrichedMessages = await getEnrichedConversationMessages({
         conversationId: conv.id,
         workspaceId,
+        includeInternal: true,
       });
 
       return c.json({ conversation: conv, messages: enrichedMessages });
