@@ -204,10 +204,7 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
       ),
   )
   .post(`${conversationPath}/read`, member(), async (c) => {
-    await markConversationRead(
-      c.req.param("id") ?? "",
-      c.req.param("conversationId"),
-    );
+    await markConversationRead(actorOf(c), c.req.param("conversationId"));
     return c.json({ success: true });
   })
   .post(`${conversationPath}/takeover`, member(), async (c) =>
@@ -381,13 +378,10 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
     },
   )
   .post("/notifications/read", member(), async (c) =>
-    c.json(await markNotificationsRead(c.req.param("id") ?? "")),
+    c.json(await markNotificationsRead(actorOf(c))),
   )
   .post("/notifications/:notificationId/read", member(), async (c) =>
     c.json(
-      await markNotificationsRead(
-        c.req.param("id") ?? "",
-        c.req.param("notificationId"),
-      ),
+      await markNotificationsRead(actorOf(c), c.req.param("notificationId")),
     ),
   );

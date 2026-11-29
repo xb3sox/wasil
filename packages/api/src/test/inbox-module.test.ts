@@ -456,6 +456,14 @@ describe("Issue #55: inbox module", () => {
       call(ownerB, "GET", `${inbox(orgB)}/conversations?cursor=garbage`),
       422,
     );
+    // Well-formed but impossible date: still a 422, never a cast error.
+    const badDate = Buffer.from(
+      JSON.stringify({ pinned: false, at: "2026-02-30 10:00:00", id: "x" }),
+    ).toString("base64url");
+    await json(
+      call(ownerB, "GET", `${inbox(orgB)}/conversations?cursor=${badDate}`),
+      422,
+    );
   }, 60_000);
 
   it("runs takeover, reply, assign, resume and resolve through the state machine", async () => {
@@ -590,9 +598,24 @@ describe("Issue #55: inbox module", () => {
         "conversation.resume_ai",
         "conversation.close",
         "conversation.reopen",
+        "conversation.read",
       ]),
     );
   }, 60_000);
+
+  it("leaves Chatwoot-owned conversations to the external provider", async () => {
+    const conv = await seedConversation(orgA, { status: "escalated" });
+    const base = `${inbox(orgA)}/conversations/${conv.id}`;
+    for (const action of ["resume-ai", "resolve", "takeover"]) {
+      await json(call(staffA, "POST", `${base}/${action}`), 409);
+    }
+    await json(call(staffA, "POST", `${base}/messages`, { content: "x" }), 409);
+    const [row] = await db
+      .select()
+      .from(conversation)
+      .where(eq(conversation.id, conv.id));
+    expect(row?.status).toBe("escalated");
+  }, 30_000);
 
   it("auto-takes over a waiting conversation on reply; external channels stay pending", async () => {
     const waiting = await seedConversation(orgA, {
@@ -708,6 +731,7 @@ describe("Issue #55: inbox module", () => {
       .from(label)
       .where(and(eq(label.workspaceId, orgB), eq(label.name, name)));
     await json(call(staffA, "POST", path, { labelId: labelB!.id }), 404);
+    await json(call(staffA, "DELETE", `${path}/${labelB!.id}`), 404);
 
     const removed = await json<{ conversation: Summary }>(
       call(staffA, "DELETE", `${path}/${created.label.id}`),
@@ -742,6 +766,16 @@ describe("Issue #55: inbox module", () => {
     await json(
       call(staffA, "POST", path, { title: `${title} m`, body: "b" }),
       403,
+    );
+    // A foreign id is 404 even when the title clashes in the caller's tenant.
+    await json(
+      call(
+        ownerB,
+        "PATCH",
+        `${inbox(orgB)}/canned-responses/${created.cannedResponse.id}`,
+        { title },
+      ),
+      404,
     );
     const second = await json<{ cannedResponse: { id: string } }>(
       call(ownerA, "POST", path, { title: `${title} 2`, body: "b" }),
@@ -805,5 +839,15 @@ describe("Issue #55: inbox module", () => {
       200,
     );
     expect(after.notifications).toEqual([]);
+    const audits = await db
+      .select({ action: auditEvent.action })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.workspaceId, orgB),
+          eq(auditEvent.action, "notification.read"),
+        ),
+      );
+    expect(audits.length).toBeGreaterThanOrEqual(2);
   }, 30_000);
 });

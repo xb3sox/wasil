@@ -67,7 +67,7 @@ function invalidCursor(): HttpException {
 /** `action` is `<resourceType>.<verb>`, e.g. `conversation.assign`. */
 function audit(
   actor: InboxActor,
-  action: `${"conversation" | "label" | "canned_response"}.${string}`,
+  action: `${"conversation" | "label" | "canned_response" | "notification"}.${string}`,
   resourceId: string,
   diff: Record<string, unknown>,
   tx?: AuditTx,
@@ -107,6 +107,14 @@ interface MessageCursor {
 
 const TIMESTAMP_TEXT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?$/;
 
+/** Shape and calendar check, so a bad cursor is a 422 and not a cast error. */
+function isTimestampText(value: string): boolean {
+  if (!TIMESTAMP_TEXT.test(value)) return false;
+  const iso = `${value.slice(0, 19).replace(" ", "T")}.000Z`;
+  const date = new Date(iso);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === iso;
+}
+
 function encodeCursor(value: ConversationCursor | MessageCursor): string {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
@@ -129,7 +137,7 @@ function decodeMessageCursor(raw: string): MessageCursor {
   const value = decodeCursor(raw);
   if (
     typeof value.at !== "string" ||
-    !TIMESTAMP_TEXT.test(value.at) ||
+    !isTimestampText(value.at) ||
     typeof value.id !== "string"
   ) {
     throw invalidCursor();
@@ -388,6 +396,7 @@ async function assertConversation(
       assignedUserId: conversation.assignedUserId,
       pinned: conversation.pinned,
       priority: conversation.priority,
+      unreadCount: conversation.unreadCount,
     })
     .from(conversation)
     .where(
@@ -441,25 +450,50 @@ export async function listConversationMessages(input: {
 }
 
 export async function markConversationRead(
-  workspaceId: string,
+  actor: InboxActor,
   conversationId: string,
 ) {
-  const [row] = await db
-    .update(conversation)
-    .set({ unreadCount: 0 })
-    .where(
-      and(
-        eq(conversation.id, conversationId),
-        eq(conversation.workspaceId, workspaceId),
-      ),
-    )
-    .returning({ id: conversation.id });
-  if (!row) throw notFound();
+  await db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: true },
+    );
+    if (row.unreadCount === 0) return;
+    await tx
+      .update(conversation)
+      .set({ unreadCount: 0 })
+      .where(
+        and(
+          eq(conversation.id, conversationId),
+          eq(conversation.workspaceId, actor.workspaceId),
+        ),
+      );
+    await audit(
+      actor,
+      "conversation.read",
+      conversationId,
+      { unreadCount: { from: row.unreadCount, to: 0 } },
+      tx,
+    );
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Handling actions (state machine only)
 // ---------------------------------------------------------------------------
+
+/**
+ * `escalated` belongs to the external provider (Chatwoot): its thread stays
+ * open there, so the built-in inbox may not resume or resolve it locally.
+ */
+const INBOX_ONLY_FROM: Partial<
+  Record<HandoffEvent, readonly ConversationRow["status"][]>
+> = {
+  resume_ai: ["waiting", "human_handling"],
+  close: ["active", "waiting", "human_handling"],
+};
 
 export async function applyHandoffAction(
   actor: InboxActor,
@@ -471,6 +505,7 @@ export async function applyHandoffAction(
     conversationId,
     event,
     actor: { type: "user", id: actor.userId },
+    onlyFrom: INBOX_ONLY_FROM[event],
   });
   return getConversation(actor.workspaceId, conversationId);
 }
@@ -479,9 +514,16 @@ export async function applyHandoffAction(
 // Metadata actions
 // ---------------------------------------------------------------------------
 
-/** The assignee must be a verified member of this workspace. */
-async function assertAssignableMember(workspaceId: string, userId: string) {
-  const [row] = await db
+/**
+ * The assignee must be a verified member of this workspace. The member row is
+ * share-locked so a concurrent removal waits until the assignment commits.
+ */
+async function assertAssignableMember(
+  tx: AuditTx,
+  workspaceId: string,
+  userId: string,
+) {
+  const [row] = await tx
     .select({ id: member.id })
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
@@ -494,7 +536,8 @@ async function assertAssignableMember(workspaceId: string, userId: string) {
         sql`coalesce(${user.banned}, false) = false`,
       ),
     )
-    .limit(1);
+    .limit(1)
+    .for("share");
   if (!row) {
     throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
       code: "inbox.invalid_assignee",
@@ -508,8 +551,6 @@ export async function assignConversation(
   conversationId: string,
   assigneeId: string | null,
 ) {
-  if (assigneeId) await assertAssignableMember(actor.workspaceId, assigneeId);
-
   await db.transaction(async (tx) => {
     const row = await assertConversation(
       tx,
@@ -517,6 +558,9 @@ export async function assignConversation(
       conversationId,
       { lock: true },
     );
+    if (assigneeId) {
+      await assertAssignableMember(tx, actor.workspaceId, assigneeId);
+    }
     if (row.assignedUserId === assigneeId) return;
     await tx
       .update(conversation)
@@ -576,6 +620,15 @@ export async function updateConversationFlags(
   return getConversation(actor.workspaceId, conversationId);
 }
 
+async function assertLabel(tx: AuditTx, workspaceId: string, labelId: string) {
+  const [found] = await tx
+    .select({ id: label.id })
+    .from(label)
+    .where(and(eq(label.id, labelId), eq(label.workspaceId, workspaceId)))
+    .limit(1);
+  if (!found) throw notFound("Label");
+}
+
 export async function addConversationLabel(
   actor: InboxActor,
   conversationId: string,
@@ -583,14 +636,7 @@ export async function addConversationLabel(
 ) {
   await db.transaction(async (tx) => {
     await assertConversation(tx, actor.workspaceId, conversationId);
-    const [found] = await tx
-      .select({ id: label.id })
-      .from(label)
-      .where(
-        and(eq(label.id, labelId), eq(label.workspaceId, actor.workspaceId)),
-      )
-      .limit(1);
-    if (!found) throw notFound("Label");
+    await assertLabel(tx, actor.workspaceId, labelId);
     const inserted = await tx
       .insert(conversationLabel)
       .values({ conversationId, labelId, workspaceId: actor.workspaceId })
@@ -616,6 +662,7 @@ export async function removeConversationLabel(
 ) {
   await db.transaction(async (tx) => {
     await assertConversation(tx, actor.workspaceId, conversationId);
+    await assertLabel(tx, actor.workspaceId, labelId);
     const removed = await tx
       .delete(conversationLabel)
       .where(
@@ -912,6 +959,17 @@ export function updateCannedResponse(
   patch: { title?: string; body?: string },
 ) {
   return db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({ id: cannedResponse.id })
+      .from(cannedResponse)
+      .where(
+        and(
+          eq(cannedResponse.id, cannedResponseId),
+          eq(cannedResponse.workspaceId, actor.workspaceId),
+        ),
+      )
+      .limit(1);
+    if (!target) throw notFound("Canned response");
     if (patch.title !== undefined) {
       await assertCannedTitleFree(
         tx,
@@ -999,33 +1057,44 @@ export function listNotifications(input: {
 }
 
 /** Marks one notification (or, without an id, every unread one) read. */
-export async function markNotificationsRead(
-  workspaceId: string,
+export function markNotificationsRead(
+  actor: InboxActor,
   notificationId?: string,
 ) {
-  const updated = await db
-    .update(notification)
-    .set({ readAt: new Date() })
-    .where(
-      and(
-        eq(notification.workspaceId, workspaceId),
-        isNull(notification.readAt),
-        notificationId ? eq(notification.id, notificationId) : undefined,
-      ),
-    )
-    .returning({ id: notification.id });
-  if (notificationId && updated.length === 0) {
-    const [exists] = await db
-      .select({ id: notification.id })
-      .from(notification)
+  return db.transaction(async (tx) => {
+    if (notificationId) {
+      const [exists] = await tx
+        .select({ id: notification.id })
+        .from(notification)
+        .where(
+          and(
+            eq(notification.workspaceId, actor.workspaceId),
+            eq(notification.id, notificationId),
+          ),
+        )
+        .limit(1);
+      if (!exists) throw notFound("Notification");
+    }
+    const updated = await tx
+      .update(notification)
+      .set({ readAt: new Date() })
       .where(
         and(
-          eq(notification.workspaceId, workspaceId),
-          eq(notification.id, notificationId),
+          eq(notification.workspaceId, actor.workspaceId),
+          isNull(notification.readAt),
+          notificationId ? eq(notification.id, notificationId) : undefined,
         ),
       )
-      .limit(1);
-    if (!exists) throw notFound("Notification");
-  }
-  return { updated: updated.length };
+      .returning({ id: notification.id });
+    if (updated.length > 0) {
+      await audit(
+        actor,
+        "notification.read",
+        notificationId ?? "*",
+        { ids: updated.map((r) => r.id) },
+        tx,
+      );
+    }
+    return { updated: updated.length };
+  });
 }
