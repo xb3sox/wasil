@@ -68,7 +68,6 @@
     },
     "note": "Store this token on your backend when you are ready to send remote notifications to this user.",
     "tool": "Use <a>expo.dev/notifications</a> to quickly test remote notifications in real-time.",
-    "docs": "Learn more at <a>turbostarter.dev/docs/mobile/push-notifications</a>.",
     "cta": "Notify"
   },
   "agents": {
