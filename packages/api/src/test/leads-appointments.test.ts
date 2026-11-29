@@ -638,6 +638,16 @@ describe("Issue #57: chat directives", () => {
       ]);
       expect(spy.prompts).toHaveLength(2);
       expect(await rowsFor(appointmentRequest, conv3.id)).toHaveLength(1);
+      // Intent from an earlier turn carries: the follow-up reaches the model.
+      const conv4 = await seedConversation();
+      await turn(conv4.id, "I would like to book a cleaning", [
+        "When suits you?",
+      ]);
+      await turn(conv4.id, "tomorrow at 4", [
+        "Sent!\n[[APPT]] Cleaning | 2026-12-02T16:00:00+03:00 | tomorrow at 4",
+      ]);
+      expect(spy.prompts).toHaveLength(4);
+      expect(await rowsFor(appointmentRequest, conv4.id)).toHaveLength(1);
       const [refused] = await agentMessages(conv2.id);
       expect(refused!.isRefusal).toBe(true);
     } finally {

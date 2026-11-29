@@ -93,7 +93,9 @@ function createScanner(onDirective?: (d: RawDirective) => void) {
         return out;
       }
       out += buf.slice(0, idx);
-      buf = buf.slice(idx);
+      // Spaces right after "[[" never count toward the token window, so
+      // "[[      LEAD]]" is classified like "[[LEAD]]" however long the gap.
+      buf = `[[${buf.slice(idx + 2).replace(/^[ \t]+/, "")}`;
       const window = buf.slice(0, MAX_TOKEN_LENGTH);
       const close = window.indexOf("]]", 2);
       const newline = window.indexOf("\n");

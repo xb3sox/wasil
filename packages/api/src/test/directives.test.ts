@@ -71,7 +71,7 @@ describe("Issue #57: directive scrubber", () => {
 
   it("a stray [[ never stalls or eats the reply", () => {
     expect(scrubDirectives(SAMPLES[5]!)).toBe(
-      "Stray  never closed\nnext line stays",
+      "Stray never closed\nnext line stays",
     );
     expect(scrubDirectives(SAMPLES[6]!)).toBe(SAMPLES[6]);
   });
@@ -91,6 +91,9 @@ describe("Issue #57: directive scrubber", () => {
     expect(
       parseDirectives("[[LEAD Ahmed | 0501234567", TZ).lead,
     ).toBeUndefined();
+    expect(scrubDirectives(`Hi [[${" ".repeat(70)}LEAD]] Ahmed\nBye`)).toBe(
+      "Hi Bye",
+    );
   });
 
   it("[[[LEAD]] is still a directive (payload never shown)", () => {
