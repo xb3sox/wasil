@@ -15,6 +15,8 @@ concurrency:
 
 env:
   FORCE_COLOR: "1"
+  # The app refuses to run in production mode without an explicit proxy policy.
+  TRUSTED_PROXY_PROVIDER: none
   # You can leverage Remote Caching with Turbo to speed up your builds
   # @link https://turbo.build/repo/docs/guides/ci-vendors/github-actions
   TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
@@ -33,13 +35,15 @@ jobs:
         uses: ./tooling/github/setup
 
       - name: 📋 Setup environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          cp apps/web/.env.example apps/web/.env.local
 
       - name: 🖌️ Format
         run: pnpm format
 
       - name: 🛻 Lint
-        run: pnpm lint -- --format=github
+        run: pnpm lint --format=github
 
       - name: 🔀 RTL guard (no physical-direction classes)
         run: pnpm lint:rtl
@@ -67,3 +71,6 @@ jobs:
 
       - name: 🧪 Test
         run: pnpm with-env pnpm test
+
+      - name: 🏗️ Build
+        run: pnpm with-env pnpm turbo build --filter=web
