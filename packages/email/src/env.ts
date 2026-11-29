@@ -13,7 +13,12 @@ export const preset = {
   server: {
     PRODUCT_NAME: z.string().optional(),
 
-    EMAIL_THEME: z.enum(ThemeColor).optional().default(ThemeColor.ORANGE),
+    EMAIL_THEME: z
+      .enum(ThemeColor)
+      .optional()
+      .default(ThemeColor.WASIL)
+      // Old preset names (orange, blue, ...) fall back to the single theme.
+      .catch(ThemeColor.WASIL),
   },
   extends: [providerPreset],
 } as const satisfies Preset;

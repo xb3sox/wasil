@@ -6,10 +6,16 @@
 @layer base {
   body {
     position: relative;
+    line-height: 1.6;
+  }
+
+  /* Arabic needs more leading than Latin. */
+  body:lang(ar) {
+    line-height: 1.75;
   }
 
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
 
   html {
@@ -53,6 +59,15 @@
   ::-webkit-scrollbar-thumb:hover {
     @apply bg-muted-foreground/40;
   }
+}
+
+/* Never letter-space Arabic. Unlayered on purpose so it also beats tracking-*
+   utilities on right-to-left content; LTR islands (dir="ltr") keep theirs. */
+/* Attribute selectors, not :dir(rtl): the CSS pipeline lowers :dir() to a
+   :lang() list, which would also hit dir="ltr" islands inside Arabic pages. */
+[dir="rtl"],
+[dir="rtl"] :not([dir="ltr"], [dir="ltr"] *) {
+  letter-spacing: 0;
 }
 
 @utility container {

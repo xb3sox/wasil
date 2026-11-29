@@ -15,27 +15,18 @@ export const ThemeRadius = {
 export const THEME_RADIUS_VALUES = {
   [ThemeRadius.NONE]: "0",
   [ThemeRadius.SMALL]: "0.25rem",
-  [ThemeRadius.MEDIUM]: "0.65rem",
+  [ThemeRadius.MEDIUM]: "0.75rem",
   [ThemeRadius.LARGE]: "1rem",
   [ThemeRadius.FULL]: "2rem",
 } satisfies Record<ThemeRadius, string>;
 
 export const ThemeFont = {
   SANS: "sans",
-  SERIF: "serif",
   MONO: "mono",
 } as const;
 
 export const ThemeColor = {
-  ORANGE: "orange",
-  ROSE: "rose",
-  RED: "red",
-  YELLOW: "yellow",
-  GRAY: "gray",
-  STONE: "stone",
-  GREEN: "green",
-  BLUE: "blue",
-  VIOLET: "violet",
+  WASIL: "wasil",
 } as const;
 
 export const DEFAULT_BREAKPOINTS = {
@@ -80,8 +71,14 @@ export interface ThemeColorsVariables {
   "accent-foreground": ColorVariable;
   success: ColorVariable;
   "success-foreground": ColorVariable;
+  warning: ColorVariable;
+  "warning-foreground": ColorVariable;
   destructive: ColorVariable;
   "destructive-foreground": ColorVariable;
+  info: ColorVariable;
+  "info-foreground": ColorVariable;
+  ai: ColorVariable;
+  "ai-foreground": ColorVariable;
   border: ColorVariable;
   input: ColorVariable;
   ring: ColorVariable;

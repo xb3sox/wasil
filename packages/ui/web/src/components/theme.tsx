@@ -4,13 +4,7 @@ import * as React from "react";
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  ThemeColor,
-  ThemeFont,
-  ThemeMode,
-  ThemeRadius,
-  cn,
-} from "@workspace/ui";
+import { ThemeFont, ThemeMode, ThemeRadius, cn } from "@workspace/ui";
 
 import { Button } from "#components/button";
 import { Icons } from "#components/icons";
@@ -77,31 +71,6 @@ export const ThemeCustomizer = memo<ThemeCustomizerProps>(
     return (
       <div className="flex flex-1 flex-col items-center space-y-4 md:space-y-6">
         <div className="w-full space-y-1.5">
-          <Label className="text-xs">{t("theme.color.label")}</Label>
-          <div className="grid grid-cols-3 gap-2">
-            {Object.values(ThemeColor).map((color) => {
-              const isActive = config.color === color;
-
-              return (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  key={color}
-                  onClick={() => onChange({ ...config, color })}
-                  className={cn(
-                    "justify-start gap-2 text-xs capitalize",
-                    isActive && "border-primary dark:border-primary border-2",
-                  )}
-                  data-theme={color}
-                >
-                  <span className="bg-primary flex size-4 shrink-0 items-center justify-center rounded-full"></span>
-                  {t(`theme.color.${color}`)}
-                </Button>
-              );
-            })}
-          </div>
-        </div>
-        <div className="w-full space-y-1.5">
           <Label className="text-xs">{t("theme.mode.label")}</Label>
           <div className="grid grid-cols-3 gap-2">
             {Object.values(ThemeMode).map((mode) => {
@@ -161,7 +130,7 @@ export const ThemeCustomizer = memo<ThemeCustomizerProps>(
                   style={{
                     fontFamily:
                       font === ThemeFont.SANS
-                        ? "Geist, sans-serif"
+                        ? "var(--font-arabic), var(--font-inter), sans-serif"
                         : `var(--font-${font})`,
                   }}
                 >
