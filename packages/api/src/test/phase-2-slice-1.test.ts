@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { auth } from "@workspace/auth/server";
@@ -25,6 +25,26 @@ import {
 } from "../modules/escalation/webhook";
 import { createUnpdfDocumentParser } from "../modules/knowledge/parser";
 import { retrieveWorkspaceChunks } from "../modules/retrieval/retrieval-service";
+
+// Built-in handoff is the default when Chatwoot is not configured (as in
+// tests). Select the Chatwoot provider explicitly so this suite keeps covering
+// the Chatwoot escalation + webhook path end to end.
+vi.mock("../modules/escalation/builtin-adapter", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../modules/escalation/builtin-adapter")
+    >();
+  const { createChatwootEscalationAdapter } =
+    await import("../modules/escalation/chatwoot-adapter");
+  return {
+    ...actual,
+    createDefaultEscalationProvider: (availableAgents?: number) =>
+      createChatwootEscalationAdapter({
+        liveSyncEnabled: true,
+        availableAgents,
+      }),
+  };
+});
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";

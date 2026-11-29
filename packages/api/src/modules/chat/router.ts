@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { and, desc, eq } from "@workspace/db";
 import { conversation, lead, messageFeedback } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { getLocaleFromRequest } from "@workspace/i18n/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
@@ -128,6 +129,7 @@ export const chatRouter = new Hono()
         visitorEmail: body.visitorEmail,
         visitorName: body.visitorName,
         availableAgentsOverride,
+        locale: getLocaleFromRequest(c.req.raw),
       });
 
       return c.json(result, 200);
@@ -163,6 +165,7 @@ export const chatRouter = new Hono()
         minScoreThreshold: body.minScoreThreshold,
         messages: body.messages,
         abortSignal: c.req.raw.signal,
+        locale: getLocaleFromRequest(c.req.raw),
       });
 
       for (const [header, value] of Object.entries(rateLimitHeaders)) {

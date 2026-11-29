@@ -15,10 +15,12 @@ import {
   messageAttachment,
   messageFeedback,
   messageSource,
+  notification,
   organization,
   unresolvedInquiry,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { getTranslation } from "@workspace/i18n/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
@@ -27,7 +29,17 @@ import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
+import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
+import {
+  aiMayAnswer,
+  HandoffTransitionError,
+  isAiTurnCurrent,
+  recordVisitorMessage,
+  transitionConversation,
+  watchAiTurn,
+  withAiTurnGuard,
+} from "../escalation/handoff";
 import {
   DEFAULT_CALIBRATED_THRESHOLD,
   retrieveWorkspaceChunks,
@@ -150,6 +162,26 @@ export function createDefaultChatwootAdapter(availableAgents?: number) {
     accountId: env.CHATWOOT_ACCOUNT_ID,
     inboxId: env.CHATWOOT_INBOX_ID,
   });
+}
+
+async function teammateWillReplyText(locale?: string): Promise<string> {
+  const { t } = await getTranslation({ locale, ns: "common" });
+  return t("handoff.teammateWillReply");
+}
+
+/** Reply while a human owns the conversation: no model, same stream contract. */
+async function createHumanHandledResponse(input: {
+  conversationId: string;
+  visitorToken: string;
+  locale?: string;
+}): Promise<Response> {
+  const res = createStaticStreamResponse(
+    await teammateWillReplyText(input.locale),
+  );
+  res.headers.set("X-Conversation-Id", input.conversationId);
+  res.headers.set("X-Visitor-Token", input.visitorToken);
+  res.headers.set("X-Escalated", "true");
+  return res;
 }
 
 export function createVisitorToken(
@@ -623,6 +655,8 @@ export async function executeGroundedChatTurn(input: {
   messages: Array<z.infer<typeof incomingMessageSchema>>;
   abortSignal?: AbortSignal;
   currentTime?: Date;
+  /** Locale for the localized "a teammate will reply" notice. */
+  locale?: string;
   chatwootAdapter?: IEscalationProvider;
   downloadAttachmentBuffer?: (
     storagePath: string,
@@ -688,7 +722,9 @@ export async function executeGroundedChatTurn(input: {
 
   let convId: string;
   let effectiveVisitorId: string;
-  let existingStatus: string | undefined;
+  // Pre-lock read: only decides whether to run the spend-cap gate early. The
+  // authoritative "does the AI answer" decision is `recordVisitorMessage`.
+  let aiExpected = true;
   let matchedAttachments: Array<typeof messageAttachment.$inferSelect> = [];
 
   if (input.conversationId) {
@@ -698,6 +734,7 @@ export async function executeGroundedChatTurn(input: {
         workspaceId: conversation.workspaceId,
         agentId: conversation.agentId,
         status: conversation.status,
+        handlingMode: conversation.handlingMode,
         channel: conversation.channel,
         visitorId: conversation.visitorId,
       })
@@ -713,13 +750,6 @@ export async function executeGroundedChatTurn(input: {
       throw new HttpException(HttpStatusCode.NOT_FOUND, {
         code: "error.not_found",
         message: "Conversation not found",
-      });
-    }
-
-    if (existingConv.status === "closed") {
-      throw new HttpException(HttpStatusCode.CONFLICT, {
-        code: "chat.conversation_closed",
-        message: "Conversation is closed",
       });
     }
 
@@ -775,20 +805,29 @@ export async function executeGroundedChatTurn(input: {
 
     convId = existingConv.id;
     effectiveVisitorId = existingConv.visitorId;
-    existingStatus = existingConv.status;
+    // A closed conversation reopens in AI mode on this message.
+    aiExpected = existingConv.status === "closed" || aiMayAnswer(existingConv);
   } else {
     convId = generateId();
     effectiveVisitorId = input.visitorId || `vis_${generateId()}`;
   }
 
   // Enforce spend cap BEFORE creating conversations, visitor messages, or linking attachments.
-  if (existingStatus !== "escalated") {
-    await assertWorkspaceSpendCap({
-      workspaceId: input.workspaceId,
-      agentId: input.foundAgent.id,
-      channel: input.channel,
-      now: input.currentTime,
-    });
+  // For an existing conversation the rejection is applied under the ingest
+  // row lock, so a takeover that commits meanwhile still gets the message.
+  let spendCapError: unknown = null;
+  if (aiExpected) {
+    try {
+      await assertWorkspaceSpendCap({
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+        channel: input.channel,
+        now: input.currentTime,
+      });
+    } catch (error) {
+      if (!input.conversationId) throw error;
+      spendCapError = error;
+    }
   }
 
   if (!input.conversationId) {
@@ -808,16 +847,19 @@ export async function executeGroundedChatTurn(input: {
     effectiveVisitorId,
   );
 
-  const [savedVisitorMsg] = await db
-    .insert(message)
-    .values({
-      conversationId: convId,
-      senderType: "visitor",
-      content: latestUserMessage.content,
-    })
-    .returning({ id: message.id });
+  // Stores the message and decides, under the conversation row lock, whether
+  // the AI answers (handoff state machine; reopens a closed conversation).
+  const ingest = await recordVisitorMessage({
+    workspaceId: input.workspaceId,
+    conversationId: convId,
+    content: latestUserMessage.content,
+    beforeAiTurn: () => {
+      if (spendCapError) throw spendCapError;
+    },
+  });
+  const savedVisitorMsg = { id: ingest.messageId };
 
-  if (savedVisitorMsg && matchedAttachments.length > 0) {
+  if (matchedAttachments.length > 0) {
     const linked = await db
       .update(messageAttachment)
       .set({ messageId: savedVisitorMsg.id })
@@ -840,7 +882,29 @@ export async function executeGroundedChatTurn(input: {
     }
   }
 
-  if (existingStatus !== "escalated") {
+  const aiTurn = {
+    workspaceId: input.workspaceId,
+    conversationId: convId,
+    visitorMessageId: ingest.messageId,
+  };
+  const humanHandled = () =>
+    createHumanHandledResponse({
+      conversationId: convId,
+      visitorToken,
+      locale: input.locale,
+    });
+
+  if (ingest.aiAnswers) {
+    if (!aiExpected) {
+      // Resumed between the pre-read and the locked decision.
+      await assertWorkspaceSpendCap({
+        workspaceId: input.workspaceId,
+        agentId: input.foundAgent.id,
+        channel: input.channel,
+        now: input.currentTime,
+      });
+    }
+
     const businessHoursCheck = evaluateBusinessHours(
       input.foundAgent.businessHours,
       input.currentTime,
@@ -848,11 +912,14 @@ export async function executeGroundedChatTurn(input: {
     if (!businessHoursCheck.isOpen) {
       const outOfHoursText =
         businessHoursCheck.outOfHoursMessage ?? DEFAULT_OUT_OF_HOURS_MESSAGE;
-      await db.insert(message).values({
-        conversationId: convId,
-        senderType: "agent",
-        content: outOfHoursText,
-      });
+      const stored = await withAiTurnGuard(aiTurn, (tx) =>
+        tx.insert(message).values({
+          conversationId: convId,
+          senderType: "agent",
+          content: outOfHoursText,
+        }),
+      );
+      if (stored === null) return humanHandled();
       const res = createStaticStreamResponse(outOfHoursText);
       res.headers.set("X-Conversation-Id", convId);
       res.headers.set("X-Visitor-Token", visitorToken);
@@ -870,7 +937,12 @@ export async function executeGroundedChatTurn(input: {
     }
   }
 
-  if (existingStatus === "escalated") {
+  if (!ingest.aiAnswers && ingest.status !== "escalated") {
+    // Built-in handoff (waiting / human_handling): store only, no AI work.
+    return humanHandled();
+  }
+
+  if (ingest.status === "escalated") {
     const [mapping] = await db
       .select()
       .from(chatwootMapping)
@@ -965,6 +1037,11 @@ export async function executeGroundedChatTurn(input: {
     return res;
   }
 
+  // Taken over since ingest: skip query rewrite, retrieval and the model.
+  if (!(await isAiTurnCurrent(aiTurn))) {
+    return humanHandled();
+  }
+
   const retrievalQuery =
     priorHistory.length > 0
       ? await rewriteMultiTurnQuery({
@@ -1023,13 +1100,16 @@ export async function executeGroundedChatTurn(input: {
 
   if (refusal.shouldRefuse) {
     const totalDurationMs = Date.now() - start;
-    await db.insert(message).values({
-      conversationId: convId,
-      senderType: "agent",
-      content: refusal.refusalText,
-      isRefusal: true,
-      latencyMs: totalDurationMs,
-    });
+    const stored = await withAiTurnGuard(aiTurn, (tx) =>
+      tx.insert(message).values({
+        conversationId: convId,
+        senderType: "agent",
+        content: refusal.refusalText,
+        isRefusal: true,
+        latencyMs: totalDurationMs,
+      }),
+    );
+    if (stored === null) return humanHandled();
     if (refusal.reason === "no_grounded_chunks") {
       await recordUnresolvedInquiry({
         workspaceId: input.workspaceId,
@@ -1112,123 +1192,147 @@ export async function executeGroundedChatTurn(input: {
       ? `${latestUserMessage.content}\n\n<untrusted_visitor_attachments>\n${visionSummaries.join("\n")}\n</untrusted_visitor_attachments>`
       : latestUserMessage.content;
 
-  const streamOutput = await gateway.streamText({
-    workspaceId: input.workspaceId,
-    agentId: input.foundAgent.id,
-    model: modelName,
-    temperature: activeVersion?.temperature ?? 0.2,
-    maxTokens: activeVersion?.maxTokens ?? 1000,
-    systemInstructions,
-    messages: [
-      ...priorHistory,
-      { role: "user", content: userMessageWithAttachments },
-    ],
-    abortSignal: input.abortSignal,
-    onFinish: async ({
-      text,
-      promptTokens,
-      completionTokens,
-      durationMs,
-      ttftMs,
-    }) => {
-      const normalizedText = text.trim();
-      const isModelRefusal = normalizedText === refusalPhrase.trim();
-      if (isModelRefusal) {
-        await recordUnresolvedInquiry({
-          workspaceId: input.workspaceId,
-          agentId: input.foundAgent.id,
-          conversationId: convId,
-          question: latestUserMessage.content,
-        });
-      }
-      const cited = isModelRefusal
-        ? []
-        : extractCitedIndices(text, retrieval.chunks.length);
+  // Taken over / escalated while retrieving: skip the model call entirely.
+  if (!(await isAiTurnCurrent(aiTurn))) {
+    return humanHandled();
+  }
 
-      const [savedMsg] = await db
-        .insert(message)
-        .values({
-          conversationId: convId,
-          senderType: "agent",
-          content: text,
-          isRefusal: isModelRefusal,
+  // Stop generating (and streaming to the visitor) once a takeover lands.
+  const turnAbort = new AbortController();
+  const generationSignal = input.abortSignal
+    ? AbortSignal.any([input.abortSignal, turnAbort.signal])
+    : turnAbort.signal;
+  const stopWatching = watchAiTurn(aiTurn, () => turnAbort.abort());
+  generationSignal.addEventListener("abort", stopWatching, { once: true });
+
+  const streamOutput = await gateway
+    .streamText({
+      workspaceId: input.workspaceId,
+      agentId: input.foundAgent.id,
+      model: modelName,
+      temperature: activeVersion?.temperature ?? 0.2,
+      maxTokens: activeVersion?.maxTokens ?? 1000,
+      systemInstructions,
+      messages: [
+        ...priorHistory,
+        { role: "user", content: userMessageWithAttachments },
+      ],
+      abortSignal: generationSignal,
+      onFinish: async ({
+        text,
+        promptTokens,
+        completionTokens,
+        durationMs,
+        ttftMs,
+      }) => {
+        stopWatching();
+        const normalizedText = text.trim();
+        const isModelRefusal = normalizedText === refusalPhrase.trim();
+        if (isModelRefusal) {
+          await recordUnresolvedInquiry({
+            workspaceId: input.workspaceId,
+            agentId: input.foundAgent.id,
+            conversationId: convId,
+            question: latestUserMessage.content,
+          });
+        }
+        const cited = isModelRefusal
+          ? []
+          : extractCitedIndices(text, retrieval.chunks.length);
+
+        // A takeover/escalation/close that committed while this reply was
+        // generating wins: the reply is discarded, never stored as an AI turn.
+        // Spend is still recorded below - the tokens were consumed.
+        await withAiTurnGuard(aiTurn, async (tx) => {
+          const [savedMsg] = await tx
+            .insert(message)
+            .values({
+              conversationId: convId,
+              senderType: "agent",
+              content: text,
+              isRefusal: isModelRefusal,
+              promptTokens,
+              completionTokens,
+              latencyMs: durationMs,
+            })
+            .returning({ id: message.id });
+
+          if (savedMsg && cited.length > 0) {
+            const sourceRows = cited
+              .map((citationIdx) => {
+                const chunk = retrieval.chunks[citationIdx - 1];
+                if (!chunk) return null;
+                return {
+                  messageId: savedMsg.id,
+                  chunkId: chunk.chunkId,
+                  quotedContent: chunk.content.slice(0, 1000),
+                  similarityScore: chunk.denseScore ?? chunk.score,
+                  citationIndex: citationIdx,
+                };
+              })
+              .filter((r): r is NonNullable<typeof r> => r !== null);
+
+            if (sourceRows.length > 0) {
+              await tx.insert(messageSource).values(sourceRows);
+            }
+          }
+        });
+
+        const estimatedCostUsd = gateway.calculateCost(
+          modelName,
           promptTokens,
           completionTokens,
-          latencyMs: durationMs,
-        })
-        .returning({ id: message.id });
+        );
 
-      if (savedMsg && cited.length > 0) {
-        const sourceRows = cited
-          .map((citationIdx) => {
-            const chunk = retrieval.chunks[citationIdx - 1];
-            if (!chunk) return null;
-            return {
-              messageId: savedMsg.id,
-              chunkId: chunk.chunkId,
-              quotedContent: chunk.content.slice(0, 1000),
-              similarityScore: chunk.denseScore ?? chunk.score,
-              citationIndex: citationIdx,
-            };
-          })
-          .filter((r): r is NonNullable<typeof r> => r !== null);
+        await db.insert(aiCostEvent).values({
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          model: modelName,
+          promptTokens,
+          completionTokens,
+          estimatedCostUsd: estimatedCostUsd.toFixed(6),
+        });
 
-        if (sourceRows.length > 0) {
-          await db.insert(messageSource).values(sourceRows);
-        }
-      }
-
-      const estimatedCostUsd = gateway.calculateCost(
-        modelName,
-        promptTokens,
-        completionTokens,
-      );
-
-      await db.insert(aiCostEvent).values({
-        workspaceId: input.workspaceId,
-        agentId: input.foundAgent.id,
-        model: modelName,
-        promptTokens,
-        completionTokens,
-        estimatedCostUsd: estimatedCostUsd.toFixed(6),
-      });
-
-      dispatchSpanNonBlocking(traceProvider, {
-        workspaceId: input.workspaceId,
-        traceId,
-        spanName: "model.generate",
-        agentId: input.foundAgent.id,
-        model: modelName,
-        tokenCount: { prompt: promptTokens, completion: completionTokens },
-        input: { query: latestUserMessage.content },
-        output: {
-          citedIndices: cited,
-          estimatedCostUsd,
-          ttftMs,
-        },
-        durationMs,
-      });
-      dispatchSpanNonBlocking(traceProvider, {
-        workspaceId: input.workspaceId,
-        traceId,
-        spanName: "chat.request",
-        agentId: input.foundAgent.id,
-        model: modelName,
-        tokenCount: { prompt: promptTokens, completion: completionTokens },
-        input: {
-          conversationId: convId,
-          query: latestUserMessage.content,
-        },
-        output: {
-          refused: isModelRefusal,
-          citedIndices: cited,
-          estimatedCostUsd,
-          ttftMs,
-        },
-        durationMs: Date.now() - start,
-      });
-    },
-  });
+        dispatchSpanNonBlocking(traceProvider, {
+          workspaceId: input.workspaceId,
+          traceId,
+          spanName: "model.generate",
+          agentId: input.foundAgent.id,
+          model: modelName,
+          tokenCount: { prompt: promptTokens, completion: completionTokens },
+          input: { query: latestUserMessage.content },
+          output: {
+            citedIndices: cited,
+            estimatedCostUsd,
+            ttftMs,
+          },
+          durationMs,
+        });
+        dispatchSpanNonBlocking(traceProvider, {
+          workspaceId: input.workspaceId,
+          traceId,
+          spanName: "chat.request",
+          agentId: input.foundAgent.id,
+          model: modelName,
+          tokenCount: { prompt: promptTokens, completion: completionTokens },
+          input: {
+            conversationId: convId,
+            query: latestUserMessage.content,
+          },
+          output: {
+            refused: isModelRefusal,
+            citedIndices: cited,
+            estimatedCostUsd,
+            ttftMs,
+          },
+          durationMs: Date.now() - start,
+        });
+      },
+    })
+    .catch((error: unknown) => {
+      stopWatching();
+      throw error;
+    });
 
   const response = streamOutput.toUIMessageStreamResponse();
   response.headers.set("X-Conversation-Id", convId);
@@ -1245,6 +1349,9 @@ export async function executeConversationEscalation(input: {
   visitorEmail?: string;
   visitorName?: string;
   availableAgentsOverride?: number;
+  /** Locale for the built-in "a teammate will reply" notice. */
+  locale?: string;
+  /** Escalation provider override; default is chosen by configuration. */
   chatwootAdapter?: IEscalationProvider;
   downloadAttachmentBuffer?: (
     storagePath: string,
@@ -1304,6 +1411,26 @@ export async function executeConversationEscalation(input: {
     };
   }
 
+  // Built-in handoff already requested or taken over.
+  if (conv.status === "waiting" || conv.status === "human_handling") {
+    return {
+      conversationId: conv.id,
+      status: "escalated" as const,
+      handoffStatus:
+        conv.status === "human_handling"
+          ? ("assigned" as const)
+          : ("queued" as const),
+      onlineAgents: conv.status === "human_handling" ? 1 : 0,
+      externalConversationId: conv.id,
+      statusMessage: await teammateWillReplyText(input.locale),
+    };
+  }
+
+  const adapter =
+    input.chatwootAdapter ??
+    createDefaultEscalationProvider(input.availableAgentsOverride);
+  const isBuiltin = adapter.kind === "builtin";
+
   const [recentRows, unforwardedAttachments] = await Promise.all([
     db
       .select()
@@ -1316,18 +1443,20 @@ export async function executeConversationEscalation(input: {
       )
       .orderBy(desc(message.createdAt), desc(message.id))
       .limit(5),
-    db
-      .select()
-      .from(messageAttachment)
-      .where(
-        and(
-          eq(messageAttachment.workspaceId, input.workspaceId),
-          eq(messageAttachment.agentId, input.agentId),
-          eq(messageAttachment.conversationId, conv.id),
-          isNull(messageAttachment.forwardedToChatwootAt),
-        ),
-      )
-      .orderBy(asc(messageAttachment.createdAt)),
+    isBuiltin
+      ? []
+      : db
+          .select()
+          .from(messageAttachment)
+          .where(
+            and(
+              eq(messageAttachment.workspaceId, input.workspaceId),
+              eq(messageAttachment.agentId, input.agentId),
+              eq(messageAttachment.conversationId, conv.id),
+              isNull(messageAttachment.forwardedToChatwootAt),
+            ),
+          )
+          .orderBy(asc(messageAttachment.createdAt)),
   ]);
 
   const recentMessages = [...recentRows].reverse().map((m) => ({
@@ -1357,9 +1486,6 @@ export async function executeConversationEscalation(input: {
         )
       : [];
 
-  const adapter =
-    input.chatwootAdapter ??
-    createDefaultChatwootAdapter(input.availableAgentsOverride);
   const handoff = await adapter.createHandoff({
     workspaceId: input.workspaceId,
     conversationId: conv.id,
@@ -1385,6 +1511,48 @@ export async function executeConversationEscalation(input: {
     ? conv.escalatedTo
     : (input.visitorEmail ?? conv.escalatedTo);
   const hasEmail = Boolean(nextEscalatedTo?.includes("@"));
+
+  const conversationPatch = {
+    escalatedTo: nextEscalatedTo,
+    leadCaptured: Boolean(input.visitorEmail) || conv.leadCaptured,
+  };
+
+  if (isBuiltin) {
+    const statusText = await teammateWillReplyText(input.locale);
+    await db.transaction(async (tx) => {
+      await transitionConversation(
+        {
+          workspaceId: input.workspaceId,
+          conversationId: conv.id,
+          event: "escalate",
+          actor: { type: "system" },
+          reason: input.reason,
+          patch: conversationPatch,
+        },
+        tx,
+      );
+      await tx.insert(message).values({
+        conversationId: conv.id,
+        senderType: "agent",
+        content: statusText,
+      });
+      await tx.insert(notification).values({
+        workspaceId: input.workspaceId,
+        type: "escalation",
+        title: "A conversation needs a teammate",
+        body: `Reason: ${input.reason}`,
+        resourceRef: conv.id,
+      });
+    });
+    return {
+      conversationId: conv.id,
+      status: "escalated" as const,
+      handoffStatus: handoff.status,
+      onlineAgents,
+      externalConversationId: handoff.externalConversationId,
+      statusMessage: statusText,
+    };
+  }
 
   const statusText = isAvailable
     ? "Connecting you with a human support agent. Our team has received your conversation history."
@@ -1413,14 +1581,43 @@ export async function executeConversationEscalation(input: {
         },
       });
 
-    await tx
-      .update(conversation)
-      .set({
-        status: "escalated",
-        escalatedTo: nextEscalatedTo,
-        leadCaptured: Boolean(input.visitorEmail) || conv.leadCaptured,
-      })
-      .where(eq(conversation.id, conv.id));
+    try {
+      await transitionConversation(
+        {
+          workspaceId: input.workspaceId,
+          conversationId: conv.id,
+          event: "external_escalate",
+          actor: { type: "system" },
+          reason: input.reason,
+          patch: conversationPatch,
+        },
+        tx,
+      );
+    } catch (error) {
+      // A concurrent request already escalated it: idempotent, as before.
+      if (
+        !(error instanceof HandoffTransitionError) ||
+        error.from !== "escalated"
+      ) {
+        throw error;
+      }
+      // Add contact details this request brings, merged against the locked
+      // row: only fill an empty escalated_to (keeps an existing address and
+      // its ":unsubscribed" marker), never clear anything.
+      if (conversationPatch.escalatedTo || conversationPatch.leadCaptured) {
+        await tx
+          .update(conversation)
+          .set({
+            ...(conversationPatch.escalatedTo
+              ? {
+                  escalatedTo: sql`coalesce(${conversation.escalatedTo}, ${conversationPatch.escalatedTo})`,
+                }
+              : {}),
+            ...(conversationPatch.leadCaptured ? { leadCaptured: true } : {}),
+          })
+          .where(eq(conversation.id, conv.id));
+      }
+    }
 
     await tx.insert(message).values({
       conversationId: conv.id,

@@ -20,6 +20,7 @@ import { localize } from "../../middleware";
 import { onError } from "../../utils/on-error";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import { createChatwootEscalationAdapter } from "./chatwoot-adapter";
+import { HandoffTransitionError, transitionConversation } from "./handoff";
 
 const chatwootStatusSchema = z.enum(["open", "resolved", "pending", "snoozed"]);
 
@@ -290,16 +291,32 @@ export function createEscalationRouter(webhookSecret?: string) {
 
         if (data.event === "conversation_status_changed") {
           const newChatwootStatus = data.status ?? data.conversation.status;
-          if (newChatwootStatus === "resolved") {
-            await tx
-              .update(conversation)
-              .set({ status: "active" })
-              .where(eq(conversation.id, mapping.conversationId));
-          } else if (newChatwootStatus === "open") {
-            await tx
-              .update(conversation)
-              .set({ status: "escalated" })
-              .where(eq(conversation.id, mapping.conversationId));
+          const event =
+            newChatwootStatus === "resolved"
+              ? ("resume_ai" as const)
+              : newChatwootStatus === "open"
+                ? ("external_escalate" as const)
+                : null;
+          if (event) {
+            try {
+              await transitionConversation(
+                {
+                  workspaceId: mapping.workspaceId,
+                  conversationId: mapping.conversationId,
+                  event,
+                  // Chatwoot may only hand back what Chatwoot owns, never a
+                  // built-in waiting / human_handling session.
+                  onlyFrom: event === "resume_ai" ? ["escalated"] : undefined,
+                  actor: { type: "webhook" },
+                  reason: `chatwoot:${newChatwootStatus}`,
+                },
+                tx,
+              );
+            } catch (error) {
+              // Already in the target state (repeat delivery) or not a legal
+              // move from here (e.g. resolved in-app): nothing to change.
+              if (!(error instanceof HandoffTransitionError)) throw error;
+            }
           }
 
           await recordAuditEvent(
