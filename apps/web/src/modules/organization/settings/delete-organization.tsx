@@ -128,7 +128,7 @@ export const DeleteOrganization = ({
             render={
               <Button
                 size="sm"
-                className="ml-auto"
+                className="ms-auto"
                 variant="destructive"
                 disabled={!canDelete}
               >

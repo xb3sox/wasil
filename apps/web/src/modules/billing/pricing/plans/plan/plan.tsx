@@ -172,7 +172,7 @@ const Price = ({
   ) {
     return (
       <p className="relative flex w-fit items-end gap-1 py-2">
-        <span className="text-muted-foreground mr-2 text-lg line-through md:text-xl">
+        <span className="text-muted-foreground me-2 text-lg line-through md:text-xl">
           {formatPrice(
             {
               amount: getVariantInitialCost(priceWithDiscount.original),

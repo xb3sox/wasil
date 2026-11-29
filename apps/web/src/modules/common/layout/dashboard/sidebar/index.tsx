@@ -79,9 +79,9 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
                   className={cn("h-full", {
                     "pointer-events-none absolute inset-x-0 top-0 opacity-0 blur-xs":
                       href !== currentHref,
-                    "translate-x-4":
+                    "translate-x-4 rtl:-translate-x-4":
                       href !== currentHref && href === history.next,
-                    "-translate-x-4":
+                    "-translate-x-4 rtl:translate-x-4":
                       href !== currentHref && href === history.previous,
                   })}
                   style={{
@@ -106,7 +106,7 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
                             className="-mb-3 justify-between"
                             tooltip={title}
                           >
-                            <Icons.ChevronLeft />
+                            <Icons.ChevronLeft className="rtl:-scale-x-100" />
                             {title}
                             <div className="size-4 flex-none"></div>
                           </SidebarMenuButton>
@@ -158,7 +158,7 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
                                 <span>{title}</span>
                                 {item.menu && (
                                   <SidebarMenuAction>
-                                    <Icons.ChevronRight />
+                                    <Icons.ChevronRight className="rtl:-scale-x-100" />
                                   </SidebarMenuAction>
                                 )}
                               </SidebarMenuButton>

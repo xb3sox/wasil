@@ -323,7 +323,7 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
                                 >
                                   {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
                                   {src.pageNumber ? (
-                                    <Badge variant="secondary" className="ml-1">
+                                    <Badge variant="secondary" className="ms-1">
                                       {`p.${src.pageNumber}`}
                                     </Badge>
                                   ) : null}
@@ -351,7 +351,7 @@ export function PlaygroundView({ agentId }: { agentId: string }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2 pb-3">
-            <blockquote className="bg-muted text-muted-foreground rounded border-l-2 p-2 text-xs">
+            <blockquote className="bg-muted text-muted-foreground rounded border-s-2 p-2 text-xs">
               {selectedCitation.quotedContent}
             </blockquote>
           </CardContent>

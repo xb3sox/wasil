@@ -50,13 +50,13 @@ export function DataTableViewOptions<TData extends RowData>({
             role="combobox"
             variant="outline"
             size="sm"
-            className="ml-auto hidden gap-1.5 lg:flex"
+            className="ms-auto hidden gap-1.5 lg:flex"
             aria-controls="data-table-view-options-popover"
             aria-expanded="false"
           >
             <Icons.Settings2 className="size-4" />
             {t("view")}
-            <Icons.ChevronsUpDown className="ml-auto size-4 opacity-50" />
+            <Icons.ChevronsUpDown className="ms-auto size-4 opacity-50" />
           </Button>
         }
       />
@@ -78,7 +78,7 @@ export function DataTableViewOptions<TData extends RowData>({
                   </span>
                   <Icons.Check
                     className={cn(
-                      "ml-auto size-4 shrink-0",
+                      "ms-auto size-4 shrink-0",
                       column.getIsVisible() ? "opacity-100" : "opacity-0",
                     )}
                   />

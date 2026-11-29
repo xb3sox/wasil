@@ -6,6 +6,7 @@ import * as React from "react";
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Button } from "@workspace/ui-web/button";
+import { useDirection } from "@workspace/ui-web/direction";
 import { Icons } from "@workspace/ui-web/icons";
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
@@ -40,7 +41,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
 function SheetContent({
   className,
   children,
-  side = "right",
+  side: sideProp,
   showCloseButton = true,
   portal,
   overlay,
@@ -52,6 +53,9 @@ function SheetContent({
   overlay?: SheetPrimitive.Backdrop.Props;
 }) {
   const { t } = useTranslation("common");
+  const direction = useDirection();
+  // Default to the inline-end edge: right in LTR, left in RTL. `side` stays physical.
+  const side = sideProp ?? (direction === "rtl" ? "left" : "right");
   return (
     <SheetPortal {...portal}>
       <SheetOverlay {...overlay} />
@@ -71,7 +75,7 @@ function SheetContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-4 right-4"
+                className="absolute end-4 top-4"
                 size="icon-sm"
               />
             }

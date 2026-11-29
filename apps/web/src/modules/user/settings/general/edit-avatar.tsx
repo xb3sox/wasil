@@ -46,7 +46,7 @@ export const EditAvatar = memo<EditAvatarProps>((props) => {
           image={props.user.image}
           update={(image) => updateUser.mutateAsync({ image })}
         >
-          <div className="relative float-right">
+          <div className="relative float-end">
             <AvatarFormInput
               onUpload={() => {
                 toast.add({

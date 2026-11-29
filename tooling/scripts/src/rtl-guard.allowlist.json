@@ -1,0 +1,92 @@
+[
+  {
+    "file": "apps/web/src/modules/billing/pricing/plans/plan/plan.tsx",
+    "class": "left-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "apps/web/src/modules/billing/pricing/plans/plan/plan.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "apps/web/src/modules/common/layout/dashboard/action-bar.tsx",
+    "class": "left-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "apps/web/src/modules/common/layout/dashboard/action-bar.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "apps/web/src/modules/common/layout/dashboard/sidebar/index.tsx",
+    "class": "translate-x-4",
+    "reason": "Page-transition slide; rtl: counterpart on the same element"
+  },
+  {
+    "file": "apps/web/src/modules/common/layout/dashboard/sidebar/index.tsx",
+    "class": "-translate-x-4",
+    "reason": "Page-transition slide; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/dialog.tsx",
+    "class": "left-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "packages/ui/web/src/components/dialog.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "packages/ui/web/src/components/message-scroller.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centring offset; paired with inset-s-1/2 and rtl:translate-x-1/2"
+  },
+  {
+    "file": "packages/ui/web/src/components/radio-group.tsx",
+    "class": "left-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "packages/ui/web/src/components/radio-group.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "left-0",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "right-0",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Rail hit-area centring on its edge (symmetric, physical side)"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "after:left-1/2",
+    "reason": "Rail hit-area centring on its edge (symmetric, physical side)"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "translate-x-px",
+    "reason": "1px nudge; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "-translate-x-px",
+    "reason": "1px nudge; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/navigation-menu.tsx",
+    "class": "rounded-tl-sm",
+    "reason": "Indicator arrow is rotate-45; its physical top-left corner is the visible tip in both directions"
+  }
+]

@@ -46,7 +46,7 @@ export const InvitationSummaryCard = ({
         </span>
       </div>
 
-      <Badge variant="outline" className="ml-auto">
+      <Badge variant="outline" className="ms-auto">
         {t(invitation.role)}
       </Badge>
     </Card>

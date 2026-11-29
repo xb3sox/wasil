@@ -45,7 +45,7 @@ export function DataTablePagination<TData extends RowData>({
           })}
         </div>
       )}
-      <div className="flex flex-col-reverse items-center gap-4 sm:ml-auto sm:flex-row sm:gap-6 lg:gap-8">
+      <div className="flex flex-col-reverse items-center gap-4 sm:ms-auto sm:flex-row sm:gap-6 lg:gap-8">
         <div className="flex items-center space-x-2">
           <p className="text-sm font-medium whitespace-nowrap">
             {t("rowsPerPage")}
@@ -83,7 +83,7 @@ export function DataTablePagination<TData extends RowData>({
             onClick={() => table.setPageIndex(0)}
             disabled={!table.getCanPreviousPage()}
           >
-            <Icons.ChevronsLeft className="size-4" />
+            <Icons.ChevronsLeft className="size-4 rtl:-scale-x-100" />
           </Button>
           <Button
             aria-label={t("previous")}
@@ -93,7 +93,7 @@ export function DataTablePagination<TData extends RowData>({
             onClick={() => table.previousPage()}
             disabled={!table.getCanPreviousPage()}
           >
-            <Icons.ChevronLeft className="size-4" />
+            <Icons.ChevronLeft className="size-4 rtl:-scale-x-100" />
           </Button>
           <Button
             aria-label={t("next")}
@@ -103,7 +103,7 @@ export function DataTablePagination<TData extends RowData>({
             onClick={() => table.nextPage()}
             disabled={!table.getCanNextPage()}
           >
-            <Icons.ChevronRight className="size-4" />
+            <Icons.ChevronRight className="size-4 rtl:-scale-x-100" />
           </Button>
           <Button
             aria-label={t("last")}
@@ -113,7 +113,7 @@ export function DataTablePagination<TData extends RowData>({
             onClick={() => table.setPageIndex(table.getPageCount() - 1)}
             disabled={!table.getCanNextPage()}
           >
-            <Icons.ChevronsRight className="size-4" />
+            <Icons.ChevronsRight className="size-4 rtl:-scale-x-100" />
           </Button>
         </div>
       </div>

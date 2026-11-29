@@ -166,7 +166,7 @@ const Slug = ({ id }: { id: string }) => {
                   void debouncedOnSubmit();
                 }}
               />
-              <InputGroupAddon className="text-muted-foreground/80 pointer-events-none pl-3 peer-disabled:opacity-50">
+              <InputGroupAddon className="text-muted-foreground/80 pointer-events-none ps-3 peer-disabled:opacity-50">
                 /
               </InputGroupAddon>
             </InputGroup>

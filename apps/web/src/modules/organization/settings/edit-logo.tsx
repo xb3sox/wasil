@@ -68,7 +68,7 @@ export const EditLogo = ({ organizationId }: { organizationId: string }) => {
             })
           }
         >
-          <div className="relative float-right">
+          <div className="relative float-end">
             <AvatarFormInput
               onUpload={async () => {
                 toast.add({ title: t("logo.update.success"), type: "success" });

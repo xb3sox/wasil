@@ -62,7 +62,7 @@ export const DashboardActionBar = ({ menu }: { menu: Menu }) => {
 
   return (
     <header className="bg-background sticky top-(--banner-height,0px) z-10 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b px-4 transition-[width,height] ease-linear md:px-6 lg:px-7">
-      <SidebarTrigger className="md:-ml-1" />
+      <SidebarTrigger className="md:-ms-1" />
       <div className="absolute left-1/2 -translate-x-1/2">
         {breadcrumbs ? (
           <Breadcrumb>

@@ -76,7 +76,7 @@ export const FooterNavigation = () => {
                     <TurboLink href={item.href}>
                       {t(item.title)}
                       {isExternal(item.href) && (
-                        <Icons.ArrowUpRight className="-mt-1 inline size-2.5" />
+                        <Icons.ArrowUpRight className="-mt-1 inline size-2.5 rtl:-scale-x-100" />
                       )}
                     </TurboLink>
                   )}

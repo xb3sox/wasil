@@ -92,13 +92,13 @@ export const useColumns = (): ColumnDef<DataTableFeatures, Order>[] => {
       id: "createdAt",
       accessorKey: "createdAt",
       header: ({ column }) => (
-        <div className="ml-auto w-fit">
+        <div className="ms-auto w-fit">
           <DataTableColumnHeader column={column} title={t("createdAt")} />
         </div>
       ),
       cell: ({ row }) => {
         return (
-          <div className="ml-auto text-right">
+          <div className="ms-auto text-end">
             {row.original.createdAt.toLocaleDateString(i18n.language)}
           </div>
         );

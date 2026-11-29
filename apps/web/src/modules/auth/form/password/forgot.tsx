@@ -118,7 +118,7 @@ export const ForgotPasswordForm = () => {
           <div className="flex items-center justify-center pt-2">
             <TurboLink
               href={pathsConfig.auth.login}
-              className="text-muted-foreground hover:text-primary pl-2 text-sm font-medium underline underline-offset-4"
+              className="text-muted-foreground hover:text-primary ps-2 text-sm font-medium underline underline-offset-4"
             >
               {t("account.password.forgot.back")}
             </TurboLink>

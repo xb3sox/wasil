@@ -77,7 +77,7 @@ export const BillingInfo = ({
               {isMobileStore
                 ? t("settings.information.reviewInStore")
                 : t("settings.information.visitPortal")}
-              <Icons.ArrowUpRight className="size-4" />
+              <Icons.ArrowUpRight className="size-4 rtl:-scale-x-100" />
             </PortalLink>
           );
         })}

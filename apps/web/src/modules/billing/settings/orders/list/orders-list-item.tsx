@@ -73,7 +73,7 @@ export const OrdersListItem = ({
         referenceType={referenceType}
       >
         <span>{t("order.cta")}</span>
-        <Icons.ArrowUpRight className="size-4" />
+        <Icons.ArrowUpRight className="size-4 rtl:-scale-x-100" />
       </PortalLink>
     </div>
   );

@@ -201,7 +201,7 @@ export const AreaChart = () => {
           onValueChange={(value) => setTimeRange(value ?? "90d")}
         >
           <SelectTrigger
-            className="w-[160px] rounded-lg sm:ml-auto"
+            className="w-[160px] rounded-lg sm:ms-auto"
             aria-label="Select a value"
           >
             <SelectValue

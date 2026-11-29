@@ -34,7 +34,7 @@ export const SettingsNav = memo(({ links }: SettingsNavProps) => {
 
   if (isDesktop) {
     return (
-      <ul className="-ml-3 flex flex-col pr-10">
+      <ul className="-ms-3 flex flex-col pe-10">
         {links.map((link) => (
           <li key={link.href}>
             <TurboLink

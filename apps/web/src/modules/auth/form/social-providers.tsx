@@ -80,7 +80,7 @@ const SocialProvider = ({
       )}
 
       {authClient.isLastUsedLoginMethod(provider) && (
-        <Badge className="absolute top-0 -right-4 z-10 -translate-y-1/2 shadow-sm">
+        <Badge className="absolute -end-4 top-0 z-10 -translate-y-1/2 shadow-sm">
           {t("lastUsed")}
         </Badge>
       )}
