@@ -99,15 +99,17 @@
   display: none !important;
 }
 
-.w button,
-.w textarea {
+/* Zero-specificity resets, so component classes (.input, .send) win. */
+:where(.w) button,
+:where(.w) textarea {
   font: inherit;
   color: inherit;
   margin: 0;
+  cursor: pointer;
 }
 
-.w button {
-  cursor: pointer;
+:where(.w) textarea {
+  cursor: text;
 }
 
 .w :focus-visible {

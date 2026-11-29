@@ -5,11 +5,11 @@ import { DashboardPage } from "../pages/dashboard.page";
 import type { Page } from "@playwright/test";
 
 /**
- * The embed contract from the Deploy tab, on a host page with hostile global
- * CSS. The page is served at the app origin (always allowed for an agent), so
- * no domain allowlist is needed. The E2E environment has no model provider:
- * a reply is the deterministic "could not verify" answer, or the widget's
- * translated error with a retry button. Both are accepted.
+ * The embed contract from the Deploy tab, on a cross-origin host page with
+ * hostile global CSS. The host is 127.0.0.1 (a different origin from the app
+ * on localhost, both loopback), added to the agent's allowed domains. Without
+ * a model provider or knowledge the server streams the agent's grounded
+ * refusal, which is a real stored reply.
  */
 test("embedded widget opens in Arabic, right-to-left, and answers", async ({
   page,
@@ -38,14 +38,22 @@ test("embedded widget opens in Arabic, right-to-left, and answers", async ({
     );
     expect(published.ok()).toBe(true);
 
-    const hostUrl = `${origin}/e2e-widget-host`;
+    const appUrl = new URL(origin);
+    const hostOrigin = `${appUrl.protocol}//127.0.0.1:${appUrl.port || "80"}`;
+    const domain = await page.request.post(
+      `/api/organizations/${orgId}/agents/${agent.id}/domains`,
+      { data: { domain: new URL(hostOrigin).host }, headers: { origin } },
+    );
+    expect(domain.status()).toBe(201);
+
+    const hostUrl = `${hostOrigin}/e2e-widget-host`;
     await page.route(hostUrl, (route) =>
       route.fulfill({
         contentType: "text/html; charset=utf-8",
         body: `<!doctype html><html lang="ar"><head><meta charset="utf-8">
 <style>* { all: unset; font-size: 40px !important; } body { direction: ltr; }</style>
 </head><body><p>Host page</p>
-<script src="/widget.js" data-agent-id="${agent.id}" data-theme="light" defer></script>
+<script src="${origin}/widget.js" data-agent-id="${agent.id}" data-theme="light" defer></script>
 </body></html>`,
       }),
     );
@@ -72,21 +80,27 @@ test("embedded widget opens in Arabic, right-to-left, and answers", async ({
     await input.press("Enter");
 
     await expect(dialog.locator(".msg.user")).toContainText("ساعات العمل");
-    const reply = dialog.locator(".msg:not(.user):not(.greet):not(.typing)");
-    const error = dialog.getByRole("alert");
-    await expect(reply.or(error).first()).toBeVisible({ timeout: 30_000 });
-    if (await reply.count()) {
-      await expect(reply.first()).not.toBeEmpty();
-      const stored = await page.evaluate(
-        (id) => localStorage.getItem(`relluma_session_${id}`),
-        agent.id,
-      );
-      expect(stored).toContain("conversationId");
-    } else {
-      await expect(
-        error.getByRole("button", { name: "أعد المحاولة" }),
-      ).toBeVisible();
-    }
+    const replies = dialog.locator(".msg.assistant");
+    await expect(replies).toHaveCount(1, { timeout: 30_000 });
+    await expect(replies.first()).toHaveText(/\S/);
+    await expect(dialog.getByRole("alert")).toBeHidden();
+    const conversationId = () =>
+      page.evaluate((id) => {
+        const raw = localStorage.getItem(`relluma_session_${id}`);
+        return raw
+          ? (JSON.parse(raw) as { conversationId: string }).conversationId
+          : null;
+      }, agent.id);
+    const first = await conversationId();
+    expect(first).toBeTruthy();
+
+    // A follow-up turn reuses the conversation, so it needs the issued token
+    // (a rejected token would start a new conversation).
+    await input.fill("Thanks!");
+    await input.press("Enter");
+    await expect(replies).toHaveCount(2, { timeout: 30_000 });
+    await expect(dialog.getByRole("alert")).toBeHidden();
+    expect(await conversationId()).toBe(first);
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

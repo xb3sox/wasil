@@ -12,6 +12,7 @@ import {
   getStore,
   getVisitorId,
   readSession,
+  SESSION_TTL_MS,
   writeSession,
 } from "./session";
 import { createSseParser } from "./sse";
@@ -463,13 +464,19 @@ function boot() {
       return msg;
     }
 
-    function announce(msg: Msg) {
-      // Once per completed message, never per streamed token.
+    function announce(list: Msg[]) {
+      // Once per completed message, never per streamed token. Rendered text,
+      // so markdown markers are not read out.
+      const text = list
+        .map((msg) => {
+          const body = renderMarkdown(document, msg.text).textContent ?? "";
+          return msg.role === "human" ? `${t.team}: ${body}` : body;
+        })
+        .join(" ");
+      if (!text) return;
       live.textContent = "";
       setTimeout(() => {
-        // Rendered text, so markdown markers are not read out.
-        const text = renderMarkdown(document, msg.text).textContent ?? "";
-        live.textContent = msg.role === "human" ? `${t.team}: ${text}` : text;
+        live.textContent = text;
       }, 50);
     }
 
@@ -494,6 +501,15 @@ function boot() {
       if (res.headers.get("X-Escalated") === "true") escalated = true;
     }
 
+    /** The stored session, unless it idled past the TTL while the tab stayed open. */
+    function liveSession() {
+      if (session && Date.now() - session.savedAt >= SESSION_TTL_MS) {
+        clearSession(store, agentId);
+        session = null;
+      }
+      return session;
+    }
+
     function expire() {
       clearSession(store, agentId);
       session = null;
@@ -507,9 +523,10 @@ function boot() {
     }
 
     // ── Server sync: history on open, ids/citations after a reply, staff replies while open ──
-    async function sync(): Promise<boolean> {
-      const current = session;
-      if (!current || syncing || !navigator.onLine) return false;
+    /** Appends stored messages after the cursor; returns the ones added, or null. */
+    async function sync(quiet = false): Promise<Msg[] | null> {
+      const current = liveSession();
+      if (!current || syncing || !navigator.onLine) return null;
       syncing = true;
       try {
         const query = lastId
@@ -524,13 +541,14 @@ function boot() {
         );
         if (res.status === 401 || res.status === 404) {
           expire();
-          return false;
+          return null;
         }
-        if (!res.ok) return false;
+        if (!res.ok) return null;
         const data = (await res.json()) as {
           status?: unknown;
           messages?: unknown;
         };
+        const wasLoaded = historyLoaded;
         historyLoaded = true;
         escalated =
           data.status === "escalated" || data.status === "human_handling";
@@ -541,18 +559,28 @@ function boot() {
           (m): m is ServerMessage & { id: string; content: string } =>
             typeof m.id === "string" && typeof m.content === "string",
         );
-        if (!incoming.length) return false;
+        const visitorTexts = new Set(
+          incoming
+            .filter((m) => m.senderType === "visitor")
+            .map((m) => m.content),
+        );
+        const hasReply = incoming.some((m) => m.senderType !== "visitor");
         // A streamed reply that is not stored yet: keep the local copy, try later.
         if (
-          messages.some((m) => !m.id) &&
-          incoming.at(-1)?.senderType === "visitor"
+          !incoming.length ||
+          (!hasReply && messages.some((m) => !m.id && m.role !== "user"))
         ) {
-          return false;
+          return null;
         }
-        for (const msg of messages.filter((m) => !m.id)) msg.el?.remove();
-        messages = messages.filter((m) => m.id);
+        // Replace local copies only with what this response confirms.
+        messages = messages.filter((m) => {
+          const confirmed =
+            !m.id && (m.role === "user" ? visitorTexts.has(m.text) : hasReply);
+          if (confirmed) m.el?.remove();
+          return !confirmed;
+        });
         const known = new Set(messages.map((m) => m.id));
-        let fresh: Msg | null = null;
+        const added: Msg[] = [];
         for (const m of incoming) {
           lastId = m.id;
           if (known.has(m.id)) continue;
@@ -571,13 +599,15 @@ function boot() {
                 ),
               ]
             : [];
-          const msg = add({ id: m.id, role, text: m.content, sources });
-          if (role === "human") fresh = msg;
+          added.push(add({ id: m.id, role, text: m.content, sources }));
         }
-        if (fresh) announce(fresh);
-        return true;
+        // New replies (e.g. staff) found by polling; not the restored history.
+        if (wasLoaded && !quiet) {
+          announce(added.filter((m) => m.role !== "user"));
+        }
+        return added;
       } catch {
-        return false;
+        return null;
       } finally {
         syncing = false;
       }
@@ -589,8 +619,8 @@ function boot() {
       if (!isOpen || !session || document.hidden) return;
       pollTimer = setTimeout(async () => {
         if (!busy) {
-          const changed = await sync();
-          pollDelay = changed
+          const added = await sync();
+          pollDelay = added?.length
             ? POLL_MIN_MS
             : Math.min(pollDelay * 1.5, escalated ? 10_000 : 30_000);
         }
@@ -601,7 +631,7 @@ function boot() {
     document.addEventListener("visibilitychange", () => schedulePoll(true));
     window.addEventListener("online", () => {
       updateBanner();
-      void sync();
+      schedulePoll(true);
     });
     window.addEventListener("offline", updateBanner);
 
@@ -611,13 +641,14 @@ function boot() {
         "Content-Type": "application/json",
         "Accept-Language": lang,
       };
-      if (session) headers["X-Visitor-Token"] = session.token;
+      const current = liveSession();
+      if (current) headers["X-Visitor-Token"] = current.token;
       return fetch(`${api}/chat/stream`, {
         method: "POST",
         credentials: "omit",
         headers,
         body: JSON.stringify({
-          conversationId: session?.conversationId,
+          conversationId: current?.conversationId,
           // getRandomValues, not randomUUID: customer sites may be plain http.
           visitorId: getVisitorId(store, agentId, () =>
             Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
@@ -633,6 +664,12 @@ function boot() {
 
     async function send(text: string, pending?: Msg, isRestart = false) {
       if (busy || !text || text.length > MAX_CHARS) return;
+      if (liveSession() && !historyLoaded) {
+        // Load the stored history first so it cannot interleave with this turn.
+        busy = true;
+        await sync(true);
+        busy = false;
+      }
       expired = false;
       updateBanner();
       showError(null);
@@ -656,7 +693,7 @@ function boot() {
           fail("network");
           return;
         }
-        const hadSession = !!session;
+        const hadSession = !!liveSession();
         if (
           (res.status === 401 || res.status === 404) &&
           hadSession &&
@@ -712,14 +749,20 @@ function boot() {
         cancelAnimationFrame(frame);
         if (reply) render(reply);
         setBusy(false);
-        const stored = await sync();
-        if (broken && !stored) {
+        const added = (await sync(true)) ?? [];
+        const turn = added.findLastIndex(
+          (m) => m.role === "user" && m.text === text,
+        );
+        const answer =
+          turn === -1
+            ? undefined
+            : added.slice(turn + 1).find((m) => m.role !== "user");
+        if (broken && !answer) {
+          // No stored answer to this turn: offer to send it again.
           fail("network");
-        } else if (reply && !stored) {
-          announce(reply);
         } else {
-          const last = messages.at(-1);
-          if (last && last.role !== "user") announce(last);
+          const done = reply && !broken ? reply : answer;
+          if (done) announce([done]);
         }
         schedulePoll(true);
       } finally {
