@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { inArray, sql } from "@workspace/db";
 import {
@@ -11,6 +11,30 @@ import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
 import { createPgVectorStore } from "../modules/knowledge/vector-store";
+
+// The store uses the shared `db`. For one test it is swapped for a pool whose
+// sessions force the global HNSW index and stop its walk after 50 tuples, so
+// the ANN pass comes back short and only the exact fallback can recover the
+// small tenant's rows. The store's own SET LOCALs still apply on top.
+const forcedPlan = vi.hoisted(() => ({ on: false }));
+vi.mock("@workspace/db/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@workspace/db/server")>();
+  const forced = actual.createDatabase(undefined, {
+    max: 2,
+    connection: {
+      enable_seqscan: "off",
+      enable_bitmapscan: "off",
+      enable_sort: "off",
+      "hnsw.max_scan_tuples": "50",
+    },
+  });
+  return {
+    ...actual,
+    get db() {
+      return forcedPlan.on ? forced : actual.db;
+    },
+  };
+});
 
 /**
  * BASE-13: one global HNSW index serves every tenant. A small tenant whose
@@ -129,6 +153,7 @@ describe("hybrid search keeps a small tenant's top-k next to a big neighbour", (
   }, 120_000);
 
   afterAll(async () => {
+    forcedPlan.on = false;
     if (createdOrgIds.length > 0) {
       await db
         .delete(organization)
@@ -203,5 +228,25 @@ describe("hybrid search keeps a small tenant's top-k next to a big neighbour", (
     });
     expect(neighbour).toHaveLength(5);
     for (const r of neighbour) expect(noiseIds.has(r.chunkId)).toBe(true);
+  });
+
+  it("recovers the small tenant's exact top-k when the HNSW walk comes back short", async () => {
+    const store = createPgVectorStore();
+    forcedPlan.on = true;
+    try {
+      // Same forced plan, ANN query alone: the 50-tuple walk mostly sees
+      // neighbour rows, so the ANN pass comes back short for the small tenant.
+      expect((await forcedHnswTop5("relaxed_order")).length).toBeLessThan(5);
+      const results = await store.search({
+        workspaceId: small.orgId,
+        agentId: small.agentId,
+        denseVector: query,
+        limit: 5,
+        scoreThreshold: 0.1,
+      });
+      expect(results.map((r) => r.chunkId)).toEqual(exactTop5);
+    } finally {
+      forcedPlan.on = false;
+    }
   });
 });

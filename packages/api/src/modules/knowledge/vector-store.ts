@@ -175,7 +175,7 @@ export function createPgVectorStore(
           INNER JOIN data_source ds ON ds.id = dc.source_id
           WHERE (SELECT count(*) FROM dense_ann) < ${candidateLimit}
             AND ${tenantFilter}
-          ORDER BY (dc.embedding <=> ${vectorLiteral}::vector) + 0 ASC
+          ORDER BY (dc.embedding <=> ${vectorLiteral}::vector) + 0 ASC, dc.id
           LIMIT ${candidateLimit}
         ),
         dense_raw AS (
