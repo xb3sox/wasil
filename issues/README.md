@@ -24,7 +24,7 @@ folder survives clones.
 ## IDs & filenames
 
 - IDs are stable and never reused: `ISSUE-NNN`, file `NNN-slug.md` (same number).
-- **Next free ID: `ISSUE-135`** (ISSUE-134 = repo slimming, recorded in CHANGELOG/.gitignore without a tracker file). Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files (pre-131 digest log frozen at `docs/archive/CHANGELOG.md`), and the pre-slim digest blob is retrievable at commit 41294c5.
+- **Next free ID: `ISSUE-136`** (ISSUE-135 = E2E journey harness, MS-16 local leg). Check the master index below + `rg -i "keyword" issues/` before filing — no duplicates. Per-issue rows are one-liners (ISSUE-129); full closed-issue digests live in the issue files (pre-131 digest log frozen at `docs/archive/CHANGELOG.md`), and the pre-slim digest blob is retrievable at commit 41294c5.
 - Closed issues keep their ID forever; re-opens move the file back to `open/`, history intact.
 
 ## Frontmatter schema (every file, no exceptions)
@@ -83,6 +83,7 @@ the authoritative status list (re-verified line-by-line against the folders in I
 
 | ID | Folder | File | Title | Epic | Priority | Depends on |
 |---|---|---|---|---|---|---|
+| ISSUE-135 | closed | 135-e2e-journey-harness.md | Browser E2E journey harness (MS-16 local leg): pinned Playwright 1.65.1 via `bun run e2e` — 14 journeys green (AR/EN × light/dark × 390px/desktop landing matrix, differential reduced-motion, auth AR+EN, inbox triage → resolve, chat SSE AI turn); selectors = ISSUE-023 aria contract; settle windows after an OOM incident (anon 2.88GB); CI leg blocked BLK-4, 2FA out (credential law); D46 | EP2 | high | ISSUE-023, ISSUE-128 |
 | ISSUE-132 | closed | 132-docs-core-consolidation-round-2.md | Docs core-consolidation round 2: root SECURITY absorbs THREAT_MODEL (§1–8 preserved), QUALITY_BASELINE +§7 observability, runbooks/ 7→1 RUNBOOKS.md, CONTRIBUTING→README (anchor kept), TASKS frozen to archive (supersedes D39 keep clause), 11 originals archived, ~50 live refs re-pointed | EP1 | medium | ISSUE-131 |
 | ISSUE-134 | closed | 134-repo-slimming.md | Repo slimming — audit evidence policy: 160 bulk captures untracked (~28MB, kept on disk), /audit/*.png + inspiration/ gitignored, curated evidence (final-qa, issue-128, mission-110) stays; D28 exemption superseded; tracked 40MB → 10.9MB | EP1 | medium | — |
 | ISSUE-133 | closed | 133-global-brand-transformation.md | Global brand transformation — The Living Instrument: Living Console hero (real SSE ask input), night band, product truth band, calibration motion; P1-P15 + P4-complete (V1 hero-loop, V2 59s product film, V3 feature loops, V4 9:16 cutdowns, V5 OG — all via sanctioned fallback pipeline; sources: public/film-cards.html + scripts/film/make-film.sh); approval-gated epic items live in ISSUE-107 | EP8 | high | — |

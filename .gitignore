@@ -88,3 +88,6 @@ dev-watchdog.pid
 
 # ISSUE-015: local object storage runtime dir (raw knowledge files)
 /data/
+# ISSUE-135 — Playwright run artifacts (error contexts, traces) stay local
+/test-results/
+/playwright-report/

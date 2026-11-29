@@ -11,12 +11,33 @@ endpoint-triage rows, ISSUE-128 appends dated a11y results. Live machine state:
 
 ## 1. Test suite (ISSUE-031)
 
-- **Current (2026-11-21, ISSUE-127):** `bun run verify` exit 0 —
-  **Test Files 54 passed | 1 skipped (55); Tests 530 passed | 2 todo (532)** —
-  including the ISSUE-121–126 wave (BM25 + eval harness, inbox collaboration,
-  analytics truth, agent rollback, knowledge-gap mining, durable job queue +
-  outbox) and the ISSUE-127 endpoint re-triage pins (+18:
-  `tests/integration/retriage-pins.test.ts`). Evidence: `mission/state.json` GATE-03.
+- **Current (2026-11-29, ISSUE-135):** `bun run verify` exit 0 —
+  **Test Files 66 passed | 1 skipped (67); Tests 715 passed | 2 todo (717)**
+  — the vitest suite owns `tests/**/*.test.ts` only; the browser E2E
+  journey suite (`tests/e2e/*.spec.ts`, MS-16/ISSUE-135) runs separately
+  via `bun run e2e` (14 journeys, green 2026-11-29 — see §1a). Evidence:
+  `mission/state.json` GATE-03 + EV-16-1.
+- **§1a — Browser E2E journey harness (MS-16 local leg, ISSUE-135 / D46):**
+  `bun run e2e` = the pinned `playwright@1.65.1` (browsers
+  `~/.cache/ms-playwright`, rev 1255) against the LIVE dev server
+  (`:3000`, reuse-first; never boots a build — D18b). Coverage: the
+  landing matrix **AR/EN × light/dark × mobile(390px)/desktop** (lang/dir
+  from the `wasil_lang` cookie, dark via the `theme` localStorage key —
+  the app toggle's own mechanism — next-themes `defaultTheme="light"`
+  ignores OS colorScheme for fresh visitors), a differential
+  reduced-motion contract (0.01ms blanket + `animation:none` utility
+  guard vs named keyframes), auth journeys (AR+EN: wrong password stays
+  with a field error + no session cookie → seeded credentials → shell
+  mounts), inbox triage (list → conversation → reply → send → resolve
+  banner) and the public chat share page (AR desktop + mobile — real SSE
+  AI turn, structural reply assert). **Memory law:** workers=1, no
+  trace/screenshot artifacts, `settle()` windows between page classes —
+  an un-settled first-hit inbox-view compile OOM-killed the dev server
+  once (anon 2.88GB vs the watchdog's 15s samples; fixed in-harness,
+  incident recorded in the issue). **CI execution BLOCKED (BLK-4
+  billing)** — the workflow is deliberately untouched; wire the browser
+  job only when CI can actually run it. 2FA leg out (no seeded
+  authenticator account — credential law).
 - Pin-extension rule: touching auth, tenancy, quota, SSRF, or webhook behavior
   **extends the regression pins in the same change** (constitution §7, A7).
 - Never raw `bun test`; never delete/focus tests to get green.
@@ -326,7 +347,7 @@ refreshed ISSUE-131). **A** = automated · **P** = protocol/review.
 | Data integrity / migrations / rollback | A6; D22; `docs/RUNBOOKS.md` (§DB_LOCKED_MIGRATION, §ROLLBACK); `scripts/{backup,restore}.sh` | §4 approval matrix **P**; backup-first |
 | Performance / release engineering | §2 risk tiers; D18/D23; load-validate gate (§7 DoD) | `scripts/load-validate.sh` **A** (hot paths) |
 | Accessibility | A9; §3 above; DoD axe gate | Browser E2E + detector **P** |
-| Compatibility (AR-RTL / EN-LTR, 390px) | A9; AGENTS.md styling laws; D11 | Browser E2E AR+EN light/dark mobile **P** |
+| Compatibility (AR-RTL / EN-LTR, 390px) | A9; AGENTS.md styling laws; D11 | Browser E2E AR+EN light/dark mobile **P** — `tests/e2e/` local leg shipped (ISSUE-135/D46, EV-16-1); CI tier blocked (BLK-4) |
 | Human–agent collaboration | §4 approval matrix; A10; `[[ESCALATE]]` | Issue evidence + report format **P** |
 | Marketing honesty | A11 (absorbed ISSUE-131); JSON-LD sync tests | Test pins + review **P/A** |
 

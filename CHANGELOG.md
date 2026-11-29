@@ -14,6 +14,24 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **Browser E2E journey harness — MS-16 local leg (ISSUE-135 / D46):** the
+  last not-started mission milestone is wired: `bun run e2e` runs a pinned
+  Playwright 1.65.1 journey suite (14 tests, green in 1.4m) against the live
+  dev server — the AR/EN × light/dark × 390px/desktop landing matrix with
+  lang/dir/theme-class asserts, a differential reduced-motion contract
+  (0.01ms blanket + animation:none guard vs named keyframes), auth journeys
+  in AR+EN (wrong password keeps the field error and mints nothing; seeded
+  credentials mount the app shell), inbox triage end-to-end (list →
+  conversation → reply → send → resolve banner) and the public chat share
+  page with a real SSE AI turn (desktop + mobile). Zero new dependencies
+  (the pinned `playwright` bundles the runner); vitest's include set keeps
+  the `*.spec.ts` files in a separate runner; workers=1 + settle windows
+  keep the memory law (an un-settled first-hit inbox compile OOM-killed the
+  dev server once — incident + in-harness fix recorded in the issue). CI
+  execution stays blocked (BLK-4 Actions billing) — the workflow is
+  deliberately untouched; the 2FA leg stays out (no seeded authenticator
+  account — credential law). Selectors are the ISSUE-023 aria contract, so
+  dict-copy drift now fails journeys loudly.
 - **WhatsApp production package — approval is the only remaining step
   (ISSUE-030):** the simulate-vs-live gate closes the issue's code gap —
   "live WhatsApp" now has exactly ONE definition (`isWhatsAppLiveConfigured()`
