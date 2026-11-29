@@ -23,6 +23,7 @@ import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter"
 import { calculateModelCostUsd } from "./model-gateway";
 
 import type { IEscalationProvider } from "../core/contracts";
+import type { SelectConversation } from "@workspace/db/schema";
 import type { Context } from "hono";
 
 export const MAX_VISITOR_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5MB
@@ -502,7 +503,7 @@ export async function uploadConversationAttachment(
     workspaceId: string;
     agentId: string;
     conversationId: string;
-    conversationStatus: "active" | "escalated" | "closed";
+    conversationStatus: SelectConversation["status"];
     filename: string;
     claimedContentType?: string;
     buffer: Buffer;

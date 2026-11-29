@@ -20,15 +20,18 @@ import {
   createUpdateSchema,
 } from "../lib/zod";
 import { agent } from "./agents";
-import { organization } from "./auth";
+import { organization, user } from "./auth";
 import { dataSource, documentChunk } from "./knowledge";
 
 import type * as z from "zod";
 
+// `closed` is the terminal (resolved) state; existing rows keep their value.
 export const conversationStatusEnum = pgEnum("conversation_status", [
   "active",
   "escalated",
   "closed",
+  "waiting",
+  "human_handling",
 ]);
 
 export const conversationChannelEnum = pgEnum("conversation_channel", [
@@ -36,12 +39,38 @@ export const conversationChannelEnum = pgEnum("conversation_channel", [
   "widget",
   "hosted",
   "api",
+  "whatsapp",
+  "email",
 ]);
 
+// Who is answering the visitor: the AI agent or a staff member (built-in inbox).
+export const conversationHandlingModeEnum = pgEnum(
+  "conversation_handling_mode",
+  ["ai", "human"],
+);
+
+export const conversationPriorityEnum = pgEnum("conversation_priority", [
+  "urgent",
+  "high",
+  "normal",
+  "low",
+]);
+
+// `human` = staff reply sent to the visitor; `note` = internal staff note never
+// shown to the visitor; `system` = state-change event (handoff, resolve, ...).
 export const messageSenderTypeEnum = pgEnum("message_sender_type", [
   "visitor",
   "agent",
   "human",
+  "note",
+  "system",
+]);
+
+export const messageDeliveryStatusEnum = pgEnum("message_delivery_status", [
+  "pending",
+  "sent",
+  "delivered",
+  "failed",
 ]);
 
 export const feedbackRatingEnum = pgEnum("feedback_rating", ["up", "down"]);
@@ -51,6 +80,32 @@ export const unresolvedInquiryStatusEnum = pgEnum("unresolved_inquiry_status", [
   "resolved",
   "dismissed",
 ]);
+
+export const contact = pgTable(
+  "contact",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text(),
+    phone: text(),
+    email: text(),
+    visitorId: text(),
+    channel: conversationChannelEnum(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // One contact per (workspace, phone): arbitrates concurrent WhatsApp
+    // find-or-create. NULL phones (widget contacts) stay distinct.
+    uniqueIndex("contact_workspace_phone_idx").on(t.workspaceId, t.phone),
+    index("contact_workspace_email_idx").on(t.workspaceId, t.email),
+    index("contact_workspace_visitor_idx").on(t.workspaceId, t.visitorId),
+  ],
+);
 
 export const messageAttachment = pgTable(
   "message_attachment",
@@ -99,6 +154,19 @@ export const conversation = pgTable(
     channel: conversationChannelEnum().notNull().default("playground"),
     leadCaptured: boolean().notNull().default(false),
     escalatedTo: text(),
+    handlingMode: conversationHandlingModeEnum().notNull().default("ai"),
+    priority: conversationPriorityEnum().notNull().default("normal"),
+    assignedUserId: text().references(() => user.id, { onDelete: "set null" }),
+    contactId: text().references(() => contact.id, { onDelete: "set null" }),
+    title: text(),
+    escalationReason: text(),
+    aiSummary: text(),
+    aiSummaryAt: timestamp(),
+    pinned: boolean().notNull().default(false),
+    pinnedAt: timestamp(),
+    // Inbound messages since staff last opened the thread (workspace-level).
+    unreadCount: integer().notNull().default(0),
+    lastMessageAt: timestamp().notNull().defaultNow(),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
@@ -107,6 +175,33 @@ export const conversation = pgTable(
   (t) => [
     index("conversation_workspace_agent_idx").on(t.workspaceId, t.agentId),
     index("conversation_visitor_idx").on(t.visitorId),
+    index("conversation_workspace_status_last_msg_idx").on(
+      t.workspaceId,
+      t.status,
+      t.lastMessageAt,
+    ),
+    index("conversation_workspace_handling_last_msg_idx").on(
+      t.workspaceId,
+      t.handlingMode,
+      t.lastMessageAt,
+    ),
+    index("conversation_workspace_pinned_last_msg_idx").on(
+      t.workspaceId,
+      t.pinned,
+      t.lastMessageAt,
+    ),
+    index("conversation_workspace_contact_last_msg_idx").on(
+      t.workspaceId,
+      t.contactId,
+      t.lastMessageAt,
+    ),
+    index("conversation_workspace_assignee_last_msg_idx").on(
+      t.workspaceId,
+      t.assignedUserId,
+      t.lastMessageAt,
+    ),
+    index("conversation_contact_idx").on(t.contactId),
+    index("conversation_assigned_user_idx").on(t.assignedUserId),
   ],
 );
 
@@ -118,7 +213,12 @@ export const message = pgTable(
       .notNull()
       .references(() => conversation.id, { onDelete: "cascade" }),
     senderType: messageSenderTypeEnum().notNull(),
+    // Staff user id for `human`/`note` messages; provider sender id otherwise.
+    senderRef: text(),
     content: text().notNull(),
+    deliveryStatus: messageDeliveryStatusEnum().notNull().default("sent"),
+    // Channel provider id (e.g. WhatsApp wamid); unique for webhook idempotency.
+    providerMessageId: text(),
     isRefusal: boolean().notNull().default(false),
     promptTokens: integer().notNull().default(0),
     completionTokens: integer().notNull().default(0),
@@ -128,6 +228,7 @@ export const message = pgTable(
   (t) => [
     index("message_conversation_idx").on(t.conversationId),
     index("message_created_at_idx").on(t.createdAt),
+    uniqueIndex("message_provider_message_id_idx").on(t.providerMessageId),
   ],
 );
 
@@ -295,10 +396,26 @@ export const conversationRelations = relations(
       fields: [conversation.agentId],
       references: [agent.id],
     }),
+    contact: one(contact, {
+      fields: [conversation.contactId],
+      references: [contact.id],
+    }),
+    assignedUser: one(user, {
+      fields: [conversation.assignedUserId],
+      references: [user.id],
+    }),
     messages: many(message),
     attachments: many(messageAttachment),
   }),
 );
+
+export const contactRelations = relations(contact, ({ many, one }) => ({
+  workspace: one(organization, {
+    fields: [contact.workspaceId],
+    references: [organization.id],
+  }),
+  conversations: many(conversation),
+}));
 
 export const messageRelations = relations(message, ({ many, one }) => ({
   conversation: one(conversation, {
@@ -342,6 +459,10 @@ export const messageSourceRelations = relations(messageSource, ({ one }) => ({
   }),
 }));
 
+export const insertContactSchema = createInsertSchema(contact);
+export const selectContactSchema = createSelectSchema(contact);
+export const updateContactSchema = createUpdateSchema(contact);
+
 export const insertConversationSchema = createInsertSchema(conversation);
 export const selectConversationSchema = createSelectSchema(conversation);
 export const updateConversationSchema = createUpdateSchema(conversation);
@@ -368,6 +489,7 @@ export const insertMessageAttachmentSchema =
 export const selectMessageAttachmentSchema =
   createSelectSchema(messageAttachment);
 
+export type SelectContact = z.infer<typeof selectContactSchema>;
 export type SelectConversation = z.infer<typeof selectConversationSchema>;
 export type SelectMessage = z.infer<typeof selectMessageSchema>;
 export type SelectMessageSource = z.infer<typeof selectMessageSourceSchema>;

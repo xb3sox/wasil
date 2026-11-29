@@ -169,6 +169,13 @@
       "when": 1795097674188,
       "tag": "0023_nullable_ai_cost_event_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795960862148,
+      "tag": "0024_inbox_schema",
+      "breakpoints": true
     }
   ]
 }
