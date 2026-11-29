@@ -10,7 +10,9 @@ import { Header } from "./header";
 
 import type { PropsWithChildren } from "react";
 
-const variables = themes[env.EMAIL_THEME][ThemeMode.LIGHT];
+// Env validation can be skipped (seed, CI), so an old or missing theme name
+// must not crash: fall back to the only theme.
+const variables = (themes[env.EMAIL_THEME] ?? themes.wasil)[ThemeMode.LIGHT];
 const colors = mapValues(variables, ([l, c, h, alpha]) =>
   formatHex(
     oklch({
