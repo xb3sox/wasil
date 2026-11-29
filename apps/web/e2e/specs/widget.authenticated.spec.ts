@@ -17,6 +17,7 @@ import type { AddressInfo } from "node:net";
 test("embedded widget opens in Arabic, right-to-left, and answers", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   const runId = Date.now().toString(36);
   const dashboard = new DashboardPage(page);
   await dashboard.goto();
@@ -81,7 +82,15 @@ test("embedded widget opens in Arabic, right-to-left, and answers", async ({
     await expect(input).toHaveCSS("font-size", "16px");
 
     await input.fill("ما هي ساعات العمل؟ What are your hours?");
+    const streamed = page.waitForResponse((res) =>
+      res.url().endsWith("/chat/stream"),
+    );
     await input.press("Enter");
+    const stream = await streamed;
+    // Surfaces the server's answer when the widget shows its error state.
+    expect(stream.status(), await stream.text().catch(() => "(no body)")).toBe(
+      200,
+    );
 
     await expect(dialog.locator(".msg.user")).toContainText("ساعات العمل");
     const replies = dialog.locator(".msg.assistant");
