@@ -179,7 +179,23 @@ describe("crawlReducer", () => {
         url,
         source: { status: "indexing", pagesCount: null, errorMessage: null },
       }),
-    ).toEqual({ status: "reading", url, slow: false });
+    ).toEqual({ status: "reading", url, slow: false, restored: true });
+  });
+
+  it("keeps updating a restored reading state until it is final", () => {
+    const restored: CrawlState = {
+      status: "reading",
+      url,
+      slow: false,
+      restored: true,
+    };
+    expect(
+      crawlReducer(restored, {
+        type: "restore",
+        url,
+        source: { status: "ready", pagesCount: 3, errorMessage: null },
+      }),
+    ).toEqual({ status: "done", url, pagesCount: 3, skippedCount: 0 });
   });
 
   it("never lets a restore override a request running in this tab", () => {

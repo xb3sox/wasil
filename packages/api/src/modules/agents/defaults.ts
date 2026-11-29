@@ -38,44 +38,85 @@ export interface AgentLanguageFields {
   suggestedPrompts: string[] | null;
 }
 
+/** Every language's defaults, plus the legacy English ones from before #84. */
+export interface AgentLanguageCatalog {
+  defaults: Record<AgentLanguage, AgentLanguageDefaults>;
+  legacy: { systemPrompt: string; refusalPhrase: string };
+}
+
+export async function loadAgentLanguageCatalog(legacy: {
+  systemPrompt: string;
+  refusalPhrase: string;
+}): Promise<AgentLanguageCatalog> {
+  const [ar, en] = await Promise.all([
+    getAgentLanguageDefaults("ar"),
+    getAgentLanguageDefaults("en"),
+  ]);
+  return { defaults: { ar, en }, legacy };
+}
+
+const sameQuestions = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((q, i) => q === b[i]);
+
 /**
- * What changes when an agent switches language: each field that is empty or
+ * What changes when an agent switches language: each field that is unset or
  * still holds a default of any language (including the legacy English one)
- * moves to the target language's default. Anything the owner wrote is kept.
+ * moves to the target language's default. Anything the owner wrote is kept,
+ * including a deliberately empty list of suggested questions.
  */
-export async function resolveLanguageSwitch(
+export function resolveLanguageSwitch(
+  catalog: AgentLanguageCatalog,
   language: AgentLanguage,
   current: AgentLanguageFields,
-  legacy: { systemPrompt: string; refusalPhrase: string },
-): Promise<Partial<AgentLanguageDefaults>> {
-  const all = await Promise.all(
-    agentLanguageSchema.options.map(getAgentLanguageDefaults),
-  );
-  const target = await getAgentLanguageDefaults(language);
-  const knownPrompts = new Set([
-    legacy.systemPrompt,
-    ...all.map((d) => d.systemPrompt),
-  ]);
-  const knownRefusals = new Set([
-    legacy.refusalPhrase,
-    ...all.map((d) => d.refusalPhrase),
-  ]);
-  const knownQuestionSets = new Set(
-    all.map((d) => JSON.stringify(d.suggestedPrompts)),
-  );
-
+): Partial<AgentLanguageDefaults> {
+  const all = Object.values(catalog.defaults);
+  const target = catalog.defaults[language];
   const patch: Partial<AgentLanguageDefaults> = {};
-  if (!current.systemPrompt || knownPrompts.has(current.systemPrompt)) {
+
+  if (
+    !current.systemPrompt ||
+    current.systemPrompt === catalog.legacy.systemPrompt ||
+    all.some((d) => d.systemPrompt === current.systemPrompt)
+  ) {
     patch.systemPrompt = target.systemPrompt;
   }
-  if (!current.refusalPhrase || knownRefusals.has(current.refusalPhrase)) {
+  if (
+    !current.refusalPhrase ||
+    current.refusalPhrase === catalog.legacy.refusalPhrase ||
+    all.some((d) => d.refusalPhrase === current.refusalPhrase)
+  ) {
     patch.refusalPhrase = target.refusalPhrase;
   }
+  const questions = current.suggestedPrompts;
   if (
-    !current.suggestedPrompts?.length ||
-    knownQuestionSets.has(JSON.stringify(current.suggestedPrompts))
+    questions === null ||
+    all.some((d) => sameQuestions(d.suggestedPrompts, questions))
   ) {
     patch.suggestedPrompts = target.suggestedPrompts;
   }
   return patch;
+}
+
+/**
+ * The agent's language as far as its content shows it: the language whose
+ * defaults it still uses, or the script of its instructions. Null when it
+ * cannot tell (no migration stores a language column).
+ */
+export function detectAgentLanguage(
+  catalog: AgentLanguageCatalog,
+  current: AgentLanguageFields,
+): AgentLanguage | null {
+  for (const language of agentLanguageSchema.options) {
+    const d = catalog.defaults[language];
+    if (
+      current.systemPrompt === d.systemPrompt ||
+      current.refusalPhrase === d.refusalPhrase ||
+      (current.suggestedPrompts &&
+        sameQuestions(d.suggestedPrompts, current.suggestedPrompts))
+    ) {
+      return language;
+    }
+  }
+  if (!current.systemPrompt) return null;
+  return /[؀-ۿ]/.test(current.systemPrompt) ? "ar" : "en";
 }

@@ -58,7 +58,9 @@ import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
 import {
   agentLanguageSchema,
+  detectAgentLanguage,
   getAgentLanguageDefaults,
+  loadAgentLanguageCatalog,
   resolveLanguageSwitch,
 } from "./defaults";
 import { AGENT_SLUG_PATTERN, insertAgentWithSlug } from "./slug";
@@ -84,6 +86,10 @@ const createAgentSchema = z.object({
 /** Kept for callers that create an agent without choosing a language. */
 const LEGACY_DEFAULT_SYSTEM_PROMPT =
   "You are a helpful customer support assistant. Answer strictly from verified sources.";
+const LEGACY_DEFAULTS = {
+  systemPrompt: LEGACY_DEFAULT_SYSTEM_PROMPT,
+  refusalPhrase: DEFAULT_REFUSAL_PHRASE,
+};
 
 const agentBrandingSchema = z.object({
   primaryColor: z
@@ -586,10 +592,19 @@ export const agentsRouter = new Hono()
         .where(eq(agentRelease.agentId, found.id))
         .orderBy(desc(agentRelease.publishedAt));
 
+      const latestVersion = versions[0] ?? null;
       return c.json({
         agent: found,
-        latestVersion: versions[0] ?? null,
+        latestVersion,
         releases,
+        language: detectAgentLanguage(
+          await loadAgentLanguageCatalog(LEGACY_DEFAULTS),
+          {
+            systemPrompt: latestVersion?.systemPrompt ?? null,
+            refusalPhrase: latestVersion?.refusalPhrase ?? null,
+            suggestedPrompts: found.suggestedPrompts,
+          },
+        ),
         // Without a provider key the chat runs its offline fallback; the
         // preview says so instead of passing quotes off as AI answers.
         modelConfigured: Boolean(env.OPENAI_API_KEY),
@@ -611,38 +626,10 @@ export const agentsRouter = new Hono()
       const input = c.req.valid("json");
 
       const found = await assertAgentInWorkspace(workspaceId, agentId);
-
-      let body = input;
-      if (input.language) {
-        const [current] = await db
-          .select({
-            systemPrompt: agentVersion.systemPrompt,
-            refusalPhrase: agentVersion.refusalPhrase,
-          })
-          .from(agentVersion)
-          .where(eq(agentVersion.agentId, found.id))
-          .orderBy(desc(agentVersion.versionNumber))
-          .limit(1);
-        const languagePatch = await resolveLanguageSwitch(
-          input.language,
-          {
-            systemPrompt: current?.systemPrompt ?? null,
-            refusalPhrase: current?.refusalPhrase ?? null,
-            suggestedPrompts: found.suggestedPrompts,
-          },
-          {
-            systemPrompt: LEGACY_DEFAULT_SYSTEM_PROMPT,
-            refusalPhrase: DEFAULT_REFUSAL_PHRASE,
-          },
-        );
-        body = {
-          ...input,
-          systemPrompt: input.systemPrompt ?? languagePatch.systemPrompt,
-          refusalPhrase: input.refusalPhrase ?? languagePatch.refusalPhrase,
-          suggestedPrompts:
-            input.suggestedPrompts ?? languagePatch.suggestedPrompts,
-        };
-      }
+      const languageCatalog = input.language
+        ? await loadAgentLanguageCatalog(LEGACY_DEFAULTS)
+        : null;
+      const body = input;
 
       if (body.promptVariables !== undefined && found.currentReleaseId) {
         const [liveRelease] = await db
@@ -677,6 +664,37 @@ export const agentsRouter = new Hono()
       }
 
       const { updated, newVersion } = await db.transaction(async (tx) => {
+        // Serialise PATCHes per agent so a language switch classifies the
+        // same instructions and questions it then overwrites.
+        const [locked] = await tx
+          .select()
+          .from(agent)
+          .where(eq(agent.id, found.id))
+          .for("update");
+        if (locked && languageCatalog && input.language) {
+          const [current] = await tx
+            .select({
+              systemPrompt: agentVersion.systemPrompt,
+              refusalPhrase: agentVersion.refusalPhrase,
+            })
+            .from(agentVersion)
+            .where(eq(agentVersion.agentId, found.id))
+            .orderBy(desc(agentVersion.versionNumber))
+            .limit(1);
+          const languagePatch = resolveLanguageSwitch(
+            languageCatalog,
+            input.language,
+            {
+              systemPrompt: current?.systemPrompt ?? null,
+              refusalPhrase: current?.refusalPhrase ?? null,
+              suggestedPrompts: locked.suggestedPrompts,
+            },
+          );
+          body.systemPrompt ??= languagePatch.systemPrompt;
+          body.refusalPhrase ??= languagePatch.refusalPhrase;
+          body.suggestedPrompts ??= languagePatch.suggestedPrompts;
+        }
+
         const [updatedAgent] = await tx
           .update(agent)
           .set({
@@ -692,7 +710,7 @@ export const agentsRouter = new Hono()
             suggestedPrompts:
               body.suggestedPrompts !== undefined
                 ? body.suggestedPrompts
-                : found.suggestedPrompts,
+                : (locked ?? found).suggestedPrompts,
             businessHours:
               body.businessHours !== undefined
                 ? body.businessHours

@@ -130,6 +130,7 @@ const detailSchema = z.object({
     refusalPhrase: z.string(),
   }),
   modelConfigured: z.boolean(),
+  language: z.enum(["ar", "en"]).nullable(),
 });
 
 describe("URL-first agent creation API", () => {
@@ -252,6 +253,7 @@ describe("URL-first agent creation API", () => {
     expect(afterSwitch.latestVersion.refusalPhrase).toMatch(/[؀-ۿ]/);
     expect(afterSwitch.agent.suggestedPrompts?.[0]).toMatch(/[؀-ۿ]/);
     expect(typeof afterSwitch.modelConfigured).toBe("boolean");
+    expect(afterSwitch.language).toBe("ar");
 
     const custom = "Only talk about our cafe menu.";
     await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
@@ -270,9 +272,31 @@ describe("URL-first agent creation API", () => {
       ).json(),
     );
     expect(afterBack.latestVersion.systemPrompt).toBe(custom);
+    expect(afterBack.language).toBe("en");
     expect(afterBack.latestVersion.refusalPhrase).toBe(
       "I could not verify that from the available sources.",
     );
+  });
+
+  it("keeps a deliberately empty question list when switching language", async () => {
+    const { agent } = await create({ name: "No questions", language: "en" });
+    await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { suggestedPrompts: [] },
+    });
+    await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { language: "ar" },
+    });
+    const after = detailSchema.parse(
+      await (
+        await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+          method: "GET",
+        })
+      ).json(),
+    );
+    expect(after.agent.suggestedPrompts).toEqual([]);
+    expect(after.latestVersion.systemPrompt).toMatch(/[؀-ۿ]/);
   });
 
   it("reads the website through the crawl endpoint and returns the site title", async () => {

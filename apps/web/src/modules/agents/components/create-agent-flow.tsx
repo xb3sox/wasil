@@ -175,32 +175,35 @@ export function CreateAgentFlow() {
         });
 
         // Prefer the site's own <title> over the hostname, unless the user
-        // already renamed the agent while the site was being read.
+        // renamed the agent while the site was being read (checked against
+        // the saved agent, not the cache).
         const title = cleanSiteTitle(result.siteTitle);
-        const hostname = new URL(url).hostname;
-        const current = queryClient.getQueryData<FlowAgent>([
-          "agent",
-          orgId,
-          agentId,
-          "create-flow",
-        ]);
-        if (
-          title &&
-          (!current || current.agent.name === nameFromHostname(hostname))
-        ) {
-          await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
-            method: "PATCH",
-            credentials: "include",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ name: title }),
-          }).catch(() => undefined);
+        if (title) {
+          const latest = await fetch(
+            `/api/organizations/${orgId}/agents/${agentId}`,
+            { credentials: "include" },
+          );
+          const saved = latest.ok
+            ? flowAgentSchema.safeParse(await latest.json())
+            : null;
+          if (
+            saved?.success &&
+            saved.data.agent.name === nameFromHostname(new URL(url).hostname)
+          ) {
+            await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
+              method: "PATCH",
+              credentials: "include",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ name: title }),
+            }).catch(() => undefined);
+          }
         }
       } catch (error) {
         dispatch({ type: "fail", reason: errorText(error) });
       }
       await invalidateAgent(agentId);
     },
-    [errorText, invalidateAgent, orgId, queryClient],
+    [errorText, invalidateAgent, orgId],
   );
 
   const slowTimer = crawl.status === "reading" && !crawl.slow;
@@ -214,15 +217,19 @@ export function CreateAgentFlow() {
   }, [slowTimer]);
 
   // After a refresh the in-flight request is gone: rebuild the status from
-  // the agent's website sources, and keep checking while it is unknown.
+  // the agent's website source for this site, and keep checking until it
+  // reaches a final state.
   const needsRestore =
     !!params.site &&
     !!params.agentId &&
-    (crawl.status === "idle" || crawl.status === "unknown");
+    (crawl.status === "idle" ||
+      crawl.status === "unknown" ||
+      (crawl.status === "reading" && crawl.restored === true));
   const sourcesQuery = useQuery({
     queryKey: ["sources", orgId, params.agentId, "create-flow"],
     enabled: needsRestore && !!orgId,
-    refetchInterval: crawl.status === "unknown" ? 10_000 : false,
+    refetchInterval:
+      crawl.status === "unknown" || crawl.status === "reading" ? 5_000 : false,
     queryFn: async () => {
       const res = await fetch(
         `/api/organizations/${orgId}/agents/${params.agentId}/sources`,
@@ -234,7 +241,10 @@ export function CreateAgentFlow() {
   });
   useEffect(() => {
     if (!needsRestore || !params.site || !sourcesQuery.data) return;
-    const website = sourcesQuery.data.sources.find((s) => s.type === "url");
+    const siteOrigin = new URL(params.site).origin;
+    const website = sourcesQuery.data.sources.find(
+      (s) => s.type === "url" && originOf(s.metadata?.seedUrl) === siteOrigin,
+    );
     const pagesCount = website?.metadata?.pagesCount;
     dispatch({
       type: "restore",
@@ -398,6 +408,15 @@ export function CreateAgentFlow() {
       )}
     </div>
   );
+}
+
+function originOf(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
 }
 
 function FlowSkeleton() {
@@ -717,7 +736,7 @@ function PreviewStep({
           <AgentSettingsSheet
             orgId={orgId}
             agent={agent}
-            language={params.language}
+            language={agent.language ?? params.language}
             onLanguageSaved={onLanguageSaved}
           />
         )}

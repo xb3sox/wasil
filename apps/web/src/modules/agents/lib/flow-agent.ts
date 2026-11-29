@@ -11,6 +11,8 @@ export const flowAgentSchema = z.object({
   }),
   latestVersion: z.object({ systemPrompt: z.string() }).nullable(),
   modelConfigured: z.boolean().optional(),
+  /** Detected by the API from the agent's content; null when unclear. */
+  language: z.enum(["ar", "en"]).nullable().optional(),
 });
 
 export type FlowAgent = z.infer<typeof flowAgentSchema>;

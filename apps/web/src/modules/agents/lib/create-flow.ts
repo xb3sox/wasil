@@ -131,7 +131,8 @@ export function buildFlowSearch(params: FlowParams): string {
 export type CrawlState =
   | { status: "idle" }
   | { status: "queued"; url: string }
-  | { status: "reading"; url: string; slow: boolean }
+  /** `restored`: rebuilt from the stored source after a refresh, not a live request. */
+  | { status: "reading"; url: string; slow: boolean; restored?: boolean }
   | { status: "done"; url: string; pagesCount: number; skippedCount: number }
   | { status: "failed"; url: string; reason: string }
   /** After a refresh: the request was lost and no source exists yet. */
@@ -180,7 +181,11 @@ export function crawlReducer(
         : state;
     case "restore": {
       // A request running in this tab is the better source of truth.
-      if (state.status !== "idle" && state.status !== "unknown") return state;
+      const restorable =
+        state.status === "idle" ||
+        state.status === "unknown" ||
+        (state.status === "reading" && state.restored === true);
+      if (!restorable) return state;
       const { source, url } = action;
       if (!source) return { status: "unknown", url };
       if (source.status === "ready") {
@@ -194,7 +199,7 @@ export function crawlReducer(
       if (source.status === "failed") {
         return { status: "failed", url, reason: source.errorMessage ?? "" };
       }
-      return { status: "reading", url, slow: false };
+      return { status: "reading", url, slow: false, restored: true };
     }
     case "reset":
       return { status: "idle" };
