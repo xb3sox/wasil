@@ -1,16 +1,33 @@
 import { Hono } from "hono";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@workspace/auth/server";
 import { eq, inArray } from "@workspace/db";
 import { organization, user } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-import { HttpException } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
 import { enforceVerifiedUser } from "../middleware";
+import { onError } from "../utils/on-error";
 
 import type { User } from "@workspace/auth";
+
+vi.mock("@workspace/billing-web/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@workspace/billing-web/server")>()),
+  checkout: vi.fn<() => Promise<{ url: string }>>(() =>
+    Promise.resolve({ url: "https://pay.test/checkout" }),
+  ),
+  getBillingPortal: vi.fn<() => Promise<{ url: string }>>(() =>
+    Promise.resolve({ url: "https://pay.test/portal" }),
+  ),
+}));
+
+const ORG_CREATE_DENIED = "organization:error.cannotCreateNew";
+
+const expectForbidden = async (res: Response, code = "error.forbidden") => {
+  expect(res.status).toBe(403);
+  expect(((await res.json()) as { code: string }).code).toBe(code);
+};
 
 const appFor = (user: Partial<User>) =>
   new Hono<{ Variables: { user: User } }>()
@@ -20,9 +37,7 @@ const appFor = (user: Partial<User>) =>
     })
     .use(enforceVerifiedUser)
     .get("/", (c) => c.text("ok"))
-    .onError((err, c) =>
-      c.text("err", err instanceof HttpException ? 403 : 500),
-    );
+    .onError((e) => onError(e));
 
 describe("anonymous / unverified gate", () => {
   it("does not expose anonymous sign-in by default", async () => {
@@ -42,6 +57,7 @@ describe("anonymous / unverified gate", () => {
       emailVerified: true,
     }).request("/");
     expect(res.status).toBe(403);
+    await expectForbidden(res);
   });
 
   it("blocks unverified-email users", async () => {
@@ -50,6 +66,7 @@ describe("anonymous / unverified gate", () => {
       emailVerified: false,
     }).request("/");
     expect(res.status).toBe(403);
+    await expectForbidden(res);
   });
 
   it("allows verified users", async () => {
@@ -65,11 +82,17 @@ const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const userIds: string[] = [];
+const orgSlugs: string[] = [];
+
+interface Actor {
+  id: string;
+  cookie: string;
+}
 
 async function signIn(
   label: string,
   flags: { isAnonymous: boolean; emailVerified?: boolean },
-) {
+): Promise<Actor> {
   const email = `anon-gate-${label}-${RUN_ID}@example.com`;
   const signUp = await auth.api.signUpEmail({
     body: { email, password: PASSWORD, name: label },
@@ -92,163 +115,157 @@ async function signIn(
       .set({ emailVerified: false })
       .where(eq(user.id, signUp.user.id));
   }
-  return res.headers
+  const cookie = res.headers
     .getSetCookie()
     .map((entry) => entry.split(";")[0])
     .filter((entry) => !entry?.includes("session_data"))
     .join("; ");
+  return { id: signUp.user.id, cookie };
 }
 
-const post = (cookie: string, path: string, body: unknown = {}) =>
+const call = (
+  actor: Actor,
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+) =>
   appRouter.request(`${ORIGIN}${path}`, {
-    method: "POST",
-    headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-const checkoutBody = {
-  variant: { id: "v" },
-  referenceId: "r",
-  redirect: {
-    success: "http://localhost:3000/a",
-    cancel: "http://localhost:3000/b",
-  },
-};
-const avatarBody = { contentType: "image/png", contentLength: 1000 };
-
-const createOrg = (cookie: string, slug: string) =>
-  appRouter.request(`${ORIGIN}/api/auth/organization/create`, {
-    method: "POST",
+    method: init.method ?? "POST",
     headers: {
-      "content-type": "application/json",
+      cookie: actor.cookie,
       origin: ORIGIN,
-      cookie,
+      "content-type": "application/json",
     },
-    body: JSON.stringify({ name: slug, slug }),
+    body: init.method === "GET" ? undefined : JSON.stringify(init.body ?? {}),
   });
+
+const createOrg = (actor: Actor, slug: string) => {
+  orgSlugs.push(slug);
+  return call(actor, "/api/auth/organization/create", {
+    body: { name: slug, slug },
+  });
+};
+
+const avatarBody = { contentType: "image/png", contentLength: 1000 };
+const redirect = {
+  success: "http://localhost:3000/a",
+  cancel: "http://localhost:3000/b",
+};
+
+/** Org created by a verified user, with the given actors added as owners. */
+async function orgWithOwners(label: string, members: Actor[]) {
+  const owner = await signIn(`${label}-owner`, { isAnonymous: false });
+  const created = await createOrg(owner, `ag-${label}-${RUN_ID}`);
+  const orgId = ((await created.json()) as { id: string }).id;
+  for (const member of members) {
+    await auth.api.addMember({
+      body: { userId: member.id, organizationId: orgId, role: "owner" },
+    });
+  }
+  return orgId;
+}
 
 describe("anonymous gate (integration, plugin off)", () => {
   afterAll(async () => {
-    await db
-      .delete(organization)
-      .where(
-        inArray(organization.slug, [
-          `ok-${RUN_ID}`,
-          `ok2-${RUN_ID}`,
-          `ok-${RUN_ID}-u`,
-        ]),
-      );
+    if (orgSlugs.length) {
+      await db.delete(organization).where(inArray(organization.slug, orgSlugs));
+    }
     if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
   });
 
-  it("legacy anonymous account cannot create orgs or reach AI routes", async () => {
-    const cookie = await signIn("legacy", { isAnonymous: true });
-    expect((await createOrg(cookie, `bad-${RUN_ID}`)).status).toBe(403);
-    for (const path of [
-      "/api/ai/chat",
-      "/api/organizations/x/agents",
-      "/api/organizations/x/agents/y/sources/upload-url",
-      "/api/organizations/x/agents/y/chat/stream",
-    ]) {
-      const res = await appRouter.request(`${ORIGIN}${path}`, {
-        method: "POST",
-        headers: {
-          cookie,
-          origin: ORIGIN,
-          "content-type": "application/json",
-        },
-        body: "{}",
-      });
-      expect(`${path} ${res.status}`).toBe(`${path} 403`);
-    }
-  }, 30_000);
-
-  it("legacy member keeps read access but cannot spend", async () => {
-    const ownerCookie = await signIn("owner", { isAnonymous: false });
-    const created = await createOrg(ownerCookie, `ok-${RUN_ID}`);
-    const orgId = ((await created.json()) as { id: string }).id;
-    const legacy = await signIn("member", { isAnonymous: true });
-    const legacyId = userIds[userIds.length - 1] ?? "";
-    await auth.api.addMember({
-      body: { userId: legacyId, organizationId: orgId, role: "member" },
-    });
-    const headers = {
-      cookie: legacy,
-      origin: ORIGIN,
-      "content-type": "application/json",
-    };
-    const read = await appRouter.request(
-      `${ORIGIN}/api/organizations/${orgId}/agents`,
-      { headers },
-    );
-    expect(read.status).toBe(200);
-    const write = await appRouter.request(
-      `${ORIGIN}/api/organizations/${orgId}/agents`,
-      { method: "POST", headers, body: "{}" },
-    );
-    expect(write.status).toBe(403);
-  }, 30_000);
-
-  it("unverified non-anonymous member: reads ok, spend 403", async () => {
-    const ownerCookie = await signIn("owner2", { isAnonymous: false });
-    const created = await createOrg(ownerCookie, `ok-${RUN_ID}-u`);
-    const orgId = ((await created.json()) as { id: string }).id;
-    const cookie = await signIn("unverified", {
+  it("anonymous and unverified accounts cannot create orgs", async () => {
+    const anon = await signIn("c-anon", { isAnonymous: true });
+    const unverified = await signIn("c-unv", {
       isAnonymous: false,
       emailVerified: false,
     });
-    await auth.api.addMember({
-      body: {
-        userId: userIds[userIds.length - 1] ?? "",
-        organizationId: orgId,
-        role: "member",
-      },
-    });
-    const read = await appRouter.request(
-      `${ORIGIN}/api/organizations/${orgId}/agents`,
-      { headers: { cookie, origin: ORIGIN } },
-    );
-    expect(read.status).toBe(200);
-    expect(
-      (await post(cookie, `/api/organizations/${orgId}/agents`)).status,
-    ).toBe(403);
-    expect((await createOrg(cookie, `bad2-${RUN_ID}`)).status).toBe(403);
-  }, 30_000);
-
-  it("checkout and avatar upload-url are gated", async () => {
-    const anon = await signIn("anon3", { isAnonymous: true });
-    const unverified = await signIn("unv3", {
-      isAnonymous: false,
-      emailVerified: false,
-    });
-    const verified = await signIn("ver3", { isAnonymous: false });
-    const verifiedId = userIds[userIds.length - 1] ?? "";
-    for (const cookie of [anon, unverified]) {
-      expect(
-        (await post(cookie, "/api/billing/checkout", checkoutBody)).status,
-      ).toBe(403);
-      expect((await post(cookie, "/api/user/avatar", avatarBody)).status).toBe(
-        403,
+    for (const actor of [anon, unverified]) {
+      await expectForbidden(
+        await createOrg(actor, `bad-${actor.id}`),
+        ORG_CREATE_DENIED,
       );
-      expect(
-        (await post(cookie, "/api/organizations/x/logo", avatarBody)).status,
-      ).toBe(403);
     }
-    expect(
-      (
-        await post(verified, "/api/billing/checkout", {
-          ...checkoutBody,
-          referenceId: verifiedId,
-        })
-      ).status,
-    ).not.toBe(403);
-    expect(
-      (await post(verified, "/api/user/avatar", avatarBody)).status,
-    ).not.toBe(403);
+    const verified = await signIn("c-ver", { isAnonymous: false });
+    expect((await createOrg(verified, `ok-${RUN_ID}`)).status).toBe(200);
+  }, 30_000);
+
+  it("anonymous/unverified owners keep reads but cannot spend", async () => {
+    const anon = await signIn("m-anon", { isAnonymous: true });
+    const unverified = await signIn("m-unv", {
+      isAnonymous: false,
+      emailVerified: false,
+    });
+    const verified = await signIn("m-ver", { isAnonymous: false });
+    const orgId = await orgWithOwners("m", [anon, unverified, verified]);
+    const agentsPath = `/api/organizations/${orgId}/agents`;
+    const spendPaths = [
+      agentsPath,
+      `${agentsPath}/y/sources/upload-url`,
+      `${agentsPath}/y/chat/stream`,
+      "/api/ai/chat",
+    ];
+
+    for (const actor of [anon, unverified, verified]) {
+      const read = await call(actor, agentsPath, { method: "GET" });
+      expect(read.status).toBe(200);
+    }
+    for (const actor of [anon, unverified]) {
+      for (const path of spendPaths) {
+        await expectForbidden(await call(actor, path));
+      }
+    }
+    // The same request from a verified owner passes the gate and fails body
+    // validation instead, so the gate is the only reason for the 403s above.
+    expect((await call(verified, agentsPath)).status).toBe(422);
   }, 60_000);
 
-  it("verified non-anonymous user can create an org", async () => {
-    const cookie = await signIn("real", { isAnonymous: false });
-    expect((await createOrg(cookie, `ok2-${RUN_ID}`)).status).toBe(200);
-  }, 30_000);
+  it("checkout, portal and avatar/logo uploads are gated", async () => {
+    const anon = await signIn("b-anon", { isAnonymous: true });
+    const unverified = await signIn("b-unv", {
+      isAnonymous: false,
+      emailVerified: false,
+    });
+    const verified = await signIn("b-ver", { isAnonymous: false });
+    const orgId = await orgWithOwners("b", [anon, unverified, verified]);
+    const portalPath = (actor: Actor) =>
+      `/api/billing/portal?redirectUrl=${encodeURIComponent(redirect.success)}&referenceId=${actor.id}`;
+    const checkoutBody = (actor: Actor) => ({
+      variant: { id: "v" },
+      referenceId: actor.id,
+      redirect,
+    });
+    const logoPath = `/api/organizations/${orgId}/logo`;
+
+    for (const actor of [anon, unverified]) {
+      await expectForbidden(
+        await call(actor, "/api/billing/checkout", {
+          body: checkoutBody(actor),
+        }),
+      );
+      await expectForbidden(
+        await call(actor, portalPath(actor), { method: "GET" }),
+      );
+      await expectForbidden(
+        await call(actor, "/api/user/avatar", { body: avatarBody }),
+      );
+      await expectForbidden(await call(actor, logoPath, { body: avatarBody }));
+    }
+
+    const checkout = await call(verified, "/api/billing/checkout", {
+      body: checkoutBody(verified),
+    });
+    expect(checkout.status).toBe(200);
+    expect(await checkout.json()).toEqual({ url: "https://pay.test/checkout" });
+
+    const portal = await call(verified, portalPath(verified), {
+      method: "GET",
+    });
+    expect(portal.status).toBe(200);
+    expect(await portal.json()).toEqual({ url: "https://pay.test/portal" });
+
+    for (const path of ["/api/user/avatar", logoPath]) {
+      const res = await call(verified, path, { body: avatarBody });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toHaveProperty("uploadUrl");
+    }
+  }, 60_000);
 });
