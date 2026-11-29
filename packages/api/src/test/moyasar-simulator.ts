@@ -44,6 +44,7 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
   const requests: SimRequest[] = [];
   let gate: {
     path: string;
+    skip: number;
     reached: () => void;
     release: Promise<void>;
   } | null = null;
