@@ -661,6 +661,32 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect((await messageRow(seeded.messageId)).deliveryStatus).toBe("sent");
     });
 
+    it("honours a provider Retry-After longer than the local backoff cap", async () => {
+      const seeded = await seedOutbound({
+        workspaceId: orgA,
+        agentId: agentA,
+        connectionId: connA.id,
+      });
+      const sim = createSimulatorProvider();
+      sim.failNext({
+        kind: "retryable",
+        code: "rate_limited",
+        message: "throttled",
+        retryAfterMs: 30 * 60_000,
+      });
+      await processNextWhatsAppSendJob(using(sim), {
+        workspaceId: orgA,
+        jobId: seeded.jobId,
+      });
+      const [due] = await db
+        .select({
+          later: sql<boolean>`${whatsappSendJob.nextAttemptAt} > now() + interval '25 minutes'`,
+        })
+        .from(whatsappSendJob)
+        .where(eq(whatsappSendJob.id, seeded.jobId));
+      expect(due?.later).toBe(true);
+    });
+
     it("gives up after the attempt cap and fails the message", async () => {
       const seeded = await seedOutbound({
         workspaceId: orgA,
@@ -1291,6 +1317,12 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect(
         nextDeliveryStatus("failed", "delivered", "delivery_unconfirmed"),
       ).toBe("delivered");
+      expect(
+        nextDeliveryStatus("failed", "failed", "delivery_unconfirmed"),
+      ).toBe("failed");
+      expect(
+        nextDeliveryStatus("failed", "failed", "provider_failed"),
+      ).toBeNull();
     });
   });
 
@@ -1342,6 +1374,55 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect(await sendOk(seeded)).toMatch(/^wamid\.sim\./);
       // Not failed any more: a second retry is refused.
       await json(call(ownerA, "POST", retryPath), 409);
+    });
+
+    it("Meta's failure verdict replaces an unconfirmed guess, so a plain retry works", async () => {
+      const seeded = await seedOutbound({
+        workspaceId: orgA,
+        agentId: agentA,
+        connectionId: connA.id,
+      });
+      await processNextWhatsAppSendJob(
+        using(
+          countingProvider(() => ({
+            ok: false,
+            kind: "ambiguous",
+            code: "timeout",
+            message: "timed out",
+          })),
+        ),
+        { workspaceId: orgA, jobId: seeded.jobId },
+      );
+      await sweepWhatsAppOutbox({ unconfirmedAfterMs: 0, workspaceId: orgA });
+      const notesBefore = await notificationsFor(orgA, seeded.conversationId);
+      await postSigned(
+        statusPayload(connA.phoneNumberId, [
+          {
+            id: `wamid.verdict.${RUN_ID}.${nextSeq()}`,
+            status: "failed",
+            callbackData: (await jobRow(seeded.jobId)).callbackId,
+            errors: [{ code: 131026, title: "Undeliverable" }],
+          },
+        ]),
+        SECRET_A,
+      );
+      const row = await messageRow(seeded.messageId);
+      expect(row.deliveryStatus).toBe("failed");
+      expect(deliveryErrorOf(row)).toMatchObject({
+        code: "provider_failed",
+        providerCode: 131026,
+      });
+      expect(await notificationsFor(orgA, seeded.conversationId)).toHaveLength(
+        notesBefore.length,
+      );
+      await json(
+        call(
+          ownerA,
+          "POST",
+          `${inboxPath(orgA, seeded.conversationId)}/messages/${seeded.messageId}/retry`,
+        ),
+        200,
+      );
     });
 
     it("re-sends an unconfirmed message only when the duplicate risk is accepted", async () => {

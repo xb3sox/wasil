@@ -172,7 +172,8 @@ function backoffMs(attempts: number, retryAfterMs?: number): number {
     BACKOFF_MAX_MS,
     BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1),
   );
-  return Math.min(BACKOFF_MAX_MS, Math.max(exp, retryAfterMs ?? 0));
+  // The provider's Retry-After (capped at 1h when parsed) is a floor.
+  return Math.max(exp, retryAfterMs ?? 0);
 }
 
 const afterMs = (ms: number) =>
@@ -722,7 +723,7 @@ const STATUS_RANK: Record<Exclude<DeliveryStatus, "failed">, number> = {
  * Monotonic transition: statuses only move forward (an out-of-order `sent`
  * after `delivered` is dropped). `failed` applies only to a message not yet
  * delivered. A failure that was our own guess (`delivery_unconfirmed`) is
- * overridden by a positive status from Meta.
+ * replaced by any status from Meta.
  */
 export function nextDeliveryStatus(
   current: DeliveryStatus,
@@ -730,9 +731,8 @@ export function nextDeliveryStatus(
   currentErrorCode: string | null,
 ): DeliveryStatus | null {
   if (current === "failed") {
-    return incoming !== "failed" && currentErrorCode === "delivery_unconfirmed"
-      ? incoming
-      : null;
+    // Our own guess yields to Meta's verdict, positive or negative.
+    return currentErrorCode === "delivery_unconfirmed" ? incoming : null;
   }
   if (incoming === "failed") {
     return current === "pending" || current === "sent" ? "failed" : null;
@@ -816,11 +816,16 @@ export async function applyWhatsAppStatus(
         source: "webhook",
         at: new Date().toISOString(),
       };
+      // Replacing our "unconfirmed" guess: staff were already notified.
+      const replacesGuess = row.deliveryStatus === "failed";
       await failMessage(
         tx,
         { workspaceId: conn.workspaceId, ...row, messageId: row.id },
         error,
-        { from: ["pending", "sent"] },
+        {
+          from: replacesGuess ? ["failed"] : ["pending", "sent"],
+          notify: !replacesGuess,
+        },
       );
     }
     const advances = next !== null && next !== "failed";
