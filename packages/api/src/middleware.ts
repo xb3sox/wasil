@@ -60,6 +60,22 @@ export const enforceVerifiedUser = createMiddleware<{
 });
 
 /**
+ * Same as `enforceVerifiedUser`, but lets safe (read-only) methods through so
+ * existing members keep read access; reads stay protected by membership checks.
+ */
+export const enforceVerifiedUserOnWrites = createMiddleware<{
+  Variables: {
+    user: User;
+  };
+}>(async (c, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    await next();
+    return;
+  }
+  await enforceVerifiedUser(c, next);
+});
+
+/**
  * Reusable middleware that enforces that the authenticated user
  * has global admin permissions
  */

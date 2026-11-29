@@ -13,7 +13,7 @@ import { getDeleteUrl, getUploadUrl } from "@workspace/storage/server";
 import { env } from "../../env";
 import {
   enforceAuth,
-  enforceVerifiedUser,
+  enforceVerifiedUserOnWrites,
   enforceMembership,
   enforceOrganizationPermission,
   validate,
@@ -91,7 +91,7 @@ function sanitizeFilename(filename: string): string {
 }
 
 export const knowledgeRouter = new Hono()
-  .use(enforceAuth, enforceVerifiedUser)
+  .use(enforceAuth, enforceVerifiedUserOnWrites)
   .get(
     "/",
     (c, next) =>

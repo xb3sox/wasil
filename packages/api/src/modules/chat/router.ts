@@ -8,7 +8,7 @@ import { HttpException } from "@workspace/shared/utils";
 
 import {
   enforceAuth,
-  enforceVerifiedUser,
+  enforceVerifiedUserOnWrites,
   enforceMembership,
   validate,
 } from "../../middleware";
@@ -34,7 +34,7 @@ import {
 export { extractCitedIndices };
 
 export const chatRouter = new Hono()
-  .use(enforceAuth, enforceVerifiedUser)
+  .use(enforceAuth, enforceVerifiedUserOnWrites)
   .get(
     "/conversations",
     (c, next) =>

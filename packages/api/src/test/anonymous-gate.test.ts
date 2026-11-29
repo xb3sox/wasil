@@ -103,16 +103,21 @@ describe("anonymous gate (integration, plugin off)", () => {
 
   it("legacy anonymous account cannot create orgs or reach AI routes", async () => {
     const cookie = await signIn("legacy", { isAnonymous: true });
-    expect(
-      (await createOrg(cookie, `bad-${RUN_ID}`)).status,
-    ).toBeGreaterThanOrEqual(400);
+    expect((await createOrg(cookie, `bad-${RUN_ID}`)).status).toBe(403);
     for (const path of [
+      "/api/ai/chat",
       "/api/organizations/x/agents",
-      "/api/organizations/x/agents/y/sources",
-      "/api/organizations/x/agents/y/chat",
+      "/api/organizations/x/agents/y/sources/upload-url",
+      "/api/organizations/x/agents/y/chat/stream",
     ]) {
       const res = await appRouter.request(`${ORIGIN}${path}`, {
-        headers: { cookie, origin: ORIGIN },
+        method: "POST",
+        headers: {
+          cookie,
+          origin: ORIGIN,
+          "content-type": "application/json",
+        },
+        body: "{}",
       });
       expect(`${path} ${res.status}`).toBe(`${path} 403`);
     }
