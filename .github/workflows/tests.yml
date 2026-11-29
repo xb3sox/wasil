@@ -33,7 +33,9 @@ jobs:
         uses: ./tooling/github/setup
 
       - name: 📋 Setup environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          cp apps/web/.env.example apps/web/.env.local
 
       - name: 🖌️ Format
         run: pnpm format
