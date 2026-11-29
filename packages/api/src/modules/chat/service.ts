@@ -284,6 +284,12 @@ export const VISITOR_VISIBLE_SENDER_TYPES = [
 /** Server-stored history fed to the model on public surfaces (last 20 turns). */
 export async function loadStoredChatHistory(
   conversationId: string,
+  /**
+   * A turn on an already-stored visitor message: that message and later
+   * visitor messages are left out; replies stored since (to earlier messages
+   * of the same batch) stay in, so the model knows what it already said.
+   */
+  answeringMessageId?: string,
 ): Promise<Array<{ role: "user" | "assistant"; content: string }>> {
   const rows = await db
     .select({
@@ -295,6 +301,9 @@ export async function loadStoredChatHistory(
       and(
         eq(message.conversationId, conversationId),
         inArray(message.senderType, [...VISITOR_VISIBLE_SENDER_TYPES]),
+        answeringMessageId
+          ? sql`${message.id} <> ${answeringMessageId} and (${message.senderType} <> 'visitor' or ${message.createdAt} < (select m.created_at from message m where m.id = ${answeringMessageId}))`
+          : undefined,
       ),
     )
     .orderBy(asc(message.createdAt), asc(message.id));
@@ -656,8 +665,14 @@ export async function executeGroundedChatTurn(input: {
   visitorId: string;
   visitorToken?: string;
   requireVisitorToken?: boolean;
-  channel: "playground" | "widget" | "hosted" | "api";
+  channel: "playground" | "widget" | "hosted" | "api" | "whatsapp";
   conversationId?: string;
+  /**
+   * Channel webhooks (WhatsApp) store the visitor message themselves, with
+   * the provider message id, before the turn runs. History then comes from
+   * the stored conversation, up to that message.
+   */
+  recordedVisitorMessage?: Awaited<ReturnType<typeof recordVisitorMessage>>;
   attachmentIds?: string[];
   minScoreThreshold?: number;
   messages: Array<z.infer<typeof incomingMessageSchema>>;
@@ -676,7 +691,11 @@ export async function executeGroundedChatTurn(input: {
     ? [...new Set(input.attachmentIds)]
     : [];
 
-  if (uniqueAttachmentIds.length > 0 && !input.conversationId) {
+  const recorded = input.recordedVisitorMessage;
+  // Replies on provider channels are queued for the channel sender.
+  const agentReplyDelivery = input.channel === "whatsapp" ? "pending" : "sent";
+
+  if ((uniqueAttachmentIds.length > 0 || recorded) && !input.conversationId) {
     throw new HttpException(HttpStatusCode.NOT_FOUND, {
       code: "error.not_found",
       message: "Conversation is required when referencing uploaded attachments",
@@ -783,6 +802,12 @@ export async function executeGroundedChatTurn(input: {
       // Load authoritative conversation history from Postgres so public visitors cannot forge prior assistant turns.
       priorHistory = await loadStoredChatHistory(existingConv.id);
     }
+    if (recorded) {
+      priorHistory = await loadStoredChatHistory(
+        existingConv.id,
+        recorded.messageId,
+      );
+    }
 
     if (uniqueAttachmentIds.length > 0) {
       matchedAttachments = await db
@@ -814,7 +839,9 @@ export async function executeGroundedChatTurn(input: {
     convId = existingConv.id;
     effectiveVisitorId = existingConv.visitorId;
     // A closed conversation reopens in AI mode on this message.
-    aiExpected = existingConv.status === "closed" || aiMayAnswer(existingConv);
+    aiExpected = recorded
+      ? recorded.aiAnswers
+      : existingConv.status === "closed" || aiMayAnswer(existingConv);
   } else {
     convId = generateId();
     effectiveVisitorId = input.visitorId || `vis_${generateId()}`;
@@ -857,14 +884,17 @@ export async function executeGroundedChatTurn(input: {
 
   // Stores the message and decides, under the conversation row lock, whether
   // the AI answers (handoff state machine; reopens a closed conversation).
-  const ingest = await recordVisitorMessage({
-    workspaceId: input.workspaceId,
-    conversationId: convId,
-    content: latestUserMessage.content,
-    beforeAiTurn: () => {
-      if (spendCapError) throw spendCapError;
-    },
-  });
+  if (recorded?.aiAnswers && spendCapError) throw spendCapError;
+  const ingest =
+    recorded ??
+    (await recordVisitorMessage({
+      workspaceId: input.workspaceId,
+      conversationId: convId,
+      content: latestUserMessage.content,
+      beforeAiTurn: () => {
+        if (spendCapError) throw spendCapError;
+      },
+    }));
   const savedVisitorMsg = { id: ingest.messageId };
 
   if (matchedAttachments.length > 0) {
@@ -924,6 +954,7 @@ export async function executeGroundedChatTurn(input: {
         tx.insert(message).values({
           conversationId: convId,
           senderType: "agent",
+          deliveryStatus: agentReplyDelivery,
           content: outOfHoursText,
         }),
       );
@@ -1035,6 +1066,7 @@ export async function executeGroundedChatTurn(input: {
     await db.insert(message).values({
       conversationId: convId,
       senderType: "agent",
+      deliveryStatus: agentReplyDelivery,
       content: ackText,
     });
 
@@ -1112,6 +1144,7 @@ export async function executeGroundedChatTurn(input: {
       tx.insert(message).values({
         conversationId: convId,
         senderType: "agent",
+        deliveryStatus: agentReplyDelivery,
         content: refusal.refusalText,
         isRefusal: true,
         latencyMs: totalDurationMs,
@@ -1257,6 +1290,7 @@ export async function executeGroundedChatTurn(input: {
             .values({
               conversationId: convId,
               senderType: "agent",
+              deliveryStatus: agentReplyDelivery,
               content: text,
               isRefusal: isModelRefusal,
               promptTokens,

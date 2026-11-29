@@ -247,6 +247,9 @@ export async function recordVisitorMessage(input: {
   workspaceId: string;
   conversationId: string;
   content: string;
+  /** Channel provider message id (unique: a replayed delivery fails here). */
+  providerMessageId?: string;
+  metadata?: Record<string, unknown>;
   /**
    * Called under the lock when the AI will answer; throwing rejects the
    * message atomically (nothing stored). Used for the AI spend cap, which
@@ -288,6 +291,8 @@ export async function recordVisitorMessage(input: {
         conversationId: input.conversationId,
         senderType: "visitor",
         content: input.content,
+        providerMessageId: input.providerMessageId,
+        metadata: input.metadata,
         createdAt: sql`clock_timestamp()`,
       })
       .returning({ id: message.id });

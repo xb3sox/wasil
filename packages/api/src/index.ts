@@ -19,6 +19,10 @@ import { billingRouter } from "./modules/billing/router";
 import { escalationRouter } from "./modules/escalation/webhook";
 import { organizationRouter } from "./modules/organization/router";
 import { userRouter } from "./modules/user/router";
+import {
+  redactWebhookSecrets,
+  whatsappWebhookRouter,
+} from "./modules/whatsapp/webhook";
 import { widgetRouter } from "./modules/widget/router";
 import { monitor } from "./monitor";
 import { onError } from "./utils/on-error";
@@ -33,7 +37,8 @@ const appRouter = new Hono()
         !!c.req.header("x-client-platform")?.startsWith(Platform.MOBILE) ||
         c.req.path.startsWith("/api/escalation/webhooks/") ||
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
-        c.req.path.startsWith("/api/widget/"),
+        c.req.path.startsWith("/api/widget/") ||
+        c.req.path.startsWith("/api/whatsapp/"),
       csrf({
         origin: (origin, c) =>
           [...auth.options.trustedOrigins, new URL(c.req.url).origin].some(
@@ -70,7 +75,11 @@ const appRouter = new Hono()
   )
   .use(createGlobalIpRateLimitMiddleware())
   .use(requestBodyLimit)
-  .use(loggerMiddleware((...args) => logger.info(...args)))
+  .use(
+    loggerMiddleware((line, ...rest) =>
+      logger.info(redactWebhookSecrets(line), ...rest),
+    ),
+  )
   .use(delay)
   .use(localize)
   .use(monitor.middleware)
@@ -82,6 +91,7 @@ const appRouter = new Hono()
   .route("/escalation", escalationRouter)
   .route("/organizations", organizationRouter)
   .route("/user", userRouter)
+  .route("/whatsapp", whatsappWebhookRouter)
   .route("/widget", widgetRouter)
   .onError(onError);
 

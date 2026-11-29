@@ -1,0 +1,99 @@
+import { relations } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+import { generateId } from "@workspace/shared/utils";
+
+import { createSelectSchema } from "../lib/zod";
+import { agent } from "./agents";
+import { organization, user } from "./auth";
+
+import type * as z from "zod";
+
+export const channelTypeEnum = pgEnum("channel_type", ["whatsapp"]);
+
+// `pending` = created, not yet verified by the provider; `connected` = live;
+// `disabled` = refuses all inbound traffic (the row keeps its phone number).
+export const channelConnectionStatusEnum = pgEnum("channel_connection_status", [
+  "pending",
+  "connected",
+  "disabled",
+]);
+
+/**
+ * A workspace's connection to an external messaging channel (WhatsApp Cloud
+ * API). Provider credentials are AES-GCM envelopes from the secrets vault
+ * (`encryptWorkspaceSecret`, AAD bound to workspace + connection) — never
+ * plaintext. The verify token is stored only as its SHA-256.
+ */
+export const channelConnection = pgTable(
+  "channel_connection",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    type: channelTypeEnum().notNull().default("whatsapp"),
+    status: channelConnectionStatusEnum().notNull().default("pending"),
+    // Agent that answers inbound messages on this connection.
+    agentId: text()
+      .notNull()
+      .references(() => agent.id, { onDelete: "cascade" }),
+    // Meta phone number id: the tenant routing key of every inbound payload.
+    phoneNumberId: text().notNull(),
+    wabaId: text(),
+    displayPhoneNumber: text(),
+    verifyTokenHash: text(),
+    accessTokenEncrypted: text(),
+    appSecretEncrypted: text(),
+    // Test number / simulator use: never a production customer line.
+    sandbox: boolean().notNull().default(false),
+    createdBy: text().references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // One phone number maps to exactly one workspace, platform-wide.
+    uniqueIndex("channel_connection_phone_number_id_idx").on(t.phoneNumberId),
+    index("channel_connection_workspace_idx").on(t.workspaceId),
+    // Each verify token identifies exactly one connection in the handshake.
+    uniqueIndex("channel_connection_verify_token_hash_idx").on(
+      t.verifyTokenHash,
+    ),
+  ],
+);
+
+export const channelConnectionRelations = relations(
+  channelConnection,
+  ({ one }) => ({
+    workspace: one(organization, {
+      fields: [channelConnection.workspaceId],
+      references: [organization.id],
+    }),
+    agent: one(agent, {
+      fields: [channelConnection.agentId],
+      references: [agent.id],
+    }),
+    creator: one(user, {
+      fields: [channelConnection.createdBy],
+      references: [user.id],
+    }),
+  }),
+);
+
+export const selectChannelConnectionSchema =
+  createSelectSchema(channelConnection);
+
+export type SelectChannelConnection = z.infer<
+  typeof selectChannelConnectionSchema
+>;
