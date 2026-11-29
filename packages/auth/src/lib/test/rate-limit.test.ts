@@ -49,6 +49,14 @@ const signIn = (instance: ReturnType<typeof createInstance>) =>
     }),
   );
 
+// Fixed windows: start well inside one so the counter cannot reset mid-test.
+const waitForFreshWindow = async (windowMs: number) => {
+  const msLeft = windowMs - (Date.now() % windowMs);
+  if (msLeft < 20_000) {
+    await new Promise((resolve) => setTimeout(resolve, msLeft + 50));
+  }
+};
+
 const deferred = () => {
   let resolve: (() => void) | undefined;
   const promise = new Promise<void>((done) => {
@@ -75,12 +83,7 @@ describe("Better Auth rate limiting on Postgres", () => {
     const instances = [createInstance(), createInstance()];
     const { max: limit, window } = authRateLimit.customRules[SIGN_IN_PATH];
 
-    // Fixed windows: start well inside one so the counter cannot reset mid-test.
-    const windowMs = window * 1000;
-    const msLeft = windowMs - (Date.now() % windowMs);
-    if (msLeft < 20_000) {
-      await new Promise((resolve) => setTimeout(resolve, msLeft + 50));
-    }
+    await waitForFreshWindow(window * 1000);
 
     const statuses: number[] = [];
     for (let i = 0; i <= limit; i += 1) {
@@ -109,6 +112,7 @@ describe("Better Auth rate limiting on Postgres", () => {
 describe("auth rate-limit storage failure", () => {
   it("fails closed when the store stalls", async () => {
     const rule = { window: 60, max: 5 };
+    await waitForFreshWindow(rule.window * 1000);
     expect((await authRateLimitStorage.consume(LOCKED_KEY, rule)).allowed).toBe(
       true,
     );
@@ -135,7 +139,7 @@ describe("auth rate-limit storage failure", () => {
       held.resolve();
       await lock;
     }
-  });
+  }, 40_000);
 });
 
 describe("normalizeAuthRateLimitKey", () => {

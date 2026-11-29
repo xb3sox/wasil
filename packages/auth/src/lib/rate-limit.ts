@@ -83,8 +83,8 @@ export const authRateLimitStorage: AuthRateLimitStorage = {
  * Better Auth defaults, now on the shared store.
  */
 export const authRateLimit = {
-  window: 60,
-  max: 100,
+  // Other endpoints keep Better Auth's default (100 per 10s), which session
+  // polling behind a shared NAT needs.
   customStorage: authRateLimitStorage,
   customRules: {
     "/sign-in/email": { window: 60, max: 5 },
