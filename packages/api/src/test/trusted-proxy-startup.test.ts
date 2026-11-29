@@ -31,4 +31,13 @@ describe("TRUSTED_PROXY_PROVIDER in production", () => {
   it("starts with an explicit provider, including none", async () => {
     await expect(loadLimiterWith("none")).resolves.toBeDefined();
   });
+
+  it("does not block the Next production build", async () => {
+    vi.stubEnv("NEXT_PHASE", "phase-production-build");
+    try {
+      await expect(loadLimiterWith(undefined)).resolves.toBeDefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
