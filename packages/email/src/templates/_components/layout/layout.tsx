@@ -4,13 +4,14 @@ import { Container, Font, Head, Html, Section, Tailwind } from "react-email";
 import { mapValues } from "@workspace/shared/utils";
 import { themes, ThemeMode } from "@workspace/ui";
 
-import { env } from "../../../env";
 import { Footer } from "./footer";
 import { Header } from "./header";
 
 import type { PropsWithChildren } from "react";
 
-const variables = themes[env.EMAIL_THEME][ThemeMode.LIGHT];
+// One theme only. Reading it directly (not via env.EMAIL_THEME) keeps a stale or
+// unvalidated value from crashing every email at import.
+const variables = themes.wasil[ThemeMode.LIGHT];
 const colors = mapValues(variables, ([l, c, h, alpha]) =>
   formatHex(
     oklch({

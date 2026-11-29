@@ -6,7 +6,8 @@ export default defineConfig({
   tabWidth: 2,
   useTabs: false,
   printWidth: 80,
-  ignorePatterns: ["**/.*", "**/*.hbs"],
+  // Drizzle snapshots are generated; formatting them only creates churn.
+  ignorePatterns: ["**/.*", "**/*.hbs", "**/migrations/meta/**"],
   sortImports: {
     internalPattern: ["#", "~/", "@/", "@workspace/"],
     customGroups: [
