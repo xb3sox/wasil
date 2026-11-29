@@ -59,7 +59,26 @@ const spy = vi.hoisted(() => ({
   hold: null as Promise<void> | null,
   // Runs inside the pipeline after the visitor message is stored.
   afterIngest: null as (() => Promise<void>) | null,
+  // When set, the AI spend cap runs this and then rejects the turn.
+  spendCapHit: null as (() => Promise<void>) | null,
 }));
+
+vi.mock("../modules/abuse/service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/abuse/service")>();
+  return {
+    ...actual,
+    assertWorkspaceSpendCap: async (
+      input: Parameters<typeof actual.assertWorkspaceSpendCap>[0],
+    ) => {
+      if (spy.spendCapHit) {
+        await spy.spendCapHit();
+        throw Object.assign(new Error("spend cap reached"), { status: 402 });
+      }
+      return actual.assertWorkspaceSpendCap(input);
+    },
+  };
+});
 
 vi.mock("../modules/billing/entitlements", async (importOriginal) => {
   const actual =
@@ -243,6 +262,7 @@ describe("Issue #54: handoff state machine", () => {
     spy.retrievalCalls = 0;
     spy.hold = null;
     spy.afterIngest = null;
+    spy.spendCapHit = null;
   });
 
   it("allows exactly the transitions in the table and rejects the rest", async () => {
@@ -504,6 +524,30 @@ describe("Issue #54: handoff state machine", () => {
     expect((await readConversation(conv.id)).status).toBe("human_handling");
   });
 
+  it("rejects a capped AI turn atomically but still delivers to a human who just took over", async () => {
+    const capped = await seedConversation("active");
+    spy.spendCapHit = async () => {};
+    await expect(chatTurn(capped.id, "Hello?")).rejects.toThrow(
+      "spend cap reached",
+    );
+    expect(await messagesOf(capped.id)).toHaveLength(0);
+
+    const takenOver = await seedConversation("active");
+    spy.spendCapHit = async () => {
+      await transitionConversation({
+        workspaceId: ORG_A,
+        conversationId: takenOver.id,
+        event: "takeover",
+        actor: { type: "user", id: STAFF_1 },
+      });
+    };
+    const { res } = await chatTurn(takenOver.id, "Hello?");
+    expect(res.headers.get("X-Escalated")).toBe("true");
+    const msgs = await messagesOf(takenOver.id);
+    expect(msgs.map((m) => m.senderType)).toEqual(["system", "visitor"]);
+    expect(spy.modelCalls).toHaveLength(0);
+  });
+
   it("keeps concurrent Chatwoot escalations idempotent", async () => {
     const conv = await seedConversation("active");
     const chatwoot: IEscalationProvider = {
@@ -517,19 +561,24 @@ describe("Issue #54: handoff state machine", () => {
       sendMessage: async () => {},
       verifyWebhookSignature: () => true,
     };
+    const email = `lead-${RUN_ID}@example.com`;
     const results = await Promise.all(
-      [1, 2].map(() =>
+      [undefined, email].map((visitorEmail) =>
         executeConversationEscalation({
           workspaceId: ORG_A,
           agentId: agentRow.id,
           conversationId: conv.id,
           reason: "user_request",
+          visitorEmail,
           chatwootAdapter: chatwoot,
         }),
       ),
     );
     expect(results.map((r) => r.status)).toEqual(["escalated", "escalated"]);
-    expect((await readConversation(conv.id)).status).toBe("escalated");
+    const row = await readConversation(conv.id);
+    expect(row.status).toBe("escalated");
+    expect(row.escalatedTo).toBe(email);
+    expect(row.leadCaptured).toBe(true);
   });
 
   it("lets exactly one of two concurrent takeovers win", async () => {

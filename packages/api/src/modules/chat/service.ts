@@ -813,6 +813,9 @@ export async function executeGroundedChatTurn(input: {
   }
 
   // Enforce spend cap BEFORE creating conversations, visitor messages, or linking attachments.
+  // For an existing conversation the rejection is applied under the ingest
+  // row lock, so a takeover that commits meanwhile still gets the message.
+  let spendCapError: unknown = null;
   if (aiExpected) {
     try {
       await assertWorkspaceSpendCap({
@@ -822,20 +825,8 @@ export async function executeGroundedChatTurn(input: {
         now: input.currentTime,
       });
     } catch (error) {
-      // A takeover may have committed since the pre-read: a human-handled
-      // conversation still accepts the message (no AI spend follows).
-      const [live] = input.conversationId
-        ? await db
-            .select({
-              status: conversation.status,
-              handlingMode: conversation.handlingMode,
-            })
-            .from(conversation)
-            .where(eq(conversation.id, convId))
-            .limit(1)
-        : [];
-      if (!live || live.status === "closed" || aiMayAnswer(live)) throw error;
-      aiExpected = false;
+      if (!input.conversationId) throw error;
+      spendCapError = error;
     }
   }
 
@@ -862,6 +853,9 @@ export async function executeGroundedChatTurn(input: {
     workspaceId: input.workspaceId,
     conversationId: convId,
     content: latestUserMessage.content,
+    beforeAiTurn: () => {
+      if (spendCapError) throw spendCapError;
+    },
   });
   const savedVisitorMsg = { id: ingest.messageId };
 
@@ -1606,6 +1600,18 @@ export async function executeConversationEscalation(input: {
         error.from !== "escalated"
       ) {
         throw error;
+      }
+      // Keep whatever contact details this request adds; never clear them.
+      if (conversationPatch.escalatedTo || conversationPatch.leadCaptured) {
+        await tx
+          .update(conversation)
+          .set({
+            ...(conversationPatch.escalatedTo
+              ? { escalatedTo: conversationPatch.escalatedTo }
+              : {}),
+            ...(conversationPatch.leadCaptured ? { leadCaptured: true } : {}),
+          })
+          .where(eq(conversation.id, conv.id));
       }
     }
 

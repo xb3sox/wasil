@@ -240,6 +240,12 @@ export async function recordVisitorMessage(input: {
   workspaceId: string;
   conversationId: string;
   content: string;
+  /**
+   * Called under the lock when the AI will answer; throwing rejects the
+   * message atomically (nothing stored). Used for the AI spend cap, which
+   * must not block a message a human is waiting for.
+   */
+  beforeAiTurn?: () => void;
 }): Promise<{
   messageId: string;
   status: ConversationStatus;
@@ -267,6 +273,7 @@ export async function recordVisitorMessage(input: {
       );
       state = { status: to, handlingMode: handlingModeFor(to) };
     }
+    if (aiMayAnswer(state)) input.beforeAiTurn?.();
 
     const [saved] = await tx
       .insert(message)
@@ -368,7 +375,7 @@ export async function withAiTurnGuard<T>(
 export function watchAiTurn(
   turn: AiTurn,
   onLost: () => void,
-  { intervalMs = 500, maxMs = 120_000 } = {},
+  { intervalMs = 250, maxMs = 600_000 } = {},
 ): () => void {
   let stopped = false;
   let busy = false;
