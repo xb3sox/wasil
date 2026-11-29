@@ -17,6 +17,7 @@ import {
 
 import {
   enforceAuth,
+  enforceVerifiedUser,
   enforceOrganizationPermission,
   validate,
 } from "../../middleware";
@@ -118,6 +119,7 @@ export const billingRouter = new Hono()
     "/checkout",
     validate("json", checkoutSchema),
     enforceAuth,
+    enforceVerifiedUser,
     enforceAccessToReference(["create"]),
     async (c) =>
       c.json(
@@ -131,6 +133,7 @@ export const billingRouter = new Hono()
     "/portal",
     validate("query", getBillingPortalSchema),
     enforceAuth,
+    enforceVerifiedUser,
     enforceAccessToReference(["update", "delete"]),
     async (c) =>
       c.json(

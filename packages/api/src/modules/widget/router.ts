@@ -315,6 +315,11 @@ function serializePublicAgent(found: typeof agent.$inferSelect) {
   };
 }
 
+/**
+ * Public customer-facing surface: intentionally NOT behind the verified-user
+ * gate. Visitors are protected by signed visitor tokens, domain allowlists,
+ * rate limits and spend caps.
+ */
 export const widgetRouter = new Hono()
   .use(
     cors({
