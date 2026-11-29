@@ -1,9 +1,13 @@
 name: CI / E2E / Web
 
+# Chrome on every pull request; all three browsers on pushes to the long-lived
+# branches, merge queues and manual runs.
 on:
   pull_request:
-    branches: ["*"]
-    types: [opened, synchronize, labeled]
+    branches: [main, v2]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main, v2]
   merge_group:
   workflow_dispatch:
 
@@ -15,25 +19,21 @@ env:
   FORCE_COLOR: "1"
   # The app refuses to run in production mode without an explicit proxy policy.
   TRUSTED_PROXY_PROVIDER: none
+  # Test-only: the suite signs in several times per minute from one address,
+  # above the production sign-in limit (5/min). Never set this in production.
+  AUTH_RATE_LIMIT_MULTIPLIER: "10"
   TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
   TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
 jobs:
   e2e:
-    name: ${{ matrix.label }}
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'e2e') || contains(github.event.pull_request.labels.*.name, 'e2e-web')
+    name: ${{ matrix.project }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - project: chrome
-            label: 🌐 Chrome
-          - project: firefox
-            label: 🦊 Firefox
-          - project: safari
-            label: 🧭 Safari
+        project: ${{ fromJSON(github.event_name == 'pull_request' && '["chrome"]' || '["chrome","firefox","safari"]') }}
 
     steps:
       - name: ✅ Checkout code

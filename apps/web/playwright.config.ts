@@ -71,7 +71,10 @@ export default defineConfig({
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {
-        command: `pnpm with-env pnpm turbo build --filter=web && pnpm --filter web start -H localhost -p ${PORT}`,
+        // Migrate before the server starts: Playwright starts the web server
+        // before globalSetup, and the readiness probe already hits the
+        // Postgres-backed rate limiter.
+        command: `pnpm with-env pnpm -F @workspace/db db:migrate && pnpm with-env pnpm turbo build --filter=web && pnpm --filter web start -H localhost -p ${PORT}`,
         cwd: repoRoot,
         reuseExistingServer: !isCI,
         url: `${baseURL}/api/status`,
