@@ -33,8 +33,8 @@ import {
   executeConversationEscalation,
   executeGroundedChatTurn,
   getEnrichedConversationMessages,
-  incomingMessageSchema,
   messageFeedbackInputSchema,
+  publicIncomingMessageSchema,
   submitMessageFeedback,
   verifyVisitorToken,
 } from "../chat/service";
@@ -43,7 +43,8 @@ const widgetChatStreamSchema = z.object({
   conversationId: z.string().min(1).max(128).optional(),
   visitorId: z.string().min(1).max(128).optional(),
   channel: z.enum(["widget", "hosted"]).default("widget"),
-  messages: z.array(incomingMessageSchema).min(1).max(50),
+  // History comes from the server-stored conversation, never the client.
+  messages: z.array(publicIncomingMessageSchema).length(1),
   attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
 });
 

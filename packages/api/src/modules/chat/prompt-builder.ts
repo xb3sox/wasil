@@ -1,4 +1,34 @@
+import { estimateTokens } from "../knowledge/chunker";
+
 import type { VectorSearchResult } from "../core/contracts";
+
+/** Documented per-turn prompt ceiling (docs/QUALITY_GATES.md §5). */
+export const DEFAULT_PROMPT_TOKEN_BUDGET = 4096;
+
+/**
+ * Drops the oldest history turns until system prompt + history + latest user
+ * message fit the token budget. The system prompt and latest message are
+ * always kept; callers bound the latest message length separately.
+ */
+export function fitHistoryToTokenBudget<T extends { content: string }>(input: {
+  systemPrompt: string;
+  history: T[];
+  latestMessage: string;
+  budget: number;
+}): T[] {
+  let used =
+    estimateTokens(input.systemPrompt) + estimateTokens(input.latestMessage);
+  const kept: T[] = [];
+  for (let i = input.history.length - 1; i >= 0; i--) {
+    const turn = input.history[i];
+    if (!turn) continue;
+    const cost = estimateTokens(turn.content);
+    if (used + cost > input.budget) break;
+    used += cost;
+    kept.unshift(turn);
+  }
+  return kept;
+}
 
 export function escapeXmlText(value: string): string {
   return value

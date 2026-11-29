@@ -28,6 +28,8 @@ export const preset = {
     TRUSTED_PROXY_PROVIDER: z
       .enum(["none", "cloudflare", "vercel", "forwarded"])
       .optional(),
+    // Per-turn prompt token ceiling (docs/QUALITY_GATES.md §5).
+    CHAT_PROMPT_TOKEN_BUDGET: z.coerce.number().int().positive().optional(),
   },
   extends: [auth, billingWeb, billingMobile, db, email, storage, monitoring],
 } as const satisfies Preset;

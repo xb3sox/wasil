@@ -38,7 +38,12 @@ import {
   createStaticStreamResponse,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
-import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
+import {
+  buildGroundedSystemPrompt,
+  DEFAULT_PROMPT_TOKEN_BUDGET,
+  escapeXmlText,
+  fitHistoryToTokenBudget,
+} from "./prompt-builder";
 import {
   createGroundingRefusalGuard,
   DEFAULT_REFUSAL_PHRASE,
@@ -62,6 +67,27 @@ export const incomingMessageSchema = z.object({
   role: z.enum(["user", "assistant", "system"]),
   content: z.string().max(8000).optional(),
   parts: z.array(messagePartSchema).max(20).optional(),
+});
+
+/**
+ * Max characters for a visitor message on public surfaces (widget, hosted
+ * chat). ~1,000 tokens, leaving most of the 4,096-token prompt budget for
+ * the system prompt, retrieved context and server-stored history.
+ */
+export const PUBLIC_MESSAGE_MAX_CHARS = 4000;
+
+/** Public surfaces accept only the single new visitor turn. */
+export const publicIncomingMessageSchema = z.object({
+  role: z.literal("user"),
+  content: z.string().max(PUBLIC_MESSAGE_MAX_CHARS).optional(),
+  parts: z
+    .array(
+      messagePartSchema.extend({
+        text: z.string().max(PUBLIC_MESSAGE_MAX_CHARS).optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
 });
 
 export const chatStreamRequestSchema = z.object({
@@ -576,7 +602,14 @@ export async function executeGroundedChatTurn(input: {
     });
   }
 
-  const normalizedHistory = input.messages
+  // Public surfaces: the server-stored conversation is the only source of
+  // history. Only the final client message (the new visitor turn) is used.
+  const isPublicSurface = input.requireVisitorToken === true;
+  const clientMessages = isPublicSurface
+    ? input.messages.slice(-1)
+    : input.messages;
+
+  const normalizedHistory = clientMessages
     .map((m) => ({
       role: m.role,
       content: extractText(m),
@@ -594,12 +627,25 @@ export async function executeGroundedChatTurn(input: {
     });
   }
 
-  let priorHistory = normalizedHistory
-    .slice(0, -1)
-    .filter(
-      (m): m is { role: "user" | "assistant"; content: string } =>
-        m.role === "user" || m.role === "assistant",
-    );
+  if (
+    isPublicSurface &&
+    latestUserMessage.content.length > PUBLIC_MESSAGE_MAX_CHARS
+  ) {
+    throw new HttpException(HttpStatusCode.BAD_REQUEST, {
+      code: "chat.message_too_long",
+      message: `Message must be at most ${PUBLIC_MESSAGE_MAX_CHARS} characters`,
+    });
+  }
+
+  let priorHistory: Array<{ role: "user" | "assistant"; content: string }> =
+    isPublicSurface
+      ? []
+      : normalizedHistory
+          .slice(0, -1)
+          .filter(
+            (m): m is { role: "user" | "assistant"; content: string } =>
+              m.role === "user" || m.role === "assistant",
+          );
 
   let convId: string;
   let effectiveVisitorId: string;
@@ -1050,7 +1096,12 @@ export async function executeGroundedChatTurn(input: {
     maxTokens: activeVersion?.maxTokens ?? 1000,
     systemInstructions,
     messages: [
-      ...priorHistory,
+      ...fitHistoryToTokenBudget({
+        systemPrompt: systemInstructions,
+        history: priorHistory,
+        latestMessage: userMessageWithAttachments,
+        budget: env.CHAT_PROMPT_TOKEN_BUDGET ?? DEFAULT_PROMPT_TOKEN_BUDGET,
+      }),
       { role: "user", content: userMessageWithAttachments },
     ],
     abortSignal: input.abortSignal,

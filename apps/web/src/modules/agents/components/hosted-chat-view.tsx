@@ -190,6 +190,10 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
             ...nextInit,
             body: JSON.stringify({
               ...parsedBody,
+              // The server keeps the conversation history; send only the new turn.
+              messages: Array.isArray(parsedBody.messages)
+                ? parsedBody.messages.slice(-1)
+                : parsedBody.messages,
               conversationId: currentConvId ?? undefined,
               visitorId: getOrCreateVisitorId(visitorStorageKey),
               channel: "hosted",

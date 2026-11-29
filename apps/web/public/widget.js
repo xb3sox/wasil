@@ -302,13 +302,8 @@
 
     var userEntry = { role: "user", content: trimmed };
     var assistantEntry = { role: "assistant", content: "" };
-    var priorForPayload = state.messages.map(function (m) {
-      return {
-        role: m.role === "user" ? "user" : "assistant",
-        content: m.content,
-      };
-    });
-    priorForPayload.push({ role: "user", content: trimmed });
+    // The server keeps the conversation history; send only the new turn.
+    var payloadMessages = [{ role: "user", content: trimmed }];
 
     state.messages.push(userEntry);
     state.messages.push(assistantEntry);
@@ -338,7 +333,7 @@
             conversationId: state.conversationId || undefined,
             visitorId: getOrCreateVisitorId(),
             channel: "widget",
-            messages: priorForPayload,
+            messages: payloadMessages,
           }),
         },
       );
