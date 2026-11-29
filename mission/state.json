@@ -2,9 +2,9 @@
   "version": 1,
   "product": {
     "name": "Wasil AI (واصل AI)",
-    "updatedAt": "2026-11-29T00:12:29.630Z",
+    "updatedAt": "2026-11-29T00:32:35.514Z",
     "updatedBy": "mission-reconcile",
-    "commit": "1dbbb38"
+    "commit": "7f99b9e"
   },
   "settings": {
     "staleDays": 45
@@ -634,10 +634,19 @@
               "at": "2026-11-15T20:08:32.000Z",
               "environment": "sandbox",
               "ref": "tests/integration/whatsapp-routing.test.ts"
+            },
+            {
+              "id": "EV-12-2",
+              "what": "WhatsApp production package shipped: simulate-vs-live gate (live defined once in config.ts, 403 before pipeline, pinned both ways), Meta app-review package ready to file, 5 UTILITY templates register, UI non-production badge; HMAC webhook block untouched",
+              "result": "partial",
+              "at": "2026-11-29T00:35:00.000Z",
+              "commit": "7f99b9e",
+              "environment": "sandbox",
+              "ref": "issues/closed/030-whatsapp-production.md"
             }
           ],
           "remainingWork": [
-            "Real WhatsApp Business credentials + end-to-end live verification"
+            "Meta app review + WABA + production number + business verification (BLK-3); live webhook E2E per docs/whatsapp-app-review.md §6; template submission via the paste-ready register"
           ],
           "blockerIds": [
             "BLK-3"
@@ -2131,6 +2140,12 @@
       "actor": "mission-reconcile",
       "event": "Verification stamp advanced to 1dbbb38 (full suite green)",
       "ref": "D28"
+    },
+    {
+      "at": "2026-11-29T00:32:35.514Z",
+      "actor": "mission-reconcile",
+      "event": "Verification stamp advanced to 7f99b9e (full suite green)",
+      "ref": "D28"
     }
   ],
   "risks": [
@@ -2724,6 +2739,17 @@
       "blockersOpen": 6,
       "testsPassed": 713,
       "testsTotal": 715
+    },
+    {
+      "at": "2026-11-29T00:32:35.517Z",
+      "commit": "7f99b9e",
+      "delivery": 91,
+      "verification": 72,
+      "readiness": 60,
+      "evidenceConfidence": 84,
+      "blockersOpen": 6,
+      "testsPassed": 715,
+      "testsTotal": 717
     }
   ]
 }
