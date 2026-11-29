@@ -6,6 +6,7 @@ import {
   errorKeyFor,
   handlingStateOf,
   replyAccessFor,
+  systemEventKey,
 } from "./state";
 
 describe("inbox state rules", () => {
@@ -82,5 +83,18 @@ describe("inbox state rules", () => {
       "errorInvalidAssignee",
     );
     expect(errorKeyFor({ status: 500 })).toBe("errorGeneric");
+  });
+
+  it("attributes reopen events to the right actor", () => {
+    const visitorText =
+      "Conversation reopened by a new visitor message. AI replies resumed.";
+    const staffText =
+      "Conversation reopened by a teammate. AI replies resumed.";
+    expect(systemEventKey(visitorText, null)).toBe("reopen");
+    // Legacy staff reopen: same text, but the staff user is the sender.
+    expect(systemEventKey(visitorText, "user_1")).toBe("reopenStaff");
+    expect(systemEventKey(staffText, "user_1")).toBe("reopenStaff");
+    expect(systemEventKey("AI replies resumed.", "user_1")).toBe("resumeAi");
+    expect(systemEventKey("something else", null)).toBeUndefined();
   });
 });

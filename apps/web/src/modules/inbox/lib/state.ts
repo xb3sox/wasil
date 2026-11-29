@@ -131,3 +131,37 @@ export function errorKeyFor(error: {
       return "errorGeneric";
   }
 }
+
+export type SystemEventKey =
+  | "handoff"
+  | "external"
+  | "takeover"
+  | "resumeAi"
+  | "resolve"
+  | "reopen"
+  | "reopenStaff";
+
+/** System events are stored in English by the API; localize the known ones. */
+const SYSTEM_EVENTS: Record<string, SystemEventKey> = {
+  "Handoff requested: waiting for a teammate. AI replies paused.": "handoff",
+  "Handed off to the external support inbox. AI replies paused.": "external",
+  "A teammate took over the conversation. AI replies paused.": "takeover",
+  "AI replies resumed.": "resumeAi",
+  "Conversation resolved.": "resolve",
+  "Conversation reopened by a new visitor message. AI replies resumed.":
+    "reopen",
+  "Conversation reopened by a teammate. AI replies resumed.": "reopenStaff",
+};
+
+/**
+ * Older staff reopens were stored with the visitor-reopen text, but they carry
+ * the staff user in `senderRef` (visitor reopens have none), so that is what
+ * tells them apart.
+ */
+export function systemEventKey(
+  content: string,
+  senderRef: string | null,
+): SystemEventKey | undefined {
+  const key = SYSTEM_EVENTS[content];
+  return key === "reopen" && senderRef ? "reopenStaff" : key;
+}

@@ -84,7 +84,10 @@ export function Thread({
   // arrives while it is open. The server counts only visitor messages after
   // the one sent here, so a message not yet on screen stays unread, and the
   // call is idempotent.
-  const newestId = messages.at(-1)?.id;
+  // Acknowledge only a message that is actually rendered: after a failed
+  // messages poll the list is replaced by an error while cached rows linger.
+  const messagesShown = !messagesQuery.isError && messages.length > 0;
+  const newestId = messagesShown ? messages.at(-1)?.id : undefined;
   const { mutate: markRead } = markReadMutation;
   useEffect(() => {
     if (unread > 0 && newestId) {
