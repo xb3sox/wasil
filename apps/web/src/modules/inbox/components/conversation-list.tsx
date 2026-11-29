@@ -72,12 +72,28 @@ export function ConversationList({
 
   // The API has no "not closed" filter, so open views drop closed rows here.
   // A page that was all closed rows must not strand the user on an empty list.
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  const {
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  } = query;
   useEffect(() => {
-    if (rows.length === 0 && hasNextPage && !isFetchingNextPage) {
+    if (
+      rows.length === 0 &&
+      hasNextPage &&
+      !isFetchingNextPage &&
+      !isFetchNextPageError
+    ) {
       void fetchNextPage();
     }
-  }, [rows.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [
+    rows.length,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  ]);
 
   // Going back from a thread (narrow screens) must not drop keyboard focus.
   const previousSelected = useRef<string | undefined>(undefined);

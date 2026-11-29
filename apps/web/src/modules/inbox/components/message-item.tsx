@@ -13,6 +13,20 @@ import { formatClock } from "../lib/format";
 
 import type { InboxMessage } from "../lib/types";
 
+/** System events are stored in English by the API; localize the known ones. */
+const SYSTEM_EVENTS: Record<
+  string,
+  "handoff" | "external" | "takeover" | "resumeAi" | "resolve" | "reopen"
+> = {
+  "Handoff requested: waiting for a teammate. AI replies paused.": "handoff",
+  "Handed off to the external support inbox. AI replies paused.": "external",
+  "A teammate took over the conversation. AI replies paused.": "takeover",
+  "AI replies resumed.": "resumeAi",
+  "Conversation resolved.": "resolve",
+  "Conversation reopened by a new visitor message. AI replies resumed.":
+    "reopen",
+};
+
 export function MessageItem({
   message,
   currentUserId,
@@ -28,13 +42,16 @@ export function MessageItem({
   const time = formatClock(message.createdAt, i18n.language);
 
   if (message.senderType === "system") {
+    const systemEvent = SYSTEM_EVENTS[message.content];
     return (
       <Marker className="my-1 justify-center rounded-md px-2">
         <MarkerIcon>
           <Icons.Info />
         </MarkerIcon>
         <MarkerContent dir="auto" className="text-center">
-          {message.content}
+          {systemEvent
+            ? t(`inbox.systemEvents.${systemEvent}`)
+            : message.content}
           <span className="ms-2 tabular-nums">{time}</span>
         </MarkerContent>
       </Marker>

@@ -33,8 +33,11 @@ export function Composer({
   onSend: (input: { content: string; internal: boolean }) => Promise<unknown>;
 }) {
   const { t } = useTranslation("dashboard");
-  const [draft, setDraft] = useState("");
+  // Separate drafts: a private note must never carry over into a public reply.
+  const [drafts, setDrafts] = useState({ reply: "", note: "" });
   const [note, setNote] = useState(false);
+  const mode = note ? "note" : "reply";
+  const draft = drafts[mode];
   const toggleId = useId();
   const hintId = useId();
 
@@ -59,7 +62,8 @@ export function Composer({
     if (!canSend) return;
     try {
       await onSend({ content, internal: note });
-      setDraft("");
+      // Clear only what was sent; the field is read-only while sending.
+      setDrafts((d) => (d[mode] === draft ? { ...d, [mode]: "" } : d));
     } catch {
       // The draft stays so nothing typed is lost; the error toast explains.
     }
@@ -97,7 +101,8 @@ export function Composer({
       <Textarea
         dir="auto"
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setDrafts((d) => ({ ...d, [mode]: e.target.value }))}
+        readOnly={isSending}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();

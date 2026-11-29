@@ -248,6 +248,14 @@
       "blockedNoteOnly": "You can still leave an internal note.",
       "noteAdded": "Note added"
     },
+    "systemEvents": {
+      "handoff": "Handoff requested: waiting for a teammate. AI replies paused.",
+      "external": "Handed off to the external support inbox. AI replies paused.",
+      "takeover": "A teammate took over the conversation. AI replies paused.",
+      "resumeAi": "AI replies resumed.",
+      "resolve": "Conversation resolved.",
+      "reopen": "Conversation reopened. AI replies resumed."
+    },
     "errorForbidden": "You do not have permission to do that. Verify your email or ask a workspace admin.",
     "errorConflict": "The conversation changed in the meantime. It has been refreshed, try again.",
     "errorNotHumanHandled": "Take over the conversation before replying.",

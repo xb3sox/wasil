@@ -83,12 +83,21 @@ export function Thread({
       lastReadAttempt.current = 0;
       return;
     }
-    if (!messagesQuery.isSuccess || unread === lastReadAttempt.current) return;
+    // Wait until the messages are current, so unread state is not cleared
+    // before the newest message is on screen.
+    if (
+      !messagesQuery.isSuccess ||
+      messagesQuery.isFetching ||
+      unread === lastReadAttempt.current
+    ) {
+      return;
+    }
     lastReadAttempt.current = unread;
     markRead.mutate({ organizationId, conversationId });
   }, [
     unread,
     messagesQuery.isSuccess,
+    messagesQuery.isFetching,
     markRead,
     organizationId,
     conversationId,
@@ -124,10 +133,15 @@ export function Thread({
     void messagesQuery.fetchNextPage();
   };
 
-  if (conversationQuery.isError) {
-    const notFound =
-      conversationQuery.error instanceof InboxApiError &&
-      conversationQuery.error.status === 404;
+  // A failed background poll must not tear down a loaded thread (and the
+  // draft in it); only a missing/forbidden conversation or a first-load
+  // failure replaces it.
+  const failure = conversationQuery.error;
+  const gone =
+    failure instanceof InboxApiError &&
+    (failure.status === 404 || failure.status === 403);
+  if (conversationQuery.isError && (!conversation || gone)) {
+    const notFound = gone;
     return (
       <div className="flex flex-1 flex-col">
         <Notice
