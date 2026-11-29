@@ -41,6 +41,13 @@ jobs:
       - name: 🛻 Lint
         run: pnpm lint -- --format=github
 
+      - name: 🧹 No starter-kit residue
+        run: |
+          if grep -rIiE 'turbostarter|\$1M startup' packages/i18n/src/translations apps/web/src/modules/marketing; then
+            echo "::error::TurboStarter demo copy found in customer-facing translations/marketing"
+            exit 1
+          fi
+
       - name: 🐘 Start services
         uses: ./tooling/github/docker
 

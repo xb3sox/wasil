@@ -50,7 +50,8 @@
       "development": "development",
       "prototype": "prototype",
       "launch": "launch"
-    }
+    },
+    "empty": "No posts yet. Check back soon."
   },
   "setup": {
     "steps": {

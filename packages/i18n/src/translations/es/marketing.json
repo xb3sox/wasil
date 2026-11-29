@@ -50,7 +50,8 @@
       "development": "desarrollo",
       "prototype": "prototipo",
       "launch": "lanzamiento"
-    }
+    },
+    "empty": "Aún no hay publicaciones. Vuelve pronto."
   },
   "setup": {
     "steps": {
