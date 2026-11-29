@@ -2,13 +2,14 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth/minimal";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { and, eq } from "@workspace/db";
+import { and, eq, inArray } from "@workspace/db";
 import * as schema from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import { env } from "../../env";
 import {
   authRateLimit,
+  authRateLimitStorage,
   CLIENT_IP_HEADER,
   normalizeAuthRateLimitKey,
 } from "../rate-limit";
@@ -48,9 +49,21 @@ const signIn = (instance: ReturnType<typeof createInstance>) =>
     }),
   );
 
+const deferred = () => {
+  let resolve: (() => void) | undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve: () => resolve?.() };
+};
+
+const LOCKED_KEY = `${CLIENT_IP}|/locked-store-test`;
 const bucketWhere = and(
   eq(schema.rateLimitBucket.scope, "auth"),
-  eq(schema.rateLimitBucket.key, `${CLIENT_IP}|${SIGN_IN_PATH}`),
+  inArray(schema.rateLimitBucket.key, [
+    `${CLIENT_IP}|${SIGN_IN_PATH}`,
+    LOCKED_KEY,
+  ]),
 );
 
 afterAll(async () => {
@@ -83,9 +96,46 @@ describe("Better Auth rate limiting on Postgres", () => {
     const [row] = await db
       .select({ count: schema.rateLimitBucket.count })
       .from(schema.rateLimitBucket)
-      .where(bucketWhere);
+      .where(
+        and(
+          eq(schema.rateLimitBucket.scope, "auth"),
+          eq(schema.rateLimitBucket.key, `${CLIENT_IP}|${SIGN_IN_PATH}`),
+        ),
+      );
     expect(row?.count).toBe(limit);
   }, 40_000);
+});
+
+describe("auth rate-limit storage failure", () => {
+  it("fails closed when the store stalls", async () => {
+    const rule = { window: 60, max: 5 };
+    expect((await authRateLimitStorage.consume(LOCKED_KEY, rule)).allowed).toBe(
+      true,
+    );
+
+    const held = deferred();
+    const locked = deferred();
+    const lock = db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(schema.rateLimitBucket)
+        .where(eq(schema.rateLimitBucket.key, LOCKED_KEY))
+        .for("update");
+      locked.resolve();
+      await held.promise;
+    });
+    await locked.promise;
+
+    try {
+      expect(await authRateLimitStorage.consume(LOCKED_KEY, rule)).toEqual({
+        allowed: false,
+        retryAfter: 5,
+      });
+    } finally {
+      held.resolve();
+      await lock;
+    }
+  });
 });
 
 describe("normalizeAuthRateLimitKey", () => {

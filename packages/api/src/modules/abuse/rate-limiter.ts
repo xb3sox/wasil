@@ -1,8 +1,11 @@
 import { createMiddleware } from "hono/factory";
 import { isIP } from "node:net";
 
-import { consumeRateLimitBuckets } from "@workspace/db/rate-limit";
-import { db } from "@workspace/db/server";
+import {
+  consumeRateLimitBuckets,
+  rateLimitDb,
+  withRateLimitTimeout,
+} from "@workspace/db/rate-limit";
 import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
@@ -352,7 +355,7 @@ export const memoryRateLimitStore: RateLimitStore = {
  * instance pointing at the same database enforces one combined limit.
  */
 export function createPostgresRateLimitStore(
-  database: typeof db = db,
+  database: typeof rateLimitDb = rateLimitDb,
 ): RateLimitStore {
   return {
     async consume(buckets, nowMs) {
@@ -428,20 +431,6 @@ export function setRateLimitStoreForTest(store: RateLimitStore | null): void {
 }
 
 const STORE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5;
-/** A stalled store counts as unavailable, so no limiter can queue requests. */
-const STORE_TIMEOUT_MS = 1000;
-
-function withStoreTimeout<T>(promise: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Rate-limit store timed out")),
-      STORE_TIMEOUT_MS,
-    );
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
 export async function checkAndConsumeRateLimits(
   buckets: RateLimitBucketSpec[],
   nowMs = Date.now(),
@@ -449,7 +438,8 @@ export async function checkAndConsumeRateLimits(
 ): Promise<RateLimitOutcome> {
   const store = rateLimitStoreTestOverride ?? postgresRateLimitStore;
   try {
-    return await withStoreTimeout(store.consume(buckets, nowMs));
+    // A stalled store counts as unavailable, so no limiter can queue requests.
+    return await withRateLimitTimeout(store.consume(buckets, nowMs));
   } catch (error) {
     if (failureMode === "open") {
       logger.warn(

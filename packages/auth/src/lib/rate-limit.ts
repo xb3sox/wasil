@@ -1,5 +1,8 @@
-import { consumeRateLimitBuckets } from "@workspace/db/rate-limit";
-import { db } from "@workspace/db/server";
+import {
+  consumeRateLimitBuckets,
+  rateLimitDb,
+  withRateLimitTimeout,
+} from "@workspace/db/rate-limit";
 import { logger } from "@workspace/shared/logger";
 
 import type { BetterAuthOptions } from "better-auth";
@@ -36,17 +39,19 @@ export const authRateLimitStorage: AuthRateLimitStorage = {
   async consume(key, rule) {
     const nowMs = Date.now();
     try {
-      const [state] = await consumeRateLimitBuckets(
-        db,
-        [
-          {
-            scope: "auth",
-            key: normalizeAuthRateLimitKey(key),
-            limit: rule.max,
-            windowMs: rule.window * 1000,
-          },
-        ],
-        nowMs,
+      const [state] = await withRateLimitTimeout(
+        consumeRateLimitBuckets(
+          rateLimitDb,
+          [
+            {
+              scope: "auth",
+              key: normalizeAuthRateLimitKey(key),
+              limit: rule.max,
+              windowMs: rule.window * 1000,
+            },
+          ],
+          nowMs,
+        ),
       );
       if (state?.allowed) {
         return { allowed: true, retryAfter: null };

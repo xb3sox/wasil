@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { and, eq, like } from "@workspace/db";
-import { consumeRateLimitBuckets } from "@workspace/db/rate-limit";
+import { consumeRateLimitBuckets, rateLimitDb } from "@workspace/db/rate-limit";
 import { rateLimitBucket } from "@workspace/db/schema";
 import { createDatabase, db } from "@workspace/db/server";
 import { HttpException } from "@workspace/shared/utils";
@@ -39,6 +39,14 @@ const bucket = (
   limit,
   windowMs: WINDOW_MS,
 });
+
+const deferred = () => {
+  let resolve: (() => void) | undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve: () => resolve?.() };
+};
 
 const secondDb = createDatabase();
 
@@ -139,6 +147,48 @@ describe("Postgres rate-limit store", () => {
   });
 });
 
+describe("limiter pool deadline", () => {
+  it("cancels a limiter write stuck behind a row lock instead of letting it run on", async () => {
+    const spec = bucket("locked", 5);
+    const nowMs = futureWindowStart();
+    await consumeRateLimitBuckets(db, [spec], nowMs);
+
+    const held = deferred();
+    const locked = deferred();
+    const lock = secondDb.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(rateLimitBucket)
+        .where(eq(rateLimitBucket.key, spec.key))
+        .for("update");
+      locked.resolve();
+      await held.promise;
+    });
+    await locked.promise;
+
+    try {
+      const startedAt = Date.now();
+      const error: unknown = await consumeRateLimitBuckets(
+        rateLimitDb,
+        [spec],
+        nowMs + 1,
+      ).catch((e: unknown) => e);
+      // Postgres cancelled the statement (drizzle wraps the driver error).
+      expect(String((error as Error).cause)).toMatch(
+        /canceling statement due to (lock|statement) timeout/,
+      );
+      expect(Date.now() - startedAt).toBeLessThan(3000);
+    } finally {
+      held.resolve();
+      await lock;
+    }
+
+    // The cancelled write did not land: still one hit, four left.
+    const after = await consumeRateLimitBuckets(db, [spec], nowMs + 2);
+    expect(after[0]?.count).toBe(2);
+  });
+});
+
 describe("expired bucket cleanup", () => {
   it("prunes expired rows on write", async () => {
     const expiredKey = `${KEY_PREFIX}expired`;
@@ -148,7 +198,7 @@ describe("expired bucket cleanup", () => {
       windowStartMs: 0,
       count: 1,
       maxCount: 1,
-      expiresAt: new Date(Date.now() - 60_000),
+      expiresAt: new Date(Date.now() - 10 * 60_000),
     });
 
     await consumeRateLimitBuckets(

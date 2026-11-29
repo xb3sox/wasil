@@ -3,10 +3,44 @@ import { sql, TransactionRollbackError } from "drizzle-orm";
 import { logger } from "@workspace/shared/logger";
 
 import { rateLimitBucket } from "./schema";
+import { createDatabase } from "./server";
 
-import type { db } from "./server";
+export type RateLimitDatabase = ReturnType<typeof createDatabase>;
 
-export type RateLimitDatabase = typeof db;
+/** Upper bound for one limiter round trip, server side and client side. */
+export const RATE_LIMIT_STORE_TIMEOUT_MS = 1000;
+
+/**
+ * Dedicated small pool for limiter writes. A stalled limiter cannot take
+ * connections from application queries, and Postgres cancels any limiter
+ * statement (or lock wait) that outlives the deadline, so a timed-out write
+ * does not keep running.
+ */
+export const rateLimitDb = createDatabase(undefined, {
+  max: 5,
+  connection: {
+    statement_timeout: RATE_LIMIT_STORE_TIMEOUT_MS,
+    lock_timeout: RATE_LIMIT_STORE_TIMEOUT_MS,
+  },
+});
+
+/**
+ * Rejects when `promise` has not settled in time. Covers waiting for a pool
+ * connection, which the server-side statement timeout cannot see.
+ */
+export function withRateLimitTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs = RATE_LIMIT_STORE_TIMEOUT_MS + 500,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Rate-limit store timed out")),
+      timeoutMs,
+    );
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 export interface RateLimitBucketInput {
   scope: string;
@@ -30,6 +64,9 @@ export interface RateLimitBucketState extends RateLimitBucketInput {
  */
 const CLEANUP_PROBABILITY = 0.01;
 const CLEANUP_BATCH_SIZE = 1000;
+// Window math uses app clocks, cleanup the Postgres clock: the grace period
+// keeps clock skew between replicas from pruning a still-active bucket.
+const CLEANUP_GRACE = sql`interval '5 minutes'`;
 
 /**
  * Records one hit in every bucket, all or nothing, using fixed windows.
@@ -137,7 +174,7 @@ export async function consumeRateLimitBuckets(
       .execute(
         sql`DELETE FROM ${rateLimitBucket} WHERE ctid IN (
           SELECT ctid FROM ${rateLimitBucket}
-          WHERE ${rateLimitBucket.expiresAt} < now()
+          WHERE ${rateLimitBucket.expiresAt} < now() - ${CLEANUP_GRACE}
           LIMIT ${CLEANUP_BATCH_SIZE}
           FOR UPDATE SKIP LOCKED
         )`,
