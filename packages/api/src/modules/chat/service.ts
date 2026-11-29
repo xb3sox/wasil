@@ -722,6 +722,8 @@ export async function executeGroundedChatTurn(input: {
   downloadAttachmentBuffer?: (
     storagePath: string,
   ) => Promise<Buffer | undefined>;
+  /** Called with the stored visitor message id once this turn is recorded. */
+  onVisitorMessageStored?: (messageId: string) => void;
 }): Promise<Response> {
   const start = Date.now();
   const activeVersion = await resolveActiveVersion(input.foundAgent);
@@ -934,6 +936,7 @@ export async function executeGroundedChatTurn(input: {
       },
     }));
   const savedVisitorMsg = { id: ingest.messageId };
+  input.onVisitorMessageStored?.(ingest.messageId);
 
   if (matchedAttachments.length > 0) {
     const linked = await db

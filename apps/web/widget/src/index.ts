@@ -16,6 +16,7 @@ import {
   writeSession,
 } from "./session";
 import { createSseParser } from "./sse";
+import { findAnswer } from "./turn";
 
 import type { Lang, Strings } from "./i18n";
 import type { StoredSession } from "./session";
@@ -54,6 +55,8 @@ interface Msg {
   text: string;
   sources?: string[];
   el?: HTMLElement;
+  /** For a local user turn: the id the server stored it under. */
+  storedId?: string;
 }
 
 type ErrorKind = "network" | "rate" | "unavailable" | "generic";
@@ -569,6 +572,8 @@ function boot() {
           (m): m is ServerMessage & { id: string; content: string } =>
             typeof m.id === "string" && typeof m.content === "string",
         );
+        const incomingIds = new Set(incoming.map((m) => m.id));
+        // Text is only a display fallback for servers without the id header.
         const visitorTexts = new Set(
           incoming
             .filter((m) => m.senderType === "visitor")
@@ -585,7 +590,12 @@ function boot() {
         // Replace local copies only with what this response confirms.
         messages = messages.filter((m) => {
           const confirmed =
-            !m.id && (m.role === "user" ? visitorTexts.has(m.text) : hasReply);
+            !m.id &&
+            (m.role !== "user"
+              ? hasReply
+              : m.storedId
+                ? incomingIds.has(m.storedId)
+                : visitorTexts.has(m.text));
           if (confirmed) m.el?.remove();
           return !confirmed;
         });
@@ -692,8 +702,6 @@ function boot() {
         showError(kind, canRetry ? () => void send(text, userMsg) : undefined);
       };
       setBusy(true);
-      // Stored before this turn: recovery must not match an older, identical question.
-      const storedBefore = new Set(messages.map((m) => m.id));
       let reply = null as Msg | null;
       try {
         let res: Response;
@@ -727,6 +735,8 @@ function boot() {
           return;
         }
         saveSession(res);
+        // Names this turn's stored message, so recovery never matches by text.
+        userMsg.storedId = res.headers.get("X-Visitor-Message-Id") ?? undefined;
         updateBanner();
 
         let broken = false;
@@ -767,19 +777,7 @@ function boot() {
         typing.hidden = true;
         const added = (await sync(true)) ?? [];
         // This turn's stored answer, whichever read (this one or a poll) fetched it.
-        const turn = messages.findLastIndex(
-          (m) =>
-            m.id &&
-            !storedBefore.has(m.id) &&
-            m.role === "user" &&
-            m.text === text,
-        );
-        // Its answer comes before the next visitor turn (e.g. from another tab).
-        const after = turn === -1 ? [] : messages.slice(turn + 1);
-        const nextTurn = after.findIndex((m) => m.role === "user");
-        const answer = (
-          nextTurn === -1 ? after : after.slice(0, nextTurn)
-        ).find((m) => m.id && m.role !== "user");
+        const answer = findAnswer(messages, userMsg.storedId);
         const done = reply && !broken ? reply : answer;
         const others = added.filter((m) => m.role === "human" && m !== done);
         if (!done) {

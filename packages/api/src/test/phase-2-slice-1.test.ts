@@ -495,6 +495,14 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
     const visitorToken = streamRes.headers.get("X-Visitor-Token");
     expect(convId).toBeTruthy();
     expect(visitorToken).toBeTruthy();
+    const visitorMessageId = streamRes.headers.get("X-Visitor-Message-Id");
+    expect(visitorMessageId).toBeTruthy();
+    expect(
+      streamRes.headers
+        .get("access-control-expose-headers")
+        ?.toLowerCase()
+        .split(/\s*,\s*/),
+    ).toContain("x-visitor-message-id");
     await streamRes.text();
 
     // Reading conversation history without X-Visitor-Token must fail with 401
@@ -532,6 +540,8 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
     expect(historyJson.messages.length).toBeGreaterThanOrEqual(2);
     expect(historyJson.messages[0]?.senderType).toBe("visitor");
     expect(historyJson.messages[1]?.senderType).toBe("agent");
+    // The header names this visitor's stored turn in this conversation.
+    expect(historyJson.messages[0]?.id).toBe(visitorMessageId);
 
     // Incremental resume via afterMessageId returns empty after latest message
     const lastId = historyJson.messages[historyJson.messages.length - 1]!.id;

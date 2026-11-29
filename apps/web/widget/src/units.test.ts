@@ -11,6 +11,7 @@ import {
   writeSession,
 } from "./session";
 import { createSseParser } from "./sse";
+import { findAnswer } from "./turn";
 
 import type { KeyValueStore } from "./session";
 import type { StreamEvent } from "./sse";
@@ -242,5 +243,39 @@ describe("stream parser", () => {
     expect(events).toEqual([]);
     parse("", true);
     expect(events).toEqual([{ type: "error", errorText: "boom" }]);
+  });
+});
+
+// Two tabs on one conversation sent the same text; only the other tab's
+// turn (b2) was answered before this tab's turn (m3) was stored.
+const twoTabs = () => [
+  { id: "a1", role: "user" as const },
+  { id: "r1", role: "assistant" as const },
+  { id: "b2", role: "user" as const },
+  { id: "r2", role: "assistant" as const },
+  { id: "m3", role: "user" as const },
+];
+
+describe("turn recovery", () => {
+  it("never takes an identical question's answer from another tab", () => {
+    const transcript = twoTabs();
+    expect(findAnswer(transcript, "m3")).toBeUndefined();
+    expect(findAnswer(transcript, "b2")?.id).toBe("r2");
+  });
+
+  it("finds this turn's stored reply, skipping local copies", () => {
+    const transcript = [
+      { id: "m3", role: "user" as const },
+      { role: "assistant" as const },
+      { id: "h4", role: "human" as const },
+    ];
+    expect(findAnswer(transcript, "m3")?.id).toBe("h4");
+  });
+
+  it("offers Retry when the server did not name the turn or it is not stored", () => {
+    expect(findAnswer(twoTabs(), null)).toBeUndefined();
+    expect(findAnswer(twoTabs(), undefined)).toBeUndefined();
+    expect(findAnswer(twoTabs(), "missing")).toBeUndefined();
+    expect(findAnswer(twoTabs(), "r1")).toBeUndefined();
   });
 });

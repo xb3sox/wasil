@@ -329,6 +329,7 @@ export const widgetRouter = new Hono()
       exposeHeaders: [
         "X-Conversation-Id",
         "X-Visitor-Token",
+        "X-Visitor-Message-Id",
         "X-Escalated",
         "X-Refusal",
         "X-Out-Of-Hours",
@@ -507,6 +508,7 @@ export const widgetRouter = new Hono()
       });
       const rateLimitHeaders = mergeRateLimitHeaders(ipHeaders, sessionHeaders);
 
+      let visitorMessageId: string | undefined;
       const response = await executeGroundedChatTurn({
         foundAgent: found,
         workspaceId: found.workspaceId,
@@ -519,10 +521,18 @@ export const widgetRouter = new Hono()
         messages: body.messages,
         abortSignal: c.req.raw.signal,
         locale: c.var.locale,
+        onVisitorMessageStored: (id) => {
+          visitorMessageId = id;
+        },
       });
 
       for (const [header, value] of Object.entries(rateLimitHeaders)) {
         response.headers.set(header, value);
+      }
+      // Lets the widget tell whether this exact turn was stored and answered
+      // when the stream breaks (no text matching across tabs).
+      if (visitorMessageId) {
+        response.headers.set("X-Visitor-Message-Id", visitorMessageId);
       }
 
       return response;
