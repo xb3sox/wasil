@@ -1,0 +1,180 @@
+# Port map: wasil (old) -> relluma (new base)
+
+Read-only audit. Paths: `W:` = `C:\Users\basem\Desktop\Dev\wasil`, `R:` = `...\relluma`. Anything not opened is marked "unverified".
+
+## Summary
+1. relluma already covers the AI core (agents, versions/releases, knowledge ingestion, hybrid retrieval, grounded chat, widget, tools, evals, audit, abuse limits, Better Auth orgs + 2FA + passkeys). Verdict there: **keep relluma's**.
+2. The launch-scope product surface is missing in relluma: built-in inbox + human takeover, leads/appointments/contacts UI, WhatsApp, Moyasar, ZATCA, notifications, canned replies, labels, webhooks outbox, API keys + public v1, PDPL export/delete, onboarding, Arabic/RTL, landing.
+3. **wasil's WhatsApp is inbound-only.** `W:src/app/api/webhooks/whatsapp/route.ts` receives and routes; there is no Graph API send anywhere (grep for `graph.facebook` returns nothing; `W:src/app/api/conversations/[id]/messages/route.ts:107-120` marks WhatsApp outbound `PENDING` and says sending "isn't wired yet"). Two-way WhatsApp is a **rebuild of the send leg**, not a port.
+4. ZATCA in wasil is only a QR TLV encoder + field map + Fatoora client stub (`W:src/lib/server/zatca.ts`, 287 lines). No invoice entity, no tax-invoice PDF/XML. Moyasar is a real adapter (`W:src/lib/server/payments/moyasar.ts`, Invoices API, 233 lines) but relluma's billing is Stripe/Polar/Lemon/Dodo with a different provider interface.
+5. Relluma has no `ar` locale; sway shows the pattern (add `ar` to `config.locales`, `RtlLocales` set, `dir` on `<html>`, IBM Plex Sans Arabic font var). wasil's 5,004 lines of ar+en dicts are flat-key custom format and must be converted to i18next JSON namespaces (mechanical but large).
+
+## Feature inventory and verdicts
+
+Legend: status in relluma = exists / partial / missing. Effort S (<=0.5d), M (1-2d), L (3d+).
+
+### A. Dashboard views (`W:src/components/app/*`)
+| Feature | wasil source | relluma status | Verdict | Effort | Target in relluma |
+|---|---|---|---|---|---|
+| Overview/home KPIs | `overview/overview-view.tsx`, `/api/analytics/overview` | partial (`agent-overview-view.tsx`, per-agent) | rebuild on relluma data, port layout ideas | M | `apps/web/src/modules/organization/home/`, `packages/api/src/modules/analytics/` (new) |
+| Agents list | `agents/agents-view.tsx` | exists (`modules/agents/components/agents-view.tsx`) | keep relluma's | - | - |
+| Agent wizard (purpose/business/persona/knowledge/preview/publish) | `agents/agent-wizard.tsx` + 5 `wizard-*` steps, `agent-templates.ts` | missing | port from wasil (UI) | L | `apps/web/src/modules/agents/components/wizard/` ; templates -> `packages/api/src/modules/agents/templates.ts` |
+| Playground | `agents/playground.tsx` | exists (`playground-view.tsx`, chunk inspector) | keep relluma's | - | - |
+| Versions/rollback/diff | `version-history.tsx`, `agent-diff.ts`, `/api/agents/[id]/{versions,rollback,publish}` | partial (`agentVersion`+`agentRelease` tables, router; UI unverified) | keep relluma's, port `agent-diff.ts` | S | `modules/agents/components/` |
+| Custom actions | `agent-actions-tab.tsx`, `custom-actions.ts`, `/dicts/wactions` | exists (tools: MCP + HTTP action, secrets vault, risk levels) | keep relluma's (stronger) | - | `packages/api/src/modules/tools` |
+| Agent channels tab | `agent-channels-tab.tsx` | missing | rebuild | M | `modules/agents/components/agent-channels-tab.tsx` |
+| Agent instructions/settings/overview tabs | `agent-*-tab.tsx` | partial | keep relluma's, add missing fields (business hours, pre-chat, lead-capture toggles) | M | agent config JSON in `packages/db/src/schema/agents.ts` |
+| Inbox (list/chat/details panes, takeover, resume AI, assign, priority, pin, labels, canned, slash replies, AI summary, suggest reply, CSAT, export) | `inbox/*` (10 files), `/api/conversations/**` (17 routes) | missing (only Chatwoot escalation) | **port from wasil** UI + logic, rebuild data layer | L | `apps/web/src/modules/inbox/` (new), `packages/api/src/modules/inbox/` (new) |
+| Knowledge (files/url/text/faq, reprocess, reindex) | `knowledge/knowledge-view.tsx`, `source-*.tsx` | exists (`knowledge-view.tsx`, crawler, parsers, Q&A, DOCX/PPTX/XLSX) | keep relluma's | - | - |
+| Knowledge gaps | `knowledge-gaps.ts` | exists (`unresolvedInquiry`) | keep relluma's | - | - |
+| Leads (table, details sheet, add, export, status, assign) | `leads/*`, `/api/leads`, `/leads/export` | partial (`lead` table, in-chat form; no dashboard UI) | port UI, extend schema | M | `modules/leads/` (new) |
+| Appointments | `appointments/appointments-view.tsx`, `/api/appointments` | missing | port | M | `modules/appointments/`, new table |
+| Contacts | `contacts/contacts-view.tsx`, `/api/contacts` | missing | port | M | `modules/contacts/`, new table |
+| Analytics | `analytics/*`, `/api/analytics/overview` (raw SQL) | partial (`aiCostEvent`, no dashboard) | rebuild queries in Drizzle, port chart components | M | `modules/analytics/` |
+| Channels (website, WhatsApp, email) | `channels/channels-view.tsx`, `/api/channels/**` | missing | port UI, rebuild backend | M | `modules/channels/` |
+| Billing view/plans/subscribe | `billing/billing-view.tsx`, `plans.ts`, `/api/billing/*` | exists (TurboStarter billing UI, Stripe etc.) | keep relluma's shell, add Moyasar + SAR plans | M | `packages/billing/web/src/providers/moyasar/` |
+| Settings: workspace | `settings/workspace-tab.tsx` | exists (`organization/settings`) | keep relluma's | - | - |
+| Settings: team | `team-tab.tsx`, `/api/team/*` | exists (Better Auth orgs, invitations, members) | keep relluma's | - | - |
+| Settings: security (2FA, sessions) | `security-tab.tsx`, `totp.ts` | exists (twoFactor, passkey, sessions) | keep relluma's, drop `totp.ts` | - | - |
+| Settings: audit | `audit-tab.tsx`, `/api/audit` | exists (`auditEvent`, audit module) | keep relluma's; UI check unverified | S | - |
+| Settings: data (export/delete) | `data-tab.tsx`, `/api/data/{export,delete-all}` | missing | rebuild | M | `modules/organization/settings/data.tsx`, `packages/api/src/modules/privacy/` |
+| Settings: integrations (webhooks, API keys) | `integrations-tab.tsx`, `integrations.ts`, `/api/{webhooks,api-keys}` | missing | port | M | `modules/organization/settings/integrations.tsx` |
+| Help center | `help/help-view.tsx`, `help-faq.ts`, `/help` | missing | port content | S | `apps/web/src/app/[locale]/(marketing)/help/` |
+| Onboarding checklist | `onboarding/onboarding-checklist.tsx`, `/api/onboarding` | missing | port | S | `modules/organization/home/` |
+| Platform admin | `platform/platform-view.tsx`, `/api/platform/*` | exists (`apps/web/.../admin`: customers, orgs, users) | keep relluma's | - | - |
+| Command palette, notifications bell, org switcher, trial banner, usage card | `command-palette.tsx`, `shell/*` | partial (org switcher exists; others missing) | port bell, banner, usage card; palette P2 | M | `modules/organization/` |
+| Demo seed / demo login | `demo.ts` (707 lines), `/api/demo/seed`, `/api/auth/demo-login` | missing | drop (rewrite small seed script for E2E later) | - | - |
+| Mission control (`mission/*`, `/api/mission`, `lib/mission`) | `components/app/mission/` | n/a | **drop** | - | - |
+| Landing page | `components/marketing/*`, `sections/*` (11 sections) | partial (TurboStarter marketing, `ai-demo.tsx`) | port copy + sections, rebuild components on relluma UI | L | `apps/web/src/modules/marketing/home/` |
+| Legal pages (privacy, terms) | `src/app/legal/*` | partial (`legal/[slug]`) | port text (needs lawyer review) | S | `apps/web/src/app/[locale]/(marketing)/legal/` |
+
+### B. API routes (108 handlers in `W:src/app/api/**`, grouped)
+| Group (route count) | relluma status | Verdict | Effort | Notes / target |
+|---|---|---|---|---|
+| agents (12: CRUD, publish, rollback, versions, pause/resume, duplicate, archive, retrain, stats, playground) | exists (`modules/agents/router.ts`) | keep relluma's; add duplicate/archive/stats if missing (unverified) | S | |
+| auth (11) + team (8) + org (3) | exists (Better Auth) | **drop** hand-rolled auth | - | Sessions/verification/reset/2FA all Better Auth. `demo-login` dropped |
+| knowledge (8) | exists | keep relluma's | - | |
+| conversations (17) | missing | port logic, rebuild as Hono module | L | `packages/api/src/modules/inbox/router.ts` |
+| widget/[publicId]/* (6) | exists (`modules/widget/router.ts`) | keep relluma's; port pre-chat, CSAT, business-hours gate if absent | S | |
+| webhooks/whatsapp, channels/whatsapp(+simulate) (3) | missing | port inbound parse/HMAC; rebuild outbound | L | `packages/api/src/modules/whatsapp/` |
+| webhooks/email + `email-channel.ts` (468 lines) | missing | P2, port later | M | not launch scope |
+| billing/{plans,subscribe,webhook} (3) | partial | port Moyasar adapter into billing provider layer | M | see C |
+| leads (3), appointments (2), contacts (1) | partial/missing | port | M | |
+| canned-responses (2), labels (2), notifications (1) | missing | port | M | |
+| webhooks (4), api-keys (2), v1/messages (1) | missing | port; Better Auth has an api-key plugin to evaluate | M | `docs/api/public-v1.yaml` is reusable spec |
+| data/export, data/delete-all, cron/retention | missing | rebuild | M | |
+| usage (2), analytics (1) | partial | rebuild | M | |
+| platform (3), onboarding, demo, mission, config, health | admin exists / drop demo+mission | keep/drop | S | |
+
+### C. Server libs (`W:src/lib/server/*`)
+| Lib | Reusable as-is? | Verdict | Target |
+|---|---|---|---|
+| `directives.ts` ([[LEAD]]/[[APPT]]/[[ESCALATE]] stream scrubber, 75 lines) | Pure logic. Needs removing `server-only` only | **port as-is** + `tests/unit` equivalents | `packages/api/src/modules/chat/directives.ts`, call from `chat/service.ts` |
+| `zatca.ts` (TLV encode/decode, field map, validate) | Pure logic, `zatca.test.ts` portable | **port as-is** | `packages/api/src/modules/billing/zatca/` |
+| `payments/adapter.ts`, `moyasar.ts`, `sandbox.ts` | Moyasar HTTP + webhook verify reusable; adapter interface not compatible with `packages/billing/web/src/providers/types.ts` | port, adapt to relluma provider interface | `packages/billing/web/src/providers/moyasar/` |
+| `payments/stripe.ts` | - | drop (relluma has Stripe) | - |
+| `chat-engine.ts` (598), `ai.ts`, `ai-provider.ts`, `rag.ts`, `ingest.ts`, `crawler.ts`, `extract.ts`, `fetch-guard.ts` | no (Prisma, custom) | **drop**, relluma's stronger | - |
+| `whatsapp-thread.ts`, webhooks/whatsapp route | partly (HMAC, payload parsing, replay guard) | port pure parts, rewrite persistence | `modules/whatsapp/` |
+| `business-hours.ts` (137), `csat.ts`, `summary.ts` (handoff AI summary), `lifecycle.ts`, `agent-utils.ts` | mostly pure | port, replace Prisma calls | `modules/inbox/`, `modules/chat/` |
+| `outbox.ts`, `jobs/*` (webhook outbox, job queue) | design reusable, code not | rebuild on relluma worker (`apps/worker`, `ingestionJob` pattern) | `packages/api/src/modules/webhooks/`, `apps/worker/` |
+| `retention.ts`, `data export/delete`, `docs/data-map.md` | data map reusable; code rewritten | rebuild | `modules/privacy/` |
+| `crypto.ts` (AES field encrypt), `ratelimit*.ts`, `guard.ts`, `csrf` | no | drop (relluma has `abuse/`, `workspaceSecret` vault) | - |
+| `audit.ts` | no | drop, use `audit/service.ts` | - |
+| `email.ts` + templates | no | drop, use `@workspace/email`; port invite/verify copy | `packages/email/src/templates` |
+| `storage.ts` | no | drop, use `@workspace/storage` | - |
+| `totp.ts`, `auth.ts`, `sse.ts`, `http.ts`, `logger.ts`, `config.ts`, `seo.ts` | no | drop | - |
+| `integrations.ts`, `webhook-replay.ts` | partial | port logic | `modules/webhooks/` |
+| `demo.ts` | no | drop | - |
+| `usage.ts`, `billing.ts` (plan quotas) | concept | relluma `billing/entitlements.ts` exists; port plan limits into it | `modules/billing/entitlements.ts` |
+
+### D. Data model gap (Prisma -> Drizzle)
+| wasil model | relluma | Gap |
+|---|---|---|
+| User, Session, EmailToken, Organization, Membership, Invite | `user`, `session`, `verification`, `organization`, `member`, `invitation` | none (Better Auth). Org plan/trial fields live in `subscription`/`customer`. Add org `timezone`, `default locale`, `businessHours` as `organization.metadata` or new `workspaceSettings` table |
+| Agent, AgentVersion | `agent`, `agentVersion`, `agentRelease` | add lead/appointment/pre-chat/business-hours config columns (jsonb) |
+| KnowledgeSource/Chunk | `dataSource`, `documentChunk`, `ingestionJob` | none |
+| Contact | missing | **new `contact`** (workspaceId, name, phone, email, visitorId, channel; unique(workspaceId, phone)) |
+| Conversation | `conversation` | missing: `handlingMode`, expanded `status` (relluma has only active/escalated/closed), `priority`, `assignedUserId`, `contactId`, `title`, `escalationReason`, `aiSummary(+At)`, `pinned(+At)`, `unreadCount`, `lastMessageAt`; channel enum lacks `whatsapp`, `email` |
+| Message | `message` | missing: `senderType` values `note`/`system`, `senderRef`, `deliveryStatus`, `providerMessageId` (unique), `rating/ratingNote` (relluma has separate `messageFeedback`, keep) |
+| Label, ConversationLabel, CannedResponse | missing | **new** x3 |
+| Lead | `lead` (email NOT NULL, no status) | add `status`, `interest`, `assignedUserId`, `notes`, `source`, `contactId`; make `email` nullable (WhatsApp leads have phone only), `agentId` nullable for manual leads |
+| AppointmentRequest | missing | **new `appointment_request`** |
+| UsageRecord, AnalyticsEvent | `aiCostEvent` (partial) | add message-count metering or derive from `message` |
+| AuditEvent | `auditEvent` | none |
+| ApiKey, WebhookEndpoint, OutboxEvent | missing | **new** x3 (`webhook_endpoint`, `outbox_event`; api key via Better Auth plugin or table) |
+| Notification | missing | **new** |
+| Job | n/a | do not port; use worker + pg-based queue like `ingestionJob` |
+| ChannelConnection | missing | **new `channel_connection`** (workspaceId, type, status, phoneNumberId unique, verifyTokenHash, encrypted tokens via `workspaceSecret`, sandbox flag) |
+| (none in wasil) | - | **new `invoice`/`tax_invoice`** for ZATCA (number sequence, hash chain, QR, XML) |
+All new tables follow relluma conventions: `workspaceId` FK to `organization`, `text().primaryKey().$defaultFn(generateId)`, enums via `pgEnum`.
+
+### E. Widget and hosted chat
+| Item | wasil | relluma | Verdict |
+|---|---|---|---|
+| Embed script | `W:public/widget.js` 1,428 lines, plain JS, brand/pre-chat/CSAT/polling | `R:apps/web/public/widget.js` 569 lines, async + Shadow DOM, domain allowlist, HMAC visitor token, SSE stream | **keep relluma's**; port pre-chat form, CSAT, human-agent typing/handoff display, RTL layout, `widget-brand.ts` theming |
+| Hosted page | `W:src/app/chat/[publicId]/*` (7 files) | `R:apps/web/src/app/[locale]/chat/[slug]/[agentSlug]` + `hosted-chat-view.tsx` | keep relluma's; add RTL + brand |
+| Human replies in widget | polling for staff messages | not present (needs inbox) | build with inbox (poll or SSE on conversation) |
+
+### F. i18n
+- wasil: custom `useI18n()` provider (`W:src/lib/i18n/index.tsx`), 19 dict files, flat TS objects deep-merged; `*fix` files are patch overlays (`authfix, chatfix, datafix, inboxfix, settingsfix, shellfix, uifix`) that override base keys. `GLOSSARY.md` is the terminology law; `scripts/i18n-check.ts` and `tests/unit/i18n-parity.test.ts` check parity.
+- relluma: i18next, `packages/i18n/src/config.ts` locales `["en","es"]`, namespaces `common, admin, organization, dashboard, auth, billing, marketing`. No `agents`/`inbox`/`widget` namespace today.
+- sway pattern (verified): `locales: ["en","ar","es"]`, `translations/ar/*.json` mirroring en (incl. `extension.json`), `RtlLocales = new Set([Locale.AR])` in `packages/i18n/src/types/index.ts:15`, `dir={RtlLocales.has(locale) ? "rtl" : "ltr"}` in `base.tsx:50`, `IBM_Plex_Sans_Arabic` variable swapped by `lang="ar"` in globals.css.
+- Mapping: resolve patch overlays first (merge `*fix` over base per key), then split by owner namespace: `core`->`common`+`dashboard`, `marketing`->`marketing`, `authfix`->`auth`, `agents`+`wactions`+`crawler`+`datafix`->new `agents`, `inbox`+`inboxfix`->new `inbox`, `ops`+`settingsfix`->`organization`+`billing`, `onboarding`->`dashboard`, `platform`->`admin`, `sharepage`+`chatfix`->new `widget`, `shellfix`+`uifix`->`common`, `exports`->`inbox`/`dashboard`. `mission` dict -> drop. Register new namespaces in `config.namespaces` and `packages/i18n/src/types`.
+- Decision: relluma has `es`; keep it (fallback to `en`), do not translate new namespaces to `es` at launch (P2).
+- Check logical-property CSS: relluma Tailwind uses `ml-/pl-` in places (unverified count); needs `ms-/ps-/start-` sweep.
+
+### G. Escalation: built-in inbox in relluma
+Today: `conversation.status` in (`active`,`escalated`,`closed`); `executeConversationEscalation` in `R:packages/api/src/modules/chat/service.ts` calls `IEscalationProvider` (Chatwoot adapter, `chatwootMapping`, webhook at `modules/escalation/webhook.ts`). `senderType` already has `human`. There is no staff-facing UI and no way for a staff member to reply from wasil.
+
+Must build to host the inbox natively:
+1. Schema: conversation columns (D), `contact`, `label`, `conversation_label`, `canned_response`, `notification`; message `deliveryStatus`, `providerMessageId`, senderType `note`.
+2. Handling-mode state machine in `chat/service.ts`: when `handlingMode = human` (or status escalated and assigned), the AI must NOT generate a reply (port `chat-engine.ts:240-260, 444-447, 556` semantics, plus the stale-reply race guard), visitor message is stored + notifies staff, `resume-ai` flips back; business-hours gate; lock (`chat-locks.ts`) against concurrent AI reply during takeover.
+3. API: `packages/api/src/modules/inbox` routes: list (filters: status, assignee, label, channel, priority, search, pagination), get thread, post staff reply/note, takeover, resume-ai, assign, resolve, read, pin, label, priority, suggest-reply, summary, export, queue counts.
+4. Real-time to staff: SSE or short poll endpoint per org (wasil used polling; `W:src/lib/server/sse.ts` 43 lines), plus the widget fetching staff replies.
+5. UI under `apps/web/src/modules/inbox` + route `dashboard/[organization]/inbox`: three panes, composer with canned slash replies, handoff banner with AI summary, unread badge. Port from `W:src/components/app/inbox/*`.
+6. Outbound by channel: widget (pull), WhatsApp (Graph send, see issue), email (P2).
+7. Notifications on escalation and new inbound while human-handled.
+Chatwoot: **keep as an optional integration**, behind the existing `IEscalationProvider` contract. Default provider becomes `builtin` (no-op adapter that just flips state and notifies); Chatwoot remains selectable per workspace for customers who already run it. Do not delete `escalation/` or `chatwootMapping`. Wire `IEscalationProvider.handoff` to the inbox state machine so both paths share one status model.
+
+### H. Recent wasil work (last ~20 commits): reuse vs rewrite
+| Work | Reuse | Rewrite |
+|---|---|---|
+| ISSUE-135 E2E journey harness (`W:tests/e2e/*.spec.ts`, `playwright.config.ts`) | patterns, selectors list as reference; relluma has `apps/web/e2e` + Playwright | rewrite specs against new routes |
+| ISSUE-030 WhatsApp production package (`docs/whatsapp-app-review.md`, `whatsapp-templates.md`, simulate gate) | docs reusable verbatim (Meta review checklist, template catalog, HMAC settings); simulate-gate idea reusable | route code rewritten for Hono + Drizzle |
+| ISSUE-029 PDPL evidence pack (`docs/data-map.md`, export/delete gap fixes) | data map doc, list of tables/columns to export/erase | export/delete code rewritten |
+| ISSUE-028 ZATCA groundwork | `zatca.ts` + `tests/unit/zatca.test.ts` as-is | Fatoora client stub only a reference |
+| ISSUE-027 payments adapter (Moyasar) | Moyasar request/webhook mapping, `sandbox.ts` fake provider | adapter interface re-fit to `packages/billing/web/src/providers/types.ts` |
+| ISSUE-014/015 Postgres path, object storage | none (relluma is Postgres + S3 already) | drop |
+| ISSUE-107/127 UX audit, a11y sweep (axe 0/0) | a11y findings and glossary as checklist | n/a |
+| ISSUE-133 product film assets (`public/media`, `scripts/film`) | media files maybe for marketing (unverified size) | n/a |
+Unit tests worth moving as-is (pure): `zatca`, `business-hours`, `agent-diff`, `format-locale`, `i18n-numerals`, `i18n-parity` (adapt), `knowledge-gaps` (relluma has own), `sanitize`.
+
+### I. Drop list
+- Sandbox/agent clutter: `.zscripts`, `Caddyfile`, `scripts/dev-watchdog.sh`, `scripts/serve-production.sh`, `mini-services/`, `mission/`, `src/components/app/mission/`, `src/lib/mission/`, `issues/` (local tracker), `registry/`, `audit/` (process screenshots/QA reports; keep nothing), `skills-lock.json`, `scripts/verify-tracker-index.ts`, `scripts/mission-reconcile.ts`, `examples/websocket`.
+- `z-ai-web-dev-sdk` dependency (verify in `W:package.json`; relluma uses AI SDK/model gateway).
+- SQLite artifacts: `prisma/migrations`, `scripts/migrate-sqlite-to-pg.ts`, `sync-pg-schema.ts`, `db-check.ts`, `db-checkpoint.ts`.
+- Hand-rolled auth, rate limiting, csrf, crypto, logger, config, storage, email transport (all superseded).
+- `docs/CONSTITUTION.md`, `DECISIONS.md`, `QUALITY_BASELINE.md`, `docs/archive` (read once for decisions; do not carry).
+
+## Findings
+| ID | Sev | Finding | Evidence | Fix |
+|---|---|---|---|---|
+| PORT-01 | P0 | No staff inbox / handoff in relluma; Chatwoot only | `R:packages/api/src/modules/escalation/*`, no inbox module | Build inbox (section G) |
+| PORT-02 | P0 | wasil WhatsApp has no outbound send; "two-way" does not exist anywhere | `W:src/app/api/conversations/[id]/messages/route.ts:107-120`; no `graph.facebook` in `W:src` | Build Graph API sender + delivery status webhooks, simulator first |
+| PORT-03 | P0 | No `ar` locale / RTL in relluma | `R:packages/i18n/src/config.ts` locales `["en","es"]` | Follow sway; then migrate dicts |
+| PORT-04 | P0 | Moyasar provider absent from billing package | `R:packages/billing/web/src/providers/` lists dodo, lemon, polar, stripe | Port adapter into new provider |
+| PORT-05 | P0 | ZATCA has no invoice entity or issuance flow, only QR encoder | `W:src/lib/server/zatca.ts` | Add invoice table + simplified tax invoice (QR) on each paid Moyasar invoice; Fatoora phase-2 later, needs onboarding |
+| PORT-06 | P0 | Conversation/message/lead schema too thin for launch features | `R:packages/db/src/schema/conversations.ts` | Migration per section D |
+| PORT-07 | P1 | Directive protocol ([[LEAD]]/[[APPT]]/[[ESCALATE]]) absent; relluma uses refusal protocol + in-chat forms | `R:packages/api/src/modules/chat/service.ts` | Port `directives.ts`; or map to tool calls (decision) |
+| PORT-08 | P1 | No contacts/leads/appointments dashboards | no modules in `apps/web/src/modules` | Port views |
+| PORT-09 | P1 | No outbound webhooks, API keys, public API v1 | no module | Port with outbox pattern on worker |
+| PORT-10 | P1 | No PDPL export/delete or retention | no module; `W:docs/data-map.md` exists | Rebuild |
+| PORT-11 | P1 | Landing/brand/copy not in relluma | `R:apps/web/src/modules/marketing/home` is template | Port sections and copy (needs Arabic copy review) |
+| PORT-12 | P2 | Email channel, command palette, platform funnels | wasil only | Defer |
+
+## Not verified
+- wasil `package.json` for z-ai-web-dev-sdk (listed by owner; not opened).
+- Whether relluma agent UI has version history/rollback screens, duplicate/archive/stats endpoints.
+- Count of physical-direction Tailwind classes in relluma.
+- Size of `public/media`, `audit/` for repo-slimming.
+- Better Auth api-key plugin availability in `packages/auth`.
