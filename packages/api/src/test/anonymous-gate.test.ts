@@ -5,6 +5,7 @@ import { auth } from "@workspace/auth/server";
 import { eq, inArray } from "@workspace/db";
 import { organization, user } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { HttpException } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
 import { enforceVerifiedUser } from "../middleware";
@@ -19,7 +20,9 @@ const appFor = (user: Partial<User>) =>
     })
     .use(enforceVerifiedUser)
     .get("/", (c) => c.text("ok"))
-    .onError((err, c) => c.text(err.message, 403));
+    .onError((err, c) =>
+      c.text("err", err instanceof HttpException ? 403 : 500),
+    );
 
 describe("anonymous / unverified gate", () => {
   it("does not expose anonymous sign-in by default", async () => {
@@ -97,7 +100,9 @@ const createOrg = (cookie: string, slug: string) =>
 
 describe("anonymous gate (integration, plugin off)", () => {
   afterAll(async () => {
-    await db.delete(organization).where(eq(organization.slug, `ok-${RUN_ID}`));
+    await db
+      .delete(organization)
+      .where(inArray(organization.slug, [`ok-${RUN_ID}`, `ok2-${RUN_ID}`]));
     if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
   });
 
@@ -123,8 +128,34 @@ describe("anonymous gate (integration, plugin off)", () => {
     }
   }, 30_000);
 
+  it("legacy member keeps read access but cannot spend", async () => {
+    const ownerCookie = await signIn("owner", { isAnonymous: false });
+    const created = await createOrg(ownerCookie, `ok-${RUN_ID}`);
+    const orgId = ((await created.json()) as { id: string }).id;
+    const legacy = await signIn("member", { isAnonymous: true });
+    const legacyId = userIds[userIds.length - 1] ?? "";
+    await auth.api.addMember({
+      body: { userId: legacyId, organizationId: orgId, role: "member" },
+    });
+    const headers = {
+      cookie: legacy,
+      origin: ORIGIN,
+      "content-type": "application/json",
+    };
+    const read = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents`,
+      { headers },
+    );
+    expect(read.status).toBe(200);
+    const write = await appRouter.request(
+      `${ORIGIN}/api/organizations/${orgId}/agents`,
+      { method: "POST", headers, body: "{}" },
+    );
+    expect(write.status).toBe(403);
+  }, 30_000);
+
   it("verified non-anonymous user can create an org", async () => {
     const cookie = await signIn("real", { isAnonymous: false });
-    expect((await createOrg(cookie, `ok-${RUN_ID}`)).status).toBe(200);
+    expect((await createOrg(cookie, `ok2-${RUN_ID}`)).status).toBe(200);
   }, 30_000);
 });
