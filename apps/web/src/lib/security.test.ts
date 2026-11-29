@@ -57,6 +57,17 @@ describe("buildCsp", () => {
     expect(build({ isDev: true }).has("upgrade-insecure-requests")).toBe(false);
   });
 
+  it("upgrades insecure requests unless the site itself is served over http", () => {
+    const upgrades = (env: Record<string, string>) =>
+      build({ env }).has("upgrade-insecure-requests");
+
+    expect(upgrades({ NEXT_PUBLIC_URL: "https://app.example.com" })).toBe(true);
+    expect(upgrades({ URL: "https://app.example.com" })).toBe(true);
+    expect(upgrades({ NEXT_PUBLIC_URL: "not a url" })).toBe(true);
+    // A local production build: WebKit would rewrite its own assets to https.
+    expect(upgrades({ NEXT_PUBLIC_URL: "http://localhost:3000" })).toBe(false);
+  });
+
   it("keeps inline styles without a style nonce (a nonce would void it)", () => {
     const styleSrc = build().get("style-src");
     expect(styleSrc).toContain("'unsafe-inline'");

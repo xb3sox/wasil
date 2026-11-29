@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setTrustedProxyProviderForTest } from "../modules/abuse/rate-limiter";
 import { authRouter } from "../modules/auth/router";
 import { onError } from "../utils/on-error";
+import { nextRouteHandlerRequest } from "./next-request";
 
 const CLIENT_IP_HEADER = "x-wasil-client-ip";
 
@@ -45,6 +46,35 @@ describe("auth router client IP and 429 handling", () => {
       "cf-connecting-ip": "203.0.113.9",
     });
 
+    const forwarded = handler.mock.calls[0]?.[0];
+    expect(forwarded?.headers.get(CLIENT_IP_HEADER)).toBe("203.0.113.9");
+    expect(await forwarded?.json()).toEqual({
+      email: "a@example.com",
+      password: "x",
+    });
+  });
+
+  // Next.js route handlers pass a Proxy around the request; re-wrapping it
+  // with `new Request(raw, init)` threw "Failed to parse URL from [object
+  // Request]" (a 500 on every sign-in), which plain `Request` tests missed.
+  it("forwards a Next.js route handler request without re-wrapping it", async () => {
+    setTrustedProxyProviderForTest("cloudflare");
+    const request = new Request(
+      "http://localhost:3000/api/auth/sign-in/email",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          [CLIENT_IP_HEADER]: "1.1.1.1",
+          "cf-connecting-ip": "203.0.113.9",
+        },
+        body: JSON.stringify({ email: "a@example.com", password: "x" }),
+      },
+    );
+
+    const res = await app.fetch(nextRouteHandlerRequest(request));
+
+    expect(res.status).toBe(200);
     const forwarded = handler.mock.calls[0]?.[0];
     expect(forwarded?.headers.get(CLIENT_IP_HEADER)).toBe("203.0.113.9");
     expect(await forwarded?.json()).toEqual({
