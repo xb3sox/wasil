@@ -20,14 +20,14 @@ export const isEmbeddablePath = (
 };
 
 /**
- * `headers()` source for a static `X-Frame-Options: DENY` on what the proxy
- * matcher skips: static-file paths (and the HTML 404 when such a file does
- * not exist), outside `/api`, which sets its own. Keep the extension list in
- * sync with `config.matcher` in proxy.ts; the proxy sets the header itself
- * on everything else that is not embeddable.
+ * `headers()` source for a static `X-Frame-Options: DENY` on exactly what
+ * the proxy matcher skips (static files, `/static`, `/_next`, bare `/api`,
+ * and the HTML 404s Next renders for them), except `/api/...`, where the API
+ * sets its own. Keep it in sync with `config.matcher` in proxy.ts (a test
+ * checks they never overlap or leave a gap).
  */
 export const FRAME_DENY_SOURCE =
-  "/:path((?!api(?:/|$)).*[.](?:js|css|map|json|txt|xml|webmanifest|ico|png|jpe?g|gif|svg|webp|avif|woff2?)$)";
+  "/:path((?!api/)(?:(?:api|static|_next).*|.*[.](?:js|css|map|json|txt|xml|webmanifest|ico|png|jpe?g|gif|svg|webp|avif|woff2?)$))";
 
 const GOOGLE_GSI = "https://accounts.google.com/gsi/";
 

@@ -19,10 +19,6 @@ const loadProxy = async (cspReportOnly = false) => {
 
 const nonceOf = (csp: string | null) => /'nonce-([^']+)'/.exec(csp ?? "")?.[1];
 
-/** The `(?:ext|...)$` group of a matcher or headers() source. */
-const extensions = (source: string) =>
-  /\[\.\]\(\?:([^)]+)\)\$/.exec(source)?.[1];
-
 afterEach(() => {
   vi.doUnmock("../env.config");
 });
@@ -100,11 +96,40 @@ describe("proxy", () => {
     ).toBe(csp);
   });
 
-  it("skips exactly the static-file paths that next.config covers", async () => {
+  it("frames are denied on every path: by the proxy or by next.config", async () => {
     await loadProxy();
     const { config } = await import("./proxy");
     const { FRAME_DENY_SOURCE } = await import("~/lib/security");
-    expect(extensions(config.matcher)).toBeTruthy();
-    expect(extensions(config.matcher)).toBe(extensions(FRAME_DENY_SOURCE));
+    // Next compiles both `matcher` and `headers()` sources with this.
+    const { pathToRegexp } = (await import(
+      // @ts-expect-error -- Next's compiled copy ships without types.
+      "next/dist/compiled/path-to-regexp"
+    )) as { pathToRegexp: (source: string) => RegExp };
+    const proxied = pathToRegexp(config.matcher);
+    const staticDeny = pathToRegexp(FRAME_DENY_SOURCE);
+
+    const paths = [
+      "/",
+      "/ar",
+      "/en/auth/login",
+      "/ar/chat/x.y",
+      "/foo.bar",
+      "/apiary",
+      "/api",
+      "/static",
+      "/static/x",
+      "/_next/static/chunk.js",
+      "/widget.js",
+      "/missing.png",
+      "/robots.txt",
+      "/ar/blog/post.svg",
+    ];
+    // Exactly one of the two sets the header: never none, never both.
+    expect(
+      paths.filter((path) => proxied.test(path) === staticDeny.test(path)),
+    ).toEqual([]);
+    // `/api/...` is the Hono app, which sets its own.
+    expect(proxied.test("/api/status")).toBe(false);
+    expect(staticDeny.test("/api/status")).toBe(false);
   });
 });
