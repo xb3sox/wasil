@@ -89,11 +89,14 @@ export function toZonedInputValue(value: string | Date, timeZone: string) {
   return `${pad(w.year, 4)}-${pad(w.month)}-${pad(w.day)}T${pad(w.hour)}:${pad(w.minute)}`;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 const INPUT_VALUE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
 /**
  * Reads a `datetime-local` value as wall-clock time in `timeZone` and returns
- * the matching ISO instant (UTC). Null when the value is empty or invalid.
+ * the matching ISO instant (UTC). Null when the value is empty or invalid, or
+ * when that wall time does not exist in the zone (a daylight-saving gap). A
+ * wall time that happens twice resolves to the first occurrence.
  */
 export function fromZonedInputValue(
   value: string,
@@ -113,11 +116,16 @@ export function fromZonedInputValue(
     const w = wallTimeIn(ts, timeZone);
     return Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute) - ts;
   };
-  // Two passes settle zones whose offset changes (DST) near the instant.
-  let ts = asUtc - offsetAt(asUtc);
-  ts = asUtc - offsetAt(ts);
-  const date = new Date(ts);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  // The wall time can map to two instants (clocks go back) or none (clocks
+  // jump forward). Try the offsets either side of it, keep the instants that
+  // really show this wall time, and take the earlier one. None: it does not
+  // exist in this zone.
+  const candidates = [
+    asUtc - offsetAt(asUtc - DAY_MS),
+    asUtc - offsetAt(asUtc + DAY_MS),
+  ].filter((ts) => toZonedInputValue(new Date(ts), timeZone) === value);
+  const earliest = Math.min(...candidates);
+  return Number.isFinite(earliest) ? new Date(earliest).toISOString() : null;
 }
 
 function parseDay(value: string, addDays: number): string | undefined {

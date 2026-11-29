@@ -369,6 +369,7 @@
     "notProvided": "Not provided",
     "unassigned": "Unassigned",
     "formerMember": "Former member",
+    "assignedMember": "Assigned member",
     "copyValue": "Copy {{label}}",
     "copied": "{{label}} copied",
     "copyFailed": "Could not copy",
@@ -522,6 +523,8 @@
       "current": "Current time: {{time}}"
     },
     "timeRequired": "Pick a date and time.",
+    "timeInvalid": "That time does not exist in {{zone}} because the clocks change. Pick another time.",
+    "partialHint": "Groups and order cover the requests loaded so far. Load more to include older ones.",
     "keep": "Go back",
     "details": "Details",
     "openConversation": "Open conversation",

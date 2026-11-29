@@ -58,6 +58,19 @@ describe("zoned datetime-local values", () => {
     );
   });
 
+  it("rejects a wall time that the clocks skip and takes the first of a repeated one", () => {
+    // New York, 2026-03-08: 02:00 jumps to 03:00. 2026-11-01: 02:00 goes back to 01:00.
+    expect(
+      fromZonedInputValue("2026-03-08T02:30", "America/New_York"),
+    ).toBeNull();
+    expect(fromZonedInputValue("2026-03-08T03:30", "America/New_York")).toBe(
+      "2026-03-08T07:30:00.000Z",
+    );
+    expect(fromZonedInputValue("2026-11-01T01:30", "America/New_York")).toBe(
+      "2026-11-01T05:30:00.000Z",
+    );
+  });
+
   it("returns null for empty or invalid input", () => {
     expect(fromZonedInputValue("", "Asia/Riyadh")).toBeNull();
     expect(fromZonedInputValue("2026-12-03", "Asia/Riyadh")).toBeNull();

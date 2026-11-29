@@ -75,7 +75,7 @@ function Leads({
   const search = useDebouncedValue(typed, SEARCH_DEBOUNCE_MS);
 
   const { agents, nameOf: agentName } = useAgents(organizationId);
-  const { members } = useMembers(organizationId);
+  const { members, ready: membersReady } = useMembers(organizationId);
   const selection = useSelectedParam("lead");
 
   const filters: LeadFilters = useMemo(
@@ -205,6 +205,7 @@ function Leads({
         leadId={selection.selected}
         agentName={agentName}
         members={members}
+        membersReady={membersReady}
         onClose={selection.close}
       />
     </div>

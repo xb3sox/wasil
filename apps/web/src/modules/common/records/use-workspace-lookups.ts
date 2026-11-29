@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import * as z from "zod";
 
@@ -11,11 +11,15 @@ const agentsSchema = z.object({
 });
 
 const MEMBERS_PER_PAGE = "100";
+const MAX_MEMBER_PAGES = 20;
 
-/** The workspace's agents; shares its cache entry with the agents screen. */
+/**
+ * The workspace's agents (id and name only). Its own cache entry under the
+ * agents prefix, so the agents screen's invalidations refresh it too.
+ */
 export function useAgents(organizationId: string) {
   const query = useQuery({
-    queryKey: ["agents", organizationId],
+    queryKey: ["agents", organizationId, "names"],
     queryFn: async () => {
       const res = await fetch(`/api/organizations/${organizationId}/agents`, {
         credentials: "include",
@@ -36,23 +40,40 @@ export function useAgents(organizationId: string) {
 
 /** Workspace members, for the assignee picker and "assigned to" labels. */
 export function useMembers(organizationId: string) {
-  const query = useQuery(
-    organization.queries.members.getAll({
-      id: organizationId,
-      page: "1",
-      perPage: MEMBERS_PER_PAGE,
-    }),
-  );
-  const members = useMemo(
-    () =>
-      query.data?.data.map(({ user }) => ({
-        id: user.id,
-        label: user.name || user.email,
-      })) ?? [],
-    [query.data],
-  );
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: [
+      ...organization.queries.get({ id: organizationId }).queryKey,
+      "members",
+      "all",
+    ],
+    queryFn: async () => {
+      // The members endpoint pages by offset: read every page so nobody is
+      // missing from the picker.
+      const all: { id: string; label: string }[] = [];
+      for (let page = 1; page <= MAX_MEMBER_PAGES; page++) {
+        const res = await queryClient.fetchQuery(
+          organization.queries.members.getAll({
+            id: organizationId,
+            page: String(page),
+            perPage: MEMBERS_PER_PAGE,
+          }),
+        );
+        all.push(
+          ...res.data.map(({ user }) => ({
+            id: user.id,
+            label: user.name || user.email,
+          })),
+        );
+        if (all.length >= res.total || res.data.length === 0) break;
+      }
+      return all;
+    },
+  });
+  const members = useMemo(() => query.data ?? [], [query.data]);
   return {
     members,
-    nameOf: (userId: string) => members.find((m) => m.id === userId)?.label,
+    /** False while loading or when the list could not be read. */
+    ready: query.isSuccess,
   };
 }

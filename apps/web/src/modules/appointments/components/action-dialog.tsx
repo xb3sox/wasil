@@ -115,7 +115,11 @@ function ActionDialogBody({
     if (!withTime) return onSubmit(target, undefined);
     const iso = fromZonedInputValue(value, timeZone);
     if (!iso) {
-      setError(t("appointments.timeRequired"));
+      setError(
+        value
+          ? t("appointments.timeInvalid", { zone: timeZone })
+          : t("appointments.timeRequired"),
+      );
       inputRef.current?.focus();
       return;
     }

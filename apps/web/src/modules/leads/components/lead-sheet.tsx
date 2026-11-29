@@ -52,6 +52,7 @@ export function LeadSheet({
   leadId,
   agentName,
   members,
+  membersReady,
   onClose,
 }: {
   organizationId: string;
@@ -59,6 +60,7 @@ export function LeadSheet({
   leadId: string | undefined;
   agentName: (id: string) => string | undefined;
   members: readonly MemberOption[];
+  membersReady: boolean;
   onClose: () => void;
 }) {
   // Keep the last id while the sheet animates closed.
@@ -76,6 +78,7 @@ export function LeadSheet({
             leadId={shownId}
             agentName={agentName}
             members={members}
+            membersReady={membersReady}
           />
         ) : null}
       </SheetContent>
@@ -89,12 +92,14 @@ function LeadDetailBody({
   leadId,
   agentName,
   members,
+  membersReady,
 }: {
   organizationId: string;
   organizationSlug: string;
   leadId: string;
   agentName: (id: string) => string | undefined;
   members: readonly MemberOption[];
+  membersReady: boolean;
 }) {
   const { t } = useTranslation("dashboard");
   const query = useQuery(leads.queries.detail(organizationId, leadId));
@@ -159,6 +164,7 @@ function LeadDetailBody({
       organizationSlug={organizationSlug}
       agentName={agentName}
       members={members}
+      membersReady={membersReady}
     />
   );
 }
@@ -169,12 +175,14 @@ function LeadFields({
   organizationSlug,
   agentName,
   members,
+  membersReady,
 }: {
   lead: LeadDetail;
   organizationId: string;
   organizationSlug: string;
   agentName: (id: string) => string | undefined;
   members: readonly MemberOption[];
+  membersReady: boolean;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const update = useLeadUpdate(organizationId);
@@ -204,14 +212,17 @@ function LeadFields({
     { value: UNASSIGNED, label: t("records.unassigned") },
     ...members.map((m) => ({ value: m.id, label: m.label })),
   ];
-  // An assignee who left the workspace still needs a label.
+  // An assignee outside the list still needs a label: a former member once
+  // the list is fully loaded, otherwise just "assigned member".
   if (
     lead.assignedUserId &&
     !assigneeItems.some((item) => item.value === lead.assignedUserId)
   ) {
     assigneeItems.push({
       value: lead.assignedUserId,
-      label: t("records.formerMember"),
+      label: membersReady
+        ? t("records.formerMember")
+        : t("records.assignedMember"),
     });
   }
 
@@ -243,16 +254,22 @@ function LeadFields({
               disabled={pending}
               onValueChange={(next) => {
                 if (!next || next === lead.status) return;
-                setAnnouncement(
-                  t("leads.updated.status", {
-                    status: t(`leads.status.${next}`),
-                  }),
+                update.mutate(
+                  {
+                    organizationId,
+                    leadId: lead.id,
+                    patch: { status: next },
+                  },
+                  {
+                    // Announced only once the server accepted it.
+                    onSuccess: () =>
+                      setAnnouncement(
+                        t("leads.updated.status", {
+                          status: t(`leads.status.${next}`),
+                        }),
+                      ),
+                  },
                 );
-                update.mutate({
-                  organizationId,
-                  leadId: lead.id,
-                  patch: { status: next },
-                });
               }}
             >
               <SelectTrigger id={`${idBase}-status`} className="w-full">

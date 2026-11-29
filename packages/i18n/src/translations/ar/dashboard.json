@@ -369,6 +369,7 @@
     "notProvided": "غير متوفر",
     "unassigned": "غير مسند",
     "formerMember": "عضو سابق",
+    "assignedMember": "عضو مسند إليه",
     "copyValue": "نسخ {{label}}",
     "copied": "تم نسخ {{label}}",
     "copyFailed": "تعذّر النسخ",
@@ -419,7 +420,7 @@
       "contacted": "تم التواصل",
       "qualified": "مؤهَّل",
       "converted": "تم التحويل",
-      "lost": "مفقود"
+      "lost": "فرصة ضائعة"
     },
     "updated": {
       "status": "تم تغيير الحالة إلى {{status}}",
@@ -522,6 +523,8 @@
       "current": "الوقت الحالي: {{time}}"
     },
     "timeRequired": "اختر التاريخ والوقت.",
+    "timeInvalid": "هذا الوقت غير موجود في {{zone}} بسبب تغيير الساعة. اختر وقتاً آخر.",
+    "partialHint": "التجميع والترتيب يشملان الطلبات المحمّلة حتى الآن. اعرض المزيد لإضافة الأقدم.",
     "keep": "تراجع",
     "details": "التفاصيل",
     "openConversation": "فتح المحادثة",

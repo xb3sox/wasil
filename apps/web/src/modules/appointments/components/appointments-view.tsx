@@ -79,6 +79,7 @@ function Appointments({
 
   const action = useAppointmentAction(organizationId, (appointmentId) => {
     // The API wanted a time: open the picker, or point at it if already open.
+    if (dialog && dialog.appointment.id !== appointmentId) return;
     const appointment = rows.find((row) => row.id === appointmentId);
     setDialog(
       (current) =>
@@ -89,17 +90,24 @@ function Appointments({
     );
     setFocusSignal((n) => n + 1);
   });
-  const busyId = action.isPending ? action.variables.appointmentId : undefined;
+
+  // Only close the dialog that belongs to the finished request.
+  const closeDialogFor = (appointmentId: string) =>
+    setDialog((current) =>
+      current?.appointment.id === appointmentId ? null : current,
+    );
 
   const run = (appointmentId: string, name: AppointmentAction, time?: string) =>
     action.mutate(
       { organizationId, appointmentId, action: name, time },
       {
-        onSuccess: () => setDialog(null),
+        onSuccess: () => closeDialogFor(appointmentId),
         // A missing time keeps the dialog open; anything else (a stale
         // screen, no permission) has already been explained and refreshed.
         onError: (error) => {
-          if (errorKeyOf(error) !== "errorTimeRequired") setDialog(null);
+          if (errorKeyOf(error) !== "errorTimeRequired") {
+            closeDialogFor(appointmentId);
+          }
         },
       },
     );
@@ -214,7 +222,7 @@ function Appointments({
                     organizationId={organizationId}
                     organizationSlug={organizationSlug}
                     agentName={agentName(appointment.agentId)}
-                    busy={busyId === appointment.id}
+                    busy={action.isPending}
                     onAction={onAction}
                   />
                 ))}
@@ -222,16 +230,20 @@ function Appointments({
             </section>
           ))}
           {hasNextPage ? (
-            <Button
-              variant="outline"
-              className="self-center"
-              disabled={isFetchingNextPage}
-              onClick={() => void fetchNextPage()}
-            >
-              {isFetchingNextPage
-                ? t("records.loadingMore")
-                : t("records.loadMore")}
-            </Button>
+            <div className="flex flex-col items-center gap-2">
+              <p className="text-muted-foreground text-sm">
+                {t("appointments.partialHint")}
+              </p>
+              <Button
+                variant="outline"
+                disabled={isFetchingNextPage}
+                onClick={() => void fetchNextPage()}
+              >
+                {isFetchingNextPage
+                  ? t("records.loadingMore")
+                  : t("records.loadMore")}
+              </Button>
+            </div>
           ) : null}
         </>
       )}
