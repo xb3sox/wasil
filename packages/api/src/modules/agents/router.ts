@@ -24,6 +24,7 @@ import { generateId, HttpException } from "@workspace/shared/utils";
 import { env } from "../../env";
 import {
   enforceAuth,
+  enforceVerifiedUser,
   enforceMembership,
   enforceOrganizationPermission,
   validate,
@@ -218,7 +219,7 @@ const publishReleaseSchema = z.object({
 });
 
 export const agentsRouter = new Hono()
-  .use(enforceAuth)
+  .use(enforceAuth, enforceVerifiedUser)
   .get(
     "/",
     (c, next) =>

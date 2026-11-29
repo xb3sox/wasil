@@ -16,7 +16,7 @@ import { HttpStatusCode } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 
-import { enforceAuth, validate } from "../../middleware";
+import { enforceAuth, enforceVerifiedUser, validate } from "../../middleware";
 import {
   checkAndConsumeRateLimits,
   extractClientIpFromContext,
@@ -86,6 +86,7 @@ function toValidatedUiMessages(
 export const aiRouter = new Hono().post(
   "/chat",
   enforceAuth,
+  enforceVerifiedUser,
   validate("json", aiChatRequestSchema),
   async (c) => {
     const userId = c.var.user.id;

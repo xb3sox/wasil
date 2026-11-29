@@ -106,6 +106,15 @@ export const getAllRolesAtOrAbove = (role: MemberRole): MemberRole[] => {
 export const hasAdminPermission = (user: User) =>
   user.role?.split(",").includes(UserRole.ADMIN) ?? false;
 
+/**
+ * Anonymous (guest) and unverified-email users must not create organizations
+ * or spend AI. Checked independently of whether the anonymous plugin is on.
+ */
+export const isVerifiedUser = (user: {
+  isAnonymous?: boolean | null;
+  emailVerified?: boolean | null;
+}): boolean => !user.isAnonymous && user.emailVerified === true;
+
 export const toMemberRole = (role: unknown): MemberRole => {
   if (z.enum(MemberRole).safeParse(role).success) {
     return z.enum(MemberRole).parse(role);

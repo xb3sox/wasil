@@ -6,7 +6,12 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
-import { enforceAuth, enforceMembership, validate } from "../../middleware";
+import {
+  enforceAuth,
+  enforceVerifiedUser,
+  enforceMembership,
+  validate,
+} from "../../middleware";
 import { extractClientIpFromContext } from "../abuse/rate-limiter";
 import { enforceWorkspaceRateLimits } from "../abuse/service";
 import {
@@ -29,7 +34,7 @@ import {
 export { extractCitedIndices };
 
 export const chatRouter = new Hono()
-  .use(enforceAuth)
+  .use(enforceAuth, enforceVerifiedUser)
   .get(
     "/conversations",
     (c, next) =>

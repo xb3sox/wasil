@@ -18,6 +18,9 @@ export const preset = {
     GITHUB_CLIENT_ID: z.string().optional().default(""),
     GITHUB_CLIENT_SECRET: z.string().optional().default(""),
 
+    /** Register the Better Auth anonymous plugin. Keep in sync with NEXT_PUBLIC_AUTH_ANONYMOUS. */
+    AUTH_ANONYMOUS: z.stringbool().optional().default(false),
+
     SEED_EMAIL: z.email().optional().default("me@turbostarter.dev"),
     SEED_PASSWORD: z.string().optional().default("Pa$$w0rd"),
   },
