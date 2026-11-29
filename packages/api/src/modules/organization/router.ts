@@ -22,6 +22,7 @@ import {
 } from "../../lib/avatar";
 import {
   enforceAuth,
+  enforceVerifiedUser,
   enforceMembership,
   enforceOrganizationPermission,
   validate,
@@ -72,6 +73,7 @@ export const organizationRouter = new Hono()
   })
   .post(
     "/:id/logo",
+    enforceVerifiedUser,
     (c, next) =>
       enforceOrganizationPermission({
         organizationId: c.req.param("id"),

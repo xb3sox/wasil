@@ -16,7 +16,7 @@ import {
   isOwnedAvatarPath,
   uploadAvatarSchema,
 } from "../../lib/avatar";
-import { enforceAuth, validate } from "../../middleware";
+import { enforceAuth, enforceVerifiedUser, validate } from "../../middleware";
 import { getSession, getSessions } from "./queries";
 
 export const userRouter = new Hono()
@@ -48,17 +48,22 @@ export const userRouter = new Hono()
       );
     },
   )
-  .post("/avatar", validate("json", uploadAvatarSchema), async (c) => {
-    const { contentType, contentLength } = c.req.valid("json");
-    const path = createAvatarPath({ ownerId: c.var.user.id, contentType });
+  .post(
+    "/avatar",
+    enforceVerifiedUser,
+    validate("json", uploadAvatarSchema),
+    async (c) => {
+      const { contentType, contentLength } = c.req.valid("json");
+      const path = createAvatarPath({ ownerId: c.var.user.id, contentType });
 
-    const [{ url: uploadUrl }, { url: publicUrl }] = await Promise.all([
-      getUploadUrl({ path, contentType, contentLength }),
-      getPublicUrl({ path }),
-    ]);
+      const [{ url: uploadUrl }, { url: publicUrl }] = await Promise.all([
+        getUploadUrl({ path, contentType, contentLength }),
+        getPublicUrl({ path }),
+      ]);
 
-    return c.json({ uploadUrl, publicUrl, path });
-  })
+      return c.json({ uploadUrl, publicUrl, path });
+    },
+  )
   .delete("/avatar", validate("query", getObjectUrlSchema), async (c) => {
     const { path } = c.req.valid("query");
 

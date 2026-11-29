@@ -27,9 +27,18 @@ import { logger } from "@workspace/shared/logger";
 import { env } from "./env";
 import { hooks } from "./hooks";
 import { syncSubscriptionSeats } from "./lib/server";
-import { getUrl, trustedOrigins } from "./lib/utils";
+import { getUrl, isVerifiedUser, trustedOrigins } from "./lib/utils";
 import { ac, roles } from "./rbac";
 import { AuthProvider, SocialProvider, VerificationType } from "./types";
+
+/**
+ * Registered only when AUTH_ANONYMOUS=true (default off). The tuple cast keeps
+ * the plugin in Better Auth's inferred types (e.g. `user.isAnonymous`) even
+ * when it is absent at runtime.
+ */
+const anonymousPlugin = (env.AUTH_ANONYMOUS
+  ? [anonymous({ emailDomainName: "turbostarter.dev" })]
+  : []) as unknown as [ReturnType<typeof anonymous>];
 
 export const auth = betterAuth({
   appName: "Wasil",
@@ -40,6 +49,11 @@ export const auth = betterAuth({
     },
   },
   user: {
+    // Keep the column readable even when the anonymous plugin is off, so
+    // legacy anonymous accounts stay identifiable by the verification gates.
+    additionalFields: {
+      isAnonymous: { type: "boolean", required: false, input: false },
+    },
     deleteUser: {
       enabled: true,
       sendDeleteAccountVerification: async ({ user, url }, request) =>
@@ -169,12 +183,11 @@ export const auth = betterAuth({
     }),
     passkey(),
     twoFactor(),
-    anonymous({
-      emailDomainName: "turbostarter.dev",
-    }),
+    ...anonymousPlugin,
     admin(),
     organization({
       requireEmailVerificationOnInvitation: true,
+      allowUserToCreateOrganization: (user) => isVerifiedUser(user),
       sendInvitationEmail: async (
         { invitation, inviter, organization },
         request,

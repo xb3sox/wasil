@@ -7,6 +7,7 @@ import {
   getAllRolesAtOrBelow,
   getUrl,
   hasAdminPermission,
+  isVerifiedUser,
   toMemberRole,
 } from "../utils";
 
@@ -178,4 +179,24 @@ describe("toMemberRole", () => {
       expect(toMemberRole(input)).toBe(MemberRole.MEMBER);
     },
   );
+});
+
+describe("isVerifiedUser", () => {
+  it("accepts verified non-anonymous users", () => {
+    expect(isVerifiedUser({ isAnonymous: false, emailVerified: true })).toBe(
+      true,
+    );
+    expect(isVerifiedUser({ isAnonymous: null, emailVerified: true })).toBe(
+      true,
+    );
+  });
+
+  it("rejects anonymous and unverified users", () => {
+    expect(isVerifiedUser({ isAnonymous: true, emailVerified: true })).toBe(
+      false,
+    );
+    expect(isVerifiedUser({ isAnonymous: false, emailVerified: false })).toBe(
+      false,
+    );
+  });
 });

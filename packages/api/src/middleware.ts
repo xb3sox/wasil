@@ -1,7 +1,11 @@
 import { zValidator } from "@hono/zod-validator";
 import { createMiddleware } from "hono/factory";
 
-import { getAllRolesAtOrAbove, hasAdminPermission } from "@workspace/auth";
+import {
+  getAllRolesAtOrAbove,
+  hasAdminPermission,
+  isVerifiedUser,
+} from "@workspace/auth";
 import { MemberRole } from "@workspace/auth";
 import { auth } from "@workspace/auth/server";
 import { getValidationLocale } from "@workspace/i18n";
@@ -35,6 +39,40 @@ export const enforceAuth = createMiddleware<{
 
   c.set("user", user);
   await next();
+});
+
+/**
+ * Blocks anonymous and unverified-email users. Use after `enforceAuth` on
+ * endpoints that spend AI/embedding budget or create tenant resources.
+ */
+export const enforceVerifiedUser = createMiddleware<{
+  Variables: {
+    user: User;
+  };
+}>(async (c, next) => {
+  if (!isVerifiedUser(c.var.user)) {
+    throw new HttpException(HttpStatusCode.FORBIDDEN, {
+      code: "error.forbidden",
+    });
+  }
+
+  await next();
+});
+
+/**
+ * Same as `enforceVerifiedUser`, but lets safe (read-only) methods through so
+ * existing members keep read access; reads stay protected by membership checks.
+ */
+export const enforceVerifiedUserOnWrites = createMiddleware<{
+  Variables: {
+    user: User;
+  };
+}>(async (c, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    await next();
+    return;
+  }
+  await enforceVerifiedUser(c, next);
 });
 
 /**
