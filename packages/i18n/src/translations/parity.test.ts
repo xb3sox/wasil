@@ -79,12 +79,14 @@ describe("translation parity (en vs ar)", () => {
       }
     });
 
-    it("defines all six Arabic plural forms wherever en is plural", () => {
+    it("uses all six Arabic plural forms for plural keys and plain keys otherwise", () => {
       for (const [key, forms] of en) {
-        if (!("other" in forms)) continue;
+        // Plural keys need all six Arabic forms; plain keys must stay plain so
+        // lookups without `count` still resolve.
+        const expected = "other" in forms ? [...PLURAL_FORMS].sort() : [""];
         expect({ key, forms: Object.keys(ar.get(key) ?? {}).sort() }).toEqual({
           key,
-          forms: [...PLURAL_FORMS].sort(),
+          forms: expected,
         });
       }
     });
