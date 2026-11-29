@@ -10,6 +10,7 @@ import { logger } from "@workspace/shared/logger";
 import { matchesPattern } from "@workspace/shared/utils";
 
 import { localize, delay } from "./middleware";
+import { requestBodyLimit } from "./modules/abuse/body-limit";
 import { createGlobalIpRateLimitMiddleware } from "./modules/abuse/rate-limiter";
 import { adminRouter } from "./modules/admin/router";
 import { aiRouter } from "./modules/ai/router";
@@ -68,6 +69,7 @@ const appRouter = new Hono()
     ),
   )
   .use(createGlobalIpRateLimitMiddleware())
+  .use(requestBodyLimit)
   .use(loggerMiddleware((...args) => logger.info(...args)))
   .use(delay)
   .use(localize)

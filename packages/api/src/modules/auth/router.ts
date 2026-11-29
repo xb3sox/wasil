@@ -1,14 +1,24 @@
 import { Hono } from "hono";
 
 import { ERROR_MESSAGES } from "@workspace/auth";
-import { auth } from "@workspace/auth/server";
+import { auth, CLIENT_IP_HEADER } from "@workspace/auth/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException, isHttpStatus } from "@workspace/shared/utils";
+
+import { extractClientIpFromContext } from "../abuse/rate-limiter";
 
 import type { AuthErrorCode } from "@workspace/auth";
 
 export const authRouter = new Hono().on(["GET", "POST"], "*", async (c) => {
-  const res = await auth.handler(c.req.raw);
+  // Hand Better Auth the IP resolved under TRUSTED_PROXY_PROVIDER, never a
+  // client-supplied value for the internal header.
+  const headers = new Headers(c.req.raw.headers);
+  headers.delete(CLIENT_IP_HEADER);
+  const clientIp = extractClientIpFromContext(c);
+  if (clientIp) {
+    headers.set(CLIENT_IP_HEADER, clientIp);
+  }
+  const res = await auth.handler(new Request(c.req.raw, { headers }));
 
   if (["2", "3"].includes(res.status.toString().slice(0, 1))) {
     return res;
@@ -23,16 +33,26 @@ export const authRouter = new Hono().on(["GET", "POST"], "*", async (c) => {
     }
   })();
 
+  // Better Auth signals rate limits with X-Retry-After; expose the standard header.
+  const retryAfter = res.headers.get("x-retry-after");
+  const errorHeaders =
+    res.status === HttpStatusCode.TOO_MANY_REQUESTS && retryAfter
+      ? { "Retry-After": retryAfter }
+      : undefined;
+
   throw new HttpException(
     isHttpStatus(res.status)
       ? res.status
       : HttpStatusCode.INTERNAL_SERVER_ERROR,
-    json
-      ? json.code in ERROR_MESSAGES
-        ? {
-            code: ERROR_MESSAGES[json.code as keyof typeof ERROR_MESSAGES],
-          }
-        : json
-      : undefined,
+    {
+      ...(json
+        ? json.code in ERROR_MESSAGES
+          ? {
+              code: ERROR_MESSAGES[json.code as keyof typeof ERROR_MESSAGES],
+            }
+          : json
+        : {}),
+      headers: errorHeaders,
+    },
   );
 });

@@ -298,7 +298,7 @@ async function defaultUploadAttachmentToStorage(
   }
 }
 
-const MAX_RAW_UPLOAD_REQUEST_BYTES = 7_500_000;
+export const MAX_RAW_UPLOAD_REQUEST_BYTES = 7_500_000;
 
 async function readStreamWithLimit(
   stream: ReadableStream<Uint8Array>,

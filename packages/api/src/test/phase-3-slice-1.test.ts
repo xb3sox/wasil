@@ -24,7 +24,9 @@ import {
   checkAndConsumeRateLimits,
   extractClientIp,
   getRateLimiterStoreSizesForTest,
+  memoryRateLimitStore,
   resetRateLimiterStore,
+  setRateLimitStoreForTest,
   setTrustedProxyProviderForTest,
 } from "../modules/abuse/rate-limiter";
 import {
@@ -212,6 +214,9 @@ describe("Phase 3 Slice 1: Tamper-Evident Audit Log, Rate/Spend Controls & Ragas
 
   beforeAll(async () => {
     setTrustedProxyProviderForTest("forwarded");
+    // These cases reset counters between steps, so they use the explicit
+    // in-memory store; the shared Postgres store has its own tests.
+    setRateLimitStoreForTest(memoryRateLimitStore);
     const ownerA = await signUpAndGetCookie(
       `p3s1-owner-a-${RUN_ID}@example.com`,
       "P3S1 Owner A",
@@ -290,6 +295,7 @@ describe("Phase 3 Slice 1: Tamper-Evident Audit Log, Rate/Spend Controls & Ragas
 
   afterAll(async () => {
     setTrustedProxyProviderForTest(null);
+    setRateLimitStoreForTest(null);
     resetRateLimiterStore();
     resetAbuseServiceCaches();
     for (const path of uploadedS3Paths) {
@@ -797,7 +803,7 @@ describe("Phase 3 Slice 1: Tamper-Evident Audit Log, Rate/Spend Controls & Ragas
       }
 
       resetRateLimiterStore();
-      const wsSeed = checkAndConsumeRateLimits(
+      const wsSeed = await checkAndConsumeRateLimits(
         [
           {
             scope: "workspace",
@@ -811,7 +817,7 @@ describe("Phase 3 Slice 1: Tamper-Evident Audit Log, Rate/Spend Controls & Ragas
       expect(wsSeed.allowed).toBe(true);
 
       for (let i = 0; i < 10_200; i += 1) {
-        checkAndConsumeRateLimits(
+        await checkAndConsumeRateLimits(
           [
             {
               scope: "ip",
@@ -829,7 +835,7 @@ describe("Phase 3 Slice 1: Tamper-Evident Audit Log, Rate/Spend Controls & Ragas
       expect(sizes.workspace).toBe(1);
 
       // Segregated workspace bucket survived ephemeral flood cleanly
-      const wsHit2 = checkAndConsumeRateLimits(
+      const wsHit2 = await checkAndConsumeRateLimits(
         [
           {
             scope: "workspace",
@@ -841,7 +847,7 @@ describe("Phase 3 Slice 1: Tamper-Evident Audit Log, Rate/Spend Controls & Ragas
         1_000_200,
       );
       expect(wsHit2.allowed).toBe(true);
-      const wsHit3Blocked = checkAndConsumeRateLimits(
+      const wsHit3Blocked = await checkAndConsumeRateLimits(
         [
           {
             scope: "workspace",

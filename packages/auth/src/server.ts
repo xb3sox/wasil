@@ -26,6 +26,7 @@ import { logger } from "@workspace/shared/logger";
 
 import { env } from "./env";
 import { hooks } from "./hooks";
+import { authRateLimit, CLIENT_IP_HEADER } from "./lib/rate-limit";
 import { syncSubscriptionSeats } from "./lib/server";
 import { getUrl, isVerifiedUser, trustedOrigins } from "./lib/utils";
 import { ac, roles } from "./rbac";
@@ -90,6 +91,7 @@ export const auth = betterAuth({
     },
   },
   trustedOrigins,
+  rateLimit: authRateLimit,
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
@@ -248,6 +250,10 @@ export const auth = betterAuth({
   },
   advanced: {
     cookiePrefix: "turbostarter",
+    // Only the API-resolved client IP is trusted (see CLIENT_IP_HEADER).
+    ipAddress: {
+      ipAddressHeaders: [CLIENT_IP_HEADER],
+    },
     database: {
       joins: true,
     },
@@ -280,3 +286,4 @@ export type Permissions = NonNullable<
 
 export * from "./hooks";
 export * from "./lib/server";
+export { CLIENT_IP_HEADER } from "./lib/rate-limit";
