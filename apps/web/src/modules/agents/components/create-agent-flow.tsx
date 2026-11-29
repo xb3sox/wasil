@@ -43,7 +43,10 @@ import {
   CRAWL_SLOW_AFTER_MS,
   buildFlowSearch,
   cleanSiteTitle,
+  canonicalSeedUrl,
+  crawlKey,
   crawlReducer,
+  crawlStateFor,
   isAgentLanguage,
   nameFromHostname,
   normalizeWebsiteUrl,
@@ -101,7 +104,14 @@ export function CreateAgentFlow() {
   const orgId = activeOrganization?.id ?? "";
   const orgSlug = activeOrganization?.slug ?? "";
   const params = useFlowParams();
-  const [crawl, dispatch] = useReducer(crawlReducer, { status: "idle" });
+  const [crawlState, dispatch] = useReducer(crawlReducer, { status: "idle" });
+  const currentCrawlKey =
+    params.agentId && params.site
+      ? crawlKey(params.agentId, params.site)
+      : null;
+  // Only the reading for the agent and site in the URL counts (history can
+  // bring back another agent's preview).
+  const crawl = crawlStateFor(crawlState, currentCrawlKey);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef<FlowStep>(params.step);
   const errorText = useApiErrorText();
@@ -154,8 +164,9 @@ export function CreateAgentFlow() {
 
   const readWebsite = useCallback(
     async (agentId: string, url: string) => {
-      dispatch({ type: "queue", url });
-      dispatch({ type: "start" });
+      const key = crawlKey(agentId, url);
+      dispatch({ type: "queue", key });
+      dispatch({ type: "start", key });
       try {
         const res = await fetch(
           `/api/organizations/${orgId}/agents/${agentId}/sources/crawl`,
@@ -170,51 +181,44 @@ export function CreateAgentFlow() {
         const result = crawlResultSchema.parse(await res.json());
         dispatch({
           type: "succeed",
+          key,
           pagesCount: result.pagesCount,
           skippedCount: result.skippedCount,
         });
 
-        // Prefer the site's own <title> over the hostname, unless the user
-        // renamed the agent while the site was being read (checked against
-        // the saved agent, not the cache).
+        // Prefer the site's own <title> over the hostname. The API applies
+        // the rename only while the saved name is still the hostname, so a
+        // rename made meanwhile is never overwritten.
         const title = cleanSiteTitle(result.siteTitle);
         if (title) {
-          const latest = await fetch(
-            `/api/organizations/${orgId}/agents/${agentId}`,
-            { credentials: "include" },
-          );
-          const saved = latest.ok
-            ? flowAgentSchema.safeParse(await latest.json())
-            : null;
-          if (
-            saved?.success &&
-            saved.data.agent.name === nameFromHostname(new URL(url).hostname)
-          ) {
-            await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
-              method: "PATCH",
-              credentials: "include",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ name: title }),
-            }).catch(() => undefined);
-          }
+          await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
+            method: "PATCH",
+            credentials: "include",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              name: title,
+              ifNameEquals: nameFromHostname(new URL(url).hostname),
+            }),
+          }).catch(() => undefined);
         }
       } catch (error) {
-        dispatch({ type: "fail", reason: errorText(error) });
+        dispatch({ type: "fail", key, reason: errorText(error) });
       }
       await invalidateAgent(agentId);
     },
     [errorText, invalidateAgent, orgId],
   );
 
-  const slowTimer = crawl.status === "reading" && !crawl.slow;
+  const slowTimerKey =
+    crawl.status === "reading" && !crawl.slow ? crawl.key : null;
   useEffect(() => {
-    if (!slowTimer) return;
+    if (!slowTimerKey) return;
     const timer = window.setTimeout(
-      () => dispatch({ type: "slow" }),
+      () => dispatch({ type: "slow", key: slowTimerKey }),
       CRAWL_SLOW_AFTER_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [slowTimer]);
+  }, [slowTimerKey]);
 
   // After a refresh the in-flight request is gone: rebuild the status from
   // the agent's website source for this site, and keep checking until it
@@ -240,15 +244,16 @@ export function CreateAgentFlow() {
     },
   });
   useEffect(() => {
-    if (!needsRestore || !params.site || !sourcesQuery.data) return;
-    const siteOrigin = new URL(params.site).origin;
+    if (!needsRestore || !params.site || !currentCrawlKey) return;
+    if (!sourcesQuery.data) return;
+    const seed = canonicalSeedUrl(params.site);
     const website = sourcesQuery.data.sources.find(
-      (s) => s.type === "url" && originOf(s.metadata?.seedUrl) === siteOrigin,
+      (s) => s.type === "url" && s.metadata?.seedUrl === seed,
     );
     const pagesCount = website?.metadata?.pagesCount;
     dispatch({
       type: "restore",
-      url: params.site,
+      key: currentCrawlKey,
       source: website
         ? {
             status: website.status,
@@ -257,7 +262,7 @@ export function CreateAgentFlow() {
           }
         : null,
     });
-  }, [needsRestore, params.site, sourcesQuery.data]);
+  }, [currentCrawlKey, needsRestore, params.site, sourcesQuery.data]);
 
   if (!orgId) {
     return <FlowSkeleton />;
@@ -408,15 +413,6 @@ export function CreateAgentFlow() {
       )}
     </div>
   );
-}
-
-function originOf(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  try {
-    return new URL(value).origin;
-  } catch {
-    return null;
-  }
 }
 
 function FlowSkeleton() {

@@ -128,15 +128,29 @@ export function buildFlowSearch(params: FlowParams): string {
   return `?${search.toString()}`;
 }
 
+/** Mirrors the crawler's seed canonicalisation (no hash, no trailing slash). */
+export function canonicalSeedUrl(url: string): string {
+  const parsed = new URL(url);
+  parsed.hash = "";
+  if (parsed.pathname.length > 1 && parsed.pathname.endsWith("/")) {
+    parsed.pathname = parsed.pathname.slice(0, -1);
+  }
+  return parsed.toString();
+}
+
+/** One website reading belongs to one agent and one seed URL. */
+export const crawlKey = (agentId: string, url: string) =>
+  `${agentId} ${canonicalSeedUrl(url)}`;
+
 export type CrawlState =
   | { status: "idle" }
-  | { status: "queued"; url: string }
+  | { status: "queued"; key: string }
   /** `restored`: rebuilt from the stored source after a refresh, not a live request. */
-  | { status: "reading"; url: string; slow: boolean; restored?: boolean }
-  | { status: "done"; url: string; pagesCount: number; skippedCount: number }
-  | { status: "failed"; url: string; reason: string }
+  | { status: "reading"; key: string; slow: boolean; restored?: boolean }
+  | { status: "done"; key: string; pagesCount: number; skippedCount: number }
+  | { status: "failed"; key: string; reason: string }
   /** After a refresh: the request was lost and no source exists yet. */
-  | { status: "unknown"; url: string };
+  | { status: "unknown"; key: string };
 
 export interface StoredWebsiteSource {
   status: string;
@@ -145,63 +159,74 @@ export interface StoredWebsiteSource {
 }
 
 export type CrawlAction =
-  | { type: "queue"; url: string }
-  | { type: "start" }
-  | { type: "slow" }
-  | { type: "succeed"; pagesCount: number; skippedCount: number }
-  | { type: "fail"; reason: string }
-  | { type: "restore"; url: string; source: StoredWebsiteSource | null }
+  | { type: "queue"; key: string }
+  | { type: "start"; key: string }
+  | { type: "slow"; key: string }
+  | { type: "succeed"; key: string; pagesCount: number; skippedCount: number }
+  | { type: "fail"; key: string; reason: string }
+  | { type: "restore"; key: string; source: StoredWebsiteSource | null }
   | { type: "reset" };
+
+/** The state for this agent and site, or idle when it belongs to another. */
+export function crawlStateFor(
+  state: CrawlState,
+  key: string | null,
+): CrawlState {
+  return state.status !== "idle" && state.key === key
+    ? state
+    : { status: "idle" };
+}
 
 export function crawlReducer(
   state: CrawlState,
   action: CrawlAction,
 ): CrawlState {
+  if (action.type === "reset") return { status: "idle" };
+  if (action.type === "queue") return { status: "queued", key: action.key };
+
+  const current = crawlStateFor(state, action.key);
   switch (action.type) {
-    case "queue":
-      return { status: "queued", url: action.url };
     case "start":
-      return state.status === "queued"
-        ? { status: "reading", url: state.url, slow: false }
+      return current.status === "queued"
+        ? { status: "reading", key: action.key, slow: false }
         : state;
     case "slow":
-      return state.status === "reading" ? { ...state, slow: true } : state;
+      return current.status === "reading" ? { ...current, slow: true } : state;
     case "succeed":
-      return state.status === "reading" || state.status === "queued"
+      // Late results for another agent or site are dropped.
+      return current.status === "reading" || current.status === "queued"
         ? {
             status: "done",
-            url: state.url,
+            key: action.key,
             pagesCount: action.pagesCount,
             skippedCount: action.skippedCount,
           }
         : state;
     case "fail":
-      return state.status === "reading" || state.status === "queued"
-        ? { status: "failed", url: state.url, reason: action.reason }
+      return current.status === "reading" || current.status === "queued"
+        ? { status: "failed", key: action.key, reason: action.reason }
         : state;
     case "restore": {
       // A request running in this tab is the better source of truth.
       const restorable =
-        state.status === "idle" ||
-        state.status === "unknown" ||
-        (state.status === "reading" && state.restored === true);
+        current.status === "idle" ||
+        current.status === "unknown" ||
+        (current.status === "reading" && current.restored === true);
       if (!restorable) return state;
-      const { source, url } = action;
-      if (!source) return { status: "unknown", url };
+      const { source, key } = action;
+      if (!source) return { status: "unknown", key };
       if (source.status === "ready") {
         return {
           status: "done",
-          url,
+          key,
           pagesCount: source.pagesCount ?? 0,
           skippedCount: 0,
         };
       }
       if (source.status === "failed") {
-        return { status: "failed", url, reason: source.errorMessage ?? "" };
+        return { status: "failed", key, reason: source.errorMessage ?? "" };
       }
-      return { status: "reading", url, slow: false, restored: true };
+      return { status: "reading", key, slow: false, restored: true };
     }
-    case "reset":
-      return { status: "idle" };
   }
 }

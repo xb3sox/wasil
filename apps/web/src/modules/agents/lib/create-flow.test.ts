@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import { ApiError, classifyApiError } from "./api-error";
 import {
   buildFlowSearch,
+  canonicalSeedUrl,
   cleanSiteTitle,
+  crawlKey,
   crawlReducer,
+  crawlStateFor,
   nameFromHostname,
   normalizeWebsiteUrl,
   parseFlowParams,
@@ -112,23 +115,25 @@ describe("flow params", () => {
 });
 
 describe("crawlReducer", () => {
-  const url = "https://acme.sa/";
+  const key = crawlKey("agt_1", "https://acme.sa/");
+  const otherKey = crawlKey("agt_2", "https://other.sa/");
 
   it("walks queued -> reading -> slow -> done", () => {
     let state: CrawlState = { status: "idle" };
-    state = crawlReducer(state, { type: "queue", url });
-    state = crawlReducer(state, { type: "start" });
-    expect(state).toEqual({ status: "reading", url, slow: false });
-    state = crawlReducer(state, { type: "slow" });
-    expect(state).toEqual({ status: "reading", url, slow: true });
+    state = crawlReducer(state, { type: "queue", key });
+    state = crawlReducer(state, { type: "start", key });
+    expect(state).toEqual({ status: "reading", key, slow: false });
+    state = crawlReducer(state, { type: "slow", key });
+    expect(state).toEqual({ status: "reading", key, slow: true });
     state = crawlReducer(state, {
       type: "succeed",
+      key,
       pagesCount: 12,
       skippedCount: 3,
     });
     expect(state).toEqual({
       status: "done",
-      url,
+      key,
       pagesCount: 12,
       skippedCount: 3,
     });
@@ -136,72 +141,103 @@ describe("crawlReducer", () => {
 
   it("records a failure reason and can retry", () => {
     let state = crawlReducer(
-      crawlReducer(crawlReducer({ status: "idle" }, { type: "queue", url }), {
+      crawlReducer(crawlReducer({ status: "idle" }, { type: "queue", key }), {
         type: "start",
+        key,
       }),
-      { type: "fail", reason: "timeout" },
+      { type: "fail", key, reason: "timeout" },
     );
-    expect(state).toEqual({ status: "failed", url, reason: "timeout" });
-    state = crawlReducer(state, { type: "queue", url });
+    expect(state).toEqual({ status: "failed", key, reason: "timeout" });
+    state = crawlReducer(state, { type: "queue", key });
     expect(state.status).toBe("queued");
   });
 
   it("ignores late results once the state moved on", () => {
     const done: CrawlState = {
       status: "done",
-      url,
+      key,
       pagesCount: 1,
       skippedCount: 0,
     };
-    expect(crawlReducer(done, { type: "fail", reason: "x" })).toBe(done);
-    expect(crawlReducer(done, { type: "slow" })).toBe(done);
+    expect(crawlReducer(done, { type: "fail", key, reason: "x" })).toBe(done);
+    expect(crawlReducer(done, { type: "slow", key })).toBe(done);
+  });
+
+  it("keeps each agent's reading separate", () => {
+    const reading: CrawlState = { status: "reading", key, slow: false };
+    // A result for another agent never lands on this one.
+    expect(
+      crawlReducer(reading, {
+        type: "succeed",
+        key: otherKey,
+        pagesCount: 1,
+        skippedCount: 0,
+      }),
+    ).toBe(reading);
+    // Viewing another agent shows idle, not this agent's state.
+    expect(crawlStateFor(reading, otherKey)).toEqual({ status: "idle" });
+    expect(crawlStateFor(reading, key)).toBe(reading);
+    // And that agent can be restored even while this one is reading.
+    expect(
+      crawlReducer(reading, { type: "restore", key: otherKey, source: null }),
+    ).toEqual({ status: "unknown", key: otherKey });
   });
 
   it("restores after a refresh from the stored source", () => {
     const idle: CrawlState = { status: "idle" };
-    expect(crawlReducer(idle, { type: "restore", url, source: null })).toEqual({
+    expect(crawlReducer(idle, { type: "restore", key, source: null })).toEqual({
       status: "unknown",
-      url,
+      key,
     });
     expect(
       crawlReducer(
-        { status: "unknown", url },
+        { status: "unknown", key },
         {
           type: "restore",
-          url,
+          key,
           source: { status: "ready", pagesCount: 7, errorMessage: null },
         },
       ),
-    ).toEqual({ status: "done", url, pagesCount: 7, skippedCount: 0 });
+    ).toEqual({ status: "done", key, pagesCount: 7, skippedCount: 0 });
     expect(
       crawlReducer(idle, {
         type: "restore",
-        url,
+        key,
         source: { status: "indexing", pagesCount: null, errorMessage: null },
       }),
-    ).toEqual({ status: "reading", url, slow: false, restored: true });
+    ).toEqual({ status: "reading", key, slow: false, restored: true });
   });
 
   it("keeps updating a restored reading state until it is final", () => {
     const restored: CrawlState = {
       status: "reading",
-      url,
+      key,
       slow: false,
       restored: true,
     };
     expect(
       crawlReducer(restored, {
         type: "restore",
-        url,
+        key,
         source: { status: "ready", pagesCount: 3, errorMessage: null },
       }),
-    ).toEqual({ status: "done", url, pagesCount: 3, skippedCount: 0 });
+    ).toEqual({ status: "done", key, pagesCount: 3, skippedCount: 0 });
   });
 
   it("never lets a restore override a request running in this tab", () => {
-    const reading: CrawlState = { status: "reading", url, slow: false };
-    expect(crawlReducer(reading, { type: "restore", url, source: null })).toBe(
+    const reading: CrawlState = { status: "reading", key, slow: false };
+    expect(crawlReducer(reading, { type: "restore", key, source: null })).toBe(
       reading,
+    );
+  });
+
+  it("matches the crawler's seed canonicalisation", () => {
+    expect(canonicalSeedUrl("https://acme.sa/docs/#top")).toBe(
+      "https://acme.sa/docs",
+    );
+    expect(canonicalSeedUrl("https://acme.sa/")).toBe("https://acme.sa/");
+    expect(crawlKey("a", "https://acme.sa/docs/")).not.toBe(
+      crawlKey("a", "https://acme.sa/pricing"),
     );
   });
 });

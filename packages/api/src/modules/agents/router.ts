@@ -194,6 +194,11 @@ const updateAgentSchema = z.object({
    * questions not given in the same request reset to that language's defaults.
    */
   language: agentLanguageSchema.optional(),
+  /**
+   * Apply `name` only while the saved name still equals this value (the
+   * create flow's automatic rename must not overwrite a user's rename).
+   */
+  ifNameEquals: z.string().trim().min(1).max(100).optional(),
 });
 
 const onboardingWizardSchema = z.object({
@@ -290,6 +295,7 @@ export const agentsRouter = new Hono()
               description: body.description,
               status: "draft",
               suggestedPrompts: defaults?.suggestedPrompts,
+              branding: body.language ? { language: body.language } : undefined,
             })
             .returning();
 
@@ -597,14 +603,13 @@ export const agentsRouter = new Hono()
         agent: found,
         latestVersion,
         releases,
-        language: detectAgentLanguage(
-          await loadAgentLanguageCatalog(LEGACY_DEFAULTS),
-          {
+        language:
+          found.branding?.language ??
+          detectAgentLanguage(await loadAgentLanguageCatalog(LEGACY_DEFAULTS), {
             systemPrompt: latestVersion?.systemPrompt ?? null,
             refusalPhrase: latestVersion?.refusalPhrase ?? null,
             suggestedPrompts: found.suggestedPrompts,
-          },
-        ),
+          }),
         // Without a provider key the chat runs its offline fallback; the
         // preview says so instead of passing quotes off as AI answers.
         modelConfigured: Boolean(env.OPENAI_API_KEY),
@@ -695,34 +700,44 @@ export const agentsRouter = new Hono()
           body.suggestedPrompts ??= languagePatch.suggestedPrompts;
         }
 
+        const base = locked ?? found;
         const [updatedAgent] = await tx
           .update(agent)
           .set({
-            name: body.name ?? found.name,
+            name:
+              body.name !== undefined &&
+              (input.ifNameEquals === undefined ||
+                input.ifNameEquals === base.name)
+                ? body.name
+                : base.name,
             description:
               body.description !== undefined
                 ? body.description
-                : found.description,
+                : base.description,
             branding:
-              body.branding !== undefined
-                ? { ...found.branding, ...body.branding }
-                : found.branding,
+              body.branding !== undefined || input.language
+                ? {
+                    ...base.branding,
+                    ...body.branding,
+                    ...(input.language ? { language: input.language } : {}),
+                  }
+                : base.branding,
             suggestedPrompts:
               body.suggestedPrompts !== undefined
                 ? body.suggestedPrompts
-                : (locked ?? found).suggestedPrompts,
+                : base.suggestedPrompts,
             businessHours:
               body.businessHours !== undefined
                 ? body.businessHours
-                : found.businessHours,
+                : base.businessHours,
             promptVariables:
               body.promptVariables !== undefined
                 ? body.promptVariables
-                : found.promptVariables,
+                : base.promptVariables,
             visionEnabled:
               body.visionEnabled !== undefined
                 ? body.visionEnabled
-                : found.visionEnabled,
+                : base.visionEnabled,
           })
           .where(eq(agent.id, found.id))
           .returning();

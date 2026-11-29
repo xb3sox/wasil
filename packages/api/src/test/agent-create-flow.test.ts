@@ -299,6 +299,52 @@ describe("URL-first agent creation API", () => {
     expect(after.latestVersion.systemPrompt).toMatch(/[؀-ۿ]/);
   });
 
+  it("remembers the chosen language even when nothing else changes", async () => {
+    const { agent } = await create({ name: "All custom", language: "ar" });
+    await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: {
+        systemPrompt: "تعليمات مخصّصة",
+        refusalPhrase: "رد مخصّص",
+        suggestedPrompts: [],
+      },
+    });
+    const read = async () =>
+      detailSchema.parse(
+        await (
+          await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+            method: "GET",
+          })
+        ).json(),
+      );
+    expect((await read()).language).toBe("ar");
+    await call(owner.cookie, `/${orgId}/agents/${agent.id}`, {
+      method: "PATCH",
+      body: { language: "en" },
+    });
+    const after = await read();
+    expect(after.language).toBe("en");
+    expect(after.latestVersion.systemPrompt).toBe("تعليمات مخصّصة");
+  });
+
+  it("applies a conditional rename only while the name is unchanged", async () => {
+    const { agent } = await create({ name: "acme.example", language: "en" });
+    const url = `/${orgId}/agents/${agent.id}`;
+    await call(owner.cookie, url, {
+      method: "PATCH",
+      body: { name: "Acme Dental", ifNameEquals: "acme.example" },
+    });
+    await call(owner.cookie, url, { method: "PATCH", body: { name: "Mine" } });
+    await call(owner.cookie, url, {
+      method: "PATCH",
+      body: { name: "Acme Dental", ifNameEquals: "acme.example" },
+    });
+    const after = detailSchema.parse(
+      await (await call(owner.cookie, url, { method: "GET" })).json(),
+    );
+    expect(after.agent.name).toBe("Mine");
+  });
+
   it("reads the website through the crawl endpoint and returns the site title", async () => {
     const { agent } = await create({ name: "acme.example", language: "en" });
     const res = await call(
