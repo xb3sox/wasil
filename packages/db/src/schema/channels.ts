@@ -2,6 +2,7 @@ import { relations } from "drizzle-orm";
 import {
   boolean,
   index,
+  integer,
   pgEnum,
   pgTable,
   text,
@@ -14,6 +15,7 @@ import { generateId } from "@workspace/shared/utils";
 import { createSelectSchema } from "../lib/zod";
 import { agent } from "./agents";
 import { organization, user } from "./auth";
+import { message } from "./conversations";
 
 import type * as z from "zod";
 
@@ -89,6 +91,50 @@ export const channelConnectionRelations = relations(
       references: [user.id],
     }),
   }),
+);
+
+// `queued` = waiting for a worker (or its backoff); `sending` = claimed and
+// handed to the provider (the idempotency marker: never re-sent
+// automatically); `done` = settled; `failed` = permanent failure.
+export const whatsappSendJobStatusEnum = pgEnum("whatsapp_send_job_status", [
+  "queued",
+  "sending",
+  "done",
+  "failed",
+]);
+
+/**
+ * Durable outbox for WhatsApp sends (issue #66): one row per outbound
+ * message, written in the same transaction as the `pending` message and
+ * drained by the worker.
+ */
+export const whatsappSendJob = pgTable(
+  "whatsapp_send_job",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    messageId: text()
+      .notNull()
+      .references(() => message.id, { onDelete: "cascade" }),
+    status: whatsappSendJobStatusEnum().notNull().default("queued"),
+    attempts: integer().notNull().default(0),
+    nextAttemptAt: timestamp().notNull().defaultNow(),
+    lastError: text(),
+    startedAt: timestamp(),
+    completedAt: timestamp(),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("whatsapp_send_job_message_idx").on(t.messageId),
+    index("whatsapp_send_job_status_next_idx").on(t.status, t.nextAttemptAt),
+    index("whatsapp_send_job_workspace_idx").on(t.workspaceId),
+  ],
 );
 
 export const selectChannelConnectionSchema =

@@ -1,9 +1,17 @@
+import {
+  processNextWhatsAppSendJob,
+  sweepWhatsAppOutbox,
+} from "@workspace/api/whatsapp-outbox";
 import { claimAndProcessNextJob } from "@workspace/api/worker";
 import { and, eq, gte, inArray, lt } from "@workspace/db";
 import { dataSource, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
+import type {
+  WhatsAppOutboxDependencies,
+  WhatsAppSendOutcome,
+} from "@workspace/api/whatsapp-outbox";
 import type {
   IndexerDependencies,
   IngestionOutcome,
@@ -13,6 +21,7 @@ const MAX_ATTEMPTS = 3;
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAX_RSS_MB = 512;
+const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 
 export interface EnqueueIngestionJobInput {
   workspaceId: string;
@@ -160,13 +169,39 @@ export async function runWorkerTick(
   deps: IndexerDependencies = {},
   staleAfterMs = DEFAULT_STALE_AFTER_MS,
   options: JobQueueOptions = {},
+  whatsappDeps: WhatsAppOutboxDependencies = {},
 ): Promise<{
   outcome: IngestionOutcome | null;
+  whatsapp: WhatsAppSendOutcome | null;
   reaped: { requeued: number; failed: number };
 }> {
   const reaped = await reapStaleIngestionJobs(staleAfterMs, options);
   const outcome = await claimAndProcessNextJob(deps, options);
-  return { outcome, reaped };
+  // One WhatsApp send per tick, isolated: a send error never blocks ingestion.
+  let whatsapp: WhatsAppSendOutcome | null = null;
+  try {
+    whatsapp = await processNextWhatsAppSendJob(whatsappDeps, options);
+  } catch (error) {
+    logger.error(safeErrorSummary(error), "WhatsApp send job failed");
+  }
+  return { outcome, whatsapp, reaped };
+}
+
+/** Driver errors embed query parameters (phone numbers, message text). */
+function safeErrorSummary(error: unknown): { errorName: string } {
+  return { errorName: error instanceof Error ? error.name : "Error" };
+}
+
+/** Outbox backfill + unconfirmed-send sweep; failures are logged only. */
+async function sweepOutboxSafely(options: JobQueueOptions): Promise<void> {
+  try {
+    const swept = await sweepWhatsAppOutbox(options);
+    if (swept.enqueued + swept.expired + swept.unconfirmed > 0) {
+      logger.info(swept, "WhatsApp outbox swept");
+    }
+  } catch (error) {
+    logger.error(safeErrorSummary(error), "WhatsApp outbox sweep failed");
+  }
 }
 
 function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
@@ -193,9 +228,15 @@ export async function startWorkerLoop(
     workspaceId?: string;
     signal?: AbortSignal;
     deps?: IndexerDependencies;
+    whatsappDeps?: WhatsAppOutboxDependencies;
+    outboxSweepIntervalMs?: number;
   } = {},
 ): Promise<{ processedCount: number }> {
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+  const sweepIntervalMs =
+    options.outboxSweepIntervalMs ?? DEFAULT_OUTBOX_SWEEP_INTERVAL_MS;
+  // First sweep at start: backfills messages left pending before a deploy.
+  let lastSweepAt = Number.NEGATIVE_INFINITY;
   const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
   const maxRssMb = options.maxRssMb ?? DEFAULT_MAX_RSS_MB;
 
@@ -221,11 +262,19 @@ export async function startWorkerLoop(
       continue;
     }
 
+    if (Date.now() - lastSweepAt >= sweepIntervalMs) {
+      lastSweepAt = Date.now();
+      await sweepOutboxSafely({ workspaceId: options.workspaceId });
+    }
+
     try {
-      const { outcome } = await runWorkerTick(options.deps, staleAfterMs, {
-        workspaceId: options.workspaceId,
-      });
-      if (outcome) {
+      const { outcome, whatsapp } = await runWorkerTick(
+        options.deps,
+        staleAfterMs,
+        { workspaceId: options.workspaceId },
+        options.whatsappDeps,
+      );
+      if (outcome || whatsapp) {
         processedCount += 1;
         continue;
       }

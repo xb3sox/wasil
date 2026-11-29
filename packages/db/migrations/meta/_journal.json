@@ -197,6 +197,20 @@
       "when": 1795977324792,
       "tag": "0027_whatsapp_channel_connection",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795978233487,
+      "tag": "0028_whatsapp_send_job",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795978692454,
+      "tag": "0029_message_pending_delivery_idx",
+      "breakpoints": true
     }
   ]
 }

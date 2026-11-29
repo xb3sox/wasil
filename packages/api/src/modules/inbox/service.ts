@@ -36,6 +36,7 @@ import {
   VISITOR_VISIBLE_SENDER_TYPES,
 } from "../chat/service";
 import { transitionConversation } from "../escalation/handoff";
+import { sendWhatsAppMessage } from "../whatsapp/outbox";
 
 import type { AuditTx } from "../audit/service";
 import type { HandoffEvent } from "../escalation/handoff";
@@ -743,8 +744,9 @@ export async function removeConversationLabel(
 
 /**
  * Channels whose visitor reads stored messages directly (the widget/hosted
- * message read returns `human` rows). Others need an outbound sender, which
- * is a later issue, so their replies wait as `pending`.
+ * message read returns `human` rows). Others need an outbound sender: their
+ * replies are stored `pending` (WhatsApp queues a send job; email has no
+ * sender yet).
  */
 const STORED_READ_CHANNELS = new Set<ConversationRow["channel"]>([
   "widget",
@@ -802,6 +804,12 @@ export async function sendStaffReply(
       })
       .returning();
     if (!saved) throw new Error("Failed to store staff reply");
+    if (row.channel === "whatsapp") {
+      await sendWhatsAppMessage(tx, {
+        workspaceId: actor.workspaceId,
+        messageId: saved.id,
+      });
+    }
 
     await tx
       .update(conversation)
@@ -820,6 +828,78 @@ export async function sendStaffReply(
       tx,
     );
     return saved;
+  });
+}
+
+/**
+ * Re-queues a failed WhatsApp send (agent or staff message) through the same
+ * send entry point. Only `failed` outbound messages of a WhatsApp
+ * conversation in the actor's workspace qualify; audited.
+ */
+export async function retryMessageSend(
+  actor: InboxActor,
+  conversationId: string,
+  messageId: string,
+) {
+  return db.transaction(async (tx) => {
+    const row = await assertConversation(
+      tx,
+      actor.workspaceId,
+      conversationId,
+      { lock: "key share" },
+    );
+    const [msg] = await tx
+      .select({
+        id: message.id,
+        senderType: message.senderType,
+        deliveryStatus: message.deliveryStatus,
+        errorCode: sql<
+          string | null
+        >`${message.metadata} -> 'deliveryError' ->> 'code'`,
+      })
+      .from(message)
+      .where(
+        and(
+          eq(message.id, messageId),
+          eq(message.conversationId, conversationId),
+        ),
+      )
+      .limit(1)
+      .for("update");
+    if (!msg) throw notFound("Message");
+    if (
+      row.channel !== "whatsapp" ||
+      (msg.senderType !== "agent" && msg.senderType !== "human") ||
+      msg.deliveryStatus !== "failed"
+    ) {
+      throw new HttpException(HttpStatusCode.CONFLICT, {
+        code: "message.not_retryable",
+        message: "Only failed WhatsApp replies can be re-sent",
+      });
+    }
+
+    const [updated] = await tx
+      .update(message)
+      .set({
+        deliveryStatus: "pending",
+        providerMessageId: null,
+        metadata: sql`${message.metadata} - 'deliveryError'`,
+      })
+      .where(eq(message.id, messageId))
+      .returning();
+    if (!updated) throw notFound("Message");
+    await sendWhatsAppMessage(tx, {
+      workspaceId: actor.workspaceId,
+      messageId,
+    });
+    await audit(
+      actor,
+      "conversation.retry_send",
+      conversationId,
+      { messageId, previousError: msg.errorCode },
+      tx,
+    );
+    return updated;
   });
 }
 

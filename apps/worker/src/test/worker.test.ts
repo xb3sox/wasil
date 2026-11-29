@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { sendWhatsAppMessage } from "@workspace/api/whatsapp-outbox";
 import { and, eq } from "@workspace/db";
 import {
   agent,
+  channelConnection,
+  contact,
+  conversation,
   dataSource,
   documentChunk,
   ingestionJob,
+  message,
   organization,
+  whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
@@ -15,9 +21,11 @@ import { generateId } from "@workspace/shared/utils";
 import {
   createPostgresJobQueue,
   reapStaleIngestionJobs,
+  runWorkerTick,
   startWorkerLoop,
 } from "../index";
 
+import type { WhatsAppOutboxDependencies } from "@workspace/api/whatsapp-outbox";
 import type { IndexerDependencies } from "@workspace/api/worker";
 
 const RUN_ID = crypto.randomUUID().slice(0, 8);
@@ -328,5 +336,80 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       .where(eq(dataSource.id, staleSourceC))
       .limit(1);
     expect(srcCAfter?.status).toBe("failed");
+  }, 30_000);
+
+  it("drains a queued WhatsApp send job in the same tick loop", async () => {
+    const [conn] = await db
+      .insert(channelConnection)
+      .values({
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        phoneNumberId: `${Date.now()}`.slice(-12),
+        status: "connected",
+      })
+      .returning({ id: channelConnection.id });
+    const [c] = await db
+      .insert(contact)
+      .values({ workspaceId: ORG_ID, phone: "+966500000777" })
+      .returning({ id: contact.id });
+    const [conv] = await db
+      .insert(conversation)
+      .values({
+        workspaceId: ORG_ID,
+        agentId: AGENT_ID,
+        contactId: c!.id,
+        visitorId: `wa:${conn!.id}:${c!.id}`,
+        channel: "whatsapp",
+      })
+      .returning({ id: conversation.id });
+    const messageId = await db.transaction(async (tx) => {
+      const [m] = await tx
+        .insert(message)
+        .values({
+          conversationId: conv!.id,
+          senderType: "agent",
+          content: "queued reply",
+          deliveryStatus: "pending",
+        })
+        .returning({ id: message.id });
+      await sendWhatsAppMessage(tx, { workspaceId: ORG_ID, messageId: m!.id });
+      return m!.id;
+    });
+
+    const sent: string[] = [];
+    const whatsappDeps: WhatsAppOutboxDependencies = {
+      resolveProvider: () => ({
+        name: "simulator",
+        sendText: async (input) => {
+          sent.push(input.text);
+          return { ok: true, providerMessageId: `wamid.worker.${RUN_ID}` };
+        },
+      }),
+    };
+    const tick = await runWorkerTick(
+      {},
+      undefined,
+      { workspaceId: ORG_ID },
+      whatsappDeps,
+    );
+    expect(tick.whatsapp).toMatchObject({ messageId, result: "sent" });
+    expect(sent).toEqual(["queued reply"]);
+
+    const [row] = await db
+      .select({
+        deliveryStatus: message.deliveryStatus,
+        providerMessageId: message.providerMessageId,
+      })
+      .from(message)
+      .where(eq(message.id, messageId));
+    expect(row).toEqual({
+      deliveryStatus: "sent",
+      providerMessageId: `wamid.worker.${RUN_ID}`,
+    });
+    const [job] = await db
+      .select({ status: whatsappSendJob.status })
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, messageId));
+    expect(job?.status).toBe("done");
   }, 30_000);
 });

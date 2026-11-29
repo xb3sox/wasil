@@ -34,6 +34,7 @@ import {
   markConversationRead,
   markNotificationsRead,
   removeConversationLabel,
+  retryMessageSend,
   sendStaffReply,
   updateCannedResponse,
   updateConversationFlags,
@@ -188,6 +189,15 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
         },
         201,
       ),
+  )
+  .post(`${conversationPath}/messages/:messageId/retry`, member(), async (c) =>
+    c.json({
+      message: await retryMessageSend(
+        actorOf(c),
+        c.req.param("conversationId"),
+        c.req.param("messageId"),
+      ),
+    }),
   )
   .post(
     `${conversationPath}/notes`,
