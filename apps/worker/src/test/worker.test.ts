@@ -21,7 +21,7 @@ import { generateId } from "@workspace/shared/utils";
 import {
   createPostgresJobQueue,
   reapStaleIngestionJobs,
-  runWorkerTick,
+  runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
 
@@ -31,6 +31,29 @@ import type { IndexerDependencies } from "@workspace/api/worker";
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const ORG_ID = `wrk_org_${RUN_ID}`;
 const AGENT_ID = `wrk_agt_${RUN_ID}`;
+
+function recordingProvider(sent: string[]): WhatsAppOutboxDependencies {
+  return {
+    resolveProvider: () => ({
+      name: "simulator",
+      sendText: async (input) => {
+        sent.push(input.text);
+        return {
+          ok: true,
+          providerMessageId: `wamid.worker.${generateId()}`,
+        };
+      },
+    }),
+  };
+}
+
+async function deliveryStatusOf(messageId: string) {
+  const [row] = await db
+    .select({ deliveryStatus: message.deliveryStatus })
+    .from(message)
+    .where(eq(message.id, messageId));
+  return row?.deliveryStatus;
+}
 
 describe("@workspace/worker Background Ingestion Worker", () => {
   beforeAll(async () => {
@@ -338,19 +361,19 @@ describe("@workspace/worker Background Ingestion Worker", () => {
     expect(srcCAfter?.status).toBe("failed");
   }, 30_000);
 
-  it("drains a queued WhatsApp send job in the same tick loop", async () => {
+  async function seedWhatsAppReply(content: string, phoneSuffix: string) {
     const [conn] = await db
       .insert(channelConnection)
       .values({
         workspaceId: ORG_ID,
         agentId: AGENT_ID,
-        phoneNumberId: `${Date.now()}`.slice(-12),
+        phoneNumberId: `${Date.now()}${phoneSuffix}`.slice(-14),
         status: "connected",
       })
       .returning({ id: channelConnection.id });
     const [c] = await db
       .insert(contact)
-      .values({ workspaceId: ORG_ID, phone: "+966500000777" })
+      .values({ workspaceId: ORG_ID, phone: `+96650000${phoneSuffix}` })
       .returning({ id: contact.id });
     const [conv] = await db
       .insert(conversation)
@@ -362,54 +385,98 @@ describe("@workspace/worker Background Ingestion Worker", () => {
         channel: "whatsapp",
       })
       .returning({ id: conversation.id });
-    const messageId = await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       const [m] = await tx
         .insert(message)
         .values({
           conversationId: conv!.id,
           senderType: "agent",
-          content: "queued reply",
+          content,
           deliveryStatus: "pending",
         })
         .returning({ id: message.id });
       await sendWhatsAppMessage(tx, { workspaceId: ORG_ID, messageId: m!.id });
       return m!.id;
     });
+  }
 
+  it("drains a queued WhatsApp send job", async () => {
+    const messageId = await seedWhatsAppReply("queued reply", "0771");
     const sent: string[] = [];
-    const whatsappDeps: WhatsAppOutboxDependencies = {
-      resolveProvider: () => ({
-        name: "simulator",
-        sendText: async (input) => {
-          sent.push(input.text);
-          return { ok: true, providerMessageId: `wamid.worker.${RUN_ID}` };
-        },
-      }),
-    };
-    const tick = await runWorkerTick(
-      {},
-      undefined,
-      { workspaceId: ORG_ID },
-      whatsappDeps,
-    );
-    expect(tick.whatsapp).toMatchObject({ messageId, result: "sent" });
-    expect(sent).toEqual(["queued reply"]);
-
-    const [row] = await db
-      .select({
-        deliveryStatus: message.deliveryStatus,
-        providerMessageId: message.providerMessageId,
-      })
-      .from(message)
-      .where(eq(message.id, messageId));
-    expect(row).toEqual({
-      deliveryStatus: "sent",
-      providerMessageId: `wamid.worker.${RUN_ID}`,
+    const outcome = await runWhatsAppOutboxTick(recordingProvider(sent), {
+      workspaceId: ORG_ID,
     });
+    expect(outcome).toMatchObject({ messageId, result: "sent" });
+    expect(sent).toEqual(["queued reply"]);
+    expect(await deliveryStatusOf(messageId)).toBe("sent");
     const [job] = await db
       .select({ status: whatsappSendJob.status })
       .from(whatsappSendJob)
       .where(eq(whatsappSendJob.messageId, messageId));
     expect(job?.status).toBe("done");
+  }, 30_000);
+
+  it("sends WhatsApp replies while ingestion is stalled", async () => {
+    const sourceId = generateId();
+    const text = "Stalled ingestion source.";
+    const hash = createHash("sha256").update(text).digest("hex");
+    await db.insert(dataSource).values({
+      id: sourceId,
+      workspaceId: ORG_ID,
+      agentId: AGENT_ID,
+      type: "text",
+      name: "stalled.txt",
+      status: "pending",
+      storagePath: `${ORG_ID}/worker/${sourceId}.txt`,
+      contentHash: hash,
+      metadata: { contentType: "text/plain", sizeBytes: text.length },
+    });
+    await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `${sourceId}:${hash}`,
+    });
+    let release: (() => void) | undefined;
+    const stalled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let parseStarted = false;
+    const stallDeps: IndexerDependencies = {
+      parser: {
+        supportsContentType: () => true,
+        async parse() {
+          parseStarted = true;
+          await stalled;
+          throw new Error("released");
+        },
+      },
+    };
+
+    const messageId = await seedWhatsAppReply("while indexing", "0772");
+    const sent: string[] = [];
+    const controller = new AbortController();
+    const loop = startWorkerLoop({
+      workspaceId: ORG_ID,
+      pollIntervalMs: 10,
+      signal: controller.signal,
+      deps: stallDeps,
+      whatsappDeps: recordingProvider(sent),
+    });
+    try {
+      const deadline = Date.now() + 10_000;
+      while (
+        (await deliveryStatusOf(messageId)) !== "sent" &&
+        Date.now() < deadline
+      ) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(await deliveryStatusOf(messageId)).toBe("sent");
+      expect(sent).toEqual(["while indexing"]);
+      expect(parseStarted).toBe(true);
+    } finally {
+      controller.abort();
+      release?.();
+      await loop;
+    }
   }, 30_000);
 });

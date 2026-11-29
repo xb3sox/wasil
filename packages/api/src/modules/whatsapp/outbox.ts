@@ -14,12 +14,14 @@
  *   `queued` to `sending`, and a claim also skips a message that is no longer
  *   `pending` or already has a provider id.
  * - Retryable failures (the provider certainly did not accept: connect
- *   error, 5xx, rate limit) go back to `queued` with exponential backoff, up
- *   to `MAX_SEND_ATTEMPTS`, then fail permanently.
- * - An ambiguous outcome (timeout after the request left, a crash between the
- *   provider call and the commit) leaves the job `sending`; it is NEVER
- *   re-sent. Meta echoes our message id (`biz_opaque_callback_data`) in its
- *   status webhooks, so a send that did go out is reconciled by the webhook.
+ *   error, 429, a 5xx carrying Meta's own error) go back to `queued` with
+ *   exponential backoff, up to `MAX_SEND_ATTEMPTS`, then fail permanently.
+ * - An ambiguous outcome (timeout after the request left, a bare 5xx, a
+ *   crash between the provider call and the commit) leaves the job
+ *   `sending`; it is NEVER re-sent. Each (re)queue gets a fresh `callback_id`
+ *   sent as `biz_opaque_callback_data`, which Meta echoes in status
+ *   webhooks, so a send that did go out is reconciled by the webhook (a late
+ *   status of an EARLIER attempt never matches a retry).
  *   If no status arrives within `UNCONFIRMED_AFTER_MS`, the sweeper marks the
  *   message `failed` (`delivery_unconfirmed`); a staff retry may then
  *   duplicate a message Meta accepted but never reported.
@@ -39,6 +41,7 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
+import { generateId } from "@workspace/shared/utils";
 
 import { env } from "../../env";
 import { checkAndConsumeRateLimits } from "../abuse/rate-limiter";
@@ -99,6 +102,7 @@ export async function sendWhatsAppMessage(
       target: whatsappSendJob.messageId,
       set: {
         status: "queued",
+        callbackId: generateId(),
         attempts: 0,
         nextAttemptAt: sql`now()`,
         lastError: null,
@@ -221,6 +225,7 @@ export interface WhatsAppSendOutcome {
 
 interface ClaimedSend {
   jobId: string;
+  callbackId: string;
   attempts: number;
   workspaceId: string;
   conversationId: string;
@@ -246,6 +251,7 @@ async function claimJob(
       job: {
         id: whatsappSendJob.id,
         workspaceId: whatsappSendJob.workspaceId,
+        callbackId: whatsappSendJob.callbackId,
         attempts: whatsappSendJob.attempts,
       },
       msg: {
@@ -414,6 +420,7 @@ async function claimJob(
     kind: "send",
     send: {
       jobId: job.id,
+      callbackId: job.callbackId,
       attempts: job.attempts + 1,
       ...target,
       provider,
@@ -541,7 +548,7 @@ export async function processNextWhatsAppSendJob(
       accessToken: send.accessToken,
       to: send.to,
       text: send.text,
-      callbackData: send.messageId,
+      callbackData: send.callbackId,
     });
   } catch {
     // A provider bug: the request may have left, so treat it as ambiguous.
@@ -590,8 +597,9 @@ export async function sweepWhatsAppOutbox(
     : sql``;
 
   const enqueued = await db.execute(sql`
-    insert into whatsapp_send_job (id, workspace_id, message_id)
-    select 'wsj_' || replace(gen_random_uuid()::text, '-', ''), c.workspace_id, m.id
+    insert into whatsapp_send_job (id, workspace_id, message_id, callback_id)
+    select 'wsj_' || replace(gen_random_uuid()::text, '-', ''), c.workspace_id, m.id,
+      replace(gen_random_uuid()::text, '-', '')
     from message m
     join conversation c on c.id = m.conversation_id
     where m.delivery_status = 'pending'
@@ -698,7 +706,7 @@ export async function sweepWhatsAppOutbox(
 export interface WhatsAppStatusEvent {
   providerMessageId: string;
   status: "sent" | "delivered" | "read" | "failed";
-  /** `biz_opaque_callback_data`: our message id, when we set it. */
+  /** `biz_opaque_callback_data`: the send job's current `callback_id`. */
   callbackData: string | null;
   error: { code: number | null; title: string } | null;
 }
@@ -743,8 +751,25 @@ export async function applyWhatsAppStatus(
   event: WhatsAppStatusEvent,
 ): Promise<"applied" | "ignored" | "unknown"> {
   const threadPrefix = `wa:${conn.id}:`;
-  return db.transaction(async (tx) => {
-    const [row] = await tx
+  // Outbound messages of this connection's threads in its workspace, by
+  // provider id or (send result lost) by the CURRENT attempt's callback id.
+  const matches = and(
+    eq(conversation.workspaceId, conn.workspaceId),
+    eq(conversation.channel, "whatsapp"),
+    sql`left(${conversation.visitorId}, ${threadPrefix.length}) = ${threadPrefix}`,
+    inArray(message.senderType, [...OUTBOUND_SENDER_TYPES]),
+    or(
+      eq(message.providerMessageId, event.providerMessageId),
+      event.callbackData
+        ? and(
+            eq(whatsappSendJob.callbackId, event.callbackData),
+            isNull(message.providerMessageId),
+          )
+        : undefined,
+    ),
+  );
+  const findMessage = (executor: AuditTx | typeof db, messageId?: string) =>
+    executor
       .select({
         id: message.id,
         conversationId: message.conversationId,
@@ -756,25 +781,23 @@ export async function applyWhatsAppStatus(
       })
       .from(message)
       .innerJoin(conversation, eq(conversation.id, message.conversationId))
-      .where(
-        and(
-          eq(conversation.workspaceId, conn.workspaceId),
-          eq(conversation.channel, "whatsapp"),
-          sql`left(${conversation.visitorId}, ${threadPrefix.length}) = ${threadPrefix}`,
-          inArray(message.senderType, [...OUTBOUND_SENDER_TYPES]),
-          or(
-            eq(message.providerMessageId, event.providerMessageId),
-            event.callbackData
-              ? and(
-                  eq(message.id, event.callbackData),
-                  isNull(message.providerMessageId),
-                )
-              : undefined,
-          ),
-        ),
-      )
-      .limit(1)
-      .for("update", { of: message });
+      .leftJoin(whatsappSendJob, eq(whatsappSendJob.messageId, message.id))
+      .where(and(matches, messageId ? eq(message.id, messageId) : undefined))
+      .limit(1);
+
+  const [candidate] = await findMessage(db);
+  if (!candidate) return "unknown";
+
+  return db.transaction(async (tx) => {
+    // Lock order everywhere: send job, then message (as the worker does).
+    await tx
+      .select({ id: whatsappSendJob.id })
+      .from(whatsappSendJob)
+      .where(eq(whatsappSendJob.messageId, candidate.id))
+      .for("update");
+    const [row] = await findMessage(tx, candidate.id).for("update", {
+      of: message,
+    });
     if (!row) return "unknown";
 
     const next = nextDeliveryStatus(

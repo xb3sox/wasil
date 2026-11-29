@@ -553,7 +553,7 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
         phoneNumberId: connA.phoneNumberId,
         to: from,
         text: AI_TEXT,
-        callbackData: reply!.id,
+        callbackData: job!.callbackId,
       });
       const row = await messageRow(reply!.id);
       expect(row.deliveryStatus).toBe("sent");
@@ -812,7 +812,11 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       const wamid = `wamid.late.${RUN_ID}.${nextSeq()}`;
       const res = await postSigned(
         statusPayload(connA.phoneNumberId, [
-          { id: wamid, status: "delivered", callbackData: seeded.messageId },
+          {
+            id: wamid,
+            status: "delivered",
+            callbackData: (await jobRow(seeded.jobId)).callbackId,
+          },
         ]),
         SECRET_A,
       );
@@ -857,7 +861,7 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
           {
             id: `wamid.sw.${RUN_ID}.${nextSeq()}`,
             status: "read",
-            callbackData: seeded.messageId,
+            callbackData: (await jobRow(seeded.jobId)).callbackId,
           },
         ]),
         SECRET_A,
@@ -1013,7 +1017,11 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       const res = await postSigned(
         statusPayload(connB.phoneNumberId, [
           { id: wamid, status: "failed", errors: [{ code: 1, title: "x" }] },
-          { id: "x", status: "read", callbackData: seeded.messageId },
+          {
+            id: "x",
+            status: "read",
+            callbackData: (await jobRow(seeded.jobId)).callbackId,
+          },
         ]),
         SECRET_B,
       );
@@ -1091,6 +1099,91 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       expect((await messageRow(seeded.messageId)).deliveryStatus).toBe(
         "failed",
       );
+    });
+
+    it("a status arriving while the send is still in flight settles it without a deadlock", async () => {
+      const seeded = await seedOutbound({
+        workspaceId: orgA,
+        agentId: agentA,
+        connectionId: connA.id,
+      });
+      const wamid = `wamid.race.${RUN_ID}.${nextSeq()}`;
+      const racing: WhatsAppProvider = {
+        name: "simulator",
+        async sendText(input) {
+          // Meta's webhook beats the worker's result commit.
+          const res = await postSigned(
+            statusPayload(connA.phoneNumberId, [
+              {
+                id: wamid,
+                status: "delivered",
+                callbackData: input.callbackData,
+              },
+            ]),
+            SECRET_A,
+          );
+          expect(res.status).toBe(200);
+          return { ok: true, providerMessageId: wamid };
+        },
+      };
+      const outcome = await processNextWhatsAppSendJob(using(racing), {
+        workspaceId: orgA,
+        jobId: seeded.jobId,
+      });
+      expect(outcome?.result).toBe("skipped");
+      expect(await messageRow(seeded.messageId)).toMatchObject({
+        deliveryStatus: "delivered",
+        providerMessageId: wamid,
+      });
+      expect((await jobRow(seeded.jobId)).status).toBe("done");
+    });
+
+    it("a late status of an earlier attempt never settles a retried send", async () => {
+      const seeded = await seedOutbound({
+        workspaceId: orgA,
+        agentId: agentA,
+        connectionId: connA.id,
+      });
+      const firstWamid = await sendOk(seeded);
+      const firstCallback = (await jobRow(seeded.jobId)).callbackId;
+      await postSigned(
+        statusPayload(connA.phoneNumberId, [
+          {
+            id: firstWamid,
+            status: "failed",
+            callbackData: firstCallback,
+            errors: [{ code: 131026, title: "Undeliverable" }],
+          },
+        ]),
+        SECRET_A,
+      );
+      await json(
+        call(
+          ownerA,
+          "POST",
+          `${inboxPath(orgA, seeded.conversationId)}/messages/${seeded.messageId}/retry`,
+        ),
+        200,
+      );
+      expect((await jobRow(seeded.jobId)).callbackId).not.toBe(firstCallback);
+
+      // Meta redelivers the old failure: it must not touch the retry.
+      await postSigned(
+        statusPayload(connA.phoneNumberId, [
+          {
+            id: firstWamid,
+            status: "failed",
+            callbackData: firstCallback,
+            errors: [{ code: 131026, title: "Undeliverable" }],
+          },
+        ]),
+        SECRET_A,
+      );
+      expect((await messageRow(seeded.messageId)).deliveryStatus).toBe(
+        "pending",
+      );
+      expect((await jobRow(seeded.jobId)).status).toBe("queued");
+      expect(await sendOk(seeded)).not.toBe(firstWamid);
     });
 
     it("ignores unknown ids and statuses safely", async () => {
@@ -1322,8 +1415,9 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
         { workspaceId: orgA, jobId: seeded.jobId },
       );
       expect(outcome?.result).toBe("sent");
+      const { callbackId } = await jobRow(seeded.jobId);
       expect(
-        whatsappSimulator.sent.some((s) => s.callbackData === seeded.messageId),
+        whatsappSimulator.sent.some((s) => s.callbackData === callbackId),
       ).toBe(true);
     });
 
@@ -1404,9 +1498,13 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
         code: "rate_limited",
         retryAfterMs: 2000,
       });
+      // A bare 5xx may come from a proxy after Meta accepted the message.
       expect(classifyGraphError(503, null)).toMatchObject({
-        kind: "retryable",
+        kind: "ambiguous",
       });
+      expect(
+        classifyGraphError(500, { error: { code: 131000, message: "x" } }),
+      ).toMatchObject({ kind: "retryable" });
       expect(
         classifyGraphError(400, { error: { code: 131026, message: "x" } }),
       ).toMatchObject({ kind: "permanent", code: "invalid_recipient" });

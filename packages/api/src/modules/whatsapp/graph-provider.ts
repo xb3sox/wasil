@@ -79,11 +79,16 @@ export function classifyGraphError(
   );
   const base = { ok: false as const, message, providerCode, retryAfterMs };
 
+  // A 5xx without Meta's own error object may come from a proxy after Meta
+  // accepted the message: never safe to re-send blindly.
+  if (status >= 500 && providerCode === undefined)
+    return { ...base, kind: "ambiguous", code: "provider_unavailable" };
   if (
     status === 429 ||
     (providerCode && RETRYABLE_META_CODES.has(providerCode))
   )
     return { ...base, kind: "retryable", code: "rate_limited" };
+  // Meta answered with an error: the message was not accepted.
   if (status >= 500)
     return { ...base, kind: "retryable", code: "provider_unavailable" };
   if (status === 401 || (providerCode && TOKEN_META_CODES.has(providerCode)))

@@ -119,6 +119,9 @@ export const whatsappSendJob = pgTable(
       .notNull()
       .references(() => message.id, { onDelete: "cascade" }),
     status: whatsappSendJobStatusEnum().notNull().default("queued"),
+    // Sent to Meta as `biz_opaque_callback_data`; renewed on every re-queue,
+    // so a late status of an earlier attempt never settles a retry.
+    callbackId: text().notNull().$defaultFn(generateId),
     attempts: integer().notNull().default(0),
     nextAttemptAt: timestamp().notNull().defaultNow(),
     lastError: text(),
@@ -132,6 +135,7 @@ export const whatsappSendJob = pgTable(
   },
   (t) => [
     uniqueIndex("whatsapp_send_job_message_idx").on(t.messageId),
+    uniqueIndex("whatsapp_send_job_callback_idx").on(t.callbackId),
     index("whatsapp_send_job_status_next_idx").on(t.status, t.nextAttemptAt),
     index("whatsapp_send_job_workspace_idx").on(t.workspaceId),
   ],

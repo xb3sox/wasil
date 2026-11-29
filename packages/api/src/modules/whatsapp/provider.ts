@@ -18,7 +18,7 @@ export interface WhatsAppTextSend {
   to: string;
   text: string;
   /**
-   * Our message id. Meta echoes it in status webhooks
+   * Per-attempt callback id. Meta echoes it in status webhooks
    * (`biz_opaque_callback_data`), which lets a send whose result was lost
    * (crash, timeout) be reconciled instead of re-sent.
    */
@@ -27,10 +27,12 @@ export interface WhatsAppTextSend {
 
 /**
  * - `retryable`: the provider certainly did not accept the message (connect
- *   error, 5xx, rate limit): safe to send again after a backoff.
+ *   error, 429, a 5xx carrying Meta's own error): safe to send again after a
+ *   backoff.
  * - `permanent`: it will not succeed as is (invalid recipient, bad token).
  * - `ambiguous`: the request may have been accepted (timeout after the
- *   request left, malformed success): never re-sent automatically.
+ *   request left, a bare 5xx from a proxy, malformed success): never re-sent
+ *   automatically.
  */
 export type WhatsAppSendFailureKind = "retryable" | "permanent" | "ambiguous";
 

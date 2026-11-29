@@ -25,6 +25,7 @@ import {
   message,
   notification,
   user,
+  whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
@@ -848,6 +849,18 @@ export async function retryMessageSend(
       conversationId,
       { lock: "key share" },
     );
+    // Lock order shared with the outbox worker: send job, then message.
+    await tx
+      .select({ id: whatsappSendJob.id })
+      .from(whatsappSendJob)
+      .innerJoin(message, eq(message.id, whatsappSendJob.messageId))
+      .where(
+        and(
+          eq(whatsappSendJob.messageId, messageId),
+          eq(message.conversationId, conversationId),
+        ),
+      )
+      .for("update", { of: whatsappSendJob });
     const [msg] = await tx
       .select({
         id: message.id,

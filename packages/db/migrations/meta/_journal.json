@@ -211,6 +211,13 @@
       "when": 1795978692454,
       "tag": "0029_message_pending_delivery_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795979963900,
+      "tag": "0030_whatsapp_send_job_callback_id",
+      "breakpoints": true
     }
   ]
 }
