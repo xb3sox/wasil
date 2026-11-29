@@ -227,6 +227,9 @@ export const message = pgTable(
     deliveryStatus: messageDeliveryStatusEnum().notNull().default("sent"),
     // Channel provider id (e.g. WhatsApp wamid); unique for webhook idempotency.
     providerMessageId: text(),
+    // Channel-specific payload details, e.g. a WhatsApp media placeholder's
+    // type and media id (the media itself is not downloaded).
+    metadata: jsonb().$type<Record<string, unknown>>(),
     isRefusal: boolean().notNull().default(false),
     promptTokens: integer().notNull().default(0),
     completionTokens: integer().notNull().default(0),
