@@ -326,40 +326,39 @@ describe("Issue #53: inbox schema", () => {
       .values({ workspaceId: ORG_B, agentId: agentB!.id, visitorId: "v-h" })
       .returning();
     const base = Date.now() - 60_000;
-    // Internal rows are the newest 6, so a missing filter would fill the
-    // transcript's 5-row window and the tail of the model history.
+    // 22 visible turns, then the 6 newest rows are internal: a missing (or
+    // post-slice) filter would leak into the 20-turn model window and the
+    // transcript's 5-row window.
+    const VISIBLE = 22;
+    const visible = Array.from({ length: VISIBLE }, (_, i) => ({
+      conversationId: conv!.id,
+      senderType: i % 2 === 0 ? ("visitor" as const) : ("agent" as const),
+      content: `turn ${i}`,
+      createdAt: new Date(base + i * 1000),
+    }));
     await db.insert(message).values([
-      {
-        conversationId: conv!.id,
-        senderType: "visitor",
-        content: "question",
-        createdAt: new Date(base),
-      },
-      {
-        conversationId: conv!.id,
-        senderType: "agent",
-        content: "answer",
-        createdAt: new Date(base + 1000),
-      },
+      ...visible,
       ...Array.from({ length: 6 }, (_, i) => ({
         conversationId: conv!.id,
         senderType: i % 2 === 0 ? ("note" as const) : ("system" as const),
         content: `internal ${i}`,
-        createdAt: new Date(base + 2000 + i * 1000),
+        createdAt: new Date(base + (VISIBLE + i) * 1000),
       })),
     ]);
 
-    expect(await loadStoredChatHistory(conv!.id)).toEqual([
-      { role: "user", content: "question" },
-      { role: "assistant", content: "answer" },
-    ]);
+    expect(await loadStoredChatHistory(conv!.id)).toEqual(
+      visible.slice(-20).map((m) => ({
+        role: m.senderType === "visitor" ? "user" : "assistant",
+        content: m.content,
+      })),
+    );
 
     const staffView = await getEnrichedConversationMessages({
       conversationId: conv!.id,
       workspaceId: ORG_B,
       includeInternal: true,
     });
-    expect(staffView).toHaveLength(8);
+    expect(staffView).toHaveLength(VISIBLE + 6);
 
     let handoff: EscalationHandoffInput | undefined;
     const fakeAdapter: IEscalationProvider = {
@@ -383,10 +382,9 @@ describe("Issue #53: inbox schema", () => {
       reason: "user_request",
       chatwootAdapter: fakeAdapter,
     });
-    expect(handoff?.recentMessages.map((m) => m.content)).toEqual([
-      "question",
-      "answer",
-    ]);
+    expect(handoff?.recentMessages.map((m) => m.content)).toEqual(
+      visible.slice(-5).map((m) => m.content),
+    );
   });
 
   it("deleting the assignee keeps the conversation unassigned", async () => {
