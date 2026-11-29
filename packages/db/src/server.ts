@@ -4,5 +4,8 @@ import postgres from "postgres";
 import { env } from "./env";
 import * as schema from "./schema";
 
-const client = postgres(env.DATABASE_URL);
-export const db = drizzle({ client, schema, casing: "snake_case" });
+/** A database handle with its own connection pool. */
+export const createDatabase = (url: string = env.DATABASE_URL) =>
+  drizzle({ client: postgres(url), schema, casing: "snake_case" });
+
+export const db = createDatabase();

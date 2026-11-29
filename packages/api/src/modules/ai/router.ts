@@ -20,6 +20,7 @@ import { enforceAuth, enforceVerifiedUser, validate } from "../../middleware";
 import {
   checkAndConsumeRateLimits,
   extractClientIpFromContext,
+  rateLimitIpKey,
   throwRateLimitExceeded,
 } from "../abuse/rate-limiter";
 import {
@@ -93,10 +94,11 @@ export const aiRouter = new Hono().post(
     const clientIp = extractClientIpFromContext(c);
 
     const specs: RateLimitBucketSpec[] = [];
-    if (clientIp) {
+    const ipKey = rateLimitIpKey(clientIp);
+    if (ipKey) {
       specs.push({
         scope: "ip",
-        key: `ai:ip:${clientIp}`,
+        key: `ai:ip:${ipKey}`,
         limit: AI_CHAT_REQUESTS_PER_MINUTE,
         windowMs: RATE_LIMIT_WINDOW_MS,
       });
@@ -108,7 +110,8 @@ export const aiRouter = new Hono().post(
       windowMs: RATE_LIMIT_WINDOW_MS,
     });
 
-    const outcome = checkAndConsumeRateLimits(specs);
+    // AI spend: fail closed (the default) if the limiter store is down.
+    const outcome = await checkAndConsumeRateLimits(specs);
     if (!outcome.allowed && outcome.exceeded) {
       throwRateLimitExceeded(outcome.exceeded);
     }

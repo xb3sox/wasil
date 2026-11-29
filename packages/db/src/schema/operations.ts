@@ -1,11 +1,13 @@
 import { relations } from "drizzle-orm";
 import {
+  bigint,
   index,
   integer,
   jsonb,
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -96,6 +98,28 @@ export const aiCostEvent = pgTable(
   (t) => [
     index("ai_cost_event_workspace_created_idx").on(t.workspaceId, t.createdAt),
     index("ai_cost_event_agent_idx").on(t.agentId),
+  ],
+);
+
+/**
+ * Shared fixed-window rate-limit counters (API limiter and Better Auth).
+ * One row per scope + key + window start, so every app instance enforces the
+ * same limit. Rows are disposable: expired ones are pruned opportunistically
+ * on write (see `consumeRateLimitBuckets` in `@workspace/db/rate-limit`).
+ */
+export const rateLimitBucket = pgTable(
+  "rate_limit_bucket",
+  {
+    scope: text().notNull(),
+    key: text().notNull(),
+    windowStartMs: bigint({ mode: "number" }).notNull(),
+    count: integer().notNull().default(0),
+    maxCount: integer().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scope, t.key, t.windowStartMs] }),
+    index("rate_limit_bucket_expires_at_idx").on(t.expiresAt),
   ],
 );
 

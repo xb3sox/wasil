@@ -1,6 +1,8 @@
 import { createMiddleware } from "hono/factory";
 import { isIP } from "node:net";
 
+import { consumeRateLimitBuckets } from "@workspace/db/rate-limit";
+import { db } from "@workspace/db/server";
 import { HttpStatusCode, NodeEnv } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { HttpException } from "@workspace/shared/utils";
@@ -35,6 +37,22 @@ export interface RateLimitOutcome {
   allowed: boolean;
   exceeded?: RateLimitExceededInfo;
   headers: Record<string, string>;
+}
+
+/**
+ * What a limiter does when its store is unreachable. Each call site picks one:
+ * - "closed": refuse the request (503). Use for auth, public chat and anything
+ *   that spends AI budget, where an unenforced limit is an abuse window.
+ * - "open": let the request through and log a warning. Only for coarse,
+ *   low-risk guards that sit in front of fail-closed limiters.
+ */
+export type RateLimitFailureMode = "closed" | "open";
+
+export interface RateLimitStore {
+  consume: (
+    buckets: RateLimitBucketSpec[],
+    nowMs: number,
+  ) => Promise<RateLimitOutcome>;
 }
 
 interface StoredBucket {
@@ -218,9 +236,9 @@ export function getRateLimiterStoreSizesForTest(): {
   };
 }
 
-export function checkAndConsumeRateLimits(
+function consumeInMemory(
   buckets: RateLimitBucketSpec[],
-  nowMs = Date.now(),
+  nowMs: number,
 ): RateLimitOutcome {
   if (ephemeralRateLimitStore.size > MAX_EPHEMERAL_KEYS) {
     pruneExpiredKeys(ephemeralRateLimitStore, MAX_EPHEMERAL_KEYS, nowMs);
@@ -320,6 +338,149 @@ export function checkAndConsumeRateLimits(
   };
 }
 
+/**
+ * Process-local sliding-window store. Unit tests only: it is never the
+ * default and `setRateLimitStoreForTest` refuses to install it in production,
+ * because per-instance counters do not hold across replicas or deploys.
+ */
+export const memoryRateLimitStore: RateLimitStore = {
+  consume: (buckets, nowMs) => Promise.resolve(consumeInMemory(buckets, nowMs)),
+};
+
+/**
+ * Shared Postgres fixed-window store (table `rate_limit_bucket`). Every app
+ * instance pointing at the same database enforces one combined limit.
+ */
+export function createPostgresRateLimitStore(
+  database: typeof db = db,
+): RateLimitStore {
+  return {
+    async consume(buckets, nowMs) {
+      const states = await consumeRateLimitBuckets(database, buckets, nowMs);
+      return buildOutcome(buckets, states, nowMs);
+    },
+  };
+}
+
+function buildOutcome(
+  buckets: RateLimitBucketSpec[],
+  states: Awaited<ReturnType<typeof consumeRateLimitBuckets>>,
+  nowMs: number,
+): RateLimitOutcome {
+  const denied = states.find((state) => !state.allowed);
+  const deniedSpec = denied && buckets[states.indexOf(denied)];
+  if (denied && deniedSpec) {
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil((denied.resetAtMs - nowMs) / 1000),
+    );
+    return {
+      allowed: false,
+      exceeded: {
+        scope: deniedSpec.scope,
+        limit: deniedSpec.limit,
+        remaining: 0,
+        resetAtMs: denied.resetAtMs,
+        retryAfterSeconds,
+      },
+      headers: {
+        "Retry-After": String(retryAfterSeconds),
+        "X-RateLimit-Scope": deniedSpec.scope,
+        "X-RateLimit-Limit": String(deniedSpec.limit),
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": String(Math.ceil(denied.resetAtMs / 1000)),
+      },
+    };
+  }
+
+  let tightest = states[0];
+  for (const state of states) {
+    if (
+      tightest &&
+      state.limit - state.count < tightest.limit - tightest.count
+    ) {
+      tightest = state;
+    }
+  }
+  return {
+    allowed: true,
+    headers: {
+      "X-RateLimit-Limit": String(tightest?.limit ?? 0),
+      "X-RateLimit-Remaining": String(
+        Math.max(0, (tightest?.limit ?? 0) - (tightest?.count ?? 0)),
+      ),
+      "X-RateLimit-Reset": String(
+        Math.ceil((tightest?.resetAtMs ?? nowMs + 60_000) / 1000),
+      ),
+    },
+  };
+}
+
+const postgresRateLimitStore = createPostgresRateLimitStore();
+let rateLimitStoreTestOverride: RateLimitStore | null = null;
+
+/** Swap the store in tests. A no-op in production. */
+export function setRateLimitStoreForTest(store: RateLimitStore | null): void {
+  if (env.NODE_ENV === NodeEnv.PRODUCTION) {
+    return;
+  }
+  rateLimitStoreTestOverride = store;
+}
+
+const STORE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5;
+
+export async function checkAndConsumeRateLimits(
+  buckets: RateLimitBucketSpec[],
+  nowMs = Date.now(),
+  failureMode: RateLimitFailureMode = "closed",
+): Promise<RateLimitOutcome> {
+  const store = rateLimitStoreTestOverride ?? postgresRateLimitStore;
+  try {
+    return await store.consume(buckets, nowMs);
+  } catch (error) {
+    if (failureMode === "open") {
+      logger.warn(
+        "Rate-limit store unavailable; failing open for a low-risk limiter",
+        error,
+      );
+      return { allowed: true, headers: {} };
+    }
+    logger.error("Rate-limit store unavailable; failing closed", error);
+    throw new HttpException(HttpStatusCode.SERVICE_UNAVAILABLE, {
+      code: "rate_limit.unavailable",
+      message:
+        "Rate limiting is temporarily unavailable. Please retry shortly.",
+      headers: {
+        "Retry-After": String(STORE_UNAVAILABLE_RETRY_AFTER_SECONDS),
+      },
+    });
+  }
+}
+
+const UNRESOLVED_CLIENT_IP_KEY = "unresolved";
+
+/**
+ * The IP part of an IP-scoped bucket key. In production an unresolvable
+ * client IP is never a reason to skip the limit: those requests share one
+ * conservative bucket. Outside production (no proxy, tests) the IP limit is
+ * skipped as before. Header trust stays with TRUSTED_PROXY_PROVIDER.
+ */
+export function rateLimitIpKey(clientIp: string | null): string | null {
+  if (clientIp) {
+    return clientIp;
+  }
+  if (env.NODE_ENV !== NodeEnv.PRODUCTION) {
+    return null;
+  }
+  if (!hasLoggedUnresolvedClientIp) {
+    hasLoggedUnresolvedClientIp = true;
+    logger.warn(
+      "Unable to resolve client IP in production; applying a shared rate-limit bucket for unresolved clients. Set TRUSTED_PROXY_PROVIDER or expose socket remoteAddress.",
+    );
+  }
+  return UNRESOLVED_CLIENT_IP_KEY;
+}
+
 export function throwRateLimitExceeded(exceeded: RateLimitExceededInfo): never {
   throw new HttpException(HttpStatusCode.TOO_MANY_REQUESTS, {
     code: "rate_limit.exceeded",
@@ -341,26 +502,26 @@ export function createGlobalIpRateLimitMiddleware(
   const windowMs = options.windowMs ?? 60_000;
 
   return createMiddleware(async (c, next) => {
-    const clientIp = extractClientIpFromContext(c);
-    if (clientIp === null) {
-      if (env.NODE_ENV === NodeEnv.PRODUCTION && !hasLoggedUnresolvedClientIp) {
-        hasLoggedUnresolvedClientIp = true;
-        logger.warn(
-          "Unable to resolve client IP in production; skipping global IP rate limit to avoid collapsing tenants into a shared bucket. Set TRUSTED_PROXY_PROVIDER or expose socket remoteAddress.",
-        );
-      }
+    const ipKey = rateLimitIpKey(extractClientIpFromContext(c));
+    if (ipKey === null) {
       await next();
       return;
     }
 
-    const outcome = checkAndConsumeRateLimits([
-      {
-        scope: "ip",
-        key: `global:ip:${clientIp}`,
-        limit,
-        windowMs,
-      },
-    ]);
+    // Fails open: a coarse flood guard in front of every route. The limiters
+    // that protect auth, public chat and AI spend sit behind it and fail closed.
+    const outcome = await checkAndConsumeRateLimits(
+      [
+        {
+          scope: "ip",
+          key: `global:ip:${ipKey}`,
+          limit,
+          windowMs,
+        },
+      ],
+      Date.now(),
+      "open",
+    );
 
     if (!outcome.allowed && outcome.exceeded) {
       throwRateLimitExceeded(outcome.exceeded);

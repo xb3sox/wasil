@@ -1,0 +1,225 @@
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+
+import { and, eq, like } from "@workspace/db";
+import { rateLimitBucket } from "@workspace/db/schema";
+import { createDatabase, db } from "@workspace/db/server";
+import { HttpException } from "@workspace/shared/utils";
+
+import { appRouter } from "../index";
+import {
+  WIDGET_BODY_LIMIT_BYTES,
+  DEFAULT_BODY_LIMIT_BYTES,
+} from "../modules/abuse/body-limit";
+import {
+  checkAndConsumeRateLimits,
+  createPostgresRateLimitStore,
+  setRateLimitStoreForTest,
+} from "../modules/abuse/rate-limiter";
+
+import type { RateLimitBucketSpec } from "../modules/abuse/rate-limiter";
+
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const KEY_PREFIX = `test:${RUN_ID}:`;
+const WINDOW_MS = 60_000;
+const ORIGIN = "http://localhost:3000";
+
+// Windows that start in the future: rows stay unexpired (safe from the
+// shared table's opportunistic cleanup) and no boundary falls mid-test.
+const futureWindowStart = (offset = 1) =>
+  (Math.floor(Date.now() / WINDOW_MS) + offset) * WINDOW_MS;
+
+const bucket = (
+  name: string,
+  limit: number,
+  scope: RateLimitBucketSpec["scope"] = "ip",
+): RateLimitBucketSpec => ({
+  scope,
+  key: `${KEY_PREFIX}${name}`,
+  limit,
+  windowMs: WINDOW_MS,
+});
+
+const secondDb = createDatabase();
+
+afterEach(() => {
+  setRateLimitStoreForTest(null);
+});
+
+afterAll(async () => {
+  await db
+    .delete(rateLimitBucket)
+    .where(like(rateLimitBucket.key, `${KEY_PREFIX}%`));
+  await secondDb.$client.end();
+});
+
+describe("Postgres rate-limit store", () => {
+  it("enforces one combined limit across two instances with separate pools", async () => {
+    const instanceA = createPostgresRateLimitStore(db);
+    const instanceB = createPostgresRateLimitStore(secondDb);
+    const spec = bucket("multi-instance", 4);
+    const nowMs = futureWindowStart();
+
+    const results = [];
+    for (let i = 0; i < 6; i += 1) {
+      const store = i % 2 === 0 ? instanceA : instanceB;
+      results.push(await store.consume([spec], nowMs + i));
+    }
+
+    expect(results.map((r) => r.allowed)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(results[3]?.headers["X-RateLimit-Remaining"]).toBe("0");
+    const denied = results[4];
+    expect(denied?.exceeded?.scope).toBe("ip");
+    expect(denied?.headers["Retry-After"]).toBe("60");
+    expect(denied?.headers["X-RateLimit-Limit"]).toBe("4");
+  });
+
+  it("starts a fresh count when the window expires", async () => {
+    const store = createPostgresRateLimitStore();
+    const spec = bucket("expiry", 2);
+    const nowMs = futureWindowStart();
+
+    expect((await store.consume([spec], nowMs)).allowed).toBe(true);
+    expect((await store.consume([spec], nowMs + 1)).allowed).toBe(true);
+    const blocked = await store.consume([spec], nowMs + WINDOW_MS - 1);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.exceeded?.retryAfterSeconds).toBe(1);
+
+    const nextWindow = await store.consume([spec], nowMs + WINDOW_MS);
+    expect(nextWindow.allowed).toBe(true);
+    expect(nextWindow.headers["X-RateLimit-Remaining"]).toBe("1");
+  });
+
+  it("never exceeds the limit under parallel increments", async () => {
+    const instanceA = createPostgresRateLimitStore(db);
+    const instanceB = createPostgresRateLimitStore(secondDb);
+    const spec = bucket("concurrency", 10);
+    const nowMs = futureWindowStart();
+
+    const outcomes = await Promise.all(
+      Array.from({ length: 40 }, (_, i) =>
+        (i % 2 === 0 ? instanceA : instanceB).consume([spec], nowMs),
+      ),
+    );
+
+    expect(outcomes.filter((o) => o.allowed)).toHaveLength(10);
+    const [row] = await db
+      .select({ count: rateLimitBucket.count })
+      .from(rateLimitBucket)
+      .where(
+        and(
+          eq(rateLimitBucket.key, spec.key),
+          eq(rateLimitBucket.windowStartMs, nowMs),
+        ),
+      );
+    expect(row?.count).toBe(10);
+  });
+
+  it("does not consume other buckets when one bucket denies the request", async () => {
+    const store = createPostgresRateLimitStore();
+    const ip = bucket("all-or-nothing:ip", 5);
+    const workspace = bucket("all-or-nothing:ws", 1, "workspace");
+    const nowMs = futureWindowStart();
+
+    expect((await store.consume([ip, workspace], nowMs)).allowed).toBe(true);
+    const denied = await store.consume([ip, workspace], nowMs + 1);
+    expect(denied.allowed).toBe(false);
+    expect(denied.exceeded?.scope).toBe("workspace");
+
+    // The denied request was rolled back: the IP bucket holds one hit, not two.
+    const ipOnly = await store.consume([ip], nowMs + 2);
+    expect(ipOnly.headers["X-RateLimit-Remaining"]).toBe("3");
+  });
+});
+
+describe("limiter store failure modes", () => {
+  const failingStore = {
+    consume: () => Promise.reject(new Error("store down")),
+  };
+
+  it("fails closed with 503 by default", async () => {
+    setRateLimitStoreForTest(failingStore);
+    const error: unknown = await checkAndConsumeRateLimits([
+      bucket("fail-closed", 5),
+    ]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).status).toBe(503);
+    expect((error as HttpException).code).toBe("rate_limit.unavailable");
+    expect((error as HttpException).headers?.["Retry-After"]).toBe("5");
+  });
+
+  it("fails open only when the limiter opts in", async () => {
+    setRateLimitStoreForTest(failingStore);
+    const outcome = await checkAndConsumeRateLimits(
+      [bucket("fail-open", 5)],
+      Date.now(),
+      "open",
+    );
+    expect(outcome.allowed).toBe(true);
+  });
+});
+
+describe("request body cap", () => {
+  const post = (path: string, body: BodyInit, headers = {}) =>
+    appRouter.request(`${ORIGIN}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: ORIGIN,
+        ...headers,
+      },
+      body,
+      // @ts-expect-error -- Node needs duplex for streamed request bodies
+      duplex: "half",
+    });
+
+  it("returns 413 in the app error shape on public widget routes", async () => {
+    const oversized = JSON.stringify({
+      messages: [
+        { role: "user", content: "x".repeat(WIDGET_BODY_LIMIT_BYTES) },
+      ],
+    });
+
+    const declared = await post(
+      `/api/widget/${RUN_ID}/chat/stream`,
+      oversized,
+      {
+        "content-length": String(Buffer.byteLength(oversized)),
+      },
+    );
+    expect(declared.status).toBe(413);
+    expect(await declared.json()).toMatchObject({
+      code: "request.body_too_large",
+      status: 413,
+    });
+
+    const streamed = await post(
+      `/api/widget/${RUN_ID}/chat/stream`,
+      new Blob([oversized]).stream(),
+    );
+    expect(streamed.status).toBe(413);
+  });
+
+  it("keeps the larger cap for attachment uploads and the default elsewhere", async () => {
+    const midSized = "x".repeat(WIDGET_BODY_LIMIT_BYTES + 1024);
+
+    const upload = await post(
+      `/api/widget/${RUN_ID}/conversations/${RUN_ID}/attachments`,
+      midSized,
+    );
+    expect(upload.status).not.toBe(413);
+
+    const tooLargeForApi = await post(
+      "/api/ai/chat",
+      "x".repeat(DEFAULT_BODY_LIMIT_BYTES + 1),
+    );
+    expect(tooLargeForApi.status).toBe(413);
+  });
+});

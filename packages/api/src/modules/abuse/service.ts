@@ -8,6 +8,7 @@ import { recordAuditEvent } from "../audit/service";
 import { resolveWorkspaceEntitlements } from "../billing/entitlements";
 import {
   checkAndConsumeRateLimits,
+  rateLimitIpKey,
   throwRateLimitExceeded,
 } from "./rate-limiter";
 
@@ -315,7 +316,8 @@ export async function enforceWorkspaceIpRateLimit(input: {
   clientIp: string | null;
   nowMs?: number;
 }): Promise<Record<string, string>> {
-  if (!input.clientIp) {
+  const ipKey = rateLimitIpKey(input.clientIp);
+  if (!ipKey) {
     return {};
   }
 
@@ -324,11 +326,12 @@ export async function enforceWorkspaceIpRateLimit(input: {
     input.nowMs,
   );
 
-  const outcome = checkAndConsumeRateLimits(
+  // Public chat limiters fail closed (the default): see RateLimitFailureMode.
+  const outcome = await checkAndConsumeRateLimits(
     [
       {
         scope: "ip",
-        key: `ws:${input.workspaceId}:ip:${input.clientIp}`,
+        key: `ws:${input.workspaceId}:ip:${ipKey}`,
         limit: effective.ipRequestsPerMinute,
         windowMs: RATE_LIMIT_WINDOW_MS,
       },
@@ -372,7 +375,7 @@ export async function enforceWorkspaceSessionAndQuotaRateLimits(input: {
     windowMs: RATE_LIMIT_WINDOW_MS,
   });
 
-  const outcome = checkAndConsumeRateLimits(specs, input.nowMs);
+  const outcome = await checkAndConsumeRateLimits(specs, input.nowMs);
 
   if (!outcome.allowed && outcome.exceeded) {
     throwRateLimitExceeded(outcome.exceeded);
@@ -393,10 +396,11 @@ export async function enforceWorkspaceRateLimits(input: {
   );
 
   const specs: RateLimitBucketSpec[] = [];
-  if (input.clientIp) {
+  const ipKey = rateLimitIpKey(input.clientIp);
+  if (ipKey) {
     specs.push({
       scope: "ip",
-      key: `ws:${input.workspaceId}:ip:${input.clientIp}`,
+      key: `ws:${input.workspaceId}:ip:${ipKey}`,
       limit: effective.ipRequestsPerMinute,
       windowMs: RATE_LIMIT_WINDOW_MS,
     });
@@ -416,7 +420,7 @@ export async function enforceWorkspaceRateLimits(input: {
     },
   );
 
-  const outcome = checkAndConsumeRateLimits(specs, input.nowMs);
+  const outcome = await checkAndConsumeRateLimits(specs, input.nowMs);
 
   if (!outcome.allowed && outcome.exceeded) {
     throwRateLimitExceeded(outcome.exceeded);

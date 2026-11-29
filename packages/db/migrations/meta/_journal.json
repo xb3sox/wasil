@@ -183,6 +183,13 @@
       "when": 1795961522345,
       "tag": "0025_inbox_tenant_fks",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795971277239,
+      "tag": "0026_rate_limit_bucket",
+      "breakpoints": true
     }
   ]
 }
