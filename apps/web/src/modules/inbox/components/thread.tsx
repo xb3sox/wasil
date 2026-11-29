@@ -1,7 +1,6 @@
 "use client";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import {
   Fragment,
   useCallback,
@@ -16,6 +15,8 @@ import { buttonVariants } from "@workspace/ui-web/button";
 import { Button } from "@workspace/ui-web/button";
 import { Marker, MarkerContent } from "@workspace/ui-web/marker";
 import { Skeleton } from "@workspace/ui-web/skeleton";
+
+import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { inbox, InboxApiError } from "../lib/api";
 import { dayKey, formatDayLabel } from "../lib/format";
@@ -47,7 +48,12 @@ export function Thread({
   const messagesQuery = useInfiniteQuery(
     inbox.queries.messages(organizationId, conversationId),
   );
-  const { action, assign, markRead, send } = useConversationActions({
+  const {
+    action,
+    assign,
+    markRead: markReadMutation,
+    send,
+  } = useConversationActions({
     organizationId,
     conversationId,
   });
@@ -75,38 +81,16 @@ export function Thread({
   const unread = conversation?.unreadCount ?? 0;
 
   // Opening a conversation reads it, and so does a visitor message that
-  // arrives while it is open. One attempt per unread value: a failing request
-  // must not turn into a retry loop.
-  const lastReadAttempt = useRef(0);
+  // arrives while it is open. The server counts only visitor messages after
+  // the one sent here, so a message not yet on screen stays unread, and the
+  // call is idempotent.
+  const newestId = messages.at(-1)?.id;
+  const { mutate: markRead } = markReadMutation;
   useEffect(() => {
-    if (unread === 0) {
-      lastReadAttempt.current = 0;
-      return;
+    if (unread > 0 && newestId) {
+      markRead({ organizationId, conversationId, throughMessageId: newestId });
     }
-    // Wait until the messages are current, so unread state is not cleared
-    // before the newest message is on screen.
-    if (
-      !messagesQuery.isSuccess ||
-      messagesQuery.isFetching ||
-      unread === lastReadAttempt.current ||
-      // The messages must have been fetched after the poll that reported the
-      // unread count, so the newest message is already on screen.
-      messagesQuery.dataUpdatedAt < conversationQuery.dataUpdatedAt
-    ) {
-      return;
-    }
-    lastReadAttempt.current = unread;
-    markRead.mutate({ organizationId, conversationId });
-  }, [
-    unread,
-    messagesQuery.isSuccess,
-    messagesQuery.isFetching,
-    messagesQuery.dataUpdatedAt,
-    conversationQuery.dataUpdatedAt,
-    markRead,
-    organizationId,
-    conversationId,
-  ]);
+  }, [unread, newestId, markRead, organizationId, conversationId]);
 
   // On a narrow screen the list is hidden once a thread opens, so focus would
   // fall back to the page. Move it to the thread title instead. On wide

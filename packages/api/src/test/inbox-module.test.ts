@@ -174,6 +174,8 @@ async function seedConversation(
   return row!;
 }
 
+const at = (minute: number) => new Date(Date.UTC(2030, 0, 1, 0, minute));
+
 async function auditActions(workspaceId: string, resourceId: string) {
   const rows = await db
     .select({ action: auditEvent.action })
@@ -243,7 +245,7 @@ describe("Issue #55: inbox module", () => {
       ["GET", `${c}/messages`],
       ["POST", `${c}/messages`, { content: "hi" }],
       ["POST", `${c}/notes`, { content: "note" }],
-      ["POST", `${c}/read`],
+      ["POST", `${c}/read`, { throughMessageId: "m" }],
       ["POST", `${c}/takeover`],
       ["POST", `${c}/resume-ai`],
       ["POST", `${c}/resolve`],
@@ -321,7 +323,7 @@ describe("Issue #55: inbox module", () => {
       ["POST", `${c}/messages`, { content: "hi" }],
       ["POST", `${c}/notes`, { content: "n" }],
       ["POST", `${c}/assign`, { userId: unverifiedA.id }],
-      ["POST", `${c}/read`],
+      ["POST", `${c}/read`, { throughMessageId: "m" }],
       ["PATCH", c, { priority: "high" }],
     ] as const) {
       const res = await call(unverifiedA, method, path, body);
@@ -402,6 +404,11 @@ describe("Issue #55: inbox module", () => {
     expect(await list("channel=playground")).toEqual([playground.id]);
 
     expect(await list("status=waiting")).toEqual([waiting!.id]);
+    // `open` is everything that is not closed.
+    expect(await list("status=open")).toEqual(
+      all.filter((id) => id !== closed!.id),
+    );
+    expect(await list("status=closed")).toEqual([closed!.id]);
     expect(await list("handlingMode=human")).toEqual(
       tied.filter((id) => id !== whatsapp!.id),
     );
@@ -556,7 +563,18 @@ describe("Issue #55: inbox module", () => {
       priority: "urgent",
     });
 
-    await json(call(staffA, "POST", `${base(conv.id)}/read`), 200);
+    const [latest] = await db
+      .select({ id: message.id })
+      .from(message)
+      .where(eq(message.conversationId, conv.id))
+      .orderBy(sql`${message.createdAt} desc, ${message.id} desc`)
+      .limit(1);
+    await json(
+      call(staffA, "POST", `${base(conv.id)}/read`, {
+        throughMessageId: latest!.id,
+      }),
+      200,
+    );
     const read = await json<{ conversation: Summary }>(
       call(staffA, "GET", base(conv.id)),
       200,
@@ -917,4 +935,94 @@ describe("Issue #55: inbox module", () => {
       );
     expect(audits.length).toBeGreaterThanOrEqual(2);
   }, 30_000);
+
+  it("marks read exactly through a message and rejects foreign message ids", async () => {
+    const base = `${inbox(orgA)}/conversations`;
+    const conv = await seedConversation(orgA, { unreadCount: 3 });
+    const other = await seedConversation(orgA, { lastText: "elsewhere" });
+    const [foreign] = await db
+      .select({ id: message.id })
+      .from(message)
+      .where(eq(message.conversationId, other.id));
+    const ids: string[] = [];
+    for (const [i, senderType] of (
+      ["visitor", "agent", "visitor", "visitor"] as const
+    ).entries()) {
+      const [m] = await db
+        .insert(message)
+        .values({
+          conversationId: conv.id,
+          senderType,
+          content: `m${i}`,
+          createdAt: at(i),
+        })
+        .returning({ id: message.id });
+      ids.push(m!.id);
+    }
+    const unread = async () =>
+      (
+        await json<{ conversation: Summary }>(
+          call(staffA, "GET", `${base}/${conv.id}`),
+          200,
+        )
+      ).conversation.unreadCount;
+    const read = (through: string) =>
+      call(staffA, "POST", `${base}/${conv.id}/read`, {
+        throughMessageId: through,
+      });
+
+    // Read through the first visitor message: two visitor messages came after.
+    await json(read(ids[0]!), 200);
+    expect(await unread()).toBe(2);
+    // Repeating is a no-op, and an older snapshot never raises the count.
+    await json(read(ids[0]!), 200);
+    expect(await unread()).toBe(2);
+    // Read through the last message: nothing is left.
+    await json(read(ids[3]!), 200);
+    expect(await unread()).toBe(0);
+    await json(read(ids[0]!), 200);
+    expect(await unread()).toBe(0);
+
+    // A message from another conversation, or one that does not exist, is a 404.
+    await json(read(foreign!.id), 404);
+    await json(read("missing-message"), 404);
+    // The body is required.
+    await json(call(staffA, "POST", `${base}/${conv.id}/read`), 422);
+    // Another workspace cannot read this conversation at all.
+    await json(
+      call(ownerB, "POST", `${inbox(orgB)}/conversations/${conv.id}/read`, {
+        throughMessageId: ids[0],
+      }),
+      404,
+    );
+  }, 60_000);
+
+  it("distinguishes a staff reopen from a visitor reopen in the system message", async () => {
+    const base = `${inbox(orgA)}/conversations`;
+    const conv = await seedConversation(orgA, { status: "closed" });
+    await json(call(staffA, "POST", `${base}/${conv.id}/reopen`), 200);
+    await json(call(staffA, "POST", `${base}/${conv.id}/resolve`), 200);
+    await recordVisitorMessage({
+      workspaceId: orgA,
+      conversationId: conv.id,
+      content: "hello again",
+    });
+    const systemTexts = (
+      await db
+        .select({ content: message.content })
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, conv.id),
+            eq(message.senderType, "system"),
+          ),
+        )
+    ).map((r) => r.content);
+    expect(systemTexts).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("reopened by a teammate"),
+        expect.stringContaining("reopened by a new visitor message"),
+      ]),
+    );
+  }, 60_000);
 });

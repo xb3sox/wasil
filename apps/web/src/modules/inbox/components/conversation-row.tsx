@@ -1,9 +1,9 @@
-import Link from "next/link";
-
 import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 import { Avatar, AvatarFallback } from "@workspace/ui-web/avatar";
 import { Badge } from "@workspace/ui-web/badge";
+
+import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { formatRelativeTime } from "../lib/format";
 import { contactLabel } from "../lib/state";

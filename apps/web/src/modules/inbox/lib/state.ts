@@ -81,14 +81,6 @@ export function replyAccessFor(status: ConversationStatus): ReplyAccess {
   }
 }
 
-/** The closed views list only closed rows; every other view hides them. */
-export function isVisibleInView(
-  view: InboxView,
-  status: ConversationStatus,
-): boolean {
-  return view === "closed" ? true : status !== "closed";
-}
-
 /** Contact name, then email, phone, thread title, and finally a fallback. */
 export function contactLabel(
   conversation: {

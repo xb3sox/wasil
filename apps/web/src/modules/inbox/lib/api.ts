@@ -58,15 +58,15 @@ interface ListParams {
 function viewQuery(view: InboxView) {
   switch (view) {
     case "mine":
-      return { assignee: "me" } as const;
+      return { status: "open", assignee: "me" } as const;
     case "unassigned":
-      return { assignee: "unassigned" } as const;
+      return { status: "open", assignee: "unassigned" } as const;
     case "waiting":
       return { status: "waiting" } as const;
     case "closed":
       return { status: "closed" } as const;
     default:
-      return {};
+      return { status: "open" } as const;
   }
 }
 
@@ -185,15 +185,18 @@ const mutations = {
     mutationFn: ({
       organizationId,
       conversationId,
+      throughMessageId,
     }: {
       organizationId: string;
       conversationId: string;
+      throughMessageId: string;
     }) =>
       unwrap(
         api.organizations[":id"].inbox.conversations[
           ":conversationId"
         ].read.$post({
           param: conversationParam(organizationId, conversationId),
+          json: { throughMessageId },
         }),
       ),
   }),

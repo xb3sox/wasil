@@ -284,7 +284,8 @@ export type ConversationSummary = Awaited<
 export interface ListConversationsInput {
   workspaceId: string;
   userId: string;
-  status?: ConversationRow["status"];
+  /** `open` is every status except `closed`. */
+  status?: ConversationRow["status"] | "open";
   handlingMode?: ConversationRow["handlingMode"];
   /** `me`, `unassigned`, or a user id. */
   assignee?: string;
@@ -314,7 +315,11 @@ export async function listConversations(input: ListConversationsInput) {
     input.channel
       ? eq(conversation.channel, input.channel)
       : ne(conversation.channel, "playground"),
-    input.status ? eq(conversation.status, input.status) : undefined,
+    input.status === "open"
+      ? ne(conversation.status, "closed")
+      : input.status
+        ? eq(conversation.status, input.status)
+        : undefined,
     input.handlingMode
       ? eq(conversation.handlingMode, input.handlingMode)
       : undefined,
@@ -461,9 +466,16 @@ export async function listConversationMessages(input: {
   return { messages, nextCursor };
 }
 
+/**
+ * Marks the conversation read through a message the agent has seen: unread
+ * becomes the number of visitor messages created after it. Exact, so a
+ * visitor message that arrived after the snapshot stays unread, and
+ * idempotent (the count never goes up, repeating the call is a no-op).
+ */
 export async function markConversationRead(
   actor: InboxActor,
   conversationId: string,
+  throughMessageId: string,
 ) {
   await db.transaction(async (tx) => {
     const row = await assertConversation(
@@ -472,10 +484,33 @@ export async function markConversationRead(
       conversationId,
       { lock: "no key update" },
     );
-    if (row.unreadCount === 0) return;
+    const [through] = await tx
+      .select({ createdAt: sql<string>`${message.createdAt}::text` })
+      .from(message)
+      .where(
+        and(
+          eq(message.id, throughMessageId),
+          eq(message.conversationId, conversationId),
+        ),
+      )
+      .limit(1);
+    if (!through) throw notFound("Message");
+
+    const [after] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, conversationId),
+          eq(message.senderType, "visitor"),
+          sql`(${message.createdAt}, ${message.id}) > (${through.createdAt}::timestamp, ${throughMessageId})`,
+        ),
+      );
+    const unread = Math.min(row.unreadCount, after?.count ?? 0);
+    if (unread === row.unreadCount) return;
     await tx
       .update(conversation)
-      .set({ unreadCount: 0 })
+      .set({ unreadCount: unread })
       .where(
         and(
           eq(conversation.id, conversationId),
@@ -486,7 +521,7 @@ export async function markConversationRead(
       actor,
       "conversation.read",
       conversationId,
-      { unreadCount: { from: row.unreadCount, to: 0 } },
+      { unreadCount: { from: row.unreadCount, to: unread } },
       tx,
     );
   });

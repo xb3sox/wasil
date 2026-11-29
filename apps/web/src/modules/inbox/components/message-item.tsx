@@ -16,7 +16,13 @@ import type { InboxMessage } from "../lib/types";
 /** System events are stored in English by the API; localize the known ones. */
 const SYSTEM_EVENTS: Record<
   string,
-  "handoff" | "external" | "takeover" | "resumeAi" | "resolve" | "reopen"
+  | "handoff"
+  | "external"
+  | "takeover"
+  | "resumeAi"
+  | "resolve"
+  | "reopen"
+  | "reopenStaff"
 > = {
   "Handoff requested: waiting for a teammate. AI replies paused.": "handoff",
   "Handed off to the external support inbox. AI replies paused.": "external",
@@ -25,6 +31,7 @@ const SYSTEM_EVENTS: Record<
   "Conversation resolved.": "resolve",
   "Conversation reopened by a new visitor message. AI replies resumed.":
     "reopen",
+  "Conversation reopened by a teammate. AI replies resumed.": "reopenStaff",
 };
 
 export function MessageItem({
@@ -114,7 +121,7 @@ export function MessageItem({
           <time dateTime={message.createdAt}>{time}</time>
           {message.deliveryStatus === "pending" &&
           message.senderType === "human" ? (
-            <span>{t("inbox.thread.sending")}</span>
+            <span>{t("inbox.thread.queued")}</span>
           ) : null}
           {message.deliveryStatus === "failed" ? (
             <span className="text-destructive">{t("inbox.thread.failed")}</span>

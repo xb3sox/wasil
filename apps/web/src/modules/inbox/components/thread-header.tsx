@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
-
 import { useTranslation } from "@workspace/i18n";
 import { Button, buttonVariants } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
+
+import { TurboLink as Link } from "~/modules/common/turbo-link";
 
 import { actionsFor, contactLabel } from "../lib/state";
 import { ChannelIcon, HandlingBadge } from "./conversation-meta";

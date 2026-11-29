@@ -227,7 +227,7 @@
       "loadOlder": "Load earlier messages",
       "loadingOlder": "Loading...",
       "error": "Unable to load messages",
-      "sending": "Sending",
+      "queued": "Queued for delivery",
       "failed": "Not delivered",
       "notFoundTitle": "Conversation not found",
       "notFoundDescription": "It may have been deleted, or the link is wrong."
@@ -254,7 +254,8 @@
       "takeover": "A teammate took over the conversation. AI replies paused.",
       "resumeAi": "AI replies resumed.",
       "resolve": "Conversation resolved.",
-      "reopen": "Conversation reopened. AI replies resumed."
+      "reopen": "Conversation reopened by a new customer message. AI replies resumed.",
+      "reopenStaff": "Conversation reopened by a teammate. AI replies resumed."
     },
     "errorForbidden": "You do not have permission to do that. Verify your email or ask a workspace admin.",
     "errorConflict": "The conversation changed in the meantime. It has been refreshed, try again.",

@@ -47,7 +47,7 @@ import type { Context, Next } from "hono";
 const id = z.string().trim().min(1).max(128);
 
 const listConversationsQuerySchema = z.object({
-  status: z.enum(conversationStatusEnum.enumValues).optional(),
+  status: z.enum([...conversationStatusEnum.enumValues, "open"]).optional(),
   handlingMode: z.enum(conversationHandlingModeEnum.enumValues).optional(),
   assignee: z.union([z.enum(["me", "unassigned"]), id]).optional(),
   labelId: id.optional(),
@@ -63,6 +63,8 @@ const listMessagesQuerySchema = z.object({
   cursor: z.string().min(1).max(512).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
+
+const readBodySchema = z.object({ throughMessageId: id });
 
 const messageBodySchema = z.object({
   content: z.string().trim().min(1).max(4000),
@@ -203,10 +205,19 @@ export const inboxRouter = new Hono<{ Variables: { user: User } }>()
         201,
       ),
   )
-  .post(`${conversationPath}/read`, member(), async (c) => {
-    await markConversationRead(actorOf(c), c.req.param("conversationId"));
-    return c.json({ success: true });
-  })
+  .post(
+    `${conversationPath}/read`,
+    member(),
+    validate("json", readBodySchema),
+    async (c) => {
+      await markConversationRead(
+        actorOf(c),
+        c.req.param("conversationId"),
+        c.req.valid("json").throughMessageId,
+      );
+      return c.json({ success: true });
+    },
+  )
   .post(`${conversationPath}/takeover`, member(), async (c) =>
     c.json({
       conversation: await applyHandoffAction(

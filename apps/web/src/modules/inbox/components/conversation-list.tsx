@@ -12,7 +12,7 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 import { pathsConfig } from "~/config/paths";
 
 import { inbox } from "../lib/api";
-import { INBOX_VIEWS, isVisibleInView } from "../lib/state";
+import { INBOX_VIEWS } from "../lib/state";
 import { ConversationRow } from "./conversation-row";
 import { Notice } from "./notice";
 
@@ -63,37 +63,10 @@ export function ConversationList({
   );
 
   const rows = useMemo(
-    () =>
-      (query.data?.pages ?? [])
-        .flatMap((page) => page.conversations)
-        .filter((c) => isVisibleInView(view, c.status)),
-    [query.data, view],
+    () => (query.data?.pages ?? []).flatMap((page) => page.conversations),
+    [query.data],
   );
-
-  // The API has no "not closed" filter, so open views drop closed rows here.
-  // A page that was all closed rows must not strand the user on an empty list.
-  const {
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    fetchNextPage,
-  } = query;
-  useEffect(() => {
-    if (
-      rows.length === 0 &&
-      hasNextPage &&
-      !isFetchingNextPage &&
-      !isFetchNextPageError
-    ) {
-      void fetchNextPage();
-    }
-  }, [
-    rows.length,
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    fetchNextPage,
-  ]);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
   // Going back from a thread (narrow screens) must not drop keyboard focus.
   const previousSelected = useRef<string | undefined>(undefined);
@@ -108,7 +81,7 @@ export function ConversationList({
 
   const isSearching = search.length > 0;
   const isLoading = query.isPending || typed !== search;
-  const isEmpty = rows.length === 0 && !hasNextPage;
+  const isEmpty = rows.length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

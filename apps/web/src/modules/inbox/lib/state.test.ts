@@ -5,7 +5,6 @@ import {
   contactLabel,
   errorKeyFor,
   handlingStateOf,
-  isVisibleInView,
   replyAccessFor,
 } from "./state";
 
@@ -57,13 +56,6 @@ describe("inbox state rules", () => {
     expect(handlingStateOf("waiting")).toBe("waiting");
     expect(handlingStateOf("human_handling")).toBe("human");
     expect(handlingStateOf("escalated")).toBe("external");
-  });
-
-  it("hides closed rows outside the closed view", () => {
-    expect(isVisibleInView("open", "closed")).toBe(false);
-    expect(isVisibleInView("mine", "closed")).toBe(false);
-    expect(isVisibleInView("closed", "closed")).toBe(true);
-    expect(isVisibleInView("open", "waiting")).toBe(true);
   });
 
   it("falls back through contact name, email, phone, title", () => {
