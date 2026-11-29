@@ -393,7 +393,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
               disabled={isEscalating}
               onClick={() => void handleEscalate()}
             >
-              <Icons.LifeBuoy className="mr-1.5 size-4" />
+              <Icons.LifeBuoy className="me-1.5 size-4" />
               {isEscalating ? t("agents.escalating") : t("agents.talkToHuman")}
             </Button>
           </div>
@@ -507,7 +507,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                                 >
                                   {`[${src.citationIndex}] ${src.sourceName ?? ""}`}
                                   {src.pageNumber ? (
-                                    <Badge variant="secondary" className="ml-1">
+                                    <Badge variant="secondary" className="ms-1">
                                       {`p.${src.pageNumber}`}
                                     </Badge>
                                   ) : null}
@@ -546,7 +546,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
             </Button>
           </CardHeader>
           <CardContent className="flex flex-col gap-2 pb-3">
-            <blockquote className="bg-muted text-muted-foreground rounded border-l-2 p-2 text-xs">
+            <blockquote className="bg-muted text-muted-foreground rounded border-s-2 p-2 text-xs">
               {selectedCitation.quotedContent}
             </blockquote>
           </CardContent>

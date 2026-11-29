@@ -148,7 +148,7 @@ export function PieChart() {
           }
         >
           <SelectTrigger
-            className="ml-auto rounded-lg pl-3"
+            className="ms-auto rounded-lg ps-3"
             aria-label={t("selectMonth")}
             size="sm"
           >

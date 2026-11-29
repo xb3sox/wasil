@@ -1,0 +1,227 @@
+[
+  {
+    "file": "apps/web/src/modules/billing/pricing/plans/plan/plan.tsx",
+    "class": "left-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "apps/web/src/modules/billing/pricing/plans/plan/plan.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "apps/web/src/modules/common/layout/dashboard/action-bar.tsx",
+    "class": "left-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "apps/web/src/modules/common/layout/dashboard/action-bar.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "apps/web/src/modules/common/layout/dashboard/sidebar/index.tsx",
+    "class": "translate-x-4",
+    "reason": "Page-transition slide; rtl: counterpart on the same element"
+  },
+  {
+    "file": "apps/web/src/modules/common/layout/dashboard/sidebar/index.tsx",
+    "class": "-translate-x-4",
+    "reason": "Page-transition slide; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/dialog.tsx",
+    "class": "left-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "packages/ui/web/src/components/dialog.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "packages/ui/web/src/components/dropdown-menu.tsx",
+    "class": "data-[side=left]:slide-in-from-right-2",
+    "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  },
+  {
+    "file": "packages/ui/web/src/components/dropdown-menu.tsx",
+    "class": "data-[side=right]:slide-in-from-left-2",
+    "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  },
+  {
+    "file": "packages/ui/web/src/components/message-scroller.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centring offset; paired with inset-s-1/2 and rtl:translate-x-1/2"
+  },
+  {
+    "file": "packages/ui/web/src/components/popover.tsx",
+    "class": "data-[side=left]:slide-in-from-right-2",
+    "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  },
+  {
+    "file": "packages/ui/web/src/components/popover.tsx",
+    "class": "data-[side=right]:slide-in-from-left-2",
+    "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  },
+  {
+    "file": "packages/ui/web/src/components/radio-group.tsx",
+    "class": "left-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "packages/ui/web/src/components/radio-group.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Centred with left-1/2 + -translate-x-1/2; symmetric, identical in RTL"
+  },
+  {
+    "file": "packages/ui/web/src/components/select.tsx",
+    "class": "data-[side=left]:slide-in-from-right-2",
+    "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  },
+  {
+    "file": "packages/ui/web/src/components/select.tsx",
+    "class": "data-[side=right]:slide-in-from-left-2",
+    "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  },
+  {
+    "file": "packages/ui/web/src/components/sheet.tsx",
+    "class": "data-[side=right]:data-closed:slide-out-to-right-10",
+    "reason": "Sheet side prop is physical; slide direction must follow data-side (default side resolves per direction)"
+  },
+  {
+    "file": "packages/ui/web/src/components/sheet.tsx",
+    "class": "data-[side=right]:data-open:slide-in-from-right-10",
+    "reason": "Sheet side prop is physical; slide direction must follow data-side (default side resolves per direction)"
+  },
+  {
+    "file": "packages/ui/web/src/components/sheet.tsx",
+    "class": "data-[side=left]:data-closed:slide-out-to-left-10",
+    "reason": "Sheet side prop is physical; slide direction must follow data-side (default side resolves per direction)"
+  },
+  {
+    "file": "packages/ui/web/src/components/sheet.tsx",
+    "class": "data-[side=left]:data-open:slide-in-from-left-10",
+    "reason": "Sheet side prop is physical; slide direction must follow data-side (default side resolves per direction)"
+  },
+  {
+    "file": "packages/ui/web/src/components/sheet.tsx",
+    "class": "data-[side=left]:left-0",
+    "reason": "Sheet side prop is physical; edge and border follow data-side"
+  },
+  {
+    "file": "packages/ui/web/src/components/sheet.tsx",
+    "class": "data-[side=left]:border-r",
+    "reason": "Sheet side prop is physical; edge and border follow data-side"
+  },
+  {
+    "file": "packages/ui/web/src/components/sheet.tsx",
+    "class": "data-[side=right]:right-0",
+    "reason": "Sheet side prop is physical; edge and border follow data-side"
+  },
+  {
+    "file": "packages/ui/web/src/components/sheet.tsx",
+    "class": "data-[side=right]:border-l",
+    "reason": "Sheet side prop is physical; edge and border follow data-side"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "left-0",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "group-data-[collapsible=offExamples]:left-[calc(var(--sidebar-width)*-1)]",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "right-0",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "group-data-[collapsible=offExamples]:right-[calc(var(--sidebar-width)*-1)]",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "group-data-[side=left]:border-r",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "group-data-[side=right]:border-l",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "-translate-x-1/2",
+    "reason": "Rail hit-area centring on its edge (symmetric, physical side)"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "group-data-[side=left]:-right-4",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "group-data-[side=right]:left-0",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "after:left-1/2",
+    "reason": "Rail hit-area centring on its edge (symmetric, physical side)"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "group-data-[collapsible=offExamples]:after:left-full",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "[[data-side=left][data-collapsible=offExamples]_&]:-right-2",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "[[data-side=right][data-collapsible=offExamples]_&]:-left-2",
+    "reason": "Sidebar side prop is physical (data-side); default side resolves from direction"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "translate-x-px",
+    "reason": "1px nudge; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "-translate-x-px",
+    "reason": "1px nudge; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/switch.tsx",
+    "class": "group-data-[size=default]/switch:data-checked:translate-x-[calc(100%-3px)]",
+    "reason": "Thumb travel; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/switch.tsx",
+    "class": "group-data-[size=sm]/switch:data-checked:translate-x-[calc(100%-2px)]",
+    "reason": "Thumb travel; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/switch.tsx",
+    "class": "group-data-[size=default]/switch:data-unchecked:translate-x-px",
+    "reason": "Thumb travel; rtl: counterpart on the same element"
+  },
+  {
+    "file": "packages/ui/web/src/components/tooltip.tsx",
+    "class": "data-[side=left]:slide-in-from-right-2",
+    "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  },
+  {
+    "file": "packages/ui/web/src/components/tooltip.tsx",
+    "class": "data-[side=right]:slide-in-from-left-2",
+    "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  }
+]

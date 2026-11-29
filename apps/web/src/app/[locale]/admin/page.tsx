@@ -54,7 +54,7 @@ export default async function AdminPage() {
                   <CardTitle className="text-foreground truncate leading-tight">
                     {t(`common:${key}`)}
                   </CardTitle>
-                  <Icons.ChevronRight className="mt-0.5 size-4" />
+                  <Icons.ChevronRight className="mt-0.5 size-4 rtl:-scale-x-100" />
                 </div>
                 <CardDescription className="whitespace-normal">
                   {t(`home.summary.${key}`)}

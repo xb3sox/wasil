@@ -46,7 +46,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="alert-title"
       className={cn(
-        "col-start-2 line-clamp-1 min-h-4 text-left font-medium tracking-tight",
+        "col-start-2 line-clamp-1 min-h-4 text-start font-medium tracking-tight",
         className,
       )}
       {...props}
@@ -62,7 +62,7 @@ function AlertDescription({
     <div
       data-slot="alert-description"
       className={cn(
-        "col-start-2 grid justify-items-start gap-1 text-left text-sm [&_p]:leading-relaxed",
+        "col-start-2 grid justify-items-start gap-1 text-start text-sm [&_p]:leading-relaxed",
         className,
       )}
       {...props}

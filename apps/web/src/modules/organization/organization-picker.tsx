@@ -54,7 +54,7 @@ export const OrganizationPicker = () => {
                 </span>
               </div>
 
-              <Icons.ChevronRight className="mt-2 -mr-1 size-5 self-start" />
+              <Icons.ChevronRight className="-me-1 mt-2 size-5 self-start rtl:-scale-x-100" />
             </TurboLink>
           </li>
         ))}

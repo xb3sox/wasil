@@ -73,7 +73,7 @@ export const InvitationActions = ({
               key={`cancel-${invitation.id}`}
             >
               {t("cancel")}
-              {isPending && <Spinner className="ml-auto text-current" />}
+              {isPending && <Spinner className="ms-auto text-current" />}
             </DropdownMenuItem>
           );
         })()}
@@ -153,14 +153,14 @@ export const useColumns = (): ColumnDef<DataTableFeatures, Invitation>[] => {
       id: "expiresAt",
       accessorKey: "expiresAt",
       header: ({ column }) => (
-        <div className="ml-auto w-fit">
+        <div className="ms-auto w-fit">
           <DataTableColumnHeader column={column} title={t("expiresAt")} />
         </div>
       ),
       cell: ({ row }) => {
         return (
           <div
-            className={cn("ml-auto text-right", {
+            className={cn("ms-auto text-end", {
               "text-destructive": dayjs(row.original.expiresAt).isBefore(
                 dayjs(),
               ),
@@ -185,7 +185,7 @@ export const useColumns = (): ColumnDef<DataTableFeatures, Invitation>[] => {
     {
       id: "actions",
       cell: ({ row }) => (
-        <div className="ml-auto w-fit">
+        <div className="ms-auto w-fit">
           <InvitationActions invitation={row.original} />
         </div>
       ),

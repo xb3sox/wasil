@@ -120,7 +120,7 @@ export function BarChart() {
                         }}
                       />
                       {dayjs(item.payload.month as string).format("MMMM")}
-                      <span className="text-foreground ml-auto block font-mono font-medium tabular-nums">
+                      <span className="text-foreground ms-auto block font-mono font-medium tabular-nums">
                         {new Intl.NumberFormat(i18n.language, {
                           style: "currency",
                           currency: "USD",

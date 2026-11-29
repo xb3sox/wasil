@@ -136,7 +136,7 @@ export const SubscriptionsListItem = ({
         referenceType={referenceType}
       >
         <span>{t("manage")}</span>
-        <Icons.ArrowUpRight className="size-4" />
+        <Icons.ArrowUpRight className="size-4 rtl:-scale-x-100" />
       </PortalLink>
 
       {variant?.type === BillingType.METERED && "meterId" in variant && (

@@ -92,7 +92,7 @@ export const AccountActions = ({
               }
             >
               {t("delete")}
-              {isPending && <Spinner className="ml-auto text-current" />}
+              {isPending && <Spinner className="ms-auto text-current" />}
             </DropdownMenuItem>
           );
         })(),
@@ -182,13 +182,13 @@ export const useColumns = (): ColumnDef<
       id: "createdAt",
       accessorKey: "createdAt",
       header: ({ column }) => (
-        <div className="ml-auto w-fit">
+        <div className="ms-auto w-fit">
           <DataTableColumnHeader column={column} title={t("createdAt")} />
         </div>
       ),
       cell: ({ row }) => {
         return (
-          <div className="ml-auto text-right">
+          <div className="ms-auto text-end">
             {new Date(row.original.createdAt).toLocaleString(i18n.language)}
           </div>
         );
@@ -203,13 +203,13 @@ export const useColumns = (): ColumnDef<
       id: "updatedAt",
       accessorKey: "updatedAt",
       header: ({ column }) => (
-        <div className="ml-auto w-fit">
+        <div className="ms-auto w-fit">
           <DataTableColumnHeader column={column} title={t("updatedAt")} />
         </div>
       ),
       cell: ({ row }) => {
         return (
-          <div className="ml-auto text-right">
+          <div className="ms-auto text-end">
             {new Date(row.original.createdAt).toLocaleString(i18n.language)}
           </div>
         );
@@ -223,7 +223,7 @@ export const useColumns = (): ColumnDef<
     {
       id: "actions",
       cell: ({ row }) => (
-        <div className="ml-auto w-fit">
+        <div className="ms-auto w-fit">
           <AccountActions account={row.original} />
         </div>
       ),

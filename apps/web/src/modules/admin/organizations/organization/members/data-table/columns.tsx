@@ -111,7 +111,7 @@ export const MemberActions = ({ member }: { member: Member }) => {
                 key={`remove-${member.id}`}
               >
                 {t("remove")}
-                {isPending && <Spinner className="ml-auto text-current" />}
+                {isPending && <Spinner className="ms-auto text-current" />}
               </DropdownMenuItem>
             );
           })()}
@@ -204,13 +204,13 @@ export const useColumns = (): ColumnDef<DataTableFeatures, Member>[] => {
       id: "createdAt",
       accessorKey: "createdAt",
       header: ({ column }) => (
-        <div className="ml-auto w-fit">
+        <div className="ms-auto w-fit">
           <DataTableColumnHeader column={column} title={t("joinedAt")} />
         </div>
       ),
       cell: ({ row }) => {
         return (
-          <div className="ml-auto text-right">
+          <div className="ms-auto text-end">
             {new Date(row.original.createdAt).toLocaleDateString(i18n.language)}
           </div>
         );
@@ -224,7 +224,7 @@ export const useColumns = (): ColumnDef<DataTableFeatures, Member>[] => {
     {
       id: "actions",
       cell: ({ row }) => (
-        <div className="ml-auto w-fit">
+        <div className="ms-auto w-fit">
           <MemberActions member={row.original} />
         </div>
       ),

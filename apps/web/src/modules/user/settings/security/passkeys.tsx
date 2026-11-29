@@ -85,7 +85,7 @@ export const Passkeys = () => {
                 >
                   <Icons.Key className="size-6 shrink-0" />
 
-                  <div className="mr-auto grid grid-cols-1">
+                  <div className="me-auto grid grid-cols-1">
                     <span className="truncate text-sm font-medium capitalize">
                       {isKey(
                         `account.passkeys.type.${passkey.deviceType}`,

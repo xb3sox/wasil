@@ -50,7 +50,7 @@ export function DataTableSkeleton({
             : null}
         </div>
         {withViewOptions ? (
-          <Skeleton className="ml-auto hidden h-8 w-28 lg:flex" />
+          <Skeleton className="ms-auto hidden h-8 w-28 lg:flex" />
         ) : null}
       </div>
       <div className="rounded-md border">

@@ -253,14 +253,14 @@ const BanModal = ({
                             disabled={form.formState.isSubmitting}
                             aria-invalid={fieldState.invalid}
                             className={cn(
-                              "w-full pl-3 text-left font-normal",
+                              "w-full ps-3 text-start font-normal",
                               !field.value && "text-muted-foreground",
                             )}
                           >
                             {field.value
                               ? field.value.toLocaleString(i18n.language)
                               : t("never")}
-                            <Icons.Calendar className="ml-auto h-4 w-4 opacity-50" />
+                            <Icons.Calendar className="ms-auto h-4 w-4 opacity-50" />
                           </Button>
                         }
                       />

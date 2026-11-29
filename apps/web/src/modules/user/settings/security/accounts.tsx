@@ -109,7 +109,7 @@ export const Accounts = () => {
                 >
                   <Icon className="size-8" />
 
-                  <div className="mr-auto flex flex-col">
+                  <div className="me-auto flex flex-col">
                     <span className="text-sm font-medium capitalize">
                       {provider}
                     </span>

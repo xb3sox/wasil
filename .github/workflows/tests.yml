@@ -41,6 +41,9 @@ jobs:
       - name: 🛻 Lint
         run: pnpm lint -- --format=github
 
+      - name: 🔀 RTL guard (no physical-direction classes)
+        run: pnpm lint:rtl
+
       - name: 🧹 No starter-kit residue
         run: |
           set +e

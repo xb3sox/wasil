@@ -48,7 +48,7 @@ export const Footer = async () => {
             </div>
 
             <div className="flex flex-col items-center gap-1 sm:items-end">
-              <p className="text-muted-foreground text-xs sm:pr-0.5">
+              <p className="text-muted-foreground text-xs sm:pe-0.5">
                 {`v${appConfig.version}`}
               </p>
             </div>

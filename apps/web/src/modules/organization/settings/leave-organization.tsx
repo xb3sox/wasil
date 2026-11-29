@@ -71,7 +71,7 @@ export const LeaveOrganization = ({
           <ConfirmLeaveModal
             organizationId={activeOrganization.id}
             render={
-              <Button size="sm" className="ml-auto" variant="destructive">
+              <Button size="sm" className="ms-auto" variant="destructive">
                 {t("leave.cta")}
               </Button>
             }

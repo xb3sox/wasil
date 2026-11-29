@@ -171,7 +171,7 @@ const Secret = () => {
       <Button
         variant="ghost"
         size="icon"
-        className="ml-1 size-6"
+        className="ms-1 size-6"
         type="button"
         onClick={() => copy(secret ?? "")}
       >

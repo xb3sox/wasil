@@ -47,7 +47,7 @@ export const ImpersonatingBanner = () => {
   }
 
   return (
-    <div className="bg-primary fixed top-0 left-0 z-50 flex h-10 w-full items-center justify-center gap-2 px-4">
+    <div className="bg-primary fixed start-0 top-0 z-50 flex h-10 w-full items-center justify-center gap-2 px-4">
       <span className="text-primary-foreground truncate text-sm">
         {t("impersonating")}{" "}
         <span className="font-medium">{session.data?.user.email}</span>

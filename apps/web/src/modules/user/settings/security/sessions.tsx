@@ -100,7 +100,7 @@ export const Sessions = () => {
                 >
                   <Icons.MonitorSmartphone className="size-6 shrink-0" />
 
-                  <div className="mr-auto grid grid-cols-1">
+                  <div className="me-auto grid grid-cols-1">
                     <div className="flex items-center gap-1">
                       <span className="truncate text-sm font-medium capitalize">
                         {session.ipAddress}

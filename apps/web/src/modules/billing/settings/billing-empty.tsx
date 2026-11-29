@@ -59,7 +59,7 @@ export const BillingEmpty = () => {
           className={cn(buttonVariants())}
         >
           {t("upgrade")}
-          <Icons.ArrowUpRight className="size-4" />
+          <Icons.ArrowUpRight className="size-4 rtl:-scale-x-100" />
         </TurboLink>
       </div>
     </SettingsCard>

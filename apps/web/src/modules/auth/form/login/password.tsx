@@ -119,7 +119,7 @@ export const PasswordLoginForm = memo<PasswordLoginFormProps>(
 
           <TurboLink
             href={pathsConfig.auth.forgotPassword}
-            className="text-muted-foreground hover:text-primary absolute top-0 right-0 text-sm underline underline-offset-4"
+            className="text-muted-foreground hover:text-primary absolute end-0 top-0 text-sm underline underline-offset-4"
           >
             {t("account.password.forgot.label")}
           </TurboLink>
@@ -132,7 +132,7 @@ export const PasswordLoginForm = memo<PasswordLoginFormProps>(
             <Field
               orientation="horizontal"
               data-invalid={fieldState.invalid}
-              className="-mt-2 ml-px items-center"
+              className="ms-px -mt-2 items-center"
             >
               <Checkbox
                 id="password-login-remember-me"
