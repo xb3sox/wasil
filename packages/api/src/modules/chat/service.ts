@@ -336,6 +336,14 @@ export async function getEnrichedConversationMessages(input: {
     }
   }
 
+  return enrichConversationMessages(msgs, input);
+}
+
+/** Attaches citation sources and attachments to already-loaded messages. */
+export async function enrichConversationMessages(
+  msgs: (typeof message.$inferSelect)[],
+  input: { conversationId: string; workspaceId?: string },
+) {
   const messageIds = msgs.map((m) => m.id);
   const sourcesByMessageId = new Map<string, EnrichedCitationSource[]>();
   const attachmentsByMessageId = new Map<string, EnrichedMessageAttachment[]>();

@@ -1,0 +1,393 @@
+import { Hono } from "hono";
+import * as z from "zod";
+
+import { MemberRole } from "@workspace/auth";
+import {
+  conversationChannelEnum,
+  conversationHandlingModeEnum,
+  conversationPriorityEnum,
+  conversationStatusEnum,
+} from "@workspace/db/schema";
+
+import {
+  enforceAuth,
+  enforceMembership,
+  enforceVerifiedUserOnWrites,
+  validate,
+} from "../../middleware";
+import { extractRequestAuditMeta } from "../audit/service";
+import {
+  addConversationLabel,
+  addInternalNote,
+  applyHandoffAction,
+  assignConversation,
+  createCannedResponse,
+  createLabel,
+  deleteCannedResponse,
+  deleteLabel,
+  getConversation,
+  listConversationMessages,
+  listCannedResponses,
+  listConversations,
+  listLabels,
+  listNotifications,
+  markConversationRead,
+  markNotificationsRead,
+  removeConversationLabel,
+  sendStaffReply,
+  updateCannedResponse,
+  updateConversationFlags,
+  updateLabel,
+} from "./service";
+
+import type { InboxActor } from "./service";
+import type { User } from "@workspace/auth";
+import type { Context, Next } from "hono";
+
+const id = z.string().trim().min(1).max(128);
+
+const listConversationsQuerySchema = z.object({
+  status: z.enum(conversationStatusEnum.enumValues).optional(),
+  handlingMode: z.enum(conversationHandlingModeEnum.enumValues).optional(),
+  assignee: z.union([z.enum(["me", "unassigned"]), id]).optional(),
+  labelId: id.optional(),
+  channel: z.enum(conversationChannelEnum.enumValues).optional(),
+  agentId: id.optional(),
+  unread: z.stringbool().optional(),
+  q: z.string().trim().min(1).max(120).optional(),
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+const listMessagesQuerySchema = z.object({
+  cursor: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+const messageBodySchema = z.object({
+  content: z.string().trim().min(1).max(4000),
+});
+
+const assignBodySchema = z.object({ userId: id.nullable() });
+
+const flagsBodySchema = z
+  .object({
+    pinned: z.boolean().optional(),
+    priority: z.enum(conversationPriorityEnum.enumValues).optional(),
+  })
+  .refine((v) => v.pinned !== undefined || v.priority !== undefined, {
+    message: "Nothing to update",
+  });
+
+const labelColor = z
+  .string()
+  .regex(/^(primary|destructive|warning|success|chart-[1-5])$/);
+
+const createLabelSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+  color: labelColor.optional(),
+});
+
+const updateLabelSchema = createLabelSchema
+  .partial()
+  .refine((v) => v.name !== undefined || v.color !== undefined, {
+    message: "Nothing to update",
+  });
+
+const createCannedSchema = z.object({
+  title: z.string().trim().min(1).max(100),
+  body: z.string().trim().min(1).max(4000),
+});
+
+const updateCannedSchema = createCannedSchema
+  .partial()
+  .refine((v) => v.title !== undefined || v.body !== undefined, {
+    message: "Nothing to update",
+  });
+
+const listNotificationsQuerySchema = z.object({
+  unread: z.stringbool().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+/** Any workspace member works the inbox; admins manage workspace labels. */
+const member =
+  (role: MemberRole = MemberRole.MEMBER) =>
+  <P extends string>(
+    c: Context<{ Variables: { user: User } }, P>,
+    next: Next,
+  ) =>
+    enforceMembership({ organizationId: c.req.param("id") ?? "", role })(
+      c,
+      next,
+    );
+
+function actorOf(c: Context<{ Variables: { user: User } }>): InboxActor {
+  return {
+    workspaceId: c.req.param("id") ?? "",
+    userId: c.var.user.id,
+    ...extractRequestAuditMeta(c),
+  };
+}
+
+const conversationPath = "/conversations/:conversationId";
+
+export const inboxRouter = new Hono<{ Variables: { user: User } }>()
+  .use(enforceAuth, enforceVerifiedUserOnWrites)
+  .get(
+    "/conversations",
+    member(),
+    validate("query", listConversationsQuerySchema),
+    async (c) => {
+      const { unread, ...query } = c.req.valid("query");
+      return c.json(
+        await listConversations({
+          ...query,
+          unreadOnly: unread,
+          workspaceId: c.req.param("id") ?? "",
+          userId: c.var.user.id,
+        }),
+      );
+    },
+  )
+  .get(conversationPath, member(), async (c) =>
+    c.json({
+      conversation: await getConversation(
+        c.req.param("id") ?? "",
+        c.req.param("conversationId"),
+      ),
+    }),
+  )
+  .get(
+    `${conversationPath}/messages`,
+    member(),
+    validate("query", listMessagesQuerySchema),
+    async (c) =>
+      c.json(
+        await listConversationMessages({
+          workspaceId: c.req.param("id") ?? "",
+          conversationId: c.req.param("conversationId"),
+          ...c.req.valid("query"),
+        }),
+      ),
+  )
+  .post(
+    `${conversationPath}/messages`,
+    member(),
+    validate("json", messageBodySchema),
+    async (c) =>
+      c.json(
+        {
+          message: await sendStaffReply(
+            actorOf(c),
+            c.req.param("conversationId"),
+            c.req.valid("json").content,
+          ),
+        },
+        201,
+      ),
+  )
+  .post(
+    `${conversationPath}/notes`,
+    member(),
+    validate("json", messageBodySchema),
+    async (c) =>
+      c.json(
+        {
+          message: await addInternalNote(
+            actorOf(c),
+            c.req.param("conversationId"),
+            c.req.valid("json").content,
+          ),
+        },
+        201,
+      ),
+  )
+  .post(`${conversationPath}/read`, member(), async (c) => {
+    await markConversationRead(
+      c.req.param("id") ?? "",
+      c.req.param("conversationId"),
+    );
+    return c.json({ success: true });
+  })
+  .post(`${conversationPath}/takeover`, member(), async (c) =>
+    c.json({
+      conversation: await applyHandoffAction(
+        actorOf(c),
+        c.req.param("conversationId"),
+        "takeover",
+      ),
+    }),
+  )
+  .post(`${conversationPath}/resume-ai`, member(), async (c) =>
+    c.json({
+      conversation: await applyHandoffAction(
+        actorOf(c),
+        c.req.param("conversationId"),
+        "resume_ai",
+      ),
+    }),
+  )
+  .post(`${conversationPath}/resolve`, member(), async (c) =>
+    c.json({
+      conversation: await applyHandoffAction(
+        actorOf(c),
+        c.req.param("conversationId"),
+        "close",
+      ),
+    }),
+  )
+  .post(`${conversationPath}/reopen`, member(), async (c) =>
+    c.json({
+      conversation: await applyHandoffAction(
+        actorOf(c),
+        c.req.param("conversationId"),
+        "reopen",
+      ),
+    }),
+  )
+  .post(
+    `${conversationPath}/assign`,
+    member(),
+    validate("json", assignBodySchema),
+    async (c) =>
+      c.json({
+        conversation: await assignConversation(
+          actorOf(c),
+          c.req.param("conversationId"),
+          c.req.valid("json").userId,
+        ),
+      }),
+  )
+  .patch(
+    conversationPath,
+    member(),
+    validate("json", flagsBodySchema),
+    async (c) =>
+      c.json({
+        conversation: await updateConversationFlags(
+          actorOf(c),
+          c.req.param("conversationId"),
+          c.req.valid("json"),
+        ),
+      }),
+  )
+  .post(
+    `${conversationPath}/labels`,
+    member(),
+    validate("json", z.object({ labelId: id })),
+    async (c) =>
+      c.json({
+        conversation: await addConversationLabel(
+          actorOf(c),
+          c.req.param("conversationId"),
+          c.req.valid("json").labelId,
+        ),
+      }),
+  )
+  .delete(`${conversationPath}/labels/:labelId`, member(), async (c) =>
+    c.json({
+      conversation: await removeConversationLabel(
+        actorOf(c),
+        c.req.param("conversationId"),
+        c.req.param("labelId"),
+      ),
+    }),
+  )
+  .get("/labels", member(), async (c) =>
+    c.json({ labels: await listLabels(c.req.param("id") ?? "") }),
+  )
+  .post(
+    "/labels",
+    member(MemberRole.ADMIN),
+    validate("json", createLabelSchema),
+    async (c) =>
+      c.json(
+        { label: await createLabel(actorOf(c), c.req.valid("json")) },
+        201,
+      ),
+  )
+  .patch(
+    "/labels/:labelId",
+    member(MemberRole.ADMIN),
+    validate("json", updateLabelSchema),
+    async (c) =>
+      c.json({
+        label: await updateLabel(
+          actorOf(c),
+          c.req.param("labelId"),
+          c.req.valid("json"),
+        ),
+      }),
+  )
+  .delete("/labels/:labelId", member(MemberRole.ADMIN), async (c) => {
+    await deleteLabel(actorOf(c), c.req.param("labelId"));
+    return c.json({ success: true });
+  })
+  .get("/canned-responses", member(), async (c) =>
+    c.json({
+      cannedResponses: await listCannedResponses(c.req.param("id") ?? ""),
+    }),
+  )
+  .post(
+    "/canned-responses",
+    member(MemberRole.ADMIN),
+    validate("json", createCannedSchema),
+    async (c) =>
+      c.json(
+        {
+          cannedResponse: await createCannedResponse(
+            actorOf(c),
+            c.req.valid("json"),
+          ),
+        },
+        201,
+      ),
+  )
+  .patch(
+    "/canned-responses/:cannedResponseId",
+    member(MemberRole.ADMIN),
+    validate("json", updateCannedSchema),
+    async (c) =>
+      c.json({
+        cannedResponse: await updateCannedResponse(
+          actorOf(c),
+          c.req.param("cannedResponseId"),
+          c.req.valid("json"),
+        ),
+      }),
+  )
+  .delete(
+    "/canned-responses/:cannedResponseId",
+    member(MemberRole.ADMIN),
+    async (c) => {
+      await deleteCannedResponse(actorOf(c), c.req.param("cannedResponseId"));
+      return c.json({ success: true });
+    },
+  )
+  .get(
+    "/notifications",
+    member(),
+    validate("query", listNotificationsQuerySchema),
+    async (c) => {
+      const { unread, limit } = c.req.valid("query");
+      return c.json({
+        notifications: await listNotifications({
+          workspaceId: c.req.param("id") ?? "",
+          unreadOnly: unread,
+          limit,
+        }),
+      });
+    },
+  )
+  .post("/notifications/read", member(), async (c) =>
+    c.json(await markNotificationsRead(c.req.param("id") ?? "")),
+  )
+  .post("/notifications/:notificationId/read", member(), async (c) =>
+    c.json(
+      await markNotificationsRead(
+        c.req.param("id") ?? "",
+        c.req.param("notificationId"),
+      ),
+    ),
+  );

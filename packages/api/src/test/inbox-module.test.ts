@@ -1,0 +1,809 @@
+/**
+ * Issue #55: inbox module. Real HTTP calls through `appRouter` with Better
+ * Auth sessions, so membership, the verified-user gate and tenant scoping are
+ * exercised exactly as in production.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { auth } from "@workspace/auth/server";
+import { and, eq, inArray } from "@workspace/db";
+import {
+  agent,
+  auditEvent,
+  contact,
+  conversation,
+  conversationLabel,
+  cannedResponse,
+  label,
+  message,
+  notification,
+  organization,
+  user,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { appRouter } from "../index";
+import {
+  getEnrichedConversationMessages,
+  loadStoredChatHistory,
+} from "../modules/chat/service";
+import { recordVisitorMessage } from "../modules/escalation/handoff";
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const userIds: string[] = [];
+const orgIds: string[] = [];
+
+interface Actor {
+  id: string;
+  cookie: string;
+}
+
+async function signIn(label: string, verified = true): Promise<Actor> {
+  const email = `inbox-${label}-${RUN_ID}@example.com`;
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: label },
+  });
+  userIds.push(signUp.user.id);
+  await db
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, signUp.user.id));
+  const res = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  if (!verified) {
+    await db
+      .update(user)
+      .set({ emailVerified: false })
+      .where(eq(user.id, signUp.user.id));
+  }
+  const cookie = res.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .filter((entry) => !entry?.includes("session_data"))
+    .join("; ");
+  return { id: signUp.user.id, cookie };
+}
+
+function call(
+  actor: Actor,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Response> {
+  return Promise.resolve(
+    appRouter.request(`${ORIGIN}${path}`, {
+      method,
+      headers: {
+        cookie: actor.cookie,
+        origin: ORIGIN,
+        "content-type": "application/json",
+      },
+      body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
+    }),
+  );
+}
+
+async function json<T = Record<string, unknown>>(
+  res: Response | Promise<Response>,
+  status: number,
+): Promise<T> {
+  const r = await res;
+  const text = await r.text();
+  expect({ status: r.status, text }).toMatchObject({ status });
+  return JSON.parse(text) as T;
+}
+
+async function createOrg(owner: Actor, slug: string): Promise<string> {
+  const res = await call(owner, "POST", "/api/auth/organization/create", {
+    name: slug,
+    slug,
+  });
+  const { id } = await json<{ id: string }>(res, 200);
+  orgIds.push(id);
+  return id;
+}
+
+const inbox = (orgId: string) => `/api/organizations/${orgId}/inbox`;
+
+interface Summary {
+  id: string;
+  status: string;
+  handlingMode: string;
+  pinned: boolean;
+  priority: string;
+  unreadCount: number;
+  assignee: { id: string } | null;
+  contact: { name: string | null } | null;
+  lastMessage: { content: string; senderType: string } | null;
+  labels: { id: string; name: string }[];
+}
+
+let ownerA: Actor;
+let staffA: Actor;
+let unverifiedA: Actor;
+let outsider: Actor;
+let ownerB: Actor;
+let orgA: string;
+let orgB: string;
+let agentA: string;
+let agentB: string;
+
+async function seedConversation(
+  workspaceId: string,
+  values: Partial<typeof conversation.$inferInsert> & {
+    contactName?: string;
+    contactEmail?: string;
+    lastText?: string;
+  } = {},
+) {
+  const { contactName, contactEmail, lastText, ...rest } = values;
+  let contactId: string | undefined;
+  if (contactName || contactEmail) {
+    const [c] = await db
+      .insert(contact)
+      .values({ workspaceId, name: contactName, email: contactEmail })
+      .returning();
+    contactId = c!.id;
+  }
+  const status = rest.status ?? "active";
+  const [row] = await db
+    .insert(conversation)
+    .values({
+      workspaceId,
+      agentId: workspaceId === orgA ? agentA : agentB,
+      visitorId: `vis-${crypto.randomUUID().slice(0, 8)}`,
+      channel: "widget",
+      handlingMode: status === "active" || status === "closed" ? "ai" : "human",
+      contactId,
+      ...rest,
+    })
+    .returning();
+  if (lastText) {
+    await db.insert(message).values({
+      conversationId: row!.id,
+      senderType: "visitor",
+      content: lastText,
+    });
+  }
+  return row!;
+}
+
+async function auditActions(workspaceId: string, resourceId: string) {
+  const rows = await db
+    .select({ action: auditEvent.action })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.workspaceId, workspaceId),
+        eq(auditEvent.resourceId, resourceId),
+      ),
+    );
+  return rows.map((r) => r.action);
+}
+
+describe("Issue #55: inbox module", () => {
+  beforeAll(async () => {
+    [ownerA, staffA, unverifiedA, outsider, ownerB] = await Promise.all([
+      signIn("owner-a"),
+      signIn("staff-a"),
+      signIn("unverified-a", false),
+      signIn("outsider"),
+      signIn("owner-b"),
+    ]);
+    orgA = await createOrg(ownerA, `inbox-a-${RUN_ID}`);
+    orgB = await createOrg(ownerB, `inbox-b-${RUN_ID}`);
+    for (const m of [staffA, unverifiedA]) {
+      await auth.api.addMember({
+        body: { userId: m.id, organizationId: orgA, role: "member" },
+      });
+    }
+    const agents = await db
+      .insert(agent)
+      .values([
+        { workspaceId: orgA, name: "A", slug: "inbox-a" },
+        { workspaceId: orgB, name: "B", slug: "inbox-b" },
+      ])
+      .returning();
+    agentA = agents[0]!.id;
+    agentB = agents[1]!.id;
+  }, 60_000);
+
+  afterAll(async () => {
+    if (orgIds.length) {
+      await db.delete(organization).where(inArray(organization.id, orgIds));
+    }
+    if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
+  });
+
+  it("isolates tenants on every route family", async () => {
+    const conv = await seedConversation(orgA);
+    const [labelA] = await db
+      .insert(label)
+      .values({ workspaceId: orgA, name: `iso-${RUN_ID}` })
+      .returning();
+    const [cannedA] = await db
+      .insert(cannedResponse)
+      .values({ workspaceId: orgA, title: "Greeting", body: "Hello!" })
+      .returning();
+    const [notificationA] = await db
+      .insert(notification)
+      .values({ workspaceId: orgA, type: "escalation", title: "Handoff" })
+      .returning();
+    const c = `/conversations/${conv.id}`;
+    const routes: [string, string, unknown?][] = [
+      ["GET", "/conversations"],
+      ["GET", c],
+      ["PATCH", c, { pinned: true }],
+      ["GET", `${c}/messages`],
+      ["POST", `${c}/messages`, { content: "hi" }],
+      ["POST", `${c}/notes`, { content: "note" }],
+      ["POST", `${c}/read`],
+      ["POST", `${c}/takeover`],
+      ["POST", `${c}/resume-ai`],
+      ["POST", `${c}/resolve`],
+      ["POST", `${c}/reopen`],
+      ["POST", `${c}/assign`, { userId: null }],
+      ["POST", `${c}/labels`, { labelId: labelA!.id }],
+      ["DELETE", `${c}/labels/${labelA!.id}`],
+      ["GET", "/labels"],
+      ["POST", "/labels", { name: "x" }],
+      ["PATCH", `/labels/${labelA!.id}`, { name: "y" }],
+      ["DELETE", `/labels/${labelA!.id}`],
+      ["GET", "/canned-responses"],
+      ["POST", "/canned-responses", { title: "t", body: "b" }],
+      ["PATCH", `/canned-responses/${cannedA!.id}`, { body: "x" }],
+      ["DELETE", `/canned-responses/${cannedA!.id}`],
+      ["GET", "/notifications"],
+      ["POST", "/notifications/read"],
+      ["POST", `/notifications/${notificationA!.id}/read`],
+    ];
+
+    for (const [method, path, body] of routes) {
+      // Not a member of org A: forbidden before any lookup.
+      for (const actor of [ownerB, outsider]) {
+        const res = await call(actor, method, `${inbox(orgA)}${path}`, body);
+        expect({ method, path, status: res.status }).toEqual({
+          method,
+          path,
+          status: 403,
+        });
+      }
+      // Member of org B addressing org A ids through org B: not found.
+      const collection = [
+        "/conversations",
+        "/labels",
+        "/canned-responses",
+        "/notifications",
+        "/notifications/read",
+      ];
+      if (collection.includes(path)) continue;
+      const res = await call(ownerB, method, `${inbox(orgB)}${path}`, body);
+      expect({ method, path, status: res.status }).toEqual({
+        method,
+        path,
+        status: 404,
+      });
+    }
+
+    const list = await json<{ conversations: Summary[] }>(
+      call(ownerB, "GET", `${inbox(orgB)}/conversations`),
+      200,
+    );
+    expect(list.conversations.map((r) => r.id)).not.toContain(conv.id);
+    const [after] = await db
+      .select()
+      .from(conversation)
+      .where(eq(conversation.id, conv.id));
+    expect(after).toMatchObject({ status: "active", pinned: false });
+    expect(await auditActions(orgB, conv.id)).toEqual([]);
+    // Org B's "mark all read" never touches org A's notifications.
+    await json(call(ownerB, "POST", `${inbox(orgB)}/notifications/read`), 200);
+    const [stillUnread] = await db
+      .select()
+      .from(notification)
+      .where(eq(notification.id, notificationA!.id));
+    expect(stillUnread?.readAt).toBeNull();
+  }, 60_000);
+
+  it("blocks unverified members on writes but keeps their reads", async () => {
+    const conv = await seedConversation(orgA, { status: "waiting" });
+    const c = `${inbox(orgA)}/conversations/${conv.id}`;
+    await json(call(unverifiedA, "GET", `${inbox(orgA)}/conversations`), 200);
+    await json(call(unverifiedA, "GET", c), 200);
+    for (const [method, path, body] of [
+      ["POST", `${c}/takeover`],
+      ["POST", `${c}/messages`, { content: "hi" }],
+      ["POST", `${c}/notes`, { content: "n" }],
+      ["POST", `${c}/assign`, { userId: unverifiedA.id }],
+      ["POST", `${c}/read`],
+      ["PATCH", c, { priority: "high" }],
+    ] as const) {
+      const res = await call(unverifiedA, method, path, body);
+      expect({ path, status: res.status }).toEqual({ path, status: 403 });
+    }
+    // Members cannot manage workspace labels; admins and owners can.
+    const res = await call(staffA, "POST", `${inbox(orgA)}/labels`, {
+      name: `member-${RUN_ID}`,
+    });
+    expect(res.status).toBe(403);
+    const [row] = await db
+      .select()
+      .from(conversation)
+      .where(eq(conversation.id, conv.id));
+    expect(row).toMatchObject({ status: "waiting", assignedUserId: null });
+  }, 30_000);
+
+  it("filters, sorts pinned-first and paginates without gaps or overlap", async () => {
+    const [vip] = await db
+      .insert(label)
+      .values({ workspaceId: orgB, name: "vip" })
+      .returning();
+    const tie = new Date("2026-01-01T10:00:00.000Z");
+    const seeded = [
+      await seedConversation(orgB, {
+        lastMessageAt: new Date("2026-01-01T09:00:00Z"),
+        pinned: true,
+        contactName: "Pinned Person",
+      }),
+      await seedConversation(orgB, {
+        id: `tie-${RUN_ID}-a`,
+        lastMessageAt: tie,
+        status: "waiting",
+        unreadCount: 3,
+        contactEmail: "needle@example.com",
+      }),
+      await seedConversation(orgB, {
+        id: `tie-${RUN_ID}-b`,
+        lastMessageAt: tie,
+        status: "human_handling",
+        assignedUserId: ownerB.id,
+        lastText: "my order is late",
+      }),
+      await seedConversation(orgB, {
+        id: `tie-${RUN_ID}-c`,
+        lastMessageAt: tie,
+        channel: "whatsapp",
+      }),
+      await seedConversation(orgB, {
+        lastMessageAt: new Date("2026-01-01T08:00:00Z"),
+        status: "closed",
+      }),
+    ];
+    const playground = await seedConversation(orgB, {
+      channel: "playground",
+    });
+    const [pinned, waiting, mine, whatsapp, closed] = seeded;
+    await db.insert(conversationLabel).values({
+      conversationId: whatsapp!.id,
+      labelId: vip!.id,
+      workspaceId: orgB,
+    });
+
+    const list = async (query: string) =>
+      (
+        await json<{ conversations: Summary[]; nextCursor: string | null }>(
+          call(ownerB, "GET", `${inbox(orgB)}/conversations?${query}`),
+          200,
+        )
+      ).conversations.map((r) => r.id);
+
+    const all = await list("limit=100");
+    expect(all).not.toContain(playground.id);
+    expect(all[0]).toBe(pinned!.id);
+    // Equal last_message_at: the id tiebreak (desc) decides.
+    const tied = [whatsapp, mine, waiting].map((r) => r!.id);
+    expect(all).toEqual([pinned!.id, ...tied, closed!.id]);
+    expect(await list("channel=playground")).toEqual([playground.id]);
+
+    expect(await list("status=waiting")).toEqual([waiting!.id]);
+    expect(await list("handlingMode=human")).toEqual(
+      tied.filter((id) => id !== whatsapp!.id),
+    );
+    expect(await list("assignee=me")).toEqual([mine!.id]);
+    expect(await list(`assignee=${ownerB.id}`)).toEqual([mine!.id]);
+    expect(await list("assignee=unassigned")).not.toContain(mine!.id);
+    expect(await list(`labelId=${vip!.id}`)).toEqual([whatsapp!.id]);
+    expect(await list("channel=whatsapp")).toEqual([whatsapp!.id]);
+    expect(await list(`agentId=${agentB}`)).toHaveLength(all.length);
+    expect(await list(`agentId=${agentA}`)).toEqual([]);
+    expect(await list("unread=true")).toEqual([waiting!.id]);
+    expect(await list("q=needle")).toEqual([waiting!.id]);
+    expect(await list("q=pinned%20person")).toEqual([pinned!.id]);
+    expect(await list("q=order%20is%20late")).toEqual([mine!.id]);
+    expect(await list("q=%25")).toEqual([]);
+
+    const detail = await json<{ conversation: Summary }>(
+      call(ownerB, "GET", `${inbox(orgB)}/conversations/${whatsapp!.id}`),
+      200,
+    );
+    expect(detail.conversation.labels.map((l) => l.name)).toEqual(["vip"]);
+    const mineRow = (
+      await json<{ conversations: Summary[] }>(
+        call(ownerB, "GET", `${inbox(orgB)}/conversations?assignee=me`),
+        200,
+      )
+    ).conversations[0];
+    expect(mineRow?.lastMessage).toEqual({
+      content: "my order is late",
+      senderType: "visitor",
+    });
+    expect(mineRow?.assignee?.id).toBe(ownerB.id);
+
+    // Walk every page of two; the union must equal the full list, in order.
+    const walked: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { conversations: Summary[]; nextCursor: string | null } =
+        await json(
+          call(
+            ownerB,
+            "GET",
+            `${inbox(orgB)}/conversations?limit=2${cursor ? `&cursor=${cursor}` : ""}`,
+          ),
+          200,
+        );
+      walked.push(...page.conversations.map((r) => r.id));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(walked).toEqual(all);
+
+    await json(
+      call(ownerB, "GET", `${inbox(orgB)}/conversations?cursor=garbage`),
+      422,
+    );
+  }, 60_000);
+
+  it("runs takeover, reply, assign, resume and resolve through the state machine", async () => {
+    const base = (id: string) => `${inbox(orgA)}/conversations/${id}`;
+    const conv = await seedConversation(orgA, { unreadCount: 2 });
+
+    // AI-handled and not taken over: replying is a conflict, nothing stored.
+    await json(
+      call(staffA, "POST", `${base(conv.id)}/messages`, { content: "hi" }),
+      409,
+    );
+    expect(
+      await db
+        .select()
+        .from(message)
+        .where(eq(message.conversationId, conv.id)),
+    ).toHaveLength(0);
+
+    const taken = await json<{ conversation: Summary }>(
+      call(staffA, "POST", `${base(conv.id)}/takeover`),
+      200,
+    );
+    expect(taken.conversation).toMatchObject({
+      status: "human_handling",
+      handlingMode: "human",
+      assignee: { id: staffA.id },
+    });
+    await json(call(ownerA, "POST", `${base(conv.id)}/takeover`), 409);
+
+    const reply = await json<{
+      message: {
+        senderType: string;
+        senderRef: string;
+        deliveryStatus: string;
+      };
+    }>(
+      call(staffA, "POST", `${base(conv.id)}/messages`, {
+        content: "Hello, I can help.",
+      }),
+      201,
+    );
+    expect(reply.message).toMatchObject({
+      senderType: "human",
+      senderRef: staffA.id,
+      deliveryStatus: "sent",
+    });
+    // The widget read serves the stored staff reply to the visitor.
+    const visitorView = await getEnrichedConversationMessages({
+      conversationId: conv.id,
+      workspaceId: orgA,
+    });
+    expect(visitorView.map((m) => m.content)).toContain("Hello, I can help.");
+
+    // Assignment: verified members only.
+    await json(
+      call(staffA, "POST", `${base(conv.id)}/assign`, { userId: outsider.id }),
+      422,
+    );
+    await json(
+      call(staffA, "POST", `${base(conv.id)}/assign`, {
+        userId: unverifiedA.id,
+      }),
+      422,
+    );
+    await json(
+      call(staffA, "POST", `${base(conv.id)}/assign`, { userId: ownerB.id }),
+      422,
+    );
+    const assigned = await json<{ conversation: Summary }>(
+      call(staffA, "POST", `${base(conv.id)}/assign`, { userId: ownerA.id }),
+      200,
+    );
+    expect(assigned.conversation.assignee?.id).toBe(ownerA.id);
+
+    const flagged = await json<{ conversation: Summary }>(
+      call(staffA, "PATCH", base(conv.id), {
+        pinned: true,
+        priority: "urgent",
+      }),
+      200,
+    );
+    expect(flagged.conversation).toMatchObject({
+      pinned: true,
+      priority: "urgent",
+    });
+
+    await json(call(staffA, "POST", `${base(conv.id)}/read`), 200);
+    const read = await json<{ conversation: Summary }>(
+      call(staffA, "GET", base(conv.id)),
+      200,
+    );
+    expect(read.conversation.unreadCount).toBe(0);
+
+    const resumed = await json<{ conversation: Summary }>(
+      call(staffA, "POST", `${base(conv.id)}/resume-ai`),
+      200,
+    );
+    expect(resumed.conversation).toMatchObject({
+      status: "active",
+      handlingMode: "ai",
+    });
+    // The next visitor message is answered by the AI again.
+    const next = await recordVisitorMessage({
+      workspaceId: orgA,
+      conversationId: conv.id,
+      content: "one more question",
+    });
+    expect(next.aiAnswers).toBe(true);
+
+    await json(
+      call(staffA, "POST", `${base(conv.id)}/messages`, { content: "late" }),
+      409,
+    );
+    const resolved = await json<{ conversation: Summary }>(
+      call(staffA, "POST", `${base(conv.id)}/resolve`),
+      200,
+    );
+    expect(resolved.conversation.status).toBe("closed");
+    await json(call(staffA, "POST", `${base(conv.id)}/resolve`), 409);
+    const reopened = await json<{ conversation: Summary }>(
+      call(staffA, "POST", `${base(conv.id)}/reopen`),
+      200,
+    );
+    expect(reopened.conversation.status).toBe("active");
+
+    expect(await auditActions(orgA, conv.id)).toEqual(
+      expect.arrayContaining([
+        "conversation.takeover",
+        "conversation.reply",
+        "conversation.assign",
+        "conversation.update",
+        "conversation.resume_ai",
+        "conversation.close",
+        "conversation.reopen",
+      ]),
+    );
+  }, 60_000);
+
+  it("auto-takes over a waiting conversation on reply; external channels stay pending", async () => {
+    const waiting = await seedConversation(orgA, {
+      status: "waiting",
+      channel: "whatsapp",
+    });
+    const reply = await json<{ message: { deliveryStatus: string } }>(
+      call(
+        staffA,
+        "POST",
+        `${inbox(orgA)}/conversations/${waiting.id}/messages`,
+        { content: "On it" },
+      ),
+      201,
+    );
+    expect(reply.message.deliveryStatus).toBe("pending");
+    const [row] = await db
+      .select()
+      .from(conversation)
+      .where(eq(conversation.id, waiting.id));
+    expect(row).toMatchObject({
+      status: "human_handling",
+      handlingMode: "human",
+      assignedUserId: staffA.id,
+    });
+    expect(await auditActions(orgA, waiting.id)).toEqual(
+      expect.arrayContaining(["conversation.takeover", "conversation.reply"]),
+    );
+  }, 30_000);
+
+  it("keeps notes out of the visitor read and model history; pages staff messages", async () => {
+    const conv = await seedConversation(orgA, { status: "human_handling" });
+    for (let i = 0; i < 5; i++) {
+      await db.insert(message).values({
+        conversationId: conv.id,
+        senderType: i % 2 ? "agent" : "visitor",
+        content: `turn ${i}`,
+      });
+    }
+    await json(
+      call(staffA, "POST", `${inbox(orgA)}/conversations/${conv.id}/notes`, {
+        content: "secret internal note",
+      }),
+      201,
+    );
+
+    const visitor = await getEnrichedConversationMessages({
+      conversationId: conv.id,
+      workspaceId: orgA,
+    });
+    expect(visitor.map((m) => m.content)).not.toContain("secret internal note");
+    const history = await loadStoredChatHistory(conv.id);
+    expect(history.map((m) => m.content)).not.toContain("secret internal note");
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: {
+        messages: { content: string; senderType: string }[];
+        nextCursor: string | null;
+      } = await json(
+        call(
+          staffA,
+          "GET",
+          `${inbox(orgA)}/conversations/${conv.id}/messages?limit=2${cursor ? `&cursor=${cursor}` : ""}`,
+        ),
+        200,
+      );
+      seen.unshift(...page.messages.map((m) => m.content));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual([
+      "turn 0",
+      "turn 1",
+      "turn 2",
+      "turn 3",
+      "turn 4",
+      "secret internal note",
+    ]);
+  }, 30_000);
+
+  it("keeps label names unique per workspace and labels within the tenant", async () => {
+    const name = `Billing ${RUN_ID}`;
+    const created = await json<{ label: { id: string } }>(
+      call(ownerA, "POST", `${inbox(orgA)}/labels`, { name, color: "warning" }),
+      201,
+    );
+    await json(call(ownerA, "POST", `${inbox(orgA)}/labels`, { name }), 409);
+    await json(call(ownerB, "POST", `${inbox(orgB)}/labels`, { name }), 201);
+    const other = await json<{ label: { id: string } }>(
+      call(ownerA, "POST", `${inbox(orgA)}/labels`, { name: `${name} 2` }),
+      201,
+    );
+    await json(
+      call(ownerA, "PATCH", `${inbox(orgA)}/labels/${other.label.id}`, {
+        name,
+      }),
+      409,
+    );
+
+    const conv = await seedConversation(orgA);
+    const path = `${inbox(orgA)}/conversations/${conv.id}/labels`;
+    const added = await json<{ conversation: Summary }>(
+      call(staffA, "POST", path, { labelId: created.label.id }),
+      200,
+    );
+    expect(added.conversation.labels.map((l) => l.id)).toEqual([
+      created.label.id,
+    ]);
+    // A label of another workspace cannot be attached.
+    const [labelB] = await db
+      .select()
+      .from(label)
+      .where(and(eq(label.workspaceId, orgB), eq(label.name, name)));
+    await json(call(staffA, "POST", path, { labelId: labelB!.id }), 404);
+
+    const removed = await json<{ conversation: Summary }>(
+      call(staffA, "DELETE", `${path}/${created.label.id}`),
+      200,
+    );
+    expect(removed.conversation.labels).toEqual([]);
+    await json(
+      call(ownerA, "DELETE", `${inbox(orgA)}/labels/${created.label.id}`),
+      200,
+    );
+    await json(
+      call(ownerA, "DELETE", `${inbox(orgA)}/labels/${created.label.id}`),
+      404,
+    );
+  }, 30_000);
+
+  it("keeps canned response titles unique per workspace", async () => {
+    const path = `${inbox(orgA)}/canned-responses`;
+    const title = `Refund ${RUN_ID}`;
+    const created = await json<{ cannedResponse: { id: string } }>(
+      call(ownerA, "POST", path, { title, body: "We refunded you." }),
+      201,
+    );
+    await json(call(ownerA, "POST", path, { title, body: "dup" }), 409);
+    await json(
+      call(ownerB, "POST", `${inbox(orgB)}/canned-responses`, {
+        title,
+        body: "other tenant",
+      }),
+      201,
+    );
+    await json(
+      call(staffA, "POST", path, { title: `${title} m`, body: "b" }),
+      403,
+    );
+    const second = await json<{ cannedResponse: { id: string } }>(
+      call(ownerA, "POST", path, { title: `${title} 2`, body: "b" }),
+      201,
+    );
+    await json(
+      call(ownerA, "PATCH", `${path}/${second.cannedResponse.id}`, { title }),
+      409,
+    );
+    const updated = await json<{ cannedResponse: { body: string } }>(
+      call(ownerA, "PATCH", `${path}/${created.cannedResponse.id}`, {
+        title,
+        body: "Updated body",
+      }),
+      200,
+    );
+    expect(updated.cannedResponse.body).toBe("Updated body");
+    const list = await json<{ cannedResponses: { title: string }[] }>(
+      call(staffA, "GET", path),
+      200,
+    );
+    expect(list.cannedResponses.map((r) => r.title)).toEqual(
+      expect.arrayContaining([title, `${title} 2`]),
+    );
+    await json(
+      call(ownerA, "DELETE", `${path}/${created.cannedResponse.id}`),
+      200,
+    );
+    expect(await auditActions(orgA, created.cannedResponse.id)).toEqual(
+      expect.arrayContaining([
+        "canned_response.create",
+        "canned_response.update",
+        "canned_response.delete",
+      ]),
+    );
+  }, 30_000);
+
+  it("lists notifications and marks them read", async () => {
+    const rows = await db
+      .insert(notification)
+      .values([
+        { workspaceId: orgB, type: "lead", title: "New lead" },
+        { workspaceId: orgB, type: "escalation", title: "Handoff" },
+      ])
+      .returning();
+    const path = `${inbox(orgB)}/notifications`;
+    const unread = await json<{ notifications: { id: string }[] }>(
+      call(ownerB, "GET", `${path}?unread=true`),
+      200,
+    );
+    expect(unread.notifications.map((n) => n.id)).toEqual(
+      expect.arrayContaining(rows.map((r) => r.id)),
+    );
+    expect(
+      await json(call(ownerB, "POST", `${path}/${rows[0]!.id}/read`), 200),
+    ).toEqual({ updated: 1 });
+    await json(call(ownerB, "POST", `${path}/missing-id/read`), 404);
+    await json(call(ownerB, "POST", `${path}/read`), 200);
+    const after = await json<{ notifications: unknown[] }>(
+      call(ownerB, "GET", `${path}?unread=true`),
+      200,
+    );
+    expect(after.notifications).toEqual([]);
+  }, 30_000);
+});
