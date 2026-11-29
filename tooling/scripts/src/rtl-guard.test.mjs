@@ -60,6 +60,13 @@ test("handles selector variants, escaped quotes and rtl-looking selector values"
   ]);
 });
 
+test("JS-escaped quotes inside an arbitrary variant do not end the bracket", () => {
+  assert.deepEqual(
+    hits(String.raw`const cls = "[&[data-label=\"]:pl-4\"]]:ps-4";`),
+    [],
+  );
+});
+
 test("ignores logical utilities and unrelated words", () => {
   for (const line of [
     '"ps-4 pe-2 ms-auto me-1 text-start text-end border-s rounded-e start-0 end-3"',

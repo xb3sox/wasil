@@ -159,6 +159,8 @@ function SidebarProvider({
   );
 }
 
+const SidebarSideContext = React.createContext<"left" | "right" | null>(null);
+
 function Sidebar({
   side: sideProp,
   variant = "sidebar",
@@ -175,6 +177,9 @@ function Sidebar({
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
   const direction = useDirection();
   const side = sideProp ?? (direction === "rtl" ? "right" : "left");
+  // The root is an in-flow flex item that follows the inline start; push it to the end when the
+  // resolved physical side is the inline end so the spacer and the fixed panel stay on one side.
+  const atInlineEnd = (side === "right") !== (direction === "rtl");
 
   if (collapsible === "none") {
     return (
@@ -206,7 +211,9 @@ function Sidebar({
           }
           side={side}
         >
-          <div className="flex h-full w-full flex-col">{children}</div>
+          <SidebarSideContext value={side}>
+            <div className="flex h-full w-full flex-col">{children}</div>
+          </SidebarSideContext>
         </SheetContent>
       </Sheet>
     );
@@ -214,7 +221,10 @@ function Sidebar({
 
   return (
     <div
-      className="group peer text-sidebar-foreground hidden md:block"
+      className={cn(
+        "group peer text-sidebar-foreground hidden md:block",
+        atInlineEnd && "order-last",
+      )}
       data-state={state}
       data-collapsible={state === "collapsed" ? collapsible : ""}
       data-variant={variant}
@@ -253,7 +263,7 @@ function Sidebar({
           data-slot="sidebar-inner"
           className="bg-sidebar group-data-[variant=floating]:ring-sidebar-border flex size-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1"
         >
-          {children}
+          <SidebarSideContext value={side}>{children}</SidebarSideContext>
         </div>
       </div>
     </div>
@@ -318,7 +328,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
     <main
       data-slot="sidebar-inset"
       className={cn(
-        "bg-background relative flex w-[calc(100%-var(--sidebar-width))] flex-1 flex-col md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2",
+        "bg-background relative flex w-[calc(100%-var(--sidebar-width))] flex-1 flex-col md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[side=left]:ml-0 md:peer-data-[variant=inset]:peer-data-[side=right]:mr-0 md:peer-data-[variant=inset]:peer-data-[side=left]:peer-data-[state=collapsed]:ml-2 md:peer-data-[variant=inset]:peer-data-[side=right]:peer-data-[state=collapsed]:mr-2",
         className,
       )}
       {...props}
@@ -522,6 +532,9 @@ function SidebarMenuButton({
   } & VariantProps<typeof sidebarMenuButtonVariants>) {
   const { isMobile, state } = useSidebar();
   const direction = useDirection();
+  // Tooltip opens toward the content: opposite of the sidebar's resolved physical side.
+  const sidebarSide =
+    React.use(SidebarSideContext) ?? (direction === "rtl" ? "right" : "left");
   const comp = useRender({
     defaultTagName: "button",
     props: mergeProps<"button">(
@@ -553,7 +566,7 @@ function SidebarMenuButton({
     <Tooltip>
       <TooltipTrigger render={comp} />
       <TooltipContent
-        side={direction === "rtl" ? "left" : "right"}
+        side={sidebarSide === "left" ? "right" : "left"}
         align="center"
         hidden={state !== "collapsed" || isMobile}
         {...tooltip}

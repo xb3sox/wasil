@@ -30,17 +30,33 @@ const PHYSICAL = [
   /^slide-(?:in-from|out-to)-(?:left|right)(?:-|$)/,
 ];
 
-/** Index of the ] closing the [ at i (quote/escape aware), or -1. */
+/**
+ * Index of the ] closing the [ at i, or -1. Quote aware: a quote opened as \" (escaped, as inside a JS
+ * string) is closed by \", a plain quote is closed by the same plain quote and treats \q as escaped.
+ * Exotic inputs may be missed (false negative) but must never be flagged wrongly (false positive).
+ */
 function closeBracket(chars, i) {
   let depth = 0;
-  let quote = "";
+  let quote = ""; // opening quote char, "" when outside quotes
+  let escapedOpen = false;
   for (let j = i; j < chars.length; j++) {
     const c = chars[j];
-    if (c === "\\") j++;
-    else if (quote) {
-      if (c === quote) quote = "";
-    } else if (j > i && (c === "'" || c === '"')) quote = c;
-    else if (c === "[") depth++;
+    const esc = c === "\\" && (chars[j + 1] === "'" || chars[j + 1] === '"');
+    if (quote) {
+      if (escapedOpen) {
+        if (esc && chars[j + 1] === quote) {
+          j++;
+          quote = "";
+        }
+      } else if (c === "\\") j++;
+      else if (c === quote) quote = "";
+    } else if (esc) {
+      quote = chars[++j];
+      escapedOpen = true;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      escapedOpen = false;
+    } else if (c === "[") depth++;
     else if (c === "]" && --depth === 0) return j;
   }
   return -1;

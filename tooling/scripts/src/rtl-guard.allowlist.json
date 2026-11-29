@@ -238,5 +238,25 @@
     "file": "packages/ui/web/src/components/tooltip.tsx",
     "class": "data-[side=right]:-left-1",
     "reason": "Arrow offset toward the trigger follows the physical placement side"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "md:peer-data-[variant=inset]:peer-data-[side=left]:ml-0",
+    "reason": "Inset margin on the edge adjacent to the sidebar, which follows its physical side prop"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "md:peer-data-[variant=inset]:peer-data-[side=right]:mr-0",
+    "reason": "Inset margin on the edge adjacent to the sidebar, which follows its physical side prop"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "md:peer-data-[variant=inset]:peer-data-[side=left]:peer-data-[state=collapsed]:ml-2",
+    "reason": "Inset margin on the edge adjacent to the sidebar, which follows its physical side prop"
+  },
+  {
+    "file": "packages/ui/web/src/components/sidebar.tsx",
+    "class": "md:peer-data-[variant=inset]:peer-data-[side=right]:peer-data-[state=collapsed]:mr-2",
+    "reason": "Inset margin on the edge adjacent to the sidebar, which follows its physical side prop"
   }
 ]
