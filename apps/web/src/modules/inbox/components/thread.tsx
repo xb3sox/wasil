@@ -48,12 +48,7 @@ export function Thread({
   const messagesQuery = useInfiniteQuery(
     inbox.queries.messages(organizationId, conversationId),
   );
-  const {
-    action,
-    assign,
-    markRead: markReadMutation,
-    send,
-  } = useConversationActions({
+  const { action, assign, markRead, send } = useConversationActions({
     organizationId,
     conversationId,
   });
@@ -78,22 +73,6 @@ export function Thread({
   }, [messagesQuery.data]);
 
   const conversation = conversationQuery.data?.conversation;
-  const unread = conversation?.unreadCount ?? 0;
-
-  // Opening a conversation reads it, and so does a visitor message that
-  // arrives while it is open. The server counts only visitor messages after
-  // the one sent here, so a message not yet on screen stays unread, and the
-  // call is idempotent.
-  // Acknowledge only a message that is actually rendered: after a failed
-  // messages poll the list is replaced by an error while cached rows linger.
-  const messagesShown = !messagesQuery.isError && messages.length > 0;
-  const newestId = messagesShown ? messages.at(-1)?.id : undefined;
-  const { mutate: markRead } = markReadMutation;
-  useEffect(() => {
-    if (unread > 0 && newestId) {
-      markRead({ organizationId, conversationId, throughMessageId: newestId });
-    }
-  }, [unread, newestId, markRead, organizationId, conversationId]);
 
   // On a narrow screen the list is hidden once a thread opens, so focus would
   // fall back to the page. Move it to the thread title instead. On wide
@@ -236,7 +215,15 @@ export function Thread({
             ) : null}
             {messages.length === 0 ? (
               <Notice title={t("inbox.noMessages")} />
-            ) : null}
+            ) : (
+              <AcknowledgeRead
+                unread={conversation.unreadCount}
+                newestId={messages[messages.length - 1]!.id}
+                organizationId={organizationId}
+                conversationId={conversationId}
+                mutate={markRead.mutate}
+              />
+            )}
             {messages.map((message, index) => {
               const previous = messages[index - 1];
               const newDay =
@@ -304,4 +291,35 @@ function MessagesSkeleton() {
       <Skeleton className="h-10 w-2/5" />
     </div>
   );
+}
+
+/**
+ * Marks the conversation read through the newest message. It lives inside the
+ * rendered message list, so it only exists while that message is on screen:
+ * nothing can be acknowledged from cache behind an error state. The server
+ * counts only visitor messages after the id, and the call is idempotent.
+ */
+function AcknowledgeRead({
+  unread,
+  newestId,
+  organizationId,
+  conversationId,
+  mutate,
+}: {
+  unread: number;
+  newestId: string;
+  organizationId: string;
+  conversationId: string;
+  mutate: (input: {
+    organizationId: string;
+    conversationId: string;
+    throughMessageId: string;
+  }) => void;
+}) {
+  useEffect(() => {
+    if (unread > 0) {
+      mutate({ organizationId, conversationId, throughMessageId: newestId });
+    }
+  }, [unread, newestId, organizationId, conversationId, mutate]);
+  return null;
 }
