@@ -33,6 +33,15 @@ test("catches physical-direction utilities, with variants and modifiers", () => 
   ]);
 });
 
+test("handles quotes inside arbitrary variants/values", () => {
+  assert.deepEqual(hits(String.raw`"[&[data-state='open']]:pl-4"`), [
+    "[&[data-state='open']]:pl-4",
+  ]);
+  assert.deepEqual(hits(String.raw`"before:content-['right-0'] pl-2"`), [
+    "pl-2",
+  ]);
+});
+
 test("ignores logical utilities and unrelated words", () => {
   for (const line of [
     '"ps-4 pe-2 ms-auto me-1 text-start text-end border-s rounded-e start-0 end-3"',

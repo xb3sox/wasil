@@ -46,7 +46,22 @@ function baseUtility(token) {
     .replace(/!$/, "");
 }
 
-export const TOKEN = /[^\s"'`,;]+/g;
+/** Splits a line into class-like tokens; quotes/spaces inside [...] (arbitrary values/variants) stay in the token. */
+export function tokenize(line) {
+  const tokens = [];
+  let cur = "";
+  let depth = 0;
+  for (const c of line) {
+    if (c === "[") depth++;
+    else if (c === "]" && depth > 0) depth--;
+    if (depth === 0 && /[\s"'`,;]/.test(c)) {
+      if (cur) tokens.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  if (cur) tokens.push(cur);
+  return tokens;
+}
 
 /** Strips wrapper punctuation left over from JSX/JS ({cn( , )} ) without touching brackets inside a class. */
 export function cleanToken(token) {
@@ -61,7 +76,7 @@ export function cleanToken(token) {
 export function findPhysicalClasses(line) {
   const hits = [];
   if (/^\s*@utility\s/.test(line)) return hits; // utility definitions, not usages
-  for (const raw of line.match(TOKEN) ?? []) {
+  for (const raw of tokenize(line)) {
     const token = cleanToken(raw);
     if (/(^|:)(?:rtl|ltr):/.test(token)) continue; // already direction-aware
     if (PHYSICAL.some((re) => re.test(baseUtility(token)))) hits.push(token);

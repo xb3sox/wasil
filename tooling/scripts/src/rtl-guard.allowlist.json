@@ -223,5 +223,20 @@
     "file": "packages/ui/web/src/components/tooltip.tsx",
     "class": "data-[side=right]:slide-in-from-left-2",
     "reason": "Popup side is a physical placement (data-side), so the slide direction is physical"
+  },
+  {
+    "file": "packages/ui/web/src/components/navigation-menu.tsx",
+    "class": "rounded-tl-sm",
+    "reason": "Indicator arrow is rotate-45; its physical top-left corner is the visible tip in both directions"
+  },
+  {
+    "file": "packages/ui/web/src/components/tooltip.tsx",
+    "class": "data-[side=left]:-right-1",
+    "reason": "Arrow offset toward the trigger follows the physical placement side"
+  },
+  {
+    "file": "packages/ui/web/src/components/tooltip.tsx",
+    "class": "data-[side=right]:-left-1",
+    "reason": "Arrow offset toward the trigger follows the physical placement side"
   }
 ]
