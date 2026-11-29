@@ -1,41 +1,30 @@
-import {
-  Geist_Mono,
-  Geist,
-  IBM_Plex_Sans_Arabic,
-  Source_Serif_4,
-} from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans_Arabic, Inter } from "next/font/google";
 
 import { getLanguageDirection } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 
 import { appConfig } from "~/config/app";
 
-const sans = Geist({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-sans",
-});
-
-// globals.css swaps --font-sans to this on lang="ar" pages.
+// The --font-sans stack in assets/styles/globals.css orders these per locale.
 const arabic = IBM_Plex_Sans_Arabic({
-  subsets: ["arabic"],
+  subsets: ["arabic", "latin"],
   display: "swap",
   variable: "--font-arabic",
   weight: ["400", "500", "600", "700"],
 });
 
-const serif = Source_Serif_4({
+const inter = Inter({
   subsets: ["latin"],
   display: "swap",
-  variable: "--font-serif",
-  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
 });
 
-const mono = Geist_Mono({
+const mono = IBM_Plex_Mono({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-mono",
-  weight: ["300", "400", "500"],
+  weight: ["400", "500"],
+  preload: false,
 });
 
 interface BaseLayoutProps {
@@ -48,12 +37,7 @@ export const BaseLayout = ({ children, locale }: BaseLayoutProps) => {
     <html
       lang={locale}
       dir={getLanguageDirection(locale)}
-      className={cn(
-        sans.variable,
-        arabic.variable,
-        serif.variable,
-        mono.variable,
-      )}
+      className={cn(arabic.variable, inter.variable, mono.variable)}
       data-scroll-behavior="smooth"
       data-theme={appConfig.theme.color}
       suppressHydrationWarning

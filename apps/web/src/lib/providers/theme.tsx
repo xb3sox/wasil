@@ -22,6 +22,10 @@ export const useThemeConfig = create<{
     }),
     {
       name: "theme-config",
+      // v1: the colour presets and the serif font were removed; drop any
+      // stored choice so old values fall back to the wasil defaults.
+      version: 1,
+      migrate: () => ({ config: appConfig.theme }),
     },
   ),
 );
