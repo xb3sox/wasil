@@ -19,6 +19,10 @@ const loadProxy = async (cspReportOnly = false) => {
 
 const nonceOf = (csp: string | null) => /'nonce-([^']+)'/.exec(csp ?? "")?.[1];
 
+/** The `(?:ext|...)$` group of a matcher or headers() source. */
+const extensions = (source: string) =>
+  /\[\.\]\(\?:([^)]+)\)\$/.exec(source)?.[1];
+
 afterEach(() => {
   vi.doUnmock("../env.config");
 });
@@ -100,9 +104,6 @@ describe("proxy", () => {
     await loadProxy();
     const { config } = await import("./proxy");
     const { FRAME_DENY_SOURCE } = await import("~/lib/security");
-    const extensions = (source: string) =>
-      /\[\.\]\(\?:([^)]+)\)\$/.exec(source)?.[1];
-
     expect(extensions(config.matcher)).toBeTruthy();
     expect(extensions(config.matcher)).toBe(extensions(FRAME_DENY_SOURCE));
   });
