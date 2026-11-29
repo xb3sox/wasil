@@ -387,16 +387,17 @@ export async function getConversation(
 }
 
 /**
- * `lock` takes FOR NO KEY UPDATE: it serialises inbox writers but, unlike
- * FOR UPDATE, does not block the KEY SHARE lock a concurrent message insert
- * (e.g. the Chatwoot webhook, which holds the audit lock first) needs for its
- * foreign key, so the two cannot deadlock.
+ * `lock: "no key update"` serialises inbox writers but, unlike FOR UPDATE,
+ * does not block the KEY SHARE lock a concurrent message insert (e.g. the
+ * Chatwoot webhook, which holds the audit lock first) needs for its foreign
+ * key, so the two cannot deadlock. `lock: "key share"` only keeps the row
+ * from being deleted until a child row (note, label link) is written.
  */
 async function assertConversation(
   executor: AuditTx | typeof db,
   workspaceId: string,
   conversationId: string,
-  { lock = false } = {},
+  { lock }: { lock?: "no key update" | "key share" } = {},
 ) {
   const query = executor
     .select({
@@ -417,7 +418,7 @@ async function assertConversation(
       ),
     )
     .limit(1);
-  const [row] = await (lock ? query.for("no key update") : query);
+  const [row] = await (lock ? query.for(lock) : query);
   if (!row) throw notFound();
   return row;
 }
@@ -469,7 +470,7 @@ export async function markConversationRead(
       tx,
       actor.workspaceId,
       conversationId,
-      { lock: true },
+      { lock: "no key update" },
     );
     if (row.unreadCount === 0) return;
     await tx
@@ -567,7 +568,7 @@ export async function assignConversation(
       tx,
       actor.workspaceId,
       conversationId,
-      { lock: true },
+      { lock: "no key update" },
     );
     if (assigneeId) {
       await assertAssignableMember(tx, actor.workspaceId, assigneeId);
@@ -603,7 +604,7 @@ export async function updateConversationFlags(
       tx,
       actor.workspaceId,
       conversationId,
-      { lock: true },
+      { lock: "no key update" },
     );
     const changes: Partial<typeof conversation.$inferInsert> = {};
     const diff: Record<string, unknown> = {};
@@ -648,7 +649,9 @@ export async function addConversationLabel(
   labelId: string,
 ) {
   await db.transaction(async (tx) => {
-    await assertConversation(tx, actor.workspaceId, conversationId);
+    await assertConversation(tx, actor.workspaceId, conversationId, {
+      lock: "key share",
+    });
     await assertLabel(tx, actor.workspaceId, labelId);
     const inserted = await tx
       .insert(conversationLabel)
@@ -730,7 +733,7 @@ export async function sendStaffReply(
       tx,
       actor.workspaceId,
       conversationId,
-      { lock: true },
+      { lock: "no key update" },
     );
     if (row.status === "waiting") {
       await transitionConversation(
@@ -792,7 +795,9 @@ export async function addInternalNote(
   content: string,
 ) {
   return db.transaction(async (tx) => {
-    await assertConversation(tx, actor.workspaceId, conversationId);
+    await assertConversation(tx, actor.workspaceId, conversationId, {
+      lock: "key share",
+    });
     const [saved] = await tx
       .insert(message)
       .values({

@@ -616,8 +616,8 @@ describe("Issue #55: inbox module", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    let locked!: () => void;
-    const hasAuditLock = new Promise<void>((resolve) => {
+    let locked!: (pid: number) => void;
+    const hasAuditLock = new Promise<number>((resolve) => {
       locked = resolve;
     });
     // Same order as the Chatwoot webhook: audit lock, then message insert.
@@ -625,7 +625,10 @@ describe("Issue #55: inbox module", () => {
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
       );
-      locked();
+      const [self] = await tx.execute<{ pid: number }>(
+        sql`select pg_backend_pid() as pid`,
+      );
+      locked(self!.pid);
       await gate;
       await tx.insert(message).values({
         conversationId: conv.id,
@@ -633,22 +636,25 @@ describe("Issue #55: inbox module", () => {
         content: "from chatwoot",
       });
     });
-    await hasAuditLock;
+    const webhookPid = await hasAuditLock;
     const assign = assignConversation(
       { workspaceId: orgA, userId: staffA.id },
       conv.id,
       ownerA.id,
     );
-    // Wait until the assignment holds the row lock and waits on the audit lock.
-    for (let i = 0; i < 100; i++) {
+    // Wait until the assignment (holding the row lock) is blocked by the
+    // webhook transaction; only then let the webhook insert its message.
+    let blocked = false;
+    for (let i = 0; i < 250 && !blocked; i++) {
       const [row] = await db.execute<{ waiting: number }>(
-        sql`select count(*)::int as waiting from pg_locks
-            where locktype = 'advisory' and not granted`,
+        sql`select count(*)::int as waiting from pg_stat_activity
+            where ${webhookPid}::int = any(pg_blocking_pids(pid))`,
       );
-      if ((row?.waiting ?? 0) > 0) break;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      blocked = (row?.waiting ?? 0) > 0;
+      if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
     }
     release();
+    expect(blocked).toBe(true);
     await expect(Promise.all([webhook, assign])).resolves.toBeDefined();
     const [row] = await db
       .select()
