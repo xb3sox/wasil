@@ -327,6 +327,21 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
     expect(sent[0]?.content).toBe(question);
     expect(sent[2]?.content).toBe(question);
 
+    // Historical entries are opaque: a huge, malformed old assistant reply is
+    // not validated and never reaches the model.
+    const HUGE = `HUGE_HISTORY_${"z".repeat(50_000)}`;
+    const hugeHistoryRes = await postWidget({
+      messages: [
+        { role: "assistant", content: HUGE, parts: "not-an-array" },
+        { role: "user", content: question },
+      ],
+    });
+    expect(hugeHistoryRes.status).toBe(200);
+    await hugeHistoryRes.text();
+    expect(gatewayCalls.length).toBe(3);
+    expect(JSON.stringify(lastCall())).not.toContain("HUGE_HISTORY_");
+    expect(lastCall()).toEqual([{ role: "user", content: question }]);
+
     // Hosted multipart input: the aggregate text of all parts is capped.
     const filler = (n: number) => "a".repeat(n - question.length);
     const atLimitRes = await postWidget({

@@ -130,6 +130,7 @@
     "hostedEmpty": "Ask a question to get started.",
     "hostedMessageLabel": "Support message",
     "hostedMessagePlaceholder": "Write a message...",
+    "hostedMessageTooLong": "Message is too long. The limit is {{max}} characters.",
     "analyticsTitle": "Operational Analytics",
     "resolutionRate": "Resolution Rate",
     "escalationRate": "Escalation Rate",

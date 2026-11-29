@@ -81,6 +81,9 @@ const hostedAgentResponseSchema = z.object({
 type HostedAgent = z.infer<typeof hostedAgentResponseSchema>["agent"];
 type CitationSource = z.infer<typeof messageSourceSchema>;
 
+// Must match PUBLIC_MESSAGE_MAX_CHARS in packages/api chat/service.ts.
+const MAX_MESSAGE_CHARS = 4000;
+
 function resolvePrimaryColor(color?: string): string {
   return color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#2563eb";
 }
@@ -301,9 +304,12 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   );
   const isLoading = ["submitted", "streaming"].includes(status);
 
+  const isOverLimit = input.trim().length > MAX_MESSAGE_CHARS;
+
   const submit = (text: string) => {
     const value = text.trim();
-    if (!value || isLoading) return;
+    // Keep an over-limit draft editable instead of sending it.
+    if (!value || isLoading || value.length > MAX_MESSAGE_CHARS) return;
     void sendMessage({ text: value });
     setInput("");
   };
@@ -554,19 +560,30 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
+          aria-invalid={isOverLimit || undefined}
+          aria-describedby={isOverLimit ? "hosted-message-limit" : undefined}
         />
         <InputGroupAddon align="inline-end">
           <InputGroupButton
             aria-label={t("agents.sendMessage")}
             variant="default"
             size="icon-sm"
-            disabled={!input.trim() || isLoading}
+            disabled={!input.trim() || isLoading || isOverLimit}
             onClick={() => submit(input)}
           >
             <Icons.SendHorizontal className="size-4" />
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
+      {isOverLimit ? (
+        <p
+          id="hosted-message-limit"
+          role="alert"
+          className="text-destructive text-xs"
+        >
+          {t("agents.hostedMessageTooLong", { max: MAX_MESSAGE_CHARS })}
+        </p>
+      ) : null}
 
       {agent.branding?.showPoweredBy !== false ? (
         <p className="text-muted-foreground text-center text-xs">
