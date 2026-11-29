@@ -198,7 +198,11 @@ export const I18nProvider = ({
   resources?: Resource;
 }) => {
   const [i18nClient, setI18nClient] = useState<i18n | null>(() => {
-    if (client) {
+    // The module singleton is browser-only: on the server it would outlive the
+    // request and render the first locale's strings for every later locale.
+    const isBrowser = typeof window !== "undefined";
+
+    if (isBrowser && client) {
       return client;
     }
 
@@ -206,14 +210,19 @@ export const I18nProvider = ({
       return null;
     }
 
-    client = createI18nClientFromResources({
+    const instance = createI18nClientFromResources({
       locale,
       defaultLocale,
       ns,
       resources,
     });
-    z.config(getValidationLocale(client.language)());
-    return client;
+    if (isBrowser) {
+      client = instance;
+    }
+    if (isBrowser) {
+      z.config(getValidationLocale(instance.language)());
+    }
+    return instance;
   });
 
   useEffect(() => {
@@ -237,8 +246,12 @@ export const I18nProvider = ({
     return null;
   }
 
-  z.config(getValidationLocale(i18nClient.language)());
-  dayjs.locale(locale);
+  // zod/dayjs locales are process-wide; never write them from an SSR render,
+  // where overlapping requests would pick up each other's language.
+  if (typeof window !== "undefined") {
+    z.config(getValidationLocale(i18nClient.language)());
+    dayjs.locale(locale);
+  }
 
   return <I18nextProvider i18n={i18nClient}>{children}</I18nextProvider>;
 };
