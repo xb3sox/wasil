@@ -73,6 +73,8 @@ describe("proxy", () => {
     expect(chat.headers.get("content-security-policy")).toContain(
       "frame-ancestors *",
     );
+    expect(chat.headers.get("x-frame-options")).toBeNull();
+    expect(other.headers.get("x-frame-options")).toBe("DENY");
     expect(other.headers.get("content-security-policy")).toContain(
       "frame-ancestors 'none'",
     );
@@ -83,6 +85,8 @@ describe("proxy", () => {
     const res = proxy(new NextRequest("http://localhost/en"));
 
     expect(res.headers.get("content-security-policy")).toBeNull();
+    // Framing stays denied while the CSP only reports.
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
     const csp = res.headers.get("content-security-policy-report-only");
     expect(nonceOf(csp)).toBeTruthy();
     expect(
@@ -90,5 +94,16 @@ describe("proxy", () => {
         "x-middleware-request-content-security-policy-report-only",
       ),
     ).toBe(csp);
+  });
+
+  it("skips exactly the static-file paths that next.config covers", async () => {
+    await loadProxy();
+    const { config } = await import("./proxy");
+    const { FRAME_DENY_SOURCE } = await import("~/lib/security");
+    const extensions = (source: string) =>
+      /\[\.\]\(\?:([^)]+)\)\$/.exec(source)?.[1];
+
+    expect(extensions(config.matcher)).toBeTruthy();
+    expect(extensions(config.matcher)).toBe(extensions(FRAME_DENY_SOURCE));
   });
 });

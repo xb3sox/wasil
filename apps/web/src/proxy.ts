@@ -55,12 +55,17 @@ export const proxy = (request: NextRequest) => {
       }),
   });
 
-  // X-Frame-Options comes from next.config.ts (FRAME_DENY_SOURCE).
   response.headers.set(CSP_HEADER, csp);
+  // Also enforced while the CSP is Report-Only. Dotted paths, which skip the
+  // proxy, get it from next.config.ts (FRAME_DENY_SOURCE).
+  if (!embeddable) response.headers.set("X-Frame-Options", "DENY");
   return response;
 };
 
 export const config = {
-  matcher: "/((?!api|static|_next|.*[.]).*)",
+  // Static files by extension are skipped (FRAME_DENY_SOURCE covers them);
+  // any other dotted path can still render a page, so it gets the CSP.
+  matcher:
+    "/((?!api|static|_next|.*[.](?:js|css|map|json|txt|xml|webmanifest|ico|png|jpe?g|gif|svg|webp|avif|woff2?)$).*)",
   unstable_allowDynamic: ["**/node_modules/lodash*/**/*.js"],
 };

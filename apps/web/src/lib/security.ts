@@ -20,12 +20,14 @@ export const isEmbeddablePath = (
 };
 
 /**
- * `headers()` source for the static `X-Frame-Options: DENY`: every path but
- * `/api` (the API sets its own) and chat paths, which the proxy's
- * `frame-ancestors` decides. It also covers HTML the proxy never sees, such
- * as the 404 for a dotted path.
+ * `headers()` source for a static `X-Frame-Options: DENY` on what the proxy
+ * matcher skips: static-file paths (and the HTML 404 when such a file does
+ * not exist), outside `/api`, which sets its own. Keep the extension list in
+ * sync with `config.matcher` in proxy.ts; the proxy sets the header itself
+ * on everything else that is not embeddable.
  */
-export const FRAME_DENY_SOURCE = "/:path((?!api(?:/|$)|(?:[^/]+/)?chat/).*)";
+export const FRAME_DENY_SOURCE =
+  "/:path((?!api(?:/|$)).*[.](?:js|css|map|json|txt|xml|webmanifest|ico|png|jpe?g|gif|svg|webp|avif|woff2?)$)";
 
 const GOOGLE_GSI = "https://accounts.google.com/gsi/";
 
