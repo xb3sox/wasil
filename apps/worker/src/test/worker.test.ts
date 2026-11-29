@@ -55,6 +55,13 @@ async function deliveryStatusOf(messageId: string) {
   return row?.deliveryStatus;
 }
 
+async function waitFor(check: () => Promise<boolean> | boolean) {
+  const deadline = Date.now() + 10_000;
+  while (!(await check()) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
 describe("@workspace/worker Background Ingestion Worker", () => {
   beforeAll(async () => {
     await db.insert(organization).values({
@@ -452,7 +459,6 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       },
     };
 
-    const messageId = await seedWhatsAppReply("while indexing", "0772");
     const sent: string[] = [];
     const controller = new AbortController();
     const loop = startWorkerLoop({
@@ -463,16 +469,13 @@ describe("@workspace/worker Background Ingestion Worker", () => {
       whatsappDeps: recordingProvider(sent),
     });
     try {
-      const deadline = Date.now() + 10_000;
-      while (
-        (await deliveryStatusOf(messageId)) !== "sent" &&
-        Date.now() < deadline
-      ) {
-        await new Promise((r) => setTimeout(r, 25));
-      }
+      // Ingestion is stuck inside its job before the reply is queued.
+      await waitFor(() => parseStarted);
+      expect(parseStarted).toBe(true);
+      const messageId = await seedWhatsAppReply("while indexing", "0772");
+      await waitFor(async () => (await deliveryStatusOf(messageId)) === "sent");
       expect(await deliveryStatusOf(messageId)).toBe("sent");
       expect(sent).toEqual(["while indexing"]);
-      expect(parseStarted).toBe(true);
     } finally {
       controller.abort();
       release?.();

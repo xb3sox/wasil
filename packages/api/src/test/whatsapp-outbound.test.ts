@@ -29,7 +29,6 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
 import { requestBodyLimit } from "../modules/abuse/body-limit";
-import { setRateLimitStoreForTest } from "../modules/abuse/rate-limiter";
 import { transitionConversation } from "../modules/escalation/handoff";
 import {
   classifyGraphError,
@@ -488,7 +487,6 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
   }, 60_000);
 
   afterAll(async () => {
-    setRateLimitStoreForTest(null);
     if (orgIds.length) {
       await db.delete(organization).where(inArray(organization.id, orgIds));
     }
@@ -950,32 +948,23 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
         agentId: agentA,
         connectionId: connA.id,
       });
-      setRateLimitStoreForTest({
-        consume: async (buckets) => ({
-          allowed: false,
-          exceeded: {
-            scope: buckets[0]!.scope,
-            limit: buckets[0]!.limit,
-            remaining: 0,
-            resetAtMs: Date.now() + 30_000,
-            retryAfterSeconds: 30,
-          },
-          headers: {},
-        }),
-      });
       const fake = countingProvider(() => ({
         ok: true,
         providerMessageId: "never",
       }));
-      try {
-        const outcome = await processNextWhatsAppSendJob(using(fake), {
-          workspaceId: orgA,
-          jobId: seeded.jobId,
-        });
-        expect(outcome?.result).toBe("rate_limited");
-      } finally {
-        setRateLimitStoreForTest(null);
-      }
+      const limited: string[] = [];
+      const outcome = await processNextWhatsAppSendJob(
+        {
+          ...using(fake),
+          consumeSendRateLimit: async (connectionId) => {
+            limited.push(connectionId);
+            return { allowed: false, retryAfterMs: 30_000 };
+          },
+        },
+        { workspaceId: orgA, jobId: seeded.jobId },
+      );
+      expect(outcome?.result).toBe("rate_limited");
+      expect(limited).toEqual([connA.id]);
       expect(fake.calls).toHaveLength(0);
       expect(await jobRow(seeded.jobId)).toMatchObject({
         status: "queued",
@@ -1550,6 +1539,9 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       const oldRow = await messageRow(old.messageId);
       expect(oldRow.deliveryStatus).toBe("failed");
       expect(deliveryErrorOf(oldRow)?.code).toBe("stale_pending");
+      const oldNotes = await notificationsFor(orgA, old.conversationId);
+      expect(oldNotes).toHaveLength(1);
+      expect(oldNotes[0]!.body).toContain("stale_pending");
 
       // Idempotent: a second sweep queues nothing new for these.
       await sweepWhatsAppOutbox({ workspaceId: orgA });

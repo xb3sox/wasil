@@ -32,6 +32,11 @@
  */
 import { and, eq, inArray, isNull, lt, or, sql } from "@workspace/db";
 import {
+  consumeRateLimitBuckets,
+  rateLimitDb,
+  withRateLimitTimeout,
+} from "@workspace/db/rate-limit";
+import {
   channelConnection,
   contact,
   conversation,
@@ -44,7 +49,6 @@ import { logger } from "@workspace/shared/logger";
 import { generateId } from "@workspace/shared/utils";
 
 import { env } from "../../env";
-import { checkAndConsumeRateLimits } from "../abuse/rate-limiter";
 import { decryptWorkspaceSecret } from "../tools/secrets-vault";
 import { selectWhatsAppProvider, whatsappSecretAad } from "./provider";
 
@@ -202,11 +206,47 @@ function permanent(code: string, message: string): WhatsAppSendFailure {
 // Worker: claim, send, record
 // ---------------------------------------------------------------------------
 
+export interface SendRateLimitResult {
+  allowed: boolean;
+  retryAfterMs: number;
+}
+
 export interface WhatsAppOutboxDependencies {
   /** Provider per connection; defaults to `selectWhatsAppProvider`. */
   resolveProvider?: (
     conn: ConnectionRow,
   ) => WhatsAppProvider | WhatsAppSendFailure;
+  /** Per-connection send limiter; defaults to the shared Postgres one. */
+  consumeSendRateLimit?: (connectionId: string) => Promise<SendRateLimitResult>;
+}
+
+/**
+ * The shared Postgres fixed-window limiter, used directly (not the HTTP
+ * limiter module, whose proxy-trust startup check is for web servers). A
+ * store failure throws: the claim rolls back and the job stays queued.
+ */
+async function consumePostgresSendRateLimit(
+  connectionId: string,
+): Promise<SendRateLimitResult> {
+  const nowMs = Date.now();
+  const [state] = await withRateLimitTimeout(
+    consumeRateLimitBuckets(
+      rateLimitDb,
+      [
+        {
+          scope: "workspace",
+          key: `whatsapp:send:${connectionId}`,
+          limit: SENDS_PER_CONNECTION_PER_MINUTE,
+          windowMs: 60_000,
+        },
+      ],
+      nowMs,
+    ),
+  );
+  return {
+    allowed: state?.allowed === true,
+    retryAfterMs: Math.max(1000, (state?.resetAtMs ?? nowMs) - nowMs),
+  };
 }
 
 export type WhatsAppSendOutcomeResult =
@@ -386,20 +426,15 @@ async function claimJob(
     );
   }
 
-  const limit = await checkAndConsumeRateLimits([
-    {
-      scope: "workspace",
-      key: `whatsapp:send:${conn.id}`,
-      limit: SENDS_PER_CONNECTION_PER_MINUTE,
-      windowMs: 60_000,
-    },
-  ]);
+  const limit = await (
+    deps.consumeSendRateLimit ?? consumePostgresSendRateLimit
+  )(conn.id);
   if (!limit.allowed) {
     // Not an attempt: wait for the window, keep the attempt budget.
     await tx
       .update(whatsappSendJob)
       .set({
-        nextAttemptAt: afterMs((limit.exceeded?.retryAfterSeconds ?? 5) * 1000),
+        nextAttemptAt: afterMs(limit.retryAfterMs),
         lastError: "rate_limited",
       })
       .where(eq(whatsappSendJob.id, job.id));
@@ -638,8 +673,31 @@ export async function sweepWhatsAppOutbox(
           ${wsFilter}
         limit ${SWEEP_BATCH}
       )
-    returning m.id
+    returning m.id, m.conversation_id
   `);
+  // One notification per affected thread, so staff see what was not sent.
+  const expiredConversations = [
+    ...new Set(
+      expired.map((row) =>
+        String((row as { conversation_id: unknown }).conversation_id),
+      ),
+    ),
+  ];
+  if (expiredConversations.length > 0) {
+    const threads = await db
+      .select({ id: conversation.id, workspaceId: conversation.workspaceId })
+      .from(conversation)
+      .where(inArray(conversation.id, expiredConversations));
+    await db.insert(notification).values(
+      threads.map((thread) => ({
+        workspaceId: thread.workspaceId,
+        type: "system" as const,
+        title: "A WhatsApp message could not be sent",
+        body: `${expiredError.code}: ${expiredError.message}`,
+        resourceRef: thread.id,
+      })),
+    );
+  }
 
   const unconfirmed = await db.transaction(async (tx) => {
     const stale = await tx
