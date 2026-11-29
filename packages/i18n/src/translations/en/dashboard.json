@@ -314,6 +314,7 @@
         "readingTitle": "Reading {{host}}",
         "queuedTitle": "Getting ready to read {{host}}",
         "checkingTitle": "Checking {{host}}",
+        "checkFailedTitle": "Couldn't check {{host}}",
         "readingBody": "This usually takes under a minute. You can start testing now; answers improve once it's done.",
         "slowBody": "Still reading. Large sites can take a few minutes. Keep testing; this updates when it's done.",
         "manageSources": "Manage sources in Knowledge"

@@ -397,6 +397,7 @@ export function CreateAgentFlow() {
             }
           }}
           onCheckAgain={() => void sourcesQuery.refetch()}
+          checkFailed={needsRestore && sourcesQuery.isError}
           onLanguageSaved={(language) => goTo({ language }, "replace")}
           onBack={() => goTo({ step: "start" })}
           onNext={() => goTo({ step: "live" })}
@@ -698,6 +699,7 @@ function PreviewStep({
   knowledgeHref,
   onRetryCrawl,
   onCheckAgain,
+  checkFailed,
   onLanguageSaved,
   onBack,
   onNext,
@@ -710,6 +712,7 @@ function PreviewStep({
   knowledgeHref: string;
   onRetryCrawl: () => void;
   onCheckAgain: () => void;
+  checkFailed: boolean;
   onLanguageSaved: (language: AgentLanguage) => void;
   onBack: () => void;
   onNext: () => void;
@@ -731,6 +734,7 @@ function PreviewStep({
         />
         {agent && (
           <AgentSettingsSheet
+            key={`${orgId}:${agent.agent.id}`}
             orgId={orgId}
             agent={agent}
             language={agent.language ?? params.language}
@@ -745,6 +749,7 @@ function PreviewStep({
         knowledgeHref={knowledgeHref}
         onRetry={onRetryCrawl}
         onCheckAgain={onCheckAgain}
+        checkFailed={checkFailed}
       />
 
       {agentQuery.isLoading ? (
@@ -804,12 +809,15 @@ function WebsiteStatus({
   knowledgeHref,
   onRetry,
   onCheckAgain,
+  checkFailed,
 }: {
   site: string | null;
   crawl: CrawlState;
   knowledgeHref: string;
   onRetry: () => void;
   onCheckAgain: () => void;
+  /** The source list could not be loaded while rebuilding the status. */
+  checkFailed: boolean;
 }) {
   const { t } = useTranslation("dashboard");
   const host = site ? new URL(site).hostname : "";
@@ -852,6 +860,15 @@ function WebsiteStatus({
     actions = (
       <Button size="sm" variant="outline" onClick={onRetry}>
         {t("agents.create.website.retry")}
+      </Button>
+    );
+  } else if (crawl.status === "idle" && checkFailed) {
+    icon = <Icons.TriangleAlert className="text-destructive size-4" />;
+    title = t("agents.create.website.checkFailedTitle", { host });
+    body = t("agents.create.errors.network");
+    actions = (
+      <Button size="sm" variant="outline" onClick={onCheckAgain}>
+        {t("agents.create.website.checkAgain")}
       </Button>
     );
   } else if (crawl.status === "unknown") {
