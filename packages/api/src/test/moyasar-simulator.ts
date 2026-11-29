@@ -74,13 +74,23 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
       authorization: headers.get("authorization"),
       body,
     });
+    // Serialize the response first, so a paused read returns the state at
+    // read time (like a slow network reply), not the state at release.
+    const response = respond(method, path, body);
     if (gate && method === "GET" && path === gate.path && gate.skip-- <= 0) {
       const current = gate;
       gate = null;
       current.reached();
       await current.release;
     }
+    return response;
+  };
 
+  const respond = (
+    method: string,
+    path: string,
+    body: Record<string, unknown> | null,
+  ): Response => {
     if (method === "POST" && path === "/invoices" && body) {
       const id = crypto.randomUUID();
       const invoice: SimInvoice = {
