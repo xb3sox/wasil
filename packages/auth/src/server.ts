@@ -130,8 +130,8 @@ export const auth = betterAuth({
     i18n({
       detection: ["cookie", "header"],
       translations: {
+        ar: locales.ar,
         en: locales.en,
-        es: locales.es,
       } satisfies Record<Locale, TranslationDictionary>,
       localeCookie: config.cookie,
       defaultLocale: config.defaultLocale,

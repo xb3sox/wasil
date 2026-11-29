@@ -10,6 +10,7 @@
     "./env": "./src/env.ts"
   },
   "scripts": {
+    "test": "vitest run",
     "clean": "git clean -xdf .cache .turbo dist node_modules"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
     "@workspace/tsconfig": "workspace:*",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
