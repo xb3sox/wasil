@@ -1,7 +1,7 @@
 {
   "product": {
     "title": "Wasil",
-    "description": "Wasil is an Arabic-first AI agent for customer service. It answers visitors on your website from your own content, shows its sources, says when it can't verify an answer, and lets your team take over any conversation."
+    "description": "Wasil is an Arabic-first AI agent for customer service. It answers visitors on your website from your own content, shows its sources, says when it can't verify an answer, and lets your team take over any open conversation."
   },
   "cta": {
     "button": "Start free"
@@ -112,12 +112,12 @@
     "example": "Illustrative example",
     "meta": {
       "title": "Arabic AI customer service agent for your website",
-      "description": "Create an AI agent from your website link. It answers your customers in Arabic and English from your own content, shows its sources, and your team can take over any conversation."
+      "description": "Create an AI agent from your website link. It answers your customers in Arabic and English from your own content, shows its sources, and your team can take over any open conversation."
     },
     "hero": {
       "eyebrow": "AI customer service, Arabic first",
       "title": "Your customers ask. Wasil answers in Arabic.",
-      "subtitle": "An AI agent that answers visitors on your website from your own content and shows where its answers come from. When it can't verify something it says so, and your team can take over any conversation.",
+      "subtitle": "An AI agent that answers visitors on your website from your own content and shows where its answers come from. When it can't verify something it says so, and your team can take over any open conversation.",
       "primaryCta": "Create your agent",
       "secondaryCta": "See how it works",
       "trust": {
@@ -229,7 +229,7 @@
     "leads": {
       "eyebrow": "Leads and appointment requests",
       "title": "From a question in chat to a lead your team follows up",
-      "body": "When a visitor leaves a name or phone number in chat, the agent saves them as a lead. When they ask for an appointment, it records the request, and it stays a request until your team confirms it.",
+      "body": "When a visitor leaves a name or phone number in chat, the agent saves them as a lead. When they ask for an appointment and give the service and a time that suits them, it records an appointment request, and it stays a request until your team confirms it.",
       "mockLabel": "Example lead and appointment request captured from chat",
       "lead": {
         "title": "New lead",
@@ -309,7 +309,7 @@
         },
         "handoff": {
           "q": "Can my team reply themselves?",
-          "a": "Yes. Every conversation is in a shared inbox. Take over any conversation to pause automatic replies, then hand it back to the agent whenever you like."
+          "a": "Yes. Every conversation is in a shared inbox. Take over any open conversation to pause automatic replies, then hand it back to the agent whenever you like."
         }
       }
     },
