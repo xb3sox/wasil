@@ -6,6 +6,8 @@ import { requireAuth } from "@/lib/server/guard";
 import { verifyPassword } from "@/lib/server/auth";
 import { audit, AUDIT_ACTIONS } from "@/lib/server/audit";
 import { invalidateRagCache } from "@/lib/server/rag";
+import { getStorage } from "@/lib/server/storage";
+import { logWarn } from "@/lib/server/logger";
 import { API_ERROR_CODES } from "@/lib/types";
 
 const schema = z.object({
@@ -35,8 +37,26 @@ export async function POST(req: NextRequest) {
     if (!actor || !(await verifyPassword(password, actor.passwordHash))) {
       throw new HttpError(API_ERROR_CODES.FORBIDDEN, "كلمة المرور غير صحيحة", 403);
     }
+    // ISSUE-029 (D45): collect FILE-source object keys BEFORE the cascade
+    // wipes the rows — the stored objects live outside the DB (D42) and must
+    // not outlive the org that owned them.
+    const fileSources = await db.knowledgeSource.findMany({
+      where: { orgId: ctx.orgId, type: "FILE" },
+      select: { location: true },
+    });
     await db.organization.delete({ where: { id: ctx.orgId } }); // all children cascade
     invalidateRagCache(ctx.orgId); // PERF-1: all org chunks cascaded away
+    // DB-first, best-effort object purge (D42 contract): a storage hiccup
+    // must never keep a deleted org alive; orphaned objects are idempotent
+    // to remove on any later retry.
+    try {
+      const storage = getStorage();
+      for (const s of fileSources) {
+        if (s.location) await storage.delete(s.location);
+      }
+    } catch (e) {
+      logWarn(`[data] org ${ctx.orgId} stored-object purge incomplete after delete: ${String(e)}`);
+    }
     await audit({ actorType: "SYSTEM", actorRef: actor.email, action: AUDIT_ACTIONS.DATA_DELETE, metadata: { org: org.name } });
     return jsonOk({ ok: true });
   } catch (e) {

@@ -15,7 +15,7 @@ export async function GET() {
     if (!rl.ok) throw new HttpError(API_ERROR_CODES.RATE_LIMIT, "عدد كبير من عمليات التصدير — حاول بعد ساعة", 429);
     const [
       org, members, invites, agents, agentVersions, knowledge, conversations,
-      contacts, leads, appointments, usage, analytics, audits,
+      contacts, leads, appointments, usage, analytics, audits, notifications, notifTotal,
       convTotal, usageTotal, auditTotal, analyticsTotal, agentVersionTotal, leadTotal, apptTotal,
     ] = await Promise.all([
       db.organization.findUnique({ where: { id: ctx.orgId } }),
@@ -58,6 +58,11 @@ export async function GET() {
       db.usageRecord.findMany({ where: { orgId: ctx.orgId }, orderBy: { createdAt: "desc" }, take: 1000 }),
       db.analyticsEvent.findMany({ where: { orgId: ctx.orgId }, orderBy: { occurredAt: "desc" }, take: 2000 }),
       db.auditEvent.findMany({ where: { orgId: ctx.orgId }, orderBy: { occurredAt: "desc" }, take: 500 }),
+      // ISSUE-029 (D45): notifications embed contact PII (lead name/phone in
+      // escalation titles — the same reason retention.ts sweeps them), so a
+      // COMPLETE data-subject export must carry them.
+      db.notification.findMany({ where: { orgId: ctx.orgId }, orderBy: { createdAt: "desc" }, take: 2000 }),
+      db.notification.count({ where: { orgId: ctx.orgId } }),
       db.conversation.count({ where: { orgId: ctx.orgId } }),
       db.usageRecord.count({ where: { orgId: ctx.orgId } }),
       db.auditEvent.count({ where: { orgId: ctx.orgId } }),
@@ -84,6 +89,7 @@ export async function GET() {
       usageRecords: usage,
       analyticsEvents: analytics,
       auditEvents: audits,
+      notifications,
       // Caps are declared in the payload — a "full" export must not truncate
       // silently (a data-subject request would be answered incompletely).
       truncated: {
@@ -92,6 +98,7 @@ export async function GET() {
         usageRecords: Math.max(0, usageTotal - 1000),
         analyticsEvents: Math.max(0, analyticsTotal - 2000),
         auditEvents: Math.max(0, auditTotal - 500),
+        notifications: Math.max(0, notifTotal - 2000),
         agentVersions: Math.max(0, agentVersionTotal - 500),
         leads: Math.max(0, leadTotal - leads.length),
         appointments: Math.max(0, apptTotal - appointments.length),

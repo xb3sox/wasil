@@ -1,0 +1,114 @@
+# Data map — personal-data stores, retention, deletion paths (ISSUE-029, D45)
+
+**Status:** evidence pack assembled 2026-11-29. Legal sign-off is **pending** —
+privacy/terms dialogs stay DRAFT and the DPA template is deferred (recorded in
+D45). This document is the checklist every export/delete/retention claim
+references: if a store is not mapped here, its deletion story is unproven.
+
+Scope law: the map generalizes `src/lib/server/retention.ts`'s entity-class
+list (what the authors already treat as personal data) to **every** store —
+Prisma models, file locations, backups, and secrets. Enforcement mechanism is
+the existing 6h idempotent sweep (single-flight, multi-instance safe — do not
+regress); per-org cutoff = `Organization.dataRetentionDays` (90 | 180 | 365,
+default 180, tenant-configurable in org settings).
+
+Legend — **Export**: `✅` in `/api/data/export` payload · `cascade` deleted with
+the org but not exported (non-PII or secret) · `—` not applicable.
+**Retention**: `sweep` = purged past the org cutoff by `retention.ts` ·
+`global` = global hygiene sweep (independent of org settings) · `tenant` =
+kept for the life of the tenant · `session` = bounded by its own expiry.
+
+## 1. Prisma stores (27 models)
+
+| Model | Personal data | Purpose | Retention | Deletion path | Export |
+|---|---|---|---|---|---|
+| `User` | email, name, passwordHash, locale, totpSecret | account identity & auth | tenant | account removal (platform op); org delete leaves users (they may belong to other orgs) | ✅ via memberships (name/email; hash never exported) |
+| `EmailToken` | hashed action token | verify/reset | global (expired) | sweep: `deleteMany(expiresAt < now)` | — |
+| `Session` | session token hash | cookie-only auth (D30) | global (expired) + session expiry | sweep: `deleteMany(expiresAt < now)`; revoked on delete-all via logout-all flows | — |
+| `Organization` | name, slug, billing refs, `dataRetentionDays` | tenant root | tenant | `delete-all` route (typed confirmation + password re-auth) | ✅ |
+| `Membership` | role, user link | team access | tenant | cascade on org delete; revoke route | ✅ |
+| `Invite` | email, role, status | team onboarding | global (PENDING past 7-day expiry) | sweep: `deleteMany(status PENDING, expiresAt < now)` | ✅ |
+| `Agent` | name, prompts, config | product config | tenant | cascade on org delete | ✅ |
+| `AgentVersion` | published prompt snapshots | version history | tenant | cascade (via agent) on org delete | ✅ (cap 500, declared) |
+| `KnowledgeSource` | title, location (object key / URL) | ingestion input | tenant | cascade on org delete + **stored-object purge (D45 fix)** | ✅ (with chunks) |
+| `KnowledgeChunk` | embedded text content | RAG retrieval | tenant | cascade (via source) | ✅ (via source) |
+| `Contact` | name, phone, email, visitorId | end-customer identity | sweep (per-org cutoff) | sweep + cascade on org delete | ✅ |
+| `Conversation` | transcript metadata, visitor linkage | service record | sweep (per-org cutoff) | sweep + cascade | ✅ (cap 1000, declared) |
+| `Message` | message content | transcript | sweep (via conversation) | cascade (via conversation) | ✅ (500/conv, declared) |
+| `CannedResponse` | team-authored text | productivity | tenant | cascade on org delete | cascade (business content, not customer PII) |
+| `Label` / `ConversationLabel` | tag names | organization | tenant | cascade | cascade (business content) |
+| `Lead` | name, phone, email, notes | sales pipeline | sweep (per-org cutoff) | sweep + cascade | ✅ (cap 5000, declared) |
+| `AppointmentRequest` | name, contact, slot | booking | sweep (per-org cutoff) | sweep + cascade | ✅ (cap 5000, declared) |
+| `UsageRecord` | metering events | billing | sweep (per-org cutoff — aggregates are monthly) | sweep + cascade | ✅ (cap 1000, declared) |
+| `AnalyticsEvent` | per-turn analytics | product analytics | sweep (per-org cutoff) | sweep + cascade | ✅ (cap 2000, declared) |
+| `AuditEvent` | actor actions | compliance record | **tenant** (deliberate — kept for the life of the tenant) | cascade on org delete | ✅ (cap 500, declared) |
+| `ApiKey` | hashed API keys | programmatic access | tenant | cascade on org delete | cascade (**secret — never exported**) |
+| `WebhookEndpoint` | URLs, signing secrets | integrations | tenant | cascade on org delete | cascade (**secret — never exported**) |
+| `Notification` | **contact PII in titles** (lead name/phone) | escalation inbox | sweep (per-org cutoff — r2) | sweep + cascade | ✅ (cap 2000, declared — **D45 fix: was missing**) |
+| `Job` | task payload refs | async processing | global (done/dead pruned) | sweep: `deleteMany(done/dead past window)` | — |
+| `OutboxEvent` | delivery payload refs | reliable delivery | global (pruned) | sweep: `deleteMany(delivered past window)` | — |
+| `ChannelConnection` | provider tokens | WhatsApp/email channels | tenant | cascade on org delete | cascade (**secret — never exported**) |
+
+## 2. File & backup stores (outside the DB)
+
+| Store | Contents | Retention | Deletion path |
+|---|---|---|---|
+| `data/storage/` (local backend, D42) | raw uploaded knowledge files (`knowledge/{orgId}/…` object keys) | until source deletion | single-source DELETE removes the object (best-effort, idempotent); **org delete-all now purges all FILE-source objects too (D45 fix — was orphaned)** |
+| S3-compatible bucket (when `STORAGE_BACKEND=s3`) | same object keys | same | same interface (`storage.delete`), idempotent by contract |
+| `backups/` bundles (D22) | full DB snapshot + `.env` secrets + manifest | newest `BACKUP_KEEP=7` bundles (6h cadence ≈ 42h window) | rotation by `scripts/backup.sh`; **restore-then-purge**: a restore lands at the last bundle, so destructively deleted data can reappear after a restore — the operator MUST re-run delete-all (or the sweep re-purges past-cutoff rows). Documented in `docs/RUNBOOKS.md` §BACKUP_RESTORE_RUNBOOK. |
+| `.env` / secrets bundle | auth secret, provider keys | deployment lifetime | rotation; bundled with backups (restore law: D19/D22) |
+| Application logs (stdout) | request logs, no transcript bodies | infrastructure-managed | out of sandbox scope |
+
+## 3. Export contract (`/api/data/export`)
+
+- Full JSON of the org's data (PDPL data-subject workflow) — every ✅ class
+  above, **including playground threads and notifications** (a subject's right
+  to their own data outranks the live-ops view exclusions).
+- Truncation caps are **declared in the payload** (`truncated` block) — never
+  silent; a data-subject request is answered completely or the gap is named.
+- Secrets never ride the export: password hashes, API keys, webhook signing
+  secrets, channel provider tokens.
+- Audited: `DATA_EXPORT` event per call; rate-limited (5/hour per org).
+
+## 4. Delete contract (`/api/data/delete-all`)
+
+- Guard: OWNER + typed org-name confirmation + **password re-auth** (a stolen
+  session alone can never wipe an org).
+- DB: `organization.delete` cascades every org-linked model (schema
+  `onDelete: Cascade` on all orgId relations).
+- Files: FILE-source object keys are collected **before** the cascade and
+  purged **after** it (DB-first, best-effort — a storage hiccup never keeps a
+  deleted org alive; orphans are idempotent to remove on retry). D45 fix.
+- Backups: covered by restore-then-purge (§2) — deleted data persists only in
+  the ≤42h bundle window, then rotates out.
+- Audited: `DATA_DELETE` event with the acting user's email (attributable).
+
+## 5. Retention defaults (customer-facing)
+
+- Default **180 days** (`dataRetentionDays`), selectable 90 / 180 / 365 in org
+  settings; the UI promise ("automatic deletion") is enforced by the 6h sweep.
+- Swept per-org past the cutoff: conversations (+messages), contacts, leads,
+  appointment requests, usage records, notifications, analytics events.
+- Deliberately NOT swept: `AuditEvent` (compliance record), knowledge sources
+  and chunks (business content, not customer PII — D42), org/user/membership
+  rows (tenant lifetime).
+- Global hygiene (independent of org settings): expired email tokens and
+  sessions, PENDING invites past 7 days, done/dead jobs, delivered outbox
+  events.
+
+## 6. Evidence index
+
+- Regression pins: `tests/integration/data-privacy.test.ts` (export carries
+  notifications + declared caps; delete-all cascades rows AND purges stored
+  objects; wrong-password refusal intact) · `tests/integration/retention.test.ts`
+  (sweep semantics) · `tests/unit/mission-compute.test.ts` (state pins).
+- Live round-trip (sandbox, demo org): see the ISSUE-029 execution record.
+- Backup drill: `docs/RUNBOOKS.md` §BACKUP_RESTORE_RUNBOOK (2026-11-12, 9ms
+  restore, RPO 6h).
+
+## 7. Legal status (honest blocks — D45)
+
+- Privacy/Terms dialogs: **DRAFT** (marketing dict AR+EN) — no legal sign-off
+  exists in this environment; un-drafting without it is forbidden (hard gate).
+- DPA template for business customers: **deferred** — blocked on the same
+  legal review; rationale recorded in D45.

@@ -14,6 +14,23 @@ and per issue.
 ## [Unreleased]
 
 ### Added
+- **PDPL evidence pack — data map + coverage-gap fixes (ISSUE-029, D45):**
+  `docs/data-map.md` is now the single checklist for every personal-data
+  claim — all 27 Prisma models + file/backup stores (data/storage, S3,
+  backups/, .env) with purpose, retention class, deletion path and export
+  coverage. Building the map exposed two real gaps, both closed: the
+  data-subject export was missing `Notification` rows (contact PII rides
+  escalation/lead titles — the same reason retention sweeps them; now
+  exported with a declared 2000-row cap), and `delete-all` cascaded DB rows
+  but **orphaned stored knowledge-file objects** — FILE-source keys are now
+  collected pre-cascade and purged post-cascade (DB-first, best-effort,
+  idempotent — the D42 contract). 3 integration pins
+  (`data-privacy.test.ts`: export completeness, rows+object purge,
+  wrong-password refusal) + live export round-trip on the demo org (200,
+  288KB, 16 keys, truncation declared). Honest blocks recorded, never
+  faked: privacy/terms dialogs STAY DRAFT and the DPA template is deferred
+  (no legal sign-off in this environment — BLK-6 stays open);
+  restore-then-purge for backups documented (bundle rotation ≈42h window).
 - **ZATCA e-invoicing groundwork (ISSUE-028, D44):** phase decision
   (XML Phase 1 vs Fatoora Phase 2) stays deferred to the pending legal/tax
   review — nothing guessed. Shipped: the phase-neutral simplified-tax-invoice

@@ -76,13 +76,30 @@ git grep -n "PDPL\|privacy" DECISIONS.md
 ```
 
 ## Acceptance Criteria
-- [ ] `docs/data-map.md` complete: every personal-data store + retention + path.
-- [ ] Export round-trip covers all map-listed records (evidence in PR).
-- [ ] Delete verified complete per class, incl. uploaded files and backups per
+- [x] `docs/data-map.md` complete: every personal-data store + retention + path.
+      *All 27 Prisma models + data/storage + backups + secrets, each with
+      purpose, retention class, deletion path, export coverage (D45).*
+- [x] Export round-trip covers all map-listed records (evidence in PR).
+      *Map audit found Notification missing (contact PII in titles) — fixed
+      with a declared 2000-row cap. Live round-trip on the demo org: 200,
+      288KB, 16 payload keys incl. notifications, truncated block declared.
+      Regression-pinned: data-privacy.test.ts.*
+- [x] Delete verified complete per class, incl. uploaded files and backups per
       ISSUE-016.
-- [ ] Retention defaults documented and enforced (existing sweep intact).
-- [ ] Legal dialogs un-drafted with sign-off recorded — or explicitly blocked
+      *Map audit found delete-all orphaned stored file objects — fixed
+      (DB-first best-effort object purge, D42 contract); integration-pinned
+      (rows + object gone, wrong-password refusal intact). Destructive delete
+      verified only against the throwaway test DB — never the live demo org.
+      Backups: restore-then-purge documented (RUNBOOKS + data-map §2), bundle
+      rotation bounds the window to ≈42h.*
+- [x] Retention defaults documented and enforced (existing sweep intact).
+      *data-map §5 (90/180/365, default 180, per-org sweep + global hygiene,
+      deliberate non-sweeps named); retention.test.ts still green.*
+- [x] Legal dialogs un-drafted with sign-off recorded — or explicitly blocked
       with status; DPA published or deferral recorded.
+      *Blocked path taken, honestly: no legal sign-off exists in this
+      environment — dialogs STAY DRAFT (hard gate honored), DPA deferral
+      recorded with rationale in D45. BLK-6 stays open for the legal review.*
 
 ## Context & Hints for AI Agents
 - Start from `retention.ts`'s entity-class list — it encodes what the authors
@@ -91,3 +108,38 @@ git grep -n "PDPL\|privacy" DECISIONS.md
   when proving delete/export actions.
 - Related: ISSUE-016 (backup lifecycle), ISSUE-013 (session/auth data review),
   ISSUE-036 (gate checks this issue's evidence links).
+
+## Execution record (closing)
+
+- **Data map first:** `docs/data-map.md` — all 27 Prisma models + file/backup
+  stores (data/storage, S3, backups/, .env) with purpose, retention class,
+  deletion path, export coverage; started from `retention.ts`'s entity-class
+  list as instructed.
+- **Gap 1 closed — export missed Notification:** contact PII rides
+  escalation/lead titles (the very reason retention sweeps notifications),
+  yet the "full" export omitted them. Added with a declared 2000-row
+  truncation cap (never silent).
+- **Gap 2 closed — delete-all orphaned stored files:** org cascade wiped the
+  rows but FILE-source objects (outside the DB since D42) survived. Object
+  keys are now collected pre-cascade and purged post-cascade — DB-first,
+  best-effort, idempotent (the D42 contract verbatim).
+- **Regression pins:** `tests/integration/data-privacy.test.ts` (3 cases:
+  export completeness incl. notifications + caps; delete-all rows AND object
+  purge; wrong-password refusal). Live export round-trip on the demo org:
+  200 · 288KB · 16 keys · truncated declared. Destructive delete verified
+  against the throwaway test DB only — the live demo workspace was never
+  touched.
+- **Retention:** defaults documented (data-map §5), existing 6h sweep
+  untouched (idempotent single-flight semantics preserved — constraint
+  honored), retention.test.ts green.
+- **Legal (blocked, never faked):** dialogs STAY DRAFT — no sign-off in this
+  environment (hard gate); DPA template deferred with rationale (D45).
+  BLK-6 remains the recorded blocker for the legal review.
+- **Gates:** lint 0 errors · typecheck exit 0 · suite **713 passed / 2 todo**
+  (710 + 3 new) · health 200.
+
+## Status
+
+CLOSED — verified (evidence-pack scope complete per the issue's "closes the
+evidence gap, not a rebuild" framing; legal sign-off remains an explicitly
+recorded external block — BLK-6 — never silently claimed).
