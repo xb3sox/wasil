@@ -966,6 +966,9 @@ export async function executeGroundedChatTurn(input: {
     conversationId: convId,
     visitorMessageId: ingest.messageId,
   };
+  // Every reply stored for this turn names the visitor message it answers,
+  // so clients can match a reply to its turn without relying on ordering.
+  const replyMetadata = { replyTo: ingest.messageId };
   const humanHandled = () =>
     createHumanHandledResponse({
       conversationId: convId,
@@ -997,6 +1000,7 @@ export async function executeGroundedChatTurn(input: {
           .values({
             conversationId: convId,
             senderType: "agent",
+            metadata: replyMetadata,
             deliveryStatus: agentReplyDelivery,
             content: outOfHoursText,
           })
@@ -1115,6 +1119,7 @@ export async function executeGroundedChatTurn(input: {
         .values({
           conversationId: convId,
           senderType: "agent",
+          metadata: replyMetadata,
           deliveryStatus: agentReplyDelivery,
           content: ackText,
         })
@@ -1211,6 +1216,7 @@ export async function executeGroundedChatTurn(input: {
         .values({
           conversationId: convId,
           senderType: "agent",
+          metadata: replyMetadata,
           deliveryStatus: agentReplyDelivery,
           content: refusal.refusalText,
           isRefusal: true,
@@ -1381,6 +1387,7 @@ export async function executeGroundedChatTurn(input: {
             .values({
               conversationId: convId,
               senderType: "agent",
+              metadata: replyMetadata,
               // A directive-only reply has nothing to deliver.
               deliveryStatus: visibleText ? agentReplyDelivery : "sent",
               content: visibleText,

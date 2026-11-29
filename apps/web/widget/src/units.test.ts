@@ -246,33 +246,46 @@ describe("stream parser", () => {
   });
 });
 
-// Two tabs on one conversation sent the same text; only the other tab's
-// turn (b2) was answered before this tab's turn (m3) was stored.
+// Round-6 case: tab A (a2) and tab B (b3) each sent a turn; A's stream broke,
+// and only B's reply was stored, after both visitor messages.
 const twoTabs = () => [
-  { id: "a1", role: "user" as const },
-  { id: "r1", role: "assistant" as const },
-  { id: "b2", role: "user" as const },
-  { id: "r2", role: "assistant" as const },
-  { id: "m3", role: "user" as const },
+  { id: "v1", role: "user" as const },
+  { id: "r1", role: "assistant" as const, replyTo: "v1" },
+  { id: "a2", role: "user" as const },
+  { id: "b3", role: "user" as const },
+  { id: "rb", role: "assistant" as const, replyTo: "b3" },
 ];
 
 describe("turn recovery", () => {
-  it("never takes an identical question's answer from another tab", () => {
-    const transcript = twoTabs();
-    expect(findAnswer(transcript, "m3")).toBeUndefined();
-    expect(findAnswer(transcript, "b2")?.id).toBe("r2");
+  it("does not treat another tab's reply as this turn's answer", () => {
+    expect(findAnswer(twoTabs(), "a2")).toBeUndefined();
+    expect(findAnswer(twoTabs(), "b3")?.id).toBe("rb");
   });
 
-  it("finds this turn's stored reply, skipping local copies", () => {
+  it("matches by replyTo even when replies are stored out of order", () => {
     const transcript = [
-      { id: "m3", role: "user" as const },
-      { role: "assistant" as const },
-      { id: "h4", role: "human" as const },
+      ...twoTabs(),
+      { id: "ra", role: "assistant" as const, replyTo: "a2" },
     ];
-    expect(findAnswer(transcript, "m3")?.id).toBe("h4");
+    expect(findAnswer(transcript, "a2")?.id).toBe("ra");
   });
 
-  it("offers Retry when the server did not name the turn or it is not stored", () => {
+  it("accepts a legacy reply only when it directly follows this turn", () => {
+    const legacy = [
+      { id: "a2", role: "user" as const },
+      { role: "assistant" as const },
+      { id: "h4", role: "human" as const, replyTo: null },
+    ];
+    expect(findAnswer(legacy, "a2")?.id).toBe("h4");
+    const interleaved = [
+      { id: "a2", role: "user" as const },
+      { id: "b3", role: "user" as const },
+      { id: "r5", role: "assistant" as const, replyTo: null },
+    ];
+    expect(findAnswer(interleaved, "a2")).toBeUndefined();
+  });
+
+  it("offers Retry when the turn is unnamed, unknown or not a visitor turn", () => {
     expect(findAnswer(twoTabs(), null)).toBeUndefined();
     expect(findAnswer(twoTabs(), undefined)).toBeUndefined();
     expect(findAnswer(twoTabs(), "missing")).toBeUndefined();

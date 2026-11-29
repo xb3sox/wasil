@@ -12,6 +12,7 @@ import {
   conversation,
   dataSource,
   documentChunk,
+  message,
   organization,
   user,
 } from "@workspace/db/schema";
@@ -526,6 +527,7 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
       },
     );
     expect(historyRes.status).toBe(200);
+    const historyRaw = await historyRes.text();
     const historyJson = z
       .object({
         messages: z.array(
@@ -533,15 +535,25 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
             id: z.string(),
             senderType: z.enum(["visitor", "agent", "human"]),
             content: z.string(),
+            replyTo: z.string().nullable(),
           }),
         ),
       })
-      .parse(await historyRes.json());
+      .parse(JSON.parse(historyRaw));
     expect(historyJson.messages.length).toBeGreaterThanOrEqual(2);
     expect(historyJson.messages[0]?.senderType).toBe("visitor");
     expect(historyJson.messages[1]?.senderType).toBe("agent");
     // The header names this visitor's stored turn in this conversation.
     expect(historyJson.messages[0]?.id).toBe(visitorMessageId);
+    // The stored reply names the turn it answers; raw metadata stays private.
+    expect(historyJson.messages[0]?.replyTo).toBeNull();
+    expect(historyJson.messages[1]?.replyTo).toBe(visitorMessageId);
+    const [storedReply] = await db
+      .select({ metadata: message.metadata })
+      .from(message)
+      .where(eq(message.id, historyJson.messages[1]!.id));
+    expect(storedReply?.metadata).toMatchObject({ replyTo: visitorMessageId });
+    expect(historyRaw).not.toContain('"metadata"');
 
     // Incremental resume via afterMessageId returns empty after latest message
     const lastId = historyJson.messages[historyJson.messages.length - 1]!.id;

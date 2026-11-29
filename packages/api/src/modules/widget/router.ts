@@ -465,7 +465,13 @@ export const widgetRouter = new Hono()
     return c.json({
       conversationId: conv.id,
       status: conv.status,
-      messages,
+      // Visitors get `replyTo` (the turn a reply answers), never the raw
+      // metadata (directive outcomes, delivery errors are internal).
+      messages: messages.map(({ metadata, ...rest }) => ({
+        ...rest,
+        replyTo:
+          typeof metadata?.replyTo === "string" ? metadata.replyTo : null,
+      })),
     });
   })
   .post(

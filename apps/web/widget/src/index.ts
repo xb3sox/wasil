@@ -45,6 +45,7 @@ interface ServerMessage {
   senderType?: unknown;
   content?: unknown;
   sources?: unknown;
+  replyTo?: unknown;
 }
 
 type Role = "user" | "assistant" | "human";
@@ -57,6 +58,8 @@ interface Msg {
   el?: HTMLElement;
   /** For a local user turn: the id the server stored it under. */
   storedId?: string;
+  /** For a stored reply: the visitor message it answers. */
+  replyTo?: string | null;
 }
 
 type ErrorKind = "network" | "rate" | "unavailable" | "generic";
@@ -619,7 +622,10 @@ function boot() {
                 ),
               ]
             : [];
-          added.push(add({ id: m.id, role, text: m.content, sources }));
+          const replyTo = typeof m.replyTo === "string" ? m.replyTo : null;
+          added.push(
+            add({ id: m.id, role, text: m.content, sources, replyTo }),
+          );
         }
         // New replies (e.g. staff) found by polling; not the restored history.
         if (wasLoaded && !quiet) {
