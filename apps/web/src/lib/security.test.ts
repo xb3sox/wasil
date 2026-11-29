@@ -8,6 +8,7 @@ import {
 } from "./security";
 
 const NONCE = "dGVzdC1ub25jZQ==";
+const LOCALES = ["ar", "en"];
 
 const directives = (csp: string) =>
   new Map(
@@ -136,7 +137,7 @@ describe("isEmbeddablePath", () => {
     "/en/chat/acme/support",
     "/chat/support",
   ])("allows framing the hosted chat page %s", (path) => {
-    expect(isEmbeddablePath(path)).toBe(true);
+    expect(isEmbeddablePath(path, LOCALES)).toBe(true);
   });
 
   it.each([
@@ -148,8 +149,9 @@ describe("isEmbeddablePath", () => {
     "/en/chat",
     "/en/chat/acme/support/extra",
     "/en/dashboard/chat/x",
+    "/fr/chat/support",
   ])("denies framing %s", (path) => {
-    expect(isEmbeddablePath(path)).toBe(false);
+    expect(isEmbeddablePath(path, LOCALES)).toBe(false);
   });
 });
 

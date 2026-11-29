@@ -11,10 +11,21 @@ type Env = Record<string, string | undefined>;
  * frame. The unprefixed form is included because it redirects to the
  * prefixed one inside the same frame.
  */
-const EMBEDDABLE_PATH = /^(?:\/[a-z]{2})?\/chat\/[^/]+(?:\/[^/]+)?\/?$/;
+export const isEmbeddablePath = (
+  pathname: string,
+  locales: readonly string[],
+) => {
+  const match = /^(?:\/([^/]+))?\/chat\/[^/]+(?:\/[^/]+)?\/?$/.exec(pathname);
+  return !!match && (match[1] === undefined || locales.includes(match[1]));
+};
 
-export const isEmbeddablePath = (pathname: string) =>
-  EMBEDDABLE_PATH.test(pathname);
+/**
+ * `headers()` source for the static `X-Frame-Options: DENY`: every path but
+ * `/api` (the API sets its own) and chat paths, which the proxy's
+ * `frame-ancestors` decides. It also covers HTML the proxy never sees, such
+ * as the 404 for a dotted path.
+ */
+export const FRAME_DENY_SOURCE = "/:path((?!api(?:/|$)|(?:[^/]+/)?chat/).*)";
 
 const GOOGLE_GSI = "https://accounts.google.com/gsi/";
 

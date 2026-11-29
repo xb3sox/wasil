@@ -24,7 +24,10 @@ const CSP_HEADER = env.CSP_REPORT_ONLY
 // is for scripts we render) and on the response.
 export const proxy = (request: NextRequest) => {
   const nonce = createNonce();
-  const embeddable = isEmbeddablePath(request.nextUrl.pathname);
+  const embeddable = isEmbeddablePath(
+    request.nextUrl.pathname,
+    i18nConfig.locales,
+  );
   const csp = buildCsp({
     nonce,
     isDev: process.env.NODE_ENV === "development",
@@ -52,8 +55,8 @@ export const proxy = (request: NextRequest) => {
       }),
   });
 
+  // X-Frame-Options comes from next.config.ts (FRAME_DENY_SOURCE).
   response.headers.set(CSP_HEADER, csp);
-  if (!embeddable) response.headers.set("X-Frame-Options", "DENY");
   return response;
 };
 
