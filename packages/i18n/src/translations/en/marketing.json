@@ -202,8 +202,8 @@
     },
     "inbox": {
       "eyebrow": "Shared inbox",
-      "title": "Your team steps in any time, and the agent picks up after",
-      "body": "Every conversation lands in one shared inbox. When a customer asks for a person, the conversation waits for your team. Take over with one click to pause automatic replies, then hand it back to the agent when you're done.",
+      "title": "Your team steps in when it matters, and the agent picks up after",
+      "body": "Every conversation lands in one shared inbox. When a customer asks for a person, the conversation waits for your team. Take over an open conversation with one click to pause automatic replies, then hand it back to the agent when you're done.",
       "list": "Conversations",
       "rows": {
         "one": {
@@ -229,7 +229,7 @@
     "leads": {
       "eyebrow": "Leads and appointment requests",
       "title": "From a question in chat to a lead your team follows up",
-      "body": "When a visitor leaves a name or phone number in chat, the agent saves them as a lead. When they ask for an appointment and give the service and a time that suits them, it records an appointment request, and it stays a request until your team confirms it.",
+      "body": "When a visitor leaves a phone number or email in chat, the agent saves them as a lead. When they ask for an appointment and give the service and a time that suits them, it records an appointment request, and it stays a request until your team confirms it.",
       "mockLabel": "Example lead and appointment request captured from chat",
       "lead": {
         "title": "New lead",
