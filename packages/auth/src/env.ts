@@ -21,6 +21,20 @@ export const preset = {
     /** Register the Better Auth anonymous plugin. Keep in sync with NEXT_PUBLIC_AUTH_ANONYMOUS. */
     AUTH_ANONYMOUS: z.stringbool().optional().default(false),
 
+    /**
+     * Test-only: multiplies the password endpoint rate limits (sign-in,
+     * sign-up, password reset) for E2E runs that sign in repeatedly from one
+     * address. Ignored unless URL (the app URL) is a localhost URL.
+     * Leave unset (1) everywhere else.
+     */
+    AUTH_RATE_LIMIT_MULTIPLIER: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .optional()
+      .default(1),
+
     SEED_EMAIL: z.email().optional().default("me@turbostarter.dev"),
     SEED_PASSWORD: z.string().optional().default("Pa$$w0rd"),
   },

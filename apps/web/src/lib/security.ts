@@ -69,6 +69,14 @@ const unique = (values: (string | null | false | undefined)[]) => [
   ...new Set(values.filter((value): value is string => !!value)),
 ];
 
+/**
+ * The site is configured for plain http (e.g. a local production build on
+ * http://localhost). Upgrading its own subresources to https would break the
+ * page: WebKit applies `upgrade-insecure-requests` to localhost too.
+ */
+const servedOverHttp = (env: Env) =>
+  origin(env.NEXT_PUBLIC_URL ?? env.URL)?.startsWith("http:") ?? false;
+
 interface CspOptions {
   readonly nonce: string;
   readonly isDev: boolean;
@@ -125,7 +133,9 @@ export const buildCsp = ({ nonce, isDev, embeddable, env }: CspOptions) => {
     // The allowed-domains list lives per agent in the database; the proxy
     // does not query it, so the hosted chat page is framable by any site.
     ["frame-ancestors", embeddable ? "*" : "'none'"],
-    ...(isDev ? [] : [["upgrade-insecure-requests"] as [string]]),
+    ...(isDev || servedOverHttp(env)
+      ? []
+      : [["upgrade-insecure-requests"] as [string]]),
   ];
 
   return directives.map((parts) => parts.join(" ")).join("; ");

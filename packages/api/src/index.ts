@@ -27,11 +27,13 @@ import { widgetRouter } from "./modules/widget/router";
 import { monitor } from "./monitor";
 import { apiSecurityHeaders } from "./security-headers";
 import { onError } from "./utils/on-error";
+import { normalizeRequest } from "./utils/request";
 
 import type { Context } from "hono";
 
 const appRouter = new Hono()
   .basePath("/api")
+  .use(normalizeRequest)
   .use(apiSecurityHeaders)
   .use(
     some(

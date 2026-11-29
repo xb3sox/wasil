@@ -26,7 +26,10 @@ function createMinimalPdfBytes(text: string): Buffer {
   return Buffer.from(body, "ascii");
 }
 
-test("operator creates agent, indexes PDF, and verifies grounded citations + refusal in Playground", async ({
+// Needs a model provider and S3-backed knowledge indexing in the E2E
+// environment, and its selectors predate the current knowledge/playground UI.
+// Follow-up: https://github.com/xb3sox/wasil/issues/175
+test.fixme("operator creates agent, indexes PDF, and verifies grounded citations + refusal in Playground", async ({
   page,
 }) => {
   const runId = Date.now().toString(36);
