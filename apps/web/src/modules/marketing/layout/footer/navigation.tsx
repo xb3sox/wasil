@@ -3,16 +3,18 @@
 import { ConsentDialogLink } from "@c15t/nextjs";
 
 import { useTranslation } from "@workspace/i18n";
-import { isExternal } from "@workspace/shared/utils";
-import { Icons } from "@workspace/ui-web/components/icons";
 
 import { pathsConfig } from "~/config/paths";
 import { TurboLink } from "~/modules/common/turbo-link";
 
+// Only routes that exist. Pricing and blog stay out until they carry real
+// content (prices are not announced; there are no posts yet).
 const links = [
   {
-    label: "resources",
+    label: "marketing:landing.footer.product",
     items: [
+      { title: "marketing:nav.how", href: `${pathsConfig.index}#how-it-works` },
+      { title: "marketing:nav.faq", href: `${pathsConfig.index}#faq` },
       {
         title: "marketing:contact.label",
         href: pathsConfig.marketing.contact,
@@ -20,12 +22,10 @@ const links = [
     ],
   },
   {
-    label: "about",
+    label: "marketing:landing.footer.account",
     items: [
-      {
-        title: "billing:pricing.label",
-        href: pathsConfig.marketing.pricing,
-      },
+      { title: "marketing:nav.signIn", href: pathsConfig.auth.login },
+      { title: "marketing:nav.signUp", href: pathsConfig.auth.register },
     ],
   },
   {
@@ -36,12 +36,12 @@ const links = [
         href: pathsConfig.marketing.legal("privacy-policy"),
       },
       {
-        title: "legal.cookiePolicy",
-        href: pathsConfig.marketing.legal("cookie-policy"),
-      },
-      {
         title: "legal.terms",
         href: pathsConfig.marketing.legal("terms-and-conditions"),
+      },
+      {
+        title: "legal.cookiePolicy",
+        href: pathsConfig.marketing.legal("cookie-policy"),
       },
       {
         title: "legal.cookies",
@@ -52,39 +52,38 @@ const links = [
 ] as const;
 
 export const FooterNavigation = () => {
-  const { t } = useTranslation(["common", "marketing", "billing"]);
+  const { t } = useTranslation(["common", "marketing"]);
 
   return (
-    <div className="mt-1 grid w-full max-w-200 grid-cols-2 gap-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4">
+    <div className="grid w-full max-w-2xl grid-cols-2 gap-8 sm:grid-cols-3">
       {links.map((link) => (
-        <div className="flex w-full flex-col gap-5" key={link.label}>
-          <span className="text-foreground text-sm font-medium">
+        <nav
+          key={link.label}
+          aria-label={t(link.label)}
+          className="flex flex-col gap-4"
+        >
+          <h2 className="text-foreground text-sm font-semibold">
             {t(link.label)}
-          </span>
-          <nav>
-            <ul className="flex flex-col gap-3">
-              {link.items.map((item) => (
-                <li
-                  key={item.title}
-                  className="text-muted-foreground hover:text-foreground relative text-sm transition-colors"
-                >
-                  {"component" in item ? (
-                    <item.component className="cursor-pointer">
-                      {t(item.title)}
-                    </item.component>
-                  ) : (
-                    <TurboLink href={item.href}>
-                      {t(item.title)}
-                      {isExternal(item.href) && (
-                        <Icons.ArrowUpRight className="-mt-1 inline size-2.5 rtl:-scale-x-100" />
-                      )}
-                    </TurboLink>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </div>
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {link.items.map((item) => (
+              <li key={item.title} className="text-sm">
+                {"component" in item ? (
+                  <item.component className="text-muted-foreground hover:text-foreground cursor-pointer text-start transition-colors">
+                    {t(item.title)}
+                  </item.component>
+                ) : (
+                  <TurboLink
+                    href={item.href}
+                    className="text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    {t(item.title)}
+                  </TurboLink>
+                )}
+              </li>
+            ))}
+          </ul>
+        </nav>
       ))}
     </div>
   );

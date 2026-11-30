@@ -7,6 +7,7 @@ import { handle } from "@workspace/api/utils";
 import { Member, toMemberRole } from "@workspace/auth";
 import { Icons } from "@workspace/ui-web/icons";
 import { SidebarInset, SidebarProvider } from "@workspace/ui-web/sidebar";
+import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { pathsConfig } from "~/config/paths";
 import { api } from "~/lib/api/server";
@@ -22,6 +23,7 @@ import { DashboardActionBar } from "~/modules/common/layout/dashboard/action-bar
 import { DashboardInset } from "~/modules/common/layout/dashboard/inset";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
+import { ActiveOrganizationProvider } from "~/modules/organization/hooks/active-organization-context";
 import { organization } from "~/modules/organization/lib/api";
 
 import type { Menu } from "~/modules/common/layout/dashboard/sidebar/types";
@@ -125,9 +127,35 @@ export default function DashboardLayout({
         <Suspense fallback={<div className="h-14 border-b" />}>
           <AuthenticatedOrgActionBar params={params} />
         </Suspense>
-        <DashboardInset>{children}</DashboardInset>
+        <DashboardInset>
+          <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+            <OrganizationScope params={params}>{children}</OrganizationScope>
+          </Suspense>
+        </DashboardInset>
       </SidebarInset>
     </SidebarProvider>
+  );
+}
+
+/**
+ * Hands the server-resolved organization to client components (see
+ * useActiveOrganization) so SSR and hydration agree before the client query
+ * cache has it. Same lookup as the sidebar's getWorkspace.
+ */
+async function OrganizationScope({
+  params,
+  children,
+}: {
+  params: Promise<{ organization: string }>;
+  children: React.ReactNode;
+}) {
+  const organizationSlug = (await params).organization;
+  const activeOrganization = await getOrganization({ slug: organizationSlug });
+
+  return (
+    <ActiveOrganizationProvider organization={activeOrganization}>
+      {children}
+    </ActiveOrganizationProvider>
   );
 }
 
@@ -187,7 +215,11 @@ async function AuthenticatedOrgSidebar({
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <DashboardSidebar user={user} menu={items} />
+      <DashboardSidebar
+        user={user}
+        menu={items}
+        organization={activeOrganization}
+      />
     </HydrationBoundary>
   );
 }
