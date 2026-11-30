@@ -700,8 +700,11 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
     expect(estimatePromptTokens("ا".repeat(300))).toBeGreaterThan(
       estimatePromptTokens("a".repeat(300)),
     );
-    expect(estimatePromptTokens("中".repeat(300))).toBe(300);
-    expect(estimatePromptTokens("😀".repeat(300))).toBe(600);
+    // Outside ASCII and core Arabic letters: the UTF-8 length, an upper
+    // bound for byte-level BPE (no token is shorter than one byte).
+    expect(estimatePromptTokens("中".repeat(300))).toBe(900);
+    expect(estimatePromptTokens("😀".repeat(300))).toBe(1200);
+    expect(estimatePromptTokens("َ".repeat(300))).toBe(600);
     // The system message's own framing counts too.
     expect(estimateChatPromptTokens("", [])).toBeGreaterThan(0);
   });

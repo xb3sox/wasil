@@ -10,33 +10,39 @@ const MESSAGE_OVERHEAD_TOKENS = 4;
 /** Tokens that prime the assistant reply. */
 const REPLY_PRIMING_TOKENS = 3;
 
+/** Core Arabic letters (not diacritics, digits or presentation forms). */
 function isArabicLetter(cp: number): boolean {
-  return (
-    (cp >= 0x0600 && cp <= 0x06ff) ||
-    (cp >= 0x0750 && cp <= 0x077f) ||
-    (cp >= 0x08a0 && cp <= 0x08ff) ||
-    (cp >= 0xfb50 && cp <= 0xfdff) ||
-    (cp >= 0xfe70 && cp <= 0xfeff)
-  );
+  return (cp >= 0x0621 && cp <= 0x064a) || (cp >= 0x0671 && cp <= 0x06d3);
+}
+
+/** UTF-8 length of one code point. */
+function utf8Bytes(cp: number): number {
+  if (cp < 0x80) return 1;
+  if (cp < 0x800) return 2;
+  if (cp < 0x10000) return 3;
+  return 4;
 }
 
 /**
- * Deliberately high token estimate (no tokenizer dependency; the default
- * gpt-4o family averages ~4 English and ~3 Arabic characters a token):
- * ASCII 3 characters a token, Arabic 2, any other BMP character 1 token,
- * and 2 tokens for each astral code point (emoji and the like).
+ * High token estimate without a tokenizer dependency. Byte-level BPE
+ * tokenizers (gpt-4o family) never emit a token shorter than one UTF-8
+ * byte, so every character outside ASCII and the core Arabic letters is
+ * charged its UTF-8 length: a hard upper bound for emoji, rare scripts and
+ * diacritics. ASCII (3 characters a token) and core Arabic letters (2) are
+ * calibrated: those tokenizers average ~4 and ~3. An exact count needs the
+ * model's tokenizer (follow-up).
  */
 export function estimatePromptTokens(text: string): number {
   let ascii = 0;
   let arabic = 0;
-  let other = 0;
+  let bounded = 0;
   for (const ch of text) {
     const cp = ch.codePointAt(0) ?? 0;
     if (cp < 0x80) ascii++;
     else if (isArabicLetter(cp)) arabic++;
-    else other += cp > 0xffff ? 2 : 1;
+    else bounded += utf8Bytes(cp);
   }
-  return Math.ceil(ascii / 3) + Math.ceil(arabic / 2) + other;
+  return Math.ceil(ascii / 3) + Math.ceil(arabic / 2) + bounded;
 }
 
 /** Estimated tokens of a whole prompt: system text plus each message. */
