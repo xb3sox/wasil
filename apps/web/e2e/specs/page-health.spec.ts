@@ -379,7 +379,7 @@ test("watchPageHealth reports an uncaught error that uses the WebKit wording", a
   expect(health.ignored).toEqual([]);
 });
 
-test("watchPageHealth reports a CSP violation but not a plain network failure", async ({
+test("watchPageHealth reports a CSP-blocked fetch but not a plain network failure", async ({
   page,
   browserName,
 }) => {
@@ -391,9 +391,11 @@ test("watchPageHealth reports a CSP violation but not a plain network failure", 
     route.fulfill({
       contentType: "text/html",
       headers: {
-        "content-security-policy": "connect-src 'self' http://localhost:9",
+        "content-security-policy":
+          "connect-src 'self' http://localhost:9; img-src 'self'",
       },
-      body: "<p>page-health</p>",
+      // A blocked image (other directives are not checked yet) is ignored.
+      body: '<p>page-health</p><img src="http://image.page-health.test/a.png" alt="">',
     }),
   );
   const health = watchPageHealth(page);

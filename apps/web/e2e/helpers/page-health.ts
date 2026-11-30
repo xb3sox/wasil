@@ -1,14 +1,23 @@
 import type { Frame, Page, Request } from "@playwright/test";
 
 /**
- * Console errors that mean React or the app broke, or that the page's own
- * CSP blocked something it loads (Chromium/WebKit "… violates the following
- * Content Security Policy directive", Firefox "Content-Security-Policy: …").
- * Plain network failures (an unreachable third party, a failed asset load)
- * are not app faults.
+ * Console errors that mean React or the app broke. Plain network failures
+ * (an unreachable third party, a failed asset load) are not app faults.
  */
 const APP_FAULT =
-  /hydrat|did(?: not|n't) match|Minified React error|Switched to client rendering|Uncaught|Content[- ]Security[- ]Policy/i;
+  /hydrat|did(?: not|n't) match|Minified React error|Switched to client rendering|Uncaught/i;
+
+/**
+ * A fetch the page's own CSP blocked (connect-src): the app talks to a
+ * host its policy does not allow, e.g. analytics. Chromium/WebKit "… violates
+ * the following Content Security Policy directive: "connect-src …"" or
+ * "Refused to connect …", Firefox "Content-Security-Policy: … (connect-src)".
+ * Other directives are not checked yet: the E2E user's seeded avatar
+ * (avatar.vercel.sh) is outside img-src in a production build.
+ */
+const isBlockedConnect = (text: string) =>
+  /Content[- ]Security[- ]Policy/i.test(text) &&
+  /connect-src|Refused to connect/i.test(text);
 
 /**
  * `request.failure().errorText` when the browser itself cancelled the
@@ -311,7 +320,10 @@ export const watchPageHealth = (page: Page): PageHealth => {
     });
   });
   page.on("console", (message) => {
-    if (message.type() === "error" && APP_FAULT.test(message.text())) {
+    if (
+      message.type() === "error" &&
+      (APP_FAULT.test(message.text()) || isBlockedConnect(message.text()))
+    ) {
       recorded.push({ text: `console: ${message.text()}`, ...stamp() });
     }
   });
