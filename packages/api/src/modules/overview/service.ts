@@ -13,6 +13,7 @@ import {
   agent,
   appointmentRequest,
   auditEvent,
+  channelConnection,
   contact,
   conversation,
   dataSource,
@@ -106,10 +107,11 @@ async function getSetup(workspaceId: string) {
       previewed: false,
       published: false,
       widgetSeenAt: null,
+      whatsappConnected: false,
     };
   }
 
-  const [[knowledge], [preview], widgetSeenAt] = await Promise.all([
+  const [[knowledge], [preview], widgetSeenAt, [whatsapp]] = await Promise.all([
     db
       .select({
         ready: sql<number>`(count(*) filter (where ${dataSource.status} = 'ready'))::int`,
@@ -134,6 +136,20 @@ async function getSetup(workspaceId: string) {
       )
       .limit(1),
     getLastWidgetConversationAt(workspaceId, focus.id),
+    // A live WhatsApp number answered by this agent (test numbers do not
+    // count: no customer reaches them).
+    db
+      .select({ id: channelConnection.id })
+      .from(channelConnection)
+      .where(
+        and(
+          eq(channelConnection.workspaceId, workspaceId),
+          eq(channelConnection.agentId, focus.id),
+          eq(channelConnection.status, "connected"),
+          eq(channelConnection.sandbox, false),
+        ),
+      )
+      .limit(1),
   ]);
   return {
     agentCount: agents.length,
@@ -145,6 +161,7 @@ async function getSetup(workspaceId: string) {
     previewed: Boolean(preview),
     published: focus.published,
     widgetSeenAt,
+    whatsappConnected: Boolean(whatsapp),
   };
 }
 

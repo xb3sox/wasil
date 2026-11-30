@@ -22,18 +22,23 @@
     "periodRange": "{{from}} to {{to}} (UTC days)",
     "setup": {
       "title": "Get your agent live",
-      "description": "Three steps from your website to an assistant answering on it.",
-      "progress": "{{done}} of 3 done",
+      "description": "Four steps from a new agent to one answering your customers.",
+      "progress": "{{done}} of {{total}} done",
       "done": "Done",
       "notDone": "Not done yet",
       "create": {
-        "title": "Create your agent from your website",
-        "todo": "Give it your website address; it reads your pages and answers from them.",
-        "needsKnowledge": "{{name}} is created but has nothing to answer from yet. Add your website, files or Q&A.",
+        "title": "Create your agent",
+        "todo": "Choose your type of business, a name and a tone. It takes about a minute.",
+        "done": "{{name}} is created.",
+        "action": "Create your agent"
+      },
+      "knowledge": {
+        "title": "Give it your content",
+        "todo": "Add your website or paste your information, so it answers from what you know.",
+        "needsKnowledge": "{{name}} has nothing to answer from yet. Add your website, files or text.",
         "processing": "{{name}} is reading your sources. This usually takes a minute or two.",
-        "done": "{{name}} is created and has knowledge to answer from.",
-        "action": "Create your agent",
-        "knowledgeAction": "Add knowledge"
+        "done": "{{name}} has knowledge to answer from.",
+        "action": "Add knowledge"
       },
       "preview": {
         "title": "Try it before your customers do",
@@ -42,12 +47,14 @@
         "action": "Open the playground"
       },
       "live": {
-        "title": "Publish it and add it to your site",
-        "todo": "Publish the agent, then paste the embed code into your website.",
-        "waiting": "Published. Waiting for the first chat through your website widget.",
+        "title": "Publish it and reach your customers",
+        "todo": "Publish the agent, then add the chat to your website or connect WhatsApp.",
+        "waiting": "Published. Waiting for the first chat on your website, or for a connected WhatsApp number.",
         "done": "A visitor started a chat through your website widget {{when}}.",
+        "doneWhatsApp": "Your WhatsApp number is connected to the agent.",
         "action": "Publish",
-        "embedAction": "Get the embed code"
+        "embedAction": "Get the embed code",
+        "whatsappAction": "Connect WhatsApp"
       }
     },
     "metrics": {
@@ -261,15 +268,16 @@
     },
     "create": {
       "title": "New agent",
-      "subtitle": "Three steps: add your website, try the agent, then put it live.",
+      "subtitle": "Four short steps: your business, what it knows, a quick test, then go live.",
       "back": "Back",
       "steps": {
         "label": "Setup steps",
-        "start": "Your website",
-        "preview": "Preview",
+        "start": "Your business",
+        "preview": "Test",
         "live": "Go live",
         "goTo": "Go to step {{index}}:",
-        "number": "Step {{index}}:"
+        "number": "Step {{index}}:",
+        "knowledge": "Knowledge"
       },
       "missing": {
         "title": "We couldn't find this agent",
@@ -277,28 +285,27 @@
         "restart": "Start a new agent"
       },
       "start": {
-        "title": "Start with your website",
-        "description": "Paste your website address. We create the agent, and it learns from your pages while you try it.",
-        "blankDescription": "Name your agent. You can add a website, files or text to its knowledge later.",
-        "createdTitle": "Your agent is ready",
-        "createdBody": "You already created {{name}}. Continue to the preview, or start over with a new agent.",
-        "continue": "Continue to preview",
-        "another": "Create a different agent",
-        "urlLabel": "Website address",
-        "urlPlaceholder": "example.com",
-        "urlHint": "We read up to 50 public pages from this site. https:// is added for you.",
-        "urlError": {
-          "empty": "Enter your website address.",
-          "invalid": "Enter a valid public website address, such as example.com."
+        "title": "Tell us about your business",
+        "description": "Pick the closest type of business. It gives your agent starting instructions and questions in its language. You can change all of it later.",
+        "templateLabel": "Type of business",
+        "questionsLabel": "Questions your customers will see first",
+        "toneLabel": "Tone",
+        "toneHint": "How the agent talks to your customers.",
+        "tone": {
+          "friendly": "Friendly",
+          "friendlyHint": "Warm and conversational",
+          "formal": "Formal",
+          "formalHint": "Polite and professional"
         },
+        "createdTitle": "Your agent is created",
+        "createdBody": "You already created {{name}}. Continue to add what it knows, or start over with a new agent.",
+        "continue": "Continue",
+        "another": "Create a different agent",
         "nameError": "Enter a name for the agent.",
         "namePlaceholder": "Customer support",
         "nameHint": "Any language works, including Arabic. Customers see this name in the chat.",
         "creating": "Creating...",
-        "submitWebsite": "Create agent and read my site",
-        "submitBlank": "Create agent",
-        "switchToBlank": "Start without a website",
-        "switchToWebsite": "Use my website instead"
+        "submit": "Create agent"
       },
       "language": {
         "label": "Agent language",
@@ -317,8 +324,6 @@
         "next": "Continue to go live"
       },
       "website": {
-        "noneTitle": "No knowledge yet",
-        "noneBody": "Until you add a source in Knowledge, the agent replies that it can't verify answers.",
         "doneTitle": "Pages read from {{host}}: {{pages}}",
         "doneBody": "The agent now answers from these pages.",
         "failedTitle": "Couldn't read {{host}}",
@@ -337,13 +342,18 @@
       },
       "live": {
         "title": "Go live",
-        "description": "Publishing makes this version of the agent the one your website widget and chat link use; you can keep editing and publish again any time.",
+        "description": "Publishing makes this version of the agent the one your website chat and chat link use. You can keep editing and publish again any time.",
         "published": "{{name}} is published.",
         "draft": "{{name}} is a draft. Customers can't reach it until you publish.",
-        "openDeploy": "Get the embed code",
         "publishAgain": "Publish again",
         "publish": "Publish",
-        "deployHint": "Next, copy the embed code from the Deploy tab and paste it into your website.",
+        "snippetTitle": "Add the chat to your website",
+        "snippetBody": "Paste this code just before the closing body tag on every page where the chat should appear.",
+        "domainsTitle": "Allow your website first",
+        "domainsBody": "The chat only loads on websites you allow, so nobody else can put your agent on their site. Add your domain in Deploy.",
+        "domainsAction": "Allow my domain",
+        "whatsappBody": "Prefer WhatsApp? Connect a number so the agent answers there too.",
+        "whatsappAction": "Connect WhatsApp",
         "openOverview": "Go to agent overview"
       },
       "settings": {
@@ -370,6 +380,33 @@
         "storageQuota": "Your workspace storage is full for this plan.",
         "network": "We couldn't reach the server. Check your connection and try again.",
         "server": "Something went wrong. Please try again."
+      },
+      "knowledge": {
+        "title": "Add what your agent knows",
+        "description": "Your agent answers only from what you give it. Start with your website or paste your information. You can add files and Q&A later in Knowledge.",
+        "tabsLabel": "How to add knowledge",
+        "websiteTab": "Website",
+        "textTab": "Paste text",
+        "urlLabel": "Website address",
+        "urlPlaceholder": "example.com",
+        "urlHint": "We read up to 50 public pages from this site. https:// is added for you.",
+        "urlError": {
+          "empty": "Enter your website address.",
+          "invalid": "Enter a valid public website address, such as example.com."
+        },
+        "read": "Read my website",
+        "reading": "Reading your website...",
+        "next": "Continue to test",
+        "skip": "Skip for now and test",
+        "summary": {
+          "noneTitle": "No knowledge yet",
+          "noneBody": "Until you add a source, the agent replies that it can't verify answers.",
+          "ready": "Sources ready to answer from: {{count}}",
+          "processing": "Still reading: {{count}}",
+          "failed": "Couldn't read: {{count}}",
+          "loadError": "Couldn't check the agent's knowledge.",
+          "retry": "Check again"
+        }
       }
     },
     "sources": {

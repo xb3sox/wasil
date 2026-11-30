@@ -14,10 +14,19 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
+import {
+  AGENT_TEMPLATES,
+  AGENT_TONES,
+  DEFAULT_AGENT_TEMPLATE,
+  DEFAULT_AGENT_TONE,
+  isAgentTemplateId,
+  isAgentTone,
+} from "@workspace/shared/constants";
 import { cn } from "@workspace/ui";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
@@ -30,8 +39,15 @@ import {
 } from "@workspace/ui-web/field";
 import { Icons } from "@workspace/ui-web/icons";
 import { Input } from "@workspace/ui-web/input";
+import { RadioGroup, RadioGroupItem } from "@workspace/ui-web/radio-group";
 import { Skeleton } from "@workspace/ui-web/skeleton";
 import { Spinner } from "@workspace/ui-web/spinner";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@workspace/ui-web/tabs";
 
 import { pathsConfig } from "~/config/paths";
 import { TurboLink } from "~/modules/common/turbo-link";
@@ -44,20 +60,23 @@ import {
   CRAWL_READ_AGAIN_AFTER_MS,
   CRAWL_SLOW_AFTER_MS,
   buildFlowSearch,
-  cleanSiteTitle,
   canonicalSeedUrl,
   crawlKey,
   crawlReducer,
   crawlStateFor,
   isAgentLanguage,
-  nameFromHostname,
   normalizeWebsiteUrl,
   parseFlowParams,
   websiteReadingState,
 } from "../lib/create-flow";
+import { buildEmbedSnippet } from "../lib/deploy";
 import { flowAgentSchema } from "../lib/flow-agent";
-import { crawlWebsite } from "../lib/knowledge-api";
+import { summarizeKnowledge } from "../lib/knowledge";
+import { crawlWebsite, fetchSources, sourcesKey } from "../lib/knowledge-api";
 import { AgentSettingsSheet } from "./agent-settings-sheet";
+import { CopyButton } from "./copy-button";
+import { CodeBlock } from "./deploy-view";
+import { KnowledgeTextTab } from "./knowledge-text-tab";
 import { LanguageField } from "./language-field";
 import { PlaygroundView } from "./playground-view";
 
@@ -69,6 +88,7 @@ import type {
 } from "../lib/create-flow";
 import type { FlowAgent } from "../lib/flow-agent";
 import type { UseQueryResult } from "@tanstack/react-query";
+import type { AgentTemplateId, AgentTone } from "@workspace/shared/constants";
 
 const createdAgentSchema = z.object({ agent: z.object({ id: z.string() }) });
 
@@ -89,6 +109,19 @@ const flowSourcesSchema = z.object({
   ),
 });
 
+const TEMPLATE_ICONS: Record<AgentTemplateId, typeof Icons.Store> = {
+  general: Icons.Store,
+  clinic: Icons.Stethoscope,
+  restaurant: Icons.UtensilsCrossed,
+  store: Icons.ShoppingBag,
+  "real-estate": Icons.Building2,
+  services: Icons.Briefcase,
+};
+
+const subscribeNothing = () => () => undefined;
+const readOrigin = () => window.location.origin;
+const serverOrigin = () => "";
+
 function useFlowParams() {
   const searchParams = useSearchParams();
   const { locale } = useParams<{ locale?: string }>();
@@ -97,6 +130,12 @@ function useFlowParams() {
     () => parseFlowParams(searchParams, uiLanguage),
     [searchParams, uiLanguage],
   );
+}
+
+/** The dashboard's own language, for template names and taglines. */
+function useUiLanguage(): AgentLanguage {
+  const { locale } = useParams<{ locale?: string }>();
+  return isAgentLanguage(locale) ? locale : "ar";
 }
 
 export function CreateAgentFlow() {
@@ -184,9 +223,9 @@ export function CreateAgentFlow() {
         // The API queues the reading; this waits until the worker is done.
         const result = await crawlWebsite(orgId, agentId, url, run.signal);
         if (result.superseded) {
-          // A newer reading of this site took over: no counts or title of its
-          // own. Back to idle, so the status is rebuilt from the stored source
-          // (as after a refresh), and the agent is not renamed from it.
+          // A newer reading of this site took over: no counts of its own.
+          // Back to idle, so the status is rebuilt from the stored source
+          // (as after a refresh).
           dispatch({ type: "reset" });
           await invalidateAgent(agentId);
           return;
@@ -197,22 +236,6 @@ export function CreateAgentFlow() {
           pagesCount: result.pagesCount,
           skippedCount: result.skippedCount,
         });
-
-        // Prefer the site's own <title> over the hostname. The API applies
-        // the rename only while the saved name is still the hostname, so a
-        // rename made meanwhile is never overwritten.
-        const title = cleanSiteTitle(result.siteTitle);
-        if (title) {
-          await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
-            method: "PATCH",
-            credentials: "include",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              name: title,
-              ifNameEquals: nameFromHostname(new URL(url).hostname),
-            }),
-          }).catch(() => undefined);
-        }
       } catch (error) {
         if (run.signal.aborted) return;
         // A 422 without a code is the worker's reason for a failed reading;
@@ -296,8 +319,10 @@ export function CreateAgentFlow() {
 
   const routes = pathsConfig.dashboard.organization(orgSlug).agents;
   const agent = agentQuery.data;
+  const agentId = params.agentId ?? "";
   const steps: { id: FlowStep; label: string }[] = [
     { id: "start", label: t("agents.create.steps.start") },
+    { id: "knowledge", label: t("agents.create.steps.knowledge") },
     { id: "preview", label: t("agents.create.steps.preview") },
     { id: "live", label: t("agents.create.steps.live") },
   ];
@@ -307,6 +332,21 @@ export function CreateAgentFlow() {
     agentQuery.isError &&
     agentQuery.error instanceof ApiError &&
     agentQuery.error.status === 404;
+
+  const websiteStatus = params.site ? (
+    <WebsiteStatus
+      site={params.site}
+      crawl={crawl}
+      knowledgeHref={routes.knowledge(agentId)}
+      onRetry={() => {
+        if (params.agentId && params.site) {
+          void readWebsite(params.agentId, params.site);
+        }
+      }}
+      onCheckAgain={() => void sourcesQuery.refetch()}
+      checkFailed={needsRestore && sourcesQuery.isError}
+    />
+  ) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -318,7 +358,7 @@ export function CreateAgentFlow() {
       </header>
 
       <nav aria-label={t("agents.create.steps.label")}>
-        <ol className="grid grid-cols-3 gap-2">
+        <ol className="grid grid-cols-4 gap-2">
           {steps.map((step, index) => {
             const current = step.id === params.step;
             const reachable =
@@ -398,15 +438,35 @@ export function CreateAgentFlow() {
           orgId={orgId}
           params={params}
           agent={agent}
-          onCreated={(agentId, language, site) => {
-            goTo({ step: "preview", agentId, language, site });
-            if (site) void readWebsite(agentId, site);
-          }}
-          onContinue={() => goTo({ step: "preview" })}
+          onCreated={(createdId, language) =>
+            goTo({
+              step: "knowledge",
+              agentId: createdId,
+              language,
+              site: null,
+            })
+          }
+          onContinue={() => goTo({ step: "knowledge" })}
           onRestart={() => {
             dispatch({ type: "reset" });
             router.push(pathname);
           }}
+        />
+      ) : params.step === "knowledge" ? (
+        <KnowledgeStep
+          headingRef={headingRef}
+          orgId={orgId}
+          agentId={agentId}
+          site={params.site}
+          reading={crawl.status === "queued" || crawl.status === "reading"}
+          websiteStatus={websiteStatus}
+          knowledgeHref={routes.knowledge(agentId)}
+          onReadWebsite={(url) => {
+            goTo({ site: url }, "replace");
+            void readWebsite(agentId, url);
+          }}
+          onBack={() => goTo({ step: "start" })}
+          onNext={() => goTo({ step: "preview" })}
         />
       ) : params.step === "preview" ? (
         <PreviewStep
@@ -414,17 +474,14 @@ export function CreateAgentFlow() {
           orgId={orgId}
           params={params}
           agentQuery={agentQuery}
-          crawl={crawl}
-          knowledgeHref={routes.knowledge(params.agentId ?? "")}
-          onRetryCrawl={() => {
-            if (params.agentId && params.site) {
-              void readWebsite(params.agentId, params.site);
-            }
-          }}
-          onCheckAgain={() => void sourcesQuery.refetch()}
-          checkFailed={needsRestore && sourcesQuery.isError}
+          websiteStatus={
+            crawl.status === "done" || crawl.status === "idle"
+              ? null
+              : websiteStatus
+          }
+          knowledgeHref={routes.knowledge(agentId)}
           onLanguageSaved={(language) => goTo({ language }, "replace")}
-          onBack={() => goTo({ step: "start" })}
+          onBack={() => goTo({ step: "knowledge" })}
           onNext={() => goTo({ step: "live" })}
         />
       ) : (
@@ -432,9 +489,10 @@ export function CreateAgentFlow() {
           headingRef={headingRef}
           orgId={orgId}
           agentQuery={agentQuery}
-          deployHref={routes.deploy(params.agentId ?? "")}
-          overviewHref={routes.detail(params.agentId ?? "")}
-          onPublished={() => invalidateAgent(params.agentId ?? "")}
+          deployHref={routes.deploy(agentId)}
+          channelsHref={routes.channels(agentId)}
+          overviewHref={routes.detail(agentId)}
+          onPublished={() => invalidateAgent(agentId)}
           onBack={() => goTo({ step: "preview" })}
         />
       )}
@@ -477,7 +535,7 @@ function StepHeading({ headingRef, title, description }: StepHeadingProps) {
 type AgentQuery = UseQueryResult<FlowAgent>;
 
 /* -------------------------------------------------------------------------- */
-/* Step 1: start                                                              */
+/* Step 1: your business                                                      */
 /* -------------------------------------------------------------------------- */
 
 function StartStep({
@@ -493,23 +551,23 @@ function StartStep({
   orgId: string;
   params: FlowParams;
   agent: FlowAgent | undefined;
-  onCreated: (
-    agentId: string,
-    language: AgentLanguage,
-    site: string | null,
-  ) => void;
+  onCreated: (agentId: string, language: AgentLanguage) => void;
   onContinue: () => void;
   onRestart: () => void;
 }) {
   const { t } = useTranslation("dashboard");
+  const uiLanguage = useUiLanguage();
   const errorText = useApiErrorText();
-  const [mode, setMode] = useState<"website" | "blank">("website");
-  const [website, setWebsite] = useState("");
+  const [template, setTemplate] = useState<AgentTemplateId>(
+    DEFAULT_AGENT_TEMPLATE,
+  );
+  const [tone, setTone] = useState<AgentTone>(DEFAULT_AGENT_TONE);
   const [name, setName] = useState("");
   const [language, setLanguage] = useState<AgentLanguage>(params.language);
-  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   if (params.agentId) {
     return (
@@ -537,52 +595,35 @@ function StartStep({
     );
   }
 
+  const selected =
+    AGENT_TEMPLATES.find((item) => item.id === template) ?? AGENT_TEMPLATES[0];
+
   const submit = async () => {
     setSubmitError(null);
-    let site: string | null = null;
-    let agentName: string;
-    if (mode === "website") {
-      const check = normalizeWebsiteUrl(website);
-      if (!check.ok) {
-        setFieldError(t(`agents.create.start.urlError.${check.reason}`));
-        return;
-      }
-      site = check.url;
-      agentName = nameFromHostname(check.hostname);
-      setWebsite(check.url);
-    } else {
-      agentName = name.trim();
-      if (!agentName) {
-        setFieldError(t("agents.create.start.nameError"));
-        return;
-      }
+    const agentName = name.trim();
+    if (!agentName) {
+      setNameError(t("agents.create.start.nameError"));
+      nameRef.current?.focus();
+      return;
     }
-    setFieldError(null);
+    setNameError(null);
     setPending(true);
     try {
       const res = await fetch(`/api/organizations/${orgId}/agents`, {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: agentName, language }),
+        body: JSON.stringify({ name: agentName, language, template, tone }),
       });
       if (!res.ok) throw await toApiError(res);
       const created = createdAgentSchema.parse(await res.json());
-      onCreated(created.agent.id, language, site);
+      onCreated(created.agent.id, language);
     } catch (error) {
       setSubmitError(errorText(error));
     } finally {
       setPending(false);
     }
   };
-
-  const fieldId = mode === "website" ? "agent-website" : "agent-name";
-  const describedBy = [
-    `${fieldId}-hint`,
-    fieldError ? `${fieldId}-error` : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
 
   return (
     <section
@@ -592,85 +633,130 @@ function StartStep({
       <StepHeading
         headingRef={headingRef}
         title={t("agents.create.start.title")}
-        description={
-          mode === "website"
-            ? t("agents.create.start.description")
-            : t("agents.create.start.blankDescription")
-        }
+        description={t("agents.create.start.description")}
       />
       <Card>
         <CardContent className="pt-6">
           <form
             noValidate
-            className="flex flex-col gap-5"
+            className="flex flex-col gap-6"
             onSubmit={(event) => {
               event.preventDefault();
               if (!pending) void submit();
             }}
           >
-            {mode === "website" ? (
-              <Field data-invalid={!!fieldError}>
-                <FieldLabel htmlFor="agent-website">
-                  {t("agents.create.start.urlLabel")}
-                </FieldLabel>
-                <Input
-                  id="agent-website"
-                  name="website"
-                  type="text"
-                  inputMode="url"
-                  autoComplete="url"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  dir="ltr"
-                  placeholder={t("agents.create.start.urlPlaceholder")}
-                  value={website}
-                  aria-invalid={!!fieldError}
-                  aria-describedby={describedBy}
-                  onChange={(event) => {
-                    setWebsite(event.target.value);
-                    if (fieldError) setFieldError(null);
-                  }}
-                />
-                <FieldDescription id="agent-website-hint">
-                  {t("agents.create.start.urlHint")}
-                </FieldDescription>
-                {fieldError && (
-                  <FieldError id="agent-website-error">{fieldError}</FieldError>
-                )}
-              </Field>
-            ) : (
-              <Field data-invalid={!!fieldError}>
-                <FieldLabel htmlFor="agent-name">
-                  {t("agents.nameLabel")}
-                </FieldLabel>
-                <Input
-                  id="agent-name"
-                  name="name"
-                  dir="auto"
-                  maxLength={100}
-                  placeholder={t("agents.create.start.namePlaceholder")}
-                  value={name}
-                  aria-invalid={!!fieldError}
-                  aria-describedby={describedBy}
-                  onChange={(event) => {
-                    setName(event.target.value);
-                    if (fieldError) setFieldError(null);
-                  }}
-                />
-                <FieldDescription id="agent-name-hint">
-                  {t("agents.create.start.nameHint")}
-                </FieldDescription>
-                {fieldError && (
-                  <FieldError id="agent-name-error">{fieldError}</FieldError>
-                )}
-              </Field>
-            )}
+            <div className="flex flex-col gap-2">
+              <span id="create-template-label" className="text-sm font-medium">
+                {t("agents.create.start.templateLabel")}
+              </span>
+              <RadioGroup
+                aria-labelledby="create-template-label"
+                value={template}
+                onValueChange={(next) => {
+                  if (isAgentTemplateId(next)) setTemplate(next);
+                }}
+                className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+              >
+                {AGENT_TEMPLATES.map((item) => {
+                  const Icon = TEMPLATE_ICONS[item.id];
+                  return (
+                    // The wrapping label forwards clicks to the radio (as in
+                    // LanguageField); aria-labelledby names it.
+                    <FieldLabel
+                      key={item.id}
+                      className="has-data-checked:border-primary has-data-checked:bg-primary/5 flex min-h-24 cursor-pointer flex-col items-stretch gap-1 rounded-lg border p-3"
+                    >
+                      <span className="flex items-start justify-between gap-2">
+                        <Icon
+                          aria-hidden="true"
+                          className="text-muted-foreground size-5"
+                        />
+                        <RadioGroupItem
+                          value={item.id}
+                          aria-labelledby={`create-template-${item.id}-name`}
+                          aria-describedby={`create-template-${item.id}-tagline`}
+                        />
+                      </span>
+                      <span
+                        id={`create-template-${item.id}-name`}
+                        className="text-sm font-medium"
+                      >
+                        {item.name[uiLanguage]}
+                      </span>
+                      <span
+                        id={`create-template-${item.id}-tagline`}
+                        className="text-muted-foreground text-xs font-normal"
+                      >
+                        {item.tagline[uiLanguage]}
+                      </span>
+                    </FieldLabel>
+                  );
+                })}
+              </RadioGroup>
+              <div className="bg-muted/50 flex flex-col gap-2 rounded-lg p-3">
+                <p
+                  id="create-template-questions"
+                  className="text-muted-foreground text-xs font-medium"
+                >
+                  {t("agents.create.start.questionsLabel")}
+                </p>
+                <ul
+                  aria-labelledby="create-template-questions"
+                  lang={language}
+                  dir={language === "ar" ? "rtl" : "ltr"}
+                  className="flex flex-wrap gap-2"
+                >
+                  {selected.questions[language].map((question) => (
+                    <li
+                      key={question}
+                      className="bg-background rounded-full border px-3 py-1 text-xs"
+                    >
+                      {question}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <Field data-invalid={!!nameError}>
+              <FieldLabel htmlFor="agent-name">
+                {t("agents.nameLabel")}
+              </FieldLabel>
+              <Input
+                ref={nameRef}
+                id="agent-name"
+                name="name"
+                dir="auto"
+                maxLength={100}
+                autoComplete="off"
+                placeholder={t("agents.create.start.namePlaceholder")}
+                value={name}
+                aria-invalid={!!nameError}
+                aria-describedby={
+                  nameError
+                    ? "agent-name-hint agent-name-error"
+                    : "agent-name-hint"
+                }
+                onChange={(event) => {
+                  setName(event.target.value);
+                  if (nameError) setNameError(null);
+                }}
+              />
+              <FieldDescription id="agent-name-hint">
+                {t("agents.create.start.nameHint")}
+              </FieldDescription>
+              {nameError && (
+                <FieldError id="agent-name-error">{nameError}</FieldError>
+              )}
+            </Field>
 
             <LanguageField
               idPrefix="create"
               value={language}
               onChange={setLanguage}
             />
+
+            <ToneField value={tone} onChange={setTone} />
 
             {submitError && (
               <Alert variant="destructive">
@@ -679,31 +765,16 @@ function StartStep({
               </Alert>
             )}
 
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <Button type="submit" disabled={pending}>
-                {pending && <Spinner aria-hidden />}
-                {pending
-                  ? t("agents.create.start.creating")
-                  : mode === "website"
-                    ? t("agents.create.start.submitWebsite")
-                    : t("agents.create.start.submitBlank")}
-              </Button>
-              <Button
-                type="button"
-                variant="link"
-                className="px-0"
-                disabled={pending}
-                onClick={() => {
-                  setMode(mode === "website" ? "blank" : "website");
-                  setFieldError(null);
-                  setSubmitError(null);
-                }}
-              >
-                {mode === "website"
-                  ? t("agents.create.start.switchToBlank")
-                  : t("agents.create.start.switchToWebsite")}
-              </Button>
-            </div>
+            <Button
+              type="submit"
+              disabled={pending}
+              className="w-full sm:w-fit"
+            >
+              {pending && <Spinner aria-hidden />}
+              {pending
+                ? t("agents.create.start.creating")
+                : t("agents.create.start.submit")}
+            </Button>
           </form>
         </CardContent>
       </Card>
@@ -711,8 +782,342 @@ function StartStep({
   );
 }
 
+function ToneField({
+  value,
+  onChange,
+}: {
+  value: AgentTone;
+  onChange: (value: AgentTone) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  return (
+    <div className="flex flex-col gap-2">
+      <span id="create-tone-label" className="text-sm font-medium">
+        {t("agents.create.start.toneLabel")}
+      </span>
+      <RadioGroup
+        aria-labelledby="create-tone-label"
+        aria-describedby="create-tone-hint"
+        value={value}
+        onValueChange={(next) => {
+          if (isAgentTone(next)) onChange(next);
+        }}
+        className="grid gap-2 sm:grid-cols-2"
+      >
+        {AGENT_TONES.map((tone) => (
+          <FieldLabel
+            key={tone}
+            className="has-data-checked:border-primary has-data-checked:bg-primary/5 flex min-h-10 cursor-pointer items-start gap-2 rounded-md border px-3 py-2"
+          >
+            <RadioGroupItem
+              value={tone}
+              className="mt-0.5"
+              aria-labelledby={`create-tone-${tone}-name`}
+              aria-describedby={`create-tone-${tone}-hint`}
+            />
+            <span className="flex flex-col gap-0.5">
+              <span id={`create-tone-${tone}-name`}>
+                {t(`agents.create.start.tone.${tone}`)}
+              </span>
+              <span
+                id={`create-tone-${tone}-hint`}
+                className="text-muted-foreground text-xs font-normal"
+              >
+                {t(`agents.create.start.tone.${tone}Hint`)}
+              </span>
+            </span>
+          </FieldLabel>
+        ))}
+      </RadioGroup>
+      <FieldDescription id="create-tone-hint">
+        {t("agents.create.start.toneHint")}
+      </FieldDescription>
+    </div>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
-/* Step 2: preview                                                            */
+/* Step 2: knowledge                                                          */
+/* -------------------------------------------------------------------------- */
+
+function KnowledgeStep({
+  headingRef,
+  orgId,
+  agentId,
+  site,
+  reading,
+  websiteStatus,
+  knowledgeHref,
+  onReadWebsite,
+  onBack,
+  onNext,
+}: {
+  headingRef: StepHeadingProps["headingRef"];
+  orgId: string;
+  agentId: string;
+  site: string | null;
+  /** A reading started from this tab is still running. */
+  reading: boolean;
+  websiteStatus: React.ReactNode;
+  knowledgeHref: string;
+  onReadWebsite: (url: string) => void;
+  onBack: () => void;
+  onNext: () => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const sources = useAgentSources(orgId, agentId);
+  const summary = summarizeKnowledge(sources.data ?? []);
+  const hasKnowledge = summary.ready + summary.processing > 0;
+
+  return (
+    <section
+      aria-labelledby="create-step-heading"
+      className="flex flex-col gap-4"
+    >
+      <StepHeading
+        headingRef={headingRef}
+        title={t("agents.create.knowledge.title")}
+        description={t("agents.create.knowledge.description")}
+      />
+
+      <KnowledgeSummaryStatus sources={sources} knowledgeHref={knowledgeHref} />
+
+      <Card>
+        <CardContent className="pt-6">
+          <Tabs defaultValue="website">
+            <TabsList
+              aria-label={t("agents.create.knowledge.tabsLabel")}
+              className="h-auto w-full"
+            >
+              <TabsTrigger value="website">
+                <Icons.Globe2 aria-hidden />
+                {t("agents.create.knowledge.websiteTab")}
+              </TabsTrigger>
+              <TabsTrigger value="text">
+                <Icons.StickyNote aria-hidden />
+                {t("agents.create.knowledge.textTab")}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent
+              value="website"
+              keepMounted
+              className="flex flex-col gap-4 pt-3"
+            >
+              <WebsiteForm
+                // A new site from history starts a fresh form.
+                key={site ?? ""}
+                initial={site ?? ""}
+                reading={reading}
+                onSubmit={onReadWebsite}
+              />
+              {websiteStatus}
+            </TabsContent>
+            <TabsContent value="text" keepMounted className="pt-3">
+              <KnowledgeTextTab
+                orgId={orgId}
+                agentId={agentId}
+                onAdded={() => undefined}
+              />
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
+
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+        <Button variant="outline" onClick={onBack}>
+          <Icons.ArrowLeft className="rtl:-scale-x-100" />
+          {t("agents.create.back")}
+        </Button>
+        <Button variant={hasKnowledge ? "default" : "outline"} onClick={onNext}>
+          {hasKnowledge
+            ? t("agents.create.knowledge.next")
+            : t("agents.create.knowledge.skip")}
+          <Icons.ArrowRight className="rtl:-scale-x-100" />
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function WebsiteForm({
+  initial,
+  reading,
+  onSubmit,
+}: {
+  initial: string;
+  reading: boolean;
+  onSubmit: (url: string) => void;
+}) {
+  const { t } = useTranslation("dashboard");
+  const [website, setWebsite] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (reading) return;
+        const check = normalizeWebsiteUrl(website);
+        if (!check.ok) {
+          setError(t(`agents.create.knowledge.urlError.${check.reason}`));
+          inputRef.current?.focus();
+          return;
+        }
+        setError(null);
+        setWebsite(check.url);
+        onSubmit(check.url);
+      }}
+    >
+      <Field data-invalid={!!error}>
+        <FieldLabel htmlFor="agent-website">
+          {t("agents.create.knowledge.urlLabel")}
+        </FieldLabel>
+        <Input
+          ref={inputRef}
+          id="agent-website"
+          name="website"
+          type="text"
+          inputMode="url"
+          autoComplete="url"
+          autoCapitalize="none"
+          spellCheck={false}
+          dir="ltr"
+          placeholder={t("agents.create.knowledge.urlPlaceholder")}
+          value={website}
+          aria-invalid={!!error}
+          aria-describedby={
+            error
+              ? "agent-website-hint agent-website-error"
+              : "agent-website-hint"
+          }
+          onChange={(event) => {
+            setWebsite(event.target.value);
+            if (error) setError(null);
+          }}
+        />
+        <FieldDescription id="agent-website-hint">
+          {t("agents.create.knowledge.urlHint")}
+        </FieldDescription>
+        {error && <FieldError id="agent-website-error">{error}</FieldError>}
+      </Field>
+      <Button type="submit" disabled={reading} className="w-full sm:w-fit">
+        {reading ? <Spinner aria-hidden /> : <Icons.Globe2 aria-hidden />}
+        {reading
+          ? t("agents.create.knowledge.reading")
+          : t("agents.create.knowledge.read")}
+      </Button>
+    </form>
+  );
+}
+
+/** Every source of the agent, polled while any is still being read. */
+function useAgentSources(orgId: string, agentId: string) {
+  return useQuery({
+    queryKey: sourcesKey(orgId, agentId),
+    enabled: !!orgId && !!agentId,
+    queryFn: () => fetchSources(orgId, agentId),
+    refetchInterval: (query) =>
+      summarizeKnowledge(query.state.data ?? []).processing > 0 ? 5_000 : false,
+  });
+}
+
+/** What the agent can answer from right now, from any kind of source. */
+function KnowledgeSummaryStatus({
+  sources,
+  knowledgeHref,
+}: {
+  sources: ReturnType<typeof useAgentSources>;
+  knowledgeHref: string;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const number = new Intl.NumberFormat(i18n.language);
+
+  if (sources.isPending) {
+    return <Skeleton className="h-16 w-full" />;
+  }
+
+  let icon: React.ReactNode;
+  let title: string;
+  let body: string | null = null;
+  let action: React.ReactNode = null;
+
+  if (sources.isError) {
+    icon = <Icons.TriangleAlert className="text-destructive size-4" />;
+    title = t("agents.create.knowledge.summary.loadError");
+    action = (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => void sources.refetch()}
+      >
+        {t("agents.create.knowledge.summary.retry")}
+      </Button>
+    );
+  } else {
+    const summary = summarizeKnowledge(sources.data);
+    if (summary.ready + summary.processing + summary.failed === 0) {
+      icon = <Icons.BookOpen className="text-muted-foreground size-4" />;
+      title = t("agents.create.knowledge.summary.noneTitle");
+      body = t("agents.create.knowledge.summary.noneBody");
+    } else {
+      icon =
+        summary.processing > 0 ? (
+          <Spinner aria-hidden className="text-primary size-4" />
+        ) : summary.ready > 0 ? (
+          <Icons.CircleCheck className="text-success size-4" />
+        ) : (
+          <Icons.TriangleAlert className="text-destructive size-4" />
+        );
+      title = t("agents.create.knowledge.summary.ready", {
+        count: number.format(summary.ready),
+      });
+      body =
+        [
+          summary.processing > 0
+            ? t("agents.create.knowledge.summary.processing", {
+                count: number.format(summary.processing),
+              })
+            : null,
+          summary.failed > 0
+            ? t("agents.create.knowledge.summary.failed", {
+                count: number.format(summary.failed),
+              })
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ") || null;
+    }
+  }
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="bg-card flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm sm:flex-row sm:items-start sm:justify-between"
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="mt-0.5 shrink-0">{icon}</span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="font-medium">{title}</p>
+          {body && <p className="text-muted-foreground">{body}</p>}
+          <TurboLink
+            href={knowledgeHref}
+            className="text-primary w-fit underline-offset-4 hover:underline"
+          >
+            {t("agents.create.website.manageSources")}
+          </TurboLink>
+        </div>
+      </div>
+      {action && <div className="flex shrink-0 gap-2">{action}</div>}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Step 3: test                                                               */
 /* -------------------------------------------------------------------------- */
 
 function PreviewStep({
@@ -720,11 +1125,8 @@ function PreviewStep({
   orgId,
   params,
   agentQuery,
-  crawl,
+  websiteStatus,
   knowledgeHref,
-  onRetryCrawl,
-  onCheckAgain,
-  checkFailed,
   onLanguageSaved,
   onBack,
   onNext,
@@ -733,11 +1135,9 @@ function PreviewStep({
   orgId: string;
   params: FlowParams;
   agentQuery: AgentQuery;
-  crawl: CrawlState;
+  /** The website reading, while it is not finished. */
+  websiteStatus: React.ReactNode;
   knowledgeHref: string;
-  onRetryCrawl: () => void;
-  onCheckAgain: () => void;
-  checkFailed: boolean;
   onLanguageSaved: (language: AgentLanguage) => void;
   onBack: () => void;
   onNext: () => void;
@@ -745,6 +1145,7 @@ function PreviewStep({
   const { t } = useTranslation("dashboard");
   const errorText = useApiErrorText();
   const agent = agentQuery.data;
+  const sources = useAgentSources(orgId, params.agentId ?? "");
 
   return (
     <section
@@ -768,14 +1169,12 @@ function PreviewStep({
         )}
       </div>
 
-      <WebsiteStatus
-        site={params.site}
-        crawl={crawl}
-        knowledgeHref={knowledgeHref}
-        onRetry={onRetryCrawl}
-        onCheckAgain={onCheckAgain}
-        checkFailed={checkFailed}
-      />
+      {websiteStatus ?? (
+        <KnowledgeSummaryStatus
+          sources={sources}
+          knowledgeHref={knowledgeHref}
+        />
+      )}
 
       {agentQuery.isLoading ? (
         <Skeleton className="h-96 w-full" />
@@ -850,7 +1249,7 @@ function WebsiteStatus({
   onCheckAgain,
   checkFailed,
 }: {
-  site: string | null;
+  site: string;
   crawl: CrawlState;
   knowledgeHref: string;
   onRetry: () => void;
@@ -861,7 +1260,7 @@ function WebsiteStatus({
   const { t } = useTranslation("dashboard");
   // Bidi-isolate the Latin hostname so Arabic sentences around it (and the
   // page count after it) keep their order.
-  const host = site ? `\u2068${new URL(site).hostname}\u2069` : "";
+  const host = `⁨${new URL(site).hostname}⁩`;
 
   // After a refresh the original request may still be running on the
   // server (the source only appears once it finishes), so a second read is
@@ -883,11 +1282,7 @@ function WebsiteStatus({
   let body: string | null = null;
   let actions: React.ReactNode = null;
 
-  if (!site) {
-    icon = <Icons.BookOpen className="text-muted-foreground size-4" />;
-    title = t("agents.create.website.noneTitle");
-    body = t("agents.create.website.noneBody");
-  } else if (crawl.status === "done") {
+  if (crawl.status === "done") {
     icon = <Icons.CircleCheck className="text-success size-4" />;
     title = t("agents.create.website.doneTitle", {
       pages: crawl.pagesCount,
@@ -970,7 +1365,7 @@ function WebsiteStatus({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Step 3: go live                                                            */
+/* Step 4: go live                                                            */
 /* -------------------------------------------------------------------------- */
 
 function LiveStep({
@@ -978,6 +1373,7 @@ function LiveStep({
   orgId,
   agentQuery,
   deployHref,
+  channelsHref,
   overviewHref,
   onPublished,
   onBack,
@@ -986,6 +1382,7 @@ function LiveStep({
   orgId: string;
   agentQuery: AgentQuery;
   deployHref: string;
+  channelsHref: string;
   overviewHref: string;
   onPublished: () => Promise<void>;
   onBack: () => void;
@@ -1049,60 +1446,56 @@ function LiveStep({
           </AlertDescription>
         </Alert>
       ) : (
-        <Card>
-          <CardContent className="flex flex-col gap-4 pt-6">
-            <div role="status" aria-live="polite" className="min-h-6">
-              {published ? (
-                <p className="text-success flex items-center gap-2 text-sm font-medium">
-                  <Icons.CircleCheck className="size-4" />
-                  {t("agents.create.live.published", {
-                    name: agent.agent.name,
-                  })}
-                </p>
-              ) : (
-                <p className="text-muted-foreground text-sm">
-                  {t("agents.create.live.draft", { name: agent.agent.name })}
-                </p>
+        <>
+          <Card>
+            <CardContent className="flex flex-col gap-4 pt-6">
+              <div role="status" aria-live="polite" className="min-h-6">
+                {published ? (
+                  <p className="text-success flex items-center gap-2 text-sm font-medium">
+                    <Icons.CircleCheck className="size-4" />
+                    {t("agents.create.live.published", {
+                      name: agent.agent.name,
+                    })}
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground text-sm">
+                    {t("agents.create.live.draft", { name: agent.agent.name })}
+                  </p>
+                )}
+              </div>
+
+              {error && (
+                <Alert variant="destructive">
+                  <Icons.TriangleAlert />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
               )}
-            </div>
 
-            {error && (
-              <Alert variant="destructive">
-                <Icons.TriangleAlert />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              {published ? (
+              <div className="flex flex-wrap gap-2">
                 <Button
-                  nativeButton={false}
-                  render={<TurboLink href={deployHref} />}
+                  variant={published ? "outline" : "default"}
+                  disabled={pending}
+                  onClick={() => void publish()}
                 >
-                  {t("agents.create.live.openDeploy")}
-                  <Icons.ArrowRight className="rtl:-scale-x-100" />
+                  {pending && <Spinner aria-hidden />}
+                  {pending
+                    ? t("agents.publishing")
+                    : published
+                      ? t("agents.create.live.publishAgain")
+                      : t("agents.create.live.publish")}
                 </Button>
-              ) : null}
-              <Button
-                variant={published ? "outline" : "default"}
-                disabled={pending}
-                onClick={() => void publish()}
-              >
-                {pending && <Spinner aria-hidden />}
-                {pending
-                  ? t("agents.publishing")
-                  : published
-                    ? t("agents.create.live.publishAgain")
-                    : t("agents.create.live.publish")}
-              </Button>
-            </div>
-            {published && (
-              <p className="text-muted-foreground text-sm">
-                {t("agents.create.live.deployHint")}
-              </p>
-            )}
-          </CardContent>
-        </Card>
+              </div>
+            </CardContent>
+          </Card>
+
+          {published && (
+            <EmbedCard
+              agentId={agent.agent.id}
+              deployHref={deployHref}
+              channelsHref={channelsHref}
+            />
+          )}
+        </>
       )}
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
@@ -1119,5 +1512,82 @@ function LiveStep({
         </Button>
       </div>
     </section>
+  );
+}
+
+/** The embed code right where the owner publishes, plus what it still needs. */
+function EmbedCard({
+  agentId,
+  deployHref,
+  channelsHref,
+}: {
+  agentId: string;
+  deployHref: string;
+  channelsHref: string;
+}) {
+  const { t } = useTranslation("dashboard");
+  // Known only in the browser; the server render shows a placeholder.
+  const origin = useSyncExternalStore(
+    subscribeNothing,
+    readOrigin,
+    serverOrigin,
+  );
+  const snippet = origin ? buildEmbedSnippet(origin, agentId) : "";
+
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4 pt-6">
+        <div className="flex flex-col gap-1">
+          <h3 className="font-semibold">
+            {t("agents.create.live.snippetTitle")}
+          </h3>
+          <p className="text-muted-foreground text-sm">
+            {t("agents.create.live.snippetBody")}
+          </p>
+        </div>
+        {snippet ? (
+          <CodeBlock
+            code={snippet}
+            label={t("agents.deploy.snippetCodeLabel")}
+          />
+        ) : (
+          <Skeleton className="h-24 w-full" />
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <CopyButton text={snippet} label={t("agents.deploy.copySnippet")} />
+        </div>
+
+        <Alert>
+          <Icons.Info />
+          <AlertTitle>{t("agents.create.live.domainsTitle")}</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-3">
+            <p>{t("agents.create.live.domainsBody")}</p>
+            <Button
+              size="sm"
+              variant="outline"
+              nativeButton={false}
+              render={<TurboLink href={deployHref} />}
+            >
+              {t("agents.create.live.domainsAction")}
+              <Icons.ArrowRight className="rtl:-scale-x-100" />
+            </Button>
+          </AlertDescription>
+        </Alert>
+
+        <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-muted-foreground text-sm">
+            {t("agents.create.live.whatsappBody")}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<TurboLink href={channelsHref} />}
+          >
+            {t("agents.create.live.whatsappAction")}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
