@@ -266,6 +266,9 @@ describe("unknown-model metering", () => {
     expect(
       calculateModelCostUsd("qwen3:4b-instruct-2507-q4_K_M", 1000, 500),
     ).toBe(0);
+    expect(isPricedModel("constructor")).toBe(false);
+    expect(calculateModelCostUsd("constructor", 10, 10)).toBe(0);
+    expect(calculateEmbeddingCostUsd("toString", 10)).toBe(0);
     expect(isPricedModel("gpt-4o-mini")).toBe(true);
     expect(calculateModelCostUsd("gpt-4o-mini", 1000, 500)).toBe(0.00045);
     // Embeddings: live usage is always recorded, unknown models at cost 0.

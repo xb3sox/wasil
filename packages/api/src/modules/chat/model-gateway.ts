@@ -39,7 +39,7 @@ const MODEL_PRICING_PER_1M: Record<
 
 /** Whether a model has a known price; unknown models are metered at cost 0. */
 export function isPricedModel(model: string): boolean {
-  return model in MODEL_PRICING_PER_1M;
+  return Object.hasOwn(MODEL_PRICING_PER_1M, model);
 }
 
 const warnedUnpricedModels = new Set<string>();
@@ -70,7 +70,9 @@ export function calculateEmbeddingCostUsd(
   if (!isMeteredEmbedding(model, totalTokens)) {
     return 0;
   }
-  const per1M = EMBEDDING_PRICING_PER_1M[model];
+  const per1M = Object.hasOwn(EMBEDDING_PRICING_PER_1M, model)
+    ? EMBEDDING_PRICING_PER_1M[model]
+    : undefined;
   if (per1M === undefined) {
     warnUnpriced(model);
     return 0;
@@ -83,7 +85,9 @@ export function calculateModelCostUsd(
   promptTokens: number,
   completionTokens: number,
 ): number {
-  const pricing = MODEL_PRICING_PER_1M[model];
+  const pricing = isPricedModel(model)
+    ? MODEL_PRICING_PER_1M[model]
+    : undefined;
   if (!pricing) {
     // Tokens are still recorded by the caller; no price is guessed.
     warnUnpriced(model);

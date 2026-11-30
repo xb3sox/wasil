@@ -942,7 +942,9 @@ export async function executeGroundedChatTurn(input: {
 
   // Stores the message and decides, under the conversation row lock, whether
   // the AI answers (handoff state machine; reopens a closed conversation).
-  if (recorded?.aiAnswers && spendCapError) throw spendCapError;
+  if (recorded?.aiAnswers && (providerError ?? spendCapError)) {
+    throw providerError ?? spendCapError;
+  }
   const ingest =
     recorded ??
     (await recordVisitorMessage({
@@ -950,6 +952,8 @@ export async function executeGroundedChatTurn(input: {
       conversationId: convId,
       content: latestUserMessage.content,
       beforeAiTurn: () => {
+        // Under the row lock: also covers an AI resume since the pre-read.
+        if (providerError) throw providerError;
         if (spendCapError) throw spendCapError;
       },
     }));

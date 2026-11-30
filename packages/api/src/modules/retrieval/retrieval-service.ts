@@ -3,13 +3,12 @@ import { aiCostEvent, dataSource } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
-import { aiConfig, isEmbeddingLive } from "../ai/provider";
+import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
 import {
   calculateEmbeddingCostUsd,
   isMeteredEmbedding,
 } from "../chat/model-gateway";
 import { assertWorkspaceId, rerankInputSchema } from "../core/contracts";
-import { SUPPORTED_EMBEDDING_MODELS } from "../knowledge/embedding-migration";
 import { createDefaultEmbeddingProvider } from "../knowledge/embeddings";
 import { createPgVectorStore } from "../knowledge/vector-store";
 
@@ -95,14 +94,16 @@ export async function retrieveWorkspaceChunks(
       .limit(1);
 
     const candidate = latestReadySource?.embeddingModel ?? undefined;
+    // Same rule as ingestion (resolveSourceEmbeddingModel). Offline, no
+    // model is passed: the deterministic embedder must not echo (and meter)
+    // a stored OpenAI name.
     if (
       !resolvedModel &&
       candidate &&
-      (SUPPORTED_EMBEDDING_MODELS.has(candidate) ||
-        candidate === aiConfig.embeddingModel) &&
-      (!isEmbeddingLive() || candidate !== "deterministic-test-1536")
+      isEmbeddingLive() &&
+      candidate !== "deterministic-test-1536"
     ) {
-      resolvedModel = candidate;
+      resolvedModel = resolveSourceEmbeddingModel(candidate);
     }
     if (
       resolvedDimensions === undefined &&
