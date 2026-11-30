@@ -18,6 +18,9 @@ USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["node", "-e", "const s=require('fs').statSync(require('path').join(require('os').tmpdir(),'wasil-worker.alive'));process.exit(Date.now()-s.mtimeMs<60000?0:1)"]
 
+# The worker drains for up to 30s after SIGTERM, then closes its DB pool:
+# run it with a stop grace period above that (docker run --stop-timeout 45,
+# compose stop_grace_period: 45s); Docker's 10s default kills it mid-drain.
 # Node runs as PID 1 so SIGTERM reaches the worker's drain handler directly
 # (a pnpm launcher in between may not forward it).
 WORKDIR /app/apps/worker

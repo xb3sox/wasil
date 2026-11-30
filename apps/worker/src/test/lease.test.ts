@@ -224,18 +224,23 @@ describe("worker lease, backoff and shutdown", () => {
         heartbeatAt: new Date(Date.now() - 60 * 60_000),
       })
       .returning({ id: ingestionJob.id });
-    await db.transaction(async (tx) => {
+    let reap: Promise<unknown> = Promise.resolve();
+    const reaped = await db.transaction(async (tx) => {
       // An abandoned attempt still holds the row.
       await tx
         .select({ id: ingestionJob.id })
         .from(ingestionJob)
         .where(eq(ingestionJob.id, locked!.id))
         .for("update");
-      const reaped = await reapStaleIngestionJobs(15 * 60_000, {
-        workspaceId: ORG_ID,
-      });
-      expect(reaped).toEqual({ requeued: 0, failed: 0 });
+      reap = reapStaleIngestionJobs(15 * 60_000, { workspaceId: ORG_ID });
+      // Bounded: if the reaper waited on the lock, release it and fail.
+      return Promise.race([
+        reap,
+        new Promise((r) => setTimeout(() => r("blocked"), 5_000)),
+      ]);
     });
+    await reap;
+    expect(reaped).toEqual({ requeued: 0, failed: 0 });
     expect(
       await reapStaleIngestionJobs(15 * 60_000, { workspaceId: ORG_ID }),
     ).toEqual({ requeued: 1, failed: 0 });
