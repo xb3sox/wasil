@@ -97,23 +97,49 @@ export interface ReconcileResult {
  */
 type RowOutcome = "checked" | "expired" | "mismatch" | "partial";
 
-/** Payments of this attempt with a final ledger row: no re-fetch needed. */
-const settledPaymentIds = async (attemptId: string) => {
+/** Content checks that ran after the identity check passed. */
+const CONTENT_REJECTIONS = new Set(["amount", "currency", "metadata"]);
+
+/**
+ * Payments whose OWN final outcome was verified for this attempt, so they
+ * need no re-fetch. Every ledger row we write, and whether it qualifies:
+ *
+ * | type      | reason                         | skip? | why                                         |
+ * | --------- | ------------------------------ | ----- | ------------------------------------------- |
+ * | failed    | null                           | yes   | the payment failed; Moyasar failures are final |
+ * | voided    | null                           | yes   | voided is final                             |
+ * | refunded  | null, refunded_total >= amount | yes   | fully refunded is final                     |
+ * | refunded  | null, partial total            | no    | can still grow (and would have granted)     |
+ * | confirmed | null                           | no    | a capture pays the attempt; never "settled" here |
+ * | rejected  | amount / currency / metadata   | yes   | identity matched; the content is fixed      |
+ * | rejected  | refund_amount                  | no    | an unusable total may be corrected later    |
+ * | rejected  | payment / invoice              | no    | identity failed: the payment's own outcome  |
+ * |           |                                |       | was never verified (stays in backoff)       |
+ * | rejected  | other_payment / double_payment | no    | written only on a paid attempt, never here  |
+ * | rejected  | invoice:<id> key (expiry path) | no    | not a payment id at all                     |
+ */
+const settledPaymentIds = async (attempt: SelectPaymentAttempt) => {
   const rows = await db
-    .selectDistinct({ id: paymentEvent.providerPaymentId })
+    .select({
+      id: paymentEvent.providerPaymentId,
+      type: paymentEvent.type,
+      reason: paymentEvent.reason,
+      refundedTotal: paymentEvent.refundedTotal,
+    })
     .from(paymentEvent)
-    .where(
-      and(
-        eq(paymentEvent.attemptId, attemptId),
-        inArray(paymentEvent.type, [
-          "failed",
-          "voided",
-          "rejected",
-          "refunded",
-        ]),
-      ),
-    );
-  return new Set(rows.map((row) => row.id));
+    .where(eq(paymentEvent.attemptId, attempt.id));
+  const settled = new Set<string>();
+  for (const row of rows) {
+    const final =
+      (row.type === "failed" && row.reason === null) ||
+      (row.type === "voided" && row.reason === null) ||
+      (row.type === "refunded" &&
+        row.reason === null &&
+        row.refundedTotal >= attempt.amount) ||
+      (row.type === "rejected" && CONTENT_REJECTIONS.has(row.reason ?? ""));
+    if (final) settled.add(row.id);
+  }
+  return settled;
 };
 
 const UNPAID_RECHECK = ["pending", "failed", "rejected"] as const;
@@ -376,7 +402,7 @@ const reconcileAttempt = async (
         .filter((id): id is string => typeof id === "string" && id.length > 0),
     ),
   ];
-  const done = await settledPaymentIds(attempt.id);
+  const done = await settledPaymentIds(attempt);
   const open = listed.filter((id) => !done.has(id));
   const batch = open.slice(0, opts.maxPaymentsPerInvoice);
   for (const id of batch) {

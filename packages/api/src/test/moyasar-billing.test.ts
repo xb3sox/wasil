@@ -1599,6 +1599,40 @@ describe("moyasar reconciliation", () => {
     },
   );
 
+  it("an identity-rejected payment is fetched again next pass; the invoice never expires on it", async () => {
+    const referenceId = await createOrg(owner, "id-skip");
+    const attempt = await startCheckout(owner, referenceId);
+    const other = await startCheckout(owner, referenceId);
+    // A payment of ANOTHER invoice, listed on this one.
+    const foreign = sim.pay(other.providerInvoiceId!, { status: "failed" });
+    sim.setInvoice(attempt.providerInvoiceId!, {
+      status: "expired",
+      extraPayments: [{ id: foreign.id, status: "failed" }],
+    });
+    const fetchesOf = (from: number) =>
+      sim.requests
+        .slice(from)
+        .filter((r) => r.path === `/payments/${foreign.id}`).length;
+
+    for (const pass of [1, 2]) {
+      const before = sim.requests.length;
+      await makeDue(referenceId);
+      expect(await reconcile([referenceId])).toMatchObject({ expired: 0 });
+      expect(fetchesOf(before)).toBeGreaterThanOrEqual(1);
+      expect(await attemptById(attempt.id)).toMatchObject({
+        status: "pending",
+        reconcileFailures: pass,
+      });
+    }
+    expect(await auditsOf(referenceId, "billing.payment.expired")).toHaveLength(
+      0,
+    );
+    const rejected = await auditsOf(referenceId, "billing.payment.rejected");
+    expect(rejected.map((a) => (a.diff as { reason: string }).reason)).toEqual([
+      "invoice",
+    ]);
+  });
+
   it("an identity mismatch on the paid-attempt re-check is a failure, not a check", async () => {
     const referenceId = await createOrg(owner, "paid-bind");
     const { attempt } = await paidPeriod(referenceId);
