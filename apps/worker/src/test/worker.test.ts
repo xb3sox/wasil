@@ -23,6 +23,7 @@ import {
   createPostgresJobQueue,
   reapStaleIngestionJobs,
   runBillingReconcileLoop,
+  runNoticeEmailLoop,
   runWhatsAppOutboxTick,
   startWorkerLoop,
 } from "../index";
@@ -517,6 +518,18 @@ const pass = (rateLimited = false) => ({
   busy: 0,
   errors: 0,
   rateLimited,
+});
+
+describe("appointment notice email loop", () => {
+  it("runs one pass per interval and stops (sending covered in the api tests)", async () => {
+    expect(
+      await runNoticeEmailLoop({
+        workspaceId: ORG_ID,
+        maxIterations: 2,
+        noticeEmailIntervalMs: 1,
+      }),
+    ).toBe(0);
+  });
 });
 
 describe("billing reconciliation loop", () => {

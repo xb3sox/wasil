@@ -35,13 +35,22 @@ import { appRouter } from "../index";
 import {
   appointmentNoticeText,
   formatNoticeTime,
+  notifyCustomerOfAppointment,
   resolveNoticeTimeZone,
 } from "../modules/appointments/customer-notice";
+import {
+  EMAIL_MAX_AGE_MS,
+  MAX_EMAIL_ATTEMPTS,
+  noticeEmailBackoffMs,
+  processNextNoticeEmail,
+  sweepNoticeEmails,
+} from "../modules/appointments/notice-email";
 import { getEnrichedConversationMessages } from "../modules/chat/service";
 
 const mail = vi.hoisted(() => ({
   configured: false,
   fail: false,
+  delayMs: 0,
   sent: [] as { to: string; locale?: string; body: string }[],
 }));
 
@@ -56,6 +65,9 @@ vi.mock("@workspace/email/server", async (importOriginal) => {
       locale?: string;
       variables: { body: string };
     }) => {
+      if (mail.delayMs) {
+        await new Promise((resolve) => setTimeout(resolve, mail.delayMs));
+      }
       if (mail.fail) throw new Error("smtp down");
       mail.sent.push({
         to: input.to,
@@ -227,6 +239,45 @@ async function seed(
   return row!;
 }
 
+/** A database time in the past (UTC, like `next_attempt_at`). */
+const past = () => sql`(now() at time zone 'utc') - interval '1 second'`;
+
+/** Takes a queued test notice out of the outbox so later sweeps skip it. */
+async function settle(messageId: string) {
+  await db
+    .update(message)
+    .set({ deliveryStatus: "sent", nextAttemptAt: null })
+    .where(eq(message.id, messageId));
+}
+
+/**
+ * The staff action's transaction commits the notice, then the process dies
+ * before the post-commit send: `afterCommit` never runs.
+ */
+async function crashAfterCommit(row: typeof appointmentRequest.$inferSelect) {
+  const result = await db.transaction((tx) =>
+    notifyCustomerOfAppointment(tx, {
+      workspaceId: orgA,
+      staffUserId: ownerA.id,
+      appointment: row,
+      action: "cancel",
+      status: "cancelled",
+      at: null,
+    }),
+  );
+  expect(result.afterCommit).toBeTypeOf("function");
+  const stored = await notices(row.conversationId);
+  return stored[stored.length - 1]!;
+}
+
+async function outboxRow(messageId: string) {
+  const [row] = await db
+    .select()
+    .from(message)
+    .where(eq(message.id, messageId));
+  return row!;
+}
+
 /** Customer-visible notices stored for a conversation. */
 async function notices(conversationId: string) {
   const rows = await db
@@ -317,6 +368,7 @@ afterAll(async () => {
 beforeEach(() => {
   mail.configured = false;
   mail.fail = false;
+  mail.delayMs = 0;
   mail.sent = [];
 });
 
@@ -563,7 +615,8 @@ describe("Issue #145: customer notices on staff actions", () => {
     const [stored] = await notices(viaLead.conversationId);
     expect(stored?.deliveryStatus).toBe("sent");
 
-    // Provider failure after commit: the action stands, staff are told.
+    // Provider failure after commit: the action stands; the email stays
+    // queued for a retry and staff are told it is still being sent.
     mail.fail = true;
     const failing = await seed({
       channel: "api",
@@ -571,10 +624,19 @@ describe("Issue #145: customer notices on staff actions", () => {
     });
     const r4 = await json<ActionResponse>(act(failing.id, "cancel"), 200);
     expect(r4.appointment.status).toBe("cancelled");
-    expect(r4.customerNotice?.notReached).toBe("send_failed");
-    expect((await notices(failing.conversationId))[0]?.deliveryStatus).toBe(
-      "failed",
-    );
+    expect(r4.customerNotice).toEqual({
+      deliveredTo: "email",
+      notReached: null,
+      repeated: false,
+      pending: true,
+    });
+    const [queued] = await notices(failing.conversationId);
+    expect(queued).toMatchObject({
+      deliveryStatus: "pending",
+      deliveryAttempts: 1,
+    });
+    expect(queued!.nextAttemptAt!.getTime()).toBeGreaterThan(Date.now());
+    await settle(queued!.id);
   });
 
   it("email retry: a notice left pending (crash after commit) is sent once on retry; an in-flight claim is not sent twice", async () => {
@@ -588,13 +650,10 @@ describe("Issue #145: customer notices on staff actions", () => {
     expect(mail.sent).toHaveLength(1);
     const [n] = await notices(a.conversationId);
 
-    // Simulate a crash after the commit: still pending, claim expired.
+    // Simulate a crash after the commit: still pending, its lease over.
     await db
       .update(message)
-      .set({
-        deliveryStatus: "pending",
-        metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb((now() - interval '1 hour')::text))`,
-      })
+      .set({ deliveryStatus: "pending", nextAttemptAt: past() })
       .where(eq(message.id, n!.id));
     const retry = await json<ActionResponse>(
       act(a.id, "reschedule", { time }),
@@ -615,7 +674,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       .update(message)
       .set({
         deliveryStatus: "pending",
-        metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb(now()::text))`,
+        nextAttemptAt: sql`(now() at time zone 'utc') + interval '2 minutes'`,
       })
       .where(eq(message.id, n!.id));
     const inFlight = await json<ActionResponse>(
@@ -628,6 +687,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       pending: true,
       repeated: true,
     });
+    await settle(n!.id);
   });
 
   it("widget conversations never email, even with an address and a provider", async () => {
@@ -812,5 +872,185 @@ describe("Issue #145 / #63: conversation filters and inbox ids", () => {
     );
     expect(detail.leadId).toBe(leads.leads[0]?.id);
     expect(detail.openAppointmentIds).toEqual([a.id]);
+  });
+});
+
+describe("Issue #211: durable email outbox for appointment notices", () => {
+  it("a crash between commit and send: the worker sweep sends it once", async () => {
+    mail.configured = true;
+    const to = `crash-${RUN_ID}@x.test`;
+    const a = await seed({ channel: "api", contactEmail: to });
+    const n = await crashAfterCommit(a);
+    expect(n).toMatchObject({ deliveryStatus: "pending", deliveryAttempts: 0 });
+    expect(mail.sent).toHaveLength(0);
+
+    await sweepNoticeEmails({ workspaceId: orgA });
+    expect(mail.sent).toEqual([expect.objectContaining({ to, locale: "en" })]);
+    expect(await outboxRow(n.id)).toMatchObject({
+      deliveryStatus: "sent",
+      deliveryAttempts: 1,
+      nextAttemptAt: null,
+    });
+
+    // Nothing left to send: another sweep sends nothing.
+    await sweepNoticeEmails({ workspaceId: orgA });
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("concurrent sweeps and the API's immediate attempt send it once", async () => {
+    mail.configured = true;
+    mail.delayMs = 150;
+    const to = `race-${RUN_ID}@x.test`;
+    const a = await seed({ channel: "api", contactEmail: to });
+    const n = await crashAfterCommit(a);
+
+    const [one, two, direct] = await Promise.all([
+      sweepNoticeEmails({ workspaceId: orgA }),
+      sweepNoticeEmails({ workspaceId: orgA }),
+      processNextNoticeEmail({ messageId: n.id }),
+    ]);
+    expect(mail.sent.filter((m) => m.to === to)).toHaveLength(1);
+    expect(one.sent + two.sent + (direct ? 1 : 0)).toBe(1);
+    expect(await outboxRow(n.id)).toMatchObject({
+      deliveryStatus: "sent",
+      deliveryAttempts: 1,
+    });
+  });
+
+  it("SMTP failing: retries with growing backoff, then failed and shown to staff", async () => {
+    mail.configured = true;
+    mail.fail = true;
+    const a = await seed({
+      channel: "api",
+      contactEmail: `down-${RUN_ID}@x.test`,
+    });
+    const n = await crashAfterCommit(a);
+
+    for (let attempt = 1; attempt <= MAX_EMAIL_ATTEMPTS; attempt += 1) {
+      const outcome = await processNextNoticeEmail({ messageId: n.id });
+      expect(outcome?.result).toBe(
+        attempt < MAX_EMAIL_ATTEMPTS ? "retry" : "failed",
+      );
+      const row = await outboxRow(n.id);
+      expect(row.deliveryAttempts).toBe(attempt);
+      if (attempt === MAX_EMAIL_ATTEMPTS) break;
+      expect(row.deliveryStatus).toBe("pending");
+      // Backing off: the next attempt waits this attempt's backoff.
+      const [wait] = await db.execute<{ ms: string }>(
+        sql`select extract(epoch from (${message.nextAttemptAt} - (now() at time zone 'utc'))) * 1000 as ms from ${message} where ${message.id} = ${n.id}`,
+      );
+      const waitMs = Number(wait!.ms);
+      expect(waitMs).toBeGreaterThan(noticeEmailBackoffMs(attempt) - 10_000);
+      expect(waitMs).toBeLessThanOrEqual(noticeEmailBackoffMs(attempt));
+      // Not due yet: nothing is attempted.
+      expect(await processNextNoticeEmail({ messageId: n.id })).toBeNull();
+      expect((await outboxRow(n.id)).deliveryAttempts).toBe(attempt);
+      await db
+        .update(message)
+        .set({ nextAttemptAt: past() })
+        .where(eq(message.id, n.id));
+    }
+    expect(noticeEmailBackoffMs(2)).toBe(2 * noticeEmailBackoffMs(1));
+
+    const failed = await outboxRow(n.id);
+    expect(failed.deliveryStatus).toBe("failed");
+    expect(failed.nextAttemptAt).toBeNull();
+    expect(failed.metadata?.deliveryError).toMatchObject({
+      code: "send_failed",
+    });
+    expect(mail.sent).toHaveLength(0);
+
+    // Staff repeating the action are told it failed; nothing is re-sent.
+    mail.fail = false;
+    const repeat = await json<ActionResponse>(act(a.id, "cancel"), 200);
+    expect(repeat.customerNotice).toMatchObject({
+      deliveredTo: null,
+      notReached: "send_failed",
+      repeated: true,
+    });
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it("a crash during the last attempt: the row fails once its lease ends, nothing is sent", async () => {
+    mail.configured = true;
+    const a = await seed({
+      channel: "api",
+      contactEmail: `last-${RUN_ID}@x.test`,
+    });
+    const n = await crashAfterCommit(a);
+    await db
+      .update(message)
+      .set({ deliveryAttempts: MAX_EMAIL_ATTEMPTS, nextAttemptAt: past() })
+      .where(eq(message.id, n.id));
+    expect(await processNextNoticeEmail({ messageId: n.id })).toEqual({
+      messageId: n.id,
+      result: "failed",
+    });
+    expect((await outboxRow(n.id)).deliveryStatus).toBe("failed");
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it("not configured: nothing is queued, and queued rows wait without spending attempts", async () => {
+    const a = await seed({
+      channel: "api",
+      contactEmail: `off-${RUN_ID}@x.test`,
+    });
+    const r = await json<ActionResponse>(act(a.id, "cancel"), 200);
+    expect(r.customerNotice?.notReached).toBe("no_channel");
+    expect(await notices(a.conversationId)).toHaveLength(0);
+
+    mail.configured = true;
+    const b = await seed({
+      channel: "api",
+      contactEmail: `wait-${RUN_ID}@x.test`,
+    });
+    const n = await crashAfterCommit(b);
+    mail.configured = false;
+    expect(await sweepNoticeEmails({ workspaceId: orgA })).toEqual({
+      sent: 0,
+      retry: 0,
+      failed: 0,
+    });
+    expect(await outboxRow(n.id)).toMatchObject({
+      deliveryStatus: "pending",
+      deliveryAttempts: 0,
+    });
+    await settle(n.id);
+  });
+
+  it("a superseded or stale notice is never sent late", async () => {
+    mail.configured = true;
+    const a = await seed({
+      channel: "api",
+      contactEmail: `old-${RUN_ID}@x.test`,
+    });
+    // The cancel notice is stuck; staff then confirm and that email goes out.
+    const stuck = await crashAfterCommit(a);
+    await json(confirmShown(a), 200);
+    expect(mail.sent).toHaveLength(1);
+    await sweepNoticeEmails({ workspaceId: orgA });
+    expect(mail.sent).toHaveLength(1);
+    const superseded = await outboxRow(stuck.id);
+    expect(superseded.deliveryStatus).toBe("failed");
+    expect(superseded.metadata?.deliveryError).toMatchObject({
+      code: "superseded",
+    });
+
+    const b = await seed({
+      channel: "api",
+      contactEmail: `stale-${RUN_ID}@x.test`,
+    });
+    const old = await crashAfterCommit(b);
+    await db
+      .update(message)
+      .set({ createdAt: new Date(Date.now() - EMAIL_MAX_AGE_MS - 60_000) })
+      .where(eq(message.id, old.id));
+    await sweepNoticeEmails({ workspaceId: orgA });
+    expect(mail.sent).toHaveLength(1);
+    const stale = await outboxRow(old.id);
+    expect(stale.deliveryStatus).toBe("failed");
+    expect(stale.metadata?.deliveryError).toMatchObject({
+      code: "stale_pending",
+    });
   });
 });

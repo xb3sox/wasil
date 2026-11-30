@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { sweepNoticeEmails } from "@workspace/api/appointment-email-outbox";
 import {
   processNextWhatsAppSendJob,
   sweepWhatsAppOutbox,
@@ -34,6 +35,8 @@ const DEFAULT_MAX_RSS_MB = 512;
 /** RSS is sampled on its own timer, so a hung job cannot hide a breach. */
 const DEFAULT_MEMORY_CHECK_INTERVAL_MS = 5_000;
 const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
+/** One appointment notice email pass (a small batch of due emails) this often. */
+const DEFAULT_NOTICE_EMAIL_INTERVAL_MS = 15_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
 /** Ceiling for the pass interval while Moyasar rate-limits or errors. */
@@ -282,6 +285,7 @@ export interface WorkerLoopOptions {
   deps?: IndexerDependencies;
   whatsappDeps?: WhatsAppOutboxDependencies;
   outboxSweepIntervalMs?: number;
+  noticeEmailIntervalMs?: number;
   billingReconcileIntervalMs?: number;
   /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
   billingReconcile?: (() => Promise<ReconcileResult>) | null;
@@ -290,9 +294,10 @@ export interface WorkerLoopOptions {
 }
 
 /**
- * Ingestion, the WhatsApp outbox and billing reconciliation run as
- * independent loops in one process, so slow or failing indexing never delays
- * outbound replies, and a Moyasar outage never delays either.
+ * Ingestion, the WhatsApp outbox, appointment notice emails and billing
+ * reconciliation run as independent loops in one process, so slow or failing
+ * indexing never delays outbound replies, and an SMTP or Moyasar outage
+ * never delays the others.
  */
 export async function startWorkerLoop(
   options: WorkerLoopOptions = {},
@@ -327,12 +332,13 @@ export async function startWorkerLoop(
     signal: controller.signal,
   };
   try {
-    const [ingested, sent] = await Promise.all([
+    const [ingested, sent, emailed] = await Promise.all([
       runIngestionLoop(loopOptions),
       runWhatsAppOutboxLoop(loopOptions),
+      runNoticeEmailLoop(loopOptions),
       runBillingReconcileLoop(loopOptions),
     ]);
-    return { processedCount: ingested + sent, memoryExceeded };
+    return { processedCount: ingested + sent + emailed, memoryExceeded };
   } finally {
     clearInterval(memoryWatch);
     options.signal?.removeEventListener("abort", stop);
@@ -517,6 +523,49 @@ export async function runBillingReconcileLoop(
   }
 
   return checked;
+}
+
+/**
+ * Appointment notice emails (issue #211): each pass sends the due ones (new,
+ * left pending by a crash, or backing off after a failed send). Several
+ * worker instances may run it: rows are claimed with SKIP LOCKED. With email
+ * not configured a pass sends nothing and spends no attempts.
+ */
+export async function runNoticeEmailLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const intervalMs =
+    options.noticeEmailIntervalMs ?? DEFAULT_NOTICE_EMAIL_INTERVAL_MS;
+  let sent = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await sweepNoticeEmails({
+        workspaceId: options.workspaceId,
+      });
+      sent += result.sent;
+      if (result.sent + result.retry + result.failed > 0) {
+        // Counts only: no addresses or message text.
+        logger.info(result, "Appointment notice emails processed");
+      }
+    } catch (error) {
+      logger.error(
+        safeErrorSummary(error),
+        "Appointment notice email pass failed",
+      );
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return sent;
 }
 
 async function runIngestionLoop(options: WorkerLoopOptions): Promise<number> {
