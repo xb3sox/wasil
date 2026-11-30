@@ -137,14 +137,20 @@ export function createWhatsAppWebhookRouter(
       if (receipt.turns.length > 0) {
         const turns = receipt.turns;
         const task = async () => {
+          // Post-stream work (usage writes) of every turn stays inside the
+          // batch's lifetime without delaying the next turn.
+          const pending: Array<Promise<unknown>> = [];
           // Sequential: replies keep the visitor's message order.
           for (const turn of turns) {
             try {
-              await turn();
+              await turn((work) => {
+                pending.push(work);
+              });
             } catch (error) {
               logger.error(safeErrorInfo(error), "WhatsApp AI turn failed");
             }
           }
+          await Promise.allSettled(pending);
         };
         if (options.schedule) options.schedule(task);
         else if (!scheduleWithContext(c, task)) runDetached(task);

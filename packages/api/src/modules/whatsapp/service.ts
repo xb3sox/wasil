@@ -637,6 +637,8 @@ export async function storeInboundMessage(
 export async function runAiTurnForStoredMessage(
   conn: ConnectionRow,
   stored: StoredInboundMessage,
+  /** Collects work that outlives the turn (usage writes); see the webhook. */
+  waitUntil?: (task: Promise<unknown>) => void,
 ): Promise<void> {
   if (!stored.aiText) return;
   const [foundAgent] = await db
@@ -652,9 +654,6 @@ export async function runAiTurnForStoredMessage(
     .limit(1);
   if (!foundAgent) return;
 
-  // Work that outlives the stream (an incomplete generation's usage write)
-  // stays inside this turn's lifetime.
-  const pending: Array<Promise<unknown>> = [];
   const res = await executeGroundedChatTurn({
     foundAgent,
     workspaceId: conn.workspaceId,
@@ -663,16 +662,10 @@ export async function runAiTurnForStoredMessage(
     conversationId: stored.conversationId,
     recordedVisitorMessage: stored.recorded,
     messages: [{ role: "user", content: stored.aiText }],
-    waitUntil: (task) => {
-      pending.push(task);
-    },
+    waitUntil,
   });
-  try {
-    // The reply is persisted when the stream completes; nothing is sent here.
-    await res.text();
-  } finally {
-    await Promise.allSettled(pending);
-  }
+  // The reply is persisted when the stream completes; nothing is sent here.
+  await res.text();
 }
 
 // ---------------------------------------------------------------------------
@@ -680,8 +673,11 @@ export async function runAiTurnForStoredMessage(
 // ---------------------------------------------------------------------------
 
 export interface WebhookReceipt {
-  /** AI turns to run after the ack, in payload order. */
-  turns: Array<() => Promise<void>>;
+  /**
+   * AI turns to run after the ack, in payload order. `waitUntil` collects
+   * each turn's post-stream work (usage writes) for the whole batch.
+   */
+  turns: Array<(waitUntil?: (task: Promise<unknown>) => void) => Promise<void>>;
   stored: number;
   duplicates: number;
   /** Status events that advanced a message / were stale or unknown. */
@@ -798,7 +794,9 @@ export async function receiveWhatsAppWebhook(input: {
           continue;
         }
         receipt.stored += 1;
-        receipt.turns.push(() => runAiTurnForStoredMessage(conn, stored));
+        receipt.turns.push((waitUntil) =>
+          runAiTurnForStoredMessage(conn, stored, waitUntil),
+        );
       } catch (error) {
         // One bad message never blocks the rest of the batch; the request
         // is answered non-200 so Meta redelivers it.
