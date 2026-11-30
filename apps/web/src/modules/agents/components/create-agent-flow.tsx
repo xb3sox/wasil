@@ -909,8 +909,6 @@ function KnowledgeStep({
               className="flex flex-col gap-4 pt-3"
             >
               <WebsiteForm
-                // A new site from history starts a fresh form.
-                key={site ?? ""}
                 initial={site ?? ""}
                 reading={reading}
                 onSubmit={onReadWebsite}

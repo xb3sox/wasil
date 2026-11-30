@@ -8,7 +8,17 @@
  * AI reply quota the API enforces also counts by UTC calendar month, so UTC
  * keeps the numbers consistent with each other.
  */
-import { and, desc, eq, gte, inArray, lt, ne, sql } from "@workspace/db";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  ne,
+  sql,
+} from "@workspace/db";
 import {
   agent,
   appointmentRequest,
@@ -147,6 +157,9 @@ async function getSetup(workspaceId: string) {
           eq(channelConnection.agentId, focus.id),
           eq(channelConnection.status, "connected"),
           eq(channelConnection.sandbox, false),
+          // Without credentials the webhook cannot accept its messages.
+          isNotNull(channelConnection.accessTokenEncrypted),
+          isNotNull(channelConnection.appSecretEncrypted),
         ),
       )
       .limit(1),

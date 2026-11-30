@@ -404,11 +404,23 @@ describe("Issue #89: workspace overview", () => {
     expect(
       (await getWorkspaceOverview(workspaceId, 7, now)).setup.whatsappConnected,
     ).toBe(false);
+    // Connected without credentials: the webhook cannot accept it either.
+    await db.insert(channelConnection).values({
+      workspaceId,
+      agentId,
+      phoneNumberId: `${phone}-nocreds`,
+      status: "connected",
+    });
+    expect(
+      (await getWorkspaceOverview(workspaceId, 7, now)).setup.whatsappConnected,
+    ).toBe(false);
     await db.insert(channelConnection).values({
       workspaceId,
       agentId,
       phoneNumberId: `${phone}-live`,
       status: "connected",
+      accessTokenEncrypted: "envelope",
+      appSecretEncrypted: "envelope",
     });
     expect(
       (await getWorkspaceOverview(workspaceId, 7, now)).setup.whatsappConnected,

@@ -122,12 +122,13 @@ test("an Arabic-named agent is created from the Arabic flow", async ({
   try {
     await page.goto(localized(organization.agents.new, "ar"));
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    await page.getByRole("button", { name: "ابدأ بدون موقع" }).click();
+    await page.getByRole("radio", { name: "عيادة" }).check();
     await page.getByLabel("اسم الوكيل").fill(arabicName);
     await page.getByRole("button", { name: "أنشئ الوكيل" }).click();
     await expect(
-      page.getByRole("heading", { name: "جرّب وكيلك" }),
+      page.getByRole("heading", { name: "زوّد وكيلك بمعلوماتك" }),
     ).toBeVisible();
+    await expect(page).toHaveURL(/step=knowledge&agent=/);
 
     // The old client-side slug was empty for Arabic names; the server now
     // generates a valid one.
@@ -139,10 +140,12 @@ test("an Arabic-named agent is created from the Arabic flow", async ({
     );
     expect(res.ok()).toBe(true);
     const body = (await res.json()) as {
-      agent: { name: string; slug: string };
+      agent: { name: string; slug: string; suggestedPrompts: string[] };
     };
     expect(body.agent.name).toBe(arabicName);
     expect(body.agent.slug).toMatch(/^agent-[a-z0-9]{5}$/);
+    // The clinic template's Arabic starter questions came with it.
+    expect(body.agent.suggestedPrompts).toContain("كم سعر الكشف؟");
   } finally {
     await deleteOrganization(page, slug);
   }
