@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { preset as billing } from "@workspace/billing-web/env";
+
 import { preset as api } from "../env";
 import {
   assertProductionConfig,
@@ -408,14 +410,20 @@ describe("validateProductionConfig", () => {
       MOYASAR_WEBHOOK_SECRET: "0123456789abcdef",
     };
 
-    it("still requires Stripe (the billing preset loads it) even with Moyasar", () => {
+    it("does not require Stripe when Moyasar is selected", () => {
       expect(
         names({
           ...without("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"),
           ...moyasar,
         }),
-      ).toEqual(["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]);
+      ).toEqual([]);
       expect(names({ ...GOOD, ...moyasar })).toEqual([]);
+    });
+
+    it("requires Stripe when Moyasar is not selected", () => {
+      expect(
+        names(without("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")),
+      ).toEqual(["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]);
     });
 
     it("checks the Moyasar group only when it is selected", () => {
@@ -553,6 +561,12 @@ describe("parity with the env presets", () => {
       for (const e of p.extends ?? []) walk(e as typeof p);
     };
     walk(api as never);
+    // Only the selected billing provider's preset is in the tree.
+    const billingId: string = billing.id;
+    const billingKeys =
+      billingId === "moyasar"
+        ? ["MOYASAR_SECRET_KEY", "MOYASAR_WEBHOOK_SECRET"]
+        : ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"];
     for (const name of [
       "DATABASE_URL",
       "BETTER_AUTH_SECRET",
@@ -575,8 +589,7 @@ describe("parity with the env presets", () => {
       "AI_CHAT_MODEL",
       "AI_UTILITY_MODEL",
       "AI_MODEL_PRICES",
-      "STRIPE_SECRET_KEY",
-      "STRIPE_WEBHOOK_SECRET",
+      ...billingKeys,
       "WHATSAPP_SIMULATOR_ENABLED",
       "AUTH_RATE_LIMIT_MULTIPLIER",
       "IP_RATE_LIMIT_MULTIPLIER",
