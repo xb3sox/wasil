@@ -421,24 +421,6 @@ export const knowledgeRouter = new Hono()
         .orderBy(desc(ingestionJob.createdAt))
         .limit(1);
 
-      // A newer run of the same source has started since the asked-for job:
-      // the source now shows that run's reading, not this job's result.
-      const [latest] =
-        jobId && job
-          ? await db
-              .select({ id: ingestionJob.id })
-              .from(ingestionJob)
-              .where(
-                and(
-                  eq(ingestionJob.workspaceId, workspaceId),
-                  eq(ingestionJob.sourceId, sourceId),
-                ),
-              )
-              .orderBy(desc(ingestionJob.createdAt))
-              .limit(1)
-          : [];
-      const superseded = Boolean(job && latest && latest.id !== job.id);
-
       const [source] = await db
         .select()
         .from(dataSource)
@@ -457,6 +439,26 @@ export const knowledgeRouter = new Hono()
           message: "Source not found",
         });
       }
+
+      // A newer run of the same source has started since the asked-for job:
+      // the source may show that run's reading, not this job's result. Read
+      // after the source, so a run that changed the source read above is
+      // always seen here.
+      const [latest] =
+        jobId && job
+          ? await db
+              .select({ id: ingestionJob.id })
+              .from(ingestionJob)
+              .where(
+                and(
+                  eq(ingestionJob.workspaceId, workspaceId),
+                  eq(ingestionJob.sourceId, sourceId),
+                ),
+              )
+              .orderBy(desc(ingestionJob.createdAt))
+              .limit(1)
+          : [];
+      const superseded = Boolean(job && latest && latest.id !== job.id);
 
       const lastErrors = await lastFailureReasons(workspaceId, [source]);
       return c.json({

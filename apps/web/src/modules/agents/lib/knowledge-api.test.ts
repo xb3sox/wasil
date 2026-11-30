@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { crawlWebsite } from "./knowledge-api";
+import { ApiError } from "./api-error";
+import { crawlWebsite, processSource } from "./knowledge-api";
 
 const source = {
   id: "src-1",
@@ -61,5 +62,81 @@ describe("crawlWebsite", () => {
     await expect(
       crawlWebsite("org-1", "agent-1", "https://acme.example/"),
     ).resolves.toEqual({ superseded: true });
+  });
+});
+
+/** /process queues job-a; status answers come from `byJob` (no jobId: latest). */
+function stubProcess(byJob: Record<string, Record<string, unknown>>) {
+  const fetchMock = vi.fn<(url: string) => Promise<Response>>(async (url) => {
+    const jobId = new URL(url, "http://x").searchParams.get("jobId");
+    const body = url.endsWith("/process")
+      ? { jobId: "job-a", sourceId: "src-1", status: "queued" }
+      : (byJob[jobId ?? "latest"] ?? {});
+    return new Response(JSON.stringify(body), {
+      status: url.endsWith("/process") ? 202 : 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+describe("processSource", () => {
+  const failedA = {
+    source: { ...source, type: "file", status: "failed" },
+    job: { id: "job-a", status: "failed", error: "Website could not be read" },
+    superseded: true,
+  };
+
+  it("follows a newer run that took over and reports its outcome", async () => {
+    const fetchMock = stubProcess({
+      "job-a": failedA,
+      latest: {
+        source,
+        job: { id: "job-b", status: "completed", error: null },
+      },
+      "job-b": {
+        source,
+        job: { id: "job-b", status: "completed", error: null },
+        superseded: false,
+      },
+    });
+    await expect(
+      processSource("org-1", "agent-1", "src-1"),
+    ).resolves.toBeUndefined();
+    expect(
+      fetchMock.mock.calls.some(([url]) => url.includes("jobId=job-b")),
+    ).toBe(true);
+  });
+
+  it("fails with the newer run's reason when that run fails", async () => {
+    stubProcess({
+      "job-a": failedA,
+      latest: {
+        source,
+        job: {
+          id: "job-b",
+          status: "failed",
+          error: "Website could not be read",
+        },
+      },
+      "job-b": {
+        source: { ...source, status: "failed" },
+        job: {
+          id: "job-b",
+          status: "failed",
+          error: "Website could not be read",
+        },
+        superseded: false,
+      },
+    });
+    const error = await processSource("org-1", "agent-1", "src-1").catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 422,
+      message: "Website could not be read",
+    });
   });
 });

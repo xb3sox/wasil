@@ -337,8 +337,16 @@ export async function processSource(
   signal?: AbortSignal,
 ) {
   // A source that is already queued answers with that run's job.
-  const queued = await requestProcessing(orgId, agentId, sourceId, signal);
-  await waitForJob(orgId, agentId, queued, signal);
+  let target = await requestProcessing(orgId, agentId, sourceId, signal);
+  // A newer run (a retry from another tab) took over: its outcome is the
+  // file's outcome, so wait on that run instead.
+  for (;;) {
+    const { superseded } = await waitForJob(orgId, agentId, target, signal);
+    if (!superseded) return;
+    const { job } = await fetchSource(orgId, agentId, sourceId, { signal });
+    if (!job || job.id === target.jobId) return;
+    target = { sourceId, jobId: job.id };
+  }
 }
 
 export async function deleteSource(
