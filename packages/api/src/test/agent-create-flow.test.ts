@@ -466,7 +466,15 @@ describe("URL-first agent creation API", () => {
     });
     const listed = z
       .object({
-        sources: z.array(z.object({ id: z.string(), activeJob: z.boolean() })),
+        sources: z.array(
+          z.object({
+            id: z.string(),
+            status: z.string(),
+            latestJob: z
+              .object({ status: z.string(), error: z.string().nullable() })
+              .nullable(),
+          }),
+        ),
       })
       .parse(
         await (
@@ -475,13 +483,21 @@ describe("URL-first agent creation API", () => {
           })
         ).json(),
       );
-    expect(listed.sources).toEqual([{ id: queued.sourceId, activeJob: true }]);
-    const conflict = await call(
+    expect(listed.sources).toEqual([
+      {
+        id: queued.sourceId,
+        status: "ready",
+        latestJob: { status: "queued", error: null },
+      },
+    ]);
+    // Asking again while it is queued answers with the same run.
+    const joined = await call(
       owner.cookie,
       `/${orgId}/agents/${agent.id}/sources/crawl`,
       { body: { url: "https://acme.example/" } },
     );
-    expect(conflict.status).toBe(409);
+    expect(joined.status).toBe(202);
+    expect(queuedSchema.parse(await joined.json())).toEqual(refresh);
     await claimAndProcessNextJob({}, { workspaceId: orgId });
     const refreshed = jobViewSchema.parse(
       await (await call(owner.cookie, sourceUrl, { method: "GET" })).json(),
@@ -491,19 +507,27 @@ describe("URL-first agent creation API", () => {
 
   it("adds a site once when the same reading is requested twice at the same time", async () => {
     const { agent } = await create({ name: "twice.example", language: "en" });
-    const crawl = () =>
-      call(owner.cookie, `/${orgId}/agents/${agent.id}/sources/crawl`, {
-        body: { url: "https://twice.example/" },
-      });
-    const statuses = (await Promise.all([crawl(), crawl()]))
-      .map((res) => res.status)
-      .sort((a, b) => a - b);
-    expect(statuses).toEqual([202, 409]);
+    const crawl = async () => {
+      const res = await call(
+        owner.cookie,
+        `/${orgId}/agents/${agent.id}/sources/crawl`,
+        { body: { url: "https://twice.example/" } },
+      );
+      expect(res.status).toBe(202);
+      return queuedSchema.parse(await res.json());
+    };
+    const [first, second] = await Promise.all([crawl(), crawl()]);
+    expect(second).toEqual(first);
     const rows = await db
       .select({ id: dataSource.id })
       .from(dataSource)
       .where(eq(dataSource.agentId, agent.id));
     expect(rows).toHaveLength(1);
+    const jobs = await db
+      .select({ id: ingestionJob.id })
+      .from(ingestionJob)
+      .where(eq(ingestionJob.sourceId, first.sourceId));
+    expect(jobs).toHaveLength(1);
     await claimAndProcessNextJob({}, { workspaceId: orgId });
   });
 

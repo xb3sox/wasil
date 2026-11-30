@@ -144,8 +144,10 @@ async function queueSourceIngestion(
     sourceId: string;
     metadataPatch?: Record<string, unknown>;
     syncSchedule?: "manual" | "hourly" | "daily" | "weekly";
+    /** Answer with the run already queued or running instead of 409. */
+    joinActive?: boolean;
   },
-): Promise<{ jobId: string; sourceId: string }> {
+): Promise<{ jobId: string; sourceId: string; joined: boolean }> {
   const [source] = await tx
     .select()
     .from(dataSource)
@@ -176,6 +178,9 @@ async function queueSourceIngestion(
     )
     .limit(1);
 
+  if (activeJob && input.joinActive) {
+    return { jobId: activeJob.id, sourceId: source.id, joined: true };
+  }
   if (source.status === "indexing" || activeJob) {
     throw new HttpException(HttpStatusCode.CONFLICT, {
       code: "knowledge.already_indexing",
@@ -206,7 +211,7 @@ async function queueSourceIngestion(
     })
     .where(eq(dataSource.id, source.id));
 
-  return { jobId: job.id, sourceId: source.id };
+  return { jobId: job.id, sourceId: source.id, joined: false };
 }
 
 /** Queues an existing file or website source for the worker. */
@@ -216,6 +221,7 @@ async function queueExistingSource(input: {
   sourceId: string;
   userId: string;
   auditMeta: ReturnType<typeof extractRequestAuditMeta>;
+  joinActive?: boolean;
 }) {
   const [source] = await db
     .select()
@@ -258,24 +264,31 @@ async function queueExistingSource(input: {
       agentId: input.agentId,
       sourceId: source.id,
       metadataPatch,
+      joinActive: input.joinActive,
     });
-    await recordAuditEvent(
-      {
-        workspaceId: input.workspaceId,
-        actorType: "user",
-        actorId: input.userId,
-        action: "knowledge.job_enqueued",
-        resourceType: "data_source",
-        resourceId: source.id,
-        ...input.auditMeta,
-        diff: { jobId: result.jobId },
-      },
-      tx,
-    );
+    if (!result.joined) {
+      await recordAuditEvent(
+        {
+          workspaceId: input.workspaceId,
+          actorType: "user",
+          actorId: input.userId,
+          action: "knowledge.job_enqueued",
+          resourceType: "data_source",
+          resourceId: source.id,
+          ...input.auditMeta,
+          diff: { jobId: result.jobId },
+        },
+        tx,
+      );
+    }
     return result;
   });
 
-  return { ...queued, status: "queued" as const };
+  return {
+    jobId: queued.jobId,
+    sourceId: queued.sourceId,
+    status: "queued" as const,
+  };
 }
 
 export const knowledgeRouter = new Hono()
@@ -304,14 +317,19 @@ export const knowledgeRouter = new Hono()
 
       // The reason a source failed lives on its latest failed job. It is only
       // read for failed sources, so a healthy list costs no extra query.
-      // A ready source being read again keeps status "ready"; activeJob says
-      // a newer run is queued or running for it.
-      const [lastErrors, activeJobs] = await Promise.all([
+      // A ready source being read again keeps status "ready" while the new
+      // run is queued, and after it fails: latestJob says how that run is
+      // going (or how it ended).
+      const [lastErrors, latestJobs] = await Promise.all([
         lastFailureReasons(workspaceId, sources),
         sources.length === 0
           ? Promise.resolve([])
           : db
-              .selectDistinct({ sourceId: ingestionJob.sourceId })
+              .selectDistinctOn([ingestionJob.sourceId], {
+                sourceId: ingestionJob.sourceId,
+                status: ingestionJob.status,
+                errorMessage: ingestionJob.errorMessage,
+              })
               .from(ingestionJob)
               .where(
                 and(
@@ -320,18 +338,29 @@ export const knowledgeRouter = new Hono()
                     ingestionJob.sourceId,
                     sources.map((source) => source.id),
                   ),
-                  inArray(ingestionJob.status, ["queued", "processing"]),
                 ),
-              ),
+              )
+              .orderBy(ingestionJob.sourceId, desc(ingestionJob.createdAt)),
       ]);
-      const active = new Set(activeJobs.map((job) => job.sourceId));
+      const latest = new Map(latestJobs.map((job) => [job.sourceId, job]));
 
       return c.json({
-        sources: sources.map((source) => ({
-          ...source,
-          lastError: lastErrors.get(source.id) ?? null,
-          activeJob: active.has(source.id),
-        })),
+        sources: sources.map((source) => {
+          const job = latest.get(source.id);
+          return {
+            ...source,
+            lastError: lastErrors.get(source.id) ?? null,
+            latestJob: job
+              ? {
+                  status: job.status,
+                  error:
+                    job.status === "failed"
+                      ? publicFailureReason(job.errorMessage)
+                      : null,
+                }
+              : null,
+          };
+        }),
       });
     },
   )
@@ -641,24 +670,36 @@ export const knowledgeRouter = new Hono()
           sourceId,
           metadataPatch: crawlMetadata,
           syncSchedule: body.syncSchedule,
+          // The same site asked for again while it is being read answers
+          // with that reading, so a retried request never fails.
+          joinActive: true,
         });
-        await recordAuditEvent(
-          {
-            workspaceId,
-            actorType: "user",
-            actorId: userId,
-            action: "knowledge.job_enqueued",
-            resourceType: "data_source",
-            resourceId: result.sourceId,
-            ...extractRequestAuditMeta(c),
-            diff: { jobId: result.jobId, seedUrl: seed.seedUrl },
-          },
-          tx,
-        );
+        if (!result.joined) {
+          await recordAuditEvent(
+            {
+              workspaceId,
+              actorType: "user",
+              actorId: userId,
+              action: "knowledge.job_enqueued",
+              resourceType: "data_source",
+              resourceId: result.sourceId,
+              ...extractRequestAuditMeta(c),
+              diff: { jobId: result.jobId, seedUrl: seed.seedUrl },
+            },
+            tx,
+          );
+        }
         return result;
       });
 
-      return c.json({ ...queued, status: "queued" as const }, 202);
+      return c.json(
+        {
+          jobId: queued.jobId,
+          sourceId: queued.sourceId,
+          status: "queued" as const,
+        },
+        202,
+      );
     },
   )
   .post(
@@ -1023,6 +1064,8 @@ export const knowledgeRouter = new Hono()
           sourceId,
           userId: c.var.user.id,
           auditMeta: extractRequestAuditMeta(c),
+          // A retry while the run is still queued waits on that run.
+          joinActive: true,
         }),
         202,
       );

@@ -11,6 +11,7 @@ import {
   nameFromHostname,
   normalizeWebsiteUrl,
   parseFlowParams,
+  websiteReadingState,
 } from "./create-flow";
 
 import type { CrawlState } from "./create-flow";
@@ -239,6 +240,38 @@ describe("crawlReducer", () => {
     expect(crawlKey("a", "https://acme.sa/docs/")).not.toBe(
       crawlKey("a", "https://acme.sa/pricing"),
     );
+  });
+});
+
+describe("websiteReadingState", () => {
+  it("lets the latest job decide while a ready site is read again", () => {
+    expect(
+      websiteReadingState({
+        status: "ready",
+        latestJob: { status: "queued", error: null },
+      }),
+    ).toEqual({ status: "pending", error: null });
+    expect(
+      websiteReadingState({
+        status: "ready",
+        latestJob: {
+          status: "failed",
+          error: "Website did not respond in time",
+        },
+      }),
+    ).toEqual({ status: "failed", error: "Website did not respond in time" });
+    expect(
+      websiteReadingState({
+        status: "ready",
+        latestJob: { status: "completed", error: null },
+      }),
+    ).toEqual({ status: "ready", error: null });
+    expect(
+      websiteReadingState({
+        status: "failed",
+        lastError: "Website could not be read",
+      }),
+    ).toEqual({ status: "failed", error: "Website could not be read" });
   });
 });
 

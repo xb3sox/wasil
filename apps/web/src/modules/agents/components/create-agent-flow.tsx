@@ -53,6 +53,7 @@ import {
   nameFromHostname,
   normalizeWebsiteUrl,
   parseFlowParams,
+  websiteReadingState,
 } from "../lib/create-flow";
 import { flowAgentSchema } from "../lib/flow-agent";
 import { crawlWebsite } from "../lib/knowledge-api";
@@ -79,7 +80,10 @@ const flowSourcesSchema = z.object({
       createdAt: z.string(),
       metadata: z.record(z.string(), z.unknown()).nullable(),
       lastError: z.string().nullable().optional(),
-      activeJob: z.boolean().optional(),
+      latestJob: z
+        .object({ status: z.string(), error: z.string().nullable() })
+        .nullable()
+        .optional(),
     }),
   ),
 });
@@ -248,17 +252,15 @@ export function CreateAgentFlow() {
       (s) => s.type === "url" && s.metadata?.seedUrl === seed,
     );
     const pagesCount = website?.metadata?.pagesCount;
+    const reading = website ? websiteReadingState(website) : null;
     dispatch({
       type: "restore",
       key: currentCrawlKey,
-      source: website
+      source: reading
         ? {
-            // A site being read again stays "ready" until the new run ends.
-            status: website.activeJob ? "pending" : website.status,
+            status: reading.status,
             pagesCount: typeof pagesCount === "number" ? pagesCount : null,
-            errorMessage: website.lastError
-              ? reasonText(website.lastError)
-              : null,
+            errorMessage: reading.error ? reasonText(reading.error) : null,
           }
         : null,
     });

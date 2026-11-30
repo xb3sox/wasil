@@ -114,10 +114,24 @@ export async function waitForJob(
   signal?: AbortSignal,
 ): Promise<KnowledgeSource> {
   for (let attempt = 0; ; attempt += 1) {
-    const { source, job } = await fetchSource(orgId, agentId, queued.sourceId, {
-      jobId: queued.jobId,
-      signal,
-    });
+    const wait = WAIT_DELAYS_MS[Math.min(attempt, WAIT_DELAYS_MS.length - 1)];
+    let state: Awaited<ReturnType<typeof fetchSource>>;
+    try {
+      state = await fetchSource(orgId, agentId, queued.sourceId, {
+        jobId: queued.jobId,
+        signal,
+      });
+    } catch (error) {
+      // A dropped connection or a 5xx says nothing about the job: ask again.
+      // A 4xx (source deleted, access removed) and an abort end the wait.
+      const transient =
+        !signal?.aborted &&
+        (!(error instanceof ApiError) || error.status >= 500);
+      if (!transient) throw error;
+      await delay(wait ?? 5_000, signal);
+      continue;
+    }
+    const { source, job } = state;
     if (job) {
       if (job.status === "completed") return source;
       if (job.status === "failed") {
@@ -128,7 +142,6 @@ export async function waitForJob(
       if (source.status === "ready") return source;
       throw new ApiError(422, undefined, source.lastError ?? "");
     }
-    const wait = WAIT_DELAYS_MS[Math.min(attempt, WAIT_DELAYS_MS.length - 1)];
     await delay(wait ?? 5_000, signal);
   }
 }
@@ -295,6 +308,7 @@ export async function processSource(
   sourceId: string,
   signal?: AbortSignal,
 ) {
+  // A source that is already queued answers with that run's job.
   const queued = await requestProcessing(orgId, agentId, sourceId, signal);
   await waitForJob(orgId, agentId, queued, signal);
 }
