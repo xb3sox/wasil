@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  createLatestGate,
+  createWriteClock,
+  handlingOf,
+  sameMessageIds,
+  toHostedHistory,
+} from "./hosted-chat";
+
+const read = (status: string) => ({
+  conversationId: "c_1",
+  status,
+  messages: [
+    { id: "m1", senderType: "visitor", content: "مرحبا" },
+    { id: "m2", senderType: "agent", content: "Hi", sources: [] },
+    { id: "m3", senderType: "human", content: "معك سارة من الفريق" },
+  ],
+});
+
+describe("hosted chat history", () => {
+  it("keeps the history while a teammate is asked for or answering", () => {
+    for (const status of ["waiting", "human_handling", "escalated"]) {
+      const history = toHostedHistory(read(status));
+      expect(history?.messages.map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+    }
+    expect(toHostedHistory(read("waiting"))?.handling).toBe("waiting");
+    expect(toHostedHistory(read("human_handling"))?.handling).toBe("human");
+  });
+
+  it("marks staff replies so they render apart from AI answers", () => {
+    const history = toHostedHistory(read("human_handling"));
+    expect([...(history?.humanIds ?? [])]).toEqual(["m3"]);
+    expect(history?.messages.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "assistant",
+    ]);
+    expect(history?.sourcesByReply).toHaveLength(2);
+  });
+
+  it("reads back the visitor's rating of a resolved conversation", () => {
+    expect(toHostedHistory({ ...read("closed"), csat: "up" })).toEqual(
+      expect.objectContaining({ handling: "resolved", csat: "up" }),
+    );
+    expect(toHostedHistory(read("closed"))?.csat).toBeNull();
+    expect(toHostedHistory({ ...read("closed"), csat: 5 })?.csat).toBeNull();
+  });
+
+  it("drops a rating read that started before the last rating write", () => {
+    const clock = createWriteClock();
+    let shown: string | null = null;
+    const stale = clock.readStarted(); // poll in flight, server still says null
+    shown = "up"; // the visitor's rating is saved
+    clock.wrote();
+    if (clock.isCurrent(stale)) shown = null; // the held poll lands late
+    expect(shown).toBe("up");
+    const fresh = clock.readStarted();
+    expect(clock.isCurrent(fresh)).toBe(true);
+  });
+
+  it("drops a history read that a newer read superseded", () => {
+    const gate = createLatestGate();
+    const heldPoll = gate.begin(); // status: closed, still in flight
+    const afterTurn = gate.begin(); // status: active, lands first
+    expect(gate.isLatest(afterTurn)).toBe(true);
+    expect(gate.isLatest(heldPoll)).toBe(false);
+  });
+
+  it("tolerates a status it does not know", () => {
+    expect(toHostedHistory(read("future_state"))?.handling).toBe("ai");
+    expect(toHostedHistory({ messages: "nope" })).toBeNull();
+  });
+
+  it("maps every handoff state", () => {
+    expect(handlingOf("active")).toBe("ai");
+    expect(handlingOf("closed")).toBe("resolved");
+    expect(handlingOf(undefined)).toBe("ai");
+  });
+
+  it("compares message lists by id and order", () => {
+    const a = toHostedHistory(read("active"))?.messages ?? [];
+    expect(sameMessageIds(a, [...a])).toBe(true);
+    expect(sameMessageIds(a, a.slice(1))).toBe(false);
+    expect(sameMessageIds(a, [...a].reverse())).toBe(false);
+  });
+});
