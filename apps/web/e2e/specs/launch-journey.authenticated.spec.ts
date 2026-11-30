@@ -84,12 +84,27 @@ const watchFailedRequests = (page: Page, origins: () => string[]) => {
   return failures;
 };
 
-/** No untranslated key ("agents.create.title") anywhere on the page. */
-const expectNoRawKeys = async (page: Page) => {
-  expect(
-    await page.locator("body").innerText(),
-    "a translation key is shown instead of copy",
-  ).not.toMatch(RAW_KEY);
+/** Arabic letters, and the one Arabic word an English page may show. */
+const ARABIC = /[؀-ۿ]/;
+const ARABIC_NAME = translator("ar")("agents.create.language.ar");
+
+/**
+ * No untranslated key ("agents.create.title") anywhere on the page, and on
+ * an English page no Arabic copy (a key missing in English falls back to
+ * Arabic, the default locale). The other way round, English copy left in
+ * the Arabic UI, is what the i18n parity test and the fixme below catch.
+ */
+const expectTranslated = async (page: Page, locale: Locale) => {
+  const text = await page.locator("body").innerText();
+  expect(text, "a translation key is shown instead of copy").not.toMatch(
+    RAW_KEY,
+  );
+  if (locale === "en") {
+    expect(
+      text.replaceAll(ARABIC_NAME, ""),
+      "Arabic copy on an English page",
+    ).not.toMatch(ARABIC);
+  }
 };
 
 /** The page's language and direction match the locale. */
@@ -239,7 +254,7 @@ for (const locale of ["ar", "en"] as const) {
       await expect(
         page.getByRole("heading", { name: t("agents.create.preview.title") }),
       ).toBeVisible();
-      await expectNoRawKeys(page);
+      await expectTranslated(page, locale);
 
       // ── 3. Add knowledge (text is indexed within the request) ──
       await page.goto(
@@ -263,7 +278,7 @@ for (const locale of ["ar", "en"] as const) {
       await expect(
         page.getByRole("listitem").filter({ hasText: knowledge.title }),
       ).toContainText(t("agents.sources.status.ready"));
-      await expectNoRawKeys(page);
+      await expectTranslated(page, locale);
 
       // Publish, so the widget serves this agent.
       const published = page.waitForResponse(
@@ -287,12 +302,15 @@ for (const locale of ["ar", "en"] as const) {
         page.getByText(t("agents.deploy.domainAdded")),
       ).toBeVisible();
       await expect(page.getByText(hostName, { exact: true })).toBeVisible();
+      await expect(
+        page.getByText(t("agents.deploy.snippetTitle"), { exact: true }),
+      ).toBeVisible();
       const snippet = await page
         .getByLabel(t("agents.deploy.snippetCodeLabel"))
         .innerText();
       expect(snippet).toContain(`data-agent-id="${agentId}"`);
       expect(snippet).toContain(`${appOrigin}/widget.js`);
-      await expectNoRawKeys(page);
+      await expectTranslated(page, locale);
       host.serve(snippet);
 
       await v.goto(`${host.origin}/`);
@@ -396,7 +414,7 @@ for (const locale of ["ar", "en"] as const) {
       await expect(
         page.getByRole("log").getByText(STAFF_REPLY[locale]),
       ).toBeVisible();
-      await expectNoRawKeys(page);
+      await expectTranslated(page, locale);
 
       // The visitor sees the reply, labelled as from the team.
       const staffMessage = chat
@@ -415,7 +433,7 @@ for (const locale of ["ar", "en"] as const) {
         .filter({ has: page.getByRole("link", { name: lead.name }) });
       await expect(leadRow).toBeVisible();
       await expect(leadRow).toContainText(lead.email);
-      await expectNoRawKeys(page);
+      await expectTranslated(page, locale);
 
       // ── 7. Resolve: the widget asks for a rating ──
       await page.goto(
