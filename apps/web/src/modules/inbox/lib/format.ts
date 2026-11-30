@@ -60,3 +60,9 @@ function startOfDay(ts: number): Date {
   const d = new Date(ts);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
+
+/** Nav badge count in the UI language's digits, capped at "99+". */
+export function formatBadgeCount(count: number, locale: string): string {
+  const number = new Intl.NumberFormat(locale);
+  return count > 99 ? `${number.format(99)}+` : number.format(count);
+}

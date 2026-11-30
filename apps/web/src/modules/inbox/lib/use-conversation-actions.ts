@@ -34,6 +34,9 @@ export function useConversationActions({
         queryKey: [...inbox.key(organizationId), "conversations"],
       }),
       queryClient.invalidateQueries({
+        queryKey: inbox.queries.counts(organizationId).queryKey,
+      }),
+      queryClient.invalidateQueries({
         queryKey: inbox.queries.conversation(organizationId, conversationId)
           .queryKey,
       }),

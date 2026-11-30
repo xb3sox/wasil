@@ -24,6 +24,7 @@ import { toNavRole } from "~/modules/common/layout/dashboard/nav/config";
 import { DashboardSidebar } from "~/modules/common/layout/dashboard/sidebar/index";
 import { DashboardSidebarSkeleton } from "~/modules/common/layout/dashboard/sidebar/skeleton";
 import { SkipLink } from "~/modules/common/skip-link";
+import { inbox } from "~/modules/inbox/lib/api";
 import { ActiveOrganizationProvider } from "~/modules/organization/hooks/active-organization-context";
 import { organization } from "~/modules/organization/lib/api";
 
@@ -133,6 +134,17 @@ async function OrganizationWorkspace({
         query: { referenceId: activeOrganization.id },
       }),
   });
+  // First paint of the Inbox badge; on failure the client query fetches it.
+  const counts = await api.organizations[":id"].inbox.counts
+    .$get({ param: { id: activeOrganization.id } })
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
+  if (counts) {
+    queryClient.setQueryData(
+      inbox.queries.counts(activeOrganization.id).queryKey,
+      counts,
+    );
+  }
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>

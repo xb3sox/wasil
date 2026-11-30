@@ -1,8 +1,13 @@
+/** A live count a nav item can show: today only the Inbox waiting queue. */
+export type NavBadge = "inbox";
+
 export interface Item {
   title: string;
   href: string;
   icon: React.ReactNode;
   exact?: boolean;
+  /** Live count shown after the title (see `useNavBadge`). */
+  badge?: NavBadge;
   menu?: Menu;
 }
 

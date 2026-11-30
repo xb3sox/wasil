@@ -54,6 +54,7 @@ import {
 } from "../chat/service";
 import { ingestInlineKnowledgeSource } from "../knowledge/indexer";
 import { knowledgeRouter } from "../knowledge/router";
+import { getLastWidgetConversationAt } from "../overview/service";
 import { retrieveWorkspaceChunks } from "../retrieval/retrieval-service";
 import { toolsRouter } from "../tools/router";
 import {
@@ -1061,22 +1062,12 @@ export const agentsRouter = new Hono()
       const agentId = c.req.param("agentId") ?? "";
       const found = await assertAgentInWorkspace(workspaceId, agentId);
 
-      // Derived from existing rows: the widget does not record the embedding
-      // origin, so the last widget conversation is the only honest signal.
-      const [latest] = await db
-        .select({ createdAt: conversation.createdAt })
-        .from(conversation)
-        .where(
-          and(
-            eq(conversation.workspaceId, workspaceId),
-            eq(conversation.agentId, found.id),
-            eq(conversation.channel, "widget"),
-          ),
-        )
-        .orderBy(desc(conversation.createdAt))
-        .limit(1);
-
-      return c.json({ lastConversationAt: latest?.createdAt ?? null });
+      return c.json({
+        lastConversationAt: await getLastWidgetConversationAt(
+          workspaceId,
+          found.id,
+        ),
+      });
     },
   )
   .post(
