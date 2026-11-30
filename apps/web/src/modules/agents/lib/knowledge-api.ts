@@ -1,6 +1,7 @@
 import * as z from "zod";
 
-import { toApiError } from "./api-error";
+import { ApiError, toApiError } from "./api-error";
+import { isStalled, sourceStatus } from "./knowledge";
 
 import type { KnowledgeUploadType } from "@workspace/shared/constants";
 
@@ -23,10 +24,10 @@ export type KnowledgeSource = z.infer<typeof sourceSchema>;
 
 const sourcesSchema = z.object({ sources: z.array(sourceSchema) });
 
-const crawlResultSchema = z.object({
-  pagesCount: z.number(),
-  skippedCount: z.number(),
-});
+const singleSourceSchema = z.object({ source: sourceSchema });
+
+/** Crawl and process only queue the work; the worker does it. */
+const queuedSchema = z.object({ sourceId: z.string() });
 
 const uploadUrlSchema = z.object({
   sourceId: z.string(),
@@ -52,18 +53,91 @@ export async function fetchSources(orgId: string, agentId: string) {
   return sourcesSchema.parse(await res.json()).sources;
 }
 
+export async function fetchSource(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  signal?: AbortSignal,
+) {
+  const res = await fetch(`${base(orgId, agentId)}/${sourceId}`, {
+    credentials: "include",
+    signal,
+  });
+  if (!res.ok) throw await toApiError(res);
+  return singleSourceSchema.parse(await res.json()).source;
+}
+
+const WAIT_DELAYS_MS = [1_000, 2_000, 3_000, 5_000] as const;
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Asks for the source until the worker is done with it, and throws ApiError
+ * 422 with the failure reason unless it became ready. A source the worker
+ * never finishes (stalled) counts as failed, so callers never wait forever.
+ */
+export async function waitForReadySource(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<KnowledgeSource> {
+  for (let attempt = 0; ; attempt += 1) {
+    const source = await fetchSource(orgId, agentId, sourceId, signal);
+    const status = sourceStatus(source.status);
+    if (status === "ready") return source;
+    if (status === "failed" || isStalled(source, Date.now())) {
+      throw new ApiError(422, undefined, source.lastError ?? "");
+    }
+    const wait = WAIT_DELAYS_MS[Math.min(attempt, WAIT_DELAYS_MS.length - 1)];
+    await delay(wait ?? 5_000, signal);
+  }
+}
+
+function metaValue(source: KnowledgeSource, key: string): unknown {
+  return source.metadata?.[key];
+}
+
+/** Queues a website reading and waits until the worker has read it. */
 export async function crawlWebsite(
   orgId: string,
   agentId: string,
   url: string,
+  signal?: AbortSignal,
 ) {
   const res = await fetch(`${base(orgId, agentId)}/crawl`, {
     ...json,
     method: "POST",
     body: JSON.stringify({ url }),
+    signal,
   });
   if (!res.ok) throw await toApiError(res);
-  return crawlResultSchema.parse(await res.json());
+  const { sourceId } = queuedSchema.parse(await res.json());
+  const source = await waitForReadySource(orgId, agentId, sourceId, signal);
+  const pagesCount = metaValue(source, "pagesCount");
+  const skippedCount = metaValue(source, "skippedCount");
+  const siteTitle = metaValue(source, "siteTitle");
+  return {
+    pagesCount: typeof pagesCount === "number" ? pagesCount : 0,
+    skippedCount: typeof skippedCount === "number" ? skippedCount : 0,
+    siteTitle: typeof siteTitle === "string" ? siteTitle : null,
+  };
 }
 
 export interface InlineSourceInput {
@@ -175,17 +249,30 @@ export function putFile(
 
 const canceledUpload = () => new DOMException("Upload canceled", "AbortError");
 
-/** Reads and indexes an uploaded file; answers when it is done. */
-export async function processSource(
+/** Queues a source to be read again (a retry); answers right away. */
+export async function requestProcessing(
   orgId: string,
   agentId: string,
   sourceId: string,
+  signal?: AbortSignal,
 ) {
   const res = await fetch(`${base(orgId, agentId)}/${sourceId}/process`, {
     method: "POST",
     credentials: "include",
+    signal,
   });
   if (!res.ok) throw await toApiError(res);
+}
+
+/** Queues an uploaded file and waits until the worker has indexed it. */
+export async function processSource(
+  orgId: string,
+  agentId: string,
+  sourceId: string,
+  signal?: AbortSignal,
+) {
+  await requestProcessing(orgId, agentId, sourceId, signal);
+  await waitForReadySource(orgId, agentId, sourceId, signal);
 }
 
 export async function deleteSource(

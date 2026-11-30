@@ -505,6 +505,12 @@
         "noText": "No readable text was found.",
         "tooLarge": "The content is larger than the allowed size.",
         "timeout": "Reading this took too long. Try again.",
+        "crawlEmpty": "We couldn't find readable text on that site. Check the address, or add files instead.",
+        "siteNotFound": "We couldn't find that website. Check the address and try again.",
+        "siteTimeout": "The website took too long to respond. Try again in a moment.",
+        "siteBlocked": "This address can't be read. Use a public website address.",
+        "siteUnreadable": "We couldn't read that website. Try again, or add files instead.",
+        "storageQuota": "Your workspace storage is full for this plan.",
         "generic": "Processing failed. Try again, or delete the source and add it again."
       }
     }

@@ -38,6 +38,7 @@ import { TurboLink } from "~/modules/common/turbo-link";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 
 import { useApiErrorText } from "../hooks/use-api-error-text";
+import { useReasonText } from "../hooks/use-reason-text";
 import { ApiError, toApiError } from "../lib/api-error";
 import {
   CRAWL_READ_AGAIN_AFTER_MS,
@@ -54,6 +55,7 @@ import {
   parseFlowParams,
 } from "../lib/create-flow";
 import { flowAgentSchema } from "../lib/flow-agent";
+import { crawlWebsite } from "../lib/knowledge-api";
 import { AgentSettingsSheet } from "./agent-settings-sheet";
 import { LanguageField } from "./language-field";
 import { PlaygroundView } from "./playground-view";
@@ -69,12 +71,6 @@ import type { UseQueryResult } from "@tanstack/react-query";
 
 const createdAgentSchema = z.object({ agent: z.object({ id: z.string() }) });
 
-const crawlResultSchema = z.object({
-  pagesCount: z.number(),
-  skippedCount: z.number(),
-  siteTitle: z.string().nullable().optional(),
-});
-
 const flowSourcesSchema = z.object({
   sources: z.array(
     z.object({
@@ -82,6 +78,7 @@ const flowSourcesSchema = z.object({
       status: z.string(),
       createdAt: z.string(),
       metadata: z.record(z.string(), z.unknown()).nullable(),
+      lastError: z.string().nullable().optional(),
     }),
   ),
 });
@@ -116,6 +113,7 @@ export function CreateAgentFlow() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef<FlowStep>(params.step);
   const errorText = useApiErrorText();
+  const reasonText = useReasonText();
 
   const goTo = useCallback(
     (next: Partial<FlowParams>, mode: "push" | "replace" = "push") => {
@@ -169,17 +167,8 @@ export function CreateAgentFlow() {
       dispatch({ type: "queue", key });
       dispatch({ type: "start", key });
       try {
-        const res = await fetch(
-          `/api/organizations/${orgId}/agents/${agentId}/sources/crawl`,
-          {
-            method: "POST",
-            credentials: "include",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ url }),
-          },
-        );
-        if (!res.ok) throw await toApiError(res);
-        const result = crawlResultSchema.parse(await res.json());
+        // The API queues the reading; this waits until the worker is done.
+        const result = await crawlWebsite(orgId, agentId, url);
         dispatch({
           type: "succeed",
           key,
@@ -203,11 +192,17 @@ export function CreateAgentFlow() {
           }).catch(() => undefined);
         }
       } catch (error) {
-        dispatch({ type: "fail", key, reason: errorText(error) });
+        // A 422 without a code is the worker's reason for a failed reading;
+        // coded failures (blocked address, quota) are mapped.
+        const reason =
+          error instanceof ApiError && error.status === 422 && !error.code
+            ? reasonText(error.message)
+            : errorText(error);
+        dispatch({ type: "fail", key, reason });
       }
       await invalidateAgent(agentId);
     },
-    [errorText, invalidateAgent, orgId],
+    [errorText, invalidateAgent, orgId, reasonText],
   );
 
   const slowTimerKey =
@@ -259,11 +254,19 @@ export function CreateAgentFlow() {
         ? {
             status: website.status,
             pagesCount: typeof pagesCount === "number" ? pagesCount : null,
-            errorMessage: null,
+            errorMessage: website.lastError
+              ? reasonText(website.lastError)
+              : null,
           }
         : null,
     });
-  }, [currentCrawlKey, needsRestore, params.site, sourcesQuery.data]);
+  }, [
+    currentCrawlKey,
+    needsRestore,
+    params.site,
+    reasonText,
+    sourcesQuery.data,
+  ]);
 
   if (!orgId) {
     return <FlowSkeleton />;

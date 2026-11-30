@@ -23,6 +23,7 @@ import {
   publicFailureReason,
   withPublicReason,
 } from "../modules/knowledge/failure-reason";
+import { CRAWL_FAILURE } from "../modules/knowledge/indexer";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -226,6 +227,7 @@ describe("knowledge sources API used by the Add sources sheet", () => {
       "No extractable text found in document",
       "File exceeds 25MB limit",
       "Document parsing timed out",
+      ...Object.values(CRAWL_FAILURE),
     ]) {
       expect(publicFailureReason(safe)).toBe(safe);
     }

@@ -261,6 +261,24 @@ describe("failureReasonKey", () => {
     expect(failureReasonKey("File exceeds 25MB limit")).toBe("tooLarge");
     expect(failureReasonKey("Document parsing timed out")).toBe("timeout");
     expect(
+      failureReasonKey("No crawlable text content extracted from target URL"),
+    ).toBe("crawlEmpty");
+    expect(failureReasonKey("Website address could not be found")).toBe(
+      "siteNotFound",
+    );
+    expect(failureReasonKey("Website did not respond in time")).toBe(
+      "siteTimeout",
+    );
+    expect(failureReasonKey("Website address is not allowed")).toBe(
+      "siteBlocked",
+    );
+    expect(failureReasonKey("Website could not be read")).toBe(
+      "siteUnreadable",
+    );
+    expect(failureReasonKey("Workspace storage quota exceeded")).toBe(
+      "storageQuota",
+    );
+    expect(
       failureReasonKey(
         "Processing failed. Try again, or delete the source and add it again.",
       ),

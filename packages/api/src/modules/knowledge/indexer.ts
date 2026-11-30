@@ -20,6 +20,7 @@ import {
   isMeteredEmbedding,
 } from "../chat/model-gateway";
 import { assertWorkspaceId } from "../core/contracts";
+import { crawlWebsite } from "./crawler";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
 
@@ -58,6 +59,103 @@ export interface IndexerDependencies {
   parser?: IDocumentParser;
   embedder?: IEmbeddingProvider;
   vectorStore?: IVectorStore;
+}
+
+/** Failure messages of a website reading; failure-reason.ts passes them on. */
+export const CRAWL_FAILURE = {
+  empty: "No crawlable text content extracted from target URL",
+  notFound: "Website address could not be found",
+  noResponse: "Website did not respond in time",
+  blocked: "Website address is not allowed",
+  unreadable: "Website could not be read",
+  storage: "Workspace storage quota exceeded",
+} as const;
+
+/** A website source is read by the worker from its seed URL. */
+export function isCrawlSource(source: {
+  type: string;
+  storagePath: string | null;
+  metadata: Record<string, unknown> | null;
+}): boolean {
+  return (
+    source.type === "url" &&
+    !source.storagePath &&
+    typeof source.metadata?.seedUrl === "string"
+  );
+}
+
+function metaNumber(
+  metadata: Record<string, unknown> | null,
+  key: string,
+): number | undefined {
+  const value = metadata?.[key];
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/** A crawler failure as one of the stable messages a person can act on. */
+function crawlFailureMessage(error: unknown): string {
+  const code = error instanceof HttpException ? (error.code ?? "") : "";
+  if (code === "ssrf.dns_resolution_failed") return CRAWL_FAILURE.notFound;
+  if (code === "http.timeout") return CRAWL_FAILURE.noResponse;
+  if (code.startsWith("ssrf.")) return CRAWL_FAILURE.blocked;
+  return CRAWL_FAILURE.unreadable;
+}
+
+/**
+ * Reads the source's website and returns it as one markdown document plus the
+ * metadata the UI shows (pages read, pages skipped, the site's title).
+ */
+async function crawlSourceContent(
+  source: { metadata: Record<string, unknown> | null },
+  signal: AbortSignal | undefined,
+): Promise<{ buffer: Buffer; metadata: Record<string, unknown> }> {
+  const seedUrl = String(source.metadata?.seedUrl);
+  let result: Awaited<ReturnType<typeof crawlWebsite>>;
+  try {
+    result = await crawlWebsite({
+      seedUrl,
+      maxDepth: metaNumber(source.metadata, "maxDepth"),
+      maxPages: metaNumber(source.metadata, "maxPages"),
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(crawlFailureMessage(error), { cause: error });
+  }
+  if (result.pages.length === 0) throw new Error(CRAWL_FAILURE.empty);
+
+  const markdown = result.pages
+    .map(
+      (page) => `# ${page.title}\nSource: ${page.url}\n\n${page.textContent}`,
+    )
+    .join("\n\n---\n\n");
+  const buffer = Buffer.from(markdown, "utf8");
+
+  // The request recorded how much storage was left; only growth counts.
+  const budget = metaNumber(source.metadata, "storageBudgetBytes");
+  const previous = metaNumber(source.metadata, "sizeBytes") ?? 0;
+  if (budget !== undefined && buffer.byteLength - previous > budget) {
+    throw new Error(CRAWL_FAILURE.storage);
+  }
+
+  const firstPage = result.pages[0];
+  return {
+    buffer,
+    metadata: {
+      contentType: "text/markdown",
+      sizeBytes: buffer.byteLength,
+      origin: result.origin,
+      pagesCount: result.pages.length,
+      skippedCount: result.skippedCount,
+      // The crawler falls back to the URL when a page has no <title>.
+      siteTitle:
+        firstPage && !/^https?:\/\//i.test(firstPage.title)
+          ? firstPage.title.slice(0, 200)
+          : null,
+    },
+  };
 }
 
 export interface IngestionOutcome {
@@ -250,7 +348,7 @@ export async function processSourceIngestion(
     };
   }
 
-  const effectiveSource = input.overrideMeta
+  let effectiveSource = input.overrideMeta
     ? {
         ...source,
         name: input.overrideMeta.name,
@@ -274,8 +372,18 @@ export async function processSourceIngestion(
       });
     }
 
+    let fileBuffer = input.fileBuffer;
+    if (!fileBuffer && isCrawlSource(source)) {
+      const crawled = await crawlSourceContent(source, input.signal);
+      fileBuffer = crawled.buffer;
+      effectiveSource = {
+        ...effectiveSource,
+        metadata: { ...effectiveSource.metadata, ...crawled.metadata },
+      };
+    }
+
     let storageUrl: string | undefined;
-    if (!input.fileBuffer) {
+    if (!fileBuffer) {
       if (!source.storagePath) {
         throw new Error("Source has neither fileBuffer nor storagePath");
       }
@@ -286,7 +394,7 @@ export async function processSourceIngestion(
     const parsed = await parser.parse({
       workspaceId,
       sourceId: source.id,
-      fileBuffer: input.fileBuffer,
+      fileBuffer,
       storageUrl,
       contentType: resolveSourceContentType(effectiveSource),
       filename: effectiveSource.name,

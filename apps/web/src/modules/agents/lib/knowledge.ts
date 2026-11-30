@@ -221,9 +221,21 @@ export type ReasonKey =
   | "noText"
   | "tooLarge"
   | "timeout"
+  | "crawlEmpty"
+  | "siteNotFound"
+  | "siteTimeout"
+  | "siteBlocked"
+  | "siteUnreadable"
+  | "storageQuota"
   | "generic";
 
 const REASONS: readonly (readonly [RegExp, ReasonKey])[] = [
+  [/^No crawlable text content/, "crawlEmpty"],
+  [/^Website address could not be found$/, "siteNotFound"],
+  [/^Website did not respond in time$/, "siteTimeout"],
+  [/^Website address is not allowed$/, "siteBlocked"],
+  [/^Website could not be read$/, "siteUnreadable"],
+  [/^Workspace storage quota exceeded$/, "storageQuota"],
   [/Invalid JSON document/, "invalidJson"],
   [/Invalid Q&A JSON format/, "invalidQa"],
   [/Invalid PDF signature/, "invalidPdf"],

@@ -90,12 +90,12 @@ function SourceRow({
   const Icon = KIND_ICONS[kind];
   const status = retrying ? "processing" : sourceStatus(source.status);
   const stalled = !retrying && isStalled(source, now);
-  // Only an uploaded file can be processed again; text and Q&A content is not
-  // kept, so those are added again instead.
+  // Only an uploaded file or a website can be read again; text and Q&A content
+  // is not kept, so those are added again instead.
   // The API refuses to process a source that claims to be indexing, so a stuck
   // one is only offered when it never started.
   const canRetry =
-    kind === "file" &&
+    (kind === "file" || kind === "url") &&
     !retrying &&
     (status === "failed" || (stalled && source.status === "pending"));
   const sizeBytes = metaNumber(source, "sizeBytes");
