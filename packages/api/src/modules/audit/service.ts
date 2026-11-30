@@ -1,4 +1,5 @@
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
+import * as z from "zod";
 
 import { and, asc, desc, eq, gt, lt, sql } from "@workspace/db";
 import { auditEvent, organization } from "@workspace/db/schema";
@@ -487,49 +488,59 @@ export interface AuditExportVerification {
   firstFailure: AuditChainFailure | null;
 }
 
+/** Canonical ISO timestamp only: anything else would MAC as the same date. */
+const isoTimestamp = z.string().refine((value) => {
+  const parsed = new Date(value);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString() === value;
+});
+
+/**
+ * The exact shape the purge writes. Strict: a missing, extra or retyped field
+ * is "malformed", because the MAC maps some of them (missing nullable fields,
+ * a date in another form) to the same canonical value.
+ */
+const auditExportSchema = z.strictObject({
+  format: z.literal(AUDIT_EXPORT_FORMAT),
+  workspaceId: z.string(),
+  exportedAt: isoTimestamp,
+  eventCount: z.number().int().nonnegative(),
+  headSequenceNumber: z.number().int().nonnegative(),
+  headHash: z.string(),
+  manifestMac: z.string(),
+  events: z.array(
+    z.strictObject({
+      id: z.string(),
+      workspaceId: z.string(),
+      sequenceNumber: z.number().int(),
+      prevHash: z.string(),
+      entryHash: z.string(),
+      actorType: z.enum(["user", "system", "webhook"]),
+      actorId: z.string().nullable(),
+      action: z.string(),
+      resourceType: z.string(),
+      resourceId: z.string(),
+      ipAddress: z.string().nullable(),
+      userAgent: z.string().nullable(),
+      diff: z.record(z.string(), z.unknown()).nullable(),
+      createdAt: isoTimestamp,
+    }),
+  ),
+});
+
 /**
  * Verifies an export written by `purgeWorkspaceAuditEvents` (the parsed JSON
  * file) with the same key, after its rows are gone from the database. A
- * corrupted file (missing fields, bad dates) is reported, never thrown.
+ * corrupted file is reported as "malformed", never thrown.
  */
-export function verifyAuditExport(file: AuditExport): AuditExportVerification {
-  try {
-    return verifyAuditExportUnsafe(file);
-  } catch {
+export function verifyAuditExport(input: unknown): AuditExportVerification {
+  const parsed = auditExportSchema.safeParse(input);
+  if (!parsed.success) {
     return { valid: false, reason: "malformed", firstFailure: null };
   }
-}
+  const file = parsed.data;
 
-const EXPORT_EVENT_KEYS = [
-  "id",
-  "workspaceId",
-  "sequenceNumber",
-  "prevHash",
-  "entryHash",
-  "actorType",
-  "actorId",
-  "action",
-  "resourceType",
-  "resourceId",
-  "ipAddress",
-  "userAgent",
-  "diff",
-  "createdAt",
-] as const;
-
-function verifyAuditExportUnsafe(file: AuditExport): AuditExportVerification {
-  // Every field must be present: the MAC maps a missing nullable field to
-  // null, so without this a row with a dropped field would still verify.
-  if (
-    !file.events.every((event) =>
-      EXPORT_EVENT_KEYS.every((key) => Object.hasOwn(event, key)),
-    )
-  ) {
-    return { valid: false, reason: "malformed", firstFailure: null };
-  }
   const head = file.events[file.events.length - 1];
   if (
-    file.format !== AUDIT_EXPORT_FORMAT ||
     !macEquals(file.manifestMac, computeManifestMac(file)) ||
     file.events.length !== file.eventCount ||
     (head?.sequenceNumber ?? 0) !== file.headSequenceNumber ||

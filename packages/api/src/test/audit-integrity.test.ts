@@ -348,6 +348,19 @@ describe("retention purge", () => {
     const dropped = structuredClone(file);
     delete (dropped.events[0] as { actorId?: unknown }).actorId;
     expect(verifyAuditExport(dropped).reason).toBe("malformed");
+    // Values the MAC would coerce to the same date are rejected too.
+    for (const createdAt of [
+      [file.events[0]!.createdAt],
+      String(file.events[0]!.createdAt)
+        .replace(".", ",")
+        .replace(/,\d+Z$/, "Z"),
+    ]) {
+      const coerced = structuredClone(file) as unknown as {
+        events: { createdAt: unknown }[];
+      };
+      coerced.events[0]!.createdAt = createdAt;
+      expect(verifyAuditExport(coerced).reason).toBe("malformed");
+    }
 
     const moved = structuredClone(file);
     moved.events[0]!.workspaceId = "another_workspace";
