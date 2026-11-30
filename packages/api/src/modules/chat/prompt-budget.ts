@@ -59,11 +59,10 @@ export function estimateChatPromptTokens(
 }
 
 /**
- * Trims a chat prompt to `budget`. Removal order: history oldest first down
- * to the last exchange, retrieved chunks lowest rank first down to the best
- * one, then the rest of the history, then the last chunk. The new message is
- * never dropped. Returns null when the system prompt and the new message
- * alone exceed the budget.
+ * Trims a chat prompt to `budget`, strictly in order: all history, oldest
+ * first, then retrieved chunks, lowest rank first. The new message is never
+ * dropped. Returns null when the system prompt and the new message alone
+ * exceed the budget.
  *
  * `chunks` are in rank order (best first), `history` oldest first.
  */
@@ -80,8 +79,6 @@ export function fitPromptBudget<
   let chunks = input.chunks;
   let history = input.history;
   const steps = [
-    () => history.length > 2 && (history = history.slice(1)),
-    () => chunks.length > 1 && (chunks = chunks.slice(0, -1)),
     () => history.length > 0 && (history = history.slice(1)),
     () => chunks.length > 0 && (chunks = chunks.slice(0, -1)),
   ];

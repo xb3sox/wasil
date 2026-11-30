@@ -69,6 +69,11 @@ const chunk = (n: number) => ({ n, text: `CHUNK_${n}_${"c".repeat(600)}` });
 const buildSystem = (chunks: Array<{ n: number; text: string }>) =>
   `RULES ${"r".repeat(300)}\n${chunks.map((c) => c.text).join("\n")}`;
 
+/** Issue #147 review repro: ~1,500-token chunks joined into a system prompt. */
+const bigChunk = (n: number) => ({ n, text: `C${n}_${"c".repeat(4500)}` });
+const joinChunks = (chunks: Array<{ n: number; text: string }>) =>
+  chunks.map((c) => c.text).join("\n");
+
 describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
   let orgAId = "";
   let orgBId = "";
@@ -689,6 +694,28 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
     expect(roomy.chunks).toHaveLength(1);
   });
 
+  it("issue #147: history goes before any chunk (review repro: ~4,516 -> ~3,012 tokens)", () => {
+    // Two ~1,500-token chunks, one ~1,500-token history message.
+    const history = [{ role: "user" as const, content: "h".repeat(4500) }];
+    const total = estimateChatPromptTokens(
+      joinChunks([bigChunk(1), bigChunk(2)]),
+      [...history, { content: "NEW" }],
+    );
+    expect(total).toBeGreaterThan(PUBLIC_PROMPT_TOKEN_BUDGET);
+    const fitted = fitPromptBudget({
+      budget: PUBLIC_PROMPT_TOKEN_BUDGET,
+      buildSystem: joinChunks,
+      chunks: [bigChunk(1), bigChunk(2)],
+      history,
+      newMessage: "NEW",
+    });
+    expect(fitted!.history).toEqual([]);
+    expect(fitted!.chunks.map((c) => c.n)).toEqual([1, 2]);
+    expect(
+      estimateChatPromptTokens(fitted!.system, [{ content: "NEW" }]),
+    ).toBeLessThanOrEqual(PUBLIC_PROMPT_TOKEN_BUDGET);
+  });
+
   it("issue #147: the budget trims chunks by rank and history by age, never the new message", () => {
     const history = Array.from({ length: 6 }, (_, i) => ({
       role: "user" as const,
@@ -702,10 +729,10 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
       newMessage: "NEW",
     });
     expect(fitted).not.toBeNull();
-    // Oldest history goes first (down to the last exchange), then the
-    // lowest-ranked chunks; the best chunk and the latest turns stay.
-    expect(fitted!.history).toEqual(history.slice(-2));
-    expect(fitted!.chunks.map((c) => c.n)).toEqual([1]);
+    // All history goes first (oldest first), only then the lowest-ranked
+    // chunks; the best chunks stay.
+    expect(fitted!.history).toEqual([]);
+    expect(fitted!.chunks.map((c) => c.n)).toEqual([1, 2, 3]);
     expect(
       estimateChatPromptTokens(fitted!.system, [
         ...fitted!.history,
