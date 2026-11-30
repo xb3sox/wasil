@@ -4,6 +4,7 @@ import { pathsConfig } from "~/config/paths";
 
 import { localized } from "../constants";
 import { deleteOrganization } from "../helpers/organization";
+import { seedConversations } from "../helpers/overview-seed";
 import { watchPageHealth } from "../helpers/page-health";
 
 const DEMO_TEXT =
@@ -73,4 +74,59 @@ test("a fresh workspace Home shows the setup steps, then tracks the agent", asyn
   } finally {
     await deleteOrganization(page, slug);
   }
+});
+
+test.describe("mobile (375px), Arabic", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("a populated Home shows the numbers, the chart and its table", async ({
+    page,
+  }) => {
+    const health = watchPageHealth(page);
+    await page.goto(localized("/"));
+    const runId = Date.now().toString(36) + Math.floor(Math.random() * 1e3);
+    const slug = `e2e-home-ar-${runId}`;
+    const origin = new URL(page.url()).origin;
+    const created = await page.request.post("/api/auth/organization/create", {
+      data: { name: `E2E Home AR ${runId}`, slug },
+      headers: { origin },
+    });
+    expect(created.ok()).toBe(true);
+    const { id } = (await created.json()) as { id: string };
+    try {
+      const agent = await page.request.post(`/api/organizations/${id}/agents`, {
+        data: { name: "مساعد", slug: `home-ar-${runId}` },
+        headers: { origin },
+      });
+      expect(agent.status()).toBe(201);
+      const agentId = ((await agent.json()) as { agent: { id: string } }).agent
+        .id;
+      await seedConversations({
+        workspaceId: id,
+        agentId,
+        daysAgo: [0, 0, 1, 3, 3, 3],
+      });
+
+      await page.goto(
+        localized(pathsConfig.dashboard.organization(slug).index, "ar"),
+      );
+      await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+      await expect(
+        page.getByRole("heading", { name: "المحادثات يوميًا" }),
+      ).toBeVisible();
+      await expect(page.getByText(/إجمالي المحادثات 6/)).toBeVisible();
+      // The lazy chart mounts on the client.
+      await expect(page.locator(".recharts-wrapper")).toBeVisible();
+      await page.getByText("اعرضها كجدول").click();
+      await expect(page.locator("details table tbody tr")).toHaveCount(7);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      expect(overflow).toBe(false);
+      await page.waitForTimeout(1_500);
+      expect(health.errors).toEqual([]);
+    } finally {
+      await deleteOrganization(page, slug);
+    }
+  });
 });

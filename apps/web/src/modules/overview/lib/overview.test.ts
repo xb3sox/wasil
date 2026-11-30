@@ -12,7 +12,7 @@ import { setupComplete, setupSteps } from "./setup";
 const blank = {
   agentCount: 0,
   agent: null,
-  knowledgeSources: 0,
+  knowledge: { ready: 0, processing: 0 },
   previewed: false,
   published: false,
   widgetSeenAt: null,
@@ -88,11 +88,21 @@ describe("setup steps", () => {
     expect(steps.every((s) => !s.done)).toBe(true);
   });
 
+  it("says sources are still processing instead of asking for knowledge", () => {
+    const [create] = setupSteps({
+      ...blank,
+      agentCount: 1,
+      agent: { id: "a", name: "Bot" },
+      knowledge: { ready: 0, processing: 1 },
+    });
+    expect(create).toEqual({ id: "create", done: false, state: "processing" });
+  });
+
   it("is complete once there is knowledge, a preview and a widget visitor", () => {
     const steps = setupSteps({
       agentCount: 1,
       agent: { id: "a", name: "Bot" },
-      knowledgeSources: 2,
+      knowledge: { ready: 2, processing: 0 },
       previewed: true,
       published: true,
       widgetSeenAt: "2030-01-01T00:00:00.000Z",

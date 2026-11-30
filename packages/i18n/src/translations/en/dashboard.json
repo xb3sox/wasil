@@ -30,6 +30,7 @@
         "title": "Create your agent from your website",
         "todo": "Give it your website address; it reads your pages and answers from them.",
         "needsKnowledge": "{{name}} is created but has nothing to answer from yet. Add your website, files or Q&A.",
+        "processing": "{{name}} is reading your sources. This usually takes a minute or two.",
         "done": "{{name}} is created and has knowledge to answer from.",
         "action": "Create your agent",
         "knowledgeAction": "Add knowledge"
@@ -43,8 +44,8 @@
       "live": {
         "title": "Publish it and add it to your site",
         "todo": "Publish the agent, then paste the embed code into your website.",
-        "waiting": "Published. Waiting for the first visitor to chat on your website.",
-        "done": "Visitors are chatting on your website. Last conversation started {{when}}.",
+        "waiting": "Published. Waiting for the first chat through your website widget.",
+        "done": "A visitor started a chat through your website widget {{when}}.",
         "action": "Publish",
         "embedAction": "Get the embed code"
       }
@@ -75,7 +76,7 @@
       "title": "Needs attention",
       "empty": "Nothing needs you right now.",
       "waiting": "Waiting for a teammate",
-      "failedWhatsApp": "WhatsApp messages that failed to send",
+      "failedWhatsApp": "WhatsApp messages that failed to send (last 30 days)",
       "failedSources": "Knowledge sources that failed to process",
       "visitor": "Visitor",
       "openInbox": "Open the inbox",

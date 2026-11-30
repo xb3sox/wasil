@@ -28,48 +28,71 @@ export async function resolveWorkspaceEntitlements(workspaceId: string) {
   return { plan, limits };
 }
 
-export async function getWorkspaceQuotaUsage(
+/**
+ * Messages counted against the monthly limit: every agent message in the
+ * workspace (all channels, playground included) this UTC calendar month.
+ */
+export async function countMonthlyAgentMessages(
   workspaceId: string,
-): Promise<WorkspaceQuotaUsage> {
-  const now = new Date();
+  now: Date = new Date(),
+): Promise<number> {
   const monthStart = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
   );
+  const [row] = await db
+    .select({ count: sql<number>`COUNT(*)::int` })
+    .from(message)
+    .innerJoin(conversation, eq(conversation.id, message.conversationId))
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(message.senderType, "agent"),
+        gte(message.createdAt, monthStart),
+      ),
+    );
+  return row?.count ?? 0;
+}
 
-  const [[agentAgg], [messageAgg], [sourceStorageAgg], [attachmentStorageAgg]] =
-    await Promise.all([
-      db
-        .select({ count: sql<number>`COUNT(*)::int` })
-        .from(agent)
-        .where(eq(agent.workspaceId, workspaceId)),
-      db
-        .select({ count: sql<number>`COUNT(*)::int` })
-        .from(message)
-        .innerJoin(conversation, eq(conversation.id, message.conversationId))
-        .where(
-          and(
-            eq(conversation.workspaceId, workspaceId),
-            eq(message.senderType, "agent"),
-            gte(message.createdAt, monthStart),
-          ),
-        ),
-      db
-        .select({
-          bytes: sql<number>`COALESCE(SUM(CASE WHEN (${dataSource.metadata}->>'sizeBytes') ~ '^[0-9]+$' THEN (${dataSource.metadata}->>'sizeBytes')::bigint ELSE 0 END), 0)::float8`,
-        })
-        .from(dataSource)
-        .where(eq(dataSource.workspaceId, workspaceId)),
-      db
-        .select({
-          bytes: sql<number>`COALESCE(SUM(${messageAttachment.sizeBytes}), 0)::float8`,
-        })
-        .from(messageAttachment)
-        .where(eq(messageAttachment.workspaceId, workspaceId)),
-    ]);
+/** The monthly AI reply quota as enforced: used this month and the limit. */
+export async function getMonthlyMessageQuota(workspaceId: string) {
+  const [{ limits }, used] = await Promise.all([
+    resolveWorkspaceEntitlements(workspaceId),
+    countMonthlyAgentMessages(workspaceId),
+  ]);
+  return { used, limit: limits.maxMonthlyMessages };
+}
+
+export async function getWorkspaceQuotaUsage(
+  workspaceId: string,
+): Promise<WorkspaceQuotaUsage> {
+  const [
+    [agentAgg],
+    monthlyMessagesUsed,
+    [sourceStorageAgg],
+    [attachmentStorageAgg],
+  ] = await Promise.all([
+    db
+      .select({ count: sql<number>`COUNT(*)::int` })
+      .from(agent)
+      .where(eq(agent.workspaceId, workspaceId)),
+    countMonthlyAgentMessages(workspaceId),
+    db
+      .select({
+        bytes: sql<number>`COALESCE(SUM(CASE WHEN (${dataSource.metadata}->>'sizeBytes') ~ '^[0-9]+$' THEN (${dataSource.metadata}->>'sizeBytes')::bigint ELSE 0 END), 0)::float8`,
+      })
+      .from(dataSource)
+      .where(eq(dataSource.workspaceId, workspaceId)),
+    db
+      .select({
+        bytes: sql<number>`COALESCE(SUM(${messageAttachment.sizeBytes}), 0)::float8`,
+      })
+      .from(messageAttachment)
+      .where(eq(messageAttachment.workspaceId, workspaceId)),
+  ]);
 
   return {
     agentsCount: agentAgg?.count ?? 0,
-    monthlyMessagesUsed: messageAgg?.count ?? 0,
+    monthlyMessagesUsed,
     storageBytesUsed:
       (sourceStorageAgg?.bytes ?? 0) + (attachmentStorageAgg?.bytes ?? 0),
   };

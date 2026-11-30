@@ -129,7 +129,7 @@ describe("Issue #89: workspace overview", () => {
     expect(body.setup).toEqual({
       agentCount: 0,
       agent: null,
-      knowledgeSources: 0,
+      knowledge: { ready: 0, processing: 0 },
       previewed: false,
       published: false,
       widgetSeenAt: null,
@@ -159,24 +159,67 @@ describe("Issue #89: workspace overview", () => {
       .insert(agent)
       .values({ workspaceId: orgA, name: "A", slug: `ov-a-${RUN_ID}` })
       .returning();
-    await db.insert(conversation).values({
+    const [convA] = await db
+      .insert(conversation)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA!.id,
+        visitorId: "v-iso",
+        channel: "whatsapp",
+        status: "waiting",
+        handlingMode: "human",
+      })
+      .returning();
+    await db.insert(message).values([
+      { conversationId: convA!.id, senderType: "agent", content: "a" },
+      {
+        conversationId: convA!.id,
+        senderType: "human",
+        content: "b",
+        deliveryStatus: "failed",
+      },
+    ]);
+    await db.insert(lead).values({
       workspaceId: orgA,
       agentId: agentA!.id,
       visitorId: "v-iso",
-      channel: "widget",
-      status: "waiting",
-      handlingMode: "human",
+      phone: "+966500000009",
+    });
+    await db.insert(appointmentRequest).values({
+      workspaceId: orgA,
+      agentId: agentA!.id,
+      conversationId: convA!.id,
+    });
+    await db.insert(dataSource).values({
+      workspaceId: orgA,
+      agentId: agentA!.id,
+      type: "text",
+      name: "A only",
+      contentHash: "iso",
+      status: "failed",
     });
     const res = await call(outsider, overview(orgB));
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     const body = (await res.json()) as {
       setup: { agentCount: number; widgetSeenAt: string | null };
-      totals: { conversations: number };
-      attention: { waiting: { count: number } };
+      totals: Record<string, number>;
+      aiReplyQuota: { used: number };
+      attention: Record<string, { count: number }>;
     };
     expect(body.setup.agentCount).toBe(0);
     expect(body.setup.widgetSeenAt).toBeNull();
-    expect(body.totals.conversations).toBe(0);
-    expect(body.attention.waiting.count).toBe(0);
+    expect(Object.values(body.totals).every((n) => n === 0)).toBe(true);
+    expect(body.aiReplyQuota.used).toBe(0);
+    expect(Object.values(body.attention).map((g) => g.count)).toEqual([
+      0, 0, 0,
+    ]);
+    // Org A's own overview does see them.
+    const own = (await (await call(staff, overview(orgA))).json()) as {
+      totals: Record<string, number>;
+      attention: Record<string, { count: number }>;
+    };
+    expect(own.totals).toMatchObject({ leads: 1, appointments: 1 });
+    expect(Object.values(own.attention).map((g) => g.count)).toEqual([1, 1, 1]);
   }, 30_000);
 
   it("counts each number from its table within whole UTC days", async () => {
@@ -218,6 +261,8 @@ describe("Issue #89: workspace overview", () => {
       createdAt: new Date("2030-06-15T08:00:00.000Z"),
       channel: "whatsapp",
     });
+    // From the end of the last day on: outside the period.
+    await seed({ createdAt: new Date("2030-06-16T00:00:00.000Z") });
     // Playground threads are internal tests: never counted as conversations.
     await seed({ createdAt: from, channel: "playground" });
 
@@ -272,7 +317,15 @@ describe("Issue #89: workspace overview", () => {
       createdAt: new Date("2030-06-14T10:00:00.000Z"),
     });
     await db.insert(dataSource).values([
-      { workspaceId, agentId, type: "url", name: "Site", contentHash: "h1" },
+      {
+        workspaceId,
+        agentId,
+        type: "url",
+        name: "Site",
+        contentHash: "h1",
+        status: "ready",
+      },
+      { workspaceId, agentId, type: "text", name: "New", contentHash: "h3" },
       {
         workspaceId,
         agentId,
@@ -303,7 +356,7 @@ describe("Issue #89: workspace overview", () => {
     expect(week.setup).toMatchObject({
       agentCount: 1,
       agent: { id: agentId, name: "Bot" },
-      knowledgeSources: 2,
+      knowledge: { ready: 1, processing: 1 },
       previewed: true,
       published: true,
     });

@@ -193,7 +193,9 @@ function SetupCard({
               ? t("home.setup.create.todo")
               : step.state === "needs-knowledge"
                 ? t("home.setup.create.needsKnowledge", { name })
-                : t("home.setup.create.done", { name }),
+                : step.state === "processing"
+                  ? t("home.setup.create.processing", { name })
+                  : t("home.setup.create.done", { name }),
           action:
             step.state === "todo"
               ? { href: paths.agents.new, label: t("home.setup.create.action") }

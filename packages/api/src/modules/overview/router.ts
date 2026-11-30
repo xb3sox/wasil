@@ -18,11 +18,14 @@ export const overviewRouter = new Hono<{ Variables: { user: User } }>()
     (c, next) =>
       enforceMembership({ organizationId: c.req.param("id") ?? "" })(c, next),
     validate("query", overviewQuerySchema),
-    async (c) =>
-      c.json(
+    async (c) => {
+      // Member-only data (contact names): never stored by a shared cache.
+      c.header("cache-control", "private, no-store");
+      return c.json(
         await getWorkspaceOverview(
           c.req.param("id") ?? "",
           c.req.valid("query").days,
         ),
-      ),
+      );
+    },
   );

@@ -18,8 +18,9 @@ export interface ConversationsChartProps {
 }
 
 /**
- * Conversations per day as bars. Decorative for assistive tech: the card
- * carries a text summary and a table with the same numbers. Recharts has no
+ * Conversations per day as bars. Hidden from assistive tech and out of the
+ * tab order (no accessibility layer): the card carries a text summary and a
+ * table with the same numbers. Recharts has no
  * RTL mode, so in Arabic the time axis runs right-to-left and the value axis
  * sits on the right.
  */
@@ -42,7 +43,11 @@ export default function ConversationsChart({
       className="aspect-auto h-56 w-full"
       aria-hidden
     >
-      <BarChart data={[...series]} margin={{ top: 8, left: 0, right: 0 }}>
+      <BarChart
+        data={[...series]}
+        margin={{ top: 8, left: 0, right: 0 }}
+        accessibilityLayer={false}
+      >
         <CartesianGrid vertical={false} />
         <XAxis
           dataKey="date"
