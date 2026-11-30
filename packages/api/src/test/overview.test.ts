@@ -1,0 +1,383 @@
+/**
+ * Issue #89: workspace Home overview. Real HTTP calls through `appRouter`
+ * for auth, membership and tenant scoping; the service is called directly
+ * with a fixed clock for the UTC period boundaries.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { auth } from "@workspace/auth/server";
+import { eq, inArray } from "@workspace/db";
+import {
+  agent,
+  appointmentRequest,
+  conversation,
+  dataSource,
+  lead,
+  message,
+  organization,
+  user,
+} from "@workspace/db/schema";
+import { db } from "@workspace/db/server";
+
+import { appRouter } from "../index";
+import { transitionConversation } from "../modules/escalation/handoff";
+import {
+  getWorkspaceOverview,
+  periodWindow,
+} from "../modules/overview/service";
+
+const ORIGIN = "http://localhost:3000";
+const PASSWORD = "TestPassword123!";
+const RUN_ID = crypto.randomUUID().slice(0, 8);
+const userIds: string[] = [];
+const orgIds: string[] = [];
+
+interface Actor {
+  id: string;
+  cookie: string;
+}
+
+async function signIn(label: string): Promise<Actor> {
+  const email = `overview-${label}-${RUN_ID}@example.com`;
+  const signUp = await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: label },
+  });
+  userIds.push(signUp.user.id);
+  await db
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, signUp.user.id));
+  const res = await appRouter.request(`${ORIGIN}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ORIGIN },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  const cookie = res.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .filter((entry) => !entry?.includes("session_data"))
+    .join("; ");
+  return { id: signUp.user.id, cookie };
+}
+
+async function call(actor: Actor, path: string) {
+  return appRouter.request(`${ORIGIN}${path}`, {
+    headers: { cookie: actor.cookie, origin: ORIGIN },
+  });
+}
+
+async function createOrg(owner: Actor, slug: string): Promise<string> {
+  const res = await appRouter.request(
+    `${ORIGIN}/api/auth/organization/create`,
+    {
+      method: "POST",
+      headers: {
+        cookie: owner.cookie,
+        origin: ORIGIN,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name: slug, slug }),
+    },
+  );
+  const { id } = (await res.json()) as { id: string };
+  orgIds.push(id);
+  return id;
+}
+
+const overview = (orgId: string, days?: number) =>
+  `/api/organizations/${orgId}/overview${days ? `?days=${days}` : ""}`;
+
+let owner: Actor;
+let staff: Actor;
+let outsider: Actor;
+let orgA: string;
+let orgB: string;
+
+describe("Issue #89: workspace overview", () => {
+  beforeAll(async () => {
+    [owner, staff, outsider] = await Promise.all([
+      signIn("owner"),
+      signIn("staff"),
+      signIn("outsider"),
+    ]);
+    orgA = await createOrg(owner, `overview-a-${RUN_ID}`);
+    orgB = await createOrg(outsider, `overview-b-${RUN_ID}`);
+    await auth.api.addMember({
+      body: { userId: staff.id, organizationId: orgA, role: "member" },
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    if (orgIds.length) {
+      await db.delete(organization).where(inArray(organization.id, orgIds));
+    }
+    if (userIds.length) await db.delete(user).where(inArray(user.id, userIds));
+  });
+
+  it("returns an honest empty overview for a new workspace", async () => {
+    const res = await call(staff, overview(orgA));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      period: { days: number; timeZone: string };
+      setup: Record<string, unknown>;
+      series: { date: string; conversations: number }[];
+      totals: Record<string, number>;
+      aiReplyQuota: { used: number; limit: number };
+      attention: Record<string, { count: number; items: unknown[] }>;
+    };
+    expect(body.period).toMatchObject({ days: 7, timeZone: "UTC" });
+    expect(body.setup).toEqual({
+      agentCount: 0,
+      agent: null,
+      knowledge: { ready: 0, processing: 0 },
+      previewed: false,
+      published: false,
+      widgetSeenAt: null,
+    });
+    expect(body.series).toHaveLength(7);
+    expect(body.series.every((d) => d.conversations === 0)).toBe(true);
+    expect(body.totals).toEqual({
+      conversations: 0,
+      handedOff: 0,
+      leads: 0,
+      appointments: 0,
+      aiReplies: 0,
+      unanswered: 0,
+    });
+    expect(body.aiReplyQuota.used).toBe(0);
+    expect(body.aiReplyQuota.limit).toBeGreaterThan(0);
+    for (const group of Object.values(body.attention)) {
+      expect(group).toEqual({ count: 0, items: [] });
+    }
+    expect((await call(staff, overview(orgA, 30))).status).toBe(200);
+    expect((await call(staff, overview(orgA, 14))).status).toBe(422);
+  }, 30_000);
+
+  it("is member-only and never mixes workspaces", async () => {
+    expect((await call(outsider, overview(orgA))).status).toBe(403);
+    const [agentA] = await db
+      .insert(agent)
+      .values({ workspaceId: orgA, name: "A", slug: `ov-a-${RUN_ID}` })
+      .returning();
+    const [convA] = await db
+      .insert(conversation)
+      .values({
+        workspaceId: orgA,
+        agentId: agentA!.id,
+        visitorId: "v-iso",
+        channel: "whatsapp",
+        status: "waiting",
+        handlingMode: "human",
+      })
+      .returning();
+    await db.insert(message).values([
+      { conversationId: convA!.id, senderType: "agent", content: "a" },
+      {
+        conversationId: convA!.id,
+        senderType: "human",
+        content: "b",
+        deliveryStatus: "failed",
+      },
+    ]);
+    await db.insert(lead).values({
+      workspaceId: orgA,
+      agentId: agentA!.id,
+      visitorId: "v-iso",
+      phone: "+966500000009",
+    });
+    await db.insert(appointmentRequest).values({
+      workspaceId: orgA,
+      agentId: agentA!.id,
+      conversationId: convA!.id,
+    });
+    await db.insert(dataSource).values({
+      workspaceId: orgA,
+      agentId: agentA!.id,
+      type: "text",
+      name: "A only",
+      contentHash: "iso",
+      status: "failed",
+    });
+    const res = await call(outsider, overview(orgB));
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    const body = (await res.json()) as {
+      setup: { agentCount: number; widgetSeenAt: string | null };
+      totals: Record<string, number>;
+      aiReplyQuota: { used: number };
+      attention: Record<string, { count: number }>;
+    };
+    expect(body.setup.agentCount).toBe(0);
+    expect(body.setup.widgetSeenAt).toBeNull();
+    expect(Object.values(body.totals).every((n) => n === 0)).toBe(true);
+    expect(body.aiReplyQuota.used).toBe(0);
+    expect(Object.values(body.attention).map((g) => g.count)).toEqual([
+      0, 0, 0,
+    ]);
+    // Org A's own overview does see them.
+    const own = (await (await call(staff, overview(orgA))).json()) as {
+      totals: Record<string, number>;
+      attention: Record<string, { count: number }>;
+    };
+    expect(own.totals).toMatchObject({ leads: 1, appointments: 1 });
+    expect(Object.values(own.attention).map((g) => g.count)).toEqual([1, 1, 1]);
+  }, 30_000);
+
+  it("counts each number from its table within whole UTC days", async () => {
+    const workspaceId = await createOrg(owner, `overview-c-${RUN_ID}`);
+    const now = new Date("2030-06-15T12:00:00.000Z");
+    const { from, keys } = periodWindow(7, now);
+    expect(from.toISOString()).toBe("2030-06-09T00:00:00.000Z");
+    expect(keys[0]).toBe("2030-06-09");
+    expect(keys.at(-1)).toBe("2030-06-15");
+
+    const [bot] = await db
+      .insert(agent)
+      .values({
+        workspaceId,
+        name: "Bot",
+        slug: `ov-c-${RUN_ID}`,
+        currentReleaseId: "release-x",
+        status: "active",
+      })
+      .returning();
+    const agentId = bot!.id;
+    const seed = (values: Partial<typeof conversation.$inferInsert>) =>
+      db
+        .insert(conversation)
+        .values({
+          workspaceId,
+          agentId,
+          visitorId: `v-${crypto.randomUUID().slice(0, 6)}`,
+          channel: "widget",
+          ...values,
+        })
+        .returning()
+        .then((rows) => rows[0]!);
+
+    // First instant of the period: in. One millisecond before: only in 30d.
+    const first = await seed({ createdAt: from });
+    const before = await seed({ createdAt: new Date(from.getTime() - 1) });
+    const today = await seed({
+      createdAt: new Date("2030-06-15T08:00:00.000Z"),
+      channel: "whatsapp",
+    });
+    // From the end of the last day on: outside the period.
+    await seed({ createdAt: new Date("2030-06-16T00:00:00.000Z") });
+    // Playground threads are internal tests: never counted, never "waiting".
+    await seed({ createdAt: from, channel: "playground", status: "waiting" });
+
+    await transitionConversation({
+      workspaceId,
+      conversationId: first.id,
+      event: "escalate",
+      actor: { type: "system" },
+    });
+    await db.insert(message).values([
+      {
+        conversationId: today.id,
+        senderType: "agent",
+        content: "answer",
+        createdAt: new Date("2030-06-15T08:01:00.000Z"),
+      },
+      {
+        conversationId: today.id,
+        senderType: "agent",
+        content: "I don't know",
+        isRefusal: true,
+        createdAt: new Date("2030-06-15T08:02:00.000Z"),
+      },
+      {
+        conversationId: today.id,
+        senderType: "human",
+        content: "failed send",
+        deliveryStatus: "failed",
+        createdAt: new Date("2030-06-15T08:03:00.000Z"),
+      },
+    ]);
+    await db.insert(lead).values([
+      {
+        workspaceId,
+        agentId,
+        visitorId: "l1",
+        phone: "+966500000001",
+        createdAt: from,
+      },
+      {
+        workspaceId,
+        agentId,
+        visitorId: "l2",
+        phone: "+966500000002",
+        createdAt: new Date(from.getTime() - 1),
+      },
+    ]);
+    await db.insert(appointmentRequest).values({
+      workspaceId,
+      agentId,
+      conversationId: today.id,
+      createdAt: new Date("2030-06-14T10:00:00.000Z"),
+    });
+    await db.insert(dataSource).values([
+      {
+        workspaceId,
+        agentId,
+        type: "url",
+        name: "Site",
+        contentHash: "h1",
+        status: "ready",
+      },
+      { workspaceId, agentId, type: "text", name: "New", contentHash: "h3" },
+      {
+        workspaceId,
+        agentId,
+        type: "url",
+        name: "Broken",
+        contentHash: "h2",
+        status: "failed",
+      },
+    ]);
+
+    const week = await getWorkspaceOverview(workspaceId, 7, now);
+    expect(week.totals).toEqual({
+      conversations: 2,
+      handedOff: 1,
+      leads: 1,
+      appointments: 1,
+      aiReplies: 2,
+      unanswered: 1,
+    });
+    expect(week.series.find((d) => d.date === "2030-06-09")).toEqual({
+      date: "2030-06-09",
+      conversations: 1,
+    });
+    expect(week.series.find((d) => d.date === "2030-06-15")).toEqual({
+      date: "2030-06-15",
+      conversations: 1,
+    });
+    expect(week.setup).toMatchObject({
+      agentCount: 1,
+      agent: { id: agentId, name: "Bot" },
+      knowledge: { ready: 1, processing: 1 },
+      previewed: true,
+      published: true,
+    });
+    expect(week.setup.widgetSeenAt).not.toBeNull();
+    expect(week.attention.waiting.items.map((c) => c.id)).toEqual([first.id]);
+    expect(week.attention.failedWhatsApp).toMatchObject({
+      count: 1,
+      items: [{ conversationId: today.id }],
+    });
+    expect(week.attention.failedSources).toMatchObject({
+      count: 1,
+      items: [{ name: "Broken", agentId, agentName: "Bot" }],
+    });
+
+    const month = await getWorkspaceOverview(workspaceId, 30, now);
+    expect(month.series).toHaveLength(30);
+    expect(month.totals).toMatchObject({ conversations: 3, leads: 2 });
+    expect(month.series.find((d) => d.date === "2030-06-08")).toEqual({
+      date: "2030-06-08",
+      conversations: 1,
+    });
+    expect(before.id).toBeTruthy();
+  }, 30_000);
+});
