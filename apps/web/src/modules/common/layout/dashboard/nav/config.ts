@@ -1,5 +1,6 @@
 import { pathsConfig } from "~/config/paths";
 
+import type { NavBadge } from "../sidebar/types";
 import type { MemberRole } from "@workspace/auth";
 import type { Icons } from "@workspace/ui-web/icons";
 
@@ -36,6 +37,8 @@ export interface NavEntry {
   readonly href: (paths: OrganizationPaths) => string;
   /** Active only on this exact path; nested routes keep the item active when false. */
   readonly exact?: boolean;
+  /** Live count after the label (rendered client-side, seeded on the server). */
+  readonly badge?: NavBadge;
   readonly children?: readonly NavEntry[];
 }
 
@@ -60,6 +63,7 @@ export const NAV: readonly NavEntry[] = [
     minRole: "member",
     href: (p) => p.inbox.index,
     exact: false,
+    badge: "inbox",
   },
   {
     id: "agents",

@@ -18,7 +18,7 @@ import {
   createSelectSchema,
   createUpdateSchema,
 } from "../lib/zod";
-import { organization } from "./auth";
+import { organization, user } from "./auth";
 import { conversation } from "./conversations";
 
 import type * as z from "zod";
@@ -95,7 +95,13 @@ export const cannedResponse = pgTable(
       .notNull()
       .$onUpdate(() => new Date()),
   },
-  (t) => [index("canned_response_workspace_idx").on(t.workspaceId)],
+  (t) => [
+    // One title per workspace; replaces the advisory-lock check (issue #160).
+    uniqueIndex("canned_response_workspace_title_idx").on(
+      t.workspaceId,
+      t.title,
+    ),
+  ],
 );
 
 export const notification = pgTable(
@@ -110,6 +116,11 @@ export const notification = pgTable(
     body: text(),
     // Deep-link target, e.g. a conversation id.
     resourceRef: text(),
+    /**
+     * Legacy workspace-wide read mark (before issue #160). No longer written:
+     * read state is per user in `notification_read`; a row marked here stays
+     * read for everyone.
+     */
     readAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
   },
@@ -119,6 +130,33 @@ export const notification = pgTable(
       t.readAt,
       t.createdAt,
     ),
+    // Target of notification_read's tenant-qualified FK.
+    unique("notification_id_workspace_unique").on(t.id, t.workspaceId),
+  ],
+);
+
+/** Per-user read state of a workspace notification (issue #160). */
+export const notificationRead = pgTable(
+  "notification_read",
+  {
+    notificationId: text().notNull(),
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // Denormalized tenant key; the composite FK keeps it the notification's.
+    workspaceId: text()
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    readAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.notificationId, t.userId] }),
+    foreignKey({
+      name: "notification_read_notification_workspace_fk",
+      columns: [t.notificationId, t.workspaceId],
+      foreignColumns: [notification.id, notification.workspaceId],
+    }).onDelete("cascade"),
+    index("notification_read_user_workspace_idx").on(t.userId, t.workspaceId),
   ],
 );
 
@@ -168,6 +206,8 @@ export const updateCannedResponseSchema = createUpdateSchema(cannedResponse);
 
 export const insertNotificationSchema = createInsertSchema(notification);
 export const selectNotificationSchema = createSelectSchema(notification);
+export const selectNotificationReadSchema =
+  createSelectSchema(notificationRead);
 
 export type SelectLabel = z.infer<typeof selectLabelSchema>;
 export type SelectConversationLabel = z.infer<
@@ -175,3 +215,6 @@ export type SelectConversationLabel = z.infer<
 >;
 export type SelectCannedResponse = z.infer<typeof selectCannedResponseSchema>;
 export type SelectNotification = z.infer<typeof selectNotificationSchema>;
+export type SelectNotificationRead = z.infer<
+  typeof selectNotificationReadSchema
+>;
