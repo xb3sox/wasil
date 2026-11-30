@@ -41,7 +41,8 @@ export function buildDirectiveInstructions(input: {
 }): string {
   const en = DIRECTIVE_EXAMPLES.en;
   const ar = DIRECTIVE_EXAMPLES.ar;
-  const isoPattern = `YYYY-MM-DDTHH:mm:00${zoneOffsetLabel(input.now, input.timeZone)}`;
+  const isoPattern = "YYYY-MM-DDTHH:mm:00±HH:MM";
+  const offsetNow = zoneOffsetLabel(input.now, input.timeZone);
   return [
     "ACTIONS (machine-only lines; the server removes them before the customer sees the reply):",
     "- Always reply in the customer's language (Arabic or English). Write the action tokens exactly as shown, in ASCII, never translated.",
@@ -55,7 +56,7 @@ export function buildDirectiveInstructions(input: {
     "2. APPOINTMENT REQUEST: when the customer asks to book or visit and has said what and when, end with:",
     `   [[APPT]] ${en.service} | ${isoPattern} | ${en.timeText} | ${en.notes}`,
     `   (Arabic placeholders: [[APPT]] ${ar.service} | ${isoPattern} | ${ar.timeText} | ${ar.notes})`,
-    `   The ISO field is the start time in the ${input.timeZone} time zone, worked out from the customer's words; it is now ${localNow(input.now, input.timeZone)}. If the time is unclear, leave the ISO field empty and keep the customer's words.`,
+    `   The ISO field is the start time in the ${input.timeZone} time zone, worked out from the customer's words, with the UTC offset in effect on that date (today it is ${offsetNow}); it is now ${localNow(input.now, input.timeZone)}, so "tomorrow" is the next calendar day. If the time is unclear, leave the ISO field empty and keep the customer's words.`,
     "   This only REQUESTS a time: tell the customer the request is received and the team will confirm it; never promise the slot is booked.",
     "3. HANDOFF: when the customer asks for a person, is clearly frustrated, needs something beyond your permissions, or you repeatedly fail to help, tell them a teammate will take over and end with:",
     "   [[ESCALATE]] or, when the cause is known, [[ESCALATE:CUSTOMER_REQUEST]], [[ESCALATE:INSUFFICIENT_INFO]], [[ESCALATE:BUSINESS_RULE]] or [[ESCALATE:REPEATED_UNRESOLVED]]",

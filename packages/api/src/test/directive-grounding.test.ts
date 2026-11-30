@@ -42,6 +42,7 @@ function ground(
     latestVisitorMessage,
     knowledgeText,
     now: NOW,
+    timeZone: TZ,
   });
 }
 
@@ -136,9 +137,11 @@ describe("Issue #201: appointment grounding", () => {
   });
 
   it("keeps an ISO time only when it is in the future and within 12 months", () => {
-    const visitor = "cleaning tomorrow 4pm";
+    // No relative day or clock time in the visitor's words: only the window applies.
+    const visitor = "a cleaning visit please, whenever suits";
     const at = (iso: string) =>
-      ground(`[[APPT]] cleaning | ${iso} | tomorrow 4pm`, visitor).requestedAt;
+      ground(`[[APPT]] cleaning | ${iso} | whenever suits`, visitor)
+        .requestedAt;
     expect(at("2026-12-02T16:00:00+03:00")).toEqual(
       new Date("2026-12-02T13:00:00Z"),
     );
@@ -150,6 +153,64 @@ describe("Issue #201: appointment grounding", () => {
     expect(at("2027-12-01T09:00:00Z")).toEqual(new Date("2027-12-01T09:00Z"));
     expect(at("2027-12-01T09:01:00Z")).toBeNull();
     expect(at("YYYY-MM-DDTHH:mm:00+03:00")).toBeNull();
+
+    // 29 February clamps to the 28th a year later.
+    const leapNow = new Date("2028-02-29T09:00:00Z");
+    const leap = (iso: string) =>
+      appointmentFromVisitor(
+        parseDirectives(`[[APPT]] x | ${iso} | y`, { timeZone: TZ })
+          .appointment!,
+        {
+          visitorText: "x",
+          latestVisitorMessage: "x",
+          knowledgeText: "",
+          now: leapNow,
+          timeZone: TZ,
+        },
+      ).requestedAt;
+    expect(leap("2029-02-28T09:00:00Z")).not.toBeNull();
+    expect(leap("2029-02-28T09:01:00Z")).toBeNull();
+  });
+
+  it("drops an ISO time that contradicts the visitor's day or clock time (the live qwen3 case)", () => {
+    const visitor =
+      "I would like to book a cleaning appointment tomorrow at 5pm.";
+    // Live model output: today at 17:00 for "tomorrow at 5pm", text "5pm".
+    expect(
+      ground("[[APPT]] cleaning | 2026-12-01T17:00:00+03:00 | 5pm", visitor),
+    ).toMatchObject({
+      service: "cleaning",
+      requestedAt: null,
+      requestedTimeText: visitor,
+    });
+    const iso = (value: string, text = visitor) =>
+      ground(`[[APPT]] cleaning | ${value} | 5pm`, text).requestedAt;
+    expect(iso("2026-12-02T16:00:00+03:00")).toBeNull(); // 4pm, not 5pm
+    expect(iso("2026-12-02T17:00:00+03:00")).toEqual(
+      new Date("2026-12-02T14:00:00Z"),
+    );
+    expect(iso("2026-12-02T09:30:00+03:00", "tomorrow 9:30 am")).toEqual(
+      new Date("2026-12-02T06:30:00Z"),
+    );
+    // Arabic relative days.
+    expect(iso("2026-12-01T17:00:00+03:00", "ابي موعد بكرة العصر")).toBeNull();
+    expect(
+      iso("2026-12-02T17:00:00+03:00", "ابي موعد بكرة العصر"),
+    ).not.toBeNull();
+    expect(
+      iso("2026-12-03T17:00:00+03:00", "ابي موعد بعد بكرة العصر"),
+    ).not.toBeNull();
+    expect(iso("2026-12-01T18:00:00+03:00", "اليوم الساعة ٦")).not.toBeNull();
+  });
+
+  it("never stitches a service across lines (adjacent sources)", () => {
+    expect(
+      ground(
+        "[[APPT]] dental cleaning | | x",
+        "x",
+        "We offer dental\ncleaning tools are sold separately",
+      ).service,
+    ).toBeUndefined();
   });
 
   it("the prompt shows placeholders only, with the zone's real offset", () => {
@@ -160,7 +221,8 @@ describe("Issue #201: appointment grounding", () => {
     expect(prompt).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
     expect(prompt).toContain(DIRECTIVE_EXAMPLES.en.service);
     expect(prompt).toContain(DIRECTIVE_EXAMPLES.ar.timeText);
-    expect(prompt).toContain("YYYY-MM-DDTHH:mm:00+03:00");
+    expect(prompt).toContain("YYYY-MM-DDTHH:mm:00±HH:MM");
+    expect(prompt).toContain("today it is +03:00");
     expect(prompt).toContain("never copy example values");
     expect(prompt).toMatch(/action line is never the whole reply/);
     expect(zoneOffsetLabel(NOW, "America/St_Johns")).toBe("-03:30");

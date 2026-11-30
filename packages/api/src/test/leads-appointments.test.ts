@@ -918,20 +918,35 @@ describe("Issues #200 and #201: directive-only replies, grounded appointments", 
     ).toBe("2026-12-02T13:00:00.000Z");
 
     for (const iso of [
-      "2026-11-20T10:00:00+03:00",
-      "2028-06-01T10:00:00+03:00",
+      "2026-11-20T16:00:00+03:00",
+      "2028-06-01T16:00:00+03:00",
     ]) {
       const c = await seedConversation();
-      await turn(c.id, "book a cleaning tomorrow 4pm", [
-        `Sent.\n[[APPT]] Cleaning | ${iso} | tomorrow 4pm`,
+      await turn(c.id, "book a cleaning, 4pm works", [
+        `Sent.\n[[APPT]] Cleaning | ${iso} | 4pm`,
       ]);
       const [appt] = await rowsFor(appointmentRequest, c.id);
       expect(appt).toMatchObject({
         service: "Cleaning",
         requestedAt: null,
-        requestedTimeText: "tomorrow 4pm",
+        requestedTimeText: "4pm",
       });
     }
+  });
+
+  it("the live qwen3 output: today 17:00 for 'tomorrow at 5pm' is dropped, the visitor's words kept", async () => {
+    const visitor =
+      "I would like to book a cleaning appointment tomorrow at 5pm.";
+    const conv = await seedConversation();
+    await turn(conv.id, visitor, [
+      "Thank you! We've received your request.\n[[APPT]] cleaning | 2026-12-01T17:00:00+03:00 | 5pm",
+    ]);
+    const [appt] = await rowsFor(appointmentRequest, conv.id);
+    expect(appt).toMatchObject({
+      service: "cleaning",
+      requestedAt: null,
+      requestedTimeText: visitor,
+    });
   });
 });
 

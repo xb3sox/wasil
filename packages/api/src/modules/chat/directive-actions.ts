@@ -120,11 +120,71 @@ function containsWordRun(haystack: string[], needle: string[]): boolean {
   return false;
 }
 
-/** `now` plus 12 calendar months. */
+/** `now` plus 12 calendar months (29 February clamps to the 28th). */
 function twelveMonthsAfter(now: Date): Date {
+  const year = now.getUTCFullYear() + 1;
+  const month = now.getUTCMonth();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const limit = new Date(now);
-  limit.setUTCFullYear(limit.getUTCFullYear() + 1);
+  limit.setUTCFullYear(year, month, Math.min(now.getUTCDate(), lastDay));
   return limit;
+}
+
+/** Wall-clock date (as a UTC day number) and hour/minute of `at` in `timeZone`. */
+function localParts(at: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(at);
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value ?? "0");
+  return {
+    day: Date.UTC(get("year"), get("month") - 1, get("day")) / 86_400_000,
+    hour: get("hour") % 24,
+    minute: get("minute"),
+  };
+}
+
+// Relative days the visitor may name, longest phrases first (normalised).
+const RELATIVE_DAYS: Array<[RegExp, number]> = [
+  [/ (day after tomorrow|بعد بكره|بعد بكرا|بعد غد|بعد الغد) /, 2],
+  [/ (tomorrow|بكره|بكرا|باكر|غدا) /, 1],
+  [/ (today|tonight|اليوم|الليله) /, 0],
+];
+
+/**
+ * The model's ISO time contradicts what the visitor wrote: a relative day
+ * ("tomorrow", "بكرة", "today") that is not the ISO's local date, or a
+ * single English clock time ("5pm", "9:30 am") that is not its local time.
+ */
+function contradictsVisitor(
+  at: Date,
+  message: string,
+  now: Date,
+  timeZone: string,
+): boolean {
+  const iso = localParts(at, timeZone);
+  const text = ` ${normalizeForMatch(message)} `;
+  const relative = RELATIVE_DAYS.find(([re]) => re.test(text));
+  if (relative && iso.day - localParts(now, timeZone).day !== relative[1]) {
+    return true;
+  }
+  const clocks = [
+    ...toAsciiDigits(message).matchAll(
+      /(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b/gi,
+    ),
+  ];
+  if (clocks.length === 1) {
+    const [, h, m, half] = clocks[0]!;
+    const hour = (Number(h) % 12) + (half!.toLowerCase() === "p" ? 12 : 0);
+    if (iso.hour !== hour || iso.minute !== Number(m ?? 0)) return true;
+  }
+  return false;
 }
 
 /**
@@ -138,17 +198,21 @@ function twelveMonthsAfter(now: Date): Date {
  *   Otherwise, or when the model sent none, the visitor's latest message
  *   (trimmed, max 200 chars) is stored instead, so staff read the visitor's
  *   own request, never a paraphrase or a copied example.
- * - `service`: kept only when its words occur, in order, in the visitor's
- *   messages or in `knowledgeText` (the agent's instructions plus the
- *   retrieved sources the model saw this turn); case, digits, Arabic letter
- *   variants, the Arabic article and English plural "s" are normalised. Directive turns usually
- *   retrieve nothing, so in practice this is the visitor's words or the
- *   agent's instructions; otherwise the service is dropped (null).
+ * - `service`: kept only when its words occur, in order, within ONE line of
+ *   the visitor's messages or of `knowledgeText` (the agent's instructions
+ *   plus the retrieved sources the model saw this turn, one per line), never
+ *   stitched across lines or sources; case, digits, Arabic letter variants,
+ *   the Arabic article and English plural "s" are normalised. Directive
+ *   turns usually retrieve nothing, so in practice this is the visitor's
+ *   words or the agent's instructions; otherwise the service is null.
  * - `requestedAt`: kept only when it is after `now` (the workspace clock the
  *   prompt was given) and at most 12 calendar months ahead; otherwise null,
- *   with the free text kept. The server cannot check the model's ISO
- *   against free-text words; staff confirm every request, and the visitor's
- *   words are always stored beside it.
+ *   with the free text kept. It is also null when it contradicts the
+ *   visitor's latest message (a named relative day such as "tomorrow" /
+ *   "بكرة" / "today" on another local date, or a single English clock time
+ *   such as "5pm" at another hour); then the model's reading of the time is
+ *   not trusted at all and the time text is the visitor's latest message.
+ *   Staff confirm every request either way.
  * - Any prompt example value or `<placeholder>` in any field is rejected.
  */
 export function appointmentFromVisitor(
@@ -158,8 +222,11 @@ export function appointmentFromVisitor(
     latestVisitorMessage: string;
     knowledgeText: string;
     now: Date;
+    /** Workspace time zone (relative days and clock times are local). */
+    timeZone: string;
   },
 ): AppointmentDirective {
+  const latest = context.latestVisitorMessage.trim().slice(0, 200) || undefined;
   const visitor = normalizeForMatch(context.visitorText);
   const occursInVisitorText = (value: string) => {
     const needle = normalizeForMatch(value);
@@ -172,29 +239,42 @@ export function appointmentFromVisitor(
     !isPromptExampleValue(modelText) &&
     occursInVisitorText(modelText)
       ? modelText
-      : context.latestVisitorMessage.trim().slice(0, 200) || undefined;
+      : latest;
 
   let service: string | undefined;
   if (appt.service && !isPromptExampleValue(appt.service)) {
-    // The service's words, in order, in ONE source (the visitor's messages
-    // or the agent's knowledge), never stitched together across them.
+    // The service's words, in order, within ONE line of the visitor's
+    // messages or the knowledge, never stitched across lines or sources.
     const words = stemmedWords(appt.service);
-    if (
-      containsWordRun(stemmedWords(context.visitorText), words) ||
-      containsWordRun(stemmedWords(context.knowledgeText), words)
-    ) {
+    const lines = [context.visitorText, context.knowledgeText]
+      .join("\n")
+      .split("\n");
+    if (lines.some((line) => containsWordRun(stemmedWords(line), words))) {
       service = appt.service;
     }
   }
 
   const at = appt.requestedAt;
+  const contradicts =
+    at !== null &&
+    contradictsVisitor(
+      at,
+      context.latestVisitorMessage,
+      context.now,
+      context.timeZone,
+    );
   const requestedAt =
-    at && at > context.now && at <= twelveMonthsAfter(context.now) ? at : null;
+    at &&
+    !contradicts &&
+    at > context.now &&
+    at <= twelveMonthsAfter(context.now)
+      ? at
+      : null;
 
   return {
     service,
     requestedAt,
-    requestedTimeText,
+    requestedTimeText: contradicts ? latest : requestedTimeText,
     notes: isPromptExampleValue(appt.notes) ? undefined : appt.notes,
   };
 }
@@ -367,6 +447,7 @@ export async function applyChatDirectives(
         latestVisitorMessage: input.latestVisitorMessage,
         knowledgeText: input.knowledgeText,
         now: input.now,
+        timeZone: input.timeZone,
       }),
     });
     if (id) outcome.appointmentRequestId = id;
