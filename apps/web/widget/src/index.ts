@@ -5,6 +5,7 @@
  * Build: `pnpm widget:build` (see ../README.md). Do not edit public/widget.js.
  */
 import { isHexColor, textOn, toTheme } from "./color";
+import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
 import {
@@ -18,6 +19,7 @@ import {
 import { createSseParser } from "./sse";
 import { findAnswer } from "./turn";
 
+import type { Handling } from "./handoff";
 import type { Lang, Strings } from "./i18n";
 import type { StoredSession } from "./session";
 
@@ -49,6 +51,7 @@ interface ServerMessage {
 }
 
 type Role = "user" | "assistant" | "human";
+type Csat = "up" | "down";
 
 interface Msg {
   id?: string;
@@ -104,6 +107,8 @@ const icon = (d: string, cls = "") => {
   return svg;
 };
 const X_PATH = "M18 6 6 18M6 6l12 12";
+const THUMB_PATH =
+  "M7 10v12M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z";
 
 const isSmall = () => window.matchMedia("(max-width: 480px)").matches;
 
@@ -179,7 +184,12 @@ function boot() {
     let isOpen = false;
     let busy = false;
     let syncQueue: Promise<unknown> = Promise.resolve();
-    let escalated = false;
+    let handling: Handling = "ai";
+    /** The visitor's rating of the resolved conversation, as stored. */
+    let csat: Csat | null = null;
+    /** One rating request at a time, so the last click is the stored one. */
+    let csatBusy = false;
+    const csatClock = createWriteClock();
     let expired = false;
     let historyLoaded = false;
     let pollDelay = POLL_MIN_MS;
@@ -246,6 +256,9 @@ function boot() {
     let sendBtn: HTMLButtonElement;
     let counter: HTMLElement;
     let live: HTMLElement;
+    let csatBox: HTMLElement;
+    let csatText: HTMLElement;
+    const rateBtns: HTMLButtonElement[] = [];
     let retryAction: (() => void) | null = null;
 
     function build() {
@@ -340,10 +353,32 @@ function boot() {
         void send(text);
       });
 
+      // Shown once the team resolves the conversation.
+      csatBox = h("div", "csat", {
+        role: "group",
+        "aria-labelledby": "w-csat",
+      });
+      csatText = h("p", "", { id: "w-csat" });
+      csatBox.appendChild(csatText);
+      for (const rating of ["up", "down"] as const) {
+        const btn = h("button", `rate ${rating}`, {
+          type: "button",
+          "aria-pressed": "false",
+          "data-r": rating,
+        });
+        btn.append(
+          icon(THUMB_PATH),
+          h("span", "", {}, rating === "up" ? t.csatUp : t.csatDown),
+        );
+        btn.addEventListener("click", () => void sendCsat(rating));
+        rateBtns.push(btn);
+        csatBox.appendChild(btn);
+      }
+
       live = h("div", "sr", { "aria-live": "polite" });
       panel.append(head, banner, log);
       if (chips) panel.appendChild(chips);
-      panel.append(errRow, form, counter);
+      panel.append(csatBox, errRow, form, counter);
       if (branding.showPoweredBy !== false) {
         panel.appendChild(h("div", "foot", {}, t.powered));
       }
@@ -423,14 +458,21 @@ function boot() {
     function updateBanner() {
       if (!built) return;
       const text = navigator.onLine
-        ? escalated
-          ? t.handoff
-          : expired
-            ? t.expired
-            : ""
+        ? handling === "waiting"
+          ? t.waiting
+          : handling === "human"
+            ? t.handoff
+            : expired
+              ? t.expired
+              : ""
         : t.offline;
       banner.textContent = text;
       banner.hidden = !text;
+      csatBox.hidden = handling !== "resolved";
+      csatText.textContent = csat ? t.csatThanks : t.csatAsk;
+      for (const btn of rateBtns) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.r === csat));
+      }
     }
 
     /** `text`: the server's own (localized) words for the failure. */
@@ -516,7 +558,10 @@ function boot() {
           Date.now(),
         );
       }
-      if (res.headers.get("X-Escalated") === "true") escalated = true;
+      // A handoff happened on this turn; the next read says who owns it now.
+      if (res.headers.get("X-Escalated") === "true" && handling === "ai") {
+        handling = "waiting";
+      }
     }
 
     /** The stored session, unless it idled past the TTL while the tab stayed open. */
@@ -529,7 +574,8 @@ function boot() {
       clearSession(store, agentId);
       session = null;
       lastId = null;
-      escalated = false;
+      handling = "ai";
+      csat = null;
       expired = true;
       clearTimeout(pollTimer);
       for (const msg of messages) msg.el?.remove();
@@ -552,6 +598,7 @@ function boot() {
     async function syncOnce(quiet: boolean): Promise<Msg[] | null> {
       const current = liveSession();
       if (!current || !navigator.onLine) return null;
+      const readAt = csatClock.readStarted();
       try {
         const query = lastId
           ? `?afterMessageId=${encodeURIComponent(lastId)}`
@@ -585,12 +632,15 @@ function boot() {
         }
         const data = (await res.json()) as {
           status?: unknown;
+          csat?: unknown;
           messages?: unknown;
         };
         const wasLoaded = historyLoaded;
         historyLoaded = true;
-        escalated =
-          data.status === "escalated" || data.status === "human_handling";
+        handling = handlingOf(data.status);
+        if (csatClock.isCurrent(readAt)) {
+          csat = data.csat === "up" || data.csat === "down" ? data.csat : null;
+        }
         updateBanner();
         const incoming = (
           Array.isArray(data.messages) ? (data.messages as ServerMessage[]) : []
@@ -669,7 +719,10 @@ function boot() {
           const added = await sync();
           pollDelay = added?.length
             ? POLL_MIN_MS
-            : Math.min(pollDelay * 1.5, escalated ? 10_000 : 30_000);
+            : Math.min(
+                pollDelay * 1.5,
+                handling === "ai" || handling === "resolved" ? 30_000 : 10_000,
+              );
         }
         schedulePoll();
       }, pollDelay);
@@ -681,6 +734,55 @@ function boot() {
       schedulePoll(true);
     });
     window.addEventListener("offline", updateBanner);
+
+    // ── Rating a resolved conversation ──
+    async function sendCsat(choice: Csat) {
+      const current = liveSession();
+      if (!current || choice === csat || csatBusy) return;
+      // Further clicks wait for this answer (buttons stay enabled so focus
+      // is not lost); the shown choice is always the stored one.
+      csatBusy = true;
+      showError(null);
+      const retry = () => void sendCsat(choice);
+      try {
+        const res = await fetch(
+          `${api}/conversations/${encodeURIComponent(current.conversationId)}/csat`,
+          {
+            method: "POST",
+            credentials: "omit",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Visitor-Token": current.token,
+            },
+            body: JSON.stringify({ rating: choice }),
+          },
+        );
+        if (res.status === 401 || res.status === 404) {
+          if (session?.token === current.token) expire();
+          return;
+        }
+        if (res.status === 409) {
+          // Reopened meanwhile: the next read hides the prompt.
+          void sync(true);
+          return;
+        }
+        if (!res.ok) {
+          showError(res.status === 429 ? "rate" : "generic", retry);
+          return;
+        }
+        csat = choice;
+        csatClock.wrote();
+        updateBanner();
+        live.textContent = "";
+        setTimeout(() => {
+          live.textContent = t.csatThanks;
+        }, 50);
+      } catch {
+        showError("network", retry);
+      } finally {
+        csatBusy = false;
+      }
+    }
 
     // ── Sending ──
     function post(text: string) {

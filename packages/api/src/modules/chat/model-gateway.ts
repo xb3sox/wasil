@@ -79,8 +79,10 @@ export function isMeteredEmbedding(model: string, totalTokens: number) {
  * (0.02 * 1e6 = 20000.000000000004) does not add a unit.
  */
 export function roundUpToMicroUsd(usd: number): number {
+  if (!(usd > 0)) return 0;
   const micro = Math.ceil(Number((usd * 1_000_000).toFixed(3)));
-  return micro / 1_000_000;
+  // Any positive cost is at least one unit, however small the price.
+  return Math.max(1, micro) / 1_000_000;
 }
 
 export function calculateEmbeddingCostUsd(

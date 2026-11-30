@@ -2,7 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as z from "zod";
 
 import { useTranslation } from "@workspace/i18n";
@@ -37,29 +37,16 @@ import { Skeleton } from "@workspace/ui-web/skeleton";
 
 import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
+import {
+  createLatestGate,
+  createWriteClock,
+  sameMessageIds,
+  toHostedHistory,
+} from "../lib/hosted-chat";
+
+import type { CitationSource, Csat, Handling } from "../lib/hosted-chat";
 import type { UIMessage } from "ai";
 import type { KeyboardEvent } from "react";
-
-const messageSourceSchema = z.object({
-  id: z.string(),
-  citationIndex: z.number(),
-  quotedContent: z.string(),
-  similarityScore: z.number(),
-  sourceName: z.string().nullable(),
-  pageNumber: z.number().nullable(),
-});
-
-const conversationMessagesSchema = z.object({
-  status: z.enum(["active", "escalated", "closed"]).optional(),
-  messages: z.array(
-    z.object({
-      id: z.string(),
-      senderType: z.enum(["visitor", "agent", "human"]),
-      content: z.string(),
-      sources: z.array(messageSourceSchema).optional(),
-    }),
-  ),
-});
 
 const hostedAgentResponseSchema = z.object({
   agent: z.object({
@@ -80,10 +67,14 @@ const hostedAgentResponseSchema = z.object({
 });
 
 type HostedAgent = z.infer<typeof hostedAgentResponseSchema>["agent"];
-type CitationSource = z.infer<typeof messageSourceSchema>;
 
 // Must match PUBLIC_MESSAGE_MAX_CHARS in packages/api chat/service.ts.
 const MAX_MESSAGE_CHARS = 4000;
+// Staff replies arrive by polling: quick while a teammate is asked for or
+// answering, slower otherwise (a takeover or an appointment notice can still
+// land on an AI-handled conversation).
+const POLL_HANDOFF_MS = 4000;
+const POLL_IDLE_MS = 15_000;
 
 function resolvePrimaryColor(color?: string): string {
   return color && /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#2563eb";
@@ -111,7 +102,21 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const [visitorEmail, setVisitorEmail] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [visitorToken, setVisitorToken] = useState<string | null>(null);
-  const [isEscalated, setIsEscalated] = useState(false);
+  const [handling, setHandling] = useState<Handling>("ai");
+  const [humanIds, setHumanIds] = useState<ReadonlySet<string>>(new Set());
+  const [csat, setCsat] = useState<Csat | null>(null);
+  const [isRating, setIsRating] = useState(false);
+  const [csatError, setCsatError] = useState(false);
+  const [csatClock] = useState(createWriteClock);
+  // Overlapping reads (poll, post-turn, escalate): a superseded snapshot
+  // must not bring back an older handoff state or transcript.
+  const [historyGate] = useState(createLatestGate);
+  // Staff replies that arrive by polling are announced once (screen readers).
+  const [staffAnnouncement, setStaffAnnouncement] = useState("");
+  const seenHumanIds = useRef<{
+    convId: string;
+    ids: ReadonlySet<string>;
+  } | null>(null);
   const [isEscalating, setIsEscalating] = useState(false);
   const [escalateError, setEscalateError] = useState<string | null>(null);
   const [turnSources, setTurnSources] = useState<CitationSource[][]>([]);
@@ -121,7 +126,8 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
   const clearSession = useCallback(() => {
     setConversationId(null);
     setVisitorToken(null);
-    setIsEscalated(false);
+    setHandling("ai");
+    setCsat(null);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(storageKey);
       window.sessionStorage.removeItem(tokenStorageKey);
@@ -137,6 +143,8 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       const sentToken =
         (isCurrent() && window.sessionStorage.getItem(tokenStorageKey)) ||
         token;
+      const csatReadAt = csatClock.readStarted();
+      const readId = historyGate.begin();
       const res = await fetch(
         `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
         {
@@ -159,30 +167,52 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         setVisitorToken(freshToken);
         window.sessionStorage.setItem(tokenStorageKey, freshToken);
       }
-      const parsed = conversationMessagesSchema.safeParse(await res.json());
-      if (!parsed.success) return [];
+      const history = toHostedHistory(await res.json());
+      if (!history || !historyGate.isLatest(readId)) return [];
 
-      setIsEscalated(parsed.data.status === "escalated");
-
-      const byAssistantTurn: CitationSource[][] = [];
-      const uiMsgs: UIMessage[] = parsed.data.messages.map((m) => {
-        if (m.senderType !== "visitor") {
-          byAssistantTurn.push(m.sources ?? []);
-        }
-        return {
-          id: m.id,
-          role: m.senderType === "visitor" ? "user" : "assistant",
-          parts: [{ type: "text", text: m.content }],
-        };
-      });
-
-      setTurnSources(byAssistantTurn);
+      setHandling(history.handling);
+      setHumanIds(history.humanIds);
+      if (csatClock.isCurrent(csatReadAt)) setCsat(history.csat);
+      // Only replies new to this conversation since the last read; the first
+      // read (restored history) announces nothing.
+      const seen =
+        seenHumanIds.current?.convId === convId
+          ? seenHumanIds.current.ids
+          : null;
+      seenHumanIds.current = { convId, ids: history.humanIds };
+      const arrived = seen
+        ? history.messages.filter(
+            (m) => history.humanIds.has(m.id) && !seen.has(m.id),
+          )
+        : [];
+      if (arrived.length > 0) {
+        setStaffAnnouncement(
+          arrived
+            .map(
+              (m) =>
+                `${t("agents.hostedTeamMember")}: ${m.parts
+                  .map((part) => (part.type === "text" ? part.text : ""))
+                  .join("")}`,
+            )
+            .join(" "),
+        );
+      }
+      setTurnSources(history.sourcesByReply);
       const latestTurnSources =
-        [...byAssistantTurn].reverse().find((list) => list.length > 0) ?? [];
+        [...history.sourcesByReply].reverse().find((list) => list.length > 0) ??
+        [];
       setSelectedCitation((prev) => prev ?? latestTurnSources[0] ?? null);
-      return uiMsgs;
+      return history.messages;
     },
-    [agent.id, clearSession, storageKey, tokenStorageKey],
+    [
+      agent.id,
+      clearSession,
+      csatClock,
+      historyGate,
+      storageKey,
+      tokenStorageKey,
+      t,
+    ],
   );
 
   const transport = useMemo(() => {
@@ -249,7 +279,8 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         }
       }
       if (res.headers.get("X-Escalated") === "true") {
-        setIsEscalated(true);
+        // The next read says who owns it now.
+        setHandling((prev) => (prev === "ai" ? "waiting" : prev));
       }
       return res;
     };
@@ -317,23 +348,61 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     };
   }, [storageKey, tokenStorageKey, fetchHistory, setMessages]);
 
+  // A poll must not replace the list while a turn is in flight: the local
+  // copy of that turn is not stored yet.
+  const chatStatusRef = useRef(status);
   useEffect(() => {
-    if (!isEscalated || !conversationId || !visitorToken) return;
+    chatStatusRef.current = status;
+  }, [status]);
+  const isChatIdle = useCallback(
+    () =>
+      chatStatusRef.current === "ready" || chatStatusRef.current === "error",
+    [],
+  );
+
+  useEffect(() => {
+    if (!conversationId || !visitorToken) return;
     const convId = conversationId;
-    const token = visitorToken;
+    const delay =
+      handling === "waiting" || handling === "human"
+        ? POLL_HANDOFF_MS
+        : POLL_IDLE_MS;
+    let cancelled = false;
+    let timer: number | undefined;
     async function poll() {
-      const hydrated = await fetchHistory(convId, token);
-      if (hydrated.length > 0) {
-        setMessages(hydrated);
+      try {
+        if (!document.hidden && isChatIdle()) {
+          const token =
+            window.sessionStorage.getItem(tokenStorageKey) ??
+            visitorToken ??
+            "";
+          const hydrated = await fetchHistory(convId, token);
+          if (!cancelled && hydrated.length > 0 && isChatIdle()) {
+            setMessages((prev) =>
+              sameMessageIds(prev, hydrated) ? prev : hydrated,
+            );
+          }
+        }
+      } catch {
+        // Offline or a dropped connection: try again on the next tick.
+      } finally {
+        if (!cancelled) timer = window.setTimeout(() => void poll(), delay);
       }
     }
-    const timer = window.setInterval(() => {
-      void poll();
-    }, 4000);
+    timer = window.setTimeout(() => void poll(), delay);
     return () => {
-      window.clearInterval(timer);
+      cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [isEscalated, conversationId, visitorToken, fetchHistory, setMessages]);
+  }, [
+    handling,
+    conversationId,
+    visitorToken,
+    fetchHistory,
+    isChatIdle,
+    setMessages,
+    tokenStorageKey,
+  ]);
 
   const messagesToDisplay = messages.filter((m) =>
     ["assistant", "user"].includes(m.role),
@@ -382,7 +451,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         setEscalateError(t("agents.escalateError"));
         return;
       }
-      setIsEscalated(true);
+      setHandling((prev) => (prev === "ai" ? "waiting" : prev));
       const hydrated = await fetchHistory(conversationId, visitorToken);
       if (hydrated.length > 0) {
         setMessages(hydrated);
@@ -391,6 +460,51 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       setEscalateError(t("agents.escalateError"));
     } finally {
       setIsEscalating(false);
+    }
+  };
+
+  const handleCsat = async (rating: Csat) => {
+    if (!conversationId || isRating || rating === csat) return;
+    const token =
+      window.sessionStorage.getItem(tokenStorageKey) ?? visitorToken ?? "";
+    setIsRating(true);
+    setCsatError(false);
+    try {
+      const res = await fetch(
+        `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(conversationId)}/csat`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "X-Visitor-Token": token,
+          },
+          body: JSON.stringify({ rating }),
+        },
+      );
+      if (
+        res.status === 401 &&
+        window.sessionStorage.getItem(tokenStorageKey) === token
+      ) {
+        clearSession();
+        return;
+      }
+      if (res.status === 409) {
+        // Reopened meanwhile: the fresh read hides the prompt.
+        const hydrated = await fetchHistory(conversationId, token);
+        // Never over a turn in flight: its local copy is not stored yet.
+        if (hydrated.length > 0 && isChatIdle()) setMessages(hydrated);
+        return;
+      }
+      if (!res.ok) {
+        setCsatError(true);
+        return;
+      }
+      setCsat(rating);
+      csatClock.wrote();
+    } catch {
+      setCsatError(true);
+    } finally {
+      setIsRating(false);
     }
   };
 
@@ -421,12 +535,12 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
             ) : null}
           </div>
         </div>
-        {conversationId && visitorToken && !isEscalated ? (
+        {conversationId && visitorToken && handling === "ai" ? (
           <div className="flex items-center gap-2">
             <Input
               type="email"
-              aria-label="Email"
-              placeholder="Email (optional)"
+              aria-label={t("agents.hostedEmailLabel")}
+              placeholder={t("agents.hostedEmailPlaceholder")}
               className="h-8 w-44 text-xs"
               value={visitorEmail}
               onChange={(e) => setVisitorEmail(e.target.value)}
@@ -445,14 +559,21 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         ) : null}
       </header>
 
-      {isEscalated && (
-        <div
-          role="status"
-          className="bg-muted text-muted-foreground rounded-lg border px-4 py-2 text-xs"
-        >
-          {t("agents.escalatedBanner")}
-        </div>
-      )}
+      <div
+        role="status"
+        hidden={handling !== "waiting" && handling !== "human"}
+        className="bg-muted text-muted-foreground rounded-lg border px-4 py-2 text-xs"
+      >
+        {handling === "waiting"
+          ? t("agents.hostedWaitingBanner")
+          : handling === "human"
+            ? t("agents.escalatedBanner")
+            : null}
+      </div>
+
+      <p className="sr-only" aria-live="polite">
+        {staffAnnouncement}
+      </p>
 
       {escalateError && (
         <div
@@ -502,6 +623,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
               ) : (
                 messagesToDisplay.map((msg, msgIdx) => {
                   const isUser = msg.role === "user";
+                  const isHuman = humanIds.has(msg.id);
                   const assistantTurnIndex = isUser
                     ? -1
                     : messagesToDisplay
@@ -524,7 +646,16 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                     >
                       <Message align={isUser ? "end" : "start"}>
                         <MessageContent>
-                          <Bubble variant={isUser ? "muted" : "ghost"}>
+                          {isHuman ? (
+                            <span className="text-muted-foreground text-xs font-medium">
+                              {t("agents.hostedTeamMember")}
+                            </span>
+                          ) : null}
+                          <Bubble
+                            variant={
+                              isUser ? "muted" : isHuman ? "outline" : "ghost"
+                            }
+                          >
                             <BubbleContent>
                               {isUser ? (
                                 text
@@ -569,6 +700,47 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
           <MessageScrollerButton />
         </MessageScroller>
       </MessageScrollerProvider>
+
+      {handling === "resolved" && conversationId ? (
+        <div
+          role="group"
+          aria-labelledby="hosted-csat-label"
+          aria-busy={isRating}
+          className="flex flex-wrap items-center gap-2 rounded-lg border px-4 py-3"
+        >
+          <p
+            id="hosted-csat-label"
+            aria-live="polite"
+            className="basis-full text-sm"
+          >
+            {csat ? t("agents.hostedCsatThanks") : t("agents.hostedCsatAsk")}
+          </p>
+          {(["up", "down"] as const).map((rating) => {
+            const ThumbIcon =
+              rating === "up" ? Icons.ThumbsUp : Icons.ThumbsDown;
+            return (
+              <Button
+                key={rating}
+                type="button"
+                size="sm"
+                variant={csat === rating ? "default" : "outline"}
+                aria-pressed={csat === rating}
+                onClick={() => void handleCsat(rating)}
+              >
+                <ThumbIcon className="me-1.5 size-4" />
+                {rating === "up"
+                  ? t("agents.hostedCsatUp")
+                  : t("agents.hostedCsatDown")}
+              </Button>
+            );
+          })}
+          {csatError ? (
+            <p role="alert" className="text-destructive basis-full text-xs">
+              {t("agents.hostedCsatError")}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {selectedCitation && (
         <Card>

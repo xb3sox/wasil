@@ -319,10 +319,21 @@ describe("operator model prices (issue #228)", () => {
       0.000001,
     );
     expect(gateway.calculateModelCostUsd("gpt-4o-mini", 0, 0)).toBe(0);
+    // The smallest price the parser accepts still records a unit.
+    const tiny = await loadWithEnv<
+      typeof import("../modules/chat/model-gateway")
+    >("../modules/chat/model-gateway", {
+      NODE_ENV: NodeEnv.DEVELOPMENT,
+      OPENAI_API_KEY: "k",
+      AI_MODEL_PRICES: "gpt-4o-mini=0.000001/0.000001",
+    });
+    expect(tiny.calculateModelCostUsd("gpt-4o-mini", 100, 50)).toBe(0.000001);
     // Exact amounts are not pushed up by float noise.
     expect(gateway.roundUpToMicroUsd(0.02)).toBe(0.02);
     expect(gateway.roundUpToMicroUsd(0.00045)).toBe(0.00045);
     expect(gateway.roundUpToMicroUsd(0.0000011)).toBe(0.000002);
+    expect(gateway.roundUpToMicroUsd(1.5e-10)).toBe(0.000001);
+    expect(gateway.roundUpToMicroUsd(0)).toBe(0);
   });
 
   it("rejects malformed prices at startup", () => {

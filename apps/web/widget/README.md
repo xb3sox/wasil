@@ -53,7 +53,13 @@ differs from the source, so always commit both.
 - **Session:** conversation id and visitor token in `localStorage`
   (`relluma_session_<agentId>`), dropped after 30 idle days or when the server
   answers 401/404. Staff replies arrive by polling the messages endpoint only
-  while the panel is open and visible (5 s, backing off to 30 s).
+  while the panel is open and visible (5 s, backing off to 30 s; 10 s while
+  a teammate is asked for or answering). The banner follows the
+  conversation status: `waiting` (a teammate was asked for), `human_handling`
+  / `escalated` (a teammate answers).
+- **CSAT:** once the team resolves the conversation (`closed`), the panel asks
+  "Did we help?" with two `aria-pressed` buttons; the answer is stored on the
+  conversation (`POST …/conversations/:id/csat`) and comes back on reload.
 
 ## Contrast (WCAG 2, tokens from `docs/BRAND.md`)
 
@@ -68,3 +74,4 @@ differs from the source, so always commit both.
 | Warning banner text on card      | 5.66  | 7.59  |
 | Error text on card               | 5.32  | 5.51  |
 | Focus ring (teal) on card        | 5.98  | 7.25  |
+| Selected rating (accent fill)    | 9.42  | 9.60  |

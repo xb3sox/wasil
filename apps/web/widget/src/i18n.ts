@@ -13,6 +13,7 @@ export const STRINGS = {
     send: "إرسال",
     log: "المحادثة",
     team: "أحد أعضاء الفريق",
+    waiting: "طلبنا انضمام أحد أعضاء فريقنا، وسيرد عليك هنا قريبًا.",
     handoff: "انضم أحد أعضاء فريقنا، وستظهر ردوده هنا.",
     offline: "أنت غير متصل الآن. سنعيد الاتصال عند عودة الشبكة.",
     expired: "انتهت محادثتك السابقة. يمكنك بدء محادثة جديدة.",
@@ -24,6 +25,10 @@ export const STRINGS = {
     tooLong: "الرسالة أطول من الحد المسموح.",
     sources: "المصادر:",
     powered: "مدعوم من واصل",
+    csatAsk: "تم حل محادثتك. هل كانت خدمتنا مفيدة؟",
+    csatUp: "نعم، مفيدة",
+    csatDown: "لم تكن مفيدة",
+    csatThanks: "شكرًا لتقييمك.",
   },
   en: {
     open: "Open chat",
@@ -36,6 +41,7 @@ export const STRINGS = {
     send: "Send",
     log: "Conversation",
     team: "Team member",
+    waiting: "We have asked a teammate to join. They will reply here soon.",
     handoff: "A teammate has joined. Their replies will appear here.",
     offline: "You are offline. We will reconnect when you are back.",
     expired: "Your previous conversation ended. You can start a new one.",
@@ -47,6 +53,10 @@ export const STRINGS = {
     tooLong: "This message is over the limit.",
     sources: "Sources:",
     powered: "Powered by Wasil",
+    csatAsk: "Your conversation was resolved. Did we help?",
+    csatUp: "Yes, helpful",
+    csatDown: "Not helpful",
+    csatThanks: "Thanks for your feedback.",
   },
 } satisfies Record<Lang, Record<string, string>>;
 
