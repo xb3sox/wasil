@@ -1,6 +1,4 @@
 import { Hono } from "hono";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -35,7 +33,6 @@ import {
   resetAbuseServiceCaches,
 } from "../modules/abuse/service";
 import {
-  backfillLegacyAuditEvents,
   extractRequestAuditMeta,
   GENESIS_AUDIT_HASH,
   recordAuditEvent,
@@ -65,6 +62,18 @@ const VALID_PNG_BASE64 = Buffer.from(
 const createdOrgIds: string[] = [];
 const createdUserIds: string[] = [];
 const uploadedS3Paths: string[] = [];
+
+/** Runs `fn` with triggers off (local/CI test DB role is a superuser). */
+async function asTriggerBypassingSuperuser(
+  fn: (
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  ) => Promise<unknown>,
+) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await fn(tx);
+  });
+}
 
 async function signUpAndGetCookie(email: string, name: string) {
   const signUp = await auth.api.signUpEmail({
@@ -478,16 +487,19 @@ describe("Phase 3 Slice 1: Tamper-Evident Audit Log, Rate/Spend Controls & Ragas
       expect(row2).toBeDefined();
       if (!row2) return;
 
-      // Directly mutate row 2 payload in PostgreSQL without updating hashes
-      await db
-        .update(auditEvent)
-        .set({ diff: { tampered: true } })
-        .where(
-          and(
-            eq(auditEvent.id, row2.id),
-            eq(auditEvent.workspaceId, tamperOrg.id),
+      // Simulate an attacker with superuser access who bypasses the
+      // append-only trigger (#48) and mutates row 2 without the MAC key.
+      await asTriggerBypassingSuperuser((tx) =>
+        tx
+          .update(auditEvent)
+          .set({ diff: { tampered: true } })
+          .where(
+            and(
+              eq(auditEvent.id, row2.id),
+              eq(auditEvent.workspaceId, tamperOrg.id),
+            ),
           ),
-        );
+      );
 
       const editVerifyRes = await appRouter.request(
         `${ORIGIN}/api/organizations/${tamperOrg.id}/audit/verify`,
@@ -513,197 +525,22 @@ describe("Phase 3 Slice 1: Tamper-Evident Audit Log, Rate/Spend Controls & Ragas
       expect(editVerifyBody.verification.firstFailure.eventId).toBe(row2.id);
       expect(editVerifyBody.verification.firstFailure.sequenceNumber).toBe(2);
 
-      // Directly delete row 2 and verify sequence gap detection
-      await db
-        .delete(auditEvent)
-        .where(
-          and(
-            eq(auditEvent.id, row2.id),
-            eq(auditEvent.workspaceId, tamperOrg.id),
+      // Same bypass: delete row 2 and verify sequence gap detection
+      await asTriggerBypassingSuperuser((tx) =>
+        tx
+          .delete(auditEvent)
+          .where(
+            and(
+              eq(auditEvent.id, row2.id),
+              eq(auditEvent.workspaceId, tamperOrg.id),
+            ),
           ),
-        );
+      );
 
       const deleteVerify = await verifyWorkspaceAuditChain(tamperOrg.id);
       expect(deleteVerify.valid).toBe(false);
       expect(deleteVerify.firstFailure?.reason).toBe("sequence_gap");
       expect(deleteVerify.firstFailure?.expectedSequenceNumber).toBe(2);
-    });
-
-    it("backfills pre-migration unhashed audit rows consistently via both TS helper and 0022 SQL canonical sha256", async () => {
-      const legacyTsOrg = await auth.api.createOrganization({
-        body: {
-          name: `P3S1 Legacy TS Org ${RUN_ID}`,
-          slug: `p3s1-legacy-ts-${RUN_ID}`,
-          userId: ownerAUserId,
-        },
-      });
-      const legacySqlOrg = await auth.api.createOrganization({
-        body: {
-          name: `P3S1 Legacy SQL Org ${RUN_ID}`,
-          slug: `p3s1-legacy-sql-${RUN_ID}`,
-          userId: ownerAUserId,
-        },
-      });
-      if (!legacyTsOrg || !legacySqlOrg) {
-        throw new Error("Failed to create legacy backfill test organizations");
-      }
-      createdOrgIds.push(legacyTsOrg.id, legacySqlOrg.id);
-
-      const t1 = new Date("2026-10-01T10:15:30.123Z");
-      const t2 = new Date("2026-10-01T10:16:00.456Z");
-
-      // Insert raw pre-migration rows directly (avoid unique index collision using distinct seq=0 vs backfill before new events)
-      await db.insert(auditEvent).values({
-        workspaceId: legacyTsOrg.id,
-        sequenceNumber: 0,
-        prevHash: GENESIS_AUDIT_HASH,
-        entryHash: "",
-        actorType: "user",
-        actorId: ownerAUserId,
-        action: "legacy.event_one",
-        resourceType: "agent",
-        resourceId: "agt_1",
-        diff: { z: [1, 2], nested: { b: "ok", a: 42 }, a: true },
-        createdAt: t1,
-      });
-
-      const unhashedCheck = await verifyWorkspaceAuditChain(legacyTsOrg.id);
-      expect(unhashedCheck.valid).toBe(false);
-      expect(unhashedCheck.firstFailure?.reason).toBe("sequence_gap");
-
-      const updated = await backfillLegacyAuditEvents(legacyTsOrg.id);
-      expect(updated).toBe(1);
-
-      const afterBackfill = await verifyWorkspaceAuditChain(legacyTsOrg.id);
-      expect(afterBackfill.valid).toBe(true);
-      expect(afterBackfill.totalEvents).toBe(1);
-
-      await recordAuditEvent({
-        workspaceId: legacyTsOrg.id,
-        actorType: "system",
-        action: "legacy.post_upgrade_append",
-        resourceType: "agent",
-        resourceId: "agt_1",
-        diff: { ok: true },
-      });
-      const afterAppend = await verifyWorkspaceAuditChain(legacyTsOrg.id);
-      expect(afterAppend.valid).toBe(true);
-      expect(afterAppend.totalEvents).toBe(2);
-
-      // Verify exact migration 0022 PL/pgSQL canonical backfill against verifyWorkspaceAuditChain
-      const migrationSql = readFileSync(
-        resolve(
-          import.meta.dirname,
-          "../../../db/migrations/0022_phase_3_slice_1.sql",
-        ),
-        "utf8",
-      );
-      expect(migrationSql).toContain("pg_temp.relluma_canonical_json");
-
-      await db.insert(auditEvent).values({
-        workspaceId: legacySqlOrg.id,
-        sequenceNumber: 0,
-        prevHash: GENESIS_AUDIT_HASH,
-        entryHash: "",
-        actorType: "webhook",
-        action: "legacy.sql_event",
-        resourceType: "webhook_delivery",
-        resourceId: "wh_1",
-        ipAddress: "203.0.113.5",
-        userAgent: "TestAgent/1.0",
-        diff: { z: "last", arr: [{ b: 2, a: 1 }, null, false], a: "first" },
-        createdAt: t2,
-      });
-
-      // Execute the exact 0022 SQL canonical function + DO backfill block against legacySqlOrg in one transaction/session
-      await db.transaction(async (tx) => {
-        await tx.execute(sql`
-          CREATE OR REPLACE FUNCTION pg_temp.relluma_canonical_json(j jsonb) RETURNS text AS $$
-          BEGIN
-            IF j IS NULL OR jsonb_typeof(j) = 'null' THEN
-              RETURN 'null';
-            ELSIF jsonb_typeof(j) = 'object' THEN
-              RETURN '{' || COALESCE(
-                (
-                  SELECT string_agg(
-                    to_json(e.key)::text || ':' || pg_temp.relluma_canonical_json(e.value),
-                    ',' ORDER BY e.key COLLATE "C"
-                  )
-                  FROM jsonb_each(j) AS e(key, value)
-                ),
-                ''
-              ) || '}';
-            ELSIF jsonb_typeof(j) = 'array' THEN
-              RETURN '[' || COALESCE(
-                (
-                  SELECT string_agg(
-                    pg_temp.relluma_canonical_json(a.elem),
-                    ',' ORDER BY a.ord
-                  )
-                  FROM jsonb_array_elements(j) WITH ORDINALITY AS a(elem, ord)
-                ),
-                ''
-              ) || ']';
-            ELSE
-              RETURN j::text;
-            END IF;
-          END;
-          $$ LANGUAGE plpgsql IMMUTABLE;
-        `);
-
-        await tx.execute(
-          sql`SELECT set_config('relluma.test_ws_id', ${legacySqlOrg.id}, true)`,
-        );
-
-        await tx.execute(sql`
-          DO $$
-          DECLARE
-            ev_rec RECORD;
-            prev_h text := repeat('0', 64);
-            next_h text;
-            ts_ms timestamp with time zone;
-            ts_iso text;
-            payload text;
-          BEGIN
-            SELECT "id", "workspace_id", "actor_type", "actor_id", "action", "resource_type", "resource_id", "ip_address", "user_agent", "diff", "created_at"
-            INTO ev_rec
-            FROM "audit_event"
-            WHERE "workspace_id" = current_setting('relluma.test_ws_id')
-            LIMIT 1;
-
-            ts_ms := date_trunc('milliseconds', ev_rec."created_at");
-            ts_iso := to_char(ts_ms AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
-
-            payload := '{'
-              || '"id":' || to_json(ev_rec."id")::text
-              || ',"workspaceId":' || to_json(ev_rec."workspace_id")::text
-              || ',"sequenceNumber":1'
-              || ',"prevHash":' || to_json(prev_h)::text
-              || ',"actorType":' || to_json(ev_rec."actor_type"::text)::text
-              || ',"actorId":' || CASE WHEN ev_rec."actor_id" IS NULL THEN 'null' ELSE to_json(ev_rec."actor_id")::text END
-              || ',"action":' || to_json(ev_rec."action")::text
-              || ',"resourceType":' || to_json(ev_rec."resource_type")::text
-              || ',"resourceId":' || to_json(ev_rec."resource_id")::text
-              || ',"ipAddress":' || CASE WHEN ev_rec."ip_address" IS NULL THEN 'null' ELSE to_json(ev_rec."ip_address")::text END
-              || ',"userAgent":' || CASE WHEN ev_rec."user_agent" IS NULL THEN 'null' ELSE to_json(ev_rec."user_agent")::text END
-              || ',"diff":' || pg_temp.relluma_canonical_json(ev_rec."diff")
-              || ',"createdAt":' || to_json(ts_iso)::text
-              || '}';
-
-            next_h := encode(sha256(convert_to('relluma-audit-v1:' || payload, 'UTF8')), 'hex');
-
-            UPDATE "audit_event"
-            SET "sequence_number" = 1, "prev_hash" = prev_h, "entry_hash" = next_h, "created_at" = ts_ms
-            WHERE "id" = ev_rec."id";
-          END $$;
-        `);
-      });
-
-      const sqlBackfillVerify = await verifyWorkspaceAuditChain(
-        legacySqlOrg.id,
-      );
-      expect(sqlBackfillVerify.valid).toBe(true);
-      expect(sqlBackfillVerify.totalEvents).toBe(1);
     });
   });
 

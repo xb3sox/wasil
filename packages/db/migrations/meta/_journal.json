@@ -281,6 +281,13 @@
       "when": 1796026408396,
       "tag": "0039_ingestion_job_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796032795222,
+      "tag": "0040_audit_append_only",
+      "breakpoints": true
     }
   ]
 }
