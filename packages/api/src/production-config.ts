@@ -9,7 +9,7 @@ import {
   parseModelPrices,
 } from "./modules/ai/pricing";
 
-import type { BillingProvider } from "@workspace/billing-web/provider";
+import type { SelectableBillingProvider } from "@workspace/billing-web/provider";
 
 /**
  * The one place that decides whether a PRODUCTION configuration is safe to boot.
@@ -104,7 +104,7 @@ const isPlaceholder = (v: string) => /^<.*>$/.test(v);
 export function validateProductionConfig(
   source: EnvSource,
   scope: ConfigScope = "server",
-  billingProvider: BillingProvider = SELECTED_BILLING_PROVIDER,
+  billingProvider: SelectableBillingProvider = SELECTED_BILLING_PROVIDER,
 ): ProductionConfigIssue[] {
   const issues: ProductionConfigIssue[] = [];
   const add = (name: string, problem: string) => {
@@ -287,7 +287,8 @@ export function validateProductionConfig(
   }
 
   // Billing: exactly the selected provider's keys (billing-web
-  // `providers/selected.ts`); another provider's keys are ignored.
+  // `providers/selected.ts`); another provider's keys are ignored. The type
+  // only admits the providers handled here.
   if (billingProvider === "moyasar") {
     need("MOYASAR_SECRET_KEY", {
       schema: z.string().regex(/^sk_(test|live)_\S+$/),
@@ -301,7 +302,7 @@ export function validateProductionConfig(
         "must look like pk_test_... or pk_live_...",
       );
     }
-  } else if (billingProvider === "stripe") {
+  } else {
     need("STRIPE_SECRET_KEY");
     need("STRIPE_WEBHOOK_SECRET");
   }

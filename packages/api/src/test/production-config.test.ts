@@ -16,7 +16,7 @@ import {
 } from "../production-config";
 
 import type { ConfigScope, EnvSource } from "../production-config";
-import type { BillingProvider } from "@workspace/billing-web/provider";
+import type { SelectableBillingProvider } from "@workspace/billing-web/provider";
 
 /** A complete, valid production configuration (all values are fake). */
 const GOOD: Record<string, string> = {
@@ -49,7 +49,7 @@ const names = (source: EnvSource, scope: ConfigScope = "web") =>
   validateProductionConfig(source, scope)
     .map((i) => i.name)
     .sort();
-const namesFor = (source: EnvSource, provider: BillingProvider) =>
+const namesFor = (source: EnvSource, provider: SelectableBillingProvider) =>
   validateProductionConfig(source, "web", provider)
     .map((i) => i.name)
     .sort();
