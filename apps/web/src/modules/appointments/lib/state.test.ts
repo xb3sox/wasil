@@ -6,8 +6,10 @@ import {
   allowedActions,
   APPOINTMENT_STATUSES,
   appointmentStatusVariant,
+  canConfirmDirectly,
   effectiveTime,
   groupAppointments,
+  isAiReadTime,
   isConfirmedAppointment,
 } from "./state";
 
@@ -146,5 +148,41 @@ describe("groupAppointments", () => {
 
   it("returns no groups for an empty list", () => {
     expect(groupAppointments([], NOW)).toEqual([]);
+  });
+});
+
+describe("AI-read times (issue #201)", () => {
+  const base = {
+    status: "requested" as AppointmentStatus,
+    createdAt: "2026-12-01T09:00:00Z",
+  };
+  const ai = {
+    ...base,
+    requestedAt: "2026-12-02T14:00:00Z",
+    requestedAtSource: "ai" as const,
+    confirmedAt: null,
+  };
+
+  it("labels the requested time as the AI's reading until staff set one", () => {
+    expect(isAiReadTime(ai)).toBe(true);
+    expect(isAiReadTime({ ...ai, confirmedAt: "2026-12-02T15:00:00Z" })).toBe(
+      false,
+    );
+    expect(
+      isAiReadTime({ ...ai, requestedAt: null, requestedAtSource: null }),
+    ).toBe(false);
+    expect(isAiReadTime({ ...ai, requestedAtSource: null })).toBe(false);
+  });
+
+  it("never confirms an AI-read time in one click", () => {
+    expect(canConfirmDirectly(ai)).toBe(false);
+    expect(canConfirmDirectly({ ...ai, requestedAt: null })).toBe(false);
+    expect(
+      canConfirmDirectly({
+        ...ai,
+        status: "rescheduled",
+        confirmedAt: "2026-12-02T15:00:00Z",
+      }),
+    ).toBe(true);
   });
 });

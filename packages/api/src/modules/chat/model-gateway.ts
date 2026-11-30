@@ -17,7 +17,11 @@ import {
   assertWorkspaceId,
   streamGenerationInputSchema,
 } from "../core/contracts";
-import { createDirectiveScrubber, scrubDirectives } from "./directives";
+import {
+  createDirectiveScrubber,
+  isBlankReply,
+  scrubDirectives,
+} from "./directives";
 
 import type {
   GenerationMetrics,
@@ -104,36 +108,107 @@ export function calculateModelCostUsd(
 /**
  * Stream transform that removes chat directives ([[LEAD]] ...) from what the
  * visitor receives, buffering at token boundaries so a partial "[[LE" never
- * leaves the server. `onRawText` receives the unscrubbed model text.
+ * leaves the server.
+ *
+ * - `onRawText` receives the unscrubbed model text, for directive parsing.
+ *   Each text part ends a line there, as it does for the stream scrubber, so
+ *   a directive never runs on into the next part.
+ * - `onVisibleText` receives exactly the text streamed to the visitor so far.
+ *   That is what the caller stores: stream and storage agree by construction.
+ * - `resolveReply` decides the final reply once, at the end of the (single)
+ *   step, from the whole raw text (issues #200, #201):
+ *   - Until then, visible text with nothing readable in it (whitespace,
+ *     punctuation, invisible characters) is held back. With `holdUntilEnd`,
+ *     ALL visible text is held: the reply goes out as one chunk.
+ *   - Nothing streamed yet: the resolver's text (an acknowledgement) goes out
+ *     as its own text part instead of the held text; null sends the held text.
+ *   - Readable text already streamed (an unheld turn): the resolver may still
+ *     return a text to append (the appointment acknowledgement).
+ *   - An aborted stream (no step end) gets nothing more.
  */
 export function createDirectiveStreamTransform(
   onRawText: (text: string) => void,
+  options: {
+    resolveReply?: (rawModelText: string, streamed: boolean) => string | null;
+    holdUntilEnd?: boolean;
+    onVisibleText?: (text: string) => void;
+  } = {},
 ): StreamTextTransform<ToolSet> {
+  const { resolveReply, holdUntilEnd = false, onVisibleText } = options;
   return () => {
     const scrubber = createDirectiveScrubber();
     let raw = "";
+    let shown = "";
     let lastId: string | undefined;
+    // Visible text held back; `released` once readable text has streamed.
+    let held = "";
+    let released = !resolveReply;
+    let settled = !resolveReply;
+    const visible = (text: string): string => {
+      if (released) return text;
+      held += text;
+      if (holdUntilEnd || isBlankReply(held)) return "";
+      released = true;
+      const out = held;
+      held = "";
+      return out;
+    };
+    const show = (text: string) => {
+      shown += text;
+      onVisibleText?.(shown);
+    };
     return new TransformStream({
       transform(part, controller) {
         if (part.type === "text-delta") {
           raw += part.text;
           onRawText(raw);
           lastId = part.id;
-          const text = scrubber.feed(part.text);
-          if (text) controller.enqueue({ ...part, text });
+          const text = visible(scrubber.feed(part.text));
+          if (text) {
+            show(text);
+            controller.enqueue({ ...part, text });
+          }
           return;
         }
         if (part.type === "text-end") {
-          const tail = scrubber.flush();
+          if (raw && !raw.endsWith("\n")) {
+            raw += "\n";
+            onRawText(raw);
+          }
+          const tail = visible(scrubber.flush());
           if (tail) {
+            show(tail);
             controller.enqueue({ type: "text-delta", id: part.id, text: tail });
+          }
+        }
+        // Chat turns are one step (no tools): its end is the generation's.
+        if (
+          (part.type === "finish-step" || part.type === "finish") &&
+          !settled
+        ) {
+          settled = true;
+          const streamed = released;
+          released = true;
+          const decided = resolveReply?.(raw, streamed) ?? null;
+          const text = streamed
+            ? decided && `${shown.endsWith("\n") ? "\n" : "\n\n"}${decided}`
+            : (decided ?? held);
+          held = "";
+          if (text) {
+            const id = `${lastId ?? "txt"}-reply`;
+            show(text);
+            controller.enqueue({ type: "text-start", id });
+            controller.enqueue({ type: "text-delta", id, text });
+            controller.enqueue({ type: "text-end", id });
           }
         }
         controller.enqueue(part);
       },
       flush(controller) {
-        const tail = scrubber.flush();
+        // No text-end (aborted stream): only what was already readable.
+        const tail = visible(scrubber.flush());
         if (tail && lastId) {
+          show(tail);
           controller.enqueue({ type: "text-delta", id: lastId, text: tail });
         }
       },
@@ -172,6 +247,7 @@ export function createVercelModelGateway(
       });
       let firstChunkMs: number | undefined;
       let rawText = "";
+      let visibleText = "";
 
       const result = streamText({
         model: resolveModel(parsed.model),
@@ -180,9 +256,18 @@ export function createVercelModelGateway(
         temperature: parsed.temperature,
         maxOutputTokens: parsed.maxTokens,
         abortSignal: input.abortSignal,
-        experimental_transform: createDirectiveStreamTransform((text) => {
-          rawText = text;
-        }),
+        experimental_transform: createDirectiveStreamTransform(
+          (text) => {
+            rawText = text;
+          },
+          {
+            resolveReply: input.resolveReply,
+            holdUntilEnd: input.holdReplyUntilEnd,
+            onVisibleText: (text) => {
+              visibleText = text;
+            },
+          },
+        ),
         onChunk: () => {
           if (firstChunkMs === undefined) {
             firstChunkMs = Math.max(1, Date.now() - start);
@@ -207,6 +292,7 @@ export function createVercelModelGateway(
           if (input.onFinish) {
             await input.onFinish({
               text: rawText,
+              visibleText,
               promptTokens,
               completionTokens,
               durationMs,
@@ -274,7 +360,8 @@ export function createDeterministicModelGateway(): IModelGateway {
       const completionTokens = Math.ceil(answerText.length / 4);
       const durationMs = Math.max(1, Date.now() - start);
       // Same contract as the live gateway: the visitor never sees directives.
-      const visibleText = scrubDirectives(answerText);
+      const visibleText =
+        input.resolveReply?.(answerText, false) ?? scrubDirectives(answerText);
 
       const metrics: GenerationMetrics = {
         promptTokens,
@@ -297,6 +384,7 @@ export function createDeterministicModelGateway(): IModelGateway {
           if (input.onFinish) {
             await input.onFinish({
               text: answerText,
+              visibleText,
               promptTokens,
               completionTokens,
               durationMs,
