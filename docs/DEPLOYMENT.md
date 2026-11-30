@@ -95,3 +95,9 @@ CHATWOOT_WEBHOOK_SECRET="<secret>"
    ```
 3. **Health Check Verification:**
    Verify `/api/health` returns HTTP 200. Signed in as a global admin, `/api/status` returns the metrics and database health as JSON.
+
+---
+
+## 4. Go-live gate
+
+Before the public launch, every item in [`docs/runbooks/go-live.md`](runbooks/go-live.md) must pass with an evidence link: backups and a timed restore drill, error tracking, uptime alerts on `/api/health`, load test, security and accessibility passes, the production-config guard, migrations, the worker, Moyasar, ZATCA, legal sign-off, WhatsApp acceptance and the rollback plan. The runbook supersedes this document's stack description (Qdrant, Chatwoot) for launch purposes.
