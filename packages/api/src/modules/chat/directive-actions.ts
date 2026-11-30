@@ -22,7 +22,7 @@ import {
 
 import { createAppointmentFromDirective } from "../appointments/service";
 import { transitionConversation } from "../escalation/handoff";
-import { captureLeadFromDirective } from "../leads/service";
+import { upsertConversationLead } from "../leads/service";
 import {
   extractEmailCandidates,
   extractPhoneCandidates,
@@ -329,7 +329,7 @@ export async function applyChatDirectives(
       fields.phone = conv.contactPhone;
     }
     if (fields.name || fields.phone || fields.email) {
-      const { leadId } = await captureLeadFromDirective(tx, {
+      const { leadId } = await upsertConversationLead(tx, {
         workspaceId: input.workspaceId,
         agentId: input.agentId,
         conversationId: input.conversationId,
@@ -337,7 +337,7 @@ export async function applyChatDirectives(
         channel: conv.channel,
         lead: fields,
         interest: input.latestVisitorMessage,
-        sourceMessageId: input.messageId,
+        capture: { by: "directive", messageId: input.messageId },
       });
       outcome.leadId = leadId;
       const [linked] = await tx

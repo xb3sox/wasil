@@ -29,6 +29,8 @@ export const STRINGS = {
     csatUp: "نعم، مفيدة",
     csatDown: "لم تكن مفيدة",
     csatThanks: "شكرًا لتقييمك.",
+    human: "تحدّث مع موظف",
+    humanBusy: "جارٍ طلب موظف…",
   },
   en: {
     open: "Open chat",
@@ -57,6 +59,8 @@ export const STRINGS = {
     csatUp: "Yes, helpful",
     csatDown: "Not helpful",
     csatThanks: "Thanks for your feedback.",
+    human: "Talk to a person",
+    humanBusy: "Asking a teammate…",
   },
 } satisfies Record<Lang, Record<string, string>>;
 
