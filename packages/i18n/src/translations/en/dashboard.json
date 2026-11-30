@@ -8,48 +8,85 @@
   "organization": {
     "home": {
       "title": "Organization dashboard",
-      "description": "Overview of your organization's activity and performance across all projects.",
-      "mrr": {
-        "title": "MRR",
-        "description": "Monthly recurring revenue",
-        "label": "Showing revenue for the last 5 months"
-      },
-      "customers": {
-        "title": "Customers",
-        "description": "Paying users over time"
-      },
-      "visitors": {
-        "title": "Visitors",
-        "description": "Showing visitors for the last period"
-      },
-      "pageViews": {
-        "title": "Page views",
-        "description": "Showing total page views for the last 90 days"
-      },
-      "activation": {
-        "title": "Activation rate",
-        "description": "Share of trials reaching activation",
-        "label": "Activated trials"
-      },
-      "engagement": {
-        "title": "Engagement by platform",
-        "description": "Active users across web and mobile"
-      },
-      "planDistribution": {
-        "title": "Plan distribution",
-        "description": "Active subscriptions by plan",
-        "plans": {
-          "starter": "Starter",
-          "growth": "Growth",
-          "pro": "Pro",
-          "scale": "Scale",
-          "enterprise": "Enterprise"
-        }
-      }
+      "description": "Overview of your organization's activity and performance across all projects."
     }
   },
-  "trendingUp": "Trending up by {{percentage}}% this month",
-  "trendingDown": "Trending down by {{percentage}}% this month",
+  "home": {
+    "heading": "Overview",
+    "description": "What your assistant did and what needs you, from your workspace's real data.",
+    "periodLabel": "Period",
+    "period": {
+      "7": "Last 7 days",
+      "30": "Last 30 days"
+    },
+    "periodRange": "{{from}} to {{to}} (UTC days)",
+    "setup": {
+      "title": "Get your agent live",
+      "description": "Three steps from your website to an assistant answering on it.",
+      "progress": "{{done}} of 3 done",
+      "done": "Done",
+      "notDone": "Not done yet",
+      "create": {
+        "title": "Create your agent from your website",
+        "todo": "Give it your website address; it reads your pages and answers from them.",
+        "needsKnowledge": "{{name}} is created but has nothing to answer from yet. Add your website, files or Q&A.",
+        "done": "{{name}} is created and has knowledge to answer from.",
+        "action": "Create your agent",
+        "knowledgeAction": "Add knowledge"
+      },
+      "preview": {
+        "title": "Try it before your customers do",
+        "todo": "Ask it a few real questions in the playground.",
+        "done": "You tried it in the playground.",
+        "action": "Open the playground"
+      },
+      "live": {
+        "title": "Publish it and add it to your site",
+        "todo": "Publish the agent, then paste the embed code into your website.",
+        "waiting": "Published. Waiting for the first visitor to chat on your website.",
+        "done": "Visitors are chatting on your website. Last conversation started {{when}}.",
+        "action": "Publish",
+        "embedAction": "Get the embed code"
+      }
+    },
+    "metrics": {
+      "title": "Activity",
+      "conversations": "Conversations started",
+      "conversationsNote": "Website, hosted page and WhatsApp. Playground tests are not counted.",
+      "handedOff": "Handed to your team",
+      "share": "{{percent}} of conversations started",
+      "leads": "Leads captured",
+      "appointments": "Appointment requests",
+      "unanswered": "Questions it could not answer",
+      "unansweredShare": "{{percent}} of AI replies",
+      "aiReplies": "AI replies this month",
+      "aiRepliesValue": "{{used}} of {{limit}}",
+      "aiRepliesNote": "Your plan's monthly limit, counted per calendar month (UTC), playground included."
+    },
+    "chart": {
+      "title": "Conversations per day",
+      "summary": "{{period}}: {{total}} conversations in total. Busiest day: {{day}} ({{count}}).",
+      "summaryEmpty": "{{period}}: no conversations yet.",
+      "showTable": "Show as a table",
+      "date": "Day",
+      "conversations": "Conversations"
+    },
+    "attention": {
+      "title": "Needs attention",
+      "empty": "Nothing needs you right now.",
+      "waiting": "Waiting for a teammate",
+      "failedWhatsApp": "WhatsApp messages that failed to send",
+      "failedSources": "Knowledge sources that failed to process",
+      "visitor": "Visitor",
+      "openInbox": "Open the inbox",
+      "more": "and {{n}} more"
+    },
+    "error": {
+      "title": "The overview did not load",
+      "description": "Your data is safe. Try again in a moment.",
+      "retry": "Try again"
+    }
+  },
   "notifications": {
     "description": "Manage notifications and send them remotely with push token.",
     "status": {
