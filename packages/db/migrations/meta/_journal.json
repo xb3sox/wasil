@@ -274,6 +274,13 @@
       "when": 1796010742101,
       "tag": "0038_tax_invoice",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796026408396,
+      "tag": "0039_ingestion_job_lease",
+      "breakpoints": true
     }
   ]
 }
