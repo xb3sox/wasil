@@ -27,6 +27,7 @@ import { getSignedUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
+import { aiConfig, assertChatConfigured } from "../ai/provider";
 import { checkWorkspaceChatQuota } from "../billing/entitlements";
 import { createTraceProvider } from "../core/adapters/trace-adapter";
 import { createDefaultEscalationProvider } from "../escalation/builtin-adapter";
@@ -55,6 +56,7 @@ import {
 import {
   createDefaultModelGateway,
   createStaticStreamResponse,
+  isPricedModel,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
 import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
@@ -726,6 +728,8 @@ export async function executeGroundedChatTurn(input: {
   /** Called with the stored visitor message id once this turn is recorded. */
   onVisitorMessageStored?: (messageId: string) => void;
 }): Promise<Response> {
+  // Production without a model provider: say so, store nothing, never fake.
+  assertChatConfigured();
   const start = Date.now();
   const activeVersion = await resolveActiveVersion(input.foundAgent);
   const uniqueAttachmentIds = input.attachmentIds
@@ -1300,7 +1304,9 @@ export async function executeGroundedChatTurn(input: {
     latestUserMessage.content,
   ].join("\n");
 
-  const modelName = activeVersion?.modelName ?? "gpt-4o-mini";
+  // The platform model answers (AI_CHAT_MODEL). The per-version modelName is
+  // stored but not honoured until per-agent model choice (#102) lands.
+  const modelName = aiConfig.chatModel;
   const gateway = createDefaultModelGateway();
   const visionSummaries = matchedAttachments
     .filter(
@@ -1462,6 +1468,8 @@ export async function executeGroundedChatTurn(input: {
           output: {
             citedIndices: cited,
             estimatedCostUsd,
+            // false: no price known, the cost event carries tokens at cost 0.
+            pricedModel: isPricedModel(modelName),
             ttftMs,
           },
           durationMs,

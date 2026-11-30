@@ -323,6 +323,8 @@
         "loadError": "Couldn't load the agent",
         "offlineTitle": "Preview without an AI model",
         "offlineBody": "No AI model is connected in this environment, so replies quote the closest passage from the agent's knowledge, or say they can't verify it, instead of writing a full answer.",
+        "notConfiguredTitle": "The assistant isn't connected to an AI model",
+        "notConfiguredBody": "This environment has no AI model configured, so the agent can't answer yet. Customers see that chat is unavailable. Ask your platform administrator to connect a model provider.",
         "next": "Continue to go live"
       },
       "website": {

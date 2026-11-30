@@ -1,4 +1,3 @@
-import { openai } from "@ai-sdk/openai";
 import { generateText } from "ai";
 import { createHash } from "node:crypto";
 import * as z from "zod";
@@ -17,6 +16,7 @@ import { getSignedUrl, getUploadUrl } from "@workspace/storage/server";
 
 import { env } from "../../env";
 import { assertWorkspaceSpendCap } from "../abuse/service";
+import { aiConfig, isChatLive, resolveLanguageModel } from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import { assertWorkspaceStorageQuota } from "../billing/entitlements";
 import { createChatwootEscalationAdapter } from "../escalation/chatwoot-adapter";
@@ -209,14 +209,15 @@ export async function analyzeImageForVision(
     return summary.trim().slice(0, 500) || null;
   }
 
-  if (!env.OPENAI_API_KEY) {
+  if (!isChatLive()) {
     return `[Image attachment: ${input.filename} (${input.mimeType}, ${input.sizeBytes} bytes)]`;
   }
 
   try {
-    const modelName = "gpt-4o-mini";
+    // Vision needs an image-capable model; the platform chat model is it.
+    const modelName = aiConfig.chatModel;
     const res = await generateText({
-      model: openai(modelName),
+      model: resolveLanguageModel(modelName),
       messages: [
         {
           role: "user",

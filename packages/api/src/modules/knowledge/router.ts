@@ -16,7 +16,6 @@ import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getDeleteUrl, getUploadUrl } from "@workspace/storage/server";
 
-import { env } from "../../env";
 import {
   enforceAuth,
   enforceVerifiedUserOnWrites,
@@ -25,6 +24,7 @@ import {
   validate,
 } from "../../middleware";
 import { assertWorkspaceSpendCap } from "../abuse/service";
+import { isEmbeddingLive } from "../ai/provider";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
 import {
   assertWorkspaceStorageQuota,
@@ -239,7 +239,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (env.OPENAI_API_KEY) {
+      if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
           agentId,
@@ -309,7 +309,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (env.OPENAI_API_KEY) {
+      if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
           agentId,
@@ -434,7 +434,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (env.OPENAI_API_KEY) {
+      if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
           agentId,
@@ -467,7 +467,7 @@ export const knowledgeRouter = new Hono()
       const userId = c.var.user.id;
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (env.OPENAI_API_KEY) {
+      if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
           agentId,
@@ -630,7 +630,7 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (env.OPENAI_API_KEY && !body.purged) {
+      if (isEmbeddingLive() && !body.purged) {
         await assertWorkspaceSpendCap({
           workspaceId,
           agentId,
@@ -853,7 +853,7 @@ export const knowledgeRouter = new Hono()
       const sourceId = c.req.param("sourceId") ?? "";
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (env.OPENAI_API_KEY) {
+      if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
           agentId,

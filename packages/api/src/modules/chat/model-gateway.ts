@@ -1,4 +1,3 @@
-import { openai } from "@ai-sdk/openai";
 import {
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -6,7 +5,14 @@ import {
   streamText,
 } from "ai";
 
-import { env } from "../../env";
+import { logger } from "@workspace/shared/logger";
+
+import {
+  aiConfig,
+  assertChatConfigured,
+  isChatLive,
+  resolveLanguageModel,
+} from "../ai/provider";
 import {
   assertWorkspaceId,
   streamGenerationInputSchema,
@@ -31,6 +37,13 @@ const MODEL_PRICING_PER_1M: Record<
   "deterministic-test": { inputUsd: 0.15, outputUsd: 0.6 },
 };
 
+/** Whether a model has a known price; unknown models are metered at cost 0. */
+export function isPricedModel(model: string): boolean {
+  return model in MODEL_PRICING_PER_1M;
+}
+
+const warnedUnpricedModels = new Set<string>();
+
 export function calculateEmbeddingCostUsd(
   model: string,
   totalTokens: number,
@@ -52,10 +65,18 @@ export function calculateModelCostUsd(
   promptTokens: number,
   completionTokens: number,
 ): number {
-  const pricing = MODEL_PRICING_PER_1M[model] ?? {
-    inputUsd: 0.15,
-    outputUsd: 0.6,
-  };
+  const pricing = MODEL_PRICING_PER_1M[model];
+  if (!pricing) {
+    // Tokens are still recorded by the caller; no price is guessed.
+    if (!warnedUnpricedModels.has(model)) {
+      warnedUnpricedModels.add(model);
+      logger.warn(
+        { model },
+        "No price known for this model: usage is recorded with cost 0",
+      );
+    }
+    return 0;
+  }
   const inputCost = (promptTokens / 1_000_000) * pricing.inputUsd;
   const outputCost = (completionTokens / 1_000_000) * pricing.outputUsd;
   return Number((inputCost + outputCost).toFixed(6));
@@ -102,7 +123,8 @@ export function createDirectiveStreamTransform(
 }
 
 export function createVercelModelGateway(
-  resolveModel: (modelName: string) => LanguageModel = (name) => openai(name),
+  resolveModel: (modelName: string) => LanguageModel = (name) =>
+    resolveLanguageModel(name),
 ): IModelGateway {
   const calculateCost: IModelGateway["calculateCost"] = (
     model,
@@ -314,16 +336,16 @@ export async function rewriteMultiTurnQuery(input: {
     .slice(-2)
     .map((m) => m.content);
 
-  if (!env.OPENAI_API_KEY) {
+  if (!isChatLive()) {
     // Offline/deterministic fallback: combine prior user turn context for pronoun resolution
     const prev = recentUserTurns[recentUserTurns.length - 1];
     return prev ? `${prev} ${input.latestQuery}` : input.latestQuery;
   }
 
   try {
-    const modelName = "gpt-4o-mini";
+    const modelName = aiConfig.utilityModel;
     const res = await generateText({
-      model: openai(modelName),
+      model: resolveLanguageModel(modelName),
       system:
         "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.",
       prompt: `Context:\n${input.history
@@ -352,8 +374,14 @@ export async function rewriteMultiTurnQuery(input: {
   }
 }
 
+/**
+ * The platform gateway: live when a provider is configured, the offline
+ * deterministic gateway in development/tests (or when declared), and a
+ * translated 503 in production without a provider.
+ */
 export function createDefaultModelGateway(): IModelGateway {
-  if (env.OPENAI_API_KEY) {
+  assertChatConfigured();
+  if (isChatLive()) {
     return createVercelModelGateway();
   }
   return createDeterministicModelGateway();

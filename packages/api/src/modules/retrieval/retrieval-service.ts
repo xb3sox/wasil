@@ -3,7 +3,7 @@ import { aiCostEvent, dataSource } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
-import { env } from "../../env";
+import { aiConfig, isEmbeddingLive } from "../ai/provider";
 import { calculateEmbeddingCostUsd } from "../chat/model-gateway";
 import { assertWorkspaceId, rerankInputSchema } from "../core/contracts";
 import { SUPPORTED_EMBEDDING_MODELS } from "../knowledge/embedding-migration";
@@ -95,8 +95,9 @@ export async function retrieveWorkspaceChunks(
     if (
       !resolvedModel &&
       candidate &&
-      SUPPORTED_EMBEDDING_MODELS.has(candidate) &&
-      (!env.OPENAI_API_KEY || candidate !== "deterministic-test-1536")
+      (SUPPORTED_EMBEDDING_MODELS.has(candidate) ||
+        candidate === aiConfig.embeddingModel) &&
+      (!isEmbeddingLive() || candidate !== "deterministic-test-1536")
     ) {
       resolvedModel = candidate;
     }
