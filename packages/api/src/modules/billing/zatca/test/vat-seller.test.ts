@@ -144,11 +144,22 @@ describe("sellerProfileFrom", () => {
       [{ ZATCA_SELLER_CR_NUMBER: "12345" }, "ZATCA_SELLER_CR_NUMBER"],
       [{ ZATCA_INVOICE_PREFIX: "bad prefix!" }, "ZATCA_INVOICE_PREFIX"],
       [{ ZATCA_SELLER_CITY: "   " }, "ZATCA_SELLER_CITY"],
+      // 128 Arabic letters = 256 UTF-8 bytes: over the QR value cap.
+      [{ ZATCA_SELLER_NAME_AR: "ش".repeat(128) }, "ZATCA_SELLER_NAME_AR"],
     ];
     for (const [patch, name] of cases) {
       const status = sellerProfileFrom({ ...complete, ...patch });
       expect(status).toEqual({ enabled: false, problems: [name] });
     }
+  });
+
+  it("accepts an Arabic name at exactly the 255-byte QR cap", () => {
+    // 127 Arabic letters (254 bytes) + one ASCII letter (1 byte).
+    const name = `${"ش".repeat(127)}x`;
+    expect(new TextEncoder().encode(name).length).toBe(255);
+    expect(
+      sellerProfileFrom({ ...complete, ZATCA_SELLER_NAME_AR: name }).enabled,
+    ).toBe(true);
   });
 
   it("keeps optional fields when valid", () => {

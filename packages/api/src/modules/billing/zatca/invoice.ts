@@ -237,8 +237,9 @@ export const listTaxInvoices = async (
     })
     .from(taxInvoice)
     .where(eq(taxInvoice.referenceId, referenceId))
-    .orderBy(desc(taxInvoice.issuedAt), desc(taxInvoice.sequenceNumber))
-    .limit(200);
+    // Unpaged on purpose: one small row per paid period (a monthly plan is
+    // 12 a year), and every issued invoice must stay reachable.
+    .orderBy(desc(taxInvoice.issuedAt), desc(taxInvoice.sequenceNumber));
   return rows.map((row) => ({ ...row, issuedAt: row.issuedAt.toISOString() }));
 };
 

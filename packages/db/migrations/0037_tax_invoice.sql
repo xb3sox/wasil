@@ -74,3 +74,24 @@ CREATE TRIGGER "tax_invoice_line_append_only"
 BEFORE UPDATE OR DELETE ON "public"."tax_invoice_line"
 FOR EACH ROW
 EXECUTE FUNCTION "public"."tax_invoice_reject_change"();
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION "public"."tax_invoice_line_same_transaction"()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- Lines are written with their invoice, in the transaction that issued it
+  -- (created_at defaults to now(), the transaction start time). A line added
+  -- to an invoice issued earlier would change a printed invoice.
+  IF NOT EXISTS (
+    SELECT 1 FROM "public"."tax_invoice"
+    WHERE "id" = NEW."invoice_id" AND "created_at" = now()
+  ) THEN
+    RAISE EXCEPTION 'issued tax invoices are append-only (line added to an issued invoice)'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;--> statement-breakpoint
+CREATE TRIGGER "tax_invoice_line_with_invoice"
+BEFORE INSERT ON "public"."tax_invoice_line"
+FOR EACH ROW
+EXECUTE FUNCTION "public"."tax_invoice_line_same_transaction"();

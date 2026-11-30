@@ -107,7 +107,8 @@ How it works:
   invoice's own transaction, so a rollback never uses a number. Changing the
   VAT number starts a new sequence; changing the prefix does not.
 - **Immutable.** There is no update or delete path in code, and database
-  triggers reject `UPDATE`/`DELETE` on `tax_invoice` and `tax_invoice_line`.
+  triggers reject `UPDATE`/`DELETE` on `tax_invoice` and `tax_invoice_line`,
+  and a line insert for an invoice issued in an earlier transaction.
   Invoices survive the deletion of the workspace. (`TRUNCATE`, used only by
   the local `db:reset` script, is not blocked.)
 - **QR**: Base64 of the 5-tag TLV (seller name in Arabic, VAT number, issue

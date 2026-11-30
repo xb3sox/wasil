@@ -539,6 +539,22 @@ describe("immutability", () => {
           .where(eq(taxInvoiceLine.invoiceId, invoice!.id)),
       ),
     ).toBe(refused);
+    // No line can be added to an invoice issued in an earlier transaction.
+    expect(
+      await appendOnlyError(
+        db.insert(taxInvoiceLine).values({
+          invoiceId: invoice!.id,
+          lineNumber: 2,
+          descriptionAr: "بند إضافي",
+          quantity: 1,
+          unitPrice: 0,
+          lineNet: 0,
+          vatAmount: 0,
+          lineTotal: 0,
+          vatRateBasisPoints: 1500,
+        }),
+      ),
+    ).toBe(refused);
     // A no-op update is refused too: the guard is per row, not per change.
     expect(
       await appendOnlyError(

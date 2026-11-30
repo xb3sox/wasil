@@ -36,16 +36,28 @@ interface Labels {
   en: TFunction<"billing">;
 }
 
-/** Arabic label first (the invoice language), English under it. */
-const Label = ({ k, labels }: { k: DocumentKey; labels: Labels }) => (
+/**
+ * Arabic label first (the invoice language), English under it. The English
+ * line keeps the Arabic alignment; `bdi` keeps its own direction.
+ */
+const Label = ({
+  k,
+  labels,
+  suffix,
+}: {
+  k: DocumentKey;
+  labels: Labels;
+  suffix?: React.ReactNode;
+}) => (
   <>
-    <span className="block">{labels.ar(`invoice.document.${k}`)}</span>
-    <span
-      lang="en"
-      dir="ltr"
-      className="text-muted-foreground block text-xs print:text-black"
-    >
-      {labels.en(`invoice.document.${k}`)}
+    <span className="block">
+      {labels.ar(`invoice.document.${k}`)}
+      {suffix}
+    </span>
+    <span className="text-muted-foreground block text-xs print:text-black">
+      <bdi lang="en" dir="ltr">
+        {labels.en(`invoice.document.${k}`)}
+      </bdi>
     </span>
   </>
 );
@@ -91,12 +103,10 @@ export const InvoiceDocument = ({
         <div className="flex flex-col gap-1">
           <h1 id="invoice-title" className="text-2xl font-bold">
             {labels.ar("invoice.document.title")}
-            <span
-              lang="en"
-              dir="ltr"
-              className="text-muted-foreground block text-base font-medium print:text-black"
-            >
-              {labels.en("invoice.document.title")}
+            <span className="text-muted-foreground block text-base font-medium print:text-black">
+              <bdi lang="en" dir="ltr">
+                {labels.en("invoice.document.title")}
+              </bdi>
             </span>
           </h1>
           <p className="text-muted-foreground text-xs print:text-black">
@@ -168,8 +178,10 @@ export const InvoiceDocument = ({
           </h2>
           <p>{seller.legalNameAr}</p>
           {seller.legalNameEn && (
-            <p lang="en" dir="ltr" className="text-start">
-              {seller.legalNameEn}
+            <p>
+              <bdi lang="en" dir="ltr">
+                {seller.legalNameEn}
+              </bdi>
             </p>
           )}
           <p>
@@ -212,8 +224,8 @@ export const InvoiceDocument = ({
         </section>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[36rem] border-collapse text-sm">
+      <div className="overflow-x-auto print:overflow-visible">
+        <table className="w-full min-w-[36rem] border-collapse text-sm print:min-w-0 print:text-xs">
           <thead>
             <tr className="border-b text-start align-bottom">
               <th scope="col" className="py-2 pe-2 text-start font-medium">
@@ -242,12 +254,10 @@ export const InvoiceDocument = ({
                 <td className="py-2 pe-2">
                   <span className="block">{line.descriptionAr}</span>
                   {line.descriptionEn && (
-                    <span
-                      lang="en"
-                      dir="ltr"
-                      className="text-muted-foreground block text-xs print:text-black"
-                    >
-                      {line.descriptionEn}
+                    <span className="text-muted-foreground block text-xs print:text-black">
+                      <bdi lang="en" dir="ltr">
+                        {line.descriptionEn}
+                      </bdi>
                     </span>
                   )}
                 </td>
