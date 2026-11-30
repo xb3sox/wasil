@@ -4,7 +4,11 @@ import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
 import { HttpException } from "@workspace/shared/utils";
 
-import { isEmbeddingLive, resolveSourceEmbeddingModel } from "../ai/provider";
+import {
+  aiConfig,
+  isEmbeddingLive,
+  resolveSourceEmbeddingModel,
+} from "../ai/provider";
 import { recordAuditEvent } from "../audit/service";
 import {
   calculateEmbeddingCostUsd,
@@ -47,7 +51,10 @@ export async function migrateAgentEmbeddings(
   const start = Date.now();
   const workspaceId = assertWorkspaceId(input.workspaceId);
 
-  if (!SUPPORTED_EMBEDDING_MODELS.has(input.targetModel)) {
+  if (
+    !SUPPORTED_EMBEDDING_MODELS.has(input.targetModel) &&
+    input.targetModel !== aiConfig.embeddingModel
+  ) {
     throw new HttpException(HttpStatusCode.UNPROCESSABLE_ENTITY, {
       code: "knowledge.unsupported_embedding_model",
       message: `Unsupported embedding model "${input.targetModel}"`,

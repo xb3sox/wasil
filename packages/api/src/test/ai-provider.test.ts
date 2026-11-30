@@ -437,6 +437,38 @@ describe("startup and production behaviour", () => {
       status: 422,
       code: "knowledge.unsupported_embedding_model",
     });
+
+    // The configured model is a valid target (no sources: nothing to do).
+    const { createDeterministicEmbeddingProvider } =
+      await import("../modules/knowledge/embeddings");
+    const { db } = await import("@workspace/db/server");
+    const { eq } = await import("@workspace/db");
+    const { organization } = await import("@workspace/db/schema");
+    const orgId = `org_aimig_${Date.now().toString(36)}`;
+    await db.insert(organization).values({
+      id: orgId,
+      name: `AI migration ${orgId}`,
+      slug: orgId.replaceAll("_", "-"),
+      createdAt: new Date(),
+    });
+    try {
+      await expect(
+        migration.migrateAgentEmbeddings(
+          {
+            workspaceId: orgId,
+            agentId: "agt_none",
+            targetModel: "local-1536",
+            targetDimensions: 1536,
+          },
+          { embedder: createDeterministicEmbeddingProvider() },
+        ),
+      ).resolves.toMatchObject({
+        migratedChunks: 0,
+        targetModel: "local-1536",
+      });
+    } finally {
+      await db.delete(organization).where(eq(organization.id, orgId));
+    }
   }, 60_000);
 
   it("keeps the deterministic gateway in development without a key", async () => {
