@@ -42,6 +42,7 @@ const BackupCodeForm = memo<FormProps>(
     return (
       <form
         id="two-factor-backup-code-form"
+        noValidate
         onSubmit={form.handleSubmit((data) =>
           verifyBackupCode.mutateAsync(data),
         )}
@@ -59,13 +60,26 @@ const BackupCodeForm = memo<FormProps>(
                 {...field}
                 id="two-factor-backup-code"
                 type="text"
+                dir="ltr"
+                autoCapitalize="none"
+                spellCheck={false}
                 autoFocus
                 disabled={form.formState.isSubmitting}
                 aria-invalid={fieldState.invalid}
+                aria-describedby={
+                  fieldState.invalid
+                    ? "two-factor-backup-code-error"
+                    : undefined
+                }
                 autoComplete="one-time-code"
                 placeholder={t("login.twoFactor.backupCode.placeholder")}
               />
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+              {fieldState.invalid && (
+                <FieldError
+                  id="two-factor-backup-code-error"
+                  errors={[fieldState.error]}
+                />
+              )}
             </Field>
           )}
         />
@@ -86,11 +100,21 @@ const BackupCodeForm = memo<FormProps>(
                 onCheckedChange={field.onChange}
                 disabled={form.formState.isSubmitting}
                 aria-invalid={fieldState.invalid}
+                aria-describedby={
+                  fieldState.invalid
+                    ? "two-factor-backup-code-trust-device-error"
+                    : undefined
+                }
               />
               <FieldLabel htmlFor="two-factor-backup-code-trust-device">
                 {t("login.twoFactor.trustDevice")}
               </FieldLabel>
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+              {fieldState.invalid && (
+                <FieldError
+                  id="two-factor-backup-code-trust-device-error"
+                  errors={[fieldState.error]}
+                />
+              )}
             </Field>
           )}
         />

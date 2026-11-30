@@ -64,6 +64,7 @@ export const ForgotPasswordForm = () => {
       ) : (
         <motion.form
           id="forgot-password-form"
+          noValidate
           onSubmit={onPromise(
             form.handleSubmit((data) =>
               forgetPassword.mutateAsync({
@@ -93,10 +94,18 @@ export const ForgotPasswordForm = () => {
                   spellCheck={false}
                   required
                   aria-invalid={fieldState.invalid}
+                  aria-describedby={
+                    fieldState.invalid
+                      ? "forgot-password-email-error"
+                      : undefined
+                  }
                   disabled={form.formState.isSubmitting}
                 />
                 {fieldState.invalid && (
-                  <FieldError errors={[fieldState.error]} />
+                  <FieldError
+                    id="forgot-password-email-error"
+                    errors={[fieldState.error]}
+                  />
                 )}
               </Field>
             )}
