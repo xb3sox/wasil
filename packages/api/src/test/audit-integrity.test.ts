@@ -351,9 +351,8 @@ describe("retention purge", () => {
     // Values the MAC would coerce to the same date are rejected too.
     for (const createdAt of [
       [file.events[0]!.createdAt],
-      String(file.events[0]!.createdAt)
-        .replace(".", ",")
-        .replace(/,\d+Z$/, "Z"),
+      // The same instant written without milliseconds.
+      String(file.events[0]!.createdAt).replace(/\.\d{3}Z$/, "Z"),
     ]) {
       const coerced = structuredClone(file) as unknown as {
         events: { createdAt: unknown }[];
