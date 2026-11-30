@@ -37,7 +37,11 @@ import {
 // The URL-first flow queues the site through the crawl endpoint and the
 // worker reads it. No outbound network in tests: the seed check skips DNS and
 // the crawler is replaced with fixed pages (an unreachable site times out).
-const crawlCalls = vi.hoisted(() => ({ count: 0, lastSeed: "" }));
+const crawlCalls = vi.hoisted(() => ({
+  count: 0,
+  lastSeed: "",
+  lastMaxPages: undefined as number | undefined,
+}));
 // Live (billable) embedding is switched on only for the spend-cap case.
 const embeddingLive = vi.hoisted(() => ({ value: false }));
 vi.mock("../modules/ai/provider", async (importOriginal) => ({
@@ -53,9 +57,16 @@ vi.mock("../modules/knowledge/crawler", async (importOriginal) => {
       seedUrl: actual.canonicalizeUrl(seedUrl),
       origin: new URL(seedUrl).origin,
     }),
-    crawlWebsite: async ({ seedUrl }: { seedUrl: string }) => {
+    crawlWebsite: async ({
+      seedUrl,
+      maxPages,
+    }: {
+      seedUrl: string;
+      maxPages?: number;
+    }) => {
       crawlCalls.count += 1;
       crawlCalls.lastSeed = seedUrl;
+      crawlCalls.lastMaxPages = maxPages;
       if (seedUrl.includes("down.example")) {
         throw new HttpException(HttpStatusCode.GATEWAY_TIMEOUT, {
           code: "http.timeout",
@@ -725,6 +736,51 @@ describe("URL-first agent creation API", () => {
     expect(res.status).toBe(202);
     await claimAndProcessNextJob({}, { workspaceId: orgId });
     expect(crawlCalls.lastSeed).toBe("https://slash.example/docs//");
+  });
+
+  it("reads a website again within today's plan page limit, not the saved one", async () => {
+    const { agent } = await create({ name: "pages.example", language: "en" });
+    const res = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://pages.example/" } },
+    );
+    expect(res.status).toBe(202);
+    const queued = queuedSchema.parse(await res.json());
+    // Saved under a 50-page plan; the workspace is on a smaller plan now.
+    const [row] = await db
+      .select({ metadata: dataSource.metadata })
+      .from(dataSource)
+      .where(eq(dataSource.id, queued.sourceId));
+    await db
+      .update(dataSource)
+      .set({ metadata: { ...row?.metadata, maxPages: 50 } })
+      .where(eq(dataSource.id, queued.sourceId));
+    const {
+      limits: { maxCrawlPages },
+    } = await resolveWorkspaceEntitlements(orgId);
+    expect(maxCrawlPages).toBeLessThan(50);
+
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(crawlCalls.lastMaxPages).toBe(maxCrawlPages);
+
+    // A legacy source saved no limit: today's plan still applies.
+    const { maxPages: _saved, ...legacy } = {
+      ...row?.metadata,
+      maxPages: 0,
+    };
+    await db
+      .update(dataSource)
+      .set({ metadata: legacy })
+      .where(eq(dataSource.id, queued.sourceId));
+    const again = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/${queued.sourceId}/process`,
+    );
+    expect(again.status).toBe(202);
+    crawlCalls.lastMaxPages = undefined;
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+    expect(crawlCalls.lastMaxPages).toBe(maxCrawlPages);
   });
 
   it("retries a failed website reading with backoff and keeps the reason of the last failure", async () => {

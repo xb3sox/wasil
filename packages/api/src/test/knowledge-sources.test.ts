@@ -18,12 +18,17 @@ import {
 } from "@workspace/shared/constants";
 
 import { appRouter } from "../index";
+import { calculateEmbeddingCostUsd } from "../modules/chat/model-gateway";
 import {
   GENERIC_FAILURE_REASON,
   publicFailureReason,
   withPublicReason,
 } from "../modules/knowledge/failure-reason";
-import { CRAWL_FAILURE, INGEST_REFUSED } from "../modules/knowledge/indexer";
+import {
+  CRAWL_FAILURE,
+  createEmbeddingMeter,
+  INGEST_REFUSED,
+} from "../modules/knowledge/indexer";
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -214,6 +219,18 @@ describe("knowledge sources API used by the Add sources sheet", () => {
     expect(
       listed.sources.find((item) => item.id === source.id)?.lastError,
     ).toBe("Document parsing timed out");
+  });
+
+  it("meters embedding batches so their sum is the price of the combined usage", () => {
+    const model = "text-embedding-3-small";
+    const meter = createEmbeddingMeter();
+    const batches = [meter(model, 10_020), meter(model, 20)];
+    const combined = calculateEmbeddingCostUsd(model, 10_040);
+    expect(combined).toBe(0.000201);
+    // Pricing each batch alone would record 0.000200 in total.
+    expect(Number(batches.reduce((sum, usd) => sum + usd, 0).toFixed(6))).toBe(
+      combined,
+    );
   });
 
   it("only passes on failure reasons a person can act on", () => {

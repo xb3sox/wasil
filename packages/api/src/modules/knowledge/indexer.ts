@@ -119,11 +119,39 @@ class IngestionRefusedError extends Error {
   override name = "IngestionRefusedError";
 }
 
+/** Today's plan limits. Billing loads lazily so the worker starts light. */
+async function livePlanLimits(workspaceId: string) {
+  const { resolveWorkspaceEntitlements } =
+    await import("../billing/entitlements");
+  return (await resolveWorkspaceEntitlements(workspaceId)).limits;
+}
+
+/**
+ * Prices embedding batches so the recorded costs always add up to the price
+ * of the combined usage: each batch is charged the combined price so far
+ * minus what was already recorded, so per-batch rounding never understates
+ * spend.
+ */
+export function createEmbeddingMeter(): (
+  model: string,
+  tokens: number,
+) => number {
+  const metered = new Map<string, { tokens: number; usd: number }>();
+  return (model, tokens) => {
+    const before = metered.get(model) ?? { tokens: 0, usd: 0 };
+    const total = before.tokens + tokens;
+    const usd = calculateEmbeddingCostUsd(model, total);
+    metered.set(model, { tokens: total, usd });
+    return Math.max(0, Number((usd - before.usd).toFixed(6)));
+  };
+}
+
 /**
  * The gates a request checks before it queues work, checked again by the
  * worker with live state right before the work they guard: the spend cap
  * before every billable embedding batch, and storage (today's plan limit and
- * usage) before a website reading is saved. A request may sit in the queue
+ * usage) before a website reading is saved. (The crawl page limit is read
+ * live in crawlSourceContent.) A request may sit in the queue
  * while either changes. Billing modules load lazily so the worker starts light.
  */
 async function assertWorkspaceCanIngest(input: {
@@ -156,10 +184,8 @@ async function assertWorkspaceCanIngest(input: {
     }
   }
   if (input.storage) {
-    const { resolveWorkspaceEntitlements } =
-      await import("../billing/entitlements");
-    const [{ limits }, used] = await Promise.all([
-      resolveWorkspaceEntitlements(input.workspaceId),
+    const [limits, used] = await Promise.all([
+      livePlanLimits(input.workspaceId),
       workspaceStorageBytes(input.workspaceId, input.storage.executor),
     ]);
     const after = used - input.storage.previousBytes + input.storage.newBytes;
@@ -221,7 +247,12 @@ async function crawlSourceContent(
     result = await crawlWebsite({
       seedUrl,
       maxDepth: metaNumber(source.metadata, "maxDepth"),
-      maxPages: metaNumber(source.metadata, "maxPages"),
+      // Today's plan decides how far a reading may go, not the plan the
+      // source was first read under (a legacy source saved no limit).
+      maxPages: Math.min(
+        metaNumber(source.metadata, "maxPages") ?? Number.POSITIVE_INFINITY,
+        (await livePlanLimits(source.workspaceId)).maxCrawlPages,
+      ),
       signal,
     });
   } catch (error) {
@@ -672,6 +703,7 @@ export async function processSourceIngestion(
       [];
     let embeddingModelName = source.embeddingModel;
     let totalTokens = 0;
+    const meterBatch = createEmbeddingMeter();
 
     for (
       let offset = 0;
@@ -708,7 +740,7 @@ export async function processSourceIngestion(
           model: batchOutput.model,
           promptTokens: batchOutput.totalTokens,
           completionTokens: 0,
-          estimatedCostUsd: calculateEmbeddingCostUsd(
+          estimatedCostUsd: meterBatch(
             batchOutput.model,
             batchOutput.totalTokens,
           ).toFixed(6),
