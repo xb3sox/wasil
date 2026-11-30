@@ -10,9 +10,9 @@ import { Label } from "@workspace/ui-web/label";
 import { Switch } from "@workspace/ui-web/switch";
 import { Textarea } from "@workspace/ui-web/textarea";
 
-import { replyAccessFor } from "../lib/state";
+import { composerModeFor, replyAccessFor } from "../lib/state";
 
-import type { ConversationStatus } from "../lib/state";
+import type { ConversationStatus, WhatsAppThreadInfo } from "../lib/state";
 
 const MAX_LENGTH = 4000;
 
@@ -24,13 +24,18 @@ const BLOCKED_KEY = {
 
 export function Composer({
   status,
+  whatsapp,
   isSending,
   onSend,
+  templateComposer,
 }: {
   status: ConversationStatus;
+  whatsapp?: WhatsAppThreadInfo | null;
   isSending: boolean;
   /** Resolves when the message is stored, so the draft is only then cleared. */
   onSend: (input: { content: string; internal: boolean }) => Promise<unknown>;
+  /** Shown instead of the reply box when the WhatsApp window has closed. */
+  templateComposer?: React.ReactNode;
 }) {
   const { t } = useTranslation("dashboard");
   // Separate drafts: a private note must never carry over into a public reply.
@@ -47,6 +52,9 @@ export function Composer({
     access === "blocked_closed" ||
     access === "blocked_external";
   const disabled = !note && blocked;
+  // Outside the WhatsApp 24h window only an approved template can be sent.
+  const templateOnly =
+    !note && !blocked && composerModeFor(whatsapp) === "template";
   const content = draft.trim();
   const canSend = !disabled && !isSending && content.length > 0;
 
@@ -69,8 +77,11 @@ export function Composer({
     }
   };
 
+  // The template picker is its own form: never nest it in the reply form.
+  const Container = templateOnly ? "div" : "form";
+
   return (
-    <form
+    <Container
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -98,48 +109,67 @@ export function Composer({
           onCheckedChange={setNote}
         />
       </div>
-      <Textarea
-        dir="auto"
-        value={draft}
-        onChange={(e) => setDrafts((d) => ({ ...d, [mode]: e.target.value }))}
-        readOnly={isSending}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void submit();
-          }
-        }}
-        disabled={disabled}
-        maxLength={MAX_LENGTH}
-        aria-label={
-          note ? t("inbox.composer.noteLabel") : t("inbox.composer.replyLabel")
-        }
-        aria-describedby={hint ? hintId : undefined}
-        placeholder={
-          note
-            ? t("inbox.composer.notePlaceholder")
-            : t("inbox.composer.replyPlaceholder")
-        }
-        className={cn(
-          "max-h-40 min-h-16",
-          note && "border-warning/60 border-dashed",
-        )}
-      />
-      <div className="flex items-start justify-between gap-3">
-        <p
-          id={hintId}
-          className={cn(
-            "text-xs",
-            blocked && !note ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {hint}
+      {whatsapp?.optedOut && !note ? (
+        <p role="note" className="text-muted-foreground text-xs">
+          {t("inbox.composer.optedOut")}
         </p>
-        <Button type="submit" size="sm" disabled={!canSend}>
-          <Icons.SendHorizontal aria-hidden className="rtl:-scale-x-100" />
-          {note ? t("inbox.composer.addNote") : t("inbox.composer.send")}
-        </Button>
-      </div>
-    </form>
+      ) : null}
+      {templateOnly ? (
+        templateComposer
+      ) : (
+        <>
+          <Textarea
+            dir="auto"
+            value={draft}
+            onChange={(e) =>
+              setDrafts((d) => ({ ...d, [mode]: e.target.value }))
+            }
+            readOnly={isSending}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+            disabled={disabled}
+            maxLength={MAX_LENGTH}
+            aria-label={
+              note
+                ? t("inbox.composer.noteLabel")
+                : t("inbox.composer.replyLabel")
+            }
+            aria-describedby={hint ? hintId : undefined}
+            placeholder={
+              note
+                ? t("inbox.composer.notePlaceholder")
+                : t("inbox.composer.replyPlaceholder")
+            }
+            className={cn(
+              "max-h-40 min-h-16",
+              note && "border-warning/60 border-dashed",
+            )}
+          />
+          <div className="flex items-start justify-between gap-3">
+            <p
+              id={hintId}
+              className={cn(
+                "text-xs",
+                blocked && !note ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {hint}
+            </p>
+            <Button type="submit" size="sm" disabled={!canSend}>
+              <Icons.SendHorizontal aria-hidden className="rtl:-scale-x-100" />
+              {note ? t("inbox.composer.addNote") : t("inbox.composer.send")}
+            </Button>
+          </div>
+        </>
+      )}
+    </Container>
   );
 }

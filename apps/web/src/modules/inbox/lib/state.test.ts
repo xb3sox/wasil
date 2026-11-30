@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   actionsFor,
+  composerModeFor,
   contactLabel,
+  deliveryErrorCode,
   errorKeyFor,
+  failureReasonKey,
   handlingStateOf,
+  renderTemplatePreview,
   replyAccessFor,
+  retryActionFor,
   systemEventKey,
 } from "./state";
 
@@ -96,5 +101,83 @@ describe("inbox state rules", () => {
     expect(systemEventKey(staffText, "user_1")).toBe("reopenStaff");
     expect(systemEventKey("AI replies resumed.", "user_1")).toBe("resumeAi");
     expect(systemEventKey("something else", null)).toBeUndefined();
+  });
+});
+
+function failed(code: string | null, senderType = "human") {
+  return {
+    senderType,
+    deliveryStatus: "failed",
+    metadata: code ? { deliveryError: { code } } : null,
+  };
+}
+
+describe("WhatsApp composer and delivery rules", () => {
+  const open = { connectionId: "c1", windowOpen: true, optedOut: false };
+  const closed = { ...open, windowOpen: false };
+
+  it("offers a template only when the WhatsApp window is closed", () => {
+    expect(composerModeFor(null)).toBe("reply");
+    expect(composerModeFor(undefined)).toBe("reply");
+    expect(composerModeFor(open)).toBe("reply");
+    expect(composerModeFor(closed)).toBe("template");
+    expect(composerModeFor({ ...open, optedOut: true })).toBe("reply");
+  });
+
+  it("maps delivery error codes to translated reasons", () => {
+    expect(failureReasonKey("outside_service_window")).toBe("outsideWindow");
+    expect(failureReasonKey("contact_opted_out")).toBe("optedOut");
+    expect(failureReasonKey("delivery_unconfirmed")).toBe("unconfirmed");
+    expect(failureReasonKey("access_token_missing")).toBe("credentials");
+    expect(failureReasonKey("provider_failed")).toBe("generic");
+    expect(failureReasonKey(null)).toBe("generic");
+    expect(failureReasonKey("constructor")).toBe("generic");
+    expect(deliveryErrorCode({ deliveryError: { code: "x" } })).toBe("x");
+    expect(deliveryErrorCode(null)).toBeNull();
+    expect(deliveryErrorCode({ deliveryError: { code: 1 } })).toBeNull();
+  });
+
+  it("decides the retry action for a failed reply", () => {
+    expect(retryActionFor(failed("provider_failed"), open)).toBe("retry");
+    expect(retryActionFor(failed(null, "agent"), open)).toBe("retry");
+    expect(retryActionFor(failed("delivery_unconfirmed"), open)).toBe(
+      "confirm",
+    );
+    expect(retryActionFor(failed("outside_service_window"), closed)).toBe(
+      "none",
+    );
+    // The customer wrote again: the window is open, the reply can go.
+    expect(retryActionFor(failed("outside_service_window"), open)).toBe(
+      "retry",
+    );
+    expect(retryActionFor(failed("contact_opted_out"), open)).toBe("none");
+    expect(retryActionFor(failed("provider_failed", "visitor"), open)).toBe(
+      "none",
+    );
+    expect(retryActionFor(failed("provider_failed"), null)).toBe("none");
+    expect(
+      retryActionFor({ ...failed(null), deliveryStatus: "sent" }, open),
+    ).toBe("none");
+  });
+
+  it("previews a template with the values typed so far", () => {
+    expect(renderTemplatePreview("Hi {{1}}, order {{2}}", ["Sara", ""])).toBe(
+      "Hi Sara, order {{2}}",
+    );
+    expect(renderTemplatePreview("مرحبا {{1}}", ["  سارة "])).toBe(
+      "مرحبا سارة",
+    );
+  });
+
+  it("maps WhatsApp refusals to their own error messages", () => {
+    expect(
+      errorKeyFor({ status: 409, code: "whatsapp.outside_service_window" }),
+    ).toBe("errorWindowClosed");
+    expect(
+      errorKeyFor({ status: 409, code: "whatsapp.contact_opted_out" }),
+    ).toBe("errorOptedOut");
+    expect(
+      errorKeyFor({ status: 422, code: "whatsapp.template_parameters" }),
+    ).toBe("errorTemplate");
   });
 });

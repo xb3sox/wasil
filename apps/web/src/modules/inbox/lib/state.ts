@@ -109,6 +109,9 @@ export type InboxErrorKey =
   | "errorNotHumanHandled"
   | "errorNotFound"
   | "errorInvalidAssignee"
+  | "errorWindowClosed"
+  | "errorOptedOut"
+  | "errorTemplate"
   | "errorGeneric";
 
 /** Maps an API failure to a translation key in the `inbox.*` namespace. */
@@ -120,6 +123,16 @@ export function errorKeyFor(error: {
     return "errorNotHumanHandled";
   }
   if (error.code === "inbox.invalid_assignee") return "errorInvalidAssignee";
+  if (error.code === "whatsapp.outside_service_window") {
+    return "errorWindowClosed";
+  }
+  if (error.code === "whatsapp.contact_opted_out") return "errorOptedOut";
+  if (
+    error.code === "whatsapp.template_not_approved" ||
+    error.code === "whatsapp.template_parameters"
+  ) {
+    return "errorTemplate";
+  }
   switch (error.status) {
     case 403:
       return "errorForbidden";
@@ -164,4 +177,86 @@ export function systemEventKey(
 ): SystemEventKey | undefined {
   const key = SYSTEM_EVENTS[content];
   return key === "reopen" && senderRef ? "reopenStaff" : key;
+}
+
+/** The WhatsApp part of a thread, as `GET /inbox/conversations/:id` returns it. */
+export interface WhatsAppThreadInfo {
+  connectionId: string;
+  windowOpen: boolean;
+  optedOut: boolean;
+}
+
+/**
+ * What the public composer offers: a free-form reply, or (WhatsApp, 24h
+ * window closed) only an approved template. Meta refuses free-form text
+ * outside the window, and the API answers 409 for it.
+ */
+export function composerModeFor(
+  whatsapp: WhatsAppThreadInfo | null | undefined,
+): "reply" | "template" {
+  return whatsapp && !whatsapp.windowOpen ? "template" : "reply";
+}
+
+const FAILURE_REASONS = {
+  outside_service_window: "outsideWindow",
+  contact_opted_out: "optedOut",
+  delivery_unconfirmed: "unconfirmed",
+  invalid_recipient: "invalidRecipient",
+  access_token_invalid: "credentials",
+  access_token_missing: "credentials",
+  permission_denied: "credentials",
+  connection_disabled: "connection",
+  connection_not_found: "connection",
+  simulator_not_allowed: "connection",
+  rate_limited: "rateLimited",
+  stale_pending: "stale",
+} as const;
+
+export type FailureReasonKey =
+  | (typeof FAILURE_REASONS)[keyof typeof FAILURE_REASONS]
+  | "generic";
+
+/** Translation key (under `inbox.failure`) for a stored delivery error code. */
+export function failureReasonKey(
+  code: string | null | undefined,
+): FailureReasonKey {
+  return code && Object.hasOwn(FAILURE_REASONS, code)
+    ? FAILURE_REASONS[code as keyof typeof FAILURE_REASONS]
+    : "generic";
+}
+
+/** `metadata.deliveryError.code` of a stored message, if any. */
+export function deliveryErrorCode(metadata: unknown): string | null {
+  const error = (metadata as { deliveryError?: { code?: unknown } } | null)
+    ?.deliveryError;
+  return typeof error?.code === "string" ? error.code : null;
+}
+
+/**
+ * Retry for a failed WhatsApp reply: `confirm` when Meta never confirmed the
+ * first send (it may have arrived: the API demands `acceptDuplicateRisk`),
+ * none while the reason still holds (window closed, contact opted out).
+ */
+export function retryActionFor(
+  message: { senderType: string; deliveryStatus: string; metadata: unknown },
+  whatsapp: WhatsAppThreadInfo | null | undefined,
+): "none" | "retry" | "confirm" {
+  if (
+    !whatsapp ||
+    message.deliveryStatus !== "failed" ||
+    (message.senderType !== "agent" && message.senderType !== "human")
+  )
+    return "none";
+  const code = deliveryErrorCode(message.metadata);
+  if (code === "contact_opted_out") return "none";
+  if (code === "outside_service_window" && !whatsapp.windowOpen) return "none";
+  return code === "delivery_unconfirmed" ? "confirm" : "retry";
+}
+
+/** Template preview: filled values replace `{{n}}`, empty ones stay visible. */
+export function renderTemplatePreview(body: string, values: string[]): string {
+  return body.replace(/\{\{\s*(\d+)\s*\}\}/g, (whole, n: string) => {
+    const value = values[Number(n) - 1]?.trim();
+    return value ? value : whole;
+  });
 }
