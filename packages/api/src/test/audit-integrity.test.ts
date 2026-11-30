@@ -365,6 +365,13 @@ describe("retention purge", () => {
       uploads[0]!.body.replace('"n":1,', '"n":1e999,'),
     );
     expect(verifyAuditExport(overflow).reason).toBe("malformed");
+    const deep = JSON.parse(
+      uploads[0]!.body.replace(
+        '"n":1,',
+        `"n":${"[".repeat(20_000)}${"]".repeat(20_000)},`,
+      ),
+    );
+    expect(verifyAuditExport(deep).reason).toBe("malformed");
 
     // Values the MAC would coerce to the same date are rejected too.
     for (const createdAt of [

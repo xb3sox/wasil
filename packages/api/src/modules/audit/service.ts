@@ -554,11 +554,15 @@ const auditExportSchema = z.strictObject({
  * corrupted file is reported as "malformed", never thrown.
  */
 export function verifyAuditExport(input: unknown): AuditExportVerification {
-  const parsed = auditExportSchema.safeParse(input);
-  if (!parsed.success) {
+  let file: z.infer<typeof auditExportSchema>;
+  try {
+    // safeParse can still throw (e.g. stack overflow on absurd nesting).
+    const parsed = auditExportSchema.safeParse(input);
+    if (!parsed.success) throw parsed.error;
+    file = parsed.data;
+  } catch {
     return { valid: false, reason: "malformed", firstFailure: null };
   }
-  const file = parsed.data;
 
   const head = file.events[file.events.length - 1];
   if (
