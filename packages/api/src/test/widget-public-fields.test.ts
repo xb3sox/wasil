@@ -184,6 +184,34 @@ describe("public serializers", () => {
       "[DONE]",
     ]);
   });
+
+  it("the chat stream follows SSE framing: multi-line data, CR and CRLF endings", async () => {
+    const delta = { type: "text-delta", id: "t1", delta: "Hi" };
+    const out = await filterSse([
+      // One JSON frame split over two data lines (joined with a newline).
+      'data: {"type":"text-delta",\ndata: "id":"t1","delta":"Hi"}\n\n',
+      // CR-only and CRLF separators, the CRLF split across chunks.
+      `data: ${JSON.stringify(delta)}\r\r`,
+      `data: ${JSON.stringify(delta)}\r`,
+      "\n\r\n",
+      ": keepalive comment\n\n",
+      "data: [DONE]\n\n",
+    ]);
+    expect(out).toBe(
+      `${[delta, delta, delta].map((f) => `data: ${JSON.stringify(f)}\n\n`).join("")}data: [DONE]\n\n`,
+    );
+  });
+
+  it("the chat stream drops data that is not an allowlisted JSON object", async () => {
+    const out = await filterSse([
+      'data: ["internal"]\n\n',
+      "data: 42\n\n",
+      "data: plain text\n\n",
+      'data: {"type":"data-usage","data":{"tokens":9}}\n\n',
+      "data: [DONE]\n\n",
+    ]);
+    expect(out).toBe("data: [DONE]\n\n");
+  });
 });
 
 describe("public widget endpoints return allowlisted fields only", () => {

@@ -160,22 +160,34 @@ export function serializePublicChatFrame(frame: Frame): Frame | null {
   }
 }
 
+/**
+ * One SSE event rebuilt as a single `data:` line, or null to drop it. The
+ * event's data lines are joined as the SSE spec does; only the `[DONE]`
+ * sentinel and allowlisted JSON frames survive. Other fields and comments
+ * are dropped (the clients read `data:` only).
+ */
 function serializeSseEvent(event: string): string | null {
-  const lines = event.split("\n").map((line) => {
-    if (!line.startsWith("data:")) return line;
-    const data = line.slice(5).trim();
-    if (!data.startsWith("{")) return line; // `[DONE]` and the like
-    try {
-      const parsed: unknown = JSON.parse(data);
-      if (parsed === null || typeof parsed !== "object") return null;
-      const kept = serializePublicChatFrame(parsed as Frame);
-      return kept ? `data: ${JSON.stringify(kept)}` : null;
-    } catch {
+  const dataLines = event
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(line.startsWith("data: ") ? 6 : 5));
+  if (dataLines.length === 0) return null;
+  const data = dataLines.join("\n");
+  if (data.trim() === "[DONE]") return "data: [DONE]";
+  try {
+    const parsed: unknown = JSON.parse(data);
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
       return null;
     }
-  });
-  if (lines.includes(null)) return null;
-  return lines.join("\n");
+    const kept = serializePublicChatFrame(parsed as Frame);
+    return kept ? `data: ${JSON.stringify(kept)}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Filters an SSE body event by event; cancelling it cancels the source. */
@@ -185,14 +197,21 @@ export function filterPublicChatStream(
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffer = "";
+  // A chunk ending in CR may be the first half of a CRLF.
+  let pendingCr = false;
+  const push = (text: string, final: boolean) => {
+    let next = (pendingCr ? "\r" : "") + text;
+    pendingCr = !final && next.endsWith("\r");
+    if (pendingCr) next = next.slice(0, -1);
+    buffer += next.replaceAll(/\r\n?/g, "\n");
+  };
   const flushEvents = (
     controller: TransformStreamDefaultController<Uint8Array>,
     final: boolean,
   ) => {
-    const events = buffer.replaceAll("\r\n", "\n").split("\n\n");
+    const events = buffer.split("\n\n");
     buffer = final ? "" : (events.pop() ?? "");
     for (const event of events) {
-      if (!event) continue;
       const kept = serializeSseEvent(event);
       if (kept !== null) controller.enqueue(encoder.encode(`${kept}\n\n`));
     }
@@ -200,11 +219,11 @@ export function filterPublicChatStream(
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        buffer += decoder.decode(chunk, { stream: true });
+        push(decoder.decode(chunk, { stream: true }), false);
         flushEvents(controller, false);
       },
       flush(controller) {
-        buffer += decoder.decode();
+        push(decoder.decode(), true);
         flushEvents(controller, true);
       },
     }),
