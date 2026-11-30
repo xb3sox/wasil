@@ -219,20 +219,67 @@ describe("Issue #201: appointment grounding", () => {
     expect(iso("2026-12-02T05:30:00+03:00", "بكرة الساعة ٥:٣٠ م")).toBeNull();
     expect(iso("2026-12-02T09:00:00+03:00", "بكرة ٩ صباحا")).not.toBeNull();
     expect(iso("2026-12-02T21:00:00+03:00", "بكرة ٩ صباحا")).toBeNull();
-    // Two clock times named: not checked.
+    // Fail-safe: expressions that cannot all agree never confirm a time.
     expect(
       iso(
         "2026-12-01T17:30:00+03:00",
         "5pm won't work. Can I come today at 17:30?",
       ),
-    ).toEqual(new Date("2026-12-01T14:30:00Z"));
-    // Several days named: not checked, so the visitor's actual choice stays.
+    ).toBeNull();
     expect(
       iso(
         "2026-12-01T17:00:00+03:00",
         "Tomorrow won't work. Can I come today at 5pm?",
       ),
-    ).toEqual(new Date("2026-12-01T14:00:00Z"));
+    ).toBeNull();
+  });
+
+  it("keeps an ISO time only when the visitor's words positively confirm it (unknown never means accept)", () => {
+    const iso = (value: string, text: string) =>
+      ground(`[[APPT]] cleaning | ${value} | x`, text);
+    // Tashkeel and Eastern-Arabic digits are normalised first.
+    expect(
+      iso("2026-12-02T17:30:00+03:00", "بكرة ٥:٣٠ صباحًا").requestedAt,
+    ).toBeNull();
+    expect(
+      iso("2026-12-02T05:30:00+03:00", "بكرة ٥:٣٠ صباحًا").requestedAt,
+    ).toEqual(new Date("2026-12-02T02:30:00Z"));
+    expect(
+      iso("2026-12-02T17:30:00+03:00", "بكرة ۵:۳۰ مساءً").requestedAt,
+    ).not.toBeNull();
+    expect(
+      iso("2026-12-02T17:30:00+03:00", "tomorrow 5:30 م").requestedAt,
+    ).not.toBeNull();
+    // Period words.
+    expect(
+      iso("2026-12-02T10:00:00+03:00", "بكرة العصر").requestedAt,
+    ).toBeNull();
+    expect(
+      iso("2026-12-02T16:00:00+03:00", "بكرة العصر").requestedAt,
+    ).not.toBeNull();
+    expect(
+      iso("2026-12-02T09:00:00+03:00", "tomorrow morning").requestedAt,
+    ).not.toBeNull();
+    expect(
+      iso("2026-12-02T20:00:00+03:00", "tomorrow morning").requestedAt,
+    ).toBeNull();
+    // Expressions the parser does not model: dropped, visitor's words kept.
+    for (const text of [
+      "tomorrow after maghrib",
+      "بكرة بعد صلاة العشاء",
+      "next Tuesday at 4pm",
+      "in two hours",
+      "tomorrow 17pm",
+    ]) {
+      const result = iso("2026-12-02T19:00:00+03:00", text);
+      expect({ text, at: result.requestedAt }).toEqual({ text, at: null });
+      expect(result.requestedTimeText).toBe(text);
+    }
+    // Ordinary words are not mistaken for times.
+    expect(
+      iso("2026-12-02T16:00:00+03:00", "May I come tomorrow at 4pm? I am free")
+        .requestedAt,
+    ).not.toBeNull();
   });
 
   it("never stitches the time text across separate visitor messages", () => {
@@ -294,7 +341,26 @@ describe("Issue #200: acknowledgement for directive-only replies", () => {
     expect(resolve("[[LEAD]] Sara\n[[ESCALATE]]")).toBe("ESC-ACK");
   });
 
+  it.each([
+    ["empty", "", true],
+    ["spaces", "  \n\t ", true],
+    ["zero-width only", "​‏⁠", true],
+    ["lone variation selector", "️", true],
+    ["punctuation only", " ...!؟،", true],
+    ["mark after punctuation", ".́", true],
+    ["keycap #", "#️⃣", false],
+    ["keycap * without selector", "*⃣", false],
+    ["thumbs up", "👍", false],
+    ["Arabic letter", "ب", false],
+    ["Arabic letter with tashkeel", "بً", false],
+    ["digit", "5", false],
+    ["ok", "ok", false],
+  ])("isBlankReply: %s", (_name, text, blank) => {
+    expect(isBlankReply(text)).toBe(blank);
+  });
+
   it("blank, punctuation-only or invisible visible text counts as empty; emoji do not", () => {
+    expect(resolve("#️⃣\n[[LEAD]] Sara")).toBeNull();
     expect(resolve(" .\n[[LEAD]] Sara")).toBe("LEAD-ACK");
     expect(resolve("​‏\n[[LEAD]] Sara")).toBe("LEAD-ACK");
     expect(resolve("️\n[[LEAD]] Sara")).toBe("LEAD-ACK");

@@ -23,6 +23,7 @@ import {
 import { createAppointmentFromDirective } from "../appointments/service";
 import { transitionConversation } from "../escalation/handoff";
 import { captureLeadFromDirective } from "../leads/service";
+import { isoConfirmedByVisitor } from "./appointment-time";
 import {
   extractEmailCandidates,
   extractPhoneCandidates,
@@ -130,85 +131,6 @@ function twelveMonthsAfter(now: Date): Date {
   return limit;
 }
 
-/** Wall-clock date (as a UTC day number) and hour/minute of `at` in `timeZone`. */
-function localParts(at: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(at);
-  const get = (type: string) =>
-    Number(parts.find((p) => p.type === type)?.value ?? "0");
-  return {
-    day: Date.UTC(get("year"), get("month") - 1, get("day")) / 86_400_000,
-    hour: get("hour") % 24,
-    minute: get("minute"),
-  };
-}
-
-// Relative days the visitor may name, longest phrases first (normalised).
-const RELATIVE_DAYS: Array<[RegExp, number]> = [
-  [/(?<= )(day after tomorrow|بعد بكره|بعد بكرا|بعد غد|بعد الغد)(?= )/g, 2],
-  [/(?<= )(tomorrow|بكره|بكرا|باكر|غدا)(?= )/g, 1],
-  [/(?<= )(today|tonight|اليوم|الليله)(?= )/g, 0],
-];
-
-/**
- * The model's ISO time contradicts what the visitor wrote: the one relative
- * day the visitor named ("tomorrow", "بكرة", "today") is not the ISO's local
- * date, or the one clock time ("5pm", "9:30 am", "17:30") is not its local
- * time. A message naming several days or times is not checked.
- */
-function contradictsVisitor(
-  at: Date,
-  message: string,
-  now: Date,
-  timeZone: string,
-): boolean {
-  const iso = localParts(at, timeZone);
-  let text = ` ${normalizeForMatch(message)} `;
-  const named = new Set<number>();
-  for (const [re, offset] of RELATIVE_DAYS) {
-    // Longest phrases first: "day after tomorrow" is not also "tomorrow".
-    if (text.search(re) >= 0) named.add(offset);
-    text = text.replace(re, "_");
-  }
-  const [day] = [...named];
-  if (named.size === 1 && iso.day - localParts(now, timeZone).day !== day) {
-    return true;
-  }
-  const digits = toAsciiDigits(message);
-  // am/pm in English ("5pm", "9:30 a.m.") or Arabic ("٥:٣٠ م", "5 صباحا").
-  const halfDay = [
-    ...digits.matchAll(
-      /(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?\s?m\b|(صباحا|مساء|ص|م)(?!\p{L}))/giu,
-    ),
-  ];
-  const clock = [
-    ...digits.matchAll(
-      /(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])(?!\s*(?:[ap]\.?\s?m\b|(?:صباحا|مساء|ص|م)(?!\p{L})))/giu,
-    ),
-  ];
-  // Only one clock time in the message (either format) is checked.
-  if (halfDay.length + clock.length !== 1) return false;
-  if (halfDay.length === 1) {
-    const [, h, m, en, ar] = halfDay[0]!;
-    const pm = en ? en.toLowerCase() === "p" : ar!.startsWith("م");
-    const hour = (Number(h) % 12) + (pm ? 12 : 0);
-    return iso.hour !== hour || iso.minute !== Number(m ?? 0);
-  }
-  // "17:30" and "00:30" are exact; "5:30" may be morning or afternoon.
-  const h = Number(clock[0]![1]);
-  const m = Number(clock[0]![2]);
-  const hourMatches =
-    iso.hour === h || (h >= 1 && h < 12 && iso.hour === h + 12);
-  return !hourMatches || iso.minute !== m;
-}
-
 /**
  * Appointment grounding (issue #201). This is the one place the rule lives;
  * it mirrors `leadFieldsFromVisitor`: the model may only pass on what the
@@ -230,13 +152,11 @@ function contradictsVisitor(
  *   words or the agent's instructions; otherwise the service is null.
  * - `requestedAt`: kept only when it is after `now` (the workspace clock the
  *   prompt was given) and at most 12 calendar months ahead; otherwise null,
- *   with the free text kept. It is also null when it contradicts the
- *   visitor's latest message (the one relative day it names, such as
- *   "tomorrow" / "بكرة" / "today", on another local date, or the one clock
- *   time, such as "5pm" or "17:30", at another time; a message naming
- *   several days or times is not checked); then the model's reading of the time is
- *   not trusted at all and the time text is the visitor's latest message.
- *   Staff confirm every request either way.
+ *   with the free text kept. It is also null unless the visitor's latest
+ *   message positively confirms it (`isoConfirmedByVisitor` in
+ *   `appointment-time.ts`: unknown never means accept); then the model's
+ *   reading of the time is not trusted at all and the time text is the
+ *   visitor's latest message. Staff confirm every request either way.
  * - Any prompt example value or `<placeholder>` in any field is rejected.
  */
 export function appointmentFromVisitor(
@@ -287,7 +207,7 @@ export function appointmentFromVisitor(
   const at = appt.requestedAt;
   const contradicts =
     at !== null &&
-    contradictsVisitor(
+    !isoConfirmedByVisitor(
       at,
       context.latestVisitorMessage,
       context.now,

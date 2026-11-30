@@ -468,12 +468,21 @@ export interface DirectiveAcknowledgements {
 }
 
 /**
- * Nothing a visitor can read: empty, whitespace, punctuation or invisible
- * characters (zero-width, bidi marks, variation selectors, stray combining
- * marks). Symbols and emoji ("👍") count as a reply.
+ * Nothing a visitor can read. Rule: remove whitespace, format characters
+ * (`\p{Cf}`: zero-width, bidi marks), control characters, and variation
+ * selectors / combining marks that have NO base character before them; the
+ * reply is blank when nothing, or only punctuation, is left. A keycap
+ * sequence (`0-9#*` + optional U+FE0F + U+20E3, e.g. "#️⃣") or any
+ * `\p{Extended_Pictographic}` ("👍") is always content.
  */
 export function isBlankReply(text: string): boolean {
-  return /^[\s\p{P}\p{Z}\p{Cf}\p{Cc}\p{M}]*$/u.test(text);
+  if (/\p{Extended_Pictographic}|[0-9#*]️?⃣/u.test(text)) {
+    return false;
+  }
+  const rest = text
+    .replace(/[\s\p{Z}\p{Cf}\p{Cc}]+/gu, "")
+    .replace(/(?<![\p{L}\p{N}\p{S}\p{M}])\p{M}+/gu, "");
+  return /^\p{P}*$/u.test(rest);
 }
 
 /**
