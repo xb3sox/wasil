@@ -81,7 +81,8 @@ Timed restore into a **new, uniquely named** database on a **separate, isolated 
 
 ```bash
 set -euo pipefail   # stop at the first failure, e.g. when the database name already exists
-ADMIN_URL="postgresql://<superuser>:<password>@<isolated-restore-host>:5432"   # never the production server
+# passwords come from a protected ~/.pgpass (chmod 600) or PGPASSFILE, never the URL or the command line
+ADMIN_URL="postgresql://<superuser>@<isolated-restore-host>:5432"   # never the production server
 RESTORE_DB="wasil_restore_$(date +%Y%m%d_%H%M%S)"
 RESTORE_URL="$ADMIN_URL/$RESTORE_DB"
 createdb --maintenance-db="$ADMIN_URL/postgres" "$RESTORE_DB"
@@ -93,7 +94,7 @@ time pg_restore --exit-on-error --dbname="$RESTORE_URL" "$DUMP_FILE"
 Then confirm the application role can use it (both must succeed while connected **as the application role**, not the superuser):
 
 ```bash
-APP_URL="postgresql://<app-role>:<password>@<isolated-restore-host>:5432/$RESTORE_DB"
+APP_URL="postgresql://<app-role>@<isolated-restore-host>:5432/$RESTORE_DB"   # password from ~/.pgpass
 psql "$APP_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM organization;"
 DATABASE_URL="$APP_URL" pnpm --filter @workspace/db db:status
 ```
@@ -114,7 +115,7 @@ psql "$RESTORE_URL" -c "SELECT tgrelid::regclass AS table_name, tgname, tgenable
 psql "$RESTORE_URL" -c "SELECT (SELECT count(*) FROM organization) AS organizations, (SELECT count(*) FROM tax_invoice) AS invoices, (SELECT count(*) FROM audit_event) AS audit_events;"
 ```
 
-Then start a staging web instance against the restored database (`DATABASE_URL="$APP_URL"`), **isolated from production integrations**: no live Moyasar, WhatsApp or email keys, the worker stopped, and **no production S3 credentials**. Before starting it, copy the objects into a separate drill bucket and point `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` at that bucket, with credentials that can reach only that bucket. Use the escrowed `SECRETS_ENCRYPTION_KEY` (G7). Sign in, open a conversation and a knowledge source, and, signed in as an owner of a workspace with audit events, call `GET /api/organizations/<workspaceId>/audit/verify`: a valid chain proves the key matches (the audit hashes are keyed from `SECRETS_ENCRYPTION_KEY`, as is the vault for WhatsApp tokens and tool secrets). Record: dump size, restore wall-clock time, total time to a working app.
+Then start a staging web instance against the restored database (`DATABASE_URL="$APP_URL"`). With the escrowed key, the restored database's stored tool secrets and WhatsApp tokens become usable, and the tool executor can send them to external URLs, so first: make the instance reachable only by the drill operators (no public DNS; VPN or an IP allowlist), and block its outbound network traffic except to the restore database and the drill bucket. It must also be **isolated from production integrations**: no live Moyasar, WhatsApp or email keys, the worker stopped, and **no production S3 credentials**. Before starting it, copy the objects into a separate drill bucket and point `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` at that bucket, with credentials that can reach only that bucket. Use the escrowed `SECRETS_ENCRYPTION_KEY` (G7). Sign in, open a conversation and a knowledge source, and, signed in as an owner of a workspace with audit events, call `GET /api/organizations/<workspaceId>/audit/verify`: a valid chain proves the key matches (the audit hashes are keyed from `SECRETS_ENCRYPTION_KEY`, as is the vault for WhatsApp tokens and tool secrets). Record: dump size, restore wall-clock time, total time to a working app.
 
 ### S3 bucket backup and restore
 
@@ -216,7 +217,7 @@ Blocked until the host (#135) and the deploy pipeline (#134) exist; there is no 
 
 1. **Keep the previous release deployable:** tag every image with the commit SHA; keep at least the last 3.
 2. **Code rollback:** redeploy the previous web and worker images together. When the release's migrations were checked as compatible with the previous image (see [Migrations](#migrations)), the database is **not** rolled back.
-3. **Bad or incompatible migration, or data corruption:** put the web app in maintenance (stop traffic at the proxy) and stop the worker so nothing writes; restore into a new database (G5 recipe, here on the production database server, with the application role present so owners and grants are recreated) and, if needed, the bucket to a matching point (see [S3](#s3-bucket-backup-and-restore)); verify access **as the application role** (the two `APP_URL` checks in G5); switch `DATABASE_URL`; start the previous images; reopen traffic. Accept the data loss window (RPO) and say so in the incident note. Never run a destructive migration as a rollback.
+3. **Bad or incompatible migration, or data corruption:** put the web app in maintenance (stop traffic at the proxy) and stop the worker so nothing writes; restore into a new database (G5 recipe, here on the production database server, with the application role present so owners and grants are recreated) and, if needed, the objects into a **new, separate bucket** at a matching point (see [S3](#s3-bucket-backup-and-restore)), never in place over the live bucket; verify access **as the application role** (the two `APP_URL` checks in G5) and spot-check that the recovered database and bucket match; switch `DATABASE_URL` and the `S3_*` settings together while writes are still stopped; keep the original database and bucket untouched as the fallback pair until the incident is closed; start the previous images; reopen traffic. Accept the data loss window (RPO) and say so in the incident note. Never run a destructive migration as a rollback.
 4. **Feature-level off switch:** leaving the ZATCA seller profile incomplete stops invoice generation (`docs/OPERATIONS.md` section 3). Do not unset `MOYASAR_SECRET_KEY` on the worker to stop reconciliation: the production guard then requires Stripe keys and the worker refuses to start.
 5. Record the rollback time in the G21 evidence.
 
