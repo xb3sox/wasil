@@ -18,15 +18,40 @@ import { createDatabase } from "@workspace/db/server";
 
 const LOOKUP_TIMEOUT_MS = 2_000;
 
+const POOL_SIZE = 5;
+/** Lookups admitted at once, counting ones whose caller already timed out. */
+const MAX_IN_FLIGHT = 20;
+
 let pool: ReturnType<typeof createDatabase> | undefined;
 // Bounded so a slow database cannot pile up work behind timed-out lookups:
-// connects and statements give up on their own shortly after the caller has.
+// connects and statements give up on their own shortly after the caller has,
+// and at most MAX_IN_FLIGHT lookups ever wait for the pool.
 const database = () =>
   (pool ??= createDatabase(undefined, {
-    max: 3,
+    max: POOL_SIZE,
     connect_timeout: 2,
     connection: { statement_timeout: LOOKUP_TIMEOUT_MS },
   }));
+
+/**
+ * Runs `task` only while fewer than `limit` admitted tasks are unsettled;
+ * otherwise answers `fallback` at once. A task frees its slot when it
+ * settles, not when its caller stops waiting.
+ */
+export const createAdmission = (limit: number) => {
+  let inFlight = 0;
+  return async <T>(task: () => Promise<T>, fallback: T): Promise<T> => {
+    if (inFlight >= limit) return fallback;
+    inFlight += 1;
+    try {
+      return await task();
+    } finally {
+      inFlight -= 1;
+    }
+  };
+};
+
+const admit = createAdmission(MAX_IN_FLIGHT);
 
 export interface HostedChatFrame {
   readonly agentId: string | null;
@@ -86,7 +111,7 @@ export const getHostedChatFrame = async (
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      lookup(target),
+      admit(() => lookup(target), NO_FRAME),
       new Promise<HostedChatFrame>((resolve) => {
         timer = setTimeout(() => resolve(NO_FRAME), LOOKUP_TIMEOUT_MS);
       }),

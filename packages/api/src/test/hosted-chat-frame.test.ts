@@ -5,7 +5,7 @@ import { agent, allowedDomain, organization } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
-import { getHostedChatFrame } from "../lib/hosted-chat-frame";
+import { createAdmission, getHostedChatFrame } from "../lib/hosted-chat-frame";
 
 const RUN_ID = crypto.randomUUID().slice(0, 8);
 const orgA = { id: generateId(), slug: `frame-a-${RUN_ID}` };
@@ -101,5 +101,32 @@ describe("getHostedChatFrame", () => {
     expect(
       await getHostedChatFrame({ agentSlug: unique, workspaceSlug: orgB.slug }),
     ).toEqual(NONE);
+  });
+});
+
+describe("createAdmission", () => {
+  it("refuses work beyond the limit until earlier work settles", async () => {
+    const admit = createAdmission(2);
+    const gates: (() => void)[] = [];
+    const slow = () =>
+      new Promise<string>((resolve) => gates.push(() => resolve("ran")));
+
+    const first = admit(slow, "refused");
+    const second = admit(slow, "refused");
+    expect(await admit(slow, "refused")).toBe("refused");
+
+    gates.shift()?.();
+    expect(await first).toBe("ran");
+    const third = admit(slow, "refused");
+    gates.forEach((open) => open());
+    expect(await Promise.all([second, third])).toEqual(["ran", "ran"]);
+  });
+
+  it("frees the slot when the task fails", async () => {
+    const admit = createAdmission(1);
+    await expect(
+      admit(() => Promise.reject(new Error("db down")), "refused"),
+    ).rejects.toThrow("db down");
+    expect(await admit(async () => "ran", "refused")).toBe("ran");
   });
 });
