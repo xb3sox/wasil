@@ -304,12 +304,33 @@ export const knowledgeRouter = new Hono()
 
       // The reason a source failed lives on its latest failed job. It is only
       // read for failed sources, so a healthy list costs no extra query.
-      const lastErrors = await lastFailureReasons(workspaceId, sources);
+      // A ready source being read again keeps status "ready"; activeJob says
+      // a newer run is queued or running for it.
+      const [lastErrors, activeJobs] = await Promise.all([
+        lastFailureReasons(workspaceId, sources),
+        sources.length === 0
+          ? Promise.resolve([])
+          : db
+              .selectDistinct({ sourceId: ingestionJob.sourceId })
+              .from(ingestionJob)
+              .where(
+                and(
+                  eq(ingestionJob.workspaceId, workspaceId),
+                  inArray(
+                    ingestionJob.sourceId,
+                    sources.map((source) => source.id),
+                  ),
+                  inArray(ingestionJob.status, ["queued", "processing"]),
+                ),
+              ),
+      ]);
+      const active = new Set(activeJobs.map((job) => job.sourceId));
 
       return c.json({
         sources: sources.map((source) => ({
           ...source,
           lastError: lastErrors.get(source.id) ?? null,
+          activeJob: active.has(source.id),
         })),
       });
     },

@@ -79,6 +79,7 @@ const flowSourcesSchema = z.object({
       createdAt: z.string(),
       metadata: z.record(z.string(), z.unknown()).nullable(),
       lastError: z.string().nullable().optional(),
+      activeJob: z.boolean().optional(),
     }),
   ),
 });
@@ -252,7 +253,8 @@ export function CreateAgentFlow() {
       key: currentCrawlKey,
       source: website
         ? {
-            status: website.status,
+            // A site being read again stays "ready" until the new run ends.
+            status: website.activeJob ? "pending" : website.status,
             pagesCount: typeof pagesCount === "number" ? pagesCount : null,
             errorMessage: website.lastError
               ? reasonText(website.lastError)

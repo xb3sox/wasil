@@ -25,6 +25,7 @@ import { crawlWebsite } from "./crawler";
 import { createDefaultEmbeddingProvider } from "./embeddings";
 import { createUnpdfDocumentParser } from "./parser";
 
+import type { StorageExecutor } from "../billing/storage-usage";
 import type {
   IDocumentParser,
   IEmbeddingProvider,
@@ -105,6 +106,41 @@ function crawlFailureMessage(error: unknown): string {
 }
 
 /**
+ * True when a reading of `sizeBytes` would take the workspace past the plan
+ * limit the request recorded. Usage is today's and already counts this
+ * source's previous size, so only growth counts.
+ */
+async function exceedsStorage(
+  executor: StorageExecutor,
+  source: { workspaceId: string; metadata: Record<string, unknown> | null },
+  sizeBytes: number,
+): Promise<boolean> {
+  const limit = metaNumber(source.metadata, "maxStorageBytes");
+  if (limit === undefined) return false;
+  const used = await workspaceStorageBytes(source.workspaceId, executor);
+  const previous = metaNumber(source.metadata, "sizeBytes") ?? 0;
+  return used - previous + sizeBytes > limit;
+}
+
+/**
+ * The authoritative storage check for a website reading, inside its result
+ * transaction. A per-workspace lock makes concurrent readings check and
+ * commit one at a time, so two workers cannot both fit the same headroom.
+ */
+async function assertReadingFitsStorage(
+  tx: Transaction,
+  source: { workspaceId: string; metadata: Record<string, unknown> | null },
+  sizeBytes: number,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${`knowledge-storage:${source.workspaceId}`}))`,
+  );
+  if (await exceedsStorage(tx, source, sizeBytes)) {
+    throw new Error(CRAWL_FAILURE.storage);
+  }
+}
+
+/**
  * Reads the source's website and returns it as one markdown document plus the
  * metadata the UI shows (pages read, pages skipped, the site's title).
  */
@@ -134,16 +170,10 @@ async function crawlSourceContent(
     .join("\n\n---\n\n");
   const buffer = Buffer.from(markdown, "utf8");
 
-  // The request recorded the plan's storage limit; today's usage is read
-  // now, so readings queued together cannot each spend the same headroom.
-  // Usage already counts this source's previous size, so only growth counts.
-  const limit = metaNumber(source.metadata, "maxStorageBytes");
-  if (limit !== undefined) {
-    const used = await workspaceStorageBytes(source.workspaceId);
-    const previous = metaNumber(source.metadata, "sizeBytes") ?? 0;
-    if (used - previous + buffer.byteLength > limit) {
-      throw new Error(CRAWL_FAILURE.storage);
-    }
+  // Early check, before any embedding is paid for; the result transaction
+  // checks again under a lock (assertReadingFitsStorage).
+  if (await exceedsStorage(db, source, buffer.byteLength)) {
+    throw new Error(CRAWL_FAILURE.storage);
   }
 
   const firstPage = result.pages[0];
@@ -379,9 +409,12 @@ export async function processSourceIngestion(
     }
 
     let fileBuffer = input.fileBuffer;
+    /** Size of a fresh website reading; checked again when it is saved. */
+    let crawledBytes: number | undefined;
     if (!fileBuffer && isCrawlSource(source)) {
       const crawled = await crawlSourceContent(source, input.signal);
       fileBuffer = crawled.buffer;
+      crawledBytes = crawled.buffer.byteLength;
       effectiveSource = {
         ...effectiveSource,
         metadata: { ...effectiveSource.metadata, ...crawled.metadata },
@@ -466,6 +499,9 @@ export async function processSourceIngestion(
 
     if (duplicate) {
       const clonedCount = await leasedTransaction(input, async (tx) => {
+        if (crawledBytes !== undefined) {
+          await assertReadingFitsStorage(tx, source, crawledBytes);
+        }
         const existingChunks = await tx
           .select()
           .from(documentChunk)
@@ -615,6 +651,9 @@ export async function processSourceIngestion(
 
     // Re-index rule: replace previous chunks atomically only after new embeddings succeed.
     const totalInserted = await leasedTransaction(input, async (tx) => {
+      if (crawledBytes !== undefined) {
+        await assertReadingFitsStorage(tx, source, crawledBytes);
+      }
       await tx
         .delete(documentChunk)
         .where(

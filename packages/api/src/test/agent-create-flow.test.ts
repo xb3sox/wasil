@@ -464,6 +464,18 @@ describe("URL-first agent creation API", () => {
       status: "queued",
       error: null,
     });
+    const listed = z
+      .object({
+        sources: z.array(z.object({ id: z.string(), activeJob: z.boolean() })),
+      })
+      .parse(
+        await (
+          await call(owner.cookie, `/${orgId}/agents/${agent.id}/sources`, {
+            method: "GET",
+          })
+        ).json(),
+      );
+    expect(listed.sources).toEqual([{ id: queued.sourceId, activeJob: true }]);
     const conflict = await call(
       owner.cookie,
       `/${orgId}/agents/${agent.id}/sources/crawl`,
