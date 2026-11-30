@@ -408,7 +408,8 @@ const stuckAt = (
   deliveryStatus: string,
   errorCode: string | null,
   jobStatus: string | null,
-) => stuckSendState({ deliveryStatus, errorCode, jobStatus });
+  attempts: number | null = null,
+) => stuckSendState({ deliveryStatus, errorCode, jobStatus, attempts });
 
 /** Makes a backed-off job due now. */
 async function makeDue(jobId: string) {
@@ -1622,6 +1623,11 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       );
       expect(failedStatus.status).toBe(200);
       expect((await jobRow(lateFail.jobId)).status).toBe("done");
+      // An hour old: a replay must still drop it from the list.
+      await db
+        .update(message)
+        .set({ createdAt: sql`now() - interval '1 hour'` })
+        .where(eq(message.id, lateFail.messageId));
 
       // Ambiguous outcome: in flight, awaiting Meta's status.
       const inFlight = await seedC();
@@ -1636,9 +1642,9 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       );
       expect(ambiguous?.result).toBe("unconfirmed");
       await db
-        .update(message)
-        .set({ createdAt: sql`now() - interval '5 minutes'` })
-        .where(eq(message.id, inFlight.messageId));
+        .update(whatsappSendJob)
+        .set({ startedAt: sql`now() - interval '5 minutes'` })
+        .where(eq(whatsappSendJob.id, inFlight.jobId));
 
       // Refused by policy (window closed): failed, and no job at all.
       const refused = await seedC(false);
@@ -1740,7 +1746,8 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       );
       expect(stuckAt("failed", "outside_service_window", null)).toBe("failed");
       expect(stuckAt("pending", null, "sending")).toBe("awaiting_confirmation");
-      expect(stuckAt("pending", null, "queued")).toBe("retrying");
+      expect(stuckAt("pending", null, "queued", 2)).toBe("retrying");
+      expect(stuckAt("pending", null, "queued", 0)).toBe("queued");
       expect(stuckAt("pending", null, null)).toBe("queued");
     });
   });

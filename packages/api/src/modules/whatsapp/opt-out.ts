@@ -15,10 +15,12 @@
  *   Refused from then on: every template (the only business-initiated
  *   message type: Meta allows nothing else outside the 24h window), at
  *   queue time and again right before the request.
- * - Still allowed: free-form replies while the customer service window is
- *   open (AI and staff answers to the customer's own messages, and notices
- *   about the customer's own request such as an appointment they booked).
- *   That is this project's reading of Meta's rules, not a Meta quote: Meta
+ * - Still allowed: ANY free-form message while the customer service window
+ *   (opened by the customer's own last message, the STOP included) is open:
+ *   AI and staff replies, and system notices such as appointment updates.
+ *   The code does not judge content: a staff member could still type a
+ *   promotion inside the window. That is this project's reading of Meta's
+ *   rules (window messages answer the customer), not a Meta quote: Meta
  *   says only that the window allows free-form "service messages ... in
  *   response to a WhatsApp user's message" and that businesses must "honor"
  *   opt-out requests.

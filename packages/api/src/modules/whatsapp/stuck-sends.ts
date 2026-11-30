@@ -7,13 +7,15 @@
  * (`stale_pending`) has no job at all. Listed:
  * - `failed` outbound WhatsApp messages (replayable through the inbox retry
  *   endpoint, which keeps its duplicate-risk confirmation);
- * - `pending` ones older than `STUCK_AFTER_MS`: waiting in backoff
- *   (`retrying`), sent with an ambiguous outcome and awaiting Meta's status
- *   (`awaiting_confirmation`, settled by the webhook or the sweeper; never
- *   replayable), or not queued yet (`queued`).
+ * - `pending` ones, aged on the send's own clock (so a fresh replay of an
+ *   old message is not listed): in backoff after a refused attempt
+ *   (`retrying`), sent with an ambiguous outcome for over `STUCK_AFTER_MS`
+ *   and awaiting Meta's status (`awaiting_confirmation`, settled by the
+ *   webhook or the sweeper; never replayable), or due/unqueued for over
+ *   `STUCK_AFTER_MS` (`queued`).
  * Scoped to one workspace; recent messages only, newest first, bounded.
  */
-import { and, desc, eq, inArray, or, sql } from "@workspace/db";
+import { and, desc, eq, inArray, isNull, or, sql } from "@workspace/db";
 import {
   contact,
   conversation,
@@ -59,6 +61,7 @@ export function stuckSendState(input: {
   deliveryStatus: string;
   errorCode: string | null;
   jobStatus: string | null;
+  attempts: number | null;
 }): StuckSendState {
   if (input.deliveryStatus === "failed") {
     return input.errorCode === "delivery_unconfirmed"
@@ -66,7 +69,8 @@ export function stuckSendState(input: {
       : "failed";
   }
   if (input.jobStatus === "sending") return "awaiting_confirmation";
-  if (input.jobStatus === "queued") return "retrying";
+  if (input.jobStatus === "queued" && (input.attempts ?? 0) > 0)
+    return "retrying";
   return "queued";
 }
 
@@ -119,7 +123,23 @@ export async function listStuckWhatsAppSends(
           eq(message.deliveryStatus, "failed"),
           and(
             eq(message.deliveryStatus, "pending"),
-            sql`${message.createdAt} < ${ago(STUCK_AFTER_MS)}`,
+            or(
+              and(
+                eq(whatsappSendJob.status, "sending"),
+                sql`${whatsappSendJob.startedAt} < ${ago(STUCK_AFTER_MS)}`,
+              ),
+              and(
+                eq(whatsappSendJob.status, "queued"),
+                or(
+                  sql`${whatsappSendJob.attempts} > 0`,
+                  sql`${whatsappSendJob.nextAttemptAt} < ${ago(STUCK_AFTER_MS)}`,
+                ),
+              ),
+              and(
+                isNull(whatsappSendJob.id),
+                sql`${message.createdAt} < ${ago(STUCK_AFTER_MS)}`,
+              ),
+            ),
           ),
         ),
       ),

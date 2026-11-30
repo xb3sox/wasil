@@ -1265,7 +1265,7 @@
       "title": "Messages that did not go out",
       "description": "WhatsApp replies from the last 7 days that failed or are still waiting. Send one again only when it is safe.",
       "listLabel": "WhatsApp messages that did not go out",
-      "empty": "Nothing stuck. Every recent WhatsApp reply went out.",
+      "empty": "No failed or stuck WhatsApp replies right now. Replies from the last couple of minutes are not checked yet.",
       "loadError": "Unable to load stuck WhatsApp messages.",
       "via": "via",
       "open": "Open conversation",
@@ -1278,7 +1278,7 @@
       },
       "hint": {
         "retrying": "WhatsApp refused it for now; it is sent again automatically.",
-        "awaitingConfirmation": "Sent, but WhatsApp has not confirmed it yet. It is never sent twice automatically.",
+        "awaitingConfirmation": "The send got no clear answer, so it may or may not have reached the customer. It is never sent again automatically; WhatsApp's status update settles it.",
         "queued": "Waiting to be sent."
       }
     },
