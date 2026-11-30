@@ -11,6 +11,7 @@ import {
 } from "@workspace/ui-web/message";
 
 import { ConfirmAction } from "~/modules/channels/components/confirm-action";
+import { SafeMarkdown } from "~/modules/common/markdown/safe-markdown";
 
 import { formatClock } from "../lib/format";
 import {
@@ -107,9 +108,14 @@ export function MessageItem({
                 : undefined
             }
           >
-            <p dir="auto" className="text-sm whitespace-pre-wrap">
-              {message.content}
-            </p>
+            {isAi ? (
+              // Agent replies are markdown; everything else is shown as typed.
+              <SafeMarkdown className="text-sm">{message.content}</SafeMarkdown>
+            ) : (
+              <p dir="auto" className="text-sm whitespace-pre-wrap">
+                {message.content}
+              </p>
+            )}
           </BubbleContent>
         </Bubble>
         <MessageFooter className="gap-2 tabular-nums">
