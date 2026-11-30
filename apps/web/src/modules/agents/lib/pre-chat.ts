@@ -51,7 +51,7 @@ export const PRE_CHAT_INPUT = {
 // Local part without separators; dot-separated letter/digit labels (IDN
 // letters allowed), a letters-only top-level label.
 const EMAIL_RE =
-  /^[^\s@,;:<>()[\]"]{1,64}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
+  /^(?=[^@]{1,64}@)[^\s@,;:<>()[\]".]+(?:\.[^\s@,;:<>()[\]".]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
 const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
 
 function toAsciiDigits(value: string): string {
@@ -155,17 +155,54 @@ export function hasEnabledField(setting: PreChatSetting): boolean {
   return PRE_CHAT_KEYS.some((key) => setting.fields[key].enabled);
 }
 
+export interface PreChatAnswers {
+  /** The fields the visitor answered. */
+  fields: PreChatField[];
+  values: PreChatValues;
+}
+
 /**
- * Holds the submitted answers for the chat transport's fetch, which runs
- * outside render (so not React state). In memory only, never stored.
+ * The visitor's answers and what goes with the next turn, for the chat
+ * transport's fetch, which runs outside render (so not React state). In
+ * memory only, never stored.
  */
 export function createPreChatStore() {
-  let values: PreChatValues | null = null;
+  let answers: PreChatAnswers | null = null;
+  let pending: PreChatValues | null = null;
   return {
-    get: () => values,
-    set: (next: PreChatValues | null) => {
-      values = next;
+    answers: () => answers,
+    setAnswers: (next: PreChatAnswers | null) => {
+      answers = next;
+      pending = null;
     },
+    pending: () => pending,
+    setPending: (next: PreChatValues | null) => {
+      pending = next && Object.keys(next).length > 0 ? next : null;
+    },
+  };
+}
+
+/**
+ * Starting a conversation with the owner's current fields (`fresh`, null
+ * when unreadable): changed fields send the visitor back to the form,
+ * otherwise only the answers for those fields are sent.
+ */
+export function prepareConversationStart(
+  answers: PreChatAnswers,
+  fresh: PreChatField[] | null,
+):
+  | { kind: "review"; fields: PreChatField[] }
+  | { kind: "send"; payload: PreChatValues } {
+  if (
+    fresh &&
+    fresh.length > 0 &&
+    JSON.stringify(fresh) !== JSON.stringify(answers.fields)
+  ) {
+    return { kind: "review", fields: fresh };
+  }
+  return {
+    kind: "send",
+    payload: preChatPayload(fresh ?? answers.fields, answers.values),
   };
 }
 

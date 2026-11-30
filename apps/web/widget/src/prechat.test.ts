@@ -4,6 +4,7 @@ import {
   checkPre,
   isPhone,
   mustReview,
+  pickPre,
   preErrorOf,
   preFieldsOf,
 } from "./prechat";
@@ -85,5 +86,16 @@ describe("widget pre-chat fields changed by the owner", () => {
     expect(mustReview([name], [name])).toBe(false);
     expect(mustReview([name], [])).toBe(false);
     expect(mustReview([name], null)).toBe(false);
+  });
+});
+
+describe("widget answers sent for the current fields", () => {
+  it("keeps only fields still asked for", () => {
+    const name = { key: "name" as const, required: true };
+    expect(pickPre({ name: "Sara", email: "s@example.com" }, [name])).toEqual({
+      name: "Sara",
+    });
+    expect(pickPre({ email: "s@example.com" }, [name])).toBeNull();
+    expect(pickPre({ name: "Sara" }, [])).toBeNull();
   });
 });

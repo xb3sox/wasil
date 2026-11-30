@@ -8,7 +8,13 @@ import { isHexColor, textOn, toTheme } from "./color";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
-import { checkPre, mustReview, preErrorOf, preFieldsOf } from "./prechat";
+import {
+  checkPre,
+  mustReview,
+  pickPre,
+  preErrorOf,
+  preFieldsOf,
+} from "./prechat";
 import {
   clearSession,
   getStore,
@@ -185,6 +191,9 @@ function boot() {
     let preFields = preFieldsOf(agent.preChatForm);
     /** Pre-chat answers: in memory only, sent when a conversation starts. */
     let pre: PreValues | null = null;
+    /** What goes with the next turn: set when a conversation starts (for the
+     * owner's current fields), cleared once the server says it is stored. */
+    let preSend: PreValues | null = null;
     /** A message the server refused for a form field, resent after the form. */
     let held: { text: string; msg?: Msg } | null = null;
 
@@ -973,9 +982,9 @@ function boot() {
             ).join(""),
           ),
           channel: "widget",
-          // Pre-chat answers: stored when the conversation starts (resent so a
-          // failed save is retried; the server ignores them once stored).
-          visitor: pre ?? undefined,
+          // Pre-chat answers until the server confirms them (a failed save
+          // is retried on the next turn).
+          visitor: preSend ?? undefined,
           // The server keeps the history: send only the new turn.
           messages: [{ role: "user", content: text }],
         }),
@@ -990,6 +999,27 @@ function boot() {
         updateView();
         preInputs[preFields[0]?.key ?? "name"]?.focus();
         return;
+      }
+      if (!liveSession() && pre) {
+        // A conversation starts: send only what the owner asks for now.
+        busy = true;
+        const fresh = await freshPreFields();
+        busy = false;
+        if (mustReview(preFields, fresh) && fresh) {
+          // The form changed: show it again; this text waits there.
+          preFields = fresh;
+          preForm?.remove();
+          preForm = null;
+          pre = null;
+          held = { text, msg: pending };
+          pending?.el?.remove();
+          messages = messages.filter((m) => m !== pending);
+          updateView();
+          preInputs[preFields[0]?.key ?? "name"]?.focus();
+          return;
+        }
+        if (fresh) preFields = fresh;
+        preSend = pickPre(pre, preFields);
       }
       if (liveSession() && !historyLoaded) {
         // Load the stored history first so it cannot interleave with this turn.
@@ -1070,6 +1100,7 @@ function boot() {
           return;
         }
         saveSession(res);
+        if (res.headers.get("X-Pre-Chat-Stored") === "true") preSend = null;
         // Names this turn's stored message, so recovery never matches by text.
         userMsg.storedId = res.headers.get("X-Visitor-Message-Id") ?? undefined;
         updateBanner();

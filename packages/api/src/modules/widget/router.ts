@@ -404,6 +404,7 @@ export const widgetRouter = new Hono()
         "X-RateLimit-Remaining",
         "X-RateLimit-Reset",
         "X-Spend-Cap-Exceeded",
+        "X-Pre-Chat-Stored",
       ],
       maxAge: 3600,
       credentials: false,
@@ -620,13 +621,15 @@ export const widgetRouter = new Hono()
       reissueVisitorTokenHeader(response, found);
       const turnConversationId = response.headers.get("X-Conversation-Id");
       if (preChat && turnConversationId) {
-        await savePreChatDetails({
+        const stored = await savePreChatDetails({
           workspaceId: found.workspaceId,
           agentId: found.id,
           conversationId: turnConversationId,
           details: preChat,
           onlyIfNoLead: !!body.conversationId,
         });
+        // Clients stop sending their answers once this is set.
+        if (stored) response.headers.set("X-Pre-Chat-Stored", "true");
       }
       // Lets the widget tell whether this exact turn was stored and answered
       // when the stream breaks (no text matching across tabs).

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createPreChatStore,
   DEFAULT_PRE_CHAT_SETTING,
   hasEnabledField,
   mergeErrorFields,
   preChatErrorFromResponse,
   preChatPayload,
+  prepareConversationStart,
   preChatSettingSchema,
   publicPreChatFormSchema,
   resolvePreChatSubmit,
@@ -133,5 +135,49 @@ describe("submitting the hosted form after the owner changed it", () => {
       fields: [name],
       payload: { name: "Sara" },
     });
+  });
+});
+
+describe("starting a hosted conversation with stored answers", () => {
+  const name = { key: "name" as const, required: true };
+  const email = { key: "email" as const, required: false };
+  const answers = {
+    fields: [name, email],
+    values: { name: "Sara", email: "sara@example.com" },
+  };
+
+  it("sends the answers when the owner's fields are unchanged or unreadable", () => {
+    expect(prepareConversationStart(answers, [name, email])).toEqual({
+      kind: "send",
+      payload: answers.values,
+    });
+    expect(prepareConversationStart(answers, null)).toEqual({
+      kind: "send",
+      payload: answers.values,
+    });
+  });
+
+  it("sends nothing once the form is off", () => {
+    expect(prepareConversationStart(answers, [])).toEqual({
+      kind: "send",
+      payload: {},
+    });
+  });
+
+  it("goes back to the form when the fields changed (a disabled field is never sent)", () => {
+    expect(prepareConversationStart(answers, [name])).toEqual({
+      kind: "review",
+      fields: [name],
+    });
+  });
+
+  it("the store forgets what to send once stored, and empty sends nothing", () => {
+    const store = createPreChatStore();
+    store.setAnswers(answers);
+    expect(store.pending()).toBeNull();
+    store.setPending({ name: "Sara" });
+    expect(store.pending()).toEqual({ name: "Sara" });
+    store.setPending({});
+    expect(store.pending()).toBeNull();
   });
 });

@@ -64,7 +64,7 @@ export function publicPreChatForm(
 // Local part without separators; dot-separated letter/digit labels (IDN
 // letters allowed), a letters-only top-level label.
 const EMAIL_RE =
-  /^[^\s@,;:<>()[\]"]{1,64}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
+  /^(?=[^@]{1,64}@)[^\s@,;:<>()[\]".]+(?:\.[^\s@,;:<>()[\]".]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
 
 export function normalizeVisitorEmail(raw: string): string | null {
   const value = raw.trim().toLowerCase();
@@ -146,8 +146,9 @@ export function parsePreChatSubmission(
 /**
  * Stores the details on the conversation's contact and lead. Runs after the
  * turn created the conversation; a failure is logged, never thrown, so the
- * visitor's reply still streams. Clients send their answers with every turn,
- * so a failed save is retried on the next one (`onlyIfNoLead`: a
+ * visitor's reply still streams. True once the conversation has its lead
+ * (stored now, or already there): clients resend their answers until then,
+ * so a failed save is retried on the next turn (`onlyIfNoLead`: a
  * conversation that already has its lead is left alone).
  */
 export async function savePreChatDetails(input: {
@@ -156,9 +157,9 @@ export async function savePreChatDetails(input: {
   conversationId: string;
   details: PreChatDetails;
   onlyIfNoLead?: boolean;
-}): Promise<void> {
+}): Promise<boolean> {
   try {
-    await db.transaction(async (tx) => {
+    return await db.transaction(async (tx) => {
       const [conv] = await tx
         .select({
           visitorId: conversation.visitorId,
@@ -175,7 +176,8 @@ export async function savePreChatDetails(input: {
         )
         .limit(1)
         .for("update");
-      if (!conv || (input.onlyIfNoLead && conv.leadCaptured)) return;
+      if (!conv) return false;
+      if (input.onlyIfNoLead && conv.leadCaptured) return true;
       await captureLeadFromDirective(tx, {
         workspaceId: input.workspaceId,
         agentId: input.agentId,
@@ -185,8 +187,10 @@ export async function savePreChatDetails(input: {
         lead: input.details,
         capturedBy: "pre_chat",
       });
+      return true;
     });
   } catch (error) {
     logger.warn({ error }, "Pre-chat details could not be stored");
+    return false;
   }
 }

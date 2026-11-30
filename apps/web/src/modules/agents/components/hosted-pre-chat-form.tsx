@@ -47,6 +47,8 @@ export function HostedPreChatForm({
   const refs = useRef<Partial<Record<PreChatKey, HTMLInputElement | null>>>({});
 
   const [isPending, setIsPending] = useState(false);
+  // Counts edits, so a slow submit never marks what was typed since.
+  const edits = useRef(0);
 
   const showErrors = (found: PreChatErrors) => {
     setErrors(found);
@@ -64,9 +66,11 @@ export function HostedPreChatForm({
     // The parent validates against the owner's current fields (re-read).
     if (isPending) return;
     setIsPending(true);
+    const editsAtSubmit = edits.current;
     try {
       const found = await onSubmit(values);
-      if (found) showErrors(found);
+      // Typed meanwhile: these errors describe old values, so skip them.
+      if (found && edits.current === editsAtSubmit) showErrors(found);
     } finally {
       setIsPending(false);
     }
@@ -118,6 +122,7 @@ export function HostedPreChatForm({
                   value={values[key] ?? ""}
                   onChange={(e) => {
                     const next = e.target.value;
+                    edits.current += 1;
                     setValues((prev) => ({ ...prev, [key]: next }));
                     if (error)
                       setErrors((prev) => ({ ...prev, [key]: undefined }));

@@ -42,7 +42,7 @@ export function isPhone(raw: string): boolean {
 }
 
 const isEmail = (raw: string) =>
-  /^[^\s@,;:<>()[\]"]{1,64}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u.test(
+  /^(?=[^@]{1,64}@)[^\s@,;:<>()[\]".]+(?:\.[^\s@,;:<>()[\]".]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u.test(
     raw.trim(),
   );
 
@@ -83,3 +83,13 @@ export const mustReview = (shown: PreField[], fresh: PreField[] | null) =>
   !!fresh &&
   fresh.length > 0 &&
   JSON.stringify(fresh) !== JSON.stringify(shown);
+
+/** Only the answers for these fields; null when none is left. */
+export function pickPre(
+  values: PreValues,
+  fields: PreField[],
+): PreValues | null {
+  const out: PreValues = {};
+  for (const { key } of fields) if (values[key]) out[key] = values[key];
+  return Object.keys(out).length > 0 ? out : null;
+}

@@ -47,6 +47,7 @@ import {
 import {
   createPreChatStore,
   fetchPreChatFields,
+  prepareConversationStart,
   mergeErrorFields,
   preChatErrorFromResponse,
   publicPreChatFormSchema,
@@ -279,6 +280,27 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         ...init,
         headers: nextHeaders,
       };
+      const answers = preChatBox.answers();
+      if (!currentConvId && answers) {
+        // A conversation starts: send only what the owner asks for now.
+        const step = prepareConversationStart(
+          answers,
+          await fetchPreChatFields(agent.id),
+        );
+        if (step.kind === "review") {
+          // The form changed: show it again; the message is resent after.
+          setLiveFields(step.fields);
+          setAddedFields([]);
+          preChatBox.setAnswers(null);
+          setPreChat(null);
+          setResendAfterForm(true);
+          return new Response(
+            JSON.stringify({ code: "widget.prechat_review" }),
+            { status: 422, headers: { "content-type": "application/json" } },
+          );
+        }
+        preChatBox.setPending(step.payload);
+      }
       if (init?.body && typeof init.body === "string") {
         try {
           const parsedBody = z
@@ -295,9 +317,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
               conversationId: currentConvId ?? undefined,
               visitorId: getOrCreateVisitorId(visitorStorageKey),
               channel: "hosted",
-              // Pre-chat answers: stored when the conversation starts (resent
-              // so a failed save is retried; ignored once stored).
-              visitor: preChatBox.get() ?? undefined,
+              // Pre-chat answers until the server confirms them (a failed
+              // save is retried on the next turn).
+              visitor: preChatBox.pending() ?? undefined,
             }),
           };
         } catch {
@@ -315,12 +337,15 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         );
         if (fieldError) {
           setAddedFields((prev) => mergeErrorFields(prev, fieldError));
-          preChatBox.set(null);
+          preChatBox.setAnswers(null);
           setPreChat(null);
           setPreChatErrors(fieldError);
           setResendAfterForm(true);
           return res;
         }
+      }
+      if (res.headers.get("X-Pre-Chat-Stored") === "true") {
+        preChatBox.setPending(null);
       }
       if (res.status === 401 && currentConvId) {
         // Expired or pre-rotation token: start a new conversation once.
@@ -600,7 +625,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     if (step.kind === "stay") return {};
     if (step.kind === "errors") return step.errors;
     const { payload } = step;
-    preChatBox.set(payload);
+    preChatBox.setAnswers({ fields: step.fields, values: payload });
     setPreChat(payload);
     setPreChatErrors({});
     if (resendAfterForm) {

@@ -143,6 +143,8 @@ describe("visitor detail normalisation", () => {
       "sara@example",
       "a b@example.com",
       "a@example,com.org",
+      "alice..smith@example.com",
+      ".alice@example.com",
       "a@-example.com",
     ]) {
       expect(normalizeVisitorEmail(bad)).toBeNull();
@@ -367,6 +369,8 @@ describe("pre-chat form through the widget routes", () => {
       },
     });
     expect(res.status).toBe(200);
+    // Tells the client to stop sending the answers.
+    expect(res.headers.get("x-pre-chat-stored")).toBe("true");
     expect(await res.text()).toContain("Hello.");
     const conversationId = res.headers.get("x-conversation-id") ?? "";
 
@@ -458,6 +462,7 @@ describe("pre-chat form through the widget routes", () => {
       token,
     );
     expect(invalid.status).toBe(200);
+    expect(invalid.headers.get("x-pre-chat-stored")).toBeNull();
     await invalid.text();
     expect(await leadsOf(conversationId)).toHaveLength(0);
 
@@ -466,6 +471,7 @@ describe("pre-chat form through the widget routes", () => {
       token,
     );
     expect(retry.status).toBe(200);
+    expect(retry.headers.get("x-pre-chat-stored")).toBe("true");
     await retry.text();
     const [stored] = await leadsOf(conversationId);
     expect(stored).toMatchObject({ name: "Omar", phone: "+966112345678" });
