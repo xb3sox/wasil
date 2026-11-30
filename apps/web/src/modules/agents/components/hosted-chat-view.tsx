@@ -99,7 +99,9 @@ function getOrCreateVisitorId(visitorStorageKey: string): string {
 }
 
 function HostedChatSession({ agent }: { agent: HostedAgent }) {
-  const { t } = useTranslation("dashboard");
+  const { t, i18n } = useTranslation("dashboard");
+  // Server notices (a timed-out turn) follow this page's language.
+  const locale = i18n.language;
   const storageKey = `relluma:hosted:${agent.id}`;
   const tokenStorageKey = `relluma:hosted:tok:${agent.id}`;
   const visitorStorageKey = `relluma:hosted:vis:${agent.id}`;
@@ -257,9 +259,17 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       fetch: customFetch,
       body: {
         channel: "hosted",
+        locale,
       },
     });
-  }, [agent.id, clearSession, storageKey, tokenStorageKey, visitorStorageKey]);
+  }, [
+    agent.id,
+    clearSession,
+    storageKey,
+    tokenStorageKey,
+    visitorStorageKey,
+    locale,
+  ]);
 
   const { messages, setMessages, sendMessage, status, error, regenerate } =
     useChat({

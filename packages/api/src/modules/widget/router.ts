@@ -71,6 +71,8 @@ const widgetChatStreamSchema = z.object({
       return [latest.data];
     }),
   attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
+  /** The page's UI language (the locale cookie may be another tab's). */
+  locale: z.enum(["ar", "en"]).optional().catch(undefined),
 });
 
 const widgetEscalateSchema = z.object({
@@ -583,7 +585,7 @@ export const widgetRouter = new Hono()
         messages: body.messages,
         abortSignal: c.req.raw.signal,
         waitUntil: requestWaitUntil(c),
-        locale: c.var.locale,
+        locale: body.locale ?? c.var.locale,
         onVisitorMessageStored: (id) => {
           visitorMessageId = id;
         },

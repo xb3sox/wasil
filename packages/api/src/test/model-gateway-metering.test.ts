@@ -37,6 +37,7 @@ import {
 } from "../modules/chat/model-gateway";
 import { estimatePromptTokens } from "../modules/chat/prompt-budget";
 import {
+  chatStreamRequestSchema,
   executeGroundedChatTurn,
   requestWaitUntil,
 } from "../modules/chat/service";
@@ -1178,6 +1179,18 @@ describe("turn deadline (issue #229)", () => {
     expect(onIncomplete).toHaveBeenCalledWith(
       expect.objectContaining({ status: "errored", timedOut: true }),
     );
+  });
+});
+
+describe("stream request locale", () => {
+  it("keeps the page's language for the turn's notices; anything else is ignored, never a 400", () => {
+    const messages = [{ role: "user" as const, content: "hi" }];
+    expect(
+      chatStreamRequestSchema.parse({ messages, locale: "en" }).locale,
+    ).toBe("en");
+    expect(
+      chatStreamRequestSchema.parse({ messages, locale: "fr-FR" }).locale,
+    ).toBeUndefined();
   });
 });
 

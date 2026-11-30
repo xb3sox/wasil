@@ -128,6 +128,8 @@ export const chatStreamRequestSchema = z.object({
   messages: z.array(incomingMessageSchema).min(1).max(50),
   attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
   minScoreThreshold: z.number().min(0).max(1).optional(),
+  /** The page's UI language (the locale cookie may be another tab's). */
+  locale: z.enum(["ar", "en"]).optional().catch(undefined),
 });
 
 export const escalateRequestSchema = z.object({
