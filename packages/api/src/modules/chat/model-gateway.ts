@@ -128,7 +128,7 @@ function watchStream<T>(
   const reader = stream.getReader();
   return new ReadableStream<T>({
     async pull(controller) {
-      let result: ReadableStreamReadResult<T>;
+      let result: Awaited<ReturnType<typeof reader.read>>;
       try {
         result = await reader.read();
       } catch (error) {
