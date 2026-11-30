@@ -166,14 +166,22 @@ export function CreateAgentFlow() {
     [orgId, queryClient],
   );
 
+  // The worker reads the site; this page only waits. Leaving the page stops
+  // the waiting (a refresh rebuilds the state from the stored source).
+  const waiting = useRef<AbortController | null>(null);
+  useEffect(() => () => waiting.current?.abort(), []);
+
   const readWebsite = useCallback(
     async (agentId: string, url: string) => {
       const key = crawlKey(agentId, url);
       dispatch({ type: "queue", key });
       dispatch({ type: "start", key });
+      waiting.current?.abort();
+      const run = new AbortController();
+      waiting.current = run;
       try {
         // The API queues the reading; this waits until the worker is done.
-        const result = await crawlWebsite(orgId, agentId, url);
+        const result = await crawlWebsite(orgId, agentId, url, run.signal);
         dispatch({
           type: "succeed",
           key,
@@ -197,6 +205,7 @@ export function CreateAgentFlow() {
           }).catch(() => undefined);
         }
       } catch (error) {
+        if (run.signal.aborted) return;
         // A 422 without a code is the worker's reason for a failed reading;
         // coded failures (blocked address, quota) are mapped.
         const reason =

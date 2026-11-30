@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { ApiError } from "../lib/api-error";
 import {
@@ -25,6 +25,10 @@ export function useWebsiteReader(orgId: string, agentId: string) {
   const reasonText = useReasonText();
   const [state, dispatch] = useReducer(crawlReducer, { status: "idle" });
   const [url, setUrl] = useState<string | null>(null);
+  // The worker reads the site; this page only waits. Leaving the page stops
+  // the waiting (the reading itself goes on and shows in the list).
+  const waiting = useRef<AbortController | null>(null);
+  useEffect(() => () => waiting.current?.abort(), []);
 
   const key = url ? crawlKey(agentId, url) : null;
   const crawl = crawlStateFor(state, key);
@@ -45,8 +49,11 @@ export function useWebsiteReader(orgId: string, agentId: string) {
       setUrl(target);
       dispatch({ type: "queue", key: next });
       dispatch({ type: "start", key: next });
+      waiting.current?.abort();
+      const run = new AbortController();
+      waiting.current = run;
       try {
-        const result = await crawlWebsite(orgId, agentId, target);
+        const result = await crawlWebsite(orgId, agentId, target, run.signal);
         dispatch({
           type: "succeed",
           key: next,
@@ -54,6 +61,7 @@ export function useWebsiteReader(orgId: string, agentId: string) {
           skippedCount: result.skippedCount,
         });
       } catch (error) {
+        if (run.signal.aborted) return;
         // A 422 without an error code is the indexer's own reason (English);
         // coded failures (unreachable site, empty site, quota) are mapped.
         const reason =
