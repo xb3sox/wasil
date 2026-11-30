@@ -923,6 +923,42 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(sim.sent).toHaveLength(0);
     });
 
+    it("a failed policy read before dispatch backs off instead of guessing", async () => {
+      const thread = await seedThread(60_000);
+      const id = await db.transaction(async (tx) => {
+        const [m] = await tx
+          .insert(message)
+          .values({
+            conversationId: thread.conversationId,
+            senderType: "human",
+            content: "hello",
+            deliveryStatus: "pending",
+          })
+          .returning({ id: message.id });
+        await sendWhatsAppMessage(tx, { workspaceId: orgA, messageId: m!.id });
+        return m!.id;
+      });
+      const sim = createSimulatorProvider();
+      const outcome = await processNextWhatsAppSendJob(
+        {
+          resolveProvider: () => sim,
+          afterClaim: async () => {
+            // The thread disappears mid-flight: the recheck query fails.
+            vi.spyOn(db, "select").mockImplementationOnce(() => {
+              throw new Error("db down");
+            });
+          },
+        },
+        { workspaceId: orgA, jobId: (await jobFor(id))!.id },
+      );
+      expect(outcome).toMatchObject({
+        result: "retry_scheduled",
+        code: "policy_check_failed",
+      });
+      expect(sim.sent).toHaveLength(0);
+      expect((await jobFor(id))?.status).toBe("queued");
+    });
+
     it("the worker refuses a template renamed after it was queued", async () => {
       const template = await createTemplate({
         name: `renamed_${RUN_ID}`,

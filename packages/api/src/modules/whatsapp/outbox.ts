@@ -747,16 +747,24 @@ export async function processNextWhatsAppSendJob(
   // A STOP (or the window closing) may have committed since the claim: check
   // once more right before the request. Only a change that lands while the
   // request itself is in flight can still miss it.
-  const policy = await checkWhatsAppSendPolicy(db, {
-    workspaceId: send.workspaceId,
-    conversationId: send.conversationId,
-    kind: send.template ? "template" : "text",
-  });
   let result: WhatsAppSendResult;
-  if (policy) {
-    result = permanent(policy, POLICY_MESSAGES[policy]);
-  } else {
-    result = await dispatch(send);
+  try {
+    const policy = await checkWhatsAppSendPolicy(db, {
+      workspaceId: send.workspaceId,
+      conversationId: send.conversationId,
+      kind: send.template ? "template" : "text",
+    });
+    result = policy
+      ? permanent(policy, POLICY_MESSAGES[policy])
+      : await dispatch(send);
+  } catch {
+    // Nothing was sent (dispatch never throws): back off and try again.
+    result = {
+      ok: false,
+      kind: "retryable",
+      code: "policy_check_failed",
+      message: "Could not check the WhatsApp send rules; will retry",
+    };
   }
   const outcome = await recordSendResult(send, result);
   if (outcome.result !== "sent") {

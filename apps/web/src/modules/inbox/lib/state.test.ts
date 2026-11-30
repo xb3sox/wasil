@@ -104,11 +104,14 @@ describe("inbox state rules", () => {
   });
 });
 
-function failed(code: string | null, senderType = "human") {
+function failed(code: string | null, senderType = "human", template = false) {
   return {
     senderType,
     deliveryStatus: "failed",
-    metadata: code ? { deliveryError: { code } } : null,
+    metadata: {
+      ...(code ? { deliveryError: { code } } : {}),
+      ...(template ? { whatsappTemplate: { name: "t" } } : {}),
+    },
   };
 }
 
@@ -150,11 +153,26 @@ describe("WhatsApp composer and delivery rules", () => {
     expect(retryActionFor(failed("outside_service_window"), open)).toBe(
       "retry",
     );
+    const optedOut = { ...open, optedOut: true };
     expect(
-      retryActionFor(failed("contact_opted_out"), { ...open, optedOut: true }),
+      retryActionFor(failed("contact_opted_out", "human", true), optedOut),
     ).toBe("none");
     // The customer opted back in: the template can be retried.
-    expect(retryActionFor(failed("contact_opted_out"), open)).toBe("retry");
+    expect(
+      retryActionFor(failed("contact_opted_out", "human", true), open),
+    ).toBe("retry");
+    // Current rules apply whatever failed before.
+    expect(retryActionFor(failed("provider_failed"), closed)).toBe("none");
+    expect(retryActionFor(failed("delivery_unconfirmed"), closed)).toBe("none");
+    expect(
+      retryActionFor(failed("provider_failed", "human", true), optedOut),
+    ).toBe("none");
+    // A template may go outside the window; free-form text to an opted-out
+    // contact may go inside it.
+    expect(
+      retryActionFor(failed("provider_failed", "human", true), closed),
+    ).toBe("retry");
+    expect(retryActionFor(failed("provider_failed"), optedOut)).toBe("retry");
     expect(retryActionFor(failed("provider_failed", "visitor"), open)).toBe(
       "none",
     );

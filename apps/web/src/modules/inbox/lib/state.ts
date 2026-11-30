@@ -235,8 +235,8 @@ export function deliveryErrorCode(metadata: unknown): string | null {
 /**
  * Retry for a failed WhatsApp reply: `confirm` when Meta never confirmed the
  * first send (it may have arrived: the API demands `acceptDuplicateRisk`),
- * none while the reason still holds (window closed, contact still opted
- * out).
+ * none while the API would refuse it now (free-form text with the window
+ * closed, a template to an opted-out contact).
  */
 export function retryActionFor(
   message: { senderType: string; deliveryStatus: string; metadata: unknown },
@@ -248,10 +248,16 @@ export function retryActionFor(
     (message.senderType !== "agent" && message.senderType !== "human")
   )
     return "none";
-  const code = deliveryErrorCode(message.metadata);
-  if (code === "contact_opted_out" && whatsapp.optedOut) return "none";
-  if (code === "outside_service_window" && !whatsapp.windowOpen) return "none";
-  return code === "delivery_unconfirmed" ? "confirm" : "retry";
+  // The current rules for this kind of message, whatever failed before:
+  // free-form text needs the window open, a template needs consent.
+  const isTemplate = Boolean(
+    (message.metadata as { whatsappTemplate?: unknown } | null)
+      ?.whatsappTemplate,
+  );
+  if (isTemplate ? whatsapp.optedOut : !whatsapp.windowOpen) return "none";
+  return deliveryErrorCode(message.metadata) === "delivery_unconfirmed"
+    ? "confirm"
+    : "retry";
 }
 
 /** Template preview: filled values replace `{{n}}`, empty ones stay visible. */
