@@ -120,7 +120,12 @@ test.describe("mobile (375px), Arabic", () => {
       await expect(
         page.getByRole("heading", { name: "المحادثات يوميًا" }),
       ).toBeVisible();
-      await expect(page.getByText(/إجمالي المحادثات 6/)).toBeVisible();
+      // Scoped to the page region: while the streamed Home segment is being
+      // revealed, its not-yet-moved copy can still sit in a hidden node at the
+      // end of <body> (strict-mode violation in Chrome CI run 46354290004).
+      await expect(
+        page.getByRole("main").getByText(/إجمالي المحادثات 6/),
+      ).toBeVisible();
       // The lazy chart mounts on the client; in Arabic time runs right to
       // left, so the oldest day's tick sits to the right of today's.
       await expect(page.locator(".recharts-wrapper")).toBeVisible();
