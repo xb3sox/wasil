@@ -84,6 +84,11 @@ export async function applyOptKeyword(input: {
   const optedOut = kind === "opt_out";
 
   return db.transaction(async (tx) => {
+    // Serialises keywords of one contact on one number, also before the
+    // first row exists, so each transition is read and audited exactly once.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`wa-consent:${input.connectionId}:${input.contactId}`}))`,
+    );
     const scope = and(
       eq(whatsappOptOut.workspaceId, input.workspaceId),
       eq(whatsappOptOut.connectionId, input.connectionId),

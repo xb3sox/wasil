@@ -150,7 +150,11 @@ describe("WhatsApp composer and delivery rules", () => {
     expect(retryActionFor(failed("outside_service_window"), open)).toBe(
       "retry",
     );
-    expect(retryActionFor(failed("contact_opted_out"), open)).toBe("none");
+    expect(
+      retryActionFor(failed("contact_opted_out"), { ...open, optedOut: true }),
+    ).toBe("none");
+    // The customer opted back in: the template can be retried.
+    expect(retryActionFor(failed("contact_opted_out"), open)).toBe("retry");
     expect(retryActionFor(failed("provider_failed", "visitor"), open)).toBe(
       "none",
     );

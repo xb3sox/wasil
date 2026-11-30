@@ -1209,6 +1209,48 @@ describe("Issue #66 slice 2: service window, templates, opt-out", () => {
       expect(state?.optedOut).toBe(false);
     });
 
+    it("concurrent first keywords keep state and audit consistent", async () => {
+      const thread = await seedThread(60_000);
+      const base = {
+        workspaceId: orgA,
+        connectionId: connA.id,
+        contactId: thread.contactId,
+        messageId: "m",
+      };
+      const t0 = Date.now() - 10 * 60_000;
+      await Promise.all([
+        applyOptKeyword({ ...base, text: "STOP", eventAt: new Date(t0) }),
+        applyOptKeyword({
+          ...base,
+          text: "START",
+          eventAt: new Date(t0 + 60_000),
+        }),
+      ]);
+      const [state] = await db
+        .select({ optedOut: whatsappOptOut.optedOut })
+        .from(whatsappOptOut)
+        .where(eq(whatsappOptOut.contactId, thread.contactId));
+      expect(state?.optedOut).toBe(false);
+      const actions = (
+        await db
+          .select({ action: auditEvent.action })
+          .from(auditEvent)
+          .where(
+            and(
+              eq(auditEvent.workspaceId, orgA),
+              eq(auditEvent.resourceId, thread.contactId),
+            ),
+          )
+      )
+        .map((a) => a.action)
+        .sort();
+      // STOP first: out then in; START first: the older STOP is ignored.
+      expect([
+        [],
+        ["whatsapp.contact_opted_in", "whatsapp.contact_opted_out"],
+      ]).toContainEqual(actions);
+    });
+
     it("on a same-second tie the opt-out wins in either delivery order", async () => {
       const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
       for (const order of [

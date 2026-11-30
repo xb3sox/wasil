@@ -625,7 +625,7 @@
       }
     },
     "template": {
-      "windowClosed": "The 24-hour reply window has closed. Send an approved template to reopen the conversation.",
+      "windowClosed": "The 24-hour reply window has closed. Send an approved template to reach the customer; free-form replies open again once they reply.",
       "loadError": "Unable to load templates",
       "empty": "No approved templates for this number yet. Ask a workspace admin to add the templates approved in Meta.",
       "pick": "Template",
