@@ -459,6 +459,8 @@ for (const locale of ["ar", "en"] as const) {
       });
       await expect(staffMessage.locator(".who")).toBeVisible();
       await expect(staffMessage.locator(".who")).toHaveText(w.team);
+      // A person handles it now: no control to ask for one.
+      await expect(askForPerson).toBeHidden();
 
       // ── 6. The lead is in Leads ──
       await page.goto(localized(routes.leads, locale));
@@ -483,6 +485,8 @@ for (const locale of ["ar", "en"] as const) {
 
       const csat = chat.getByRole("group", { name: w.csatAsk });
       await expect(csat).toBeVisible({ timeout: 45_000 });
+      // Resolved: no control to ask for a person.
+      await expect(askForPerson).toBeHidden();
       const rated = v.waitForResponse((res) => res.url().endsWith("/csat"));
       await csat.getByRole("button", { name: w.csatUp }).click();
       expect((await rated).status()).toBe(200);
