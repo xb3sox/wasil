@@ -91,7 +91,6 @@ tooling/       oxfmt, oxlint, typescript, vitest, github, scripts
 | Install deps       | `pnpm install`                                             |
 | Dev (all/specific) | `pnpm dev` / `pnpm --filter <app> dev`                     |
 | Build              | `pnpm build` / `pnpm --filter <app> build`                 |
-| Mobile run         | `pnpm --filter mobile ios` / `android`                     |
 | Extension build    | `pnpm --filter extension build:chrome` / `build:firefox`   |
 | Lint/Format        | `pnpm lint` / `pnpm format`                                |
 | Fix lint/format    | `pnpm lint:fix` / `pnpm format:fix`                        |

@@ -46,6 +46,22 @@ describe("getUrl", () => {
     expect(url.hostname).toBe("localhost");
   });
 
+  it("should ignore expo-origin and mobile-scheme x-url (mobile app removed)", () => {
+    const request = new Request(BASE_URL, {
+      headers: {
+        "expo-origin": "exp://192.168.1.1:8081",
+        "x-url": "turbostarter://setup/auth/join",
+      },
+    });
+    const url = getUrl({
+      request,
+      url: "http://localhost:3000/api/auth/magic-link/verify?token=abc",
+    });
+    expect(url.toString()).toBe(
+      "http://localhost:3000/api/auth/magic-link/verify?token=abc",
+    );
+  });
+
   it("should fallback to request url for web", () => {
     const request = new Request("https://web.com/current");
     const url = getUrl({ request });
