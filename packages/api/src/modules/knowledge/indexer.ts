@@ -163,6 +163,8 @@ async function assertLeaseLive(input: {
       ),
     );
   if (!held) throw new LeaseLostError("Ingestion job lease lost");
+  // The deadline may have fired while the query ran.
+  assertNotAbandoned(input.signal);
 }
 
 export async function processSourceIngestion(
