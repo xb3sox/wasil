@@ -220,10 +220,14 @@ export async function findOrCreateConversationContact(
 // Directive capture
 // ---------------------------------------------------------------------------
 
-/** What captured a lead: a chat directive, or a handoff that left details. */
+/**
+ * What captured a lead: a chat directive, a handoff that left details, or
+ * the pre-chat form.
+ */
 export type LeadCapture =
   | { by: "directive"; messageId: string }
-  | { by: "handoff" };
+  | { by: "handoff" }
+  | { by: "pre_chat" };
 
 /**
  * The one writer for a conversation's lead (chat directive, handoff with
@@ -250,7 +254,7 @@ export async function upsertConversationLead(
   const capture =
     input.capture.by === "directive"
       ? { source: "directive", messageId: input.capture.messageId }
-      : { source: "handoff" };
+      : { source: input.capture.by };
   const [locked] = await tx
     .select({ id: conversation.id })
     .from(conversation)
@@ -334,7 +338,7 @@ export async function upsertConversationLead(
       metadata:
         input.capture.by === "directive"
           ? { capturedBy: "directive", messageId: input.capture.messageId }
-          : { capturedBy: "handoff" },
+          : { capturedBy: input.capture.by },
     })
     .returning({ id: lead.id });
   if (!inserted) throw new Error("Lead could not be stored");
