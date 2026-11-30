@@ -248,6 +248,7 @@ type ActionResponse = {
     deliveredTo: string | null;
     notReached: string | null;
     repeated: boolean;
+    pending: boolean;
   } | null;
 };
 
@@ -381,6 +382,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       deliveredTo: "widget",
       notReached: null,
       repeated: false,
+      pending: false,
     });
 
     const visible = await getEnrichedConversationMessages({
@@ -437,6 +439,37 @@ describe("Issue #145: customer notices on staff actions", () => {
       .from(whatsappSendJob)
       .where(eq(whatsappSendJob.messageId, n!.id));
     expect(jobs).toHaveLength(1);
+
+    // A repeat reports the current state: queued, then failed by the worker.
+    const later = "2031-08-08T10:00:00+03:00";
+    await json(act(a.id, "reschedule", { time: later }), 200);
+    const queued = await json<ActionResponse>(
+      act(a.id, "reschedule", { time: later }),
+      200,
+    );
+    expect(queued.customerNotice).toMatchObject({
+      deliveredTo: "whatsapp",
+      repeated: true,
+      pending: true,
+    });
+    const latest = (await notices(a.conversationId)).at(-1)!;
+    await db
+      .update(message)
+      .set({
+        deliveryStatus: "failed",
+        metadata: sql`${message.metadata} || '{"deliveryError":{"code":"outside_service_window"}}'::jsonb`,
+      })
+      .where(eq(message.id, latest.id));
+    const failed = await json<ActionResponse>(
+      act(a.id, "reschedule", { time: later }),
+      200,
+    );
+    expect(failed.customerNotice).toEqual({
+      deliveredTo: null,
+      notReached: "outside_window",
+      repeated: true,
+      pending: false,
+    });
   });
 
   it("WhatsApp outside the window: the action succeeds, the notice is failed and staff are told", async () => {
@@ -450,6 +483,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       deliveredTo: null,
       notReached: "outside_window",
       repeated: false,
+      pending: false,
     });
     const [n] = await notices(a.conversationId);
     expect(n?.deliveryStatus).toBe("failed");
@@ -471,6 +505,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       deliveredTo: null,
       notReached: "outside_window",
       repeated: true,
+      pending: false,
     });
     expect(await notices(a.conversationId)).toHaveLength(1);
   });
@@ -486,6 +521,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       deliveredTo: null,
       notReached: "no_channel",
       repeated: false,
+      pending: false,
     });
     expect(await notices(unconfigured.conversationId)).toHaveLength(0);
     expect(mail.sent).toHaveLength(0);
@@ -507,6 +543,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       deliveredTo: "email",
       notReached: null,
       repeated: false,
+      pending: false,
     });
     expect(mail.sent).toEqual([
       expect.objectContaining({ to: `l-${RUN_ID}@x.test`, locale: "ar" }),
@@ -556,6 +593,7 @@ describe("Issue #145: customer notices on staff actions", () => {
       deliveredTo: "email",
       notReached: null,
       repeated: true,
+      pending: false,
     });
     expect(mail.sent).toHaveLength(2);
     expect(await notices(a.conversationId)).toHaveLength(1);
@@ -569,8 +607,16 @@ describe("Issue #145: customer notices on staff actions", () => {
         metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,emailClaimedAt}', to_jsonb(now()::text))`,
       })
       .where(eq(message.id, n!.id));
-    await json(act(a.id, "reschedule", { time }), 200);
+    const inFlight = await json<ActionResponse>(
+      act(a.id, "reschedule", { time }),
+      200,
+    );
     expect(mail.sent).toHaveLength(2);
+    expect(inFlight.customerNotice).toMatchObject({
+      deliveredTo: "email",
+      pending: true,
+      repeated: true,
+    });
   });
 
   it("widget conversations never email, even with an address and a provider", async () => {
@@ -593,6 +639,7 @@ describe("Issue #145: customer notices on staff actions", () => {
     expect(repeat.customerNotice).toMatchObject({
       deliveredTo: "widget",
       repeated: true,
+      pending: false,
     });
     expect(await notices(a.conversationId)).toHaveLength(2);
 

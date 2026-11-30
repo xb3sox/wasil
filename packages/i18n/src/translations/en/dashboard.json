@@ -1000,10 +1000,14 @@
         "email": "The customer was emailed."
       },
       "alreadyTold": "The customer was already told about this.",
+      "pending": {
+        "whatsapp": "The WhatsApp message to the customer is still being sent.",
+        "email": "The email to the customer is still being sent."
+      },
       "notReached": {
         "outside_window": "The customer was not told: the WhatsApp 24-hour window is closed. Send an approved template from the inbox.",
         "no_channel": "The customer was not told: there is no way to reach them on this channel. Let them know yourself.",
-        "send_failed": "The customer was not told: the email could not be sent. Let them know yourself."
+        "send_failed": "The customer was not told: the message could not be delivered. Let them know yourself."
       }
     }
   },

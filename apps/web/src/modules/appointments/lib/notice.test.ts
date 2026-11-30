@@ -9,6 +9,7 @@ describe("noticeFeedback", () => {
         deliveredTo: "whatsapp",
         notReached: null,
         repeated: false,
+        pending: false,
       }),
     ).toEqual({ key: "notice.deliveredTo.whatsapp", type: "success" });
     expect(
@@ -16,8 +17,20 @@ describe("noticeFeedback", () => {
         deliveredTo: "widget",
         notReached: null,
         repeated: true,
+        pending: false,
       }),
     ).toEqual({ key: "notice.alreadyTold", type: "success" });
+  });
+
+  it("says a repeated send is still in flight", () => {
+    expect(
+      noticeFeedback({
+        deliveredTo: "email",
+        notReached: null,
+        repeated: true,
+        pending: true,
+      }),
+    ).toEqual({ key: "notice.pending.email", type: "success" });
   });
 
   it("warns when the customer was not reached", () => {
@@ -26,10 +39,16 @@ describe("noticeFeedback", () => {
         deliveredTo: null,
         notReached: "outside_window",
         repeated: false,
+        pending: false,
       }),
     ).toEqual({ key: "notice.notReached.outside_window", type: "warning" });
     expect(
-      noticeFeedback({ deliveredTo: null, notReached: null, repeated: false }),
+      noticeFeedback({
+        deliveredTo: null,
+        notReached: null,
+        repeated: false,
+        pending: false,
+      }),
     ).toEqual({ key: "notice.notReached.no_channel", type: "warning" });
   });
 

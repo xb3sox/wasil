@@ -149,7 +149,7 @@ interface StoredNotice {
   language?: string;
   /** Email only: when a send was claimed (see `sendNoticeEmail`). */
   emailClaimedAt?: string;
-  outcome: Omit<AppointmentNoticeOutcome, "repeated">;
+  outcome: Pick<AppointmentNoticeOutcome, "deliveredTo" | "notReached">;
 }
 
 export interface CustomerNoticeResult {
@@ -161,7 +161,43 @@ export interface CustomerNoticeResult {
 const outcomeOf = (
   deliveredTo: AppointmentNoticeChannel | null,
   notReached: AppointmentNoticeOutcome["notReached"],
-): AppointmentNoticeOutcome => ({ deliveredTo, notReached, repeated: false });
+): AppointmentNoticeOutcome => ({
+  deliveredTo,
+  notReached,
+  repeated: false,
+  pending: false,
+});
+
+/**
+ * A repeated notice reports the stored message's CURRENT delivery state (the
+ * outbox or the email send may have failed or still be in flight since).
+ */
+function currentOutcome(
+  notice: StoredNotice,
+  row: {
+    deliveryStatus: string;
+    metadata: Record<string, unknown> | null;
+  },
+): AppointmentNoticeOutcome {
+  if (row.deliveryStatus === "failed") {
+    const code = (row.metadata?.deliveryError as { code?: unknown } | undefined)
+      ?.code;
+    return {
+      ...outcomeOf(
+        null,
+        notice.channel === "whatsapp" && code === "outside_service_window"
+          ? "outside_window"
+          : "send_failed",
+      ),
+      repeated: true,
+    };
+  }
+  return {
+    ...outcomeOf(notice.channel, null),
+    repeated: true,
+    pending: row.deliveryStatus === "pending",
+  };
+}
 
 export async function notifyCustomerOfAppointment(
   tx: AuditTx,
@@ -219,7 +255,11 @@ export async function notifyCustomerOfAppointment(
         : null;
       if (to) {
         return {
-          outcome: { ...outcomeOf("email", null), repeated: true },
+          outcome: {
+            ...outcomeOf("email", null),
+            repeated: true,
+            pending: true,
+          },
           afterCommit: async () => ({
             ...(await sendNoticeEmail({
               messageId: latest.id,
@@ -232,7 +272,7 @@ export async function notifyCustomerOfAppointment(
         };
       }
     }
-    return { outcome: { ...previous.outcome, repeated: true } };
+    return { outcome: currentOutcome(previous, latest) };
   }
 
   const [conv] = await tx
@@ -429,9 +469,13 @@ async function sendNoticeEmail(input: {
       .from(message)
       .where(eq(message.id, input.messageId))
       .limit(1);
-    return current?.deliveryStatus === "failed"
-      ? outcomeOf(null, "send_failed")
-      : outcomeOf("email", null);
+    if (current?.deliveryStatus === "failed") {
+      return outcomeOf(null, "send_failed");
+    }
+    return {
+      ...outcomeOf("email", null),
+      pending: current?.deliveryStatus === "pending",
+    };
   }
   try {
     await sendEmail({

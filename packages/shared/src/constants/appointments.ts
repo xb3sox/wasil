@@ -55,4 +55,6 @@ export interface AppointmentNoticeOutcome {
   notReached: AppointmentNoticeNotReached | null;
   /** The same notice was already sent for this status and time. */
   repeated: boolean;
+  /** Stored and queued, not yet confirmed sent (a repeat while in flight). */
+  pending: boolean;
 }

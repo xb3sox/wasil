@@ -6,6 +6,8 @@ import type {
 
 export type NoticeFeedbackKey =
   | "notice.alreadyTold"
+  | "notice.pending.whatsapp"
+  | "notice.pending.email"
   | `notice.deliveredTo.${AppointmentNoticeChannel}`
   | `notice.notReached.${AppointmentNoticeNotReached}`;
 
@@ -19,6 +21,13 @@ export function noticeFeedback(outcome: AppointmentNoticeOutcome | null): {
   type: "success" | "warning";
 } | null {
   if (!outcome) return null;
+  if (
+    outcome.pending &&
+    outcome.deliveredTo &&
+    outcome.deliveredTo !== "widget"
+  ) {
+    return { key: `notice.pending.${outcome.deliveredTo}`, type: "success" };
+  }
   if (outcome.deliveredTo) {
     return {
       key: outcome.repeated
