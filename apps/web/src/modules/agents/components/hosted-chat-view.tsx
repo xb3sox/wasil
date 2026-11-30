@@ -519,7 +519,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
                               {isUser ? (
                                 text
                               ) : (
-                                <SafeMarkdown>{text}</SafeMarkdown>
+                                <SafeMarkdown streaming>{text}</SafeMarkdown>
                               )}
                             </BubbleContent>
                           </Bubble>

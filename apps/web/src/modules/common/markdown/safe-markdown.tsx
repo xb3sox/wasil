@@ -66,7 +66,24 @@ function NoImage({ alt }: ComponentProps<"img"> & { node?: unknown }) {
   return alt ? <span>{alt}</span> : null;
 }
 
-const COMPONENTS: Components = { a: SafeLink, img: NoImage };
+/** Streamdown's header cell is physically left-aligned; follow the text direction. */
+function HeaderCell({
+  node: _node,
+  className,
+  ...props
+}: ComponentProps<"th"> & { node?: unknown }) {
+  return (
+    <th
+      {...props}
+      className={cn(
+        "px-4 py-2 text-start text-sm font-semibold whitespace-nowrap",
+        className,
+      )}
+    />
+  );
+}
+
+const COMPONENTS: Components = { a: SafeLink, img: NoImage, th: HeaderCell };
 
 /**
  * The only way to render untrusted markdown (model replies, knowledge
@@ -75,14 +92,20 @@ const COMPONENTS: Components = { a: SafeLink, img: NoImage };
 export function SafeMarkdown({
   children,
   className,
+  streaming = false,
 }: {
   children: string;
   className?: string;
+  /** Live model output: hide half-typed syntax. Saved messages show every character. */
+  streaming?: boolean;
 }) {
   return (
     <div dir="auto" className={cn("typeset typeset-chat", className)}>
       <Streamdown
         dir="auto"
+        parseIncompleteMarkdown={streaming}
+        // Copy/download controls carry untranslated labels; plain text is enough here.
+        controls={false}
         rehypePlugins={REHYPE_PLUGINS}
         remarkPlugins={REMARK_PLUGINS}
         components={COMPONENTS}

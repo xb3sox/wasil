@@ -339,7 +339,7 @@ export function PlaygroundView({
                               {isUser ? (
                                 <span dir="auto">{text}</span>
                               ) : (
-                                <SafeMarkdown>{text}</SafeMarkdown>
+                                <SafeMarkdown streaming>{text}</SafeMarkdown>
                               )}
                             </BubbleContent>
                           </Bubble>
