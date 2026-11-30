@@ -56,8 +56,11 @@ export const ingestionJobStatusEnum = pgEnum("ingestion_job_status", [
  * updatedAt and a failed job's completedAt are compared to tell whether a
  * failed refresh is still the source's latest outcome, so both come from this
  * one clock, never from the clocks of different API and worker machines.
+ * clock_timestamp() is the time of the write itself, not of the start of its
+ * transaction (now()), so a write that lands later is never stamped earlier.
  */
-export const dbClockUtc = (): SQL => sql`(now() AT TIME ZONE 'utc')`;
+export const dbClockUtc = (): SQL =>
+  sql`(clock_timestamp() AT TIME ZONE 'utc')`;
 
 export const dataSource = pgTable(
   "data_source",

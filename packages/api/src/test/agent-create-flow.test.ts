@@ -897,6 +897,18 @@ describe("URL-first agent creation API", () => {
       totalChunks: 0,
       refreshFailed: false,
     });
+
+    // Even if the purge's write were stamped before the failed run ended
+    // (transaction ordering), an empty source is never flagged.
+    await db
+      .update(dataSource)
+      .set({ updatedAt: new Date(0) })
+      .where(eq(dataSource.id, queued.sourceId));
+    expect(await list()).toEqual({
+      status: "ready",
+      totalChunks: 0,
+      refreshFailed: false,
+    });
   });
 
   it("retries a failed website reading with backoff and keeps the reason of the last failure", async () => {

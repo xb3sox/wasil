@@ -101,14 +101,17 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * A ready source whose latest run failed, and that nothing has changed since
  * (a purge, an edit, any write): it still serves its previous reading, and
  * the person should know. A failed run of a ready source never writes the
- * source row, so any later write moves updatedAt past the run's end.
+ * source row, so any later write moves updatedAt past the run's end. A source
+ * with no chunks serves nothing, so it is never flagged (the warning says the
+ * agent still answers from the previous reading).
  */
 export function isRefreshFailed(
-  source: { status: string; updatedAt: Date },
+  source: { status: string; updatedAt: Date; totalChunks: number },
   job: { status: string; completedAt: Date | null } | undefined,
 ): boolean {
   return (
     source.status === "ready" &&
+    source.totalChunks > 0 &&
     job?.status === "failed" &&
     job.completedAt !== null &&
     job.completedAt.getTime() >= source.updatedAt.getTime()
