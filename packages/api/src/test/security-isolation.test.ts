@@ -8,6 +8,7 @@ import {
   allowedDomain,
   conversation,
   dataSource,
+  message,
   organization,
   user,
 } from "@workspace/db/schema";
@@ -15,9 +16,16 @@ import { db } from "@workspace/db/server";
 import { generateId } from "@workspace/shared/utils";
 
 import { appRouter } from "../index";
+import {
+  estimateChatPromptTokens,
+  estimatePromptTokens,
+  fitPromptBudget,
+  PUBLIC_PROMPT_TOKEN_BUDGET,
+} from "../modules/chat/prompt-budget";
 import { buildGroundedSystemPrompt } from "../modules/chat/prompt-builder";
 import { createGroundingRefusalGuard } from "../modules/chat/refusal-guard";
 import {
+  createVisitorToken,
   executeGroundedChatTurn,
   PUBLIC_MESSAGE_MAX_CHARS,
 } from "../modules/chat/service";
@@ -53,6 +61,11 @@ const RUN_ID = crypto.randomUUID().slice(0, 8);
 
 const createdOrgIds: string[] = [];
 const createdUserIds: string[] = [];
+
+/** Issue #147 fixtures: ranked chunks and a system prompt built from them. */
+const chunk = (n: number) => ({ n, text: `CHUNK_${n}_${"c".repeat(600)}` });
+const buildSystem = (chunks: Array<{ n: number; text: string }>) =>
+  `RULES ${"r".repeat(300)}\n${chunks.map((c) => c.text).join("\n")}`;
 
 describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
   let orgAId = "";
@@ -423,6 +436,149 @@ describe("P1-12: Cross-Tenant Isolation, Prompt Breakout & SSRF Guards", () => {
     expect(gatewayCalls.length).toBe(callsBefore + 2);
     expect(lastCall()).toEqual(playgroundHistory);
   }, 30_000);
+
+  it("issue #147: public chat prompts fit the token budget; the playground is unchanged", async () => {
+    const question =
+      "Titanium plan includes a quarterly security review with a named engineer?";
+    const [foundAgent] = await db
+      .select()
+      .from(agent)
+      .where(eq(agent.id, agentA1Id))
+      .limit(1);
+    if (!foundAgent) throw new Error("Expected agent A1");
+
+    // 20 stored turns of ~500 estimated tokens each: ~10k tokens of history.
+    const visitorId = `vis_budget_${RUN_ID}`;
+    const [conv] = await db
+      .insert(conversation)
+      .values({
+        workspaceId: orgAId,
+        agentId: agentA1Id,
+        visitorId,
+        channel: "widget",
+        status: "active",
+      })
+      .returning();
+    if (!conv) throw new Error("conversation not seeded");
+    const turns = Array.from({ length: 20 }, (_, i) => ({
+      role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+      content: `TURN_${i}_${"x".repeat(1500)}`,
+    }));
+    const base = Date.now() - 60_000;
+    await db.insert(message).values(
+      turns.map((t, i) => ({
+        conversationId: conv.id,
+        senderType:
+          t.role === "user" ? ("visitor" as const) : ("agent" as const),
+        content: t.content,
+        createdAt: new Date(base + i * 1000),
+      })),
+    );
+
+    const callsBefore = gatewayCalls.length;
+    const publicRes = await executeGroundedChatTurn({
+      foundAgent,
+      workspaceId: orgAId,
+      visitorId,
+      visitorToken: createVisitorToken(agentA1Id, conv.id, visitorId),
+      requireVisitorToken: true,
+      channel: "widget",
+      conversationId: conv.id,
+      messages: [{ role: "user", content: question }],
+    });
+    expect(publicRes.status).toBe(200);
+    expect(publicRes.headers.get("X-Refusal")).toBeNull();
+    await publicRes.text();
+    expect(gatewayCalls.length).toBe(callsBefore + 1);
+    const sent = gatewayCalls.at(-1)!;
+    // Under budget, all parts counted; the new message is last and intact.
+    expect(
+      estimateChatPromptTokens(sent.systemInstructions, sent.messages),
+    ).toBeLessThanOrEqual(PUBLIC_PROMPT_TOKEN_BUDGET);
+    expect(sent.messages.at(-1)).toEqual({ role: "user", content: question });
+    // History trimmed by age: what is kept is the most recent suffix.
+    const kept = sent.messages.slice(0, -1);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(turns.length);
+    expect(kept).toEqual(turns.slice(-kept.length));
+    // The context still reaches the model.
+    expect(sent.systemInstructions).toContain('<source index="1"');
+
+    // Playground: the same oversized history is sent as is.
+    const playgroundMessages = [
+      ...turns,
+      { role: "user" as const, content: question },
+    ];
+    const playgroundRes = await executeGroundedChatTurn({
+      foundAgent,
+      workspaceId: orgAId,
+      visitorId: `vis_budget_pg_${RUN_ID}`,
+      channel: "playground",
+      messages: playgroundMessages,
+    });
+    expect(playgroundRes.status).toBe(200);
+    await playgroundRes.text();
+    expect(gatewayCalls.length).toBe(callsBefore + 2);
+    expect(gatewayCalls.at(-1)!.messages).toEqual(playgroundMessages);
+    expect(
+      estimateChatPromptTokens(
+        gatewayCalls.at(-1)!.systemInstructions,
+        gatewayCalls.at(-1)!.messages,
+      ),
+    ).toBeGreaterThan(PUBLIC_PROMPT_TOKEN_BUDGET);
+  }, 30_000);
+
+  it("issue #147: the budget trims chunks by rank and history by age, never the new message", () => {
+    const history = Array.from({ length: 6 }, (_, i) => ({
+      role: "user" as const,
+      content: `H${i}_${"h".repeat(600)}`,
+    }));
+    const fitted = fitPromptBudget({
+      budget: 900,
+      buildSystem,
+      chunks: [chunk(1), chunk(2), chunk(3), chunk(4)],
+      history,
+      newMessage: "NEW",
+    });
+    expect(fitted).not.toBeNull();
+    // Oldest history goes first (down to the last exchange), then the
+    // lowest-ranked chunks; the best chunk and the latest turns stay.
+    expect(fitted!.history).toEqual(history.slice(-2));
+    expect(fitted!.chunks.map((c) => c.n)).toEqual([1]);
+    expect(
+      estimateChatPromptTokens(fitted!.system, [
+        ...fitted!.history,
+        { content: "NEW" },
+      ]),
+    ).toBeLessThanOrEqual(900);
+
+    // Under the budget: nothing is trimmed.
+    const roomy = fitPromptBudget({
+      budget: 100_000,
+      buildSystem,
+      chunks: [chunk(1), chunk(2)],
+      history,
+      newMessage: "NEW",
+    });
+    expect(roomy!.history).toEqual(history);
+    expect(roomy!.chunks).toHaveLength(2);
+
+    // System prompt + new message alone over the budget: refused, not cut.
+    expect(
+      fitPromptBudget({
+        budget: 50,
+        buildSystem,
+        chunks: [chunk(1)],
+        history,
+        newMessage: "N".repeat(400),
+      }),
+    ).toBeNull();
+
+    // Arabic counts higher than English per character (no undercount).
+    expect(estimatePromptTokens("ا".repeat(300))).toBeGreaterThan(
+      estimatePromptTokens("a".repeat(300)),
+    );
+  });
 
   it("blocks SSRF private/metadata URLs and preserves cloned chunks when original duplicate source is deleted", async () => {
     await expect(

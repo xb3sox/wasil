@@ -22,6 +22,7 @@ import {
   isBlankReply,
   scrubDirectives,
 } from "./directives";
+import { estimateChatPromptTokens } from "./prompt-budget";
 
 import type {
   GenerationMetrics,
@@ -565,6 +566,11 @@ export const REWRITE_TIMEOUT_MS = 2000;
 export async function rewriteMultiTurnQuery(input: {
   history: Array<{ role: "user" | "assistant"; content: string }>;
   latestQuery: string;
+  /**
+   * Public chat: the prompt token budget. The oldest context lines are
+   * dropped to fit; without room for any, the query is used as is.
+   */
+  tokenBudget?: number;
   onUsage?: (usage: {
     model: string;
     status: "completed" | "aborted" | "errored";
@@ -589,10 +595,23 @@ export async function rewriteMultiTurnQuery(input: {
   const modelName = aiConfig.utilityModel;
   const system =
     "Rewrite the follow-up user question into a standalone search query using the conversation context. Output only the rewritten query.";
-  const prompt = `Context:\n${input.history
+  const buildPrompt = (lines: string[]) =>
+    `Context:\n${lines.join("\n")}\n\nFollow-up: ${input.latestQuery}`;
+  let contextLines = input.history
     .slice(-4)
-    .map((m) => `${m.role}: ${m.content}`)
-    .join("\n")}\n\nFollow-up: ${input.latestQuery}`;
+    .map((m) => `${m.role}: ${m.content}`);
+  if (input.tokenBudget !== undefined) {
+    const budget = input.tokenBudget;
+    const fits = () =>
+      estimateChatPromptTokens(system, [
+        { content: buildPrompt(contextLines) },
+      ]) <= budget;
+    while (contextLines.length > 0 && !fits()) {
+      contextLines = contextLines.slice(1);
+    }
+    if (contextLines.length === 0) return input.latestQuery;
+  }
+  const prompt = buildPrompt(contextLines);
   const timeout = AbortSignal.timeout(REWRITE_TIMEOUT_MS);
   let rewritten = input.latestQuery;
   let usage: {
