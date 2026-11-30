@@ -68,6 +68,11 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
 export interface StreamGenerationOutput {
   toUIMessageStreamResponse: () => Response;
   textStream: AsyncIterable<string>;
+  /**
+   * Resolves once the generation ends, on every path (finished, aborted,
+   * errored), before onFinish / onIncomplete complete. The generation only
+   * runs while a projection (response body or `textStream`) is read.
+   */
   getMetrics: () => Promise<GenerationMetrics>;
 }
 

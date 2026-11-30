@@ -1468,6 +1468,22 @@ export async function executeGroundedChatTurn(input: {
         ttftMs,
       }) => {
         stopWatching();
+        // Spend first: the tokens were consumed even if storing the reply
+        // below fails.
+        const estimatedCostUsd = gateway.calculateCost(
+          modelName,
+          promptTokens,
+          completionTokens,
+        );
+        await db.insert(aiCostEvent).values({
+          workspaceId: input.workspaceId,
+          agentId: input.foundAgent.id,
+          model: modelName,
+          promptTokens,
+          completionTokens,
+          estimatedCostUsd: estimatedCostUsd.toFixed(6),
+        });
+
         // `text` is the raw model output. The stored message is exactly what
         // the visitor was streamed (directives stripped; the acknowledgement
         // for a directive-only reply included, issue #200); what the
@@ -1495,7 +1511,7 @@ export async function executeGroundedChatTurn(input: {
 
         // A takeover/escalation/close that committed while this reply was
         // generating wins: the reply is discarded, never stored as an AI turn.
-        // Spend is still recorded below - the tokens were consumed.
+        // Spend was already recorded above - the tokens were consumed.
         await withAiTurnGuard(aiTurn, async (tx) => {
           const [savedMsg] = await tx
             .insert(message)
@@ -1550,21 +1566,6 @@ export async function executeGroundedChatTurn(input: {
               await tx.insert(messageSource).values(sourceRows);
             }
           }
-        });
-
-        const estimatedCostUsd = gateway.calculateCost(
-          modelName,
-          promptTokens,
-          completionTokens,
-        );
-
-        await db.insert(aiCostEvent).values({
-          workspaceId: input.workspaceId,
-          agentId: input.foundAgent.id,
-          model: modelName,
-          promptTokens,
-          completionTokens,
-          estimatedCostUsd: estimatedCostUsd.toFixed(6),
         });
 
         dispatchSpanNonBlocking(traceProvider, {

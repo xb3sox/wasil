@@ -5,7 +5,15 @@
  * response body. No real provider: a mock model streams slowly.
  */
 import { MockLanguageModelV4 } from "ai/test";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { and, eq } from "@workspace/db";
 import { agent, aiCostEvent, organization } from "@workspace/db/schema";
@@ -34,6 +42,8 @@ const spy = vi.hoisted(() => ({
    * aborted). null: the slow streaming chat model.
    */
   rewrite: null as "hang" | "answer" | null,
+  /** The chat turn's reply transaction throws (directive side effects). */
+  failReplyStore: false,
   /** Abort signal the mock model saw on its last call. */
   lastSignal: undefined as AbortSignal | undefined,
 }));
@@ -129,6 +139,20 @@ vi.mock("../modules/ai/provider", async (importOriginal) => {
   };
 });
 
+vi.mock("../modules/chat/directive-actions", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/chat/directive-actions")>();
+  return {
+    ...actual,
+    applyChatDirectives: async (
+      ...args: Parameters<typeof actual.applyChatDirectives>
+    ) => {
+      if (spy.failReplyStore) throw new Error("reply store failed");
+      return actual.applyChatDirectives(...args);
+    },
+  };
+});
+
 vi.mock("../modules/retrieval/retrieval-service", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -165,22 +189,29 @@ const baseInput = (
   ...extra,
 });
 
-/** Reads the response body; aborts / cancels after `stopAfter` chunks. */
+/**
+ * Reads the response body to the end; runs `stopAfter.action` after that
+ * many chunks. Returns the decoded body and the read error, if any (an
+ * aborted / errored stream may end the read with one).
+ */
 async function drain(
   res: Response,
-  stopAfter?: { chunks: number; action: () => void | Promise<void> },
-): Promise<void> {
+  stopAfter?: { chunks: number; action: () => void },
+): Promise<{ text: string; error?: unknown }> {
   const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
   let n = 0;
   try {
     for (;;) {
-      const { done } = await reader.read();
-      if (done) return;
+      const { done, value } = await reader.read();
+      if (done) return { text };
+      text += decoder.decode(value, { stream: true });
       n++;
-      if (stopAfter && n === stopAfter.chunks) await stopAfter.action();
+      if (stopAfter && n === stopAfter.chunks) stopAfter.action();
     }
-  } catch {
-    // Aborted / errored streams end the read with an error.
+  } catch (error) {
+    return { text, error };
   }
 }
 
@@ -204,11 +235,57 @@ describe("live gateway settles and meters every exit path", () => {
     const out = await createVercelModelGateway(() => slowModel()).streamText(
       baseInput({ onFinish, onIncomplete }),
     );
-    await drain(out.toUIMessageStreamResponse());
+    const body = await drain(out.toUIMessageStreamResponse());
+    expect(body.error).toBeUndefined();
+    expect(body.text).toContain("w5");
     const metrics = await withTimeout(out.getMetrics());
     expect(metrics).toMatchObject({ promptTokens: 10, completionTokens: 5 });
     expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish).toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringContaining("w5") }),
+    );
     expect(onIncomplete).not.toHaveBeenCalled();
+  });
+
+  it("textStream projection (agents, benchmarks): finishes and settles", async () => {
+    const onFinish = vi.fn<OnFinish>(async () => {});
+    const out = await createVercelModelGateway(() => slowModel()).streamText(
+      baseInput({ onFinish }),
+    );
+    let text = "";
+    for await (const delta of out.textStream) text += delta;
+    expect(text).toBe("w0 w1 w2 w3 w4 w5 ");
+    await expect(withTimeout(out.getMetrics())).resolves.toMatchObject({
+      promptTokens: 10,
+      completionTokens: 5,
+    });
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it("textStream projection: a provider failure settles as errored", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() =>
+      slowModel("throw"),
+    ).streamText(baseInput({ onIncomplete }));
+    await expect(
+      (async () => {
+        for await (const _ of out.textStream) void _;
+      })(),
+    ).rejects.toThrow("provider stream broke");
+    await withTimeout(out.getMetrics());
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "errored" }),
+    );
+  });
+
+  it("a stalled onFinish does not hold getMetrics", async () => {
+    const out = await createVercelModelGateway(() => slowModel()).streamText(
+      baseInput({ onFinish: () => new Promise<void>(() => {}) }),
+    );
+    void drain(out.toUIMessageStreamResponse());
+    await expect(withTimeout(out.getMetrics())).resolves.toMatchObject({
+      promptTokens: 10,
+    });
   });
 
   it("aborted mid-stream: estimated usage with status aborted", async () => {
@@ -336,17 +413,13 @@ describe("query rewrite", () => {
   });
 });
 
-describe("chat turn aborted mid-stream", () => {
+describe("chat turn metering (real Postgres)", () => {
   const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
   const orgId = `org_meter_${run}`;
   const agentId = `agt_meter_${run}`;
+  let foundAgent: typeof agent.$inferSelect;
 
-  afterAll(async () => {
-    spy.live = false;
-    await db.delete(organization).where(eq(organization.id, orgId));
-  });
-
-  it("writes an ai_cost_event with status aborted", async () => {
+  beforeAll(async () => {
     await db.insert(organization).values({
       id: orgId,
       name: `Metering ${run}`,
@@ -360,24 +433,29 @@ describe("chat turn aborted mid-stream", () => {
       slug: `metering-${run}`,
       status: "active",
     });
-    const [foundAgent] = await db
-      .select()
-      .from(agent)
-      .where(eq(agent.id, agentId));
-    if (!foundAgent) throw new Error("agent not seeded");
+    const [row] = await db.select().from(agent).where(eq(agent.id, agentId));
+    if (!row) throw new Error("agent not seeded");
+    foundAgent = row;
+  });
 
-    spy.live = true;
-    const ac = new AbortController();
-    const res = await executeGroundedChatTurn({
+  afterAll(async () => {
+    spy.live = false;
+    spy.failReplyStore = false;
+    await db.delete(organization).where(eq(organization.id, orgId));
+  });
+
+  const turn = (abortSignal?: AbortSignal) =>
+    executeGroundedChatTurn({
       foundAgent,
       workspaceId: orgId,
       visitorId: "vis_meter",
       channel: "playground",
       messages: [{ role: "user", content: "When are you open?" }],
-      abortSignal: ac.signal,
+      abortSignal,
     });
-    await drain(res, { chunks: 3, action: () => ac.abort() });
 
+  /** Polls for this agent's cost rows with `status` (written after the stream). */
+  async function costRows(status: "completed" | "aborted") {
     let rows: Array<typeof aiCostEvent.$inferSelect> = [];
     for (let i = 0; i < 50 && rows.length === 0; i++) {
       rows = await db
@@ -387,13 +465,37 @@ describe("chat turn aborted mid-stream", () => {
           and(
             eq(aiCostEvent.workspaceId, orgId),
             eq(aiCostEvent.agentId, agentId),
+            eq(aiCostEvent.status, status),
           ),
         );
       if (rows.length === 0) await new Promise((r) => setTimeout(r, 50));
     }
+    return rows;
+  }
+
+  it("aborted mid-stream: an ai_cost_event with status aborted", async () => {
+    spy.live = true;
+    const ac = new AbortController();
+    await drain(await turn(ac.signal), {
+      chunks: 3,
+      action: () => ac.abort(),
+    });
+    const rows = await costRows("aborted");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: "aborted" });
     expect(rows[0]!.promptTokens).toBeGreaterThan(0);
     expect(Number(rows[0]!.estimatedCostUsd)).toBeGreaterThan(0);
+  }, 30_000);
+
+  it("completed: spend is recorded even when storing the reply fails", async () => {
+    spy.live = true;
+    spy.failReplyStore = true;
+    try {
+      await drain(await turn());
+      const rows = await costRows("completed");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ promptTokens: 10, completionTokens: 5 });
+    } finally {
+      spy.failReplyStore = false;
+    }
   }, 30_000);
 });

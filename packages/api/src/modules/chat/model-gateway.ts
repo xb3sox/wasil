@@ -287,7 +287,8 @@ export function createVercelModelGateway(
         : cancelled.signal;
 
       // Every exit path (finish, abort, error, broken stream) settles once:
-      // usage is reported and getMetrics() resolves.
+      // getMetrics() resolves (before the caller's callback, so a slow or
+      // failing callback cannot hold it), then usage is reported.
       let settled = false;
       const settle = async (
         status: "completed" | "aborted" | "errored",
@@ -295,47 +296,44 @@ export function createVercelModelGateway(
       ) => {
         if (settled) return;
         settled = true;
-        try {
-          const durationMs = Date.now() - start;
-          const promptTokens =
-            usage?.promptTokens ??
-            estimateTokens(
-              [
-                parsed.systemInstructions,
-                ...parsed.messages.map((m) => m.content),
-              ].join("\n"),
-            );
-          const completionTokens =
-            usage?.completionTokens ?? estimateTokens(rawText);
-          metrics = {
+        const durationMs = Date.now() - start;
+        const promptTokens =
+          usage?.promptTokens ??
+          estimateTokens(
+            [
+              parsed.systemInstructions,
+              ...parsed.messages.map((m) => m.content),
+            ].join("\n"),
+          );
+        const completionTokens =
+          usage?.completionTokens ?? estimateTokens(rawText);
+        metrics = {
+          promptTokens,
+          completionTokens,
+          estimatedCostUsd: calculateCost(
+            parsed.model,
             promptTokens,
             completionTokens,
-            estimatedCostUsd: calculateCost(
-              parsed.model,
-              promptTokens,
-              completionTokens,
-            ),
-            latencyMs: durationMs,
-          };
-          if (status === "completed") {
-            await input.onFinish?.({
-              text: rawText,
-              visibleText,
-              promptTokens,
-              completionTokens,
-              durationMs,
-              ttftMs: firstChunkMs ?? durationMs,
-            });
-          } else {
-            await input.onIncomplete?.({
-              status,
-              promptTokens,
-              completionTokens,
-              durationMs,
-            });
-          }
-        } finally {
-          resolveDone();
+          ),
+          latencyMs: durationMs,
+        };
+        resolveDone();
+        if (status === "completed") {
+          await input.onFinish?.({
+            text: rawText,
+            visibleText,
+            promptTokens,
+            completionTokens,
+            durationMs,
+            ttftMs: firstChunkMs ?? durationMs,
+          });
+        } else {
+          await input.onIncomplete?.({
+            status,
+            promptTokens,
+            completionTokens,
+            durationMs,
+          });
         }
       };
       const settleIncomplete = (status: "aborted" | "errored") => {
@@ -588,15 +586,20 @@ export async function rewriteMultiTurnQuery(input: {
     };
   }
   if (input.onUsage && (usage.promptTokens > 0 || usage.completionTokens > 0)) {
-    await input.onUsage({
-      model: modelName,
-      ...usage,
-      estimatedCostUsd: calculateModelCostUsd(
-        modelName,
-        usage.promptTokens,
-        usage.completionTokens,
-      ),
-    });
+    // A failed usage write is logged; it never fails the visitor's turn.
+    await input
+      .onUsage({
+        model: modelName,
+        ...usage,
+        estimatedCostUsd: calculateModelCostUsd(
+          modelName,
+          usage.promptTokens,
+          usage.completionTokens,
+        ),
+      })
+      .catch((error: unknown) => {
+        logger.error({ error }, "Recording query-rewrite usage failed");
+      });
   }
   return rewritten;
 }
