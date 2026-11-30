@@ -32,6 +32,7 @@ import {
   evaluateBusinessHours,
   executeConversationEscalation,
   executeGroundedChatTurn,
+  requestWaitUntil,
   getEnrichedConversationMessages,
   messageFeedbackInputSchema,
   publicIncomingMessageSchema,
@@ -526,6 +527,7 @@ export const widgetRouter = new Hono()
         attachmentIds: body.attachmentIds,
         messages: body.messages,
         abortSignal: c.req.raw.signal,
+        waitUntil: requestWaitUntil(c),
         locale: c.var.locale,
         onVisitorMessageStored: (id) => {
           visitorMessageId = id;

@@ -151,6 +151,21 @@ export interface EnrichedMessageAttachment {
   downloadUrl: string;
 }
 
+/**
+ * The runtime's `waitUntil` for work that outlives the response (usage of a
+ * disconnected stream); undefined where the runtime has none (plain Node).
+ */
+export function requestWaitUntil(c: {
+  executionCtx: { waitUntil: (task: Promise<unknown>) => void };
+}): ((task: Promise<unknown>) => void) | undefined {
+  try {
+    const ctx = c.executionCtx;
+    return (task) => ctx.waitUntil(task);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function assertAgentInWorkspace(
   workspaceId: string,
   agentId: string,
@@ -748,6 +763,8 @@ export async function executeGroundedChatTurn(input: {
   minScoreThreshold?: number;
   messages: Array<z.infer<typeof incomingMessageSchema>>;
   abortSignal?: AbortSignal;
+  /** The request's `waitUntil` (see `requestWaitUntil`). */
+  waitUntil?: (task: Promise<unknown>) => void;
   currentTime?: Date;
   /** Locale for the localized "a teammate will reply" notice. */
   locale?: string;
@@ -1417,6 +1434,7 @@ export async function executeGroundedChatTurn(input: {
         },
       ],
       abortSignal: generationSignal,
+      waitUntil: input.waitUntil,
       resolveReply,
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's

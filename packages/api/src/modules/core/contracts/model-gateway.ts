@@ -57,6 +57,11 @@ export interface StreamGenerationInput extends StreamGenerationInputBase {
    * what it processed, so usage is estimated from the prompt and the text
    * generated so far. At most one of onFinish / onIncomplete runs.
    */
+  /**
+   * Keeps post-response work alive (the runtime's `waitUntil`): an aborted
+   * stream's usage write runs after the response has ended.
+   */
+  waitUntil?: (task: Promise<unknown>) => void;
   onIncomplete?: (usage: {
     status: "aborted" | "errored";
     promptTokens: number;

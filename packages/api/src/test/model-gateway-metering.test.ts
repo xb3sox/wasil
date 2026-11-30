@@ -24,7 +24,10 @@ import {
   REWRITE_TIMEOUT_MS,
   rewriteMultiTurnQuery,
 } from "../modules/chat/model-gateway";
-import { executeGroundedChatTurn } from "../modules/chat/service";
+import {
+  executeGroundedChatTurn,
+  requestWaitUntil,
+} from "../modules/chat/service";
 
 import type { StreamGenerationInput } from "../modules/core/contracts";
 
@@ -292,8 +295,9 @@ describe("live gateway settles and meters every exit path", () => {
     const ac = new AbortController();
     const onFinish = vi.fn<OnFinish>(async () => {});
     const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const waitUntil = vi.fn<(task: Promise<unknown>) => void>();
     const out = await createVercelModelGateway(() => slowModel()).streamText(
-      baseInput({ abortSignal: ac.signal, onFinish, onIncomplete }),
+      baseInput({ abortSignal: ac.signal, onFinish, onIncomplete, waitUntil }),
     );
     await drain(out.toUIMessageStreamResponse(), {
       chunks: 4,
@@ -309,6 +313,9 @@ describe("live gateway settles and meters every exit path", () => {
         promptTokens: 103,
       }),
     );
+    // The usage write outlives the response: handed to the runtime.
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    await expect(waitUntil.mock.calls[0]![0]).resolves.toBeUndefined();
     expect(metrics.promptTokens).toBe(103);
     expect(metrics.completionTokens).toBeGreaterThan(0);
     expect(metrics.estimatedCostUsd).toBeGreaterThan(0);
@@ -361,6 +368,21 @@ describe("live gateway settles and meters every exit path", () => {
     await expect(withTimeout(out.getMetrics())).resolves.toMatchObject({
       promptTokens: 10,
     });
+  });
+});
+
+describe("requestWaitUntil", () => {
+  it("uses the runtime's waitUntil, and is undefined without one (Node)", () => {
+    const waitUntil = vi.fn<(task: Promise<unknown>) => void>();
+    const task = Promise.resolve();
+    requestWaitUntil({ executionCtx: { waitUntil } })?.(task);
+    expect(waitUntil).toHaveBeenCalledWith(task);
+    const node = {
+      get executionCtx(): { waitUntil: typeof waitUntil } {
+        throw new Error("This context has no ExecutionContext");
+      },
+    };
+    expect(requestWaitUntil(node)).toBeUndefined();
   });
 });
 

@@ -337,9 +337,10 @@ export function createVercelModelGateway(
         }
       };
       const settleIncomplete = (status: "aborted" | "errored") => {
-        settle(status).catch((error: unknown) => {
+        const task = settle(status).catch((error: unknown) => {
           logger.error({ error, status }, "Recording incomplete usage failed");
         });
+        input.waitUntil?.(task);
       };
 
       const result = streamText({
