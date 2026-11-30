@@ -19,6 +19,7 @@ const toItem = (
     href: entry.href(paths),
     icon: <Icon />,
     exact: entry.exact,
+    badge: entry.badge,
     menu: entry.children
       ? [{ items: entry.children.map((child) => toItem(child, paths)) }]
       : undefined,

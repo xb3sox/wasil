@@ -22,14 +22,53 @@ import {
 import { Sidebar } from "@workspace/ui-web/sidebar";
 
 import { TurboLink } from "~/modules/common/turbo-link";
+import {
+  NavBadgePill,
+  useNavBadge,
+} from "~/modules/inbox/components/nav-badge";
 import { AccountSwitcher } from "~/modules/organization/account-switcher";
 import { UserNavigation } from "~/modules/user/user-navigation";
 
 import { useMenu } from "./use-menu";
 
-import type { Menu } from "./types";
+import type { Item, Menu } from "./types";
 import type { User } from "@workspace/auth";
 import type { AccountSwitcherOrganization } from "~/modules/organization/account-switcher";
+
+/** One nav link; a live badge (if any) also becomes its accessible name. */
+const NavMenuItem = ({
+  item,
+  title,
+  buttonProps,
+  organizationId,
+}: {
+  item: Item;
+  title: string;
+  buttonProps: React.ComponentProps<typeof SidebarMenuButton>;
+  organizationId: string | undefined;
+}) => {
+  const badge = useNavBadge(item.badge, organizationId);
+
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        {...buttonProps}
+        aria-label={badge?.label}
+        render={<TurboLink href={item.href} />}
+      >
+        {item.icon}
+        <span>{title}</span>
+        {badge && <NavBadgePill text={badge.text} />}
+        {item.menu && (
+          <Icons.ChevronRight
+            aria-hidden
+            className="ms-auto size-4 rtl:-scale-x-100"
+          />
+        )}
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+};
 
 interface DashboardSidebarProps {
   readonly header?: React.ReactNode;
@@ -150,21 +189,13 @@ export const DashboardSidebar = memo<DashboardSidebarProps>(
                           };
 
                           return (
-                            <SidebarMenuItem key={item.href}>
-                              <SidebarMenuButton
-                                {...props}
-                                render={<TurboLink href={item.href} />}
-                              >
-                                {item.icon}
-                                <span>{title}</span>
-                                {item.menu && (
-                                  <Icons.ChevronRight
-                                    aria-hidden
-                                    className="ms-auto size-4 rtl:-scale-x-100"
-                                  />
-                                )}
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
+                            <NavMenuItem
+                              key={item.href}
+                              item={item}
+                              title={title}
+                              buttonProps={props}
+                              organizationId={organization?.id}
+                            />
                           );
                         })}
                       </SidebarMenu>
