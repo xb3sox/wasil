@@ -455,6 +455,33 @@ describe("live gateway settles and meters every exit path", () => {
     },
   );
 
+  it.each(["finish-error", "abort"] as const)(
+    "a never-settling usage write does not hold the response open (%s)",
+    async (kind) => {
+      const ac = new AbortController();
+      const out = await createVercelModelGateway(() =>
+        slowModel(kind === "abort" ? undefined : kind),
+      ).streamText(
+        baseInput({
+          abortSignal: ac.signal,
+          onIncomplete: () => new Promise<void>(() => {}),
+        }),
+      );
+      const started = Date.now();
+      await withTimeout(
+        drain(
+          out.toUIMessageStreamResponse(),
+          kind === "abort"
+            ? { chunks: 3, action: () => ac.abort() }
+            : undefined,
+        ),
+        METERING_WAIT_MS + 3000,
+      );
+      expect(Date.now() - started).toBeLessThan(METERING_WAIT_MS + 2000);
+    },
+    15_000,
+  );
+
   it("a usage write that never settles does not hold the response open", async () => {
     const out = await createVercelModelGateway(() =>
       slowModel("throw"),

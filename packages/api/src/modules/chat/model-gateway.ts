@@ -480,12 +480,17 @@ export function createVercelModelGateway(
               usage,
             }) !== "completed"
           ) {
-            await settleIncomplete("errored", reported);
+            // Never awaited here: the SDK would hold the stream open on it.
+            // The wrapper bounds the wait (METERING_WAIT_MS); waitUntil
+            // tracks the write.
+            void settleIncomplete("errored", reported);
             return;
           }
           await settle("completed", reported);
         },
-        onAbort: () => settleIncomplete("aborted"),
+        onAbort: () => {
+          void settleIncomplete("aborted");
+        },
         // An error part; onFinish may follow, but the turn is settled here.
         onError: ({ error }) => {
           failure.failed = true;
