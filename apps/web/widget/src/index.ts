@@ -380,7 +380,7 @@ function boot() {
       }
 
       // Ask for a person (#239): the same escalate call as the hosted chat.
-      humanBtn = h("button", "human", { type: "button" }, t.human);
+      humanBtn = h("button", "ask-human", { type: "button" }, t.human);
       humanBtn.addEventListener("click", () => void askForHuman());
 
       live = h("div", "sr", { "aria-live": "polite" });

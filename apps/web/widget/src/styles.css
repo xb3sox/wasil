@@ -457,7 +457,7 @@
   font-weight: 600;
 }
 
-.human {
+.ask-human {
   min-height: 44px;
   margin-block: 4px 0;
   margin-inline: 12px;
@@ -469,7 +469,7 @@
   font-size: 14px;
 }
 
-.human:disabled {
+.ask-human:disabled {
   opacity: 0.6;
 }
 
