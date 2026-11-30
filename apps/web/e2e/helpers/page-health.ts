@@ -1,11 +1,14 @@
 import type { Frame, Page, Request } from "@playwright/test";
 
 /**
- * Console errors that mean React or the app broke. Blocked third-party
- * requests (analytics behind the CSP, failed asset loads) are not app faults.
+ * Console errors that mean React or the app broke, or that the page's own
+ * CSP blocked something it loads (Chromium/WebKit "… violates the following
+ * Content Security Policy directive", Firefox "Content-Security-Policy: …").
+ * Plain network failures (an unreachable third party, a failed asset load)
+ * are not app faults.
  */
 const APP_FAULT =
-  /hydrat|did(?: not|n't) match|Minified React error|Switched to client rendering|Uncaught/i;
+  /hydrat|did(?: not|n't) match|Minified React error|Switched to client rendering|Uncaught|Content[- ]Security[- ]Policy/i;
 
 /**
  * `request.failure().errorText` when the browser itself cancelled the

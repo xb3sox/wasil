@@ -378,3 +378,37 @@ test("watchPageHealth reports an uncaught error that uses the WebKit wording", a
   expect(health.errors[0]).toContain("pageerror: Error: Fetch API");
   expect(health.ignored).toEqual([]);
 });
+
+test("watchPageHealth reports a CSP violation but not a plain network failure", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "The CSP console wording is checked in Chromium (the pull request run).",
+  );
+  await page.route("http://page-health.test/", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      headers: {
+        "content-security-policy": "connect-src 'self' http://localhost:9",
+      },
+      body: "<p>page-health</p>",
+    }),
+  );
+  const health = watchPageHealth(page);
+  await page.goto("http://page-health.test/");
+  await page.evaluate(async () => {
+    // Allowed by the CSP but unreachable: a network failure, not a fault.
+    await fetch("http://localhost:9/x").catch(() => null);
+    // Not in connect-src: blocked by the page's own policy.
+    await fetch("http://blocked.page-health.test/x").catch(() => null);
+  });
+  // Chromium logs the violation twice (the CSP report and the fetch error).
+  await expect.poll(() => health.errors.length).toBeGreaterThanOrEqual(1);
+  for (const error of health.errors) {
+    expect(error).toMatch(
+      /^console: .*blocked\.page-health\.test.*Content Security Policy/,
+    );
+  }
+});
