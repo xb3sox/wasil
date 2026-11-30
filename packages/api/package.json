@@ -27,7 +27,6 @@
     "@opentelemetry/sdk-trace-base": "2.12.0",
     "@workspace/auth": "workspace:*",
     "@workspace/billing": "workspace:*",
-    "@workspace/billing-mobile": "workspace:*",
     "@workspace/billing-web": "workspace:*",
     "@workspace/db": "workspace:*",
     "@workspace/email": "workspace:*",

@@ -2,7 +2,6 @@ import { defineEnv } from "envin";
 import * as z from "zod";
 
 import { preset as auth } from "@workspace/auth/env";
-import { preset as billingMobile } from "@workspace/billing-mobile/server/env";
 import { preset as billingWeb } from "@workspace/billing-web/env";
 import { preset as db } from "@workspace/db/env";
 import { preset as email } from "@workspace/email/env";
@@ -54,16 +53,7 @@ export const preset = {
       .optional()
       .default(1),
   },
-  extends: [
-    auth,
-    billingWeb,
-    billingMobile,
-    db,
-    email,
-    storage,
-    monitoring,
-    zatca,
-  ],
+  extends: [auth, billingWeb, db, email, storage, monitoring, zatca],
 } as const satisfies Preset;
 
 export const env = defineEnv({

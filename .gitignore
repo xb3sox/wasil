@@ -24,11 +24,6 @@ cloudflare-env.d.ts
 .nitro/
 .output/
 
-# expo
-.expo/
-expo-env.d.ts
-apps/*/ios
-apps/*/android
 *.ipa
 *.apk
 *.app

@@ -46,42 +46,40 @@ Guide for AI agents working on the Turbostarter monorepo.
 
 ## Where to look first
 
-| Task              | Start here                                                           |
-| ----------------- | -------------------------------------------------------------------- |
-| Auth logic        | `packages/auth/` → then app-specific usage                           |
-| API endpoints     | `packages/api/src/modules/`                                          |
-| Database schema   | `packages/db/src/schema/`                                            |
-| UI components     | `packages/ui/web/` or `packages/ui/mobile/`                          |
-| Billing           | `packages/billing/{shared,web,mobile}/`                              |
-| Feature flags     | `packages/flags/` → `flags-web` / `flags-mobile` / `flags-extension` |
-| Translations      | `packages/i18n/src/translations/`                                    |
-| Email templates   | `packages/email/src/templates/`                                      |
-| Web pages         | `apps/web/src/app/[locale]/`                                         |
-| Mobile screens    | `apps/mobile/src/app/`                                               |
-| Extension entries | `apps/extension/src/app/`                                            |
+| Task              | Start here                                          |
+| ----------------- | --------------------------------------------------- |
+| Auth logic        | `packages/auth/` → then app-specific usage          |
+| API endpoints     | `packages/api/src/modules/`                         |
+| Database schema   | `packages/db/src/schema/`                           |
+| UI components     | `packages/ui/web/`                                  |
+| Billing           | `packages/billing/{shared,web}/`                    |
+| Feature flags     | `packages/flags/` → `flags-web` / `flags-extension` |
+| Translations      | `packages/i18n/src/translations/`                   |
+| Email templates   | `packages/email/src/templates/`                     |
+| Web pages         | `apps/web/src/app/[locale]/`                        |
+| Extension entries | `apps/extension/src/app/`                           |
 
 ## Project structure
 
 ```
 apps/
   web/         Next.js App Router (src/app/[locale]/{(marketing),auth,dashboard,admin})
-  mobile/      Expo Router (src/app/{(setup),dashboard}, src/modules/)
   extension/   WXT + React (src/app/{background,content,popup,options,sidepanel,...})
 
 packages/
   api/         @workspace/api       Hono modules (admin,ai,auth,billing,organization,storage)
-  auth/        @workspace/auth      Better Auth server + clients (src/client/{web,mobile}.ts)
-  billing/     @workspace/billing   Shared + web (Stripe,LemonSqueezy,Polar) + mobile (RevenueCat,Superwall)
-  flags/       @workspace/flags     OpenFeature helpers + flags-web / flags-mobile / flags-extension
+  auth/        @workspace/auth      Better Auth server + clients (src/client/web.ts)
+  billing/     @workspace/billing   Shared + web (Stripe,LemonSqueezy,Polar,Moyasar)
+  flags/       @workspace/flags     OpenFeature helpers + flags-web / flags-extension
   cms/         @workspace/cms       MDX content (blog, legal)
   db/          @workspace/db        Drizzle schema, migrations, scripts
   email/       @workspace/email     React Email templates + providers
   i18n/        @workspace/i18n      Translations + server/client utils
   shared/      @workspace/shared    Constants, schema, logger, hooks, utils
   storage/     @workspace/storage   S3 storage providers
-  analytics/   @workspace/analytics[-web|-mobile|-extension]
-  monitoring/  @workspace/monitoring[-web|-mobile|-extension]
-  ui/          @workspace/ui[-web|-mobile]
+  analytics/   @workspace/analytics[-web|-extension]
+  monitoring/  @workspace/monitoring[-web|-extension]
+  ui/          @workspace/ui[-web]
 
 tooling/       oxfmt, oxlint, typescript, vitest, github, scripts
 ```

@@ -5,7 +5,6 @@ import { csrf } from "hono/csrf";
 import { logger as loggerMiddleware } from "hono/logger";
 
 import { auth } from "@workspace/auth/server";
-import { Platform } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { matchesPattern } from "@workspace/shared/utils";
 
@@ -38,7 +37,6 @@ const appRouter = new Hono()
   .use(
     some(
       (c: Context) =>
-        !!c.req.header("x-client-platform")?.startsWith(Platform.MOBILE) ||
         c.req.path.startsWith("/api/escalation/webhooks/") ||
         c.req.path.startsWith("/api/escalation/unsubscribe/") ||
         c.req.path.startsWith("/api/widget/") ||
