@@ -80,6 +80,8 @@ describe("public serializers", () => {
       promptTokens: 12,
       completionTokens: 34,
       latencyMs: 56,
+      deliveryAttempts: 1,
+      nextAttemptAt: null,
       createdAt: new Date("2026-01-01T00:00:00Z"),
       sources: [
         {
