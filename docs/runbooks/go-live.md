@@ -74,15 +74,17 @@ Targets from `docs/BACKUP_AND_RESTORE.md`: RPO < 1 h, RTO < 30 min. A nightly lo
 Backup (custom format, from any machine with the Postgres 18 client tools). Run the count queries from the checks below on the source right after the dump finishes and keep them with the dump; on a busy database they are close to, not identical with, the dump's snapshot, so compare with a small tolerance on fast-moving tables:
 
 ```bash
+# source URL without a password; the password comes from a protected ~/.pgpass (chmod 600) or PGPASSFILE
+SOURCE_URL="postgresql://<backup-role>@<production-db-host>:5432/<database>"
 DUMP_FILE="wasil_$(date +%Y%m%d_%H%M%S).dump"
-pg_dump --format=custom --file="$DUMP_FILE" "$DATABASE_URL"
+pg_dump --format=custom --file="$DUMP_FILE" "$SOURCE_URL"
 ```
 
 Timed restore into a **new, uniquely named** database on a **separate, isolated restore server** running the same image as production (`pgvector/pgvector:pg18`, see `docker-compose.yml`). Never use the production server for the drill. First create the application role(s) on the restore server with the same names as in production, so the restore keeps the original owners and grants. `vector` is not a trusted extension, so a superuser creates the database and the extension and runs the restore (the dump's own `CREATE EXTENSION IF NOT EXISTS` then does nothing):
 
 ```bash
 set -euo pipefail   # stop at the first failure, e.g. when the database name already exists
-# passwords come from a protected ~/.pgpass (chmod 600) or PGPASSFILE, never the URL or the command line
+# psql, createdb and pg_restore read passwords from ~/.pgpass / PGPASSFILE, never from the URL or the command line
 ADMIN_URL="postgresql://<superuser>@<isolated-restore-host>:5432"   # never the production server
 RESTORE_DB="wasil_restore_$(date +%Y%m%d_%H%M%S)"
 RESTORE_URL="$ADMIN_URL/$RESTORE_DB"
@@ -95,9 +97,11 @@ time pg_restore --exit-on-error --dbname="$RESTORE_URL" "$DUMP_FILE"
 Then confirm the application role can use it (both must succeed while connected **as the application role**, not the superuser):
 
 ```bash
-APP_URL="postgresql://<app-role>@<isolated-restore-host>:5432/$RESTORE_DB"   # password from ~/.pgpass
+APP_URL="postgresql://<app-role>@<isolated-restore-host>:5432/$RESTORE_DB"   # psql: password from ~/.pgpass
 psql "$APP_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM organization;"
-DATABASE_URL="$APP_URL" pnpm --filter @workspace/db db:status
+# db:status and the app use Postgres.js, which ignores ~/.pgpass: load the app role's full
+# DATABASE_URL (with password) from the secret store into the environment, never type it
+pnpm --filter @workspace/db db:status
 ```
 
 Rules:
@@ -109,14 +113,14 @@ Rules:
 Checks after the restore (all must pass, paste the output as evidence):
 
 ```bash
-DATABASE_URL="$RESTORE_URL" pnpm --filter @workspace/db db:status   # under "Pending migrations:" expect "(none)"
+pnpm --filter @workspace/db db:status   # same secret-store DATABASE_URL as above; under "Pending migrations:" expect "(none)"
 psql "$RESTORE_URL" -c "SELECT extname, extversion FROM pg_extension WHERE extname = 'vector';"
 # expect 4 rows, each with tgenabled = 'O' (enabled)
 psql "$RESTORE_URL" -c "SELECT tgrelid::regclass AS table_name, tgname, tgenabled FROM pg_trigger WHERE tgname IN ('tax_invoice_append_only','tax_invoice_line_append_only','tax_invoice_line_with_invoice','audit_event_append_only') ORDER BY tgname;"
 psql "$RESTORE_URL" -c "SELECT (SELECT count(*) FROM organization) AS organizations, (SELECT count(*) FROM tax_invoice) AS invoices, (SELECT count(*) FROM audit_event) AS audit_events;"
 ```
 
-Then start a staging web instance against the restored database (`DATABASE_URL="$APP_URL"`). With the escrowed key, the restored database's stored tool secrets and WhatsApp tokens become usable, and the tool executor can send them to external URLs, so first: make the instance reachable only by the drill operators (no public DNS; VPN or an IP allowlist), and block its outbound network traffic except to the restore database and the drill bucket. It must also be **isolated from production integrations**: no live Moyasar, WhatsApp or email keys, the worker stopped, and **no production S3 credentials**. Before starting it, copy the objects into a separate drill bucket and point `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` at that bucket, with credentials that can reach only that bucket. Use the escrowed `SECRETS_ENCRYPTION_KEY` (G7). Sign in, open a conversation and a knowledge source, and, signed in as an owner of a workspace with audit events, call `GET /api/organizations/<workspaceId>/audit/verify`: a valid chain proves the key matches (the audit hashes are keyed from `SECRETS_ENCRYPTION_KEY`, as is the vault for WhatsApp tokens and tool secrets). Record: dump size, restore wall-clock time, total time to a working app.
+Then start a staging web instance against the restored database, with the app role's full `DATABASE_URL` (password included) injected from the secret store, since the app does not read `~/.pgpass`. With the escrowed key, the restored database's stored tool secrets and WhatsApp tokens become usable, and the tool executor can send them to external URLs, so first: make the instance reachable only by the drill operators (no public DNS; VPN or an IP allowlist), and block its outbound network traffic except to the restore database and the drill bucket. It must also be **isolated from production integrations**: no live Moyasar, WhatsApp or email keys, the worker stopped, and **no production S3 credentials**. Before starting it, copy the objects into a separate drill bucket and point `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` at that bucket, with credentials that can reach only that bucket. Use the escrowed `SECRETS_ENCRYPTION_KEY` (G7). Sign in, open a conversation and a knowledge source, and, signed in as an owner of a workspace with audit events, call `GET /api/organizations/<workspaceId>/audit/verify`: a valid chain proves the key matches (the audit hashes are keyed from `SECRETS_ENCRYPTION_KEY`, as is the vault for WhatsApp tokens and tool secrets). Record: dump size, restore wall-clock time, total time to a working app.
 
 ### S3 bucket backup and restore
 
@@ -128,7 +132,7 @@ The app stores uploads (knowledge files, attachments) in the bucket named by `S3
 4. Delete the object in the staging bucket, restore it (previous version, or copy back from the backup bucket), and confirm the restored object's checksum matches and the knowledge source opens in the dashboard.
 5. Record the restore time, the method and the tool used.
 
-Coordinate the two recovery points. Rows point at object keys: a database newer than the bucket backup can reference objects that are missing, and a bucket newer than the database holds orphan objects (harmless). An object deleted after the database's recovery point is also missing from a newer bucket snapshot, so restore every object as it existed at the database's recovery point (with versioning, those versions; with a scheduled copy, a copy taken at or after that point, which still lacks objects deleted in between), then spot-check that knowledge files and attachments referenced by the restored database open before reopening traffic.
+Coordinate the two recovery points. Rows point at object keys: a database newer than the bucket backup can reference objects that are missing, and a bucket newer than the database holds orphan objects (harmless). An object deleted after the database's recovery point is also missing from a newer bucket snapshot, so restore every object as it existed at the database's recovery point (with versioning, those versions; with a scheduled copy, a copy taken at or after that point, which still lacks objects deleted in between), Before reopening traffic, check **every** referenced object, not a sample: export the object keys from `data_source.storage_path` (non-null) and `message_attachment.storage_path` in the restored database, list the restored bucket, and confirm none is missing. When a scheduled copy cannot cover the database's recovery point, restore the database to a point covered by the bucket copy instead, so both match.
 
 ### Error tracking
 
@@ -210,7 +214,7 @@ gh issue list -R xb3sox/wasil --state open --label security --label severity:P1
 2. **Keys:** production build and start (web) and start (worker) require `MOYASAR_SECRET_KEY` (`sk_test_...` or `sk_live_...`) and `MOYASAR_WEBHOOK_SECRET` (16+ chars); `MOYASAR_PUBLISHABLE_KEY` is optional (`pk_test_...`/`pk_live_...`). Set them in the web build environment, the web runtime and the worker (rules: `docs/OPERATIONS.md` section 4).
 3. **Register the webhook:** set `MOYASAR_LOG_WEBHOOK_VERIFICATION_CODE=true` on the web app **only for the setup window**; in the Moyasar dashboard register `https://<domain>/api/billing/webhook/moyasar` with the `MOYASAR_WEBHOOK_SECRET` value as the secret token and the `payment_paid`, `payment_failed`, `payment_refunded` and `payment_voided` events; read the dashboard's verification code from the log line `[moyasar] webhook verification code: ...`, finish verification, then remove the variable and redeploy.
 4. **Sandbox run (G15):** do steps 2 and 3 on staging with Moyasar **test** keys first. Then, on production with live keys (#72), repeat them for the webhook verification only (G22).
-5. On staging (G15): make one test payment for a test workspace and confirm it settles via the webhook (`GET /api/billing/entitlements?referenceId=<workspaceId>`, signed in as that workspace's owner, shows the plan and billing status); make a second while the webhook is not delivered (for example not yet registered) and confirm the worker's reconciliation settles it (G10, a `Billing reconciliation pass` log line at that time). Refund one test payment and void another from the Moyasar dashboard (#141) and confirm billing status follows. Credit notes for refunds are not built yet (#144), so a refunded payment's tax invoice has no credit note.
+5. On staging (G15): make one test payment for a test workspace and confirm it settles via the webhook (`GET /api/billing/entitlements?referenceId=<workspaceId>`, signed in as that workspace's owner, shows the plan and billing status); make a second while the webhook is not delivered (for example not yet registered) and confirm the worker's reconciliation settles it. Prove which path settled each one from the billing audit rows, recording the payment id and source for both: `SELECT created_at, action, actor_type, diff->>'paymentId' AS payment_id, diff->>'source' AS source FROM audit_event WHERE workspace_id = '<workspaceId>' AND action LIKE 'billing.%' ORDER BY created_at;` (`source` is `webhook` or `reconcile`). Refund one test payment and void another from the Moyasar dashboard (#141) and confirm billing status follows. Credit notes for refunds are not built yet (#144), so a refunded payment's tax invoice has no credit note.
 
 ### Rollback plan
 
