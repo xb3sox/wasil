@@ -479,11 +479,9 @@ export function CreateAgentFlow() {
           orgId={orgId}
           params={params}
           agentQuery={agentQuery}
-          websiteStatus={
-            crawl.status === "done" || crawl.status === "idle"
-              ? null
-              : websiteStatus
-          }
+          // Once the site is read the knowledge summary covers it; until then
+          // (including the check after a refresh) its own status and retry show.
+          websiteStatus={crawl.status === "done" ? null : websiteStatus}
           knowledgeHref={routes.knowledge(agentId)}
           onLanguageSaved={(language) => goTo({ language }, "replace")}
           onBack={() => goTo({ step: "knowledge" })}
