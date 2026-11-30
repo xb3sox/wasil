@@ -43,7 +43,7 @@ export const taxInvoiceCounter = pgTable(
 /**
  * A simplified tax invoice (ZATCA phase 1 format) issued for one confirmed
  * payment. Append-only: there is no update or delete path in code, and a
- * database trigger (migration 0037) rejects UPDATE and DELETE. A refund or
+ * database trigger (migration 0038) rejects UPDATE and DELETE. A refund or
  * void is a credit note (#144), never an edit.
  *
  * No foreign keys to tenant or ledger rows on purpose: an issued invoice
