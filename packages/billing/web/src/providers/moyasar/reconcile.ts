@@ -14,7 +14,12 @@ import {
   or,
   sql,
 } from "@workspace/db";
-import { order, paymentAttempt, subscription } from "@workspace/db/schema";
+import {
+  order,
+  paymentAttempt,
+  paymentEvent,
+  subscription,
+} from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
@@ -60,7 +65,9 @@ export const RECONCILE_DEFAULTS = {
   backoffMaxMs: 6 * 60 * 60 * 1000,
   /** Retry soon when a webhook holds the attempt right now. */
   busyRetryMs: 60 * 1000,
-  /** Invoice payments looked at per pass (Moyasar retries are few). */
+  /** Next look at an invoice whose payment list did not fit one pass. */
+  continueMs: 60 * 1000,
+  /** Invoice payments re-fetched per pass; the rest continue next pass. */
   maxPaymentsPerInvoice: 10,
   /** After `expired_at`, wait this long before expiring locally. */
   expiryGraceMs: 30 * 60 * 1000,
@@ -84,8 +91,30 @@ export interface ReconcileResult {
   rateLimited: boolean;
 }
 
-/** `mismatch`: a provider object failed RULE 1; scheduled as a failure. */
-type RowOutcome = "checked" | "expired" | "mismatch";
+/**
+ * `mismatch`: a provider object failed RULE 1; scheduled as a failure.
+ * `partial`: more listed payments than the per-pass budget; continued soon.
+ */
+type RowOutcome = "checked" | "expired" | "mismatch" | "partial";
+
+/** Payments of this attempt with a final ledger row: no re-fetch needed. */
+const settledPaymentIds = async (attemptId: string) => {
+  const rows = await db
+    .selectDistinct({ id: paymentEvent.providerPaymentId })
+    .from(paymentEvent)
+    .where(
+      and(
+        eq(paymentEvent.attemptId, attemptId),
+        inArray(paymentEvent.type, [
+          "failed",
+          "voided",
+          "rejected",
+          "refunded",
+        ]),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
+};
 
 const UNPAID_RECHECK = ["pending", "failed", "rejected"] as const;
 
@@ -311,11 +340,11 @@ const reconcileAttempt = async (
     (SETTLED_STATUSES as readonly string[]).includes(attempt.status) &&
     attempt.providerPaymentId
   ) {
-    await processPayment(attempt.providerPaymentId, {
+    const result = await processPayment(attempt.providerPaymentId, {
       ...settle,
       attemptId: attempt.id,
     });
-    return "checked";
+    return result === "rejected_identity" ? "mismatch" : "checked";
   }
 
   const invoice = await fetchInvoice(attempt.providerInvoiceId!);
@@ -337,16 +366,34 @@ const reconcileAttempt = async (
     return "mismatch";
   }
   // The embedded payment objects are not verified: only their ids are
-  // used, each re-fetched and checked by the settlement path.
-  const paymentIds = (invoice.payments ?? [])
-    .map((p) => p?.id)
-    .filter((id): id is string => typeof id === "string" && id.length > 0)
-    .slice(0, opts.maxPaymentsPerInvoice);
-  for (const id of paymentIds) {
-    await processPayment(id, { ...settle, attemptId: attempt.id });
+  // used, each re-fetched and checked by the settlement path. Ids already
+  // settled for good on this attempt (a final ledger row) need no re-fetch;
+  // the rest are fetched up to the per-pass budget, never silently dropped.
+  const listed = [
+    ...new Set(
+      (invoice.payments ?? [])
+        .map((p) => p?.id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  const done = await settledPaymentIds(attempt.id);
+  const open = listed.filter((id) => !done.has(id));
+  const batch = open.slice(0, opts.maxPaymentsPerInvoice);
+  for (const id of batch) {
+    const result = await processPayment(id, {
+      ...settle,
+      attemptId: attempt.id,
+    });
+    if (result === "rejected_identity") return "mismatch";
+  }
+  if (open.length > batch.length) {
+    // Not every listed payment is accounted for: never expire yet; the
+    // next pass continues with the rest.
+    return "partial";
   }
 
-  // Decided from the verified invoice status (re-checked under the lock)
+  // Every listed payment is verified (this pass or an earlier one). Expiry
+  // is decided from the verified invoice status (re-checked under the lock)
   // and the attempt state those verified settlements left behind.
   if (invoiceHasExpired(invoice, attempt, now, opts.expiryGraceMs)) {
     return expireAttempt(attempt.id, now, opts, onPaymentEvent);
@@ -426,10 +473,13 @@ export const reconcileMoyasarPayments = async (
       }
       if (outcome === "expired") result.expired += 1;
       result.checked += 1;
+      const finishedAt = readClock();
       await schedule(
         attempt.id,
         token,
-        nextCheck(attempt, readClock(), opts),
+        outcome === "partial"
+          ? new Date(finishedAt.getTime() + opts.continueMs)
+          : nextCheck(attempt, finishedAt, opts),
         0,
       );
     } catch (error) {

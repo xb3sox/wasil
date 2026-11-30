@@ -1540,6 +1540,83 @@ describe("moyasar reconciliation", () => {
     expect(await subscriptionsOf(referenceId)).toHaveLength(0);
   });
 
+  it.each([
+    ["a capture listed after them pays the invoice; it is never expired", true],
+    ["a genuinely expired invoice expires once all are accounted for", false],
+  ])(
+    "12 failed payments on an expired invoice: %s",
+    async (_label, captured) => {
+      const referenceId = await createOrg(
+        owner,
+        `many-${captured ? "paid" : "exp"}`,
+      );
+      const attempt = await startCheckout(owner, referenceId);
+      for (let i = 0; i < 12; i += 1) {
+        sim.pay(attempt.providerInvoiceId!, { status: "failed" });
+      }
+      const paid = captured ? sim.pay(attempt.providerInvoiceId!) : null;
+      sim.setInvoice(attempt.providerInvoiceId!, { status: "expired" });
+
+      // First pass: a budget's worth (10) verified, never expired.
+      expect(await reconcile([referenceId])).toMatchObject({
+        checked: 1,
+        expired: 0,
+        errors: 0,
+      });
+      expect((await attemptById(attempt.id)).status).toBe("failed");
+
+      // Next pass: the remaining ids (already-failed ones are not re-fetched).
+      await makeDue(referenceId);
+      const before = sim.requests.length;
+      const second = await reconcile([referenceId]);
+      const fetched = sim.requests
+        .slice(before)
+        .filter((r) => r.path.startsWith("/payments/"));
+      expect(fetched).toHaveLength(captured ? 3 : 2);
+
+      if (paid) {
+        expect(second.expired).toBe(0);
+        expect(await attemptById(attempt.id)).toMatchObject({
+          status: "paid",
+          providerPaymentId: paid.id,
+        });
+        expect(await subscriptionsOf(referenceId)).toHaveLength(1);
+        expect(
+          await auditsOf(referenceId, "billing.payment.expired"),
+        ).toHaveLength(0);
+      } else {
+        expect(second.expired).toBe(1);
+        expect((await attemptById(attempt.id)).status).toBe("expired");
+        await makeDue(referenceId);
+        await reconcile([referenceId]);
+        expect(
+          await auditsOf(referenceId, "billing.payment.expired"),
+        ).toHaveLength(1);
+      }
+      expect(
+        await auditsOf(referenceId, "billing.payment.failed"),
+      ).toHaveLength(12);
+    },
+  );
+
+  it("an identity mismatch on the paid-attempt re-check is a failure, not a check", async () => {
+    const referenceId = await createOrg(owner, "paid-bind");
+    const { attempt } = await paidPeriod(referenceId);
+    sim.setInvoice(attempt.providerInvoiceId!, { id: crypto.randomUUID() });
+    expect(await reconcile([referenceId])).toMatchObject({
+      checked: 0,
+      errors: 1,
+    });
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "paid",
+      reconcileFailures: 1,
+    });
+    await makeDue(referenceId);
+    await reconcile([referenceId]);
+    expect((await attemptById(attempt.id)).reconcileFailures).toBe(2);
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("active");
+  });
+
   it("a mismatched payment never moves an expired attempt (one expired audit)", async () => {
     const referenceId = await createOrg(owner, "exp-mm");
     const attempt = await startCheckout(owner, referenceId);
@@ -1804,7 +1881,8 @@ describe("moyasar reconciliation", () => {
         status,
         refunded: status === "refunded" ? 9_900 : 0,
       });
-      expect((await reconcile([refA])).errors).toBe(0);
+      // An identity rejection is a failure for scheduling, never a check.
+      expect(await reconcile([refA])).toMatchObject({ checked: 0, errors: 1 });
 
       expect(await attemptById(a.attempt.id)).toMatchObject({
         status: "paid",

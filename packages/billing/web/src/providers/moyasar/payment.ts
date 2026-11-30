@@ -444,10 +444,24 @@ export const rejectSnapshot = async (
   }
 };
 
+/**
+ * What one settlement did. `rejected_identity` (RULE 1) is a failure for
+ * the reconciliation job's scheduling; everything else is a completed check.
+ * `recorded` = ledger/audit only (another payment, a content mismatch, an
+ * invalid total); `ignored` = nothing to evaluate (unknown id, non-final
+ * status).
+ */
+export type SettleResult =
+  | "applied"
+  | "recorded"
+  | "noop"
+  | "ignored"
+  | "rejected_identity";
+
 export const processPayment = async (
   paymentId: string,
   { onPaymentEvent, source = "webhook", attemptId }: ProcessPaymentOptions = {},
-) => {
+): Promise<SettleResult> => {
   let targetId = attemptId;
   if (!targetId) {
     // Webhook: route by the invoice Moyasar says the payment belongs to.
@@ -457,11 +471,11 @@ export const processPayment = async (
     } catch (error) {
       if (error instanceof MoyasarNotFoundError) {
         logger.warn(`[moyasar] payment ${paymentId} not found, ignoring`);
-        return;
+        return "ignored";
       }
       throw error;
     }
-    if (!routing.invoice_id) return;
+    if (!routing.invoice_id) return "ignored";
     const [target] = await db
       .select({ id: paymentAttempt.id })
       .from(paymentAttempt)
@@ -473,14 +487,14 @@ export const processPayment = async (
       );
     if (!target) {
       logger.warn(`[moyasar] payment ${paymentId} has no checkout, ignoring`);
-      return;
+      return "ignored";
     }
     targetId = target.id;
   }
 
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx): Promise<SettleResult> => {
     const attempt = await lockAttempt(tx, targetId);
-    if (!attempt?.providerInvoiceId) return;
+    if (!attempt?.providerInvoiceId) return "ignored";
 
     let payment: MoyasarPayment;
     try {
@@ -489,7 +503,7 @@ export const processPayment = async (
       if (!(error instanceof MoyasarNotFoundError)) throw error;
       // An id listed on an invoice that Moyasar does not know: nothing to do.
       logger.warn(`[moyasar] payment ${paymentId} not found, ignoring`);
-      return;
+      return "ignored";
     }
 
     const invoice = await fetchInvoiceOrEmpty(attempt.providerInvoiceId);
@@ -517,13 +531,13 @@ export const processPayment = async (
         source,
         onPaymentEvent,
       );
-      return;
+      return "rejected_identity";
     }
 
     const facts = classifyPayment(payment);
     if (!facts) {
       logger.info(`[moyasar] payment ${paymentId}: nothing to record`);
-      return;
+      return "ignored";
     }
     // RULE 3: once paid, only the paying payment can change the attempt.
     const other = otherPaymentReason(attempt, facts, payment.id);
@@ -542,7 +556,7 @@ export const processPayment = async (
         source,
         onPaymentEvent,
       );
-      return;
+      return "recorded";
     }
     if (facts.kind === "invalid") {
       logger.warn(
@@ -566,7 +580,7 @@ export const processPayment = async (
     );
     if (!decision && !recorded.length) {
       logger.info(`[moyasar] payment ${payment.id}: no change`);
-      return;
+      return "noop";
     }
 
     // One audit row per new ledger row: a re-delivery that adds nothing to
@@ -574,5 +588,6 @@ export const processPayment = async (
     for (const row of recorded) {
       await emitAudit(row, attempt, payment.id, source, tx, onPaymentEvent);
     }
+    return decision ? "applied" : "recorded";
   });
 };
