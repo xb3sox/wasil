@@ -230,6 +230,7 @@ describe("retention purge", () => {
 
     const gate = deferred();
     const appended = deferred();
+    let writerPid = 0;
     const writer = db.transaction(async (tx) => {
       await recordAuditEvent(
         {
@@ -241,24 +242,39 @@ describe("retention purge", () => {
         },
         tx,
       );
+      const [row] = await tx.execute<{ pid: number }>(
+        sql`SELECT pg_backend_pid() AS pid`,
+      );
+      writerPid = row?.pid ?? 0;
       appended.resolve();
       await gate.promise;
     });
-    await appended.promise;
+    let deleting: Promise<unknown> = Promise.resolve();
+    try {
+      // A writer failure surfaces here instead of hanging the test.
+      await Promise.race([appended.promise, writer]);
 
-    // The delete waits for the open append to commit.
-    const deleting = db
-      .delete(organization)
-      .where(eq(organization.id, workspaceId))
-      .then(() => "deleted");
-    const early = await Promise.race([
-      deleting,
-      new Promise((resolve) => setTimeout(() => resolve("waiting"), 300)),
-    ]);
-    expect(early).toBe("waiting");
-    gate.resolve();
-    await writer;
-    expect(await deleting).toBe("deleted");
+      // The delete is blocked by the open append until it commits.
+      // execute() starts it now (a query builder is lazy until awaited).
+      deleting = db
+        .delete(organization)
+        .where(eq(organization.id, workspaceId))
+        .execute();
+      let blocked = 0;
+      for (let i = 0; i < 50 && blocked === 0; i += 1) {
+        const [row] = await db.execute<{ n: number }>(
+          sql`SELECT COUNT(*)::int AS n FROM pg_stat_activity
+              WHERE ${writerPid}::int = ANY(pg_blocking_pids(pid))`,
+        );
+        blocked = row?.n ?? 0;
+        if (blocked === 0) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(blocked).toBe(1);
+    } finally {
+      gate.resolve();
+      await writer;
+      await deleting;
+    }
 
     // After the delete, no new event can start an orphan chain.
     await expect(
@@ -329,6 +345,9 @@ describe("retention purge", () => {
     badDate.events[0]!.createdAt = "not a date";
     expect(verifyAuditExport(badDate).reason).toBe("malformed");
     expect(verifyAuditExport({} as AuditExport).reason).toBe("malformed");
+    const dropped = structuredClone(file);
+    delete (dropped.events[0] as { actorId?: unknown }).actorId;
+    expect(verifyAuditExport(dropped).reason).toBe("malformed");
 
     const moved = structuredClone(file);
     moved.events[0]!.workspaceId = "another_workspace";

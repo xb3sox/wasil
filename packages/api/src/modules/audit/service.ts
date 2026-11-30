@@ -500,7 +500,33 @@ export function verifyAuditExport(file: AuditExport): AuditExportVerification {
   }
 }
 
+const EXPORT_EVENT_KEYS = [
+  "id",
+  "workspaceId",
+  "sequenceNumber",
+  "prevHash",
+  "entryHash",
+  "actorType",
+  "actorId",
+  "action",
+  "resourceType",
+  "resourceId",
+  "ipAddress",
+  "userAgent",
+  "diff",
+  "createdAt",
+] as const;
+
 function verifyAuditExportUnsafe(file: AuditExport): AuditExportVerification {
+  // Every field must be present: the MAC maps a missing nullable field to
+  // null, so without this a row with a dropped field would still verify.
+  if (
+    !file.events.every((event) =>
+      EXPORT_EVENT_KEYS.every((key) => Object.hasOwn(event, key)),
+    )
+  ) {
+    return { valid: false, reason: "malformed", firstFailure: null };
+  }
   const head = file.events[file.events.length - 1];
   if (
     file.format !== AUDIT_EXPORT_FORMAT ||
