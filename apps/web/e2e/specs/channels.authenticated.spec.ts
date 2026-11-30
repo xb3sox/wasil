@@ -44,11 +44,11 @@ test("owner connects a sandbox WhatsApp number, sees the one-time token, and dis
     );
     expect(created.status()).toBe(201);
 
-    // Open Channels from the nav: empty states for both channels.
-    await page.goto(localized(routes.index));
+    // Open Channels from the settings sub-nav: empty states for both channels.
+    await page.goto(localized(routes.settings.index));
     await page
+      .getByRole("navigation", { name: "Settings" })
       .getByRole("link", { name: "Channels", exact: true })
-      .first()
       .click();
     await expect(page).toHaveURL(new RegExp(`/en${routes.channels}$`), {
       timeout: 20_000,
@@ -218,6 +218,11 @@ test("simulator sends a fake inbound message when the API reports it available",
     );
     expect(connection.status()).toBe(201);
 
+    // The pre-#95 URL still lands on Settings -> Channels, query intact.
+    await page.goto(localized(`/dashboard/${slug}/channels?connect=1`));
+    await expect(page).toHaveURL(
+      new RegExp(`/en${routes.channels}\\?connect=1$`),
+    );
     await page.goto(localized(routes.channels));
     await expect(page.getByText("WhatsApp simulator")).toBeVisible();
     await expect(page.getByText("Test tool")).toBeVisible();

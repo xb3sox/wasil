@@ -297,5 +297,11 @@
     "email": {
       "subject": "An update on your appointment"
     }
+  },
+  "workspace": "Workspace",
+  "team": "Team",
+  "typedConfirm": {
+    "label": "To confirm, type",
+    "hint": "The button unlocks once the text matches exactly. This cannot be undone."
   }
 }

@@ -7,6 +7,7 @@ import { pathsConfig } from "~/config/paths";
 import {
   canAccessNav,
   canUseNav,
+  getSettingsNav,
   getVisibleNav,
   NAV,
   toNavRole,
@@ -20,7 +21,7 @@ const ids = (entries: readonly NavEntry[]) =>
 const paths = pathsConfig.dashboard.organization("acme");
 
 describe("getVisibleNav", () => {
-  it("shows a plain member everything except channels", () => {
+  it("shows a plain member the same top-level nav as admins", () => {
     const visible = getVisibleNav("member");
     expect(ids(visible)).toEqual([
       "home",
@@ -39,7 +40,6 @@ describe("getVisibleNav", () => {
       "inbox",
       "agents",
       "customers",
-      "channels",
       "settings",
     ]);
   });
@@ -54,7 +54,7 @@ describe("getVisibleNav", () => {
       ids(owner.find((e) => e.id === "customers")?.children ?? []),
     ).toEqual(["leads", "appointments"]);
     expect(ids(owner.find((e) => e.id === "settings")?.children ?? [])).toEqual(
-      ["general", "members", "billing"],
+      ["general", "members", "channels", "billing"],
     );
   });
 
@@ -96,6 +96,32 @@ describe("getVisibleNav", () => {
     const all = NAV.flatMap((entry) => [entry, ...(entry.children ?? [])]);
     expect(new Set(all.map((e) => e.id)).size).toBe(all.length);
   });
+});
+
+describe("getSettingsNav", () => {
+  it("hides Channels from plain members", () => {
+    expect(ids(getSettingsNav("member"))).toEqual([
+      "general",
+      "members",
+      "billing",
+    ]);
+  });
+
+  it.each(["admin", "owner"] as const)(
+    "shows %s every settings section under /settings",
+    (role) => {
+      const sections = getSettingsNav(role);
+      expect(ids(sections)).toEqual([
+        "general",
+        "members",
+        "channels",
+        "billing",
+      ]);
+      for (const section of sections) {
+        expect(section.href(paths).startsWith(paths.settings.index)).toBe(true);
+      }
+    },
+  );
 });
 
 describe("canUseNav / toNavRole", () => {

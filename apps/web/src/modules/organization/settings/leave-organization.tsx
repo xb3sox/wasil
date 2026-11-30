@@ -6,17 +6,6 @@ import { useRouter } from "next/navigation";
 import { MemberRole } from "@workspace/auth";
 import { useTranslation } from "@workspace/i18n";
 import { Button } from "@workspace/ui-web/button";
-import {
-  Modal,
-  ModalClose,
-  ModalContent,
-  ModalDescription,
-  ModalFooter,
-  ModalHeader,
-  ModalTitle,
-  ModalTrigger,
-} from "@workspace/ui-web/modal";
-import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
 import { pathsConfig } from "~/config/paths";
@@ -28,6 +17,7 @@ import {
   SettingsCardDescription,
   SettingsCardFooter,
 } from "~/modules/common/layout/dashboard/settings-card";
+import { TypedConfirmDialog } from "~/modules/common/typed-confirm/typed-confirm-dialog";
 import { useActiveOrganization } from "~/modules/organization/hooks/use-active-organization";
 import { organization } from "~/modules/organization/lib/api";
 
@@ -70,6 +60,7 @@ export const LeaveOrganization = ({
         {canCurrentMemberLeave ? (
           <ConfirmLeaveModal
             organizationId={activeOrganization.id}
+            organizationName={activeOrganization.name}
             render={
               <Button size="sm" className="ms-auto" variant="destructive">
                 {t("leave.cta")}
@@ -87,9 +78,11 @@ export const LeaveOrganization = ({
 const ConfirmLeaveModal = ({
   render,
   organizationId,
+  organizationName,
 }: {
   render: React.ReactElement;
   organizationId: string;
+  organizationName: string;
 }) => {
   const { t } = useTranslation(["common", "organization"]);
   const router = useRouter();
@@ -104,33 +97,15 @@ const ConfirmLeaveModal = ({
     },
   });
 
-  const handleLeave = () => {
-    leaveOrganization.mutate({ organizationId });
-  };
-
   return (
-    <Modal>
-      <ModalTrigger render={render} />
-      <ModalContent>
-        <ModalHeader>
-          <ModalTitle>{t("leave.title")}</ModalTitle>
-          <ModalDescription className="whitespace-pre-line">
-            {t("leave.disclaimer")}
-          </ModalDescription>
-        </ModalHeader>
-        <ModalFooter>
-          <ModalClose
-            render={<Button variant="outline">{t("cancel")}</Button>}
-          />
-          <Button
-            onClick={handleLeave}
-            variant="destructive"
-            disabled={leaveOrganization.isPending}
-          >
-            {leaveOrganization.isPending ? <Spinner /> : t("common:leave")}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
+    <TypedConfirmDialog
+      trigger={render}
+      title={t("leave.title")}
+      description={t("leave.disclaimer")}
+      phrase={organizationName}
+      confirmLabel={t("common:leave")}
+      pending={leaveOrganization.isPending}
+      onConfirm={() => leaveOrganization.mutate({ organizationId })}
+    />
   );
 };

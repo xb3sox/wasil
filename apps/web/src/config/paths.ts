@@ -74,14 +74,14 @@ const pathsConfig = {
         conversation: (conversationId: string) =>
           `${DASHBOARD_PREFIX}/${slug}/inbox/${conversationId}`,
       },
-      channels: `${DASHBOARD_PREFIX}/${slug}/channels`,
+      channels: `${DASHBOARD_PREFIX}/${slug}/settings/channels`,
       leads: `${DASHBOARD_PREFIX}/${slug}/leads`,
       appointments: `${DASHBOARD_PREFIX}/${slug}/appointments`,
       settings: {
         index: `${DASHBOARD_PREFIX}/${slug}/settings`,
         billing: `${DASHBOARD_PREFIX}/${slug}/settings/billing`,
       },
-      members: `${DASHBOARD_PREFIX}/${slug}/members`,
+      members: `${DASHBOARD_PREFIX}/${slug}/settings/team`,
     }),
   },
 } as const;
