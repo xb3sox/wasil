@@ -79,8 +79,12 @@ export async function AnalyticsView({
   }
 
   const hasAgent = overview.setup.agentCount > 0;
+  // Any number for the period: AI replies and ratings can land in it on
+  // conversations that started earlier.
+  const hasConversations = overview.totals.conversations > 0;
   const hasData =
-    overview.totals.conversations > 0 ||
+    hasConversations ||
+    overview.totals.aiReplies > 0 ||
     overview.csat.up + overview.csat.down > 0;
 
   return (
@@ -113,15 +117,17 @@ export async function AnalyticsView({
       ) : (
         <>
           <Metrics t={t} overview={overview} locale={locale} period={period} />
-          <div className="grid gap-6 lg:grid-cols-5">
-            <TrendCard
-              t={t}
-              overview={overview}
-              locale={locale}
-              period={period}
-            />
-            <ChannelsCard t={t} overview={overview} locale={locale} />
-          </div>
+          {hasConversations && (
+            <div className="grid gap-6 lg:grid-cols-5">
+              <TrendCard
+                t={t}
+                overview={overview}
+                locale={locale}
+                period={period}
+              />
+              <ChannelsCard t={t} overview={overview} locale={locale} />
+            </div>
+          )}
         </>
       )}
     </div>

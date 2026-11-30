@@ -184,14 +184,17 @@ async function getSetup(workspaceId: string) {
 /**
  * Every count of one window [from, until): conversations by UTC day and
  * channel (handoffs attributed to the day the conversation started, so Home
- * and Analytics agree), leads, appointment requests and AI replies.
+ * and Analytics agree, and only those made before the window ends, so a
+ * later handoff never rewrites a past window), leads, appointment requests
+ * and AI replies.
  */
 async function getPeriodNumbers(workspaceId: string, from: Date, until: Date) {
   const handedOff = sql<boolean>`exists (select 1 from ${auditEvent}
     where ${auditEvent.workspaceId} = ${workspaceId}
       and ${auditEvent.resourceType} = 'conversation'
       and ${auditEvent.resourceId} = ${conversation.id}
-      and ${inArray(auditEvent.action, HANDOFF_ACTIONS)})`;
+      and ${inArray(auditEvent.action, HANDOFF_ACTIONS)}
+      and ${lt(auditEvent.createdAt, until)})`;
 
   const [rows, [leads], [appointments], [replies]] = await Promise.all([
     db

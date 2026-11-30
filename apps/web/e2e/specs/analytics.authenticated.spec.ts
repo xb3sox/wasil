@@ -65,6 +65,30 @@ test("Analytics guides an empty workspace, then shows real numbers with deltas",
     await page.getByRole("link", { name: "Last 90 days" }).click();
     await expect(page).toHaveURL(/\?period=90$/);
     await expect(conversations.locator("dd").first()).toHaveText("3");
+
+    // Arabic on a phone: translated labels and deltas, time running right to
+    // left, no horizontal scroll.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(localized(routes.analytics, "ar"));
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(page.getByRole("main")).toContainText(
+      "مقارنة بالأيام الـ7 السابقة",
+    );
+    await expect(
+      page.getByTestId("analytics-channels").locator('[data-channel="widget"]'),
+    ).toContainText("دردشة الموقع");
+    const ticks = page.locator(
+      ".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value",
+    );
+    await expect.poll(() => ticks.count()).toBeGreaterThan(1);
+    const tickX = await ticks.evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().x),
+    );
+    expect(tickX[0]!).toBeGreaterThan(tickX.at(-1)!);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(overflow).toBe(false);
     await page.waitForTimeout(1_500);
     expect(health.errors).toEqual([]);
   } finally {

@@ -35,7 +35,8 @@ export function computeDelta(
 ): Delta | null {
   if (previous <= 0) return current > 0 ? { kind: "new" } : null;
   const change = (current - previous) / previous;
-  if (Math.round(change * 100) === 0) return { kind: "same" };
+  // Symmetric: under half a percent either way rounds to no change.
+  if (Math.abs(change) < 0.005) return { kind: "same" };
   return {
     kind: "change",
     direction: change > 0 ? "up" : "down",

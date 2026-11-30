@@ -10,6 +10,7 @@ import { eq, inArray } from "@workspace/db";
 import {
   agent,
   appointmentRequest,
+  auditEvent,
   channelConnection,
   conversation,
   dataSource,
@@ -313,6 +314,20 @@ describe("Issue #89: workspace overview", () => {
       csatRating: "up",
       csatAt: new Date("2030-06-15T09:00:00.000Z"),
     });
+    // Two channels on the same UTC day: one day total, split by channel.
+    await seed({ createdAt: new Date("2030-06-15T10:00:00.000Z") });
+    // A previous-period conversation handed off during this period: counts
+    // for the window it started in only once that window includes the
+    // handoff, so it never rewrites the previous period's delta base.
+    await db.insert(auditEvent).values({
+      workspaceId,
+      sequenceNumber: 999,
+      actorType: "system",
+      action: "conversation.escalate",
+      resourceType: "conversation",
+      resourceId: before.id,
+      createdAt: new Date(from.getTime() + 60 * 60 * 1000),
+    });
     // From the end of the last day on: outside the period.
     await seed({ createdAt: new Date("2030-06-16T00:00:00.000Z") });
     // Playground threads are internal tests: never counted, never "waiting".
@@ -390,7 +405,7 @@ describe("Issue #89: workspace overview", () => {
 
     const week = await getWorkspaceOverview(workspaceId, 7, now);
     expect(week.totals).toEqual({
-      conversations: 2,
+      conversations: 3,
       handedOff: 1,
       leads: 1,
       appointments: 1,
@@ -404,7 +419,7 @@ describe("Issue #89: workspace overview", () => {
     });
     expect(week.series.find((d) => d.date === "2030-06-15")).toEqual({
       date: "2030-06-15",
-      conversations: 1,
+      conversations: 2,
       handedOff: 0,
     });
     expect(week.previousTotals).toEqual({
@@ -417,8 +432,8 @@ describe("Issue #89: workspace overview", () => {
     });
     expect(week.period.previousFrom).toEqual(previousFrom);
     expect(week.channels).toEqual([
+      { channel: "widget", conversations: 2 },
       { channel: "whatsapp", conversations: 1 },
-      { channel: "widget", conversations: 1 },
     ]);
     expect(week.csat).toEqual({ up: 1, down: 1 });
     expect(week.setup).toMatchObject({
@@ -442,14 +457,20 @@ describe("Issue #89: workspace overview", () => {
 
     const month = await getWorkspaceOverview(workspaceId, 30, now);
     expect(month.series).toHaveLength(30);
-    expect(month.totals).toMatchObject({ conversations: 5, leads: 2 });
+    // The 30 days include the handoff of the conversation started before
+    // the week, so it counts here.
+    expect(month.totals).toMatchObject({
+      conversations: 6,
+      handedOff: 2,
+      leads: 2,
+    });
     expect(month.series.find((d) => d.date === "2030-06-08")).toEqual({
       date: "2030-06-08",
       conversations: 1,
-      handedOff: 0,
+      handedOff: 1,
     });
     expect(month.channels).toEqual([
-      { channel: "widget", conversations: 3 },
+      { channel: "widget", conversations: 4 },
       { channel: "hosted", conversations: 1 },
       { channel: "whatsapp", conversations: 1 },
     ]);

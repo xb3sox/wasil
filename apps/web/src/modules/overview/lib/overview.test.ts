@@ -55,6 +55,10 @@ describe("overview formatting", () => {
     });
     // Under half a percent rounds to no change.
     expect(computeDelta(1001, 1000, "en")).toEqual({ kind: "same" });
+    expect(computeDelta(999, 1000, "en")).toEqual({ kind: "same" });
+    // Exactly half a percent rounds away from zero, both ways.
+    expect(computeDelta(1005, 1000, "en")).toMatchObject({ percent: "+1%" });
+    expect(computeDelta(995, 1000, "en")).toMatchObject({ percent: "-1%" });
     expect(computeDelta(10, 10, "en")).toEqual({ kind: "same" });
     // Nothing before: no percent to show.
     expect(computeDelta(3, 0, "en")).toEqual({ kind: "new" });
