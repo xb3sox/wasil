@@ -906,6 +906,37 @@ describe("tenant isolation", () => {
     expect(await remaining(s)).toEqual(FULL);
   });
 
+  it("two unrelated B leads sharing a dangling A conversation id stay separate subjects", async () => {
+    const s = await seedSubject("cross-two");
+    const [one, two] = await db
+      .insert(lead)
+      .values([
+        {
+          workspaceId: orgB,
+          agentId: agentB,
+          visitorId: "b1",
+          email: `one-${RUN_ID}@example.com`,
+          conversationId: s.conversationIds[1],
+        },
+        {
+          workspaceId: orgB,
+          agentId: agentB,
+          visitorId: "b2",
+          email: `two-${RUN_ID}@example.com`,
+          conversationId: s.conversationIds[1],
+        },
+      ])
+      .returning();
+    const { counts } = await json<{ counts: Record<string, number> }>(
+      call(ownerB, privacy(orgB, "preview"), {
+        lookup: { type: "email", value: one!.email },
+      }),
+      200,
+    );
+    expect(counts).toMatchObject({ leads: 1, conversations: 0 });
+    expect(two).toBeDefined();
+  });
+
   it("workspace B cannot export or erase A's subject, even with A's ids", async () => {
     const s = await seedSubject("isolation");
     // B holds a lead with the same email: A's erase must not touch it.

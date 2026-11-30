@@ -178,6 +178,9 @@ export async function resolveSubject(
   const leadIds = new Set<string>();
   // Raw ids from the request only match; found rows fill the scope.
   const seedContactIds = lookup.type === "contactId" ? [lookup.value] : [];
+  // A lead's conversation id is a single-column FK that may cross
+  // workspaces: it only matches the workspace-filtered conversation query.
+  const candidateConversationIds = new Set<string>();
   const seedConversationIds =
     lookup.type === "conversationId" ? [lookup.value] : [];
 
@@ -189,6 +192,7 @@ export async function resolveSubject(
   if (lookup.type === "phone") addPhone(lookup.value);
 
   const size = () =>
+    candidateConversationIds.size +
     emails.size +
     phones.size +
     visitorIds.size +
@@ -238,8 +242,15 @@ export async function resolveSubject(
     }
 
     const conversationMatch = or(
-      conversationIds.size + seedConversationIds.length > 0
-        ? inArray(conversation.id, [...conversationIds, ...seedConversationIds])
+      conversationIds.size +
+        candidateConversationIds.size +
+        seedConversationIds.length >
+        0
+        ? inArray(conversation.id, [
+            ...conversationIds,
+            ...candidateConversationIds,
+            ...seedConversationIds,
+          ])
         : undefined,
       contactIds.size > 0
         ? inArray(conversation.contactId, [...contactIds])
@@ -306,7 +317,8 @@ export async function resolveSubject(
       for (const row of rows) {
         leadIds.add(row.id);
         if (row.contactId) contactIds.add(row.contactId);
-        if (row.conversationId) conversationIds.add(row.conversationId);
+        if (row.conversationId)
+          candidateConversationIds.add(row.conversationId);
         if (row.email) emails.add(normalizeSubjectEmail(row.email));
         addPhone(row.phone);
         if (row.visitorId && isVisitorKeyed(row.source)) {
