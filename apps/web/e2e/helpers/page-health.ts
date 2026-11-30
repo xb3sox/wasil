@@ -26,7 +26,7 @@ export const watchPageHealth = (page: Page): PageHealth => {
   let loads = 0;
 
   page.on("pageerror", (error) => {
-    errors.push(`pageerror: ${error.message}`);
+    errors.push(`pageerror: ${error.message} (at ${page.url()})`);
   });
   page.on("console", (message) => {
     if (message.type() === "error" && APP_FAULT.test(message.text())) {
