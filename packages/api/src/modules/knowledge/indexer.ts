@@ -142,6 +142,8 @@ export async function processSourceIngestion(
     jobId?: string;
     /** The attempt number this run claimed; fences every result write. */
     leaseAttempt?: number;
+    /** Aborted when the attempt is abandoned; no further billable work. */
+    signal?: AbortSignal;
     fileBuffer?: Buffer;
     retryOnFailure?: boolean;
     overrideMeta?: SourceOverrideMetadata;
@@ -393,6 +395,9 @@ export async function processSourceIngestion(
       offset < parsed.chunks.length;
       offset += EMBEDDING_BATCH_SIZE
     ) {
+      if (input.signal?.aborted) {
+        throw new LeaseLostError("Ingestion attempt abandoned");
+      }
       const batchTexts = parsed.chunks
         .slice(offset, offset + EMBEDDING_BATCH_SIZE)
         .map((c) => c.content);
@@ -702,6 +707,7 @@ export async function claimAndProcessNextJob(
   }, options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS);
 
   const leaseAttempt = claimed.attempts + 1;
+  const abandon = new AbortController();
   const attempt = processSourceIngestion(
     {
       workspaceId: claimed.workspace_id,
@@ -709,6 +715,7 @@ export async function claimAndProcessNextJob(
       jobId: claimed.id,
       leaseAttempt,
       retryOnFailure: true,
+      signal: abandon.signal,
     },
     deps,
   );
@@ -717,10 +724,10 @@ export async function claimAndProcessNextJob(
   // lease fence keeps the abandoned run from writing if it ever wakes up.
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<"timeout">((resolve) => {
-    deadlineTimer = setTimeout(
-      () => resolve("timeout"),
-      options.maxAttemptMs ?? DEFAULT_MAX_ATTEMPT_MS,
-    );
+    deadlineTimer = setTimeout(() => {
+      abandon.abort();
+      resolve("timeout");
+    }, options.maxAttemptMs ?? DEFAULT_MAX_ATTEMPT_MS);
   });
   try {
     const result = await Promise.race([attempt, deadline]);

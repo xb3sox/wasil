@@ -66,13 +66,14 @@ function stalledParser(then: "fail" | "parse" = "fail") {
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const state = { started: false, embedded: false };
+  const state = { started: false, resumed: false, embedded: false };
   const deps: IndexerDependencies = {
     parser: {
       supportsContentType: () => true,
       async parse() {
         state.started = true;
         await gate;
+        state.resumed = true;
         if (then === "fail") throw new Error("released");
         return {
           text: TEXT,
@@ -311,11 +312,12 @@ describe("worker lease, backoff and shutdown", () => {
     } finally {
       stall.release();
     }
-    // The abandoned run wakes up and gets past embedding to the write
-    // fence, but its lease is gone.
-    await waitFor(() => stall.state.embedded);
-    expect(stall.state.embedded).toBe(true);
+    // The abandoned run wakes up but starts no billable embedding work and
+    // writes nothing: its lease is gone.
+    await waitFor(() => stall.state.resumed);
+    expect(stall.state.resumed).toBe(true);
     await new Promise((r) => setTimeout(r, 300));
+    expect(stall.state.embedded).toBe(false);
     expect((await jobRow(jobId))?.status).toBe("queued");
     const chunks = await db
       .select({ id: documentChunk.id })
