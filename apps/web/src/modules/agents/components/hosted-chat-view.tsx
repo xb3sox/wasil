@@ -127,20 +127,32 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
 
   const fetchHistory = useCallback(
     async (convId: string, token: string): Promise<UIMessage[]> => {
+      // Storage holds the newest token for this conversation (re-issued on
+      // reads and turns); callers may still hold an older copy.
+      const isCurrent = () =>
+        window.sessionStorage.getItem(storageKey) === convId;
+      const sentToken =
+        (isCurrent() && window.sessionStorage.getItem(tokenStorageKey)) ||
+        token;
       const res = await fetch(
         `/api/widget/${encodeURIComponent(agent.id)}/conversations/${encodeURIComponent(convId)}/messages`,
         {
-          headers: { "X-Visitor-Token": token },
+          headers: { "X-Visitor-Token": sentToken },
         },
       );
       if (res.status === 401 || res.status === 404) {
-        clearSession();
+        // Only drop the credentials that failed, not a session started since.
+        if (
+          isCurrent() &&
+          window.sessionStorage.getItem(tokenStorageKey) === sentToken
+        ) {
+          clearSession();
+        }
         return [];
       }
       if (!res.ok) return [];
-      // The server re-issues an ageing token on reads.
       const freshToken = res.headers.get("X-Visitor-Token");
-      if (freshToken && window.sessionStorage.getItem(storageKey) === convId) {
+      if (freshToken && isCurrent()) {
         setVisitorToken(freshToken);
         window.sessionStorage.setItem(tokenStorageKey, freshToken);
       }
@@ -281,7 +293,9 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       if (cancelled) return;
       if (hydrated.length > 0) {
         setConversationId(convId);
-        setVisitorToken(token);
+        setVisitorToken(
+          window.sessionStorage.getItem(tokenStorageKey) ?? token,
+        );
         setMessages(hydrated);
       }
     }
