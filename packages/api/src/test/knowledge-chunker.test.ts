@@ -168,3 +168,37 @@ describe("splitOversized", () => {
     expect(splitOversized("😀".repeat(5), 5)).toEqual(["😀😀", "😀😀", "😀"]);
   });
 });
+
+describe("splitting cost stays linear", () => {
+  // Each cut reads a bounded window, so a megabyte of text, with or without
+  // spaces, never stalls the ingestion thread (and its lease timers).
+  it.each([
+    ["no whitespace", "A".repeat(1_000_000), ""],
+    [
+      "normal sentences",
+      "The clinic opens at nine and closes at five every day. "
+        .repeat(18_200)
+        .trim(),
+      " ",
+    ],
+  ])(
+    "splits 1,000,000 chars of %s quickly and loses no text",
+    (_, text, joiner) => {
+      expect(text.length).toBeGreaterThanOrEqual(1_000_000);
+      const startedAt = performance.now();
+      const pieces = splitOversized(text, TARGET);
+      expect(performance.now() - startedAt).toBeLessThan(2_000);
+      for (const piece of pieces) {
+        expect(piece.length).toBeLessThanOrEqual(TARGET);
+      }
+      expect(pieces.join(joiner)).toBe(text);
+
+      const chunkStart = performance.now();
+      const chunks = chunkPages([{ pageNumber: 1, text }]);
+      expect(performance.now() - chunkStart).toBeLessThan(2_000);
+      for (const chunk of chunks) {
+        expect(chunk.content.length).toBeLessThanOrEqual(TARGET);
+      }
+    },
+  );
+});

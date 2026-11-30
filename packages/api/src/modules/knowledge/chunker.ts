@@ -50,22 +50,27 @@ function isHighSurrogate(text: string, index: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }
 
-/** The end of the last whole sentence within text[0, maxChars), or -1. */
-function lastSentenceEnd(text: string, maxChars: number): number {
-  // Twice the window, then past any spaces and into the next word: enough
-  // context to tell whether a sentence ends before that word.
-  let to = Math.min(text.length, maxChars * 2);
-  while (to < text.length && /\s/.test(text[to] ?? "")) to++;
-  while (to < text.length && !/\s/.test(text[to] ?? "")) to++;
-  const window = text.slice(0, to);
+/** Context read past a window, so a boundary at its edge can be trusted. */
+const LOOKAHEAD_CHARS = 64;
+
+const isSpace = (ch: string | undefined) => ch !== undefined && /\s/.test(ch);
+
+/**
+ * The end of the last whole sentence within window[0, maxChars), or -1.
+ * `complete` says the window reaches the end of the text.
+ */
+function lastSentenceEnd(
+  window: string,
+  maxChars: number,
+  complete: boolean,
+): number {
   let cut = -1;
   for (const { index, segment } of SENTENCES.segment(window)) {
     // A segment carries its trailing spaces; the piece is trimmed of them.
     const end = index + segment.trimEnd().length;
     if (end > maxChars) break;
     // The window's own end is a boundary only if the text ends there.
-    const windowEnd = index + segment.length === window.length;
-    if (windowEnd && window.length < text.length) break;
+    if (index + segment.length === window.length && !complete) break;
     if (end > 0) cut = end;
   }
   return cut;
@@ -86,24 +91,37 @@ function lastBreak(
 
 const isClauseBreak = (ch: string, next: string | undefined) =>
   CLAUSE_BREAKS.has(ch) &&
-  (next === undefined || /\s/.test(next) || ARABIC_CLAUSE_BREAKS.has(ch));
+  (next === undefined || isSpace(next) || ARABIC_CLAUSE_BREAKS.has(ch));
 
 /**
- * Where to cut text so the piece fits maxChars: after the last whole
- * sentence that fits, else (one sentence longer than the window) at the last
- * clause break or space past half the window, else a hard cut.
+ * Where to cut text[start, end) so the piece fits maxChars: after the last
+ * whole sentence that fits, else (one sentence longer than the window) at the
+ * last clause break or space past half the window, else a hard cut. Reads at
+ * most 2 * maxChars + LOOKAHEAD_CHARS characters, however long the text.
  */
-function findCut(text: string, maxChars: number): number {
+function findCut(
+  text: string,
+  start: number,
+  end: number,
+  maxChars: number,
+): number {
+  let to = Math.min(end, start + maxChars * 2);
+  // Past any spaces and into the next word, within a fixed lookahead.
+  const stop = Math.min(end, to + LOOKAHEAD_CHARS);
+  while (to < stop && isSpace(text[to])) to++;
+  while (to < stop && !isSpace(text[to])) to++;
+  const window = text.slice(start, to);
+
   const half = Math.floor(maxChars / 2);
-  let cut = lastSentenceEnd(text, maxChars);
-  if (cut <= 0) cut = lastBreak(text, maxChars, half, isClauseBreak);
-  if (cut < 0) cut = lastBreak(text, maxChars, half, (ch) => /\s/.test(ch));
+  let cut = lastSentenceEnd(window, maxChars, to === end);
+  if (cut <= 0) cut = lastBreak(window, maxChars, half, isClauseBreak);
+  if (cut < 0) cut = lastBreak(window, maxChars, half, (ch) => isSpace(ch));
   if (cut < 0) {
     cut = maxChars;
     // Never split a surrogate pair.
-    if (isHighSurrogate(text, cut - 1) && cut > 1) cut--;
+    if (isHighSurrogate(window, cut - 1) && cut > 1) cut--;
   }
-  return cut;
+  return start + cut;
 }
 
 /** The end of text, shorter than maxChars, from a word start ("" if none). */
@@ -121,6 +139,7 @@ function overlapTail(text: string, maxChars: number): string {
  * from the previous chunk) goes in front of the first piece, and each next
  * piece repeats the end of the one before. Overlap is only ever a prefix: it
  * never takes part in choosing a cut, so it never becomes a piece itself.
+ * Linear in the text length: each cut reads a bounded window at an index.
  */
 export function splitOversized(
   text: string,
@@ -129,27 +148,34 @@ export function splitOversized(
   lead = "",
 ): string[] {
   const limit = Math.max(1, Math.floor(maxChars));
-  let rest = text.trim();
-  if (!rest) return [];
-  const whole = (lead ? `${lead}\n\n${rest}` : rest).trim();
-  if (whole.length <= limit) return [whole];
+  let pos = 0;
+  let end = text.length;
+  while (pos < end && isSpace(text[pos])) pos++;
+  while (end > pos && isSpace(text[end - 1])) end--;
+  if (pos === end) return [];
+  if (end - pos <= limit) {
+    const body = text.slice(pos, end);
+    const whole = (lead ? `${lead}\n\n${body}` : body).trim();
+    if (whole.length <= limit) return [whole];
+  }
 
   // Overlap stays under half the limit, so every piece has room to advance.
   const room = Math.max(0, Math.min(overlapChars, Math.floor(limit / 2) - 2));
   const pieces: string[] = [];
   let prefix = overlapTail(lead, room);
   let separator = "\n\n";
-  while (rest) {
+  while (pos < end) {
     // The space left beside the prefix this piece actually carries.
     const space = prefix ? limit - prefix.length - separator.length : limit;
-    const cut = rest.length <= space ? rest.length : findCut(rest, space);
-    const part = rest.slice(0, cut).trim();
+    const cut = end - pos <= space ? end : findCut(text, pos, end, space);
+    const part = text.slice(pos, cut).trim();
     if (part) {
       pieces.push(prefix ? `${prefix}${separator}${part}` : part);
       prefix = overlapTail(part, room);
       separator = " ";
     }
-    rest = rest.slice(cut).trim();
+    pos = cut;
+    while (pos < end && isSpace(text[pos])) pos++;
   }
   return pieces;
 }
