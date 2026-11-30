@@ -238,9 +238,9 @@ export const message = pgTable(
     completionTokens: integer().notNull().default(0),
     latencyMs: integer(),
     // Email outbox (appointment notices, issue #211): send attempts so far,
-    // and when the next may start (UTC, database clock). A claim moves it
-    // ahead by the backoff, so it is also the lease of an attempt in flight.
-    // Null: not an email outbox row.
+    // and when the next may start (UTC, database clock): the retry backoff,
+    // or the lease of an attempt in flight. The sweep finds due rows through
+    // `message_pending_delivery_idx` (pending rows only).
     deliveryAttempts: integer().notNull().default(0),
     nextAttemptAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
@@ -253,12 +253,6 @@ export const message = pgTable(
     index("message_pending_delivery_idx")
       .on(t.createdAt)
       .where(sql`${t.deliveryStatus} = 'pending'`),
-    // Email outbox sweep: due pending notices only.
-    index("message_email_outbox_due_idx")
-      .on(t.nextAttemptAt)
-      .where(
-        sql`${t.deliveryStatus} = 'pending' and ${t.nextAttemptAt} is not null`,
-      ),
   ],
 );
 

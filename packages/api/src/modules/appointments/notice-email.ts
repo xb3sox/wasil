@@ -9,20 +9,24 @@
  * 1. claim, in a short transaction: lock one due row (`FOR UPDATE SKIP
  *    LOCKED`), settle it as `failed` without sending when it is exhausted,
  *    too old, superseded by a newer notice or has no address any more;
- *    otherwise bump `delivery_attempts` and move `next_attempt_at` ahead by
- *    the backoff (the claim's lease) and commit;
- * 2. send, outside any transaction, bounded by `EMAIL_SEND_TIMEOUT_MS`
- *    (shorter than the first backoff, so a slow send never overlaps the
- *    next claim);
+ *    otherwise bump `delivery_attempts`, move `next_attempt_at` ahead by
+ *    `EMAIL_LEASE_MS` (the attempt's lease) and commit;
+ * 2. send, outside any transaction, renewing the lease every
+ *    `EMAIL_HEARTBEAT_MS` until the send settles, so a slow send is never
+ *    claimed again while it runs (like the ingestion job heartbeat);
  * 3. record: `sent`; or, after the last attempt, `failed` (staff see it in
- *    the inbox). A failure before that leaves the row `pending` and due again
- *    when the lease ends. Writes are fenced by the attempt number.
+ *    the inbox); a failure before that stays `pending`, due again after the
+ *    backoff. Lease and retry writes are fenced by the attempt number.
  *
  * Delivery is at least once: if the process dies after the mail server
- * accepted the message but before `sent` is written (or a timed-out send is
- * accepted late), the next claim sends it again.
+ * accepted the message but before `sent` is written, the lease ends and the
+ * next claim sends it again.
+ *
+ * Rolling deploy: a notice stored by an older API instance has no
+ * `next_attempt_at`; it is due at once unless that instance's own send claim
+ * (`emailClaimedAt`, held for `LEGACY_CLAIM_TTL_SECONDS`) is still fresh.
  */
-import { and, desc, eq, isNotNull, sql } from "@workspace/db";
+import { and, desc, eq, sql } from "@workspace/db";
 import {
   appointmentRequest,
   contact,
@@ -38,17 +42,29 @@ import { logger } from "@workspace/shared/logger";
 import type { AuditTx } from "../audit/service";
 
 export const MAX_EMAIL_ATTEMPTS = 5;
-/** Wait before the second attempt (also an attempt's lease); doubles after. */
+/** Wait before the second attempt after a failed send; doubles after. */
 export const EMAIL_RETRY_BASE_MS = 2 * 60_000;
 const EMAIL_RETRY_MAX_MS = 60 * 60_000;
-/** A send not finished by then counts as failed. Below the first backoff. */
-export const EMAIL_SEND_TIMEOUT_MS = 60_000;
+/** An attempt owns its row this long past its last heartbeat. */
+export const EMAIL_LEASE_MS = 2 * 60_000;
+const EMAIL_HEARTBEAT_MS = 30_000;
 /** A notice older than this is not emailed any more: it would arrive stale. */
 export const EMAIL_MAX_AGE_MS = 24 * 60 * 60_000;
+/** The pre-outbox send claim's TTL (rolling deploy only). */
+const LEGACY_CLAIM_TTL_SECONDS = 300;
 const SWEEP_BATCH = 20;
 const DEFAULT_LOCALE = "en";
 
 type Executor = AuditTx | typeof db;
+
+export interface NoticeEmailDependencies {
+  /** Defaults to the mail provider (`sendEmail`, appointment-notice template). */
+  send?: (email: { to: string; locale: string; body: string }) => Promise<void>;
+  /** Defaults to `isEmailConfigured`. */
+  isConfigured?: () => boolean;
+  /** Lease renewal interval while a send runs (tests). */
+  heartbeatMs?: number;
+}
 
 export type NoticeEmailResult = "sent" | "retry" | "failed";
 
@@ -57,7 +73,7 @@ export interface NoticeEmailOutcome {
   result: NoticeEmailResult;
 }
 
-/** Lease of attempt number `attempt` and wait before the next one. */
+/** Wait before the next attempt after attempt number `attempt` failed. */
 export function noticeEmailBackoffMs(attempt: number): number {
   return Math.min(
     EMAIL_RETRY_BASE_MS * 2 ** Math.max(0, attempt - 1),
@@ -118,23 +134,37 @@ type Claim =
  */
 export async function processNextNoticeEmail(
   options: { messageId?: string; workspaceId?: string } = {},
+  deps: NoticeEmailDependencies = {},
 ): Promise<NoticeEmailOutcome | null> {
-  if (!isEmailConfigured()) return null;
+  if (!(deps.isConfigured ?? isEmailConfigured)()) return null;
   const claim = await claimNoticeEmail(options);
   if (!claim) return null;
   if (claim.kind === "settled") return claim.outcome;
 
   const { email } = claim;
+  const owned = and(
+    eq(message.id, email.messageId),
+    eq(message.deliveryStatus, "pending"),
+    eq(message.deliveryAttempts, email.attempt),
+  );
+  // Keep the lease while the send runs: a slow server never lets another
+  // claim send the same notice in parallel.
+  const heartbeat = setInterval(() => {
+    db.update(message)
+      .set({ nextAttemptAt: leaseUntil(EMAIL_LEASE_MS) })
+      .where(owned)
+      .catch((error: unknown) => {
+        logger.warn(
+          {
+            errorName: error instanceof Error ? error.name : "Error",
+            messageId: email.messageId,
+          },
+          "Appointment notice email lease renewal failed",
+        );
+      });
+  }, deps.heartbeatMs ?? EMAIL_HEARTBEAT_MS);
   try {
-    await sendWithin(
-      sendEmail({
-        to: email.to,
-        template: "appointment-notice",
-        locale: email.locale,
-        variables: { body: email.body },
-      }),
-      EMAIL_SEND_TIMEOUT_MS,
-    );
+    await (deps.send ?? sendNoticeTemplate)(email);
   } catch (error) {
     const last = email.attempt >= MAX_EMAIL_ATTEMPTS;
     logger.warn(
@@ -146,9 +176,19 @@ export async function processNextNoticeEmail(
       },
       "Appointment notice email failed",
     );
-    if (!last) return { messageId: email.messageId, result: "retry" };
-    await failNotice(db, email.messageId, "send_failed", email.attempt);
-    return { messageId: email.messageId, result: "failed" };
+    if (last) {
+      await failNotice(db, email.messageId, "send_failed", email.attempt);
+      return { messageId: email.messageId, result: "failed" };
+    }
+    await db
+      .update(message)
+      .set({
+        nextAttemptAt: leaseUntil(noticeEmailBackoffMs(email.attempt)),
+      })
+      .where(owned);
+    return { messageId: email.messageId, result: "retry" };
+  } finally {
+    clearInterval(heartbeat);
   }
 
   // Sent stays sent: a late success still wins over a newer claim.
@@ -171,6 +211,7 @@ export async function processNextNoticeEmail(
 /** Worker pass: sends due notice emails until none is left or the batch ends. */
 export async function sweepNoticeEmails(
   options: { workspaceId?: string; limit?: number } = {},
+  deps: NoticeEmailDependencies = {},
 ): Promise<Record<NoticeEmailResult, number>> {
   const counts: Record<NoticeEmailResult, number> = {
     sent: 0,
@@ -178,9 +219,10 @@ export async function sweepNoticeEmails(
     failed: 0,
   };
   for (let i = 0; i < (options.limit ?? SWEEP_BATCH); i += 1) {
-    const outcome = await processNextNoticeEmail({
-      workspaceId: options.workspaceId,
-    });
+    const outcome = await processNextNoticeEmail(
+      { workspaceId: options.workspaceId },
+      deps,
+    );
     if (!outcome) break;
     counts[outcome.result] += 1;
   }
@@ -208,15 +250,19 @@ async function claimNoticeEmail(options: {
       .where(
         and(
           eq(message.deliveryStatus, "pending"),
-          isNotNull(message.nextAttemptAt),
-          sql`${message.nextAttemptAt} <= ${dbClockUtc()}`,
+          sql`(${message.nextAttemptAt} <= ${dbClockUtc()} or (${message.nextAttemptAt} is null and ${message.metadata} -> 'appointmentNotice' ->> 'channel' = 'email'))`,
+          // An older API instance's send claim (rolling deploy) is honoured.
+          sql`coalesce((${message.metadata} -> 'appointmentNotice' ->> 'emailClaimedAt')::timestamptz, '-infinity') < now() - make_interval(secs => ${LEGACY_CLAIM_TTL_SECONDS})`,
           options.messageId ? eq(message.id, options.messageId) : undefined,
           options.workspaceId
             ? eq(conversation.workspaceId, options.workspaceId)
             : undefined,
         ),
       )
-      .orderBy(message.nextAttemptAt, message.id)
+      .orderBy(
+        sql`coalesce(${message.nextAttemptAt}, ${message.createdAt})`,
+        message.id,
+      )
       .limit(1)
       .for("update", { of: message, skipLocked: true });
     if (!row) return null;
@@ -275,7 +321,7 @@ async function claimNoticeEmail(options: {
       .update(message)
       .set({
         deliveryAttempts: attempt,
-        nextAttemptAt: sql`${dbClockUtc()} + make_interval(secs => ${noticeEmailBackoffMs(attempt) / 1000})`,
+        nextAttemptAt: leaseUntil(EMAIL_LEASE_MS),
       })
       .where(eq(message.id, row.id));
     return {
@@ -327,12 +373,19 @@ async function failNotice(
     );
 }
 
-/** Rejects after `ms`; the send itself is left to settle (never unhandled). */
-function sendWithin<T>(sending: Promise<T>, ms: number): Promise<T> {
-  void sending.catch(() => undefined);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Email send timed out")), ms);
+/** The database clock (UTC) `ms` from now. */
+const leaseUntil = (ms: number) =>
+  sql`${dbClockUtc()} + make_interval(secs => ${ms / 1000})`;
+
+async function sendNoticeTemplate(email: {
+  to: string;
+  locale: string;
+  body: string;
+}): Promise<void> {
+  await sendEmail({
+    to: email.to,
+    template: "appointment-notice",
+    locale: email.locale,
+    variables: { body: email.body },
   });
-  return Promise.race([sending, timeout]).finally(() => clearTimeout(timer));
 }
