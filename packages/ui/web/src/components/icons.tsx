@@ -102,6 +102,8 @@ import {
   PanelRight,
   Square,
   CheckSquare,
+  ThumbsUp,
+  ThumbsDown,
 } from "lucide-react";
 
 import { Icons as GlobalIcons } from "@workspace/ui/assets";
@@ -115,6 +117,8 @@ export const Icons = {
   PanelRight,
   Square,
   CheckSquare,
+  ThumbsUp,
+  ThumbsDown,
   RotateCcw,
   Minus,
   PanelLeft,
