@@ -65,7 +65,6 @@ jobs:
         run: pnpm format
 
       - name: 🛻 Lint
-        continue-on-error: true
         run: pnpm lint --format=github
 
       # Type-check every workspace package and the web app (tsc --noEmit with each
