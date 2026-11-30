@@ -21,19 +21,19 @@ const entry = (ghsa, expires = "2030-01-01") => ({
 });
 const now = new Date("2026-12-01");
 
-test("a new high advisory blocks", () => {
+await test("a new high advisory blocks", () => {
   const r = evaluate(report(adv("GHSA-a", "high")), [], now);
   assert.equal(r.problems.length, 1);
 });
 
-test("a new critical advisory blocks", () => {
+await test("a new critical advisory blocks", () => {
   assert.equal(
     evaluate(report(adv("GHSA-a", "critical")), [], now).problems.length,
     1,
   );
 });
 
-test("moderate and low never block", () => {
+await test("moderate and low never block", () => {
   const r = evaluate(
     report(adv("GHSA-a", "moderate"), adv("GHSA-b", "low")),
     [],
@@ -43,12 +43,12 @@ test("moderate and low never block", () => {
   assert.equal(r.other.length, 2);
 });
 
-test("an allowlisted high advisory is accepted", () => {
+await test("an allowlisted high advisory is accepted", () => {
   const r = evaluate(report(adv("GHSA-a", "high")), [entry("GHSA-a")], now);
   assert.deepEqual([r.problems.length, r.accepted.length], [0, 1]);
 });
 
-test("an expired allowlist entry blocks again", () => {
+await test("an expired allowlist entry blocks again", () => {
   const r = evaluate(
     report(adv("GHSA-a", "high")),
     [entry("GHSA-a", "2026-11-01")],
@@ -58,7 +58,7 @@ test("an expired allowlist entry blocks again", () => {
   assert.match(r.problems[0], /EXPIRED/);
 });
 
-test("an allowlist entry without reason or expiry is rejected", () => {
+await test("an allowlist entry without reason or expiry is rejected", () => {
   const r = evaluate(report(), [{ ghsa: "GHSA-a" }], now);
   assert.equal(r.problems.length, 1);
 });
