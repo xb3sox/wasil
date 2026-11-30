@@ -111,20 +111,9 @@ export function validateProductionConfig(
       add(name, "is required in production");
       return undefined;
     }
-    if (isPlaceholder(v)) {
-      add(name, "is still the unfilled template placeholder");
-      return undefined;
-    }
-    if (KNOWN_SAMPLE_SECRETS.includes(v)) {
-      add(name, "is a public sample value from the templates");
-      return undefined;
-    }
-    if (!localRun && LOCAL_STACK_SAMPLES.some((sample) => v.includes(sample))) {
-      add(name, "contains the local docker stack's sample credential");
-      return undefined;
-    }
-    if (!localRun && CI_FIXTURE_SECRETS.includes(v)) {
-      add(name, "is a public CI test value, only allowed for a local run");
+    const unsafe = unsafeValueProblem(v);
+    if (unsafe) {
+      add(name, unsafe);
       return undefined;
     }
     if (opts.min !== undefined && v.length < opts.min) {
@@ -145,6 +134,22 @@ export function validateProductionConfig(
     value(source, "ALLOW_LOCAL_PRODUCTION") === "true" &&
     publicUrl !== null &&
     isLocalHost(publicUrl.hostname);
+
+  /** Placeholder, public sample, or (outside a local run) a CI/local-stack value. */
+  const unsafeValueProblem = (v: string): string | undefined => {
+    if (isPlaceholder(v)) return "is still the unfilled template placeholder";
+    if (KNOWN_SAMPLE_SECRETS.includes(v)) {
+      return "is a public sample value from the templates";
+    }
+    if (localRun) return undefined;
+    if (LOCAL_STACK_SAMPLES.some((sample) => v.includes(sample))) {
+      return "contains the local docker stack's sample credential";
+    }
+    if (CI_FIXTURE_SECRETS.includes(v)) {
+      return "is a public CI test value, only allowed for a local run";
+    }
+    return undefined;
+  };
 
   const checkPublicUrl = (name: string, raw: string | undefined) => {
     if (raw === undefined) return;
@@ -233,9 +238,8 @@ export function validateProductionConfig(
   // A key that something will use must be a real one (an explicit "offline"
   // ignores it, so a template placeholder left in .env.local is harmless there).
   if (aiKeyUsed && aiKey !== undefined) {
-    if (isPlaceholder(aiKey)) {
-      add("OPENAI_API_KEY", "is still the unfilled template placeholder");
-    }
+    const unsafe = unsafeValueProblem(aiKey);
+    if (unsafe) add("OPENAI_API_KEY", unsafe);
   }
   const aiBase = value(source, "AI_BASE_URL");
   if (aiBase !== undefined && !urlSchema.safeParse(aiBase).success) {

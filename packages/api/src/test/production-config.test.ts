@@ -172,6 +172,12 @@ describe("validateProductionConfig", () => {
       },
     );
 
+    it("rejects it in an OPENAI_API_KEY that will be used", () => {
+      expect(names(withValue({ OPENAI_API_KEY: sample }))).toEqual([
+        "OPENAI_API_KEY",
+      ]);
+    });
+
     it("rejects it inside DATABASE_URL", () => {
       expect(
         names(
