@@ -241,6 +241,12 @@ export const message = pgTable(
     promptTokens: integer().notNull().default(0),
     completionTokens: integer().notNull().default(0),
     latencyMs: integer(),
+    // Email outbox (appointment notices, issue #211): send attempts so far,
+    // and when the next may start (UTC, database clock): the retry backoff,
+    // or the lease of an attempt in flight. The sweep finds due rows through
+    // `message_pending_delivery_idx` (pending rows only).
+    deliveryAttempts: integer().notNull().default(0),
+    nextAttemptAt: timestamp(),
     createdAt: timestamp().notNull().defaultNow(),
   },
   (t) => [
