@@ -31,8 +31,8 @@ import type {
 
 const MAX_ATTEMPTS = 3;
 /** First retry waits this long; each further retry doubles it. */
-const RETRY_BASE_DELAY_MS = 30_000;
-const RETRY_MAX_DELAY_MS = 15 * 60_000;
+export const RETRY_BASE_DELAY_MS = 30_000;
+export const RETRY_MAX_DELAY_MS = 15 * 60_000;
 /** How often a worker refreshes the lease on the job it is processing. */
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
 
@@ -102,11 +102,44 @@ function resolveSourceContentType(source: {
   return "text/plain";
 }
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The job was reaped and reclaimed while this attempt was still running. */
+class LeaseLostError extends Error {
+  override name = "LeaseLostError";
+}
+
+/**
+ * Locks the job row and checks this attempt still owns it, so a run that
+ * lost its lease can never overwrite chunks or the newer attempt's status.
+ */
+async function assertLease(
+  tx: Transaction,
+  jobId: string | undefined,
+  leaseAttempt: number | undefined,
+): Promise<void> {
+  if (!jobId || leaseAttempt === undefined) return;
+  const [held] = await tx
+    .select({ id: ingestionJob.id })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.id, jobId),
+        eq(ingestionJob.status, "processing"),
+        eq(ingestionJob.attempts, leaseAttempt),
+      ),
+    )
+    .for("update");
+  if (!held) throw new LeaseLostError("Ingestion job lease lost");
+}
+
 export async function processSourceIngestion(
   input: {
     workspaceId: string;
     sourceId: string;
     jobId?: string;
+    /** The attempt number this run claimed; fences every result write. */
+    leaseAttempt?: number;
     fileBuffer?: Buffer;
     retryOnFailure?: boolean;
     overrideMeta?: SourceOverrideMetadata;
@@ -144,6 +177,7 @@ export async function processSourceIngestion(
       errMsg,
       retryOnFailure,
       wasAlreadyReady,
+      input.leaseAttempt,
     );
     return {
       sourceId: source.id,
@@ -207,17 +241,20 @@ export async function processSourceIngestion(
       source.embeddingModel === expectedModel &&
       source.embeddingDimensions === expectedDims
     ) {
-      await db
-        .update(dataSource)
-        .set({ status: "ready", lastSyncedAt: new Date() })
-        .where(eq(dataSource.id, source.id));
+      await db.transaction(async (tx) => {
+        await assertLease(tx, input.jobId, input.leaseAttempt);
+        await tx
+          .update(dataSource)
+          .set({ status: "ready", lastSyncedAt: new Date() })
+          .where(eq(dataSource.id, source.id));
 
-      if (input.jobId) {
-        await db
-          .update(ingestionJob)
-          .set({ status: "completed", completedAt: new Date() })
-          .where(eq(ingestionJob.id, input.jobId));
-      }
+        if (input.jobId) {
+          await tx
+            .update(ingestionJob)
+            .set({ status: "completed", completedAt: new Date() })
+            .where(eq(ingestionJob.id, input.jobId));
+        }
+      });
 
       return {
         sourceId: source.id,
@@ -246,6 +283,7 @@ export async function processSourceIngestion(
 
     if (duplicate) {
       const clonedCount = await db.transaction(async (tx) => {
+        await assertLease(tx, input.jobId, input.leaseAttempt);
         const existingChunks = await tx
           .select()
           .from(documentChunk)
@@ -394,6 +432,7 @@ export async function processSourceIngestion(
 
     // Re-index rule: replace previous chunks atomically only after new embeddings succeed.
     const totalInserted = await db.transaction(async (tx) => {
+      await assertLease(tx, input.jobId, input.leaseAttempt);
       await tx
         .delete(documentChunk)
         .where(
@@ -478,12 +517,28 @@ export async function processSourceIngestion(
   } catch (error) {
     const errMsg =
       error instanceof Error ? error.message : "Source ingestion failed";
+    if (error instanceof LeaseLostError) {
+      // The newer attempt owns the job and the source now: write nothing.
+      logger.warn(
+        { workspaceId, sourceId: source.id, jobId: input.jobId },
+        "Ingestion job lease lost; discarding this attempt",
+      );
+      return {
+        sourceId: source.id,
+        status: "failed",
+        deduplicated: false,
+        totalChunks: 0,
+        totalTokens: 0,
+        errorMessage: errMsg,
+      };
+    }
     await markFailed(
       source.id,
       input.jobId,
       errMsg,
       retryOnFailure,
       wasAlreadyReady,
+      input.leaseAttempt,
     );
     return {
       sourceId: source.id,
@@ -502,18 +557,28 @@ async function markFailed(
   errorMessage: string,
   retryOnFailure = false,
   preserveReadyStatus = false,
+  leaseAttempt?: number,
 ) {
   if (jobId) {
+    const leaseCond =
+      leaseAttempt === undefined
+        ? undefined
+        : and(
+            eq(ingestionJob.status, "processing"),
+            eq(ingestionJob.attempts, leaseAttempt),
+          );
     const [job] = await db
       .select({ attempts: ingestionJob.attempts })
       .from(ingestionJob)
-      .where(eq(ingestionJob.id, jobId))
+      .where(and(eq(ingestionJob.id, jobId), leaseCond))
       .limit(1);
+    // A reclaimed job belongs to the newer attempt; leave it alone.
+    if (leaseAttempt !== undefined && !job) return;
 
     const canRetry =
       retryOnFailure && job !== undefined && job.attempts < MAX_ATTEMPTS;
 
-    await db
+    const updated = await db
       .update(ingestionJob)
       .set({
         status: canRetry ? "queued" : "failed",
@@ -524,7 +589,9 @@ async function markFailed(
           ? new Date(Date.now() + retryDelayMs(job.attempts))
           : null,
       })
-      .where(eq(ingestionJob.id, jobId));
+      .where(and(eq(ingestionJob.id, jobId), leaseCond))
+      .returning({ id: ingestionJob.id });
+    if (leaseAttempt !== undefined && updated.length === 0) return;
 
     if (!preserveReadyStatus) {
       await db
@@ -614,6 +681,7 @@ export async function claimAndProcessNextJob(
         workspaceId: claimed.workspace_id,
         sourceId: claimed.source_id,
         jobId: claimed.id,
+        leaseAttempt: claimed.attempts + 1,
         retryOnFailure: true,
       },
       deps,

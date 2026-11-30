@@ -8,6 +8,7 @@ import { eq, inArray } from "@workspace/db";
 import {
   agent,
   dataSource,
+  documentChunk,
   ingestionJob,
   organization,
 } from "@workspace/db/schema";
@@ -57,8 +58,10 @@ async function seedSource(status: "pending" | "indexing" = "pending") {
   return id;
 }
 
-/** A parser that hangs until released, then fails. */
-function stalledParser() {
+const TEXT = "Lease fenced ingestion text.";
+
+/** A parser that hangs until released, then fails (or parses one chunk). */
+function stalledParser(then: "fail" | "parse" = "fail") {
   let release: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -70,11 +73,51 @@ function stalledParser() {
       async parse() {
         state.started = true;
         await gate;
-        throw new Error("released");
+        if (then === "fail") throw new Error("released");
+        return {
+          text: TEXT,
+          totalPages: 1,
+          extractedTablesCount: 0,
+          contentHash: `parsed_${generateId()}`,
+          executionDurationMs: 1,
+          chunks: [
+            {
+              content: TEXT,
+              pageNumber: 1,
+              heading: "Lease",
+              metadata: { chunkIndex: 0, tokenCount: 6 },
+            },
+          ],
+        };
+      },
+    },
+    embedder: {
+      getDimensions: () => 1536,
+      async generateEmbeddings(input) {
+        return {
+          model: "deterministic-test-1536",
+          dimensions: 1536,
+          totalTokens: 6,
+          embeddings: input.texts.map((_text, index) => ({
+            index,
+            tokenCount: 6,
+            embedding: Array.from({ length: 1536 }, (_v, d) =>
+              d === 0 ? 1 : 0,
+            ),
+          })),
+        };
       },
     },
   };
   return { deps, state, release: () => release?.() };
+}
+
+async function jobRow(jobId: string) {
+  const [row] = await db
+    .select()
+    .from(ingestionJob)
+    .where(eq(ingestionJob.id, jobId));
+  return row;
 }
 
 /** Parks a job as terminal so later claims in this org see an empty queue. */
@@ -154,7 +197,95 @@ describe("worker lease, backoff and shutdown", () => {
     const statusOf = (id: string) => rows.find((r) => r.id === id)?.status;
     expect(statusOf(live!.id)).toBe("processing");
     expect(statusOf(dead!.id)).toBe("queued");
+    // A requeued job backs off like any retry instead of being reclaimed now.
+    expect((await jobRow(dead!.id))?.nextAttemptAt?.getTime()).toBeGreaterThan(
+      Date.now() + retryDelayMs(1) - 5_000,
+    );
+    expect(
+      await claimAndProcessNextJob(stalledParser().deps, {
+        workspaceId: ORG_ID,
+      }),
+    ).toBeNull();
     await retire([live!.id, dead!.id]);
+  }, 30_000);
+
+  it.each(["parse", "fail"] as const)(
+    "an attempt that lost its lease writes nothing when it finishes (%s)",
+    async (then) => {
+      const sourceId = await seedSource();
+      const { jobId } = await createPostgresJobQueue().enqueue({
+        workspaceId: ORG_ID,
+        sourceId,
+        idempotencyKey: `fence_${then}_${sourceId}`,
+      });
+      const stall = stalledParser(then);
+      const run = claimAndProcessNextJob(stall.deps, { workspaceId: ORG_ID });
+      try {
+        await waitFor(() => stall.state.started);
+        expect(stall.state.started).toBe(true);
+        // Meanwhile the lease expired and another worker reclaimed the job.
+        await db
+          .update(ingestionJob)
+          .set({ attempts: 2, heartbeatAt: new Date() })
+          .where(eq(ingestionJob.id, jobId));
+      } finally {
+        stall.release();
+      }
+      expect((await run)?.status).toBe("failed");
+
+      const job = await jobRow(jobId);
+      expect(job?.status).toBe("processing");
+      expect(job?.attempts).toBe(2);
+      expect(job?.completedAt).toBeNull();
+      const chunks = await db
+        .select({ id: documentChunk.id })
+        .from(documentChunk)
+        .where(eq(documentChunk.sourceId, sourceId));
+      expect(chunks).toHaveLength(0);
+      const [source] = await db
+        .select({ status: dataSource.status })
+        .from(dataSource)
+        .where(eq(dataSource.id, sourceId));
+      expect(source?.status).toBe("indexing");
+      await retire([jobId]);
+    },
+    30_000,
+  );
+
+  it("stops on memory pressure even while a job hangs", async () => {
+    const sourceId = await seedSource();
+    const { jobId } = await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `rss_${sourceId}`,
+    });
+    const stall = stalledParser();
+    let rssMb = 100;
+    let poolClosed = 0;
+    const run = runWorker({
+      ...quietLoop,
+      deps: stall.deps,
+      maxRssMb: 512,
+      readRssMb: () => rssMb,
+      memoryCheckIntervalMs: 10,
+      drainTimeoutMs: 50,
+      closePool: async () => {
+        poolClosed += 1;
+      },
+    });
+    try {
+      await waitFor(() => stall.state.started);
+      expect(stall.state.started).toBe(true);
+      rssMb = 900;
+      expect(await run).toBe(1);
+      expect(poolClosed).toBe(1);
+    } finally {
+      rssMb = 900;
+      stall.release();
+      await run;
+    }
+    await waitFor(async () => (await jobRow(jobId))?.status !== "processing");
+    await retire([jobId]);
   }, 30_000);
 
   it("refreshes the heartbeat while a job runs", async () => {

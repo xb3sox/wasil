@@ -6,8 +6,12 @@ import {
   processNextWhatsAppSendJob,
   sweepWhatsAppOutbox,
 } from "@workspace/api/whatsapp-outbox";
-import { claimAndProcessNextJob } from "@workspace/api/worker";
-import { and, eq, gte, inArray, isNull, lt, or } from "@workspace/db";
+import {
+  claimAndProcessNextJob,
+  RETRY_BASE_DELAY_MS,
+  RETRY_MAX_DELAY_MS,
+} from "@workspace/api/worker";
+import { and, eq, gte, inArray, isNull, lt, or, sql } from "@workspace/db";
 import { dataSource, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
@@ -26,6 +30,8 @@ const MAX_ATTEMPTS = 3;
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAX_RSS_MB = 512;
+/** RSS is sampled on its own timer, so a hung job cannot hide a breach. */
+const DEFAULT_MEMORY_CHECK_INTERVAL_MS = 5_000;
 const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
 /** One Moyasar reconciliation pass this often (each pass is one small batch). */
 const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
@@ -63,7 +69,8 @@ export async function reapStaleIngestionJobs(
   staleAfterMs = DEFAULT_STALE_AFTER_MS,
   options: JobQueueOptions = {},
 ): Promise<{ requeued: number; failed: number }> {
-  const cutoff = new Date(Date.now() - staleAfterMs);
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - staleAfterMs);
   // The lease is the heartbeat; rows claimed before it existed fall back to
   // startedAt. A job still heartbeating is never requeued, however long.
   const leaseExpired = or(
@@ -84,6 +91,7 @@ export async function reapStaleIngestionJobs(
         status: "queued",
         startedAt: null,
         heartbeatAt: null,
+        nextAttemptAt: sql`${now.toISOString()}::timestamp + make_interval(secs => least(${RETRY_BASE_DELAY_MS / 1000}::float8 * power(2, greatest(${ingestionJob.attempts} - 1, 0)), ${RETRY_MAX_DELAY_MS / 1000}::float8))`,
         errorMessage: "Requeued after stale processing timeout",
       })
       .where(
@@ -191,11 +199,14 @@ export async function runWorkerTick(
   deps: IndexerDependencies = {},
   staleAfterMs = DEFAULT_STALE_AFTER_MS,
   options: JobQueueOptions = {},
+  signal?: AbortSignal,
 ): Promise<{
   outcome: IngestionOutcome | null;
   reaped: { requeued: number; failed: number };
 }> {
   const reaped = await reapStaleIngestionJobs(staleAfterMs, options);
+  // Shutdown may have started while reaping: claim nothing new.
+  if (signal?.aborted) return { outcome: null, reaped };
   const outcome = await claimAndProcessNextJob(deps, options);
   return { outcome, reaped };
 }
@@ -225,6 +236,10 @@ async function sweepOutboxSafely(options: JobQueueOptions): Promise<void> {
   }
 }
 
+function currentRssMb(): number {
+  return Math.round(process.memoryUsage().rss / (1024 * 1024));
+}
+
 function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
@@ -244,6 +259,9 @@ export interface WorkerLoopOptions {
   pollIntervalMs?: number;
   staleAfterMs?: number;
   maxRssMb?: number;
+  memoryCheckIntervalMs?: number;
+  /** RSS sampler, injectable for tests. */
+  readRssMb?: () => number;
   maxIterations?: number;
   workspaceId?: string;
   signal?: AbortSignal;
@@ -272,14 +290,27 @@ export async function startWorkerLoop(
   if (options.signal?.aborted) stop();
   options.signal?.addEventListener("abort", stop, { once: true });
   let memoryExceeded = false;
+  const maxRssMb = options.maxRssMb ?? DEFAULT_MAX_RSS_MB;
+  const checkMemory = () => {
+    if (memoryExceeded || controller.signal.aborted) return;
+    const rssMb = (options.readRssMb ?? currentRssMb)();
+    if (rssMb <= maxRssMb) return;
+    memoryExceeded = true;
+    logger.error(
+      { rssMb, maxRssMb },
+      "Worker RSS exceeded its budget; shutting down for a restart",
+    );
+    options.onMemoryPressure?.();
+    stop();
+  };
+  checkMemory();
+  const memoryWatch = setInterval(
+    checkMemory,
+    options.memoryCheckIntervalMs ?? DEFAULT_MEMORY_CHECK_INTERVAL_MS,
+  );
   const loopOptions: WorkerLoopOptions = {
     ...options,
     signal: controller.signal,
-    onMemoryPressure: () => {
-      memoryExceeded = true;
-      options.onMemoryPressure?.();
-      stop();
-    },
   };
   try {
     const [ingested, sent] = await Promise.all([
@@ -289,6 +320,7 @@ export async function startWorkerLoop(
     ]);
     return { processedCount: ingested + sent, memoryExceeded };
   } finally {
+    clearInterval(memoryWatch);
     options.signal?.removeEventListener("abort", stop);
   }
 }
@@ -476,7 +508,6 @@ export async function runBillingReconcileLoop(
 async function runIngestionLoop(options: WorkerLoopOptions): Promise<number> {
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
-  const maxRssMb = options.maxRssMb ?? DEFAULT_MAX_RSS_MB;
 
   let processedCount = 0;
   let iterations = 0;
@@ -490,20 +521,13 @@ async function runIngestionLoop(options: WorkerLoopOptions): Promise<number> {
     }
     iterations += 1;
 
-    const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
-    if (rssMb > maxRssMb) {
-      logger.error(
-        { rssMb, maxRssMb },
-        "Worker RSS exceeded its budget; shutting down for a restart",
-      );
-      options.onMemoryPressure?.();
-      break;
-    }
-
     try {
-      const { outcome } = await runWorkerTick(options.deps, staleAfterMs, {
-        workspaceId: options.workspaceId,
-      });
+      const { outcome } = await runWorkerTick(
+        options.deps,
+        staleAfterMs,
+        { workspaceId: options.workspaceId },
+        options.signal,
+      );
       if (outcome) {
         processedCount += 1;
         continue;
@@ -542,6 +566,7 @@ async function runWhatsAppOutboxLoop(
     if (Date.now() - lastSweepAt >= sweepIntervalMs) {
       lastSweepAt = Date.now();
       await sweepOutboxSafely(scope);
+      if (options.signal?.aborted) break;
     }
 
     try {

@@ -16,6 +16,6 @@ USER node
 
 # The worker touches this file every 15s while running and stops on shutdown.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "-e", "const s=require('fs').statSync('/tmp/wasil-worker.alive');process.exit(Date.now()-s.mtimeMs<60000?0:1)"]
+  CMD ["node", "-e", "const s=require('fs').statSync(require('path').join(require('os').tmpdir(),'wasil-worker.alive'));process.exit(Date.now()-s.mtimeMs<60000?0:1)"]
 
 CMD ["pnpm", "--filter", "@workspace/worker", "start"]
