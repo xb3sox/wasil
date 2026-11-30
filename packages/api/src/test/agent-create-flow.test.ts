@@ -485,7 +485,7 @@ describe("URL-first agent creation API", () => {
       });
     const statuses = (await Promise.all([crawl(), crawl()]))
       .map((res) => res.status)
-      .sort();
+      .sort((a, b) => a - b);
     expect(statuses).toEqual([202, 409]);
     const rows = await db
       .select({ id: dataSource.id })
