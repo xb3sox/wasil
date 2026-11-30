@@ -492,12 +492,14 @@
   text-decoration: underline;
 }
 
+/* Wasil tokens, not the brand colour: a mid-tone brand fails AA with either
+   text colour, and this button has a text label. */
 .go {
   min-height: 44px;
   border: 0;
   border-radius: 12px;
-  background: var(--p);
-  color: var(--op);
+  background: var(--aifg);
+  color: var(--card);
   font-weight: 600;
 }
 

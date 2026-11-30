@@ -77,3 +77,9 @@ export function preErrorOf(
   if (b?.code === "widget.prechat_invalid") return { key, error: "invalid" };
   return null;
 }
+
+/** The owner's current fields differ from the shown ones: show them first. */
+export const mustReview = (shown: PreField[], fresh: PreField[] | null) =>
+  !!fresh &&
+  fresh.length > 0 &&
+  JSON.stringify(fresh) !== JSON.stringify(shown);

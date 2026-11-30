@@ -8,6 +8,7 @@ import {
   preChatPayload,
   preChatSettingSchema,
   publicPreChatFormSchema,
+  resolvePreChatSubmit,
   validatePreChat,
 } from "./pre-chat";
 
@@ -87,5 +88,50 @@ describe("pre-chat fields the server asks for", () => {
         phone: "011 234 5678",
       }),
     ).toEqual({});
+  });
+});
+
+describe("submitting the hosted form after the owner changed it", () => {
+  const name = { key: "name" as const, required: true };
+  const email = { key: "email" as const, required: true };
+
+  it("a form turned off starts the chat and sends nothing", () => {
+    expect(resolvePreChatSubmit([email], [], { email: "" })).toEqual({
+      kind: "start",
+      fields: [],
+      payload: {},
+    });
+    expect(
+      resolvePreChatSubmit([email], [], { email: "sara@example.com" }),
+    ).toEqual({ kind: "start", fields: [], payload: {} });
+  });
+
+  it("a field turned off is not sent", () => {
+    expect(
+      resolvePreChatSubmit([name, email], [name], {
+        name: "Sara",
+        email: "sara@example.com",
+      }),
+    ).toEqual({ kind: "stay", fields: [name] });
+  });
+
+  it("an added optional field is shown before starting", () => {
+    const phone = { key: "phone" as const, required: false };
+    expect(
+      resolvePreChatSubmit([name], [name, phone], { name: "Sara" }),
+    ).toEqual({ kind: "stay", fields: [name, phone] });
+  });
+
+  it("unchanged or unreadable config validates as usual", () => {
+    expect(resolvePreChatSubmit([name], [name], {})).toEqual({
+      kind: "errors",
+      fields: [name],
+      errors: { name: "required" },
+    });
+    expect(resolvePreChatSubmit([name], null, { name: " Sara " })).toEqual({
+      kind: "start",
+      fields: [name],
+      payload: { name: "Sara" },
+    });
   });
 });

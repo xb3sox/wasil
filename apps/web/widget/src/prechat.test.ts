@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { checkPre, isPhone, preErrorOf, preFieldsOf } from "./prechat";
+import {
+  checkPre,
+  isPhone,
+  mustReview,
+  preErrorOf,
+  preFieldsOf,
+} from "./prechat";
 
 describe("widget pre-chat form", () => {
   it("reads only known fields from the agent config", () => {
@@ -65,5 +71,19 @@ describe("widget pre-chat form", () => {
       null,
     );
     expect(preErrorOf(null)).toBe(null);
+  });
+});
+
+describe("widget pre-chat fields changed by the owner", () => {
+  const name = { key: "name" as const, required: true };
+  const phone = { key: "phone" as const, required: false };
+  it("asks again when fields were added or changed", () => {
+    expect(mustReview([name], [name, phone])).toBe(true);
+    expect(mustReview([name], [{ key: "name", required: false }])).toBe(true);
+  });
+  it("goes on when unchanged, turned off, or unknown", () => {
+    expect(mustReview([name], [name])).toBe(false);
+    expect(mustReview([name], [])).toBe(false);
+    expect(mustReview([name], null)).toBe(false);
   });
 });

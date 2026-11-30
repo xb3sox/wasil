@@ -14,11 +14,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@workspace/ui-web/field";
 import { Input } from "@workspace/ui-web/input";
 
-import {
-  PRE_CHAT_INPUT,
-  PRE_CHAT_KEYS,
-  validatePreChat,
-} from "../lib/pre-chat";
+import { PRE_CHAT_INPUT, PRE_CHAT_KEYS } from "../lib/pre-chat";
 
 import type {
   PreChatErrors,
@@ -39,7 +35,10 @@ export function HostedPreChatForm({
   initial: PreChatValues;
   serverErrors: PreChatErrors;
   privacyHref: string;
-  /** Resolves with errors to show (the server's current fields), or null. */
+  /**
+   * Resolves with errors to show (empty: the fields changed, stay on the
+   * form), or null once the chat can start.
+   */
   onSubmit: (values: PreChatValues) => Promise<PreChatErrors | null>;
 }) {
   const { t } = useTranslation("dashboard");
@@ -52,14 +51,18 @@ export function HostedPreChatForm({
   const showErrors = (found: PreChatErrors) => {
     setErrors(found);
     const first = PRE_CHAT_KEYS.find((key) => found[key]);
-    // After the render that may add the field.
-    if (first) requestAnimationFrame(() => refs.current[first]?.focus());
+    // After the render that may change the fields; none: the first field.
+    requestAnimationFrame(() => {
+      const target = first ?? PRE_CHAT_KEYS.find((key) => refs.current[key]);
+      if (target) refs.current[target]?.focus();
+    });
     return !!first;
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (isPending || showErrors(validatePreChat(fields, values))) return;
+    // The parent validates against the owner's current fields (re-read).
+    if (isPending) return;
     setIsPending(true);
     try {
       const found = await onSubmit(values);

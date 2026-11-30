@@ -49,9 +49,8 @@ import {
   fetchPreChatFields,
   mergeErrorFields,
   preChatErrorFromResponse,
-  preChatPayload,
   publicPreChatFormSchema,
-  validatePreChat,
+  resolvePreChatSubmit,
 } from "../lib/pre-chat";
 import { HostedPreChatForm } from "./hosted-pre-chat-form";
 
@@ -590,19 +589,17 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
     values: PreChatValues,
   ): Promise<PreChatErrors | null> => {
     // The owner may have changed the form since this page loaded: nothing
-    // they turned off is sent, a field they added is asked for.
+    // they turned off is sent; changed fields are shown to fill again.
     const fresh = await fetchPreChatFields(agent.id);
-    const fields = fresh
-      ? [
-          ...fresh,
-          ...addedFields.filter((f) => !fresh.some((a) => a.key === f.key)),
-        ]
-      : preChatFields;
-    if (fresh) setLiveFields(fresh);
-    const errors = validatePreChat(fields, values);
     setPreChatDraft(values);
-    if (Object.keys(errors).length > 0) return errors;
-    const payload = preChatPayload(fields, values);
+    if (fresh) {
+      setAddedFields([]);
+      setLiveFields(fresh);
+    }
+    const step = resolvePreChatSubmit(preChatFields, fresh, values);
+    if (step.kind === "stay") return {};
+    if (step.kind === "errors") return step.errors;
+    const { payload } = step;
     preChatBox.set(payload);
     setPreChat(payload);
     setPreChatErrors({});

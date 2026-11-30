@@ -58,7 +58,6 @@ const agentSchema = z.object({
     slug: z.string(),
     status: z.string(),
     currentReleaseId: z.string().nullable(),
-    preChatForm: preChatSettingSchema,
   }),
 });
 
@@ -389,7 +388,59 @@ function DomainsCard({
   );
 }
 
+const preChatQuerySchema = z.object({
+  agent: z.object({ preChatForm: preChatSettingSchema }),
+});
+
+/**
+ * Own query key: the shared ["agent", …] cache is filled by other views
+ * whose schemas drop `preChatForm`.
+ */
 function PreChatFormCard({
+  orgId,
+  agentId,
+  canEdit,
+}: {
+  orgId: string;
+  agentId: string;
+  canEdit: boolean;
+}) {
+  const { t } = useTranslation("dashboard");
+  const query = useQuery({
+    queryKey: ["agent-pre-chat", orgId, agentId],
+    enabled: !!orgId && !!agentId,
+    queryFn: async () => {
+      const res = await fetch(`/api/organizations/${orgId}/agents/${agentId}`, {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`Failed to load agent (${res.status})`);
+      return (
+        preChatQuerySchema.parse(await res.json()).agent.preChatForm ?? null
+      );
+    },
+  });
+
+  if (query.isPending) return <Skeleton className="h-64 w-full" />;
+  if (query.isError) {
+    return (
+      <ErrorRow
+        message={t("agents.deploy.loadError")}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
+  return (
+    <PreChatFormEditor
+      key={JSON.stringify(query.data)}
+      orgId={orgId}
+      agentId={agentId}
+      saved={query.data}
+      canEdit={canEdit}
+    />
+  );
+}
+
+function PreChatFormEditor({
   orgId,
   agentId,
   saved,
@@ -420,7 +471,7 @@ function PreChatFormCard({
     onSuccess: async () => {
       toast.add({ title: t("agents.preChat.saved"), type: "success" });
       await queryClient.invalidateQueries({
-        queryKey: ["agent", orgId, agentId],
+        queryKey: ["agent-pre-chat", orgId, agentId],
       });
     },
     onError: () => {
@@ -721,13 +772,7 @@ export function DeployView({ agentId }: { agentId: string }) {
         roleKnown={!!activeMember}
       />
 
-      <PreChatFormCard
-        key={JSON.stringify(found.preChatForm ?? null)}
-        orgId={orgId}
-        agentId={agentId}
-        saved={found.preChatForm ?? null}
-        canEdit={canEdit}
-      />
+      <PreChatFormCard orgId={orgId} agentId={agentId} canEdit={canEdit} />
 
       <GuidesCard />
     </div>

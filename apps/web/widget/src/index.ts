@@ -8,7 +8,7 @@ import { isHexColor, textOn, toTheme } from "./color";
 import { createWriteClock, handlingOf } from "./handoff";
 import { dirOf, resolveLang, STRINGS } from "./i18n";
 import { renderMarkdown } from "./markdown";
-import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
+import { checkPre, mustReview, preErrorOf, preFieldsOf } from "./prechat";
 import {
   clearSession,
   getStore,
@@ -382,14 +382,19 @@ function boot() {
       if (preBusy) return;
       preBusy = true;
       // The owner may have changed the form since this page loaded: nothing
-      // they turned off is sent, a field they added is asked for.
+      // they turned off is sent; changed fields are shown to fill again.
       const fresh = await freshPreFields();
       preBusy = false;
+      const review = mustReview(preFields, fresh);
       if (fresh && JSON.stringify(fresh) !== JSON.stringify(preFields)) {
         preFields = fresh;
         preForm?.remove();
         preForm = null;
         updateView();
+      }
+      if (review) {
+        preInputs[preFields[0]?.key ?? "name"]?.focus();
+        return;
       }
       const values: PreValues = {};
       for (const { key } of preFields) {

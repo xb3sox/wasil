@@ -199,3 +199,32 @@ export async function fetchPreChatFields(
     return null;
   }
 }
+
+export type PreChatSubmitStep =
+  | { kind: "stay"; fields: PreChatField[] }
+  | { kind: "errors"; fields: PreChatField[]; errors: PreChatErrors }
+  | { kind: "start"; fields: PreChatField[]; payload: PreChatValues };
+
+/**
+ * What submitting the form does, given the fields shown and the owner's
+ * current ones (`fresh`, null when they could not be read): changed fields
+ * are shown to fill again (never sent unseen), a form turned off starts the
+ * chat with nothing collected, otherwise the usual validation.
+ */
+export function resolvePreChatSubmit(
+  shown: PreChatField[],
+  fresh: PreChatField[] | null,
+  values: PreChatValues,
+): PreChatSubmitStep {
+  const fields = fresh ?? shown;
+  if (
+    fresh &&
+    fresh.length > 0 &&
+    JSON.stringify(fresh) !== JSON.stringify(shown)
+  ) {
+    return { kind: "stay", fields };
+  }
+  const errors = validatePreChat(fields, values);
+  if (Object.keys(errors).length > 0) return { kind: "errors", fields, errors };
+  return { kind: "start", fields, payload: preChatPayload(fields, values) };
+}
