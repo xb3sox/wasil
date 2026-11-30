@@ -18,7 +18,8 @@
   "scripts": {
     "clean": "git clean -xdf .cache .turbo dist node_modules",
     "eval:ragas": "tsx src/modules/evaluations/run-benchmark-cli.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.35",

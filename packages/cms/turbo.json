@@ -4,6 +4,9 @@
   "tasks": {
     "build": {
       "outputs": [".content-collections/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["build"]
     }
   }
 }

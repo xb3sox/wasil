@@ -6,6 +6,10 @@
       "dependsOn": ["^build"],
       "outputs": [".cache/tsbuildinfo.json", "dist/**", "build/**"]
     },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": [".cache/tsbuildinfo.json"]
+    },
     "//#lint": {},
     "//#lint:fix": {
       "cache": false

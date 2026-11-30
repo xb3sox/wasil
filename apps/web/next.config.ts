@@ -61,12 +61,6 @@ const config: NextConfig = {
     globalNotFound: true,
   },
 
-  /**
-   * Type checking runs as a separate CI task. When enabled, `next build`
-   * uses the project-local TypeScript CLI (supports TypeScript 7).
-   */
-  typescript: { ignoreBuildErrors: true },
-
   /** The CSP is per request, set in src/proxy.ts. */
   async headers() {
     return [
