@@ -158,12 +158,6 @@ export const aiRouter = new Hono().post(
       channel: "api_ai",
     });
 
-    // No offline stand-in here: without a live provider this route refuses.
-    if (!isChatLive()) {
-      throw assistantNotConfiguredError();
-    }
-    const modelName = aiConfig.utilityModel;
-
     const body = c.req.valid("json");
     const messages = toValidatedUiMessages(body.messages);
     if (messages.length === 0) {
@@ -172,6 +166,12 @@ export const aiRouter = new Hono().post(
         message: "At least one non-empty message is required",
       });
     }
+
+    // No offline stand-in here: without a live provider this route refuses.
+    if (!isChatLive()) {
+      throw assistantNotConfiguredError();
+    }
+    const modelName = aiConfig.utilityModel;
 
     const result = streamText({
       model: resolveLanguageModel(modelName),
