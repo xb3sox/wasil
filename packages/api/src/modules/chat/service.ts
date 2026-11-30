@@ -128,6 +128,8 @@ export const chatStreamRequestSchema = z.object({
   messages: z.array(incomingMessageSchema).min(1).max(50),
   attachmentIds: z.array(z.string().min(1).max(128)).max(3).optional(),
   minScoreThreshold: z.number().min(0).max(1).optional(),
+  /** The page's UI language (the locale cookie may be another tab's). */
+  locale: z.enum(["ar", "en"]).optional().catch(undefined),
 });
 
 export const escalateRequestSchema = z.object({
@@ -228,6 +230,26 @@ async function directiveAcknowledgements(
     appointment: t("directiveAck.appointment"),
     escalate: t("handoff.teammateWillReply"),
     generic: t("directiveAck.generic"),
+  };
+}
+
+/**
+ * What the visitor reads when the model stops responding (issue #229) or
+ * the turn fails. Unlike replies, an error notice sits in the client's own
+ * UI, so the request locale (the widget's or page's language) comes first;
+ * WhatsApp turns carry none and get the agent language.
+ */
+async function turnErrorTexts(
+  agentLanguage: string | undefined,
+  requestLocale: string | undefined,
+): Promise<{ timeoutMessage: string; errorMessage: string }> {
+  const { t } = await getTranslation({
+    locale: requestLocale ?? agentLanguage,
+    ns: "common",
+  });
+  return {
+    timeoutMessage: t("chatTurn.timedOut"),
+    errorMessage: t("error.general"),
   };
 }
 
@@ -1528,6 +1550,10 @@ export async function executeGroundedChatTurn(input: {
 
   const modelName = resolveChatModel(activeVersion?.modelName);
   const gateway = createDefaultModelGateway();
+  const { timeoutMessage, errorMessage } = await turnErrorTexts(
+    input.foundAgent.branding?.language,
+    input.locale,
+  );
 
   // Taken over / escalated while retrieving: skip the model call entirely.
   if (!(await isAiTurnCurrent(aiTurn))) {
@@ -1556,6 +1582,8 @@ export async function executeGroundedChatTurn(input: {
       ],
       abortSignal: generationSignal,
       waitUntil: input.waitUntil,
+      timeoutMessage,
+      errorMessage,
       resolveReply,
       // Trade-off (issue #201): whether an [[APPT]] directive comes is only
       // known at the end, and its acknowledgement must replace the model's
@@ -1568,6 +1596,7 @@ export async function executeGroundedChatTurn(input: {
       // acted on, but the tokens the provider processed are metered.
       onIncomplete: async ({
         status,
+        timedOut,
         promptTokens,
         completionTokens,
         durationMs,
@@ -1595,8 +1624,24 @@ export async function executeGroundedChatTurn(input: {
           model: modelName,
           tokenCount: { prompt: promptTokens, completion: completionTokens },
           input: { query: latestUserMessage.content },
-          output: { status, estimatedCostUsd, estimatedUsage: true },
+          output: { status, timedOut, estimatedCostUsd, estimatedUsage: true },
           durationMs,
+        });
+      },
+      // WhatsApp has no stream to carry the timeout notice: send it.
+      onTimeout: async () => {
+        if (input.channel !== "whatsapp") return;
+        await withAiTurnGuard(aiTurn, async (tx) => {
+          const [saved] = await tx
+            .insert(message)
+            .values({
+              conversationId: convId,
+              senderType: "agent",
+              content: timeoutMessage,
+              deliveryStatus: agentReplyDelivery,
+            })
+            .returning({ id: message.id });
+          await queueChannelReply(tx, input, saved?.id);
         });
       },
       onFinish: async ({

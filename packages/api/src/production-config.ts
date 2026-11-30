@@ -2,6 +2,12 @@ import * as z from "zod";
 
 import { NodeEnv } from "@workspace/shared/constants";
 
+import {
+  builtInModelPrice,
+  DEFAULT_CHAT_MODEL,
+  parseModelPrices,
+} from "./modules/ai/pricing";
+
 /**
  * The one place that decides whether a PRODUCTION configuration is safe to boot.
  *
@@ -240,6 +246,33 @@ export function validateProductionConfig(
   if (aiKeyUsed && aiKey !== undefined) {
     const unsafe = unsafeValueProblem(aiKey);
     if (unsafe) add("OPENAI_API_KEY", unsafe);
+  }
+  // Metering (issue #228): a live chat or utility model needs a price, or
+  // every turn would be recorded at cost 0 and the spend cap never trips.
+  const prices = parseModelPrices(value(source, "AI_MODEL_PRICES"));
+  const chatMode = value(source, "AI_CHAT_PROVIDER");
+  const chatLive =
+    chatMode === "openai" || (chatMode === undefined && aiKey !== undefined);
+  if (prices === null) {
+    add(
+      "AI_MODEL_PRICES",
+      "must be comma-separated model=input/output entries (USD per 1M tokens, at most 1000)",
+    );
+  } else if (chatLive) {
+    const chatModel = value(source, "AI_CHAT_MODEL") ?? DEFAULT_CHAT_MODEL;
+    const utilityModel = value(source, "AI_UTILITY_MODEL") ?? chatModel;
+    const models: Array<[string, string]> = [["AI_CHAT_MODEL", chatModel]];
+    if (utilityModel !== chatModel) {
+      models.push(["AI_UTILITY_MODEL", utilityModel]);
+    }
+    for (const [name, model] of models) {
+      if (!prices.has(model) && !builtInModelPrice(model)) {
+        add(
+          "AI_MODEL_PRICES",
+          `must price the model in ${name} (it has no built-in price)`,
+        );
+      }
+    }
   }
   const aiBase = value(source, "AI_BASE_URL");
   if (aiBase !== undefined && !urlSchema.safeParse(aiBase).success) {

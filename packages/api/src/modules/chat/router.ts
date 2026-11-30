@@ -167,7 +167,7 @@ export const chatRouter = new Hono()
         messages: body.messages,
         abortSignal: c.req.raw.signal,
         waitUntil: requestWaitUntil(c),
-        locale: getLocaleFromRequest(c.req.raw),
+        locale: body.locale ?? getLocaleFromRequest(c.req.raw),
       });
 
       for (const [header, value] of Object.entries(rateLimitHeaders)) {

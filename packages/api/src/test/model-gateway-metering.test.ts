@@ -23,21 +23,27 @@ import {
   lead,
   message,
   organization,
+  whatsappSendJob,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
 import {
+  ABORT_DRAIN_MS,
   createVercelModelGateway,
   METERING_WAIT_MS,
   REWRITE_TIMEOUT_MS,
   rewriteMultiTurnQuery,
+  TURN_TIMEOUT_MESSAGE,
 } from "../modules/chat/model-gateway";
 import { estimatePromptTokens } from "../modules/chat/prompt-budget";
 import {
+  chatStreamRequestSchema,
   executeGroundedChatTurn,
   requestWaitUntil,
 } from "../modules/chat/service";
+import { recordVisitorMessage } from "../modules/escalation/handoff";
 
+import type { TurnDeadline } from "../modules/chat/model-gateway";
 import type { StreamGenerationInput } from "../modules/core/contracts";
 
 type OnFinish = NonNullable<StreamGenerationInput["onFinish"]>;
@@ -65,6 +71,13 @@ const spy = vi.hoisted(() => ({
    * (an OpenAI-compatible endpoint that reports none). null: slow model.
    */
   noUsageText: null as string[] | null,
+  /**
+   * The chat model sends one delta (and with "error" an error part), then
+   * stalls, ignoring the abort.
+   */
+  stall: false as false | "stall" | "error",
+  /** Turn deadline of `createDefaultModelGateway` (small bounds). */
+  deadline: null as TurnDeadline | null,
 }));
 
 const USAGE = {
@@ -206,6 +219,61 @@ function closesOnAbortModel() {
   });
 }
 
+/** One delta and an error part, then nothing more (and no abort honoured). */
+function errorThenStallModel() {
+  return new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "t" });
+          controller.enqueue({ type: "text-delta", id: "t", delta: "w0 " });
+          controller.enqueue({ type: "error", error: new Error("bad") });
+        },
+        pull: () => new Promise<void>(() => {}),
+      }),
+    }),
+  });
+}
+
+/**
+ * `count` deltas "s0 ".."sN ", `gapMs` apart, then a normal finish; with
+ * `errorFirst`, an error part comes before them.
+ */
+function steadyModel(count: number, gapMs: number, errorFirst = false) {
+  return new MockLanguageModelV4({
+    doStream: async () => {
+      let i = 0;
+      return {
+        stream: new ReadableStream({
+          async pull(controller) {
+            await new Promise((r) => setTimeout(r, gapMs));
+            if (i === 0) controller.enqueue({ type: "text-start", id: "t" });
+            if (i === 0 && errorFirst) {
+              controller.enqueue({ type: "error", error: new Error("bad") });
+            }
+            if (i < count) {
+              controller.enqueue({
+                type: "text-delta",
+                id: "t",
+                delta: `s${i} `,
+              });
+              i++;
+              return;
+            }
+            controller.enqueue({ type: "text-end", id: "t" });
+            controller.enqueue({
+              type: "finish",
+              finishReason: { unified: "stop", raw: undefined },
+              usage: USAGE,
+            });
+            controller.close();
+          },
+        }),
+      };
+    },
+  });
+}
+
 /** Records unhandled rejections while `run` executes (and shortly after). */
 async function unhandledDuring(run: () => Promise<void>): Promise<unknown[]> {
   const seen: unknown[] = [];
@@ -311,9 +379,25 @@ vi.mock("../modules/ai/provider", async (importOriginal) => {
     resolveLanguageModel: () =>
       spy.rewrite !== null
         ? rewriteModel()
-        : spy.noUsageText
-          ? noUsageModel(spy.noUsageText)
-          : slowModel(),
+        : spy.stall
+          ? spy.stall === "error"
+            ? errorThenStallModel()
+            : stalledModel()
+          : spy.noUsageText
+            ? noUsageModel(spy.noUsageText)
+            : slowModel(),
+  };
+});
+
+vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/chat/model-gateway")>();
+  return {
+    ...actual,
+    createDefaultModelGateway: () =>
+      spy.deadline
+        ? actual.createVercelModelGateway(undefined, spy.deadline)
+        : actual.createDefaultModelGateway(),
   };
 });
 
@@ -919,6 +1003,197 @@ describe("live gateway settles and meters every exit path", () => {
   });
 });
 
+describe("turn deadline (issue #229)", () => {
+  const deadline = { idleMs: 200, totalMs: 10_000 };
+
+  it("a provider that stalls without any client abort: errored within the idle bound, error frame, stream closes", async () => {
+    const onFinish = vi.fn<OnFinish>(async () => {});
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(
+      () => stalledModel(),
+      deadline,
+    ).streamText(
+      baseInput({ onFinish, onIncomplete, timeoutMessage: "TIMEOUT_NOTICE" }),
+    );
+    const started = Date.now();
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    // The idle bound, then the abort drain (the provider ignores the abort).
+    expect(Date.now() - started).toBeLessThan(
+      deadline.idleMs + ABORT_DRAIN_MS + 1000,
+    );
+    expect(body.text).toContain("w0");
+    expect(body.text).toContain(
+      'data: {"type":"error","errorText":"TIMEOUT_NOTICE"}',
+    );
+    await expect(withTimeout(out.getMetrics())).resolves.toMatchObject({
+      promptTokens: 103,
+    });
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "errored",
+        timedOut: true,
+        promptTokens: 103,
+      }),
+    );
+  });
+
+  it("an error part followed by a stall still ends the turn: metered once, notice, stream closes", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(
+      () => errorThenStallModel(),
+      deadline,
+    ).streamText(
+      baseInput({
+        onIncomplete,
+        timeoutMessage: "TIMEOUT_NOTICE",
+        errorMessage: "ERROR_NOTICE",
+      }),
+    );
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    // The error part's frame carries the localized text, never details.
+    expect(body.text).toContain('"errorText":"ERROR_NOTICE"');
+    expect(body.text).not.toContain("bad");
+    expect(body.text).toContain('"errorText":"TIMEOUT_NOTICE"');
+    await withTimeout(out.getMetrics());
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "errored" }),
+    );
+  });
+
+  it("activity after an error part still counts: no timeout while the provider keeps sending", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(
+      () => steadyModel(12, 25, true),
+      { idleMs: 150, totalMs: 10_000 },
+    ).streamText(baseInput({ onIncomplete, timeoutMessage: "TIMEOUT_NOTICE" }));
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    expect(body.text).not.toContain("TIMEOUT_NOTICE");
+    await withTimeout(out.getMetrics());
+    await new Promise((r) => setTimeout(r, 300));
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete.mock.calls[0]![0]).toMatchObject({ status: "errored" });
+    expect(onIncomplete.mock.calls[0]![0].timedOut).toBeUndefined();
+  });
+
+  it("silence before the first chunk counts too; the default message is used without one", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(
+      () =>
+        new MockLanguageModelV4({
+          doStream: async () => ({
+            stream: new ReadableStream({ pull: () => new Promise(() => {}) }),
+          }),
+        }),
+      deadline,
+    ).streamText(baseInput({ onIncomplete }));
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    expect(body.text).toContain(TURN_TIMEOUT_MESSAGE);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "errored", timedOut: true }),
+    );
+  });
+
+  it("a provider that keeps streaming past the total cap is ended as errored", async () => {
+    const onFinish = vi.fn<OnFinish>(async () => {});
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    // Six deltas 20ms apart: never idle for 1s, but over a 60ms cap.
+    const out = await createVercelModelGateway(() => slowModel(), {
+      idleMs: 1000,
+      totalMs: 60,
+    }).streamText(baseInput({ onFinish, onIncomplete }));
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    expect(body.text).not.toContain("w5");
+    expect(body.text).toContain('"type":"error"');
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "errored", timedOut: true }),
+    );
+  });
+
+  it.each([false, true])(
+    "a steady stream inside the bounds completes, held reply or not (hold %s); the deadline never fires after it",
+    async (hold) => {
+      const onFinish = vi.fn<OnFinish>(async () => {});
+      const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+      // Twelve deltas 25ms apart (~300ms): each gap far under a 150ms idle
+      // bound, the whole generation twice over it. A held reply passes
+      // nothing on until the end: the provider's parts still count.
+      const out = await createVercelModelGateway(() => steadyModel(12, 25), {
+        idleMs: 150,
+        totalMs: 10_000,
+      }).streamText(
+        baseInput({
+          onFinish,
+          onIncomplete,
+          ...(hold
+            ? { holdReplyUntilEnd: true, resolveReply: () => null }
+            : {}),
+        }),
+      );
+      const body = await drain(out.toUIMessageStreamResponse());
+      expect(body.text).toContain("s11");
+      expect(body.text).not.toContain('"type":"error"');
+      await withTimeout(out.getMetrics());
+      await new Promise((r) => setTimeout(r, 300));
+      expect(onFinish).toHaveBeenCalledTimes(1);
+      expect(onIncomplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a client abort stays aborted (not a deadline)", async () => {
+    const ac = new AbortController();
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(
+      () => stalledModel(),
+      deadline,
+    ).streamText(baseInput({ abortSignal: ac.signal, onIncomplete }));
+    setTimeout(() => ac.abort(), 50);
+    const body = await withTimeout(drain(out.toUIMessageStreamResponse()));
+    expect(body.text).not.toContain('"type":"error"');
+    await new Promise((r) => setTimeout(r, deadline.idleMs + 100));
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete.mock.calls[0]![0]).toMatchObject({ status: "aborted" });
+    expect(onIncomplete.mock.calls[0]![0].timedOut).toBeUndefined();
+  });
+
+  it("textStream projection: a stall rejects the iteration (never a short answer) and settles as errored", async () => {
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(
+      () => stalledModel(),
+      deadline,
+    ).streamText(baseInput({ onIncomplete }));
+    let text = "";
+    await expect(
+      withTimeout(
+        (async () => {
+          for await (const delta of out.textStream) text += delta;
+        })(),
+      ),
+    ).rejects.toThrow("The model stopped responding");
+    expect(text).toBe("w0 ");
+    await withTimeout(out.getMetrics());
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "errored", timedOut: true }),
+    );
+  });
+});
+
+describe("stream request locale", () => {
+  it("keeps the page's language for the turn's notices; anything else is ignored, never a 400", () => {
+    const messages = [{ role: "user" as const, content: "hi" }];
+    expect(
+      chatStreamRequestSchema.parse({ messages, locale: "en" }).locale,
+    ).toBe("en");
+    expect(
+      chatStreamRequestSchema.parse({ messages, locale: "fr-FR" }).locale,
+    ).toBeUndefined();
+  });
+});
+
 describe("requestWaitUntil", () => {
   it("uses the runtime's waitUntil, and is undefined without one (Node)", () => {
     const waitUntil = vi.fn<(task: Promise<unknown>) => void>();
@@ -1101,7 +1376,10 @@ describe("chat turn metering (real Postgres)", () => {
     });
 
   /** Polls for this agent's cost rows with `status` (written after the stream). */
-  async function costRows(status: "completed" | "aborted", convId?: string) {
+  async function costRows(
+    status: "completed" | "aborted" | "errored",
+    convId?: string,
+  ) {
     // With a conversation: only rows written since it started.
     const since = convId
       ? (
@@ -1212,4 +1490,121 @@ describe("chat turn metering (real Postgres)", () => {
       spy.noUsageText = null;
     }
   }, 30_000);
+
+  it("a stalled provider with the visitor still connected: one errored cost row, localized notice, stream closes", async () => {
+    spy.live = true;
+    spy.stall = "stall";
+    spy.deadline = { idleMs: 300, totalMs: 10_000 };
+    try {
+      const res = await executeGroundedChatTurn({
+        // An Arabic agent embedded in an English widget: the notice sits in
+        // the widget's UI, so it follows the request locale.
+        foundAgent: {
+          ...foundAgent,
+          branding: { ...foundAgent.branding, language: "ar" },
+        },
+        workspaceId: orgId,
+        visitorId: "vis_meter_stall",
+        requireVisitorToken: true,
+        channel: "widget",
+        locale: "en",
+        messages: [{ role: "user", content: "When are you open?" }],
+      });
+      const convId = res.headers.get("X-Conversation-Id") ?? "";
+      const body = await withTimeout(drain(res), 10_000);
+      expect(body.text).toContain('"type":"error"');
+      expect(body.text).toContain("The assistant took too long to reply.");
+      const rows = await costRows("errored", convId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.promptTokens).toBeGreaterThan(0);
+      expect(Number(rows[0]!.estimatedCostUsd)).toBeGreaterThan(0);
+      // Nothing is stored as a reply on the streamed channels.
+      const replies = await db
+        .select({ id: message.id })
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, convId),
+            eq(message.senderType, "agent"),
+          ),
+        );
+      expect(replies).toHaveLength(0);
+    } finally {
+      spy.stall = false;
+      spy.deadline = null;
+    }
+  }, 30_000);
+
+  it.each(["stall", "error"] as const)(
+    "WhatsApp (%s): the stalled turn ends, is metered once, and the notice is queued for sending",
+    async (kind) => {
+      spy.live = true;
+      spy.stall = kind;
+      spy.deadline = { idleMs: 300, totalMs: 10_000 };
+      try {
+        const [conv] = await db
+          .insert(conversation)
+          .values({
+            workspaceId: orgId,
+            agentId,
+            visitorId: `wa:meter:${run}`,
+            channel: "whatsapp",
+          })
+          .returning({ id: conversation.id });
+        const recorded = await recordVisitorMessage({
+          workspaceId: orgId,
+          conversationId: conv!.id,
+          content: "When are you open?",
+        });
+        const res = await executeGroundedChatTurn({
+          foundAgent,
+          workspaceId: orgId,
+          visitorId: "",
+          channel: "whatsapp",
+          conversationId: conv!.id,
+          recordedVisitorMessage: recorded,
+          messages: [{ role: "user", content: "When are you open?" }],
+        });
+        // What the WhatsApp webhook turn does: it must not hang.
+        await withTimeout(res.text(), 10_000);
+        const rows = await costRows("errored", conv!.id);
+        expect(rows).toHaveLength(1);
+        let notices: Array<{
+          id: string;
+          content: string;
+          deliveryStatus: string | null;
+        }> = [];
+        for (let i = 0; i < 50 && notices.length === 0; i++) {
+          notices = await db
+            .select({
+              id: message.id,
+              content: message.content,
+              deliveryStatus: message.deliveryStatus,
+            })
+            .from(message)
+            .where(
+              and(
+                eq(message.conversationId, conv!.id),
+                eq(message.senderType, "agent"),
+              ),
+            );
+          if (notices.length === 0) await new Promise((r) => setTimeout(r, 50));
+        }
+        // The agent has no language set: the platform default locale (ar).
+        expect(notices).toHaveLength(1);
+        expect(notices[0]!.content).toContain("تأخر");
+        // In the outbox: pending, with its send job (the window is open).
+        expect(notices[0]!.deliveryStatus).toBe("pending");
+        const jobs = await db
+          .select({ status: whatsappSendJob.status })
+          .from(whatsappSendJob)
+          .where(eq(whatsappSendJob.messageId, notices[0]!.id));
+        expect(jobs).toEqual([{ status: "queued" }]);
+      } finally {
+        spy.stall = false;
+        spy.deadline = null;
+      }
+    },
+    30_000,
+  );
 });
