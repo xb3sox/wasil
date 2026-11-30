@@ -127,7 +127,7 @@ test("inbox thread: contact panel, labels, canned reply, shortcuts and a phone-w
     // No reply may be sent by anything below (managing replies, browsing).
     const sends: string[] = [];
     page.on("request", (request) => {
-      if (request.method() === "POST" && /\/messages$/.test(request.url())) {
+      if (request.method() === "POST" && request.url().endsWith("/messages")) {
         sends.push(request.url());
       }
     });
