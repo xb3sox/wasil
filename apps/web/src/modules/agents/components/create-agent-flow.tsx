@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useParams,
   usePathname,
@@ -76,7 +76,7 @@ import { crawlWebsite, fetchSources, sourcesKey } from "../lib/knowledge-api";
 import { AgentSettingsSheet } from "./agent-settings-sheet";
 import { CopyButton } from "./copy-button";
 import { CodeBlock } from "./deploy-view";
-import { KnowledgeTextTab } from "./knowledge-text-tab";
+import { addTextSourceKey, KnowledgeTextTab } from "./knowledge-text-tab";
 import { LanguageField } from "./language-field";
 import { PlaygroundView } from "./playground-view";
 
@@ -871,6 +871,9 @@ function KnowledgeStep({
   const sources = useAgentSources(orgId, agentId);
   const summary = summarizeKnowledge(sources.data ?? []);
   const hasKnowledge = summary.ready + summary.processing > 0;
+  // Leaving while a pasted text is being added would drop it and its error.
+  const addingText =
+    useIsMutating({ mutationKey: addTextSourceKey(orgId, agentId) }) > 0;
 
   return (
     <section
@@ -925,11 +928,15 @@ function KnowledgeStep({
       </Card>
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-        <Button variant="outline" onClick={onBack}>
+        <Button variant="outline" disabled={addingText} onClick={onBack}>
           <Icons.ArrowLeft className="rtl:-scale-x-100" />
           {t("agents.create.back")}
         </Button>
-        <Button variant={hasKnowledge ? "default" : "outline"} onClick={onNext}>
+        <Button
+          variant={hasKnowledge ? "default" : "outline"}
+          disabled={addingText}
+          onClick={onNext}
+        >
           {hasKnowledge
             ? t("agents.create.knowledge.next")
             : t("agents.create.knowledge.skip")}
