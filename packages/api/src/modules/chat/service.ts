@@ -63,6 +63,7 @@ import {
   createDefaultModelGateway,
   createStaticStreamResponse,
   isPricedModel,
+  keepAlive,
   rewriteMultiTurnQuery,
 } from "./model-gateway";
 import { buildGroundedSystemPrompt, escapeXmlText } from "./prompt-builder";
@@ -1511,12 +1512,7 @@ export async function executeGroundedChatTurn(input: {
               "Recording chat spend failed",
             );
           });
-        try {
-          input.waitUntil?.(spendWrite);
-        } catch (error) {
-          // The write still runs; only its lifetime tracking failed.
-          logger.error({ error }, "waitUntil rejected the spend write");
-        }
+        keepAlive(input.waitUntil, spendWrite);
 
         // `text` is the raw model output. The stored message is exactly what
         // the visitor was streamed (directives stripped; the acknowledgement

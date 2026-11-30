@@ -182,6 +182,43 @@ function burstThenErrorModel() {
   });
 }
 
+/** One delta, then closes its stream as soon as the request aborts. */
+function closesOnAbortModel() {
+  return new MockLanguageModelV4({
+    doStream: async ({ abortSignal }) => ({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: "text-start", id: "t" });
+          controller.enqueue({ type: "text-delta", id: "t", delta: "w0 " });
+        },
+        pull: (controller) =>
+          new Promise<void>((resolve) => {
+            abortSignal?.addEventListener("abort", () => {
+              controller.close();
+              resolve();
+            });
+          }),
+      }),
+    }),
+  });
+}
+
+/** Records unhandled rejections while `run` executes (and shortly after). */
+async function unhandledDuring(run: () => Promise<void>): Promise<unknown[]> {
+  const seen: unknown[] = [];
+  const listener = (reason: unknown) => {
+    seen.push(reason);
+  };
+  process.on("unhandledRejection", listener);
+  try {
+    await run();
+    await new Promise((r) => setTimeout(r, 100));
+  } finally {
+    process.off("unhandledRejection", listener);
+  }
+  return seen;
+}
+
 /** Streams `deltas`, then a normal "stop" finish with no usage reported. */
 function noUsageModel(deltas: string[]) {
   return new MockLanguageModelV4({
@@ -736,6 +773,81 @@ describe("live gateway settles and meters every exit path", () => {
       expect.objectContaining({ status: "errored" }),
     );
   });
+
+  it("request abort: the SDK's abort and [DONE] frames still reach the visitor", async () => {
+    const ac = new AbortController();
+    const onIncomplete = vi.fn<OnIncomplete>(async () => {});
+    const out = await createVercelModelGateway(() =>
+      closesOnAbortModel(),
+    ).streamText(baseInput({ abortSignal: ac.signal, onIncomplete }));
+    const body = await withTimeout(
+      drain(out.toUIMessageStreamResponse(), {
+        chunks: 3,
+        action: () => ac.abort(),
+      }),
+    );
+    expect(body.text).toContain('"type":"abort"');
+    expect(body.text).toContain("[DONE]");
+    await withTimeout(out.getMetrics());
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+    expect(onIncomplete).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "aborted" }),
+    );
+  });
+
+  it("a waitUntil that rejects asynchronously leaves no unhandled rejection", async () => {
+    const seen = await unhandledDuring(async () => {
+      const ac = new AbortController();
+      const out = await createVercelModelGateway(() => slowModel()).streamText(
+        baseInput({
+          abortSignal: ac.signal,
+          waitUntil: (async () => {
+            throw new Error("waitUntil unavailable");
+          }) as (task: Promise<unknown>) => void,
+        }),
+      );
+      await withTimeout(
+        drain(out.toUIMessageStreamResponse(), {
+          chunks: 3,
+          action: () => ac.abort(),
+        }),
+      );
+      await withTimeout(out.getMetrics());
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("cancelling while a pull is suspended never touches the closed output", async () => {
+    // Node absorbs a close() on a cancelled stream, so watch the calls.
+    const close = vi.spyOn(ReadableStreamDefaultController.prototype, "close");
+    const error = vi.spyOn(ReadableStreamDefaultController.prototype, "error");
+    const seen = await unhandledDuring(async () => {
+      const out = await createVercelModelGateway(() =>
+        stalledModel(),
+      ).streamText(baseInput({}));
+      const reader = out.toUIMessageStreamResponse().body!.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      while (!text.includes("w0")) {
+        const { value } = await reader.read();
+        text += decoder.decode(value, { stream: true });
+      }
+      const pending = reader.read(); // suspends in pull: nothing more comes
+      await new Promise((r) => setTimeout(r, 50));
+      await reader.cancel();
+      await pending.catch(() => undefined);
+      await withTimeout(out.getMetrics(), METERING_WAIT_MS + 3000);
+      // Let the pump finish its bounded waits.
+      await new Promise((r) => setTimeout(r, 1500));
+    });
+    const threw = [...close.mock.results, ...error.mock.results].filter(
+      (r) => r.type === "throw",
+    );
+    close.mockRestore();
+    error.mockRestore();
+    expect(threw).toEqual([]);
+    expect(seen).toEqual([]);
+  }, 15_000);
 
   it("a usage write that never settles does not hold the response open", async () => {
     const out = await createVercelModelGateway(() =>
