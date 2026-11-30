@@ -111,5 +111,19 @@ jobs:
       - name: 🧪 Test
         run: pnpm with-env pnpm test
 
+      # `next build` runs in production mode, which validates the production
+      # configuration (issue #30, packages/api/src/production-config.ts) even with
+      # SKIP_ENV_VALIDATION. The templates ship no real secrets and sample values are
+      # rejected, so this step supplies explicit NON-SECRET test values.
+      # ALLOW_LOCAL_PRODUCTION only relaxes the https/non-localhost URL and
+      # rate-limit-multiplier rules, and only while URL itself points at localhost.
       - name: 🏗️ Build
         run: pnpm with-env pnpm turbo build --filter=web
+        env:
+          ALLOW_LOCAL_PRODUCTION: "true"
+          BETTER_AUTH_SECRET: ci-only-not-a-real-auth-secret-0123456789
+          SECRETS_ENCRYPTION_KEY: ci-only-not-a-real-vault-key-0123456789
+          AI_CHAT_PROVIDER: offline
+          AI_EMBEDDING_PROVIDER: offline
+          STRIPE_SECRET_KEY: sk_test_ci_not_a_real_key
+          STRIPE_WEBHOOK_SECRET: whsec_ci_not_a_real_secret

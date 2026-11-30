@@ -65,11 +65,7 @@
         "AI_UTILITY_MODEL",
         "AI_EMBEDDING_PROVIDER",
         "AI_EMBEDDING_MODEL",
-        "AI_EMBEDDING_DIMENSIONS",
-        "ANTHROPIC_API_KEY",
-        "GOOGLE_GENERATIVE_AI_API_KEY",
-        "MISTRAL_API_KEY",
-        "PERPLEXITY_API_KEY"
+        "AI_EMBEDDING_DIMENSIONS"
       ]
     },
     "dev": {
