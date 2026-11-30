@@ -43,6 +43,7 @@ function recordingProvider(sent: string[]): WhatsAppOutboxDependencies {
           providerMessageId: `wamid.worker.${generateId()}`,
         };
       },
+      sendTemplate: () => Promise.reject(new Error("unused")),
     }),
   };
 }
@@ -392,6 +393,12 @@ describe("@workspace/worker Background Ingestion Worker", () => {
         channel: "whatsapp",
       })
       .returning({ id: conversation.id });
+    // An inbound message opens the 24h WhatsApp service window.
+    await db.insert(message).values({
+      conversationId: conv!.id,
+      senderType: "visitor",
+      content: "hi",
+    });
     return db.transaction(async (tx) => {
       const [m] = await tx
         .insert(message)

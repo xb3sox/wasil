@@ -216,8 +216,9 @@ function nextSeq(): number {
   return seq;
 }
 
+// Prefixed so ids never collide with the inbound suite running in parallel.
 function phoneNumberId(): string {
-  return `${RUN_DIGITS}${String(nextSeq()).padStart(4, "0")}`;
+  return `5${RUN_DIGITS}${String(nextSeq()).padStart(4, "0")}`;
 }
 
 function phone(): string {
@@ -293,6 +294,7 @@ function countingProvider(
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
       return result();
     },
+    sendTemplate: () => Promise.resolve(result()),
   };
 }
 
@@ -343,6 +345,12 @@ async function seedOutbound(input: {
       handlingMode: input.status === "human_handling" ? "human" : "ai",
     })
     .returning({ id: conversation.id });
+  // The customer wrote first: the 24h service window is open.
+  await db.insert(message).values({
+    conversationId: conv!.id,
+    senderType: "visitor",
+    content: "hi",
+  });
   const messageId = await db.transaction(async (tx) => {
     const [m] = await tx
       .insert(message)
@@ -511,7 +519,7 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
                     {
                       from: from.slice(1),
                       id: `wamid.in.${RUN_ID}.${nextSeq()}`,
-                      timestamp: "1",
+                      timestamp: String(Math.floor(Date.now() / 1000)),
                       type: "text",
                       text: { body: "When do you open?" },
                     },
@@ -1106,7 +1114,8 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
       const row = await messageRow(seeded.messageId);
       expect(row.deliveryStatus).toBe("failed");
       expect(deliveryErrorOf(row)).toMatchObject({
-        code: "provider_failed",
+        // Meta's outside-window error maps to the same reason as a refusal.
+        code: "outside_service_window",
         providerCode: 131047,
         message: "Re-engagement message",
         source: "webhook",
@@ -1150,6 +1159,7 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
           expect(res.status).toBe(200);
           return { ok: true, providerMessageId: wamid };
         },
+        sendTemplate: () => Promise.reject(new Error("unused")),
       };
       const outcome = await processNextWhatsAppSendJob(using(racing), {
         workspaceId: orgA,
@@ -1200,6 +1210,7 @@ describe("Issue #66: WhatsApp outbound outbox", () => {
           expect(attempt2?.result).toBe("unconfirmed");
           return { ok: true, providerMessageId: `wamid.stale.${RUN_ID}` };
         },
+        sendTemplate: () => Promise.reject(new Error("unused")),
       };
       const attempt1 = await processNextWhatsAppSendJob(using(slowFirst), {
         workspaceId: orgA,

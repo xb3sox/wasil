@@ -24,6 +24,7 @@ import { useConversationActions } from "../lib/use-conversation-actions";
 import { Composer } from "./composer";
 import { MessageItem } from "./message-item";
 import { Notice } from "./notice";
+import { TemplateComposer } from "./template-composer";
 import { ThreadHeader } from "./thread-header";
 
 import type { InboxMessage } from "../lib/types";
@@ -48,10 +49,11 @@ export function Thread({
   const messagesQuery = useInfiniteQuery(
     inbox.queries.messages(organizationId, conversationId),
   );
-  const { action, assign, markRead, send } = useConversationActions({
-    organizationId,
-    conversationId,
-  });
+  const { action, assign, markRead, send, retry, sendTemplate } =
+    useConversationActions({
+      organizationId,
+      conversationId,
+    });
 
   const scrollRef = useRef<HTMLDivElement>(null);
   // Last acknowledgement sent (newest id + unread count). Owned here, not by
@@ -264,6 +266,19 @@ export function Thread({
                     currentUserId={currentUserId}
                     assigneeId={conversation.assignee?.id}
                     assigneeName={conversation.assignee?.name}
+                    whatsapp={conversation.whatsapp}
+                    retrying={
+                      retry.isPending &&
+                      retry.variables?.messageId === message.id
+                    }
+                    onRetry={(acceptDuplicateRisk) =>
+                      retry.mutate({
+                        organizationId,
+                        conversationId,
+                        messageId: message.id,
+                        acceptDuplicateRisk,
+                      })
+                    }
                   />
                 </Fragment>
               );
@@ -276,7 +291,25 @@ export function Thread({
         // A new conversation starts with an empty draft and reply mode.
         key={conversationId}
         status={conversation.status}
+        whatsapp={conversation.whatsapp}
         isSending={send.isPending}
+        templateComposer={
+          conversation.whatsapp ? (
+            <TemplateComposer
+              organizationId={organizationId}
+              connectionId={conversation.whatsapp.connectionId}
+              optedOut={conversation.whatsapp.optedOut}
+              isSending={sendTemplate.isPending}
+              onSend={(input) =>
+                sendTemplate.mutateAsync({
+                  organizationId,
+                  conversationId,
+                  ...input,
+                })
+              }
+            />
+          ) : null
+        }
         onSend={({ content, internal }) =>
           send.mutateAsync({
             organizationId,
