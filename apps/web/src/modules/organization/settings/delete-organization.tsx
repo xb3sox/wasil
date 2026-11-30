@@ -10,17 +10,6 @@ import { useTranslation } from "@workspace/i18n";
 import { Alert, AlertTitle, AlertDescription } from "@workspace/ui-web/alert";
 import { Button } from "@workspace/ui-web/button";
 import { Icons } from "@workspace/ui-web/icons";
-import {
-  Modal,
-  ModalClose,
-  ModalContent,
-  ModalDescription,
-  ModalFooter,
-  ModalHeader,
-  ModalTitle,
-  ModalTrigger,
-} from "@workspace/ui-web/modal";
-import { Spinner } from "@workspace/ui-web/spinner";
 import { toast } from "@workspace/ui-web/toast";
 
 import { pathsConfig } from "~/config/paths";
@@ -35,6 +24,7 @@ import {
   SettingsCardContent,
 } from "~/modules/common/layout/dashboard/settings-card";
 import { TurboLink } from "~/modules/common/turbo-link";
+import { TypedConfirmDialog } from "~/modules/common/typed-confirm/typed-confirm-dialog";
 import { organization } from "~/modules/organization/lib/api";
 
 import { useActiveOrganization } from "../hooks/use-active-organization";
@@ -125,6 +115,7 @@ export const DeleteOrganization = ({
         {hasDeletePermission ? (
           <ConfirmModal
             organizationId={activeOrganization.id}
+            organizationName={activeOrganization.name}
             render={
               <Button
                 size="sm"
@@ -147,9 +138,11 @@ export const DeleteOrganization = ({
 const ConfirmModal = ({
   render,
   organizationId,
+  organizationName,
 }: {
   render: React.ReactElement;
   organizationId: string;
+  organizationName: string;
 }) => {
   const { t } = useTranslation(["common", "organization"]);
   const router = useRouter();
@@ -162,33 +155,15 @@ const ConfirmModal = ({
     },
   });
 
-  const handleDelete = () => {
-    deleteOrganization.mutate({ organizationId });
-  };
-
   return (
-    <Modal>
-      <ModalTrigger render={render} />
-      <ModalContent>
-        <ModalHeader>
-          <ModalTitle>{t("delete.title")}</ModalTitle>
-          <ModalDescription className="whitespace-pre-line">
-            {t("delete.disclaimer")}
-          </ModalDescription>
-        </ModalHeader>
-        <ModalFooter>
-          <ModalClose
-            render={<Button variant="outline">{t("cancel")}</Button>}
-          />
-          <Button
-            onClick={handleDelete}
-            variant="destructive"
-            disabled={deleteOrganization.isPending}
-          >
-            {deleteOrganization.isPending ? <Spinner /> : t("common:delete")}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
+    <TypedConfirmDialog
+      trigger={render}
+      title={t("delete.title")}
+      description={t("delete.disclaimer")}
+      phrase={organizationName}
+      confirmLabel={t("common:delete")}
+      pending={deleteOrganization.isPending}
+      onConfirm={() => deleteOrganization.mutate({ organizationId })}
+    />
   );
 };

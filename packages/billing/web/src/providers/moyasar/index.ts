@@ -17,6 +17,21 @@ export {
 export { reconcileMoyasarPayments, RECONCILE_DEFAULTS } from "./reconcile";
 export type { ReconcileOptions, ReconcileResult } from "./reconcile";
 
+// Typed by the shared contract so callers type-check whichever provider is
+// selected (a bare `() => ...` stub would narrow the parameters away).
+// Only flat variants are sold through Moyasar, so there are no seats to sync.
+const updateSubscription: BillingProviderStrategy["updateSubscription"] = () =>
+  Promise.resolve();
+// Moyasar has no metered billing.
+const recordUsage: BillingProviderStrategy["recordUsage"] = () =>
+  Promise.resolve({ recorded: false });
+const getUsage: BillingProviderStrategy["getUsage"] = () =>
+  Promise.reject(
+    new HttpException(HttpStatusCode.BAD_REQUEST, {
+      code: "billing:error.usageRetrieve",
+    }),
+  );
+
 /**
  * Moyasar is a payment gateway, not a subscription system: checkout is one
  * hosted invoice per plan period, and the authenticated webhook (re-fetched
@@ -26,14 +41,8 @@ export const strategy = {
   webhookHandler,
   checkout,
   getBillingPortal,
-  // Only flat variants are sold through Moyasar, so there are no seats to sync.
-  updateSubscription: () => Promise.resolve(),
-  recordUsage: () => Promise.resolve({ recorded: false }),
-  getUsage: () =>
-    Promise.reject(
-      new HttpException(HttpStatusCode.BAD_REQUEST, {
-        code: "billing:error.usageRetrieve",
-      }),
-    ),
+  updateSubscription,
+  recordUsage,
+  getUsage,
   provider: BillingProvider.MOYASAR,
 } satisfies BillingProviderStrategy;

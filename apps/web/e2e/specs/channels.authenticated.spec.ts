@@ -44,11 +44,11 @@ test("owner connects a sandbox WhatsApp number, sees the one-time token, and dis
     );
     expect(created.status()).toBe(201);
 
-    // Open Channels from the nav: empty states for both channels.
-    await page.goto(localized(routes.index));
+    // Open Channels from the settings sub-nav: empty states for both channels.
+    await page.goto(localized(routes.settings.index));
     await page
+      .getByRole("navigation", { name: "Settings" })
       .getByRole("link", { name: "Channels", exact: true })
-      .first()
       .click();
     await expect(page).toHaveURL(new RegExp(`/en${routes.channels}$`), {
       timeout: 20_000,
@@ -157,10 +157,13 @@ test("owner connects a sandbox WhatsApp number, sees the one-time token, and dis
     const agentLink = page.getByRole("link", { name: /Channels Bot/ }).first();
     await expect(agentLink).toBeVisible();
     await agentLink.click();
+    // The agent nav renders its links as buttons. (Before #95 this matched the
+    // sidebar's Channels link, which has moved under Settings.)
     await page
-      .getByRole("link", { name: "Channels", exact: true })
-      .last()
+      .getByRole("navigation", { name: "Agent sections" })
+      .getByRole("button", { name: "Channels", exact: true })
       .click();
+    await expect(page).toHaveURL(/\/channels$/);
     await expect(page.getByText(phoneNumberId)).toBeVisible();
 
     expect(health.errors).toEqual([]);

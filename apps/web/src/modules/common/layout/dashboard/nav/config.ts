@@ -8,8 +8,8 @@ import type { Icons } from "@workspace/ui-web/icons";
  * The organization dashboard's navigation, in one place. Each entry names the
  * lowest workspace role that can use the page (mirroring what the API allows:
  * channels are admin and above, everything else any member), and the shell,
- * the sidebar and the command palette all build from it on the server, so an
- * item that would lead to a 403 never renders.
+ * the sidebar, the command palette and the settings sub-nav all build from it
+ * on the server, so an item that would lead to a 403 never renders.
  */
 
 export type NavId =
@@ -41,6 +41,11 @@ export interface NavEntry {
   /** Live count after the label (rendered client-side, seeded on the server). */
   readonly badge?: NavBadge;
   readonly children?: readonly NavEntry[];
+  /**
+   * The children are reached through the page's own sub-nav, so the sidebar
+   * shows one link (active on every child) instead of drilling in.
+   */
+  readonly subNav?: boolean;
 }
 
 const ROLE_RANK: Record<MemberRole, number> = {
@@ -105,33 +110,35 @@ export const NAV: readonly NavEntry[] = [
     ],
   },
   {
-    id: "channels",
-    label: "channels",
-    icon: "Plug",
-    // The connections API is admin and above (whatsapp router `adminOnly`).
-    minRole: "admin",
-    href: (p) => p.channels,
-  },
-  {
     id: "settings",
     label: "settings",
     icon: "Settings",
     minRole: "member",
     href: (p) => p.settings.index,
+    exact: false,
+    subNav: true,
     children: [
       {
         id: "general",
-        label: "general",
+        label: "workspace",
         icon: "Settings",
         minRole: "member",
         href: (p) => p.settings.index,
       },
       {
         id: "members",
-        label: "members",
+        label: "team",
         icon: "UsersRound",
         minRole: "member",
         href: (p) => p.members,
+      },
+      {
+        id: "channels",
+        label: "channels",
+        icon: "Plug",
+        // The connections API is admin and above (whatsapp router `adminOnly`).
+        minRole: "admin",
+        href: (p) => p.channels,
       },
       {
         id: "billing",
@@ -171,3 +178,7 @@ export const canAccessNav = (id: NavId, role: MemberRole) => {
   );
   return entry ? canUseNav(entry.minRole, role) : false;
 };
+
+/** The settings sections (Workspace, Team, Channels, Billing) the role may open. */
+export const getSettingsNav = (role: MemberRole): readonly NavEntry[] =>
+  getVisibleNav(role).find((entry) => entry.id === "settings")?.children ?? [];

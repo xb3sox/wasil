@@ -61,6 +61,21 @@ const config: NextConfig = {
     globalNotFound: true,
   },
 
+  /**
+   * Team and Channels moved under Settings (#95). Old links keep working, and
+   * the query (`?connect=1`, `?connection=<id>`) is passed through.
+   */
+  async redirects() {
+    return [
+      { from: "members", to: "settings/team" },
+      { from: "channels", to: "settings/channels" },
+    ].map(({ from, to }) => ({
+      source: `/:locale(ar|en)/dashboard/:organization/${from}`,
+      destination: `/:locale/dashboard/:organization/${to}`,
+      permanent: true,
+    }));
+  },
+
   /** The CSP is per request, set in src/proxy.ts. */
   async headers() {
     return [
