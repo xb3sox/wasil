@@ -14,7 +14,8 @@
  * never a visitor) and the append-only audit log, which records the erase
  * as a new event instead of having rows rewritten.
  */
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import * as z from "zod";
 
 import { and, count, eq, gt, inArray, or, sql } from "@workspace/db";
 import {
@@ -36,7 +37,7 @@ import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getSignedUrl } from "@workspace/storage/server";
 
-import { recordAuditEvent } from "../audit/service";
+import { deriveServerKey, recordAuditEvent } from "../audit/service";
 import { deleteStoredObject } from "../chat/attachments";
 import { normalizePhone } from "../chat/directives";
 
@@ -602,14 +603,79 @@ export const SUBJECT_EXPORT_SECTIONS = [
 export type ExportSection = (typeof SUBJECT_EXPORT_SECTIONS)[number];
 
 /**
- * Where the next page resumes. `scope` binds the cursor to the records the
- * first page resolved (a changed scope is refused, never silently skipped);
+ * What an export cursor carries. It travels as an opaque, HMAC-signed token
+ * (the client cannot edit positions or mark sections done). `scope` and
+ * `fingerprint` bind it to the records the first page saw: any added or
+ * removed row in any section refuses the continuation (409), never skips.
  * `after` holds, per unfinished section, the last row id sent (null = from
- * the start). A section missing from `after` is complete.
+ * the start); a section missing from `after` is complete.
  */
-export interface ExportCursor {
+interface ExportCursorPayload {
+  v: 1;
+  workspaceId: string;
+  lookupType: SubjectLookupType;
   scope: string;
+  fingerprint: string;
   after: Partial<Record<ExportSection, string | null>>;
+}
+
+const CURSOR_KEY_SALT = "wasil-export-cursor";
+const CURSOR_KEY_INFO = "wasil-export-cursor-hmac-sha256-v1";
+let cursorKey: Buffer | null = null;
+
+function cursorMac(body: string): Buffer {
+  cursorKey ??= deriveServerKey(CURSOR_KEY_SALT, CURSOR_KEY_INFO);
+  return createHmac("sha256", cursorKey).update(body).digest();
+}
+
+function signCursor(payload: ExportCursorPayload): string {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${body}.${cursorMac(body).toString("base64url")}`;
+}
+
+const cursorPayloadSchema = z.object({
+  v: z.literal(1),
+  workspaceId: z.string(),
+  lookupType: z.enum(SUBJECT_LOOKUP_TYPES),
+  scope: z.string(),
+  fingerprint: z.string(),
+  after: z.partialRecord(
+    z.enum(SUBJECT_EXPORT_SECTIONS),
+    z.string().nullable(),
+  ),
+});
+
+function readCursor(
+  token: string,
+  workspaceId: string,
+  lookupType: SubjectLookupType,
+): ExportCursorPayload {
+  const invalid = new HttpException(HttpStatusCode.BAD_REQUEST, {
+    code: "privacy.export_cursor_invalid",
+    message: "This export cursor is not valid; start the export again",
+  });
+  const [body, mac, extra] = token.split(".");
+  if (!body || !mac || extra !== undefined) throw invalid;
+  const expected = cursorMac(body);
+  const given = Buffer.from(mac, "base64url");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    throw invalid;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+  } catch {
+    throw invalid;
+  }
+  const result = cursorPayloadSchema.safeParse(parsed);
+  if (
+    !result.success ||
+    result.data.workspaceId !== workspaceId ||
+    result.data.lookupType !== lookupType
+  ) {
+    throw invalid;
+  }
+  return result.data;
 }
 
 export interface SubjectExport {
@@ -619,8 +685,11 @@ export interface SubjectExport {
   exportedAt: string;
   lookupType: SubjectLookupType;
   counts: SubjectCounts;
-  /** Send back as `continueFrom` for the next page; null = export complete. */
-  next: ExportCursor | null;
+  /**
+   * Opaque signed token: send it back as `continueFrom` for the next page.
+   * Null = the export is complete.
+   */
+  next: string | null;
   data: Record<ExportSection, Record<string, unknown>[]>;
 }
 
@@ -638,6 +707,28 @@ interface SectionSpec {
   maxRows: number;
   /** The anchor row must still exist (order is not by id alone). */
   anchorRequired: boolean;
+}
+
+/**
+ * Count + id-hash of every section's full row set: a continuation page
+ * whose sections gained or lost any row is refused.
+ */
+async function sectionsFingerprint(
+  tx: Executor,
+  specs: SectionSpec[],
+): Promise<string> {
+  const hash = createHash("sha256");
+  for (const spec of specs) {
+    const [row] = await tx
+      .select({
+        n: sql<string>`count(*)::text`,
+        h: sql<string>`coalesce(sum(hashtext(${spec.id})::bigint), 0)::text`,
+      })
+      .from(spec.table)
+      .where(spec.where);
+    hash.update(`${spec.name}:${row?.n ?? "0"}:${row?.h ?? "0"}|`);
+  }
+  return hash.digest("base64url");
 }
 
 /** A digest of the resolved scope: continuation pages must match it. */
@@ -944,9 +1035,12 @@ export async function exportSubject(
   actor: PrivacyActor,
   lookup: SubjectLookup,
   deps: { signUrl?: StoredObjectSigner; budgetBytes?: number } = {},
-  continueFrom?: ExportCursor,
+  continueFrom?: string,
 ): Promise<SubjectExport | null> {
   const { workspaceId } = actor;
+  const cursor = continueFrom
+    ? readCursor(continueFrom, workspaceId, lookup.type)
+    : undefined;
   const signUrl = deps.signUrl ?? signStoredObject;
   const budget = deps.budgetBytes ?? SUBJECT_EXPORT_MAX_BYTES;
 
@@ -955,17 +1049,24 @@ export async function exportSubject(
       const scope = await resolveSubject(tx, workspaceId, lookup);
       if (isEmptyScope(scope)) return null;
       const digest = scopeDigest(scope);
-      if (continueFrom && continueFrom.scope !== digest) throw exportChanged();
+      const specs = sectionSpecs(workspaceId, scope);
+      const fingerprint = await sectionsFingerprint(tx, specs);
+      if (
+        cursor &&
+        (cursor.scope !== digest || cursor.fingerprint !== fingerprint)
+      ) {
+        throw exportChanged();
+      }
       const counts = await countSubject(tx, workspaceId, scope);
 
       const data = {} as Record<ExportSection, Record<string, unknown>[]>;
-      const after: ExportCursor["after"] = {};
+      const after: ExportCursorPayload["after"] = {};
       let remaining = budget;
       let pageEmpty = true;
-      for (const spec of sectionSpecs(workspaceId, scope)) {
+      for (const spec of specs) {
         data[spec.name] = [];
-        if (continueFrom && !(spec.name in continueFrom.after)) continue;
-        const anchor = continueFrom?.after[spec.name] ?? null;
+        if (cursor && !(spec.name in cursor.after)) continue;
+        const anchor = cursor?.after[spec.name] ?? null;
         if (anchor && spec.anchorRequired) {
           const [row] = await tx
             .select({ id: spec.id })
@@ -1010,7 +1111,16 @@ export async function exportSubject(
         }
       }
       const next =
-        Object.keys(after).length > 0 ? { scope: digest, after } : null;
+        Object.keys(after).length > 0
+          ? signCursor({
+              v: 1,
+              workspaceId,
+              lookupType: lookup.type,
+              scope: digest,
+              fingerprint,
+              after,
+            })
+          : null;
       return { counts, data, next };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -1282,6 +1392,72 @@ export async function eraseSubject(
   }
 }
 
+function scopeChanged(): HttpException {
+  return new HttpException(HttpStatusCode.CONFLICT, {
+    code: "privacy.scope_changed",
+    message:
+      "Another record matching this identifier appeared; preview again before erasing",
+  });
+}
+
+/**
+ * The locked scope may only hold what the owner confirmed plus records that
+ * hang off it by foreign key (a new thread of a confirmed contact, a lead on
+ * a confirmed contact or conversation). Anything reached only through a
+ * shared identifier (a new contact, a contactless thread or lead with the
+ * same email / phone / visitor id) could be another person: refused, so the
+ * owner previews again.
+ */
+async function assertConfirmedScope(
+  tx: AuditTx,
+  workspaceId: string,
+  confirmed: SubjectScope,
+  scope: SubjectScope,
+): Promise<void> {
+  const contacts = new Set(confirmed.contactIds);
+  const conversations = new Set(confirmed.conversationIds);
+  const leads = new Set(confirmed.leadIds);
+  if (scope.contactIds.some((id) => !contacts.has(id))) throw scopeChanged();
+
+  const newConversations = scope.conversationIds.filter(
+    (id) => !conversations.has(id),
+  );
+  if (newConversations.length > 0) {
+    const rows = await tx
+      .select({ id: conversation.id, contactId: conversation.contactId })
+      .from(conversation)
+      .where(
+        and(
+          eq(conversation.workspaceId, workspaceId),
+          inArray(conversation.id, newConversations),
+        ),
+      );
+    for (const row of rows) {
+      if (!row.contactId || !contacts.has(row.contactId)) throw scopeChanged();
+      conversations.add(row.id);
+    }
+  }
+
+  const newLeads = scope.leadIds.filter((id) => !leads.has(id));
+  if (newLeads.length > 0) {
+    const rows = await tx
+      .select({
+        contactId: lead.contactId,
+        conversationId: lead.conversationId,
+      })
+      .from(lead)
+      .where(
+        and(eq(lead.workspaceId, workspaceId), inArray(lead.id, newLeads)),
+      );
+    for (const row of rows) {
+      const linked =
+        (row.contactId !== null && contacts.has(row.contactId)) ||
+        (row.conversationId !== null && conversations.has(row.conversationId));
+      if (!linked) throw scopeChanged();
+    }
+  }
+}
+
 /** Postgres deadlock / serialization failure: the transaction can be retried. */
 function isRetryableTxError(error: unknown): boolean {
   for (let e: unknown = error; e instanceof Error; e = e.cause) {
@@ -1322,16 +1498,7 @@ async function eraseSubjectSteps(
           lock: true,
           seed: initial,
         });
-        // The scope may gain records of the confirmed people (a new thread,
-        // a late upload), never a new person: that needs a fresh preview.
-        const confirmed = new Set(initial.contactIds);
-        if (scope.contactIds.some((contactId) => !confirmed.has(contactId))) {
-          throw new HttpException(HttpStatusCode.CONFLICT, {
-            code: "privacy.scope_changed",
-            message:
-              "Another record matching this identifier appeared; preview again before erasing",
-          });
-        }
+        await assertConfirmedScope(tx, workspaceId, initial, scope);
         const extra = (
           await attachmentPaths(tx, workspaceId, scope.conversationIds)
         ).filter((path) => !deleted.has(path));

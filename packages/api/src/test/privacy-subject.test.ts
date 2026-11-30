@@ -763,11 +763,11 @@ describe("export", () => {
     const seen = new Set<string>();
     let body: Record<string, unknown> = { lookup };
     let pages = 0;
-    let scopeToken = "";
+    let firstCursor = "";
     for (;;) {
       const page = await json<{
         counts: { messages: number };
-        next: { scope: string; after: Record<string, string | null> } | null;
+        next: string | null;
         data: Record<string, { id: string }[]>;
       }>(call(ownerA, privacy(orgA, "export"), body), 200);
       pages += 1;
@@ -778,7 +778,7 @@ describe("export", () => {
         break;
       }
       expect(pages).toBeLessThan(5);
-      scopeToken = page.next.scope;
+      firstCursor ||= page.next;
       body = { lookup, continueFrom: page.next };
     }
     expect(pages).toBe(2);
@@ -788,16 +788,22 @@ describe("export", () => {
       { continued: false, complete: false },
       { continued: true, complete: true },
     ]);
-    // A continuation whose anchor is gone is refused, never silently empty.
+    // The cursor is signed: an edited one (e.g. "every section done") is
+    // refused.
+    const [payload] = firstCursor.split(".");
+    const forged = JSON.parse(
+      Buffer.from(payload!, "base64url").toString("utf8"),
+    ) as Record<string, unknown>;
+    forged.after = {};
+    const forgedBody = Buffer.from(JSON.stringify(forged)).toString(
+      "base64url",
+    );
     await json(
       call(ownerA, privacy(orgA, "export"), {
         lookup,
-        continueFrom: {
-          scope: scopeToken,
-          after: { messages: "no-such-message" },
-        },
+        continueFrom: `${forgedBody}.${firstCursor.split(".")[1]}`,
       }),
-      409,
+      400,
     );
   }, 60_000);
 
@@ -842,10 +848,20 @@ describe("export", () => {
     const lookup = { type: "contactId" as const, value: s.contactId };
     const first = await exportSubject(actorA, lookup, { budgetBytes: 300 });
     expect(first!.next).not.toBeNull();
-    await seedConversation(orgA, agentA, { contactId: s.contactId });
+    // A new message in an existing conversation (scope ids unchanged).
+    await seedMessage(s.conversationIds[0]!, "late message");
     await expect(
       exportSubject(actorA, lookup, { budgetBytes: 300 }, first!.next!),
     ).rejects.toMatchObject({ code: "privacy.export_changed" });
+    // A cursor from another lookup type never applies.
+    await expect(
+      exportSubject(
+        actorA,
+        { type: "email", value: s.email },
+        { budgetBytes: 300 },
+        first!.next!,
+      ),
+    ).rejects.toMatchObject({ code: "privacy.export_cursor_invalid" });
   });
 
   it("finds the same person by phone, contact id or conversation id", async () => {
@@ -1492,6 +1508,49 @@ describe("erase", () => {
       await db.select().from(contact).where(eq(contact.id, sibling!)),
     ).toHaveLength(1);
     expect(await remaining(s)).toMatchObject({ contacts: 1, conversations: 3 });
+  });
+
+  it("never erases a contactless thread that only shares the email after the confirmation", async () => {
+    const s = await seedSubject("late-lead");
+    const expected = await previewExpectation(ownerA, orgA, {
+      type: "email",
+      value: s.email,
+    });
+    let late: { conversationId: string; leadId: string } | undefined;
+    await expect(
+      eraseSubject(
+        { workspaceId: orgA, userId: ownerA.id },
+        { type: "email", value: s.email },
+        {
+          expected,
+          deleteObject: async () => {
+            if (late) return;
+            // Another visitor submits the same email in a new widget chat.
+            const conv = await seedConversation(orgA, agentA);
+            const [row] = await db
+              .insert(lead)
+              .values({
+                workspaceId: orgA,
+                agentId: agentA,
+                visitorId: conv.visitorId,
+                email: s.email.toLowerCase(),
+                conversationId: conv.id,
+              })
+              .returning();
+            late = { conversationId: conv.id, leadId: row!.id };
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "privacy.scope_changed" });
+    expect(
+      await db.select().from(lead).where(eq(lead.id, late!.leadId)),
+    ).toHaveLength(1);
+    expect(
+      await db
+        .select()
+        .from(conversation)
+        .where(eq(conversation.id, late!.conversationId)),
+    ).toHaveLength(1);
   });
 
   it("a storage failure erases nothing, and the attempt is audited", async () => {

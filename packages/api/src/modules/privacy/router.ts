@@ -12,12 +12,7 @@ import {
   validate,
 } from "../../middleware";
 import { normalizePhone } from "../chat/directives";
-import {
-  eraseSubject,
-  exportSubject,
-  previewSubject,
-  SUBJECT_EXPORT_SECTIONS,
-} from "./subject";
+import { eraseSubject, exportSubject, previewSubject } from "./subject";
 
 import type { PrivacyActor, SubjectLookup } from "./subject";
 import type { User } from "@workspace/auth";
@@ -44,14 +39,8 @@ const lookupBodySchema = z.object({ lookup: lookupSchema });
 
 const exportBodySchema = z.object({
   lookup: lookupSchema,
-  /** The previous page's `next`, to fetch the following one. */
-  continueFrom: z
-    .object({
-      scope: z.string().min(1).max(128),
-      after: z.partialRecord(z.enum(SUBJECT_EXPORT_SECTIONS), id.nullable()),
-    })
-    .strict()
-    .optional(),
+  /** The previous page's `next` (an opaque signed token). */
+  continueFrom: z.string().min(1).max(8_192).optional(),
 });
 
 const eraseBodySchema = z.object({

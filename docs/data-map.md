@@ -50,9 +50,10 @@ emailed. Every section is sized in the database before it is loaded; a page
 stops at 25 MB (and 20 000 messages / 5 000 rows per other section). What
 did not fit comes on the next page: the response's `next` is sent back as
 `continueFrom`, and the export is complete exactly when `next` is null.
-`next` is bound to the subject's resolved records: if they change between
-pages (or a resume row was deleted) the continuation is refused (409) and
-the export starts again. A single record larger than 25 MB goes out alone
+`next` is an opaque HMAC-signed token bound to the subject's records (scope
+ids plus a count / id-hash of every section): any row added or removed
+between pages refuses the continuation (409) and the export starts again;
+an edited token is refused (400). A single record larger than 25 MB goes out alone
 on its own page. Each page is audited. If an attachment link cannot be
 signed the export fails (502). Secrets are never included (the subject
 tables hold none).
@@ -63,7 +64,9 @@ ids, conversation and lead counts): a family sharing an email shows up as
 two contact ids in the preview, and a mismatch is refused (409) before
 anything is deleted. The rows step keeps every record whose files were
 already deleted in scope, even if an identifier was edited meanwhile, and
-refuses (409) if a new person (contact) matched after the confirmation. Order: stored objects first (outside any transaction),
+refuses (409) if anything matched after the confirmation that does not hang
+off a confirmed contact or conversation by foreign key (a new contact, or a
+contactless thread / lead that only shares the email, phone or visitor id). Order: stored objects first (outside any transaction),
 then all rows in ONE transaction that locks the subject's contacts and
 conversations; if an attachment was added in between, the transaction rolls
 back, deletes the new object and retries. Storage first because the

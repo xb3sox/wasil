@@ -140,7 +140,15 @@ let auditKey: Buffer | null = null;
  * database access cannot forge a valid entry hash.
  */
 function getAuditChainKey(): Buffer {
-  if (auditKey) return auditKey;
+  auditKey ??= deriveServerKey(AUDIT_KEY_SALT, AUDIT_KEY_INFO);
+  return auditKey;
+}
+
+/**
+ * A 32-byte server-side key for one purpose (salt + info), derived from the
+ * same master secret as the secrets vault (no fallback in production).
+ */
+export function deriveServerKey(salt: string, info: string): Buffer {
   const masterKey =
     env.NODE_ENV === NodeEnv.PRODUCTION
       ? env.SECRETS_ENCRYPTION_KEY
@@ -151,10 +159,7 @@ function getAuditChainKey(): Buffer {
       message: "Audit chain key material is not configured",
     });
   }
-  auditKey = Buffer.from(
-    hkdfSync("sha256", masterKey, AUDIT_KEY_SALT, AUDIT_KEY_INFO, 32),
-  );
-  return auditKey;
+  return Buffer.from(hkdfSync("sha256", masterKey, salt, info, 32));
 }
 
 function auditMac(message: string): string {
