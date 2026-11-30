@@ -40,6 +40,8 @@ const singleSourceSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** A newer run of the source started after the asked-for job. */
+  superseded: z.boolean().optional(),
 });
 
 /** Crawl and process only queue the work; the worker does it. */
@@ -111,13 +113,15 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
  * throws ApiError 422 with the failure reason unless it completed. The job,
  * not the source, decides: a source being read again stays "ready" while it
  * runs. A queued job keeps being waited on (the worker retries with backoff).
+ * `superseded`: the job ended but a newer run of the source started since,
+ * so the source shows that run's reading, not this job's result.
  */
 export async function waitForJob(
   orgId: string,
   agentId: string,
   queued: { sourceId: string; jobId: string },
   signal?: AbortSignal,
-): Promise<KnowledgeSource> {
+): Promise<{ source: KnowledgeSource; superseded: boolean }> {
   for (let attempt = 0; ; attempt += 1) {
     const wait = WAIT_DELAYS_MS[Math.min(attempt, WAIT_DELAYS_MS.length - 1)];
     let state: Awaited<ReturnType<typeof fetchSource>>;
@@ -137,14 +141,16 @@ export async function waitForJob(
       continue;
     }
     const { source, job } = state;
+    const ended = job?.status === "completed" || job?.status === "failed";
+    if (ended && state.superseded) return { source, superseded: true };
     if (job) {
-      if (job.status === "completed") return source;
+      if (job.status === "completed") return { source, superseded: false };
       if (job.status === "failed") {
         throw new ApiError(422, undefined, job.error ?? "");
       }
     } else if (sourceStatus(source.status) !== "processing") {
       // The job no longer exists: the source shows where things ended.
-      if (source.status === "ready") return source;
+      if (source.status === "ready") return { source, superseded: false };
       throw new ApiError(422, undefined, source.lastError ?? "");
     }
     await delay(wait ?? 5_000, signal);
@@ -155,13 +161,23 @@ function metaValue(source: KnowledgeSource, key: string): unknown {
   return source.metadata?.[key];
 }
 
+export type CrawlResult =
+  | {
+      superseded: false;
+      pagesCount: number;
+      skippedCount: number;
+      siteTitle: string | null;
+    }
+  /** A newer reading of the site took over: this one has no result to show. */
+  | { superseded: true };
+
 /** Queues a website reading and waits until the worker has read it. */
 export async function crawlWebsite(
   orgId: string,
   agentId: string,
   url: string,
   signal?: AbortSignal,
-) {
+): Promise<CrawlResult> {
   const res = await fetch(`${base(orgId, agentId)}/crawl`, {
     ...json,
     method: "POST",
@@ -170,11 +186,18 @@ export async function crawlWebsite(
   });
   if (!res.ok) throw await toApiError(res);
   const queued = queuedSchema.parse(await res.json());
-  const source = await waitForJob(orgId, agentId, queued, signal);
+  const { source, superseded } = await waitForJob(
+    orgId,
+    agentId,
+    queued,
+    signal,
+  );
+  if (superseded) return { superseded: true };
   const pagesCount = metaValue(source, "pagesCount");
   const skippedCount = metaValue(source, "skippedCount");
   const siteTitle = metaValue(source, "siteTitle");
   return {
+    superseded: false,
     pagesCount: typeof pagesCount === "number" ? pagesCount : 0,
     skippedCount: typeof skippedCount === "number" ? skippedCount : 0,
     siteTitle: typeof siteTitle === "string" ? siteTitle : null,

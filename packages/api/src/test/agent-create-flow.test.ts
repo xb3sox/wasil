@@ -550,6 +550,31 @@ describe("URL-first agent creation API", () => {
       await (await call(owner.cookie, sourceUrl, { method: "GET" })).json(),
     );
     expect(refreshed.job?.status).toBe("completed");
+
+    // A tab still polling the first reading (job A) after the refresh (job
+    // B) also finished: the source now shows B's reading, so A is reported
+    // superseded instead of passing B's counts and title off as its own.
+    const supersededSchema = jobViewSchema.extend({ superseded: z.boolean() });
+    const pollFirst = supersededSchema.parse(
+      await (
+        await call(owner.cookie, `${sourceUrl}?jobId=${queued.jobId}`, {
+          method: "GET",
+        })
+      ).json(),
+    );
+    expect(pollFirst.job).toMatchObject({
+      id: queued.jobId,
+      status: "completed",
+    });
+    expect(pollFirst.superseded).toBe(true);
+    const pollRefresh = supersededSchema.parse(
+      await (
+        await call(owner.cookie, `${sourceUrl}?jobId=${refresh.jobId}`, {
+          method: "GET",
+        })
+      ).json(),
+    );
+    expect(pollRefresh.superseded).toBe(false);
   });
 
   it("adds a site once when the same reading is requested twice at the same time", async () => {

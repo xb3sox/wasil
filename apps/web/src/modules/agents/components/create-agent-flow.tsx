@@ -182,6 +182,14 @@ export function CreateAgentFlow() {
       try {
         // The API queues the reading; this waits until the worker is done.
         const result = await crawlWebsite(orgId, agentId, url, run.signal);
+        if (result.superseded) {
+          // A newer reading of this site took over: no counts or title of its
+          // own. Back to idle, so the status is rebuilt from the stored source
+          // (as after a refresh), and the agent is not renamed from it.
+          dispatch({ type: "reset" });
+          await invalidateAgent(agentId);
+          return;
+        }
         dispatch({
           type: "succeed",
           key,

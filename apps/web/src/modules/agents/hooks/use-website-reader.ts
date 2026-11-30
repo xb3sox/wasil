@@ -54,12 +54,18 @@ export function useWebsiteReader(orgId: string, agentId: string) {
       waiting.current = run;
       try {
         const result = await crawlWebsite(orgId, agentId, target, run.signal);
-        dispatch({
-          type: "succeed",
-          key: next,
-          pagesCount: result.pagesCount,
-          skippedCount: result.skippedCount,
-        });
+        if (result.superseded) {
+          // A newer reading of this site took over: it has no result of its
+          // own to show, and the refreshed list shows where the site stands.
+          dispatch({ type: "reset" });
+        } else {
+          dispatch({
+            type: "succeed",
+            key: next,
+            pagesCount: result.pagesCount,
+            skippedCount: result.skippedCount,
+          });
+        }
       } catch (error) {
         if (run.signal.aborted) return;
         // A 422 without an error code is the indexer's own reason (English);
