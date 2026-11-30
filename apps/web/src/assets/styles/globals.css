@@ -59,4 +59,32 @@ html:root[data-theme] {
   --legal-links-focus-color-dark: var(--primary);
   --legal-links-text-decoration: underline;
   --legal-links-text-decoration-hover: none;
+
+  /* Space reserved above small auth forms for the consent card. */
+  --consent-auth-reserve: 19rem;
+}
+
+/* Auth pages (#92): keep the first-visit consent card off the sign-in form. */
+@media (width >= 64rem) {
+  /* The form is the inline-start column: put the card over the image. */
+  html:has([data-consent-placement="auth"])
+    [data-testid="consent-banner-root"][data-variant="floating"] {
+    inset-inline: auto 0;
+  }
+}
+
+@media (width < 64rem) {
+  /* The form fills the viewport: while the card is shown, put it in space
+     reserved above the form and let it scroll with the page, so it never
+     sits over a field or the submit button. */
+  html:has([data-consent-placement="auth"])
+    [data-testid="consent-banner-root"][data-variant="floating"] {
+    position: absolute;
+    inset-block: 0 auto;
+  }
+
+  html:has([data-testid="consent-banner-root"][data-variant="floating"])
+    [data-consent-placement="auth"] {
+    padding-block-start: var(--consent-auth-reserve);
+  }
 }
