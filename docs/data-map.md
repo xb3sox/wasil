@@ -56,12 +56,23 @@ then all rows in ONE transaction that locks the subject's contacts and
 conversations; if an attachment was added in between, the transaction rolls
 back, deletes the new object and retries. Storage first because the
 attachment rows are the only record of the object keys. A storage failure
-erases nothing (502); a database failure leaves rows that point at
-already-deleted objects, and a retry finishes the job. Erasing an
-already-erased subject succeeds with zero counts.
+erases no rows (502), though files deleted before it stay deleted; a
+database failure leaves rows that point at already-deleted objects, and a
+retry finishes the job. Only keys under `workspaces/<workspace id>/` are
+deleted from storage. Erasing an already-erased subject succeeds with zero
+counts.
+
+Tenant isolation is enforced by the schema, not only by query filters:
+every reference from a workspace-scoped row into a conversation or contact
+is a composite `(id, workspace_id)` foreign key, and every message reference
+from a row that has a conversation is a composite `(message_id,
+conversation_id)` one (migration 0045). Deleting one workspace's rows can
+therefore never cascade into, or clear a link on, another workspace's rows.
 
 Audit: `privacy.subject_exported` / `privacy.subject_erased`, resource type
 `data_subject`, resource id = a random receipt id returned to the caller.
+An erase that fails after deleting stored files records
+`privacy.subject_erase_failed` (lookup type, files deleted, error code).
 The diff holds the lookup type and row counts only: no email, phone, name or
 contact id, and no request IP or user agent.
 

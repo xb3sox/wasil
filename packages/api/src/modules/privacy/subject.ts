@@ -30,6 +30,7 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { HttpStatusCode } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import { generateId, HttpException } from "@workspace/shared/utils";
 import { getDeleteUrl, getSignedUrl } from "@workspace/storage/server";
 
@@ -178,8 +179,9 @@ export async function resolveSubject(
   const leadIds = new Set<string>();
   // Raw ids from the request only match; found rows fill the scope.
   const seedContactIds = lookup.type === "contactId" ? [lookup.value] : [];
-  // A lead's conversation id is a single-column FK that may cross
-  // workspaces: it only matches the workspace-filtered conversation query.
+  // A lead's conversation id only matches the workspace-filtered
+  // conversation query. The tenant-qualified FK (migration 0045) already
+  // keeps it inside the workspace; this is defence in depth.
   const candidateConversationIds = new Set<string>();
   const seedConversationIds =
     lookup.type === "conversationId" ? [lookup.value] : [];
@@ -330,9 +332,9 @@ export async function resolveSubject(
     if (size() === before) break;
   }
 
-  // Ids reached through a lead or a conversation are only candidates (a
-  // single-column FK may point across workspaces): the scope keeps what a
-  // workspace-filtered query returns. With `lock`, these reads lock the rows,
+  // Ids reached through a lead or a conversation are only candidates: the
+  // scope keeps what a workspace-filtered query returns (the composite FKs
+  // already forbid cross-workspace links; defence in depth). With `lock`, these reads lock the rows,
   // and leads are read again afterwards: no new lead can reference a locked
   // contact or conversation until the transaction ends.
   const contactQuery = exec
@@ -964,31 +966,49 @@ async function deleteStoredObject(path: string): Promise<void> {
   }
 }
 
+/**
+ * Deletes the objects, `progress.deleted` counting the ones gone. The first
+ * failure stops every worker (none keeps deleting after the request has
+ * failed) and fails the request as a whole: no database row was touched yet,
+ * but objects deleted before the failure stay deleted (a retry skips them:
+ * S3 answers 204 for a missing key).
+ */
 async function deleteObjects(
   paths: string[],
   deleteObject: StoredObjectDeleter,
+  progress: { deleted: number },
 ): Promise<void> {
   const queue = [...paths];
+  let failed = false;
   const workers = Array.from(
     { length: Math.min(STORAGE_DELETE_CONCURRENCY, queue.length) },
     async () => {
-      for (let path = queue.shift(); path; path = queue.shift()) {
-        await deleteObject(path);
+      for (let path = queue.shift(); path && !failed; path = queue.shift()) {
+        try {
+          await deleteObject(path);
+          progress.deleted += 1;
+        } catch {
+          failed = true;
+        }
       }
     },
   );
-  try {
-    await Promise.all(workers);
-  } catch {
-    // The path names workspace + conversation ids only, but the request
-    // fails as a whole: nothing in the database was touched yet.
+  await Promise.all(workers);
+  if (failed) {
     throw new HttpException(HttpStatusCode.BAD_GATEWAY, {
       code: "privacy.storage_delete_failed",
       message:
-        "Could not delete the subject's stored files; nothing was erased",
+        "Could not delete all of the subject's stored files; no records were erased. Try again.",
     });
   }
 }
+
+/**
+ * Object keys of the workspace's attachment rows on these conversations.
+ * Keys are written as `workspaces/<workspace id>/...` (chat attachments);
+ * a key outside that prefix is never deleted from storage, since it cannot
+ * be this workspace's object.
+ */
 
 async function attachmentPaths(
   exec: Executor,
@@ -996,6 +1016,7 @@ async function attachmentPaths(
   conversationIds: string[],
 ): Promise<string[]> {
   if (conversationIds.length === 0) return [];
+  const prefix = `workspaces/${workspaceId}/`;
   const rows = await exec
     .select({ storagePath: messageAttachment.storagePath })
     .from(messageAttachment)
@@ -1005,7 +1026,9 @@ async function attachmentPaths(
         inArray(messageAttachment.conversationId, conversationIds),
       ),
     );
-  return rows.map((row) => row.storagePath);
+  return rows
+    .map((row) => row.storagePath)
+    .filter((path) => path.startsWith(prefix));
 }
 
 function chunks<T>(items: T[], size: number): T[][] {
@@ -1042,7 +1065,10 @@ export interface SubjectEraseResult {
  * back, deletes the new objects and tries again.
  *
  * Idempotent: erasing an already-erased subject succeeds with zero counts.
- * Every call records one audit event (lookup type + counts, no identifier).
+ * A successful call records `privacy.subject_erased` (lookup type + counts,
+ * no identifier) in the erase transaction. A call that fails after deleting
+ * stored files records `privacy.subject_erase_failed` (lookup type, files
+ * deleted, error code) instead, so destroyed files always leave a trace.
  */
 export async function eraseSubject(
   actor: PrivacyActor,
@@ -1051,13 +1077,56 @@ export async function eraseSubject(
 ): Promise<SubjectEraseResult> {
   const { workspaceId } = actor;
   const deleteObject = deps.deleteObject ?? deleteStoredObject;
+
+  const progress = { deleted: 0 };
+  try {
+    return await eraseSubjectSteps(actor, lookup, deleteObject, progress);
+  } catch (error) {
+    if (progress.deleted > 0) {
+      await recordAuditEvent({
+        workspaceId,
+        actorType: "user",
+        actorId: actor.userId,
+        action: "privacy.subject_erase_failed",
+        resourceType: "data_subject",
+        resourceId: generateId(),
+        diff: {
+          lookupType: lookup.type,
+          filesDeleted: progress.deleted,
+          code:
+            error instanceof HttpException
+              ? (error.code ?? "unknown")
+              : "internal",
+        },
+      }).catch((auditError: unknown) => {
+        // Never mask the original failure; the log line carries no PII.
+        logger.error(
+          {
+            workspaceId,
+            error: auditError instanceof Error ? auditError.message : "unknown",
+          },
+          "privacy.subject_erase_failed audit write failed",
+        );
+      });
+    }
+    throw error;
+  }
+}
+
+async function eraseSubjectSteps(
+  actor: PrivacyActor,
+  lookup: SubjectLookup,
+  deleteObject: StoredObjectDeleter,
+  progress: { deleted: number },
+): Promise<SubjectEraseResult> {
+  const { workspaceId } = actor;
   const receiptId = generateId();
 
   const initial = await resolveSubject(db, workspaceId, lookup);
   const deleted = new Set(
     await attachmentPaths(db, workspaceId, initial.conversationIds),
   );
-  await deleteObjects([...deleted], deleteObject);
+  await deleteObjects([...deleted], deleteObject, progress);
 
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -1102,7 +1171,7 @@ export async function eraseSubject(
         }
         throw error;
       }
-      await deleteObjects(error.paths, deleteObject);
+      await deleteObjects(error.paths, deleteObject, progress);
       for (const path of error.paths) deleted.add(path);
     }
   }

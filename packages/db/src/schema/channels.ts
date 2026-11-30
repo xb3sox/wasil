@@ -1,6 +1,7 @@
 import { relations } from "drizzle-orm";
 import {
   boolean,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -210,9 +211,8 @@ export const whatsappOptOut = pgTable(
     connectionId: text()
       .notNull()
       .references(() => channelConnection.id, { onDelete: "cascade" }),
-    contactId: text()
-      .notNull()
-      .references(() => contact.id, { onDelete: "cascade" }),
+    // Tenant-qualified: composite FK below.
+    contactId: text().notNull(),
     optedOut: boolean().notNull().default(true),
     eventAt: timestamp().notNull(),
     keyword: text(),
@@ -224,6 +224,11 @@ export const whatsappOptOut = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    foreignKey({
+      name: "whatsapp_opt_out_contact_workspace_fk",
+      columns: [t.contactId, t.workspaceId],
+      foreignColumns: [contact.id, contact.workspaceId],
+    }).onDelete("cascade"),
     uniqueIndex("whatsapp_opt_out_connection_contact_idx").on(
       t.connectionId,
       t.contactId,

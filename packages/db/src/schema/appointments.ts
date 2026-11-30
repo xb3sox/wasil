@@ -47,7 +47,10 @@ export const appointmentRequest = pgTable(
     // appointment_request_contact_workspace_fk (ON DELETE SET NULL (contact_id)).
     contactId: text().references(() => contact.id, { onDelete: "set null" }),
     // The assistant message whose directive created this request: makes the
-    // directive side effect idempotent per message.
+    // directive side effect idempotent per message. Same-conversation is
+    // enforced by the hand-written composite FK
+    // appointment_request_source_message_conversation_fk (ON DELETE SET NULL
+    // (source_message_id)).
     sourceMessageId: text().references(() => message.id, {
       onDelete: "set null",
     }),

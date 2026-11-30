@@ -15,13 +15,14 @@ import {
 } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { and, eq, inArray } from "@workspace/db";
+import { and, eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   agentTool,
   appointmentRequest,
   auditEvent,
   channelConnection,
+  chatwootMapping,
   contact,
   conversation,
   lead,
@@ -136,6 +137,14 @@ async function createOrg(owner: Actor, slug: string): Promise<string> {
 }
 
 const byText = (a: string, b: string) => a.localeCompare(b);
+
+/** The Postgres error code behind a (possibly wrapped) query error. */
+function pgCode(error: unknown): string {
+  for (let e: unknown = error; e instanceof Error; e = e.cause) {
+    if ("code" in e && typeof e.code === "string") return e.code;
+  }
+  return "unknown";
+}
 
 const privacy = (orgId: string, action: string) =>
   `/api/organizations/${orgId}/privacy/subject/${action}`;
@@ -452,6 +461,7 @@ async function privacyEvents(workspaceId: string) {
         inArray(auditEvent.action, [
           "privacy.subject_exported",
           "privacy.subject_erased",
+          "privacy.subject_erase_failed",
         ]),
       ),
     )
@@ -871,70 +881,189 @@ describe("export failures", () => {
 });
 
 describe("tenant isolation", () => {
-  it("a lead in B pointing at A's conversation never pulls A's rows into B's export or erase", async () => {
-    const s = await seedSubject("cross-lead");
-    const email = `cross-${RUN_ID}@example.com`;
-    await db.insert(lead).values({
+  it("the database refuses any link from a B row into A's conversation, contact or message", async () => {
+    const s = await seedSubject("cross-fk");
+    const aConversation = s.conversationIds[0]!;
+    // Fresh A rows, so unique indexes (one feedback per message, one opt-out
+    // per contact and number) never fire before the FK check.
+    const aMessage = await seedMessage(aConversation, "A's message");
+    const [aContact] = await db
+      .insert(contact)
+      .values({ workspaceId: orgA, name: "A bystander" })
+      .returning();
+    const bConversation = await seedConversation(orgB, agentB);
+    const bMessage = await seedMessage(bConversation.id, "B's own message");
+    const [bTool] = await db
+      .insert(agentTool)
+      .values({
+        workspaceId: orgB,
+        agentId: agentB,
+        name: "lookup",
+        displayName: "Lookup",
+        description: "test",
+        kind: "http_action",
+        riskLevel: "read",
+        inputSchema: { properties: {} },
+        config: {
+          kind: "http_action",
+          method: "GET",
+          urlTemplate: "https://tool.test/x",
+          allowedHosts: ["tool.test"],
+        },
+      })
+      .returning();
+    const bAttachment = {
       workspaceId: orgB,
       agentId: agentB,
-      visitorId: "b-cross",
-      email,
-      conversationId: s.conversationIds[0],
+      filename: "x.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      sha256: "0".repeat(64),
+      storagePath: `workspaces/${orgB}/x.png`,
+    };
+
+    const attempts: Record<string, () => Promise<unknown>> = {
+      "lead.conversation_id": () =>
+        db.insert(lead).values({
+          workspaceId: orgB,
+          agentId: agentB,
+          visitorId: "b-cross",
+          name: "B lead",
+          conversationId: aConversation,
+        }),
+      "tool_invocation.conversation_id": () =>
+        db.insert(toolInvocation).values({
+          workspaceId: orgB,
+          agentId: agentB,
+          toolId: bTool!.id,
+          conversationId: aConversation,
+          status: "executed",
+          riskLevel: "read",
+          inputArgs: {},
+        }),
+      "unresolved_inquiry.last_conversation_id": () =>
+        db.insert(unresolvedInquiry).values({
+          workspaceId: orgB,
+          agentId: agentB,
+          normalizedQuestion: `cross ${RUN_ID}`,
+          sampleQuestion: "cross",
+          lastConversationId: aConversation,
+        }),
+      "message_attachment.conversation_id": () =>
+        db
+          .insert(messageAttachment)
+          .values({ ...bAttachment, conversationId: aConversation }),
+      "message_attachment.message_id": () =>
+        db.insert(messageAttachment).values({
+          ...bAttachment,
+          conversationId: bConversation.id,
+          messageId: aMessage.id,
+        }),
+      "message_feedback.conversation_id": () =>
+        db.insert(messageFeedback).values({
+          workspaceId: orgB,
+          agentId: agentB,
+          conversationId: aConversation,
+          messageId: aMessage.id,
+          rating: "up",
+        }),
+      "message_feedback.message_id": () =>
+        db.insert(messageFeedback).values({
+          workspaceId: orgB,
+          agentId: agentB,
+          conversationId: bConversation.id,
+          messageId: aMessage.id,
+          rating: "up",
+        }),
+      "chatwoot_mapping.conversation_id": () =>
+        db.insert(chatwootMapping).values({
+          workspaceId: orgB,
+          conversationId: aConversation,
+          chatwootAccountId: "1",
+          chatwootInboxId: "1",
+          chatwootConversationId: "1",
+        }),
+      "whatsapp_opt_out.contact_id": () =>
+        db.insert(whatsappOptOut).values({
+          workspaceId: orgB,
+          connectionId: connectionA,
+          contactId: aContact!.id,
+          eventAt: new Date(),
+        }),
+      "appointment_request.source_message_id": () =>
+        db.insert(appointmentRequest).values({
+          workspaceId: orgB,
+          agentId: agentB,
+          conversationId: bConversation.id,
+          sourceMessageId: aMessage.id,
+        }),
+    };
+    const accepted: string[] = [];
+    for (const [name, attempt] of Object.entries(attempts)) {
+      const code = await attempt().then(
+        () => "accepted",
+        (error: unknown) => pgCode(error),
+      );
+      if (code !== "23503") accepted.push(`${name}: ${code}`);
+    }
+    expect(accepted).toEqual([]);
+    // Not too strict: B's own message in B's conversation still links.
+    await db.insert(messageFeedback).values({
+      workspaceId: orgB,
+      agentId: agentB,
+      conversationId: bConversation.id,
+      messageId: bMessage.id,
+      rating: "up",
     });
-    const file = await json<{
-      counts: Record<string, number>;
-      data: Record<string, unknown[]>;
-    }>(
-      call(ownerB, privacy(orgB, "export"), {
-        lookup: { type: "email", value: email },
-      }),
-      200,
-    );
-    expect(file.counts).toMatchObject({
-      leads: 1,
-      conversations: 0,
-      messages: 0,
-    });
-    expect(file.data.messages).toEqual([]);
-    await json(
-      call(ownerB, privacy(orgB, "erase"), {
-        lookup: { type: "email", value: email },
-        confirmation: email,
-      }),
-      200,
-    );
-    expect(await remaining(s)).toEqual(FULL);
+    // Nothing of A's was touched (plus the one message added above).
+    expect(await remaining(s)).toEqual({ ...FULL, messages: 4 });
   });
 
-  it("two unrelated B leads sharing a dangling A conversation id stay separate subjects", async () => {
-    const s = await seedSubject("cross-two");
-    const [one, two] = await db
-      .insert(lead)
-      .values([
-        {
-          workspaceId: orgB,
-          agentId: agentB,
-          visitorId: "b1",
-          email: `one-${RUN_ID}@example.com`,
-          conversationId: s.conversationIds[1],
-        },
-        {
-          workspaceId: orgB,
-          agentId: agentB,
-          visitorId: "b2",
-          email: `two-${RUN_ID}@example.com`,
-          conversationId: s.conversationIds[1],
-        },
-      ])
-      .returning();
-    const { counts } = await json<{ counts: Record<string, number> }>(
-      call(ownerB, privacy(orgB, "preview"), {
-        lookup: { type: "email", value: one!.email },
-      }),
-      200,
-    );
-    expect(counts).toMatchObject({ leads: 1, conversations: 0 });
-    expect(two).toBeDefined();
+  it("every link into a conversation, contact or message is tenant-qualified in the schema", async () => {
+    // Structural guard for the whole class: a new single-column FK from a
+    // workspace-scoped table into one of these tables fails here.
+    const rows = await db.execute<{
+      tbl: string;
+      target: string;
+      cols: string[];
+    }>(sql`
+      SELECT c.conrelid::regclass::text AS tbl,
+             c.confrelid::regclass::text AS target,
+             array(
+               SELECT a.attname::text FROM unnest(c.conkey) AS k(n)
+               JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.n
+             ) AS cols
+      FROM pg_constraint c
+      WHERE c.contype = 'f'
+        AND c.confrelid IN ('conversation'::regclass, 'contact'::regclass, 'message'::regclass)
+        AND EXISTS (
+          SELECT 1 FROM pg_attribute w
+          WHERE w.attrelid = c.conrelid AND w.attname = 'workspace_id' AND NOT w.attisdropped
+        )
+    `);
+    // Known gap (follow-up): the WhatsApp send job has no conversation
+    // column to qualify its message link with.
+    const knownGaps = new Set(["whatsapp_send_job.message_id"]);
+    const fks = [...rows];
+    const unqualified: string[] = [];
+    for (const fk of fks) {
+      const [col] = fk.cols;
+      if (fk.cols.length !== 1 || !col) continue;
+      const qualifier =
+        fk.target === "message" ? "conversation_id" : "workspace_id";
+      const covered = fks.some(
+        (other) =>
+          other.tbl === fk.tbl &&
+          other.target === fk.target &&
+          other.cols.length === 2 &&
+          other.cols.includes(col) &&
+          other.cols.includes(qualifier),
+      );
+      const name = `${fk.tbl}.${col}`;
+      if (!covered && !knownGaps.has(name)) unqualified.push(name);
+    }
+    expect(unqualified).toEqual([]);
+    expect(fks.length).toBeGreaterThan(10);
   });
 
   it("workspace B cannot export or erase A's subject, even with A's ids", async () => {
@@ -1109,6 +1238,69 @@ describe("erase", () => {
     );
     expect(await remaining(s)).toEqual(FULL);
     expect(await privacyEvents(orgA)).toHaveLength(before);
+  });
+
+  it("a storage failure part-way stops deleting, erases no rows and audits the deleted files", async () => {
+    const s = await seedSubject("storage-partial");
+    const before = (await privacyEvents(orgA)).length;
+    const deleted: string[] = [];
+    let calls = 0;
+    await expect(
+      eraseSubject(
+        { workspaceId: orgA, userId: ownerA.id },
+        { type: "contactId", value: s.contactId },
+        {
+          deleteObject: async (path) => {
+            calls += 1;
+            if (calls === 1) {
+              deleted.push(path);
+              return;
+            }
+            // Fails after the first delete has been counted.
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            throw new Error("503");
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "privacy.storage_delete_failed" });
+    expect(deleted).toHaveLength(1);
+    expect(await remaining(s)).toEqual(FULL);
+    const events = (await privacyEvents(orgA)).slice(before);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      action: "privacy.subject_erase_failed",
+      diff: {
+        lookupType: "contactId",
+        filesDeleted: 1,
+        code: "privacy.storage_delete_failed",
+      },
+    });
+    expectNoPii(events[0]!, s);
+  });
+
+  it("never deletes a stored object outside the workspace's key prefix", async () => {
+    const s = await seedSubject("prefix");
+    await db.insert(messageAttachment).values({
+      workspaceId: orgA,
+      agentId: agentA,
+      conversationId: s.conversationIds[0]!,
+      filename: "odd.png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      sha256: "0".repeat(64),
+      storagePath: `workspaces/${orgB}/conversations/x/attachments/odd.png`,
+    });
+    await json(
+      call(ownerA, privacy(orgA, "erase"), {
+        lookup: { type: "contactId", value: s.contactId },
+        confirmation: s.contactId,
+      }),
+      200,
+    );
+    expect(storage.deleted.sort(byText)).toEqual(
+      [...s.attachmentPaths].sort(byText),
+    );
+    expect(await remaining(s)).toEqual(GONE);
   });
 
   it("an attachment added between the storage and database steps is deleted too", async () => {

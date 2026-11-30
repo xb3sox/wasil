@@ -146,6 +146,9 @@ export const toolInvocation = pgTable(
     toolId: text()
       .notNull()
       .references(() => agentTool.id, { onDelete: "cascade" }),
+    // Same-workspace is enforced by the hand-written composite FK
+    // tool_invocation_conversation_workspace_fk (ON DELETE SET NULL
+    // (conversation_id)).
     conversationId: text().references(() => conversation.id, {
       onDelete: "set null",
     }),

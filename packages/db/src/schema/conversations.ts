@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -123,9 +124,11 @@ export const messageAttachment = pgTable(
     agentId: text()
       .notNull()
       .references(() => agent.id, { onDelete: "cascade" }),
-    conversationId: text()
-      .notNull()
-      .references(() => conversation.id, { onDelete: "cascade" }),
+    // Tenant-qualified: composite FK below.
+    conversationId: text().notNull(),
+    // Same-conversation is enforced by the hand-written composite FK
+    // message_attachment_message_conversation_fk (ON DELETE SET NULL
+    // (message_id)).
     messageId: text().references(() => message.id, { onDelete: "set null" }),
     filename: text().notNull(),
     mimeType: text().notNull(),
@@ -137,6 +140,11 @@ export const messageAttachment = pgTable(
     createdAt: timestamp().notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      name: "message_attachment_conversation_workspace_fk",
+      columns: [t.conversationId, t.workspaceId],
+      foreignColumns: [conversation.id, conversation.workspaceId],
+    }).onDelete("cascade"),
     index("message_attachment_workspace_conv_idx").on(
       t.workspaceId,
       t.conversationId,
@@ -253,6 +261,10 @@ export const message = pgTable(
     index("message_conversation_idx").on(t.conversationId),
     index("message_created_at_idx").on(t.createdAt),
     uniqueIndex("message_provider_message_id_idx").on(t.providerMessageId),
+    // Target of same-conversation FKs (message_feedback, message_attachment,
+    // appointment_request): with their conversation FK being tenant-qualified,
+    // a message reference can never leave the workspace.
+    unique("message_id_conversation_unique").on(t.id, t.conversationId),
     // Outbox sweeper: finds undelivered messages without scanning history.
     index("message_pending_delivery_idx")
       .on(t.createdAt)
@@ -287,15 +299,19 @@ export const chatwootMapping = pgTable(
     workspaceId: text()
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    conversationId: text()
-      .notNull()
-      .references(() => conversation.id, { onDelete: "cascade" }),
+    // Tenant-qualified: composite FK below.
+    conversationId: text().notNull(),
     chatwootAccountId: text().notNull(),
     chatwootInboxId: text().notNull(),
     chatwootConversationId: text().notNull(),
     createdAt: timestamp().notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      name: "chatwoot_mapping_conversation_workspace_fk",
+      columns: [t.conversationId, t.workspaceId],
+      foreignColumns: [conversation.id, conversation.workspaceId],
+    }).onDelete("cascade"),
     index("chatwoot_mapping_workspace_idx").on(t.workspaceId),
     uniqueIndex("chatwoot_mapping_conversation_idx").on(t.conversationId),
   ],
@@ -342,6 +358,8 @@ export const lead = pgTable(
     agentId: text()
       .notNull()
       .references(() => agent.id, { onDelete: "cascade" }),
+    // Same-workspace is enforced by the hand-written composite FK
+    // lead_conversation_workspace_fk (ON DELETE SET NULL (conversation_id)).
     conversationId: text().references(() => conversation.id, {
       onDelete: "set null",
     }),
@@ -395,17 +413,24 @@ export const messageFeedback = pgTable(
     agentId: text()
       .notNull()
       .references(() => agent.id, { onDelete: "cascade" }),
-    conversationId: text()
-      .notNull()
-      .references(() => conversation.id, { onDelete: "cascade" }),
-    messageId: text()
-      .notNull()
-      .references(() => message.id, { onDelete: "cascade" }),
+    // Tenant-qualified (and same-conversation): composite FKs below.
+    conversationId: text().notNull(),
+    messageId: text().notNull(),
     rating: feedbackRatingEnum().notNull(),
     comment: text(),
     createdAt: timestamp().notNull().defaultNow(),
   },
   (t) => [
+    foreignKey({
+      name: "message_feedback_conversation_workspace_fk",
+      columns: [t.conversationId, t.workspaceId],
+      foreignColumns: [conversation.id, conversation.workspaceId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "message_feedback_message_conversation_fk",
+      columns: [t.messageId, t.conversationId],
+      foreignColumns: [message.id, message.conversationId],
+    }).onDelete("cascade"),
     uniqueIndex("message_feedback_message_idx").on(t.messageId),
     index("message_feedback_workspace_agent_idx").on(t.workspaceId, t.agentId),
   ],
@@ -424,6 +449,9 @@ export const unresolvedInquiry = pgTable(
     normalizedQuestion: text().notNull(),
     sampleQuestion: text().notNull(),
     occurrenceCount: integer().notNull().default(1),
+    // Same-workspace is enforced by the hand-written composite FK
+    // unresolved_inquiry_last_conversation_workspace_fk (ON DELETE SET NULL
+    // (last_conversation_id)).
     lastConversationId: text().references(() => conversation.id, {
       onDelete: "set null",
     }),
