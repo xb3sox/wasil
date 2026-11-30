@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { claimAndProcessNextJob, retryDelayMs } from "@workspace/api/worker";
-import { eq, inArray } from "@workspace/db";
+import { eq, inArray, sql } from "@workspace/db";
 import {
   agent,
   dataSource,
@@ -329,6 +329,42 @@ describe("worker lease, backoff and shutdown", () => {
       .from(dataSource)
       .where(eq(dataSource.id, sourceId));
     expect(source?.status).toBe("pending");
+    await retire([jobId]);
+  }, 30_000);
+
+  it("keeps at most one heartbeat waiting while the job row is locked", async () => {
+    const sourceId = await seedSource();
+    const { jobId } = await createPostgresJobQueue().enqueue({
+      workspaceId: ORG_ID,
+      sourceId,
+      idempotencyKey: `pile_${sourceId}`,
+    });
+    const stall = stalledParser();
+    const run = claimAndProcessNextJob(stall.deps, {
+      workspaceId: ORG_ID,
+      heartbeatIntervalMs: 10,
+    });
+    let waiting = Number.POSITIVE_INFINITY;
+    try {
+      await waitFor(() => stall.state.started);
+      await db.transaction(async (tx) => {
+        await tx
+          .select({ id: ingestionJob.id })
+          .from(ingestionJob)
+          .where(eq(ingestionJob.id, jobId))
+          .for("update");
+        await new Promise((r) => setTimeout(r, 300));
+        const rows = await db.execute(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query ILIKE '%"heartbeat_at"%'
+        `);
+        waiting = (rows[0] as { n: number } | undefined)?.n ?? 0;
+      });
+    } finally {
+      stall.release();
+      await run;
+    }
+    expect(waiting).toBeLessThanOrEqual(1);
     await retire([jobId]);
   }, 30_000);
 

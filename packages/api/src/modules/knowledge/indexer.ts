@@ -722,18 +722,27 @@ export async function claimAndProcessNextJob(
   // Keep the lease fresh so the reaper never requeues a job that is still
   // running, however long it takes. A renewal that matches no row means the
   // lease is gone: abandon the attempt so it starts no more billable work.
+  // One renewal at a time, each with a bounded lock wait, so a held job row
+  // can never pile heartbeats up in the shared pool.
+  let renewing = false;
   const heartbeat = setInterval(() => {
-    db.update(ingestionJob)
-      .set({ heartbeatAt: new Date() })
-      .where(
-        and(
-          eq(ingestionJob.id, claimed.id),
-          eq(ingestionJob.status, "processing"),
-          // A reaped and reclaimed job belongs to the newer attempt.
-          eq(ingestionJob.attempts, leaseAttempt),
-        ),
-      )
-      .returning({ id: ingestionJob.id })
+    if (renewing) return;
+    renewing = true;
+    db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+      return tx
+        .update(ingestionJob)
+        .set({ heartbeatAt: new Date() })
+        .where(
+          and(
+            eq(ingestionJob.id, claimed.id),
+            eq(ingestionJob.status, "processing"),
+            // A reaped and reclaimed job belongs to the newer attempt.
+            eq(ingestionJob.attempts, leaseAttempt),
+          ),
+        )
+        .returning({ id: ingestionJob.id });
+    })
       .then((renewed) => {
         if (renewed.length === 0) abandon.abort();
         return renewed.length;
@@ -746,6 +755,9 @@ export async function claimAndProcessNextJob(
           },
           "Ingestion job heartbeat failed",
         );
+      })
+      .finally(() => {
+        renewing = false;
       });
   }, options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS);
 
