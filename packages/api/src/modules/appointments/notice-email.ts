@@ -48,6 +48,9 @@ export const EMAIL_LEASE_MS = 2 * 60_000;
 /** A notice older than this is not emailed any more: it would arrive stale. */
 export const EMAIL_MAX_AGE_MS = 24 * 60 * 60_000;
 const SWEEP_BATCH = 20;
+/** Recording `sent` after the mail went out: tries, ~2s in all. */
+const SENT_WRITE_TRIES = 3;
+const SENT_WRITE_BACKOFF_MS = 650;
 const DEFAULT_LOCALE = "en";
 
 type Executor = AuditTx | typeof db;
@@ -181,20 +184,42 @@ export async function processNextNoticeEmail(
     return { messageId: email.messageId, result: "retry" };
   }
 
-  // Sent stays sent: a late success still wins over a newer claim.
-  await db
-    .update(message)
-    .set({
-      deliveryStatus: "sent",
-      nextAttemptAt: null,
-      metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,outcome}', ${JSON.stringify({ deliveredTo: "email", notReached: null })}::jsonb)`,
-    })
-    .where(
-      and(
-        eq(message.id, email.messageId),
-        eq(message.deliveryStatus, "pending"),
-      ),
-    );
+  // Sent stays sent: a late success still wins over a newer claim. The mail
+  // went out, so a transient database error must not leave the row pending
+  // (the lease would end and the worker would send it again): retry briefly.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await db
+        .update(message)
+        .set({
+          deliveryStatus: "sent",
+          nextAttemptAt: null,
+          metadata: sql`jsonb_set(${message.metadata}, '{appointmentNotice,outcome}', ${JSON.stringify({ deliveredTo: "email", notReached: null })}::jsonb)`,
+        })
+        .where(
+          and(
+            eq(message.id, email.messageId),
+            eq(message.deliveryStatus, "pending"),
+          ),
+        );
+      break;
+    } catch (error) {
+      if (attempt >= SENT_WRITE_TRIES) {
+        // At least once: the row stays pending and is sent again later.
+        logger.error(
+          {
+            errorName: error instanceof Error ? error.name : "Error",
+            messageId: email.messageId,
+          },
+          "Appointment notice email sent but not recorded; it may be sent again",
+        );
+        break;
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, SENT_WRITE_BACKOFF_MS * attempt),
+      );
+    }
+  }
   return { messageId: email.messageId, result: "sent" };
 }
 

@@ -926,6 +926,34 @@ describe("Issue #211: durable email outbox for appointment notices", () => {
     });
   });
 
+  it("a transient database error recording `sent` does not cause a second email", async () => {
+    mail.configured = true;
+    const to = `record-${RUN_ID}@x.test`;
+    const a = await seed({ channel: "api", contactEmail: to });
+    const n = await crashAfterCommit(a);
+    // The claim writes inside its transaction; the first `db.update` after
+    // the send is the `sent` status write.
+    const update = vi.spyOn(db, "update").mockImplementationOnce(() => {
+      throw new Error("connection reset");
+    });
+    try {
+      expect(await processNextNoticeEmail({ messageId: n.id })).toEqual({
+        messageId: n.id,
+        result: "sent",
+      });
+    } finally {
+      update.mockRestore();
+    }
+    expect(mail.sent.filter((m) => m.to === to)).toHaveLength(1);
+    expect((await outboxRow(n.id)).deliveryStatus).toBe("sent");
+    await db
+      .update(message)
+      .set({ nextAttemptAt: past() })
+      .where(eq(message.id, n.id));
+    await sweepNoticeEmails({ workspaceId: orgA });
+    expect(mail.sent.filter((m) => m.to === to)).toHaveLength(1);
+  });
+
   it("SMTP failing: retries with growing backoff, then failed and shown to staff", async () => {
     mail.configured = true;
     mail.fail = true;
