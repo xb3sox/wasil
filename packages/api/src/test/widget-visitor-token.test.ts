@@ -74,6 +74,7 @@ describe("visitor token (unit)", () => {
     const flipped = `${sig.slice(0, -2)}${sig.at(-2) === "A" ? "B" : "A"}${sig.at(-1)}`;
     for (const forged of [
       `${version}.${Number(exp) + 86_400}.${id}.${sig}`,
+      `${version}.0${exp}.${id}.${sig}`,
       `${version}.${exp}.${otherId}.${sig}`,
       `${version}.${exp}.${id}.${flipped}`,
       `v2.${exp}.${id}.${sig}`,

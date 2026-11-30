@@ -560,7 +560,8 @@ function boot() {
           return null;
         }
         if (!res.ok) return null;
-        // The server re-issues an ageing token on reads: keep it, not the idle clock.
+        // The server re-issues an ageing token on reads; an open, polling
+        // widget is not idle, so the stored session restarts its clock too.
         const fresh = res.headers.get("X-Visitor-Token");
         if (fresh && session?.conversationId === current.conversationId) {
           session =
@@ -568,7 +569,7 @@ function boot() {
               store,
               agentId,
               { conversationId: current.conversationId, token: fresh },
-              session.savedAt,
+              Date.now(),
             ) ?? session;
         }
         const data = (await res.json()) as {

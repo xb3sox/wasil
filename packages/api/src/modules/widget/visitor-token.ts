@@ -81,7 +81,7 @@ export function verifyIssuedVisitorToken(
   const parts = token.split(".");
   if (parts.length !== 4 || parts[0] !== TOKEN_VERSION) return null;
   const [, rawExp = "", rawId = "", rawSig = ""] = parts;
-  if (!/^\d{1,12}$/.test(rawExp)) return null;
+  if (!/^[1-9]\d{0,11}$/.test(rawExp)) return null;
   const exp = Number(rawExp);
   const idBytes = Buffer.from(rawId, "base64url");
   const actual = Buffer.from(rawSig, "base64url");

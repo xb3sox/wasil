@@ -138,6 +138,12 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         return [];
       }
       if (!res.ok) return [];
+      // The server re-issues an ageing token on reads.
+      const freshToken = res.headers.get("X-Visitor-Token");
+      if (freshToken && window.sessionStorage.getItem(storageKey) === convId) {
+        setVisitorToken(freshToken);
+        window.sessionStorage.setItem(tokenStorageKey, freshToken);
+      }
       const parsed = conversationMessagesSchema.safeParse(await res.json());
       if (!parsed.success) return [];
 
@@ -161,7 +167,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       setSelectedCitation((prev) => prev ?? latestTurnSources[0] ?? null);
       return uiMsgs;
     },
-    [agent.id, clearSession],
+    [agent.id, clearSession, storageKey, tokenStorageKey],
   );
 
   const transport = useMemo(() => {
@@ -208,6 +214,11 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
       }
 
       const res = await fetch(url, nextInit);
+      if (res.status === 401 && currentConvId) {
+        // Expired or pre-rotation token: start a new conversation once.
+        clearSession();
+        return customFetch(url, init);
+      }
       const headerConvId = res.headers.get("X-Conversation-Id");
       const headerToken = res.headers.get("X-Visitor-Token");
       if (headerConvId) {
@@ -235,7 +246,7 @@ function HostedChatSession({ agent }: { agent: HostedAgent }) {
         channel: "hosted",
       },
     });
-  }, [agent.id, storageKey, tokenStorageKey, visitorStorageKey]);
+  }, [agent.id, clearSession, storageKey, tokenStorageKey, visitorStorageKey]);
 
   const { messages, setMessages, sendMessage, status, error, regenerate } =
     useChat({
