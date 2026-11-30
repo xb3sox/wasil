@@ -48,9 +48,9 @@ export type SellerProfileStatus =
       problems: string[];
     };
 
-// Arabic letters only (U+0621-U+064A, U+066E-U+06D3): Arabic-Indic digits
-// and punctuation in the same block do not make a text Arabic.
-const ARABIC_LETTER = /[ء-يٮ-ۓ]/;
+// Arabic letters only (U+0621-063A, 0641-064A, 066E-066F, 0671-06D3): not
+// digits, punctuation, tatweel (U+0640) or vowel marks (U+064B-065F, 0670).
+const ARABIC_LETTER = /[ء-غف-يٮٯٱ-ۓ]/;
 const QR_VALUE_MAX_BYTES = 255;
 const POSTAL_CODE = /^[0-9]{5}$/;
 const CR_NUMBER = /^[0-9]{10}$/;

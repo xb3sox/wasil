@@ -146,6 +146,10 @@ describe("sellerProfileFrom", () => {
       [{ ZATCA_SELLER_CITY: "   " }, "ZATCA_SELLER_CITY"],
       // Arabic-Indic digits are not Arabic text.
       [{ ZATCA_SELLER_NAME_AR: "١٢٣٤٥" }, "ZATCA_SELLER_NAME_AR"],
+      // Tatweel and vowel marks alone are not Arabic text either.
+      [{ ZATCA_SELLER_NAME_AR: "ــ" }, "ZATCA_SELLER_NAME_AR"],
+      [{ ZATCA_SELLER_NAME_AR: "Co َٰ" }, "ZATCA_SELLER_NAME_AR"],
+      [{ ZATCA_SELLER_CITY: "ـ" }, "ZATCA_SELLER_CITY"],
       [
         { ZATCA_SELLER_ADDRESS_LINE_1: "8228 King Fahd Rd" },
         "ZATCA_SELLER_ADDRESS_LINE_1",

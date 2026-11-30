@@ -7,6 +7,7 @@ import {
   organization,
   paymentAttempt,
   paymentEvent,
+  subscription,
   taxInvoice,
   taxInvoiceCounter,
   taxInvoiceLine,
@@ -186,6 +187,13 @@ const invoicesOf = (referenceId: string) =>
     .from(taxInvoice)
     .where(eq(taxInvoice.referenceId, referenceId))
     .orderBy(asc(taxInvoice.sequenceNumber));
+
+const subscriptionsOf = (referenceId: string) =>
+  db
+    .select({ id: subscription.id })
+    .from(subscription)
+    .innerJoin(customer, eq(customer.id, subscription.customerId))
+    .where(eq(customer.referenceId, referenceId));
 
 const sellerSequences = async () =>
   (
@@ -537,6 +545,7 @@ describe("settlement atomicity", () => {
       .from(paymentAttempt)
       .where(eq(paymentAttempt.id, attempt.id));
     expect(still).toMatchObject({ status: "pending", subscriptionId: null });
+    expect(await subscriptionsOf(referenceId)).toHaveLength(0);
     expect(await invoicesOf(referenceId)).toHaveLength(0);
 
     // Move the counter past the blocker (test-only repair); Moyasar retries.
@@ -553,6 +562,7 @@ describe("settlement atomicity", () => {
       .where(eq(paymentEvent.providerPaymentId, payment.id));
     expect(ledger.map((row) => row.type)).toEqual(["confirmed"]);
     expect(invoice!.sourcePaymentEventId).toBe(ledger[0]!.id);
+    expect(await subscriptionsOf(referenceId)).toHaveLength(1);
   });
 });
 
