@@ -290,6 +290,7 @@ export async function processSourceIngestion(
       storageUrl,
       contentType: resolveSourceContentType(effectiveSource),
       filename: effectiveSource.name,
+      signal: input.signal,
     });
 
     const expectedModel = !deps.embedder
@@ -578,8 +579,9 @@ export async function processSourceIngestion(
   } catch (error) {
     const errMsg =
       error instanceof Error ? error.message : "Source ingestion failed";
-    if (error instanceof LeaseLostError) {
-      // The newer attempt owns the job and the source now: write nothing.
+    if (error instanceof LeaseLostError || input.signal?.aborted) {
+      // Abandoned (deadline or lost lease): whoever abandoned it releases or
+      // owns the job and the source now, so this attempt writes nothing.
       logger.warn(
         { workspaceId, sourceId: source.id, jobId: input.jobId },
         "Ingestion job lease lost; discarding this attempt",

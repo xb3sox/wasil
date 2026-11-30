@@ -422,6 +422,8 @@ describe("startup and production behaviour", () => {
       typeof import("../modules/knowledge/embedding-migration")
     >("../modules/knowledge/embedding-migration", {
       NODE_ENV: NodeEnv.PRODUCTION,
+      // Production has no dev fallback for the audit chain key (#48).
+      SECRETS_ENCRYPTION_KEY: "test-only-not-a-real-vault-key-0123456789",
       OPENAI_API_KEY: "k",
       AI_BASE_URL: "http://localhost:11434/v1",
       AI_EMBEDDING_MODEL: "local-1536",
