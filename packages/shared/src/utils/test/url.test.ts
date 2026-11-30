@@ -5,6 +5,7 @@ import {
   getOrigin,
   getProtocol,
   isExternal,
+  isLocalAppUrl,
   matchesPattern,
   mergeSearchParams,
   toInternalPath,
@@ -113,4 +114,20 @@ describe("matchesPattern", () => {
       expect(matchesPattern(url, pattern)).toBe(expected);
     },
   );
+});
+
+describe("isLocalAppUrl", () => {
+  it.each([
+    ["http://localhost:3000", true],
+    ["http://127.0.0.1:3101", true],
+    ["http://[::1]:3000", true],
+    ["https://app.example.com", false],
+    ["http://localhost.evil.com", false],
+    ["http://127.0.0.1.nip.io", false],
+    ["localhost:3000", false],
+    ["nope", false],
+    [undefined, false],
+  ])("%s -> %s", (url, expected) => {
+    expect(isLocalAppUrl(url)).toBe(expected);
+  });
 });

@@ -81,7 +81,10 @@ test("signed in on /ar: Arabic dashboard and inbox render right-to-left without 
     data: { name: `E2E Arabic ${runId}`, slug },
     headers: { origin },
   });
-  expect(created.ok()).toBe(true);
+  expect(
+    created.ok(),
+    `create organization: ${created.status()} ${await created.text()}`,
+  ).toBe(true);
 
   try {
     const organization = pathsConfig.dashboard.organization(slug);

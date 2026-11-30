@@ -76,10 +76,15 @@ export default defineConfig({
         // Postgres-backed rate limiter.
         command: `pnpm with-env pnpm -F @workspace/db db:migrate && pnpm with-env pnpm turbo build --filter=web && pnpm --filter web start -H localhost -p ${PORT}`,
         cwd: repoRoot,
-        // Test-only: the suite signs in several times a minute from one
-        // address, above the production sign-in limit. The auth package
-        // ignores this unless the app URL is localhost.
-        env: { AUTH_RATE_LIMIT_MULTIPLIER: "10" },
+        // Test-only: the suite signs in several times a minute and parallel
+        // workers share one address (127.0.0.1 under
+        // TRUSTED_PROXY_PROVIDER=none), above the production sign-in and
+        // global per-IP limits. Both are ignored unless the app URL is
+        // localhost.
+        env: {
+          AUTH_RATE_LIMIT_MULTIPLIER: "10",
+          IP_RATE_LIMIT_MULTIPLIER: "10",
+        },
         reuseExistingServer: !isCI,
         url: `${baseURL}/api/status`,
         timeout: 300_000,

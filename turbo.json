@@ -62,6 +62,7 @@
   ],
   "globalPassThroughEnv": [
     "NODE_ENV",
+    "SECRETS_ENCRYPTION_KEY",
     "SKIP_ENV_VALIDATION",
     "npm_lifecycle_event",
     "OPENAI_API_KEY",
@@ -74,6 +75,7 @@
     "BETTER_AUTH_URL",
     "AUTH_ANONYMOUS",
     "AUTH_RATE_LIMIT_MULTIPLIER",
+    "IP_RATE_LIMIT_MULTIPLIER",
     "EMAIL_FROM",
     "NODEMAILER_HOST",
     "NODEMAILER_PORT",
