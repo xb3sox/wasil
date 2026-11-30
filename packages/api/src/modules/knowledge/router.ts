@@ -31,7 +31,7 @@ import {
   resolveWorkspaceEntitlements,
 } from "../billing/entitlements";
 import { assertAgentInWorkspace } from "../chat/service";
-import { resolveCrawlSeed } from "./crawler";
+import { canonicalizeUrl, resolveCrawlSeed } from "./crawler";
 import { migrateAgentEmbeddings } from "./embedding-migration";
 import { publicFailureReason, withPublicReason } from "./failure-reason";
 import {
@@ -214,6 +214,21 @@ async function queueSourceIngestion(
   return { jobId: job.id, sourceId: source.id, joined: false };
 }
 
+/** The run queued or running for a source, if any. */
+async function activeJobId(sourceId: string): Promise<string | undefined> {
+  const [active] = await db
+    .select({ id: ingestionJob.id })
+    .from(ingestionJob)
+    .where(
+      and(
+        eq(ingestionJob.sourceId, sourceId),
+        inArray(ingestionJob.status, ["queued", "processing"]),
+      ),
+    )
+    .limit(1);
+  return active?.id;
+}
+
 /** Queues an existing file or website source for the worker. */
 async function queueExistingSource(input: {
   workspaceId: string;
@@ -221,7 +236,10 @@ async function queueExistingSource(input: {
   sourceId: string;
   userId: string;
   auditMeta: ReturnType<typeof extractRequestAuditMeta>;
+  /** Answer with the run already queued or running, before any new-work check. */
   joinActive?: boolean;
+  /** Spend cap checked only when a new (billable) run is queued. */
+  spendCapChannel?: string;
 }) {
   const [source] = await db
     .select()
@@ -239,6 +257,21 @@ async function queueExistingSource(input: {
     throw new HttpException(HttpStatusCode.NOT_FOUND, {
       code: "error.not_found",
       message: "Source not found",
+    });
+  }
+
+  // A retried request waits on the run it already started: nothing that only
+  // guards new work (spend cap) may turn it away.
+  const running = input.joinActive ? await activeJobId(source.id) : undefined;
+  if (running) {
+    return { jobId: running, sourceId: source.id, status: "queued" as const };
+  }
+
+  if (input.spendCapChannel && isEmbeddingLive()) {
+    await assertWorkspaceSpendCap({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      channel: input.spendCapChannel,
     });
   }
 
@@ -304,6 +337,27 @@ export const knowledgeRouter = new Hono()
       const agentId = c.req.param("agentId") ?? "";
       await assertAgentInWorkspace(workspaceId, agentId);
 
+      // A ready source being read again keeps status "ready" while the new
+      // run is queued, and after it fails: latestJob says how that run is
+      // going (or how it ended). Jobs are read before sources: a job seen
+      // completed was committed with its source, so the source read after it
+      // is never older.
+      const latestJobs = await db
+        .selectDistinctOn([ingestionJob.sourceId], {
+          sourceId: ingestionJob.sourceId,
+          status: ingestionJob.status,
+          errorMessage: ingestionJob.errorMessage,
+        })
+        .from(ingestionJob)
+        .innerJoin(dataSource, eq(dataSource.id, ingestionJob.sourceId))
+        .where(
+          and(
+            eq(ingestionJob.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+          ),
+        )
+        .orderBy(ingestionJob.sourceId, desc(ingestionJob.createdAt));
+
       const sources = await db
         .select()
         .from(dataSource)
@@ -317,31 +371,7 @@ export const knowledgeRouter = new Hono()
 
       // The reason a source failed lives on its latest failed job. It is only
       // read for failed sources, so a healthy list costs no extra query.
-      // A ready source being read again keeps status "ready" while the new
-      // run is queued, and after it fails: latestJob says how that run is
-      // going (or how it ended).
-      const [lastErrors, latestJobs] = await Promise.all([
-        lastFailureReasons(workspaceId, sources),
-        sources.length === 0
-          ? Promise.resolve([])
-          : db
-              .selectDistinctOn([ingestionJob.sourceId], {
-                sourceId: ingestionJob.sourceId,
-                status: ingestionJob.status,
-                errorMessage: ingestionJob.errorMessage,
-              })
-              .from(ingestionJob)
-              .where(
-                and(
-                  eq(ingestionJob.workspaceId, workspaceId),
-                  inArray(
-                    ingestionJob.sourceId,
-                    sources.map((source) => source.id),
-                  ),
-                ),
-              )
-              .orderBy(ingestionJob.sourceId, desc(ingestionJob.createdAt)),
-      ]);
+      const lastErrors = await lastFailureReasons(workspaceId, sources);
       const latest = new Map(latestJobs.map((job) => [job.sourceId, job]));
 
       return c.json({
@@ -594,6 +624,30 @@ export const knowledgeRouter = new Hono()
       const body = c.req.valid("json");
 
       await assertAgentInWorkspace(workspaceId, agentId);
+
+      // The same site asked for again while it is being read answers with
+      // that reading, before any check that only guards new work (a retried
+      // request must get its run back, not a 402).
+      const requestedSeed = canonicalizeUrl(body.url);
+      const [sameSite] = await db
+        .select({ id: dataSource.id })
+        .from(dataSource)
+        .where(
+          and(
+            eq(dataSource.workspaceId, workspaceId),
+            eq(dataSource.agentId, agentId),
+            sql`${dataSource.metadata}->>'seedUrl' = ${requestedSeed}`,
+          ),
+        )
+        .limit(1);
+      const running = sameSite ? await activeJobId(sameSite.id) : undefined;
+      if (sameSite && running) {
+        return c.json(
+          { jobId: running, sourceId: sameSite.id, status: "queued" as const },
+          202,
+        );
+      }
+
       if (isEmbeddingLive()) {
         await assertWorkspaceSpendCap({
           workspaceId,
@@ -670,8 +724,7 @@ export const knowledgeRouter = new Hono()
           sourceId,
           metadataPatch: crawlMetadata,
           syncSchedule: body.syncSchedule,
-          // The same site asked for again while it is being read answers
-          // with that reading, so a retried request never fails.
+          // A run that started meanwhile (another request) is joined too.
           joinActive: true,
         });
         if (!result.joined) {
@@ -750,13 +803,6 @@ export const knowledgeRouter = new Hono()
       const userId = c.var.user.id;
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (isEmbeddingLive()) {
-        await assertWorkspaceSpendCap({
-          workspaceId,
-          agentId,
-          channel: "knowledge_process",
-        });
-      }
 
       return c.json(
         await queueExistingSource({
@@ -765,6 +811,7 @@ export const knowledgeRouter = new Hono()
           sourceId,
           userId,
           auditMeta: extractRequestAuditMeta(c),
+          spendCapChannel: "knowledge_process",
         }),
         202,
       );
@@ -1049,13 +1096,6 @@ export const knowledgeRouter = new Hono()
       const sourceId = c.req.param("sourceId") ?? "";
 
       await assertAgentInWorkspace(workspaceId, agentId);
-      if (isEmbeddingLive()) {
-        await assertWorkspaceSpendCap({
-          workspaceId,
-          agentId,
-          channel: "knowledge_process",
-        });
-      }
 
       return c.json(
         await queueExistingSource({
@@ -1066,6 +1106,7 @@ export const knowledgeRouter = new Hono()
           auditMeta: extractRequestAuditMeta(c),
           // A retry while the run is still queued waits on that run.
           joinActive: true,
+          spendCapChannel: "knowledge_process",
         }),
         202,
       );

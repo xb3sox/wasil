@@ -531,6 +531,43 @@ describe("URL-first agent creation API", () => {
     await claimAndProcessNextJob({}, { workspaceId: orgId });
   });
 
+  it("gives a retried reading its queued run back even once storage is full", async () => {
+    const { agent } = await create({ name: "retry.example", language: "en" });
+    const crawl = () =>
+      call(owner.cookie, `/${orgId}/agents/${agent.id}/sources/crawl`, {
+        body: { url: "https://retry.example/" },
+      });
+    const first = await crawl();
+    expect(first.status).toBe(202);
+    const queued = queuedSchema.parse(await first.json());
+
+    // Storage fills up while the reading waits for the worker.
+    const fillerId = `cf_full_${RUN_ID}_${Date.now().toString(36)}`;
+    await db.insert(dataSource).values({
+      id: fillerId,
+      workspaceId: orgId,
+      agentId: agent.id,
+      type: "text",
+      name: "huge.txt",
+      status: "ready",
+      contentHash: `huge_${fillerId}`,
+      metadata: { sizeBytes: 10 * 1024 ** 4 },
+    });
+
+    const retried = await crawl();
+    expect(retried.status).toBe(202);
+    expect(queuedSchema.parse(await retried.json())).toEqual(queued);
+    // A new site is still refused.
+    const other = await call(
+      owner.cookie,
+      `/${orgId}/agents/${agent.id}/sources/crawl`,
+      { body: { url: "https://other.example/" } },
+    );
+    expect(other.status).toBe(402);
+    await db.delete(dataSource).where(eq(dataSource.id, fillerId));
+    await claimAndProcessNextJob({}, { workspaceId: orgId });
+  });
+
   it("refuses a website reading in the worker once it would overfill storage", async () => {
     const { agent } = await create({ name: "full.example", language: "en" });
     const res = await call(
