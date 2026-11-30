@@ -1,11 +1,13 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   Streamdown,
   defaultRehypePlugins,
   defaultRemarkPlugins,
 } from "streamdown";
 
+import { useTranslation } from "@workspace/i18n";
 import { cn } from "@workspace/ui";
 
 import { remarkHtmlAsText, remarkSoftBreaks, safeHref } from "./policy";
@@ -86,6 +88,14 @@ function HeaderCell({
 
 const COMPONENTS: Components = { a: SafeLink, img: NoImage, th: HeaderCell };
 
+// Code keeps copy/download (labels translated below). Table and diagram
+// menus have many English-only labels and are not needed in a chat reply.
+const CONTROLS: StreamdownProps["controls"] = {
+  code: true,
+  table: false,
+  mermaid: false,
+};
+
 /**
  * The only way to render untrusted markdown (model replies, knowledge
  * content, customer text) in the web app. Direction is resolved per block.
@@ -100,13 +110,23 @@ export function SafeMarkdown({
   /** Live model output: hide half-typed syntax. Saved messages show every character. */
   streaming?: boolean;
 }) {
+  const { t } = useTranslation("common");
+  const translations = useMemo(
+    () => ({
+      copyCode: t("copy"),
+      copied: t("copied"),
+      downloadFile: t("download"),
+    }),
+    [t],
+  );
+
   return (
     <div dir="auto" className={cn("typeset typeset-chat", className)}>
       <Streamdown
         dir="auto"
         parseIncompleteMarkdown={streaming}
-        // Copy/download controls carry untranslated labels; plain text is enough here.
-        controls={false}
+        controls={CONTROLS}
+        translations={translations}
         rehypePlugins={REHYPE_PLUGINS}
         remarkPlugins={REMARK_PLUGINS}
         components={COMPONENTS}

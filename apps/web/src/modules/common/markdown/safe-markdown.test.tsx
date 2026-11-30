@@ -124,6 +124,13 @@ describe.each([
     expect(th?.className).not.toContain("text-left");
   });
 
+  it("keeps translated copy and download on code blocks", () => {
+    const { host } = render("```js\nlet a = 1\n```");
+    const titles = [...host.querySelectorAll("button")].map((b) => b.title);
+    // No i18n instance in tests, so the translation keys come back as-is.
+    expect(titles).toEqual(["download", "copy"]);
+  });
+
   it("resolves direction per block and isolates links", () => {
     const { host } = render(
       "Hello Sara, order Wasil-42 is ready\n\nمرحبا، اتصل على [+966500000000](tel:+966500000000)",
