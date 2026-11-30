@@ -82,7 +82,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 declare global {
   interface Window {
-    RellumaWidgetConfig?: EmbedConfig;
+    WasilWidgetConfig?: EmbedConfig;
     __wasilWidget?: boolean;
   }
 }
@@ -120,7 +120,7 @@ const script = document.currentScript as HTMLScriptElement | null;
 
 function boot() {
   if (window.__wasilWidget) return;
-  const embed = window.RellumaWidgetConfig ?? {};
+  const embed = window.WasilWidgetConfig ?? {};
   const attr = (name: string) =>
     script?.getAttribute(`data-${name}`) ?? undefined;
   const configuredId = attr("agent-id") ?? embed.agentId;
@@ -210,8 +210,8 @@ function boot() {
     let built = false;
 
     // ── Shell: host element, shadow root, launcher ──
-    document.getElementById("relluma-widget-root")?.remove();
-    const hostEl = h("div", "", { id: "relluma-widget-root" });
+    document.getElementById("wasil-widget-root")?.remove();
+    const hostEl = h("div", "", { id: "wasil-widget-root" });
     // Open root: assistive tech and automated tests can reach inside; isolation
     // comes from the shadow boundary itself, not from hiding the tree.
     const shadow = hostEl.attachShadow({ mode: "open" });

@@ -1,4 +1,4 @@
-# Relluma — Essential User Journeys & Interaction Specifications
+# Wasil — Essential User Journeys & Interaction Specifications
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -25,7 +25,7 @@ sequenceDiagram
     autonumber
     actor Elena as Agent Builder
     actor Marcus as Knowledge Manager
-    participant App as Relluma Dashboard
+    participant App as Wasil Dashboard
     participant Backend as Ingestion Engine
 
     Elena->>App: Creates new Agent ("Support Guide")
@@ -49,8 +49,8 @@ sequenceDiagram
     autonumber
     actor Alex as Website Visitor
     participant Host as Customer Website
-    participant Widget as Relluma Widget
-    participant API as Relluma Public Chat API
+    participant Widget as Wasil Widget
+    participant API as Wasil Public Chat API
 
     Alex->>Host: Browses website
     Host->>Widget: Loads widget.js asynchronously
@@ -70,8 +70,8 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor Alex as Website Visitor
-    participant Widget as Relluma Widget
-    participant API as Relluma API
+    participant Widget as Wasil Widget
+    participant API as Wasil API
     participant Chatwoot as Chatwoot Helpdesk
     actor Tariq as Human Support Agent
 
@@ -93,7 +93,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor Elena as Operator
-    participant App as Relluma Dashboard
+    participant App as Wasil Dashboard
 
     Elena->>App: Opens "Improve -> Unresolved Inquiries"
     App-->>Elena: Surfaces 14 customer queries where agent answered with refusal

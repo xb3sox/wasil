@@ -12,10 +12,10 @@ export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 // Key prefixes are versioned ids, not branding (audit BASE-20): renaming them
 // would orphan every stored visitor session.
-const sessionKey = (agentId: string) => `relluma_session_${agentId}`;
-const legacyConvKey = (agentId: string) => `relluma_conv_${agentId}`;
-const legacyTokenKey = (agentId: string) => `relluma_tok_${agentId}`;
-const visitorKey = (agentId: string) => `relluma_vis_${agentId}`;
+const sessionKey = (agentId: string) => `wasil_session_${agentId}`;
+const legacyConvKey = (agentId: string) => `wasil_conv_${agentId}`;
+const legacyTokenKey = (agentId: string) => `wasil_tok_${agentId}`;
+const visitorKey = (agentId: string) => `wasil_vis_${agentId}`;
 
 const isText = (value: unknown, max = 512): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= max;
@@ -24,7 +24,7 @@ const isText = (value: unknown, max = 512): value is string =>
 export function getStore(): KeyValueStore | null {
   try {
     const store = window.localStorage;
-    const probe = "relluma_probe";
+    const probe = "wasil_probe";
     store.setItem(probe, "1");
     store.removeItem(probe);
     return store;

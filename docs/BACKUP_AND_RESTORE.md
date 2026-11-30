@@ -1,4 +1,4 @@
-# Relluma — Backup, Recovery & Disaster Restoration Guide
+# Wasil — Backup, Recovery & Disaster Restoration Guide
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -8,7 +8,7 @@
 
 ## 1. Backup Strategy & Objectives
 
-Relluma enforces enterprise Recovery Point Objectives (RPO) and Recovery Time Objectives (RTO):
+Wasil enforces enterprise Recovery Point Objectives (RPO) and Recovery Time Objectives (RTO):
 
 - **Recovery Point Objective (RPO):** < 1 hour (maximum 1 hour of potential transactional loss).
 - **Recovery Time Objective (RTO):** < 30 minutes (time to restore primary services from cold backup).
@@ -23,10 +23,10 @@ PostgreSQL stores user identities, workspace memberships, billing records, agent
 
 ```bash
 # Automated Daily Logical Dump
-pg_dump -U turbostarter -d core -F c -b -v -f /backups/postgres_$(date +%Y%m%d_%H%M%S).dump
+pg_dump -U wasil -d wasil -F c -b -v -f /backups/postgres_$(date +%Y%m%d_%H%M%S).dump
 
 # Point-in-Time Recovery (PITR)
-# Continuous archiving of WAL logs to S3 bucket: s3://relluma-backups/postgres-wal/
+# Continuous archiving of WAL logs to S3 bucket: s3://wasil-backups/postgres-wal/
 ```
 
 ### 2.2 Qdrant Vector Collections
@@ -39,7 +39,7 @@ curl -X POST "http://qdrant:6333/collections/knowledge_chunks/snapshots" \
   -H "api-key: ${QDRANT_API_KEY}"
 
 # Upload snapshot archive to S3
-aws s3 cp /qdrant/snapshots/knowledge_chunks_*.snapshot s3://relluma-backups/qdrant/
+aws s3 cp /qdrant/snapshots/knowledge_chunks_*.snapshot s3://wasil-backups/qdrant/
 ```
 
 ### 2.3 S3 Source Document Storage
@@ -55,7 +55,7 @@ aws s3 cp /qdrant/snapshots/knowledge_chunks_*.snapshot s3://relluma-backups/qdr
 
 1. **Restore PostgreSQL Database:**
    ```bash
-   pg_restore -U turbostarter -d core -v /backups/postgres_latest.dump
+   pg_restore -U wasil -d wasil -v /backups/postgres_latest.dump
    ```
 2. **Restore Qdrant Snapshot:**
    ```bash

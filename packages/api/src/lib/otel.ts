@@ -12,6 +12,16 @@ import type { Attributes, Tracer } from "@opentelemetry/api";
 import type { SpanProcessor } from "@opentelemetry/sdk-trace-base";
 
 let initializedProvider: BasicTracerProvider | null = null;
+let serviceName = "wasil-api";
+
+/**
+ * Sets the OTEL `service.name` for this process (the worker passes
+ * `wasil-worker`). Call before the first span; later calls are ignored.
+ */
+export function setOtelServiceName(name: string): void {
+  if (initializedProvider) return;
+  serviceName = name;
+}
 
 function parseOtlpHeaders(raw?: string): Record<string, string> | undefined {
   if (!raw) return undefined;
@@ -51,14 +61,14 @@ export function getOtelTracer(): Tracer {
 
     initializedProvider = new BasicTracerProvider({
       resource: resourceFromAttributes({
-        "service.name": "relluma-api",
+        "service.name": serviceName,
       }),
       spanProcessors,
     });
     trace.setGlobalTracerProvider(initializedProvider);
   }
 
-  return initializedProvider.getTracer("relluma-api");
+  return initializedProvider.getTracer(serviceName);
 }
 
 export function emitOtelSpan(input: {

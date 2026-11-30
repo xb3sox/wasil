@@ -1,4 +1,4 @@
-# Relluma — Security Policy & Controls
+# Wasil — Security Policy & Controls
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -8,7 +8,7 @@
 
 ## 1. Security Architecture & Invariants
 
-Relluma enforces zero-trust architecture across all layers of the platform:
+Wasil enforces zero-trust architecture across all layers of the platform:
 
 ```
 [Browser / Widget]
@@ -126,7 +126,7 @@ All incoming webhooks (Stripe, Chatwoot, custom integrations) require:
 
 ## 7. Security Incident Response & Vulnerability Reporting
 
-- Security concerns should be reported directly to `security@relluma.com` or repository administrators.
+- Security concerns should be reported directly to `security@wasil.ai` or repository administrators.
 - Automated vulnerability scanning via `oxlint`, `pnpm audit`, and GitHub Dependabot is enforced in CI.
 
 ---

@@ -1,4 +1,4 @@
-# Relluma — Comprehensive Product & Engineering Gap Analysis
+# Wasil — Comprehensive Product & Engineering Gap Analysis
 
 **Version:** 1.0.0  
 **Date:** 2026-11-05  
@@ -9,7 +9,7 @@
 
 ## Executive Summary
 
-This gap analysis audits the entire Relluma architecture and product plan against leading customer AI operations platforms (Chatbase, Intercom, Botpress, Voiceflow, CustomGPT). While Phase 0 and Phase 1 plans establish strong foundations (multi-tenancy, pure-TS streaming, hybrid vector retrieval, Qdrant/PostgreSQL boundaries, Chatwoot handoff), this review identifies **10 critical operational, architectural, and lifecycle gaps** that must be addressed to deliver a complete, market-grade product.
+This gap analysis audits the entire Wasil architecture and product plan against leading customer AI operations platforms (Chatbase, Intercom, Botpress, Voiceflow, CustomGPT). While Phase 0 and Phase 1 plans establish strong foundations (multi-tenancy, pure-TS streaming, hybrid vector retrieval, Qdrant/PostgreSQL boundaries, Chatwoot handoff), this review identifies **10 critical operational, architectural, and lifecycle gaps** that must be addressed to deliver a complete, market-grade product.
 
 ---
 
@@ -130,7 +130,7 @@ This gap analysis audits the entire Relluma architecture and product plan agains
 ### Material Gaps & Missing Capabilities
 
 1. **Branding, Styling & Whitelabeling:**
-   - Current plan lacks customization schema for widget branding: primary accent color, custom avatar, widget position (bottom-right vs bottom-left), custom launcher icon, and "Powered by Relluma" badge removal.
+   - Current plan lacks customization schema for widget branding: primary accent color, custom avatar, widget position (bottom-right vs bottom-left), custom launcher icon, and "Powered by Wasil" badge removal.
 2. **Offline & Network Drop Resiliency:**
    - If a mobile user locks their phone or loses cellular connection mid-stream, the SSE connection drops.
    - _Missing:_ SSE reconnection protocol with `Last-Event-ID` and IndexedDB local conversation caching.

@@ -1,15 +1,18 @@
 import "@workspace/api/startup-guard";
+import { setOtelServiceName } from "@workspace/api/lib/otel";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
 import { runWorker } from "./index";
+
+setOtelServiceName("wasil-worker");
 
 async function main() {
   const controller = new AbortController();
   let fatal = false;
 
   const handleShutdown = (sig: string) => {
-    logger.info({ signal: sig }, "Shutting down Relluma ingestion worker");
+    logger.info({ signal: sig }, "Shutting down Wasil ingestion worker");
     controller.abort();
   };
 
@@ -25,12 +28,12 @@ async function main() {
     controller.abort();
   });
 
-  logger.info("Starting Relluma background ingestion worker");
+  logger.info("Starting Wasil background ingestion worker");
   const exitCode = await runWorker({
     signal: controller.signal,
     closePool: () => db.$client.end({ timeout: 5 }),
   });
-  logger.info({ exitCode }, "Relluma ingestion worker stopped");
+  logger.info({ exitCode }, "Wasil ingestion worker stopped");
   // A job stuck past the drain deadline would keep the process alive.
   process.exit(fatal ? 1 : exitCode);
 }

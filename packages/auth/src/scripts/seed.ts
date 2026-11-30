@@ -1,6 +1,7 @@
 import { eq } from "@workspace/db";
 import * as schema from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
+import { NodeEnv } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 
 import { env } from "../env";
@@ -8,12 +9,25 @@ import { generateName } from "../lib/utils";
 import { auth } from "../server";
 import { MemberRole, UserRole } from "../types";
 
+/** Local-only fallbacks; production must set SEED_EMAIL and SEED_PASSWORD. */
+const DEV_SEED_EMAIL = "me@wasil.test";
+const DEV_SEED_PASSWORD = "Pa$$w0rd";
+
+const isProduction = env.NODE_ENV === NodeEnv.PRODUCTION;
+const seedEmail = env.SEED_EMAIL || (isProduction ? undefined : DEV_SEED_EMAIL);
+const seedPassword =
+  env.SEED_PASSWORD || (isProduction ? undefined : DEV_SEED_PASSWORD);
+
+if (!seedEmail || !seedPassword) {
+  throw new Error("SEED_EMAIL and SEED_PASSWORD must be set in production");
+}
+
 const context = await auth.$context;
 
-const SEED_PASSWORD_HASH = await context.password.hash(env.SEED_PASSWORD);
+const SEED_PASSWORD_HASH = await context.password.hash(seedPassword);
 
 const getEmail = (suffix: string | string[]) => {
-  const [name, domain] = env.SEED_EMAIL.split("@");
+  const [name, domain] = seedEmail.split("@");
 
   return `${name}+${Array.isArray(suffix) ? suffix.join("-") : suffix}@${domain}`;
 };

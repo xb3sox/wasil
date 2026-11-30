@@ -1,5 +1,5 @@
 {
-  "name": "core",
+  "name": "wasil",
   "private": true,
   "type": "module",
   "scripts": {

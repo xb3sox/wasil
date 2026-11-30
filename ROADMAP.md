@@ -1,4 +1,4 @@
-# Relluma — Product & Engineering Roadmap
+# Wasil — Product & Engineering Roadmap
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -11,7 +11,7 @@
 
 ```mermaid
 gantt
-    title Relluma Engineering Milestones
+    title Wasil Engineering Milestones
     dateFormat  YYYY-MM-DD
     section Discovery & Architecture
     Phase 0: Audit & Planning (Read-Only)          :done, 2026-11-01, 2026-11-05

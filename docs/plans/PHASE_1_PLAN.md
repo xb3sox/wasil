@@ -1,4 +1,4 @@
-# Relluma — Phase 1 Detailed Implementation Plan & Issue Sequence
+# Wasil — Phase 1 Detailed Implementation Plan & Issue Sequence
 
 **Version:** 2.0.0-draft  
 **Date:** 2026-11-05  
@@ -321,7 +321,7 @@ flowchart TD
 
 ## 4. Phase 1 Measurable Acceptance Gates
 
-Before declaring Phase 1 complete and initiating staging deployment, the implementation must pass all 5 measurable quality gates defined in [`docs/QUALITY_GATES.md`](file:///d:/Projects/Development/Projects/relluma/docs/QUALITY_GATES.md):
+Before declaring Phase 1 complete and initiating staging deployment, the implementation must pass all 5 measurable quality gates defined in [`docs/QUALITY_GATES.md`](../../docs/QUALITY_GATES.md):
 
 | Category        | Metric / Gate              | Required Threshold                  | Verification Method                             |
 | :-------------- | :------------------------- | :---------------------------------- | :---------------------------------------------- |

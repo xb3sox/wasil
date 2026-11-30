@@ -1,4 +1,4 @@
-# Relluma — REST API & Streaming Specification
+# Wasil — REST API & Streaming Specification
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -9,7 +9,7 @@
 
 ## 1. Authentication & Tenant Resolution
 
-Relluma exposes two categories of endpoints:
+Wasil exposes two categories of endpoints:
 
 1. **Authenticated Management API (`/api/agents/*`, `/api/knowledge/*`, `/api/conversations/*`):**
    - Requires session cookie or `Authorization: Bearer <agent_api_key>`.

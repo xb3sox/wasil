@@ -1,4 +1,4 @@
-# Relluma — Operational Runbooks & Observability Guide
+# Wasil — Operational Runbooks & Observability Guide
 
 **Version:** 1.0.0-draft  
 **Date:** 2026-11-05  
@@ -8,7 +8,7 @@
 
 ## 1. Observability Stack & Telemetry
 
-Relluma integrates telemetry into the `@workspace/monitoring` and `@workspace/shared/logger` pipelines:
+Wasil integrates telemetry into the `@workspace/monitoring` and `@workspace/shared/logger` pipelines:
 
 ```
 [Application Events] ──► Pino Structured JSON Logs ──► stdout / CloudWatch / Datadog

@@ -37,7 +37,7 @@ import { AuthProvider, SocialProvider, VerificationType } from "./types";
  * when it is absent at runtime.
  */
 const anonymousPlugin = (env.AUTH_ANONYMOUS
-  ? [anonymous({ emailDomainName: "turbostarter.dev" })]
+  ? [anonymous()]
   : []) as unknown as [ReturnType<typeof anonymous>];
 
 export const auth = betterAuth({
@@ -246,7 +246,7 @@ export const auth = betterAuth({
     },
   },
   advanced: {
-    cookiePrefix: "turbostarter",
+    cookiePrefix: "wasil",
     // Only the API-resolved client IP is trusted (see CLIENT_IP_HEADER).
     ipAddress: {
       ipAddressHeaders: [CLIENT_IP_HEADER],

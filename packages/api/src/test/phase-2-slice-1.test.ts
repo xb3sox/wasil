@@ -113,7 +113,7 @@ describe("Phase 2 Slice 1: Multi-Format/Tabular Ingestion, Widget, Hosted Chat &
           cookie: ownerCookie,
         },
         body: JSON.stringify({
-          name: "Relluma Support Bot",
+          name: "Wasil Support Bot",
           slug: agentSlug,
           systemPrompt:
             "Answer customer billing and SLA questions using verified sources only.",

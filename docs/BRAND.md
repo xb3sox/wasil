@@ -1,6 +1,6 @@
 # Wasil — Brand guide
 
-**Status:** v2 (replaces the provisional Relluma guide)
+**Status:** v2 (replaces the provisional guide from the earlier working name)
 
 Wasil (واصل) builds AI agents that answer customers on a business's website
 and WhatsApp, Arabic first. This guide covers identity, voice and the visual
