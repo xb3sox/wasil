@@ -795,6 +795,32 @@ describe("live gateway settles and meters every exit path", () => {
     );
   });
 
+  it("abort with a read in flight: that read's abort frame arrives, then [DONE]", async () => {
+    const ac = new AbortController();
+    const out = await createVercelModelGateway(() =>
+      closesOnAbortModel(),
+    ).streamText(baseInput({ abortSignal: ac.signal }));
+    const reader = out.toUIMessageStreamResponse().body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes("w0")) {
+      const { value } = await reader.read();
+      text += decoder.decode(value, { stream: true });
+    }
+    // The next read is in flight when the abort lands.
+    const inFlight = reader.read();
+    await new Promise((r) => setTimeout(r, 50));
+    ac.abort();
+    let next = await inFlight;
+    while (!next.done) {
+      text += decoder.decode(next.value, { stream: true });
+      next = await reader.read();
+    }
+    const abortAt = text.indexOf('"type":"abort"');
+    expect(abortAt).toBeGreaterThan(-1);
+    expect(text.indexOf("[DONE]")).toBeGreaterThan(abortAt);
+  });
+
   it("a waitUntil that rejects asynchronously leaves no unhandled rejection", async () => {
     const seen = await unhandledDuring(async () => {
       const ac = new AbortController();

@@ -231,17 +231,25 @@ function pumpStream<T>(
   const pump = async () => {
     let phase: "running" | "draining" = "running";
     let cutoff: Promise<"cutoff"> | null = null;
+    // Never more than one read outstanding, and never dropped: when the
+    // abort wins the race, draining awaits that same read (it may carry the
+    // SDK's abort frame) before reading on.
+    let pending: ReturnType<typeof reader.read> | null = null;
     for (;;) {
       let next: Awaited<ReturnType<typeof reader.read>> | "aborted" | "cutoff";
       try {
-        const read = reader.read();
-        // A read left behind (abort, cutoff) may still reject.
-        read.catch(() => undefined);
+        if (!pending) {
+          pending = reader.read();
+          // A read left behind by the cutoff may still reject.
+          pending.catch(() => undefined);
+        }
         next = await Promise.race([
-          read,
+          pending,
           phase === "running" ? aborted : (cutoff as Promise<"cutoff">),
         ]);
+        if (next !== "aborted" && next !== "cutoff") pending = null;
       } catch (error) {
+        pending = null;
         // While draining, the provider failing on the abort just ends it.
         if (phase === "running") handlers.onError();
         await toTerminal(phase === "running" ? { error } : "done");
