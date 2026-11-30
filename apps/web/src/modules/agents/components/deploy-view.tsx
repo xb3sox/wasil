@@ -559,7 +559,15 @@ function PreChatFormEditor({
                       htmlFor={`prechat-${key}-required`}
                       className="text-muted-foreground"
                     >
-                      {t("agents.preChat.required")}
+                      {/* Named per field for screen readers ("Email: required"). */}
+                      <span className="sr-only">
+                        {t("agents.preChat.requiredFor", {
+                          field: t(`agents.preChat.fields.${key}`),
+                        })}
+                      </span>
+                      <span aria-hidden="true">
+                        {t("agents.preChat.required")}
+                      </span>
                     </Label>
                   </div>
                 </div>

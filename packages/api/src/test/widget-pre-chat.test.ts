@@ -21,12 +21,12 @@ import {
   user,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
-
-import { appRouter } from "../index";
 import {
   normalizeVisitorEmail,
   normalizeVisitorPhone,
-} from "../modules/widget/pre-chat";
+} from "@workspace/shared/visitor-details";
+
+import { appRouter } from "../index";
 import { issueVisitorToken } from "../modules/widget/visitor-token";
 
 vi.mock("../modules/chat/model-gateway", async (importOriginal) => {

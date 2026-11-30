@@ -2,6 +2,8 @@
  * Pre-chat form (issue #56). The server (packages/api widget/pre-chat.ts)
  * is the authority; these checks only show an inline error before sending.
  */
+import { checkVisitorDetails } from "@workspace/shared/visitor-details";
+
 export type PreKey = "name" | "email" | "phone";
 export type PreError = "required" | "invalid";
 
@@ -25,45 +27,12 @@ export function preFieldsOf(value: unknown): PreField[] {
   );
 }
 
-const ascii = (value: string) =>
-  value.replace(/[٠-٩۰-۹]/g, (ch) => {
-    const code = ch.charCodeAt(0);
-    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
-  });
-
-/** E.164, or a Saudi number in local form (05…, 5…, 9665…, 011…). */
-export function isPhone(raw: string): boolean {
-  const c = ascii(raw.trim()).replace(/[\s\-().]/g, "");
-  return (
-    /^(?:\+?966|00966|0)?5\d{8}$/.test(c) ||
-    /^(?:\+?966|00966|0)1[1-7]\d{7}$/.test(c) ||
-    /^(?:\+|00)[1-9]\d{7,14}$/.test(c)
-  );
-}
-
-const isEmail = (raw: string) =>
-  /^(?=[^@]{1,64}@)[^\s@,;:<>()[\]".\\\p{Cc}]+(?:\.[^\s@,;:<>()[\]".\\\p{Cc}]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u.test(
-    raw.trim(),
-  );
-
-/** The first problem per field, in field order. */
+/** The server's own checks (shared module), so both always agree. */
 export function checkPre(
   fields: PreField[],
   values: PreValues,
 ): Partial<Record<PreKey, PreError>> {
-  const errors: Partial<Record<PreKey, PreError>> = {};
-  for (const { key, required } of fields) {
-    const v = values[key]?.trim() ?? "";
-    if (!v) {
-      if (required) errors[key] = "required";
-    } else if (
-      (key === "email" && !isEmail(v)) ||
-      (key === "phone" && !isPhone(v))
-    ) {
-      errors[key] = "invalid";
-    }
-  }
-  return errors;
+  return checkVisitorDetails(fields, values).errors;
 }
 
 /**

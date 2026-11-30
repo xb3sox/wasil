@@ -160,6 +160,7 @@
       "enable": "Ask for details before the chat",
       "fieldsLegend": "Fields to ask for",
       "required": "Required",
+      "requiredFor": "{{field}}: required",
       "optional": " (optional)",
       "noField": "Choose at least one field, or turn the form off.",
       "privacyHint": "Only the fields you choose are collected. Visitors see a short note with a link to the privacy policy.",

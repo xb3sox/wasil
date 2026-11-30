@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { checkVisitorDetails } from "@workspace/shared/visitor-details";
+
 /**
  * Pre-chat form (issue #56): the hosted chat's copy of the rules the server
  * enforces in packages/api widget/pre-chat.ts. The server is the authority;
@@ -48,48 +50,12 @@ export const PRE_CHAT_INPUT = {
   },
 } as const;
 
-// Local part without separators; dot-separated letter/digit labels (IDN
-// letters allowed), a letters-only top-level label.
-const EMAIL_RE =
-  /^(?=[^@]{1,64}@)[^\s@,;:<>()[\]".\\\p{Cc}]+(?:\.[^\s@,;:<>()[\]".\\\p{Cc}]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
-const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
-
-function toAsciiDigits(value: string): string {
-  return value.replace(ARABIC_DIGITS, (ch) => {
-    const code = ch.charCodeAt(0);
-    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
-  });
-}
-
-/** Same shapes the server accepts: E.164, or a Saudi mobile or landline in local form. */
-export function isValidVisitorPhone(raw: string): boolean {
-  const compact = toAsciiDigits(raw.trim()).replace(/[\s\-().]/g, "");
-  return (
-    /^(?:\+?966|00966|0)?5\d{8}$/.test(compact) ||
-    /^(?:\+?966|00966|0)1[1-7]\d{7}$/.test(compact) ||
-    /^(?:\+|00)[1-9]\d{7,14}$/.test(compact)
-  );
-}
-
+/** The server's own checks (shared module), so both always agree. */
 export function validatePreChat(
   fields: PreChatField[],
   values: PreChatValues,
 ): PreChatErrors {
-  const errors: PreChatErrors = {};
-  for (const { key, required } of fields) {
-    const value = values[key]?.trim() ?? "";
-    if (!value) {
-      if (required) errors[key] = "required";
-      continue;
-    }
-    if (key === "email" && !EMAIL_RE.test(value.toLowerCase())) {
-      errors[key] = "invalid";
-    }
-    if (key === "phone" && !isValidVisitorPhone(value)) {
-      errors[key] = "invalid";
-    }
-  }
-  return errors;
+  return checkVisitorDetails(fields, values).errors;
 }
 
 /** Only the enabled, non-empty fields, trimmed: what is sent to the server. */

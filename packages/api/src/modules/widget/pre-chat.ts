@@ -10,8 +10,8 @@ import { and, eq } from "@workspace/db";
 import { conversation } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
+import { checkVisitorDetails } from "@workspace/shared/visitor-details";
 
-import { toAsciiDigits } from "../chat/directives";
 import { captureLeadFromDirective } from "../leads/service";
 
 import type { AgentPreChatForm, PreChatFieldKey } from "@workspace/db/schema";
@@ -59,32 +59,6 @@ export function publicPreChatForm(
   return fields.length > 0 ? { fields } : null;
 }
 
-// Local part without separators; dot-separated letter/digit labels (IDN
-// letters allowed), a letters-only top-level label.
-const EMAIL_RE =
-  /^(?=[^@]{1,64}@)[^\s@,;:<>()[\]".\\\p{Cc}]+(?:\.[^\s@,;:<>()[\]".\\\p{Cc}]+)*@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,63}$/u;
-
-export function normalizeVisitorEmail(raw: string): string | null {
-  const value = raw.trim().toLowerCase();
-  return value.length <= 254 && EMAIL_RE.test(value) ? value : null;
-}
-
-/**
- * E.164 (`+` and 8 to 15 digits, `00` accepted for `+`), or a Saudi number
- * in local form: mobile 05XXXXXXXX / 5XXXXXXXX / 9665XXXXXXXX, landline
- * 01XXXXXXXX (area 11 to 17). Stored as +966... Arabic-Indic digits and
- * common separators are accepted.
- */
-export function normalizeVisitorPhone(raw: string): string | null {
-  const compact = toAsciiDigits(raw.trim()).replace(/[\s\-().]/g, "");
-  const mobile = /^(?:\+?966|00966|0)?(5\d{8})$/.exec(compact);
-  if (mobile) return `+966${mobile[1]}`;
-  const landline = /^(?:\+?966|00966|0)(1[1-7]\d{7})$/.exec(compact);
-  if (landline) return `+966${landline[1]}`;
-  const intl = /^(?:\+|00)([1-9]\d{7,14})$/.exec(compact);
-  return intl ? `+${intl[1]}` : null;
-}
-
 export interface PreChatDetails {
   name?: string;
   email?: string;
@@ -112,23 +86,10 @@ export function checkPreChatSubmission(
   submission: PreChatSubmission,
 ): PreChatCheck {
   const form = publicPreChatForm(setting);
-  const details: PreChatDetails = {};
-  const errors: PreChatCheck["errors"] = {};
-  for (const { key, required } of form?.fields ?? []) {
-    const raw = submission?.[key]?.trim() ?? "";
-    if (!raw) {
-      if (required) errors[key] = "required";
-    } else if (key === "name") {
-      details.name = raw.slice(0, 120);
-    } else {
-      const value =
-        key === "email"
-          ? normalizeVisitorEmail(raw)
-          : normalizeVisitorPhone(raw);
-      if (value) details[key] = value;
-      else errors[key] = "invalid";
-    }
-  }
+  const { details, errors } = checkVisitorDetails(
+    form?.fields ?? [],
+    submission,
+  );
   const hasDetails = Boolean(details.name || details.email || details.phone);
   return { form, details: hasDetails ? details : null, errors };
 }

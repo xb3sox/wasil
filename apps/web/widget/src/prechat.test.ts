@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkPre, isPhone, preErrorOf, preFieldsOf } from "./prechat";
+import { checkPre, preErrorOf, preFieldsOf } from "./prechat";
 
 describe("widget pre-chat form", () => {
   it("reads only known fields from the agent config", () => {
@@ -20,21 +20,14 @@ describe("widget pre-chat form", () => {
     ]);
   });
 
-  it("accepts the phone shapes the server accepts", () => {
-    for (const ok of [
-      "0501234567",
-      "501234567",
-      "966501234567",
-      "+966 50 123 4567",
-      "٠٥٠١٢٣٤٥٦٧",
-      "+44 20 7946 0958",
-      "011 234 5678",
-    ]) {
-      expect(isPhone(ok)).toBe(true);
+  it("accepts the phone shapes the server accepts (shared checks)", () => {
+    const phone = [{ key: "phone" as const, required: true }];
+    for (const ok of ["0501234567", "٠٥٠١٢٣٤٥٦٧", "011 234 5678"]) {
+      expect(checkPre(phone, { phone: ok })).toEqual({});
     }
-    for (const bad of ["12345", "0401234567", "0181234567", "+1", "phone"]) {
-      expect(isPhone(bad)).toBe(false);
-    }
+    expect(checkPre(phone, { phone: "0401234567" })).toEqual({
+      phone: "invalid",
+    });
   });
 
   it("flags required and invalid fields; optional empty ones pass", () => {
