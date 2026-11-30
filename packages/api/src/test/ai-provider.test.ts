@@ -307,6 +307,24 @@ describe("operator model prices (issue #228)", () => {
     ).toBe(1);
   });
 
+  it("a tiny positive price never records a paid turn at 0 (rounded up to 0.000001)", async () => {
+    const gateway = await loadWithEnv<
+      typeof import("../modules/chat/model-gateway")
+    >("../modules/chat/model-gateway", {
+      NODE_ENV: NodeEnv.DEVELOPMENT,
+      OPENAI_API_KEY: "k",
+      AI_MODEL_PRICES: "gpt-4o-mini=0.001/0.001",
+    });
+    expect(gateway.calculateModelCostUsd("gpt-4o-mini", 100, 50)).toBe(
+      0.000001,
+    );
+    expect(gateway.calculateModelCostUsd("gpt-4o-mini", 0, 0)).toBe(0);
+    // Exact amounts are not pushed up by float noise.
+    expect(gateway.roundUpToMicroUsd(0.02)).toBe(0.02);
+    expect(gateway.roundUpToMicroUsd(0.00045)).toBe(0.00045);
+    expect(gateway.roundUpToMicroUsd(0.0000011)).toBe(0.000002);
+  });
+
   it("rejects malformed prices at startup", () => {
     expect(
       validateAiConfig(resolveAiConfig({ AI_MODEL_PRICES: "qwen3:8b=1" })),

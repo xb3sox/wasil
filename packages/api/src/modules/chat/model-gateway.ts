@@ -72,6 +72,17 @@ export function isMeteredEmbedding(model: string, totalTokens: number) {
   return model !== OFFLINE_EMBEDDING_MODEL && totalTokens > 0;
 }
 
+/**
+ * Rounds a cost UP to the cost column's unit (numeric(10,6): 0.000001 USD),
+ * so paid usage is never recorded as 0 and never escapes the spend cap.
+ * The product is first cut to 3 decimals of micro-USD so float noise
+ * (0.02 * 1e6 = 20000.000000000004) does not add a unit.
+ */
+export function roundUpToMicroUsd(usd: number): number {
+  const micro = Math.ceil(Number((usd * 1_000_000).toFixed(3)));
+  return micro / 1_000_000;
+}
+
 export function calculateEmbeddingCostUsd(
   model: string,
   totalTokens: number,
@@ -86,7 +97,7 @@ export function calculateEmbeddingCostUsd(
     warnUnpriced(model);
     return 0;
   }
-  return Number(((totalTokens / 1_000_000) * per1M).toFixed(6));
+  return roundUpToMicroUsd((totalTokens / 1_000_000) * per1M);
 }
 
 export function calculateModelCostUsd(
@@ -102,7 +113,7 @@ export function calculateModelCostUsd(
   }
   const inputCost = (promptTokens / 1_000_000) * pricing.inputUsd;
   const outputCost = (completionTokens / 1_000_000) * pricing.outputUsd;
-  return Number((inputCost + outputCost).toFixed(6));
+  return roundUpToMicroUsd(inputCost + outputCost);
 }
 
 /** Rough token count (~4 characters a token) for usage the provider never reported. */
