@@ -360,6 +360,12 @@ describe("retention purge", () => {
     const dropped = structuredClone(file);
     delete (dropped.events[0] as { actorId?: unknown }).actorId;
     expect(verifyAuditExport(dropped).reason).toBe("malformed");
+    // A number that parses to Infinity (canonicalized to null) is rejected.
+    const overflow = JSON.parse(
+      uploads[0]!.body.replace('"n":1,', '"n":1e999,'),
+    );
+    expect(verifyAuditExport(overflow).reason).toBe("malformed");
+
     // Values the MAC would coerce to the same date are rejected too.
     for (const createdAt of [
       [file.events[0]!.createdAt],

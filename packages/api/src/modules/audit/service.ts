@@ -488,6 +488,20 @@ export interface AuditExportVerification {
   firstFailure: AuditChainFailure | null;
 }
 
+/** True when `canonicalizeJsonValue` would keep every part of `value`. */
+function isExactJson(value: unknown): boolean {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isExactJson);
+  return isPlainRecord(value) && Object.values(value).every(isExactJson);
+}
+
 /** Canonical ISO timestamp only: anything else would MAC as the same date. */
 const isoTimestamp = z.string().refine((value) => {
   const parsed = new Date(value);
@@ -521,10 +535,13 @@ const auditExportSchema = z.strictObject({
       resourceId: z.string(),
       ipAddress: z.string().nullable(),
       userAgent: z.string().nullable(),
-      // z.custom passes the object through untouched; z.record would rebuild
-      // it and drop a "__proto__" key the MAC covers.
+      // z.custom passes the object through untouched (z.record would rebuild
+      // it and drop a "__proto__" key the MAC covers). Only values the
+      // canonical form keeps as-is are accepted: e.g. a JSON 1e999 parses to
+      // Infinity, which would MAC as null.
       diff: z.custom<Record<string, unknown> | null>(
-        (value) => value === null || isPlainRecord(value),
+        (value) =>
+          value === null || (isPlainRecord(value) && isExactJson(value)),
       ),
       createdAt: isoTimestamp,
     }),
