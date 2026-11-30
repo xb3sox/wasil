@@ -36,6 +36,7 @@ export const paymentStatusEnum = pgEnum("payment_status", [
   "pending",
   "succeeded",
   "failed",
+  "refunded",
 ]);
 
 export const customer = pgTable(
@@ -108,6 +109,10 @@ export const order = pgTable(
   ],
 );
 
+/**
+ * Lifecycle of one hosted invoice (one plan period); the transition table and
+ * its effect on the period live in billing-web `providers/moyasar/lifecycle.ts`.
+ */
 export const paymentAttemptStatusEnum = pgEnum("payment_attempt_status", [
   "pending",
   "paid",
@@ -115,6 +120,8 @@ export const paymentAttemptStatusEnum = pgEnum("payment_attempt_status", [
   "refunded",
   "voided",
   "rejected",
+  "partially_refunded",
+  "expired",
 ]);
 
 /**
@@ -142,6 +149,12 @@ export const paymentAttempt = pgTable(
     }),
     orderId: text().references(() => order.id, { onDelete: "set null" }),
     paidAt: timestamp(),
+    /** Cumulative refunded amount of the paying payment (minor units). */
+    refundedAmount: integer().notNull().default(0),
+    /** Reconciliation schedule: due when null or in the past (also the claim lease). */
+    nextReconcileAt: timestamp(),
+    /** Consecutive provider errors while reconciling; drives the backoff. */
+    reconcileFailures: integer().notNull().default(0),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp()
       .notNull()
@@ -153,6 +166,50 @@ export const paymentAttempt = pgTable(
     unique().on(t.provider, t.providerPaymentId),
     index("payment_attempt_reference_idx").on(t.referenceId),
     check("payment_attempt_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+export const paymentEventTypeEnum = pgEnum("payment_event_type", [
+  "confirmed",
+  "refunded",
+  "voided",
+  "failed",
+  "rejected",
+]);
+
+/**
+ * Append-only ledger of provider money movements on our payment attempts:
+ * one row per real event, deduplicated by (payment, type, cumulative refunded
+ * amount), so retries and out-of-order deliveries never add a second row. The
+ * source for tax documents (a credit note needs the refunded amount and the
+ * original payment). Tenant-scoped by `referenceId`; no card data.
+ */
+export const paymentEvent = pgTable(
+  "payment_event",
+  {
+    id: text().primaryKey().$defaultFn(generateId),
+    provider: text().notNull(),
+    referenceId: text().notNull(),
+    attemptId: text().notNull(),
+    providerPaymentId: text().notNull(),
+    type: paymentEventTypeEnum().notNull(),
+    /** Money moved by this event (a refund row holds only its own delta). */
+    amount: integer().notNull(),
+    /** The payment's cumulative refunded amount after this event. */
+    refundedTotal: integer().notNull().default(0),
+    currency: text().notNull(),
+    /** `granted` | `ended` | `none`: what the event did to the plan period. */
+    periodEffect: text().notNull().default("none"),
+    reason: text(),
+    /** When the provider says it happened (falls back to the time we saw it). */
+    occurredAt: timestamp().notNull(),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.provider, t.providerPaymentId, t.type, t.refundedTotal),
+    index("payment_event_reference_idx").on(t.referenceId, t.occurredAt),
+    index("payment_event_attempt_idx").on(t.attemptId),
+    check("payment_event_amount_nonnegative", sql`${t.amount} >= 0`),
   ],
 );
 
@@ -197,6 +254,9 @@ export type UpdateSubscription = z.infer<typeof updateSubscriptionSchema>;
 
 export type SelectPaymentAttempt = typeof paymentAttempt.$inferSelect;
 export type InsertPaymentAttempt = typeof paymentAttempt.$inferInsert;
+
+export type SelectPaymentEvent = typeof paymentEvent.$inferSelect;
+export type InsertPaymentEvent = typeof paymentEvent.$inferInsert;
 
 export type SelectOrder = z.infer<typeof selectOrderSchema>;
 export type InsertOrder = z.infer<typeof insertOrderSchema>;

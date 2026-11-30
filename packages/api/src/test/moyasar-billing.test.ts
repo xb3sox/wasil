@@ -9,6 +9,7 @@ import {
   order,
   organization,
   paymentAttempt,
+  paymentEvent,
   subscription,
   user,
 } from "@workspace/db/schema";
@@ -33,7 +34,20 @@ vi.mock("@workspace/billing-web/server", async () => {
 vi.mock("@workspace/billing", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@workspace/billing")>();
   const base = { type: "flat", custom: false, hidden: false } as const;
+  // A real premium variant id, priced in SAR here, so entitlements resolve
+  // the premium plan from it (plan lookup reads the real catalog).
+  const premium = actual.config.plans
+    .find((plan) => plan.id === "premium")!
+    .variants.find((v) => v.model === "recurring" && v.interval === "month")!;
   const variants: Record<string, unknown> = {
+    [premium.id]: {
+      ...base,
+      id: premium.id,
+      cost: 19_900,
+      currency: "sar",
+      model: "recurring",
+      interval: "month",
+    },
     "sar-month": {
       ...base,
       id: "sar-month",
@@ -67,8 +81,20 @@ vi.mock("@workspace/billing", async (importOriginal) => {
 });
 
 const { appRouter } = await import("../index");
-const { addInterval, strategy: moyasar } =
-  await import("@workspace/billing-web/moyasar");
+const {
+  addInterval,
+  classifyPayment,
+  ledgerEventsFor,
+  strategy: moyasar,
+  transition,
+} = await import("@workspace/billing-web/moyasar");
+const { runBillingReconciliation } =
+  await import("../modules/billing/reconcile");
+const { config: billingConfig } = await import("@workspace/billing");
+/** The real premium monthly variant (priced in SAR by the mock above). */
+const PREMIUM = billingConfig.plans
+  .find((plan) => plan.id === "premium")!
+  .variants.find((v) => v.model === "recurring" && v.interval === "month")!.id;
 const { preset } = await import("@workspace/billing-web/moyasar/env");
 
 const ORIGIN = "http://localhost:3000";
@@ -231,6 +257,9 @@ afterAll(async () => {
     await db
       .delete(paymentAttempt)
       .where(inArray(paymentAttempt.referenceId, refs));
+    await db
+      .delete(paymentEvent)
+      .where(inArray(paymentEvent.referenceId, refs));
     await db.delete(customer).where(inArray(customer.referenceId, refs));
   }
   if (orgIds.length) {
@@ -584,7 +613,7 @@ describe("moyasar webhook", () => {
     expect(await subscriptionsOf(referenceId)).toHaveLength(1);
   });
 
-  it("records a refund of the paying payment once; partial refunds never grant", async () => {
+  it("records a refund of the paying payment once; a partial refund seen first still grants", async () => {
     const referenceId = await createOrg(owner, "refund");
     const attempt = await startCheckout(owner, referenceId);
     const payment = sim.pay(attempt.providerInvoiceId!);
@@ -597,11 +626,17 @@ describe("moyasar webhook", () => {
       await auditsOf(referenceId, "billing.payment.refunded"),
     ).toHaveLength(1);
 
+    // Order independence: paid-then-partially-refunded and a payment first
+    // seen partially refunded end in the same state (period kept).
     const partialRef = await createOrg(owner, "partial");
     const partial = await startCheckout(owner, partialRef);
     const p = sim.pay(partial.providerInvoiceId!, { refunded: 100 });
     await webhook(p.id);
-    expect(await subscriptionsOf(partialRef)).toHaveLength(0);
+    expect(await subscriptionsOf(partialRef)).toHaveLength(1);
+    expect(await attemptById(partial.id)).toMatchObject({
+      status: "partially_refunded",
+      refundedAmount: 100,
+    });
   });
 
   it("does not treat a captured (manual-capture) payment as paid", async () => {
@@ -673,6 +708,584 @@ describe("moyasar webhook", () => {
     );
     expect(res.status).toBe(200);
     expect(sim.requests.length).toBe(before);
+  });
+});
+
+const ledgerOf = (attemptId: string) =>
+  db
+    .select()
+    .from(paymentEvent)
+    .where(eq(paymentEvent.attemptId, attemptId))
+    .orderBy(paymentEvent.createdAt);
+
+const entitlementsOf = async (actor: Actor, referenceId: string) => {
+  const res = await call(
+    actor,
+    `/api/billing/entitlements?referenceId=${referenceId}`,
+    undefined,
+    "GET",
+  );
+  expect(res.status).toBe(200);
+  return (await res.json()) as {
+    plan: string;
+    billing: { status: string; periodEndsAt: string | null };
+  };
+};
+
+/** Paid through the webhook; returns the attempt and its payment. */
+async function paidPeriod(referenceId: string, variant?: string) {
+  const attempt = await startCheckout(owner, referenceId, variant);
+  const payment = sim.pay(attempt.providerInvoiceId!);
+  expect((await webhook(payment.id)).status).toBe(200);
+  expect((await attemptById(attempt.id)).status).toBe("paid");
+  return { attempt, payment };
+}
+
+describe("moyasar refund lifecycle", () => {
+  it("partial then full refund: keeps, then ends the period; ledger has each total once", async () => {
+    const referenceId = await createOrg(owner, "pfull");
+    const { attempt, payment } = await paidPeriod(referenceId, PREMIUM);
+    expect(await entitlementsOf(owner, referenceId)).toMatchObject({
+      plan: "premium",
+      billing: { status: "active" },
+    });
+
+    sim.refund(payment.id, 3_000);
+    await webhook(payment.id, "payment_refunded");
+    await webhook(payment.id, "payment_refunded");
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "partially_refunded",
+      refundedAmount: 3_000,
+    });
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("active");
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("premium");
+
+    sim.refund(payment.id, 16_900);
+    await webhook(payment.id, "payment_refunded");
+    await webhook(payment.id, "payment_refunded");
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "refunded",
+      refundedAmount: 19_900,
+    });
+    const [sub] = await subscriptionsOf(referenceId);
+    expect(sub!.status).toBe("canceled");
+    expect(sub!.periodEndsAt.getTime()).toBeLessThanOrEqual(Date.now());
+
+    // Entitlements see the ended period on the very next request.
+    const after = await entitlementsOf(owner, referenceId);
+    expect(after.plan).toBe("free");
+    expect(after.billing.status).toBe("refunded");
+    expect(after.billing.periodEndsAt).toBe(sub!.periodEndsAt.toISOString());
+
+    const ledger = await ledgerOf(attempt.id);
+    expect(
+      ledger.map((e) => [e.type, e.amount, e.refundedTotal, e.periodEffect]),
+    ).toEqual([
+      ["confirmed", 19_900, 0, "granted"],
+      ["refunded", 3_000, 3_000, "none"],
+      ["refunded", 16_900, 19_900, "ended"],
+    ]);
+    expect(ledger.every((e) => e.referenceId === referenceId)).toBe(true);
+    expect(
+      await auditsOf(referenceId, "billing.payment.refunded"),
+    ).toHaveLength(2);
+
+    // Final: a late paid redelivery changes nothing.
+    await webhook(payment.id, "payment_paid");
+    expect((await attemptById(attempt.id)).status).toBe("refunded");
+    expect(await ledgerOf(attempt.id)).toHaveLength(3);
+  });
+
+  it("partial refunds reported with status refunded are still partial", async () => {
+    const referenceId = await createOrg(owner, "pstatus");
+    const { attempt, payment } = await paidPeriod(referenceId);
+    sim.refund(payment.id, 900, "refunded");
+    await webhook(payment.id, "payment_refunded");
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "partially_refunded",
+      refundedAmount: 900,
+    });
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("active");
+  });
+
+  it("a void of the paying payment ends the period", async () => {
+    const referenceId = await createOrg(owner, "void");
+    const { attempt, payment } = await paidPeriod(referenceId, PREMIUM);
+    sim.setPayment(payment.id, { status: "voided" });
+    await webhook(payment.id, "payment_voided");
+    await webhook(payment.id, "payment_voided");
+    expect((await attemptById(attempt.id)).status).toBe("voided");
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("canceled");
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("free");
+    expect(
+      (await ledgerOf(attempt.id)).map((e) => [e.type, e.periodEffect]),
+    ).toEqual([
+      ["confirmed", "granted"],
+      ["voided", "ended"],
+    ]);
+    expect(await auditsOf(referenceId, "billing.payment.voided")).toHaveLength(
+      1,
+    );
+  });
+
+  it("refunding an older period's payment does not end the current period", async () => {
+    const referenceId = await createOrg(owner, "older");
+    const first = await paidPeriod(referenceId, PREMIUM);
+    const second = await paidPeriod(referenceId, PREMIUM);
+
+    sim.refund(first.payment.id, 19_900);
+    await webhook(first.payment.id, "payment_refunded");
+    expect((await attemptById(first.attempt.id)).status).toBe("refunded");
+    expect((await attemptById(second.attempt.id)).status).toBe("paid");
+
+    const subs = await subscriptionsOf(referenceId);
+    const current = subs.find((s) => s.externalId === second.attempt.id);
+    expect(current!.status).toBe("active");
+    expect(await entitlementsOf(owner, referenceId)).toMatchObject({
+      plan: "premium",
+      billing: { status: "active" },
+    });
+  });
+
+  it("a fully refunded payment seen before paid never grants, and is recorded once", async () => {
+    const referenceId = await createOrg(owner, "rfirst");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!);
+    sim.refund(payment.id, 9_900);
+    // payment_refunded first, then the late payment_paid, then duplicates.
+    await webhook(payment.id, "payment_refunded");
+    await webhook(payment.id, "payment_paid");
+    await webhook(payment.id, "payment_refunded");
+    expect(await subscriptionsOf(referenceId)).toHaveLength(0);
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "failed",
+      failureReason: "refunded",
+    });
+    expect(
+      (await ledgerOf(attempt.id)).map((e) => [e.type, e.periodEffect]),
+    ).toEqual([
+      ["confirmed", "none"],
+      ["refunded", "none"],
+    ]);
+    expect((await entitlementsOf(owner, referenceId)).billing.status).toBe(
+      "none",
+    );
+  });
+
+  it("audits each payment's failure once even when retries interleave (A, B, A)", async () => {
+    const referenceId = await createOrg(owner, "aba");
+    const attempt = await startCheckout(owner, referenceId);
+    const a = sim.pay(attempt.providerInvoiceId!, { status: "failed" });
+    const b = sim.pay(attempt.providerInvoiceId!, { status: "failed" });
+    await webhook(a.id, "payment_failed");
+    await webhook(b.id, "payment_failed");
+    await webhook(a.id, "payment_failed");
+    expect(await auditsOf(referenceId, "billing.payment.failed")).toHaveLength(
+      2,
+    );
+    expect(await ledgerOf(attempt.id)).toHaveLength(2);
+  });
+
+  it("a refund for org A's payment never touches org B", async () => {
+    const refA = await createOrg(owner, "xa");
+    const refB = await createOrg(otherOwner, "xb");
+    const a = await paidPeriod(refA);
+    const attemptB = await startCheckout(otherOwner, refB);
+    const paidB = sim.pay(attemptB.providerInvoiceId!);
+    await webhook(paidB.id);
+
+    sim.refund(a.payment.id, 9_900);
+    await webhook(a.payment.id, "payment_refunded");
+    expect((await attemptById(a.attempt.id)).status).toBe("refunded");
+    expect((await attemptById(attemptB.id)).status).toBe("paid");
+    expect((await subscriptionsOf(refB))[0]!.status).toBe("active");
+    expect(
+      (await ledgerOf(attemptB.id)).every((e) => e.referenceId === refB),
+    ).toBe(true);
+    // B's billing status is not readable by A's owner.
+    const res = await call(
+      owner,
+      `/api/billing/entitlements?referenceId=${refB}`,
+      undefined,
+      "GET",
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("a one-time purchase refunded in full stops counting", async () => {
+    const referenceId = await createOrg(owner, "oncer");
+    const { attempt, payment } = await paidPeriod(referenceId, "sar-once");
+    sim.refund(payment.id, 50_000);
+    await webhook(payment.id, "payment_refunded");
+    expect((await attemptById(attempt.id)).status).toBe("refunded");
+    const [row] = await db
+      .select({ status: order.status })
+      .from(order)
+      .where(eq(order.id, (await attemptById(attempt.id)).orderId!));
+    expect(row!.status).toBe("refunded");
+  });
+});
+
+const captured = (refunded: number) =>
+  ({ kind: "captured", refunded }) as const;
+
+describe("moyasar lifecycle table", () => {
+  const attempt = (
+    status: string,
+    over: Partial<{ providerPaymentId: string; refundedAmount: number }> = {},
+  ) =>
+    ({
+      status,
+      providerPaymentId: "p1",
+      failureReason: null,
+      refundedAmount: 0,
+      ...over,
+    }) as Parameters<typeof transition>[0];
+
+  it.each([
+    ["paid", 0, "captured"],
+    ["paid", 300, "captured"],
+    ["paid", 1_000, "refunded"],
+    ["refunded", 300, "captured"],
+    ["refunded", 1_000, "refunded"],
+    ["refunded", undefined, "refunded"],
+    ["voided", 0, "voided"],
+    ["failed", 0, "failed"],
+    ["expired", 0, "failed"],
+  ] as const)(
+    "classifies %s with refunded=%s as %s",
+    (status, refunded, kind) => {
+      expect(
+        classifyPayment({
+          id: "p1",
+          status,
+          amount: 1_000,
+          currency: "SAR",
+          refunded,
+        })?.kind,
+      ).toBe(kind);
+    },
+  );
+
+  it("ignores states that are not money movements", () => {
+    for (const status of ["initiated", "authorized", "captured", "verified"]) {
+      expect(
+        classifyPayment({
+          id: "p",
+          status,
+          amount: 1,
+          currency: "SAR",
+          refunded: 0,
+        }),
+      ).toBeNull();
+    }
+    expect(
+      classifyPayment({ id: "p", status: "paid", amount: 1, currency: "SAR" }),
+    ).toBeNull();
+  });
+
+  it("encodes every documented transition", () => {
+    const refunded = { kind: "refunded", refunded: 1_000 } as const;
+
+    expect(
+      transition(attempt("pending"), captured(0), "p1", null),
+    ).toMatchObject({ next: "paid", effect: "grant" });
+    expect(
+      transition(attempt("expired"), captured(0), "p1", null),
+    ).toMatchObject({ next: "paid", effect: "grant" });
+    expect(
+      transition(attempt("failed"), captured(200), "p2", null),
+    ).toMatchObject({
+      next: "partially_refunded",
+      effect: "grant",
+      refundedAmount: 200,
+    });
+    expect(transition(attempt("pending"), refunded, "p1", null)).toMatchObject({
+      next: "failed",
+      reason: "refunded",
+      effect: "none",
+    });
+    expect(
+      transition(attempt("pending"), { kind: "voided" }, "p1", null),
+    ).toMatchObject({ next: "failed", reason: "voided" });
+    expect(
+      transition(attempt("pending"), captured(0), "p1", "amount"),
+    ).toMatchObject({ next: "rejected", reason: "amount" });
+    expect(
+      transition(attempt("expired"), { kind: "failed" }, "p9", null),
+    ).toBeNull();
+
+    expect(
+      transition(attempt("paid"), captured(300), "p1", null),
+    ).toMatchObject({
+      next: "partially_refunded",
+      effect: "none",
+      refundedAmount: 300,
+    });
+    expect(
+      transition(
+        attempt("partially_refunded", { refundedAmount: 300 }),
+        captured(300),
+        "p1",
+        null,
+      ),
+    ).toBeNull();
+    expect(
+      transition(
+        attempt("partially_refunded", { refundedAmount: 300 }),
+        refunded,
+        "p1",
+        null,
+      ),
+    ).toMatchObject({ next: "refunded", effect: "end" });
+    expect(
+      transition(attempt("paid"), { kind: "voided" }, "p1", null),
+    ).toMatchObject({ next: "voided", effect: "end" });
+    expect(
+      transition(attempt("paid"), { kind: "failed" }, "p1", null),
+    ).toBeNull();
+    // Another payment on the same invoice never touches the paid period.
+    expect(transition(attempt("paid"), refunded, "p2", null)).toBeNull();
+    expect(transition(attempt("refunded"), captured(0), "p1", null)).toBeNull();
+    expect(transition(attempt("voided"), captured(0), "p1", null)).toBeNull();
+  });
+
+  it("derives the same ledger rows whatever the arrival order", () => {
+    expect(
+      ledgerEventsFor({ kind: "refunded", refunded: 1_000 }, null).map(
+        (e) => e.type,
+      ),
+    ).toEqual(["confirmed", "refunded"]);
+    expect(
+      ledgerEventsFor({ kind: "captured", refunded: 0 }, null).map(
+        (e) => e.type,
+      ),
+    ).toEqual(["confirmed"]);
+    expect(
+      ledgerEventsFor({ kind: "captured", refunded: 0 }, "metadata"),
+    ).toEqual([{ type: "rejected", refundedTotal: 0, reason: "metadata" }]);
+  });
+});
+
+/** Makes every row of these tenants due again (simulates time passing). */
+const makeDue = (referenceId: string) =>
+  db
+    .update(paymentAttempt)
+    .set({ nextReconcileAt: null })
+    .where(eq(paymentAttempt.referenceId, referenceId));
+
+describe("moyasar reconciliation", () => {
+  const reconcile = (
+    referenceIds: string[],
+    options: Parameters<typeof runBillingReconciliation>[0] = {},
+  ) =>
+    runBillingReconciliation({
+      referenceIds,
+      pendingAfterMs: 0,
+      now: () => new Date(Date.now() + 60_000),
+      ...options,
+    });
+
+  it("settles a missed payment_paid exactly once, through the webhook's path", async () => {
+    const referenceId = await createOrg(owner, "missed");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!); // no webhook
+
+    const result = await reconcile([referenceId]);
+    expect(result).toMatchObject({ claimed: 1, checked: 1, errors: 0 });
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "paid",
+      providerPaymentId: payment.id,
+    });
+    expect(await subscriptionsOf(referenceId)).toHaveLength(1);
+    const audits = await auditsOf(referenceId, "billing.payment.confirmed");
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actorType: "system" });
+    expect(audits[0]!.diff).toMatchObject({ source: "reconcile" });
+
+    // Not due again right away; then due again and the late webhook: no-ops.
+    expect((await reconcile([referenceId])).claimed).toBe(0);
+    await makeDue(referenceId);
+    await reconcile([referenceId]);
+    expect((await webhook(payment.id)).status).toBe(200);
+    expect(await subscriptionsOf(referenceId)).toHaveLength(1);
+    expect(
+      await auditsOf(referenceId, "billing.payment.confirmed"),
+    ).toHaveLength(1);
+    expect(await ledgerOf(attempt.id)).toHaveLength(1);
+  });
+
+  it("races a late webhook: both run, one activation", async () => {
+    const referenceId = await createOrg(owner, "rrace");
+    const attempt = await startCheckout(owner, referenceId);
+    const payment = sim.pay(attempt.providerInvoiceId!);
+
+    // The job holds the attempt lock (paused on its in-lock re-fetch)...
+    const paused = sim.pauseNext(`/payments/${payment.id}`, 1);
+    const job = reconcile([referenceId]);
+    await paused.reached;
+    // ...so the webhook gets 409 at once (Moyasar retries it).
+    expect((await webhook(payment.id)).status).toBe(409);
+    paused.release();
+    expect((await job).errors).toBe(0);
+    // Moyasar's retry lands after the job committed.
+    expect((await webhook(payment.id)).status).toBe(200);
+
+    expect(await subscriptionsOf(referenceId)).toHaveLength(1);
+    expect(
+      await auditsOf(referenceId, "billing.payment.confirmed"),
+    ).toHaveLength(1);
+
+    // The other way round: a webhook holds the lock, the job backs off.
+    const other = await createOrg(owner, "rrace2");
+    const second = await startCheckout(owner, other);
+    const p2 = sim.pay(second.providerInvoiceId!);
+    const held = sim.pauseNext(`/payments/${p2.id}`, 1);
+    const delivery = webhook(p2.id);
+    await held.reached;
+    // The claim's SKIP LOCKED passes over the row the webhook holds.
+    const skipped = await reconcile([other]).finally(() => held.release());
+    expect(skipped.claimed + skipped.busy).toBeLessThanOrEqual(1);
+    expect(skipped.checked).toBe(0);
+    expect((await delivery).status).toBe(200);
+    await makeDue(other);
+    await reconcile([other]);
+    expect(await subscriptionsOf(other)).toHaveLength(1);
+    expect(await auditsOf(other, "billing.payment.confirmed")).toHaveLength(1);
+  });
+
+  it("two workers at once never process the same attempt twice", async () => {
+    const referenceId = await createOrg(owner, "multi-w");
+    const attempts = [];
+    for (let i = 0; i < 4; i += 1) {
+      const attempt = await startCheckout(owner, referenceId);
+      sim.pay(attempt.providerInvoiceId!);
+      attempts.push(attempt);
+    }
+    const before = sim.requests.length;
+    const [one, two] = await Promise.all([
+      reconcile([referenceId]),
+      reconcile([referenceId]),
+    ]);
+    expect(one.claimed + two.claimed).toBe(4);
+    expect(one.busy + two.busy).toBe(0);
+
+    const sent = sim.requests.slice(before);
+    for (const attempt of attempts) {
+      // One pass per attempt: the job's invoice read + the in-lock re-check.
+      expect(
+        sent.filter((r) => r.path === `/invoices/${attempt.providerInvoiceId}`),
+      ).toHaveLength(2);
+      expect((await attemptById(attempt.id)).status).toBe("paid");
+    }
+    expect(await subscriptionsOf(referenceId)).toHaveLength(4);
+    expect(
+      await auditsOf(referenceId, "billing.payment.confirmed"),
+    ).toHaveLength(4);
+  });
+
+  it("catches a dashboard refund whose webhook was missed", async () => {
+    const referenceId = await createOrg(owner, "mref");
+    const { attempt, payment } = await paidPeriod(referenceId, PREMIUM);
+    sim.refund(payment.id, 19_900); // no webhook
+    await reconcile([referenceId]);
+    expect((await attemptById(attempt.id)).status).toBe("refunded");
+    expect((await subscriptionsOf(referenceId))[0]!.status).toBe("canceled");
+    expect((await entitlementsOf(owner, referenceId)).plan).toBe("free");
+    // A late webhook for it is a no-op.
+    await webhook(payment.id, "payment_refunded");
+    expect(
+      await auditsOf(referenceId, "billing.payment.refunded"),
+    ).toHaveLength(1);
+  });
+
+  it("expires an unpaid invoice once Moyasar says so; a late capture still pays it", async () => {
+    const referenceId = await createOrg(owner, "exp");
+    const attempt = await startCheckout(owner, referenceId);
+    sim.setInvoice(attempt.providerInvoiceId!, { status: "expired" });
+    expect((await reconcile([referenceId])).expired).toBe(1);
+    expect(await attemptById(attempt.id)).toMatchObject({
+      status: "expired",
+      failureReason: "expired",
+    });
+    expect(await auditsOf(referenceId, "billing.payment.expired")).toHaveLength(
+      1,
+    );
+    // Expired rows are not picked up again.
+    await makeDue(referenceId);
+    expect((await reconcile([referenceId])).claimed).toBe(0);
+
+    const late = sim.pay(attempt.providerInvoiceId!);
+    await webhook(late.id);
+    expect((await attemptById(attempt.id)).status).toBe("paid");
+    expect(await subscriptionsOf(referenceId)).toHaveLength(1);
+  });
+
+  it("expires by the invoice deadline when the status never flips", async () => {
+    const referenceId = await createOrg(owner, "exp2");
+    const attempt = await startCheckout(owner, referenceId);
+    sim.setInvoice(attempt.providerInvoiceId!, {
+      expired_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    });
+    expect((await reconcile([referenceId])).expired).toBe(1);
+    expect((await attemptById(attempt.id)).status).toBe("expired");
+
+    // Not past the deadline: stays pending.
+    const fresh = await startCheckout(owner, referenceId);
+    await reconcile([referenceId]);
+    expect((await attemptById(fresh.id)).status).toBe("pending");
+  });
+
+  it("backs off on Moyasar 5xx and stops the pass on 429", async () => {
+    const referenceId = await createOrg(owner, "backoff");
+    const a = await startCheckout(owner, referenceId);
+    const b = await startCheckout(owner, referenceId);
+
+    sim.failNext("/invoices/", 503, 2);
+    const now = Date.now() + 60_000;
+    const first = await reconcile([referenceId], { now: () => new Date(now) });
+    expect(first).toMatchObject({ claimed: 2, errors: 2, rateLimited: false });
+    for (const id of [a.id, b.id]) {
+      const row = await attemptById(id);
+      expect(row.reconcileFailures).toBe(1);
+      expect(row.nextReconcileAt!.getTime()).toBe(now + 5 * 60 * 1000);
+    }
+    // Not retried before the backoff runs out: no hot loop.
+    const before = sim.requests.length;
+    expect(
+      (await reconcile([referenceId], { now: () => new Date(now) })).claimed,
+    ).toBe(0);
+    expect(sim.requests.length).toBe(before);
+
+    // After the backoff, a 429 stops the pass; the failure doubles the wait.
+    const later = now + 6 * 60 * 1000;
+    sim.failNext("/invoices/", 429, 1);
+    const second = await reconcile([referenceId], {
+      now: () => new Date(later),
+    });
+    expect(second).toMatchObject({ claimed: 2, errors: 1, rateLimited: true });
+    expect(sim.requests.length - before).toBe(1);
+    const failed = [await attemptById(a.id), await attemptById(b.id)].find(
+      (row) => row.reconcileFailures === 2,
+    );
+    expect(failed!.nextReconcileAt!.getTime()).toBe(later + 10 * 60 * 1000);
+
+    // Healthy again: settles and resets the failure count.
+    const third = await reconcile([referenceId], {
+      now: () => new Date(later + 60 * 60 * 1000),
+    });
+    expect(third.errors).toBe(0);
+    expect((await attemptById(a.id)).reconcileFailures).toBe(0);
+  });
+
+  it("only touches the tenants it was given and never reads other tenants' rows", async () => {
+    const mine = await createOrg(owner, "scope-a");
+    const theirs = await createOrg(otherOwner, "scope-b");
+    const attemptB = await startCheckout(otherOwner, theirs);
+    sim.pay(attemptB.providerInvoiceId!);
+    const result = await reconcile([mine]);
+    expect(result.claimed).toBe(0);
+    expect((await attemptById(attemptB.id)).status).toBe("pending");
   });
 });
 

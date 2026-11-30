@@ -239,6 +239,13 @@
       "when": 1795993125935,
       "tag": "0033_arabic_search_fts",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795999616468,
+      "tag": "0034_payment_lifecycle",
+      "breakpoints": true
     }
   ]
 }

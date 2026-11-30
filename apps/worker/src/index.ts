@@ -8,6 +8,7 @@ import { dataSource, ingestionJob } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 import { logger } from "@workspace/shared/logger";
 
+import type { ReconcileResult } from "@workspace/api/billing-reconcile";
 import type {
   WhatsAppOutboxDependencies,
   WhatsAppSendOutcome,
@@ -22,6 +23,10 @@ const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
 const DEFAULT_POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAX_RSS_MB = 512;
 const DEFAULT_OUTBOX_SWEEP_INTERVAL_MS = 60_000;
+/** One Moyasar reconciliation pass this often (each pass is one small batch). */
+const DEFAULT_BILLING_RECONCILE_INTERVAL_MS = 5 * 60_000;
+/** Ceiling for the pass interval while Moyasar rate-limits or errors. */
+const MAX_BILLING_RECONCILE_INTERVAL_MS = 60 * 60_000;
 
 export interface EnqueueIngestionJobInput {
   workspaceId: string;
@@ -228,11 +233,15 @@ export interface WorkerLoopOptions {
   deps?: IndexerDependencies;
   whatsappDeps?: WhatsAppOutboxDependencies;
   outboxSweepIntervalMs?: number;
+  billingReconcileIntervalMs?: number;
+  /** One reconciliation pass; null turns it off. Default: Moyasar if configured. */
+  billingReconcile?: (() => Promise<ReconcileResult>) | null;
 }
 
 /**
- * Ingestion and the WhatsApp outbox run as two independent loops in one
- * process, so slow or failing indexing never delays outbound replies.
+ * Ingestion, the WhatsApp outbox and billing reconciliation run as
+ * independent loops in one process, so slow or failing indexing never delays
+ * outbound replies, and a Moyasar outage never delays either.
  */
 export async function startWorkerLoop(
   options: WorkerLoopOptions = {},
@@ -240,8 +249,85 @@ export async function startWorkerLoop(
   const [ingested, sent] = await Promise.all([
     runIngestionLoop(options),
     runWhatsAppOutboxLoop(options),
+    runBillingReconcileLoop(options),
   ]);
   return { processedCount: ingested + sent };
+}
+
+/**
+ * The Moyasar preset validates its keys on import, so the reconciler is
+ * loaded only when Moyasar is configured; a Stripe deployment never needs it.
+ */
+async function loadBillingReconcile(): Promise<
+  (() => Promise<ReconcileResult>) | null
+> {
+  if (!process.env.MOYASAR_SECRET_KEY) return null;
+  try {
+    const { runBillingReconciliation } =
+      await import("@workspace/api/billing-reconcile");
+    return () => runBillingReconciliation();
+  } catch (error) {
+    logger.error(safeErrorSummary(error), "Billing reconciliation unavailable");
+    return null;
+  }
+}
+
+/**
+ * Periodic Moyasar reconciliation. Several worker instances may run it at
+ * once: rows are claimed with SKIP LOCKED and leased. The interval doubles
+ * while Moyasar rate-limits or the pass fails, so it never loops hot.
+ */
+export async function runBillingReconcileLoop(
+  options: WorkerLoopOptions,
+): Promise<number> {
+  const run =
+    options.billingReconcile === undefined
+      ? await loadBillingReconcile()
+      : options.billingReconcile;
+  if (!run) return 0;
+
+  const baseIntervalMs =
+    options.billingReconcileIntervalMs ?? DEFAULT_BILLING_RECONCILE_INTERVAL_MS;
+  let intervalMs = baseIntervalMs;
+  let checked = 0;
+  let iterations = 0;
+
+  while (!options.signal?.aborted) {
+    iterations += 1;
+    try {
+      const result = await run();
+      checked += result.checked;
+      if (result.claimed > 0) {
+        // Counts only: no ids, amounts or customer data.
+        logger.info(
+          {
+            claimed: result.claimed,
+            checked: result.checked,
+            expired: result.expired,
+            busy: result.busy,
+            errors: result.errors,
+            rateLimited: result.rateLimited,
+          },
+          "Billing reconciliation pass",
+        );
+      }
+      intervalMs = result.rateLimited
+        ? Math.min(intervalMs * 2, MAX_BILLING_RECONCILE_INTERVAL_MS)
+        : baseIntervalMs;
+    } catch (error) {
+      logger.error(safeErrorSummary(error), "Billing reconciliation failed");
+      intervalMs = Math.min(intervalMs * 2, MAX_BILLING_RECONCILE_INTERVAL_MS);
+    }
+    if (
+      options.maxIterations !== undefined &&
+      iterations >= options.maxIterations
+    ) {
+      break;
+    }
+    await waitWithSignal(intervalMs, options.signal);
+  }
+
+  return checked;
 }
 
 async function runIngestionLoop(options: WorkerLoopOptions): Promise<number> {

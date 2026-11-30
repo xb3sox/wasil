@@ -100,7 +100,10 @@ export const webhookHandler = async (
   logger.info(`[moyasar] webhook ${event.id}: ${event.type}`);
 
   if (PAYMENT_EVENTS.has(event.type)) {
-    await processPayment(event.data.id, callbacks?.onPaymentEvent);
+    await processPayment(event.data.id, {
+      onPaymentEvent: callbacks?.onPaymentEvent,
+      source: "webhook",
+    });
   }
 
   return ok();

@@ -8,6 +8,9 @@ import { webhookHandler } from "./webhook";
 import type { BillingProviderStrategy } from "../types";
 
 export { addInterval } from "./payment";
+export { classifyPayment, ledgerEventsFor, transition } from "./lifecycle";
+export { reconcileMoyasarPayments, RECONCILE_DEFAULTS } from "./reconcile";
+export type { ReconcileOptions, ReconcileResult } from "./reconcile";
 
 /**
  * Moyasar is a payment gateway, not a subscription system: checkout is one

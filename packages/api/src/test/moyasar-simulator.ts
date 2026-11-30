@@ -12,6 +12,7 @@ interface SimInvoice {
   currency: string;
   url: string;
   metadata: Record<string, string> | null;
+  expired_at: string | null;
 }
 
 interface SimPayment {
@@ -22,6 +23,10 @@ interface SimPayment {
   refunded: number;
   invoice_id: string | null;
   metadata: Record<string, string> | null;
+  created_at: string;
+  updated_at: string;
+  refunded_at: string | null;
+  voided_at: string | null;
   source: { type: string; number: string; token: string };
 }
 
@@ -42,6 +47,8 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
   const invoices = new Map<string, SimInvoice>();
   const payments = new Map<string, SimPayment>();
   const requests: SimRequest[] = [];
+  /** Injected provider failures: the next `times` matching requests fail. */
+  const failures: { prefix: string; status: number; times: number }[] = [];
   let gate: {
     path: string;
     skip: number;
@@ -74,6 +81,13 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
       authorization: headers.get("authorization"),
       body,
     });
+    const failure = failures.find(
+      (f) => f.times > 0 && path.startsWith(f.prefix),
+    );
+    if (failure) {
+      failure.times -= 1;
+      return json(failure.status, { type: "api_error" });
+    }
     // Serialize the response first, so a paused read returns the state at
     // read time (like a slow network reply), not the state at release.
     const response = respond(method, path, body);
@@ -100,6 +114,7 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
         currency: body.currency as string,
         url: `https://checkout.moyasar.com/invoices/${id}`,
         metadata: (body.metadata as Record<string, string>) ?? null,
+        expired_at: (body.expired_at as string) ?? null,
       };
       invoices.set(id, invoice);
       return json(201, invoice);
@@ -107,7 +122,12 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
     const invoiceMatch = /^\/invoices\/([^/]+)$/.exec(path);
     if (method === "GET" && invoiceMatch) {
       const invoice = invoices.get(decodeURIComponent(invoiceMatch[1]!));
-      return invoice ? json(200, invoice) : json(404, { type: "not_found" });
+      if (!invoice) return json(404, { type: "not_found" });
+      // The show-invoice response lists the payment attempts made on it.
+      const onInvoice = [...payments.values()]
+        .filter((p) => p.invoice_id === invoice.id)
+        .map(({ source: _source, ...p }) => p);
+      return json(200, { ...invoice, payments: onInvoice });
     }
     const paymentMatch = /^\/payments\/([^/]+)$/.exec(path);
     if (method === "GET" && paymentMatch) {
@@ -124,6 +144,7 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
   ) => {
     const invoice = invoices.get(invoiceId);
     if (!invoice) throw new Error(`unknown invoice ${invoiceId}`);
+    const at = new Date().toISOString();
     const payment: SimPayment = {
       id: crypto.randomUUID(),
       status: "paid",
@@ -132,6 +153,10 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
       refunded: 0,
       invoice_id: invoiceId,
       metadata: invoice.metadata,
+      created_at: at,
+      updated_at: at,
+      refunded_at: null,
+      voided_at: null,
       source: {
         type: "creditcard",
         number: "4111-XXXX-XXXX-1111",
@@ -147,7 +172,31 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
   const setPayment = (id: string, patch: Partial<SimPayment>) => {
     const payment = payments.get(id);
     if (!payment) throw new Error(`unknown payment ${id}`);
-    Object.assign(payment, patch);
+    Object.assign(payment, { updated_at: new Date().toISOString() }, patch);
+  };
+
+  /**
+   * A dashboard refund, as Moyasar's refund endpoint describes it: the
+   * cumulative `refunded` grows; `status` becomes `refunded` once it reaches
+   * the amount (whether a partial refund keeps `paid` is not documented, so
+   * `partialStatus` lets a test pick).
+   */
+  const refund = (id: string, amount: number, partialStatus = "paid") => {
+    const payment = payments.get(id);
+    if (!payment) throw new Error(`unknown payment ${id}`);
+    const refunded = Math.min(payment.amount, payment.refunded + amount);
+    const at = new Date().toISOString();
+    Object.assign(payment, {
+      refunded,
+      refunded_at: at,
+      updated_at: at,
+      status: refunded >= payment.amount ? "refunded" : partialStatus,
+    });
+  };
+
+  /** The next `times` requests whose path starts with `prefix` fail. */
+  const failNext = (prefix: string, status: number, times = 1) => {
+    failures.push({ prefix, status, times });
   };
 
   const setInvoice = (id: string, patch: Partial<SimInvoice>) => {
@@ -176,6 +225,8 @@ export const createMoyasarSimulator = (realFetch: typeof fetch) => {
     requests,
     invoices,
     pay,
+    refund,
+    failNext,
     setPayment,
     setInvoice,
   };

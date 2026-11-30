@@ -1,8 +1,9 @@
-import { and, eq } from "@workspace/db";
+import { and, eq, max } from "@workspace/db";
 import {
   customer,
   order,
   paymentAttempt,
+  paymentEvent,
   subscription,
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -12,100 +13,22 @@ import { HttpException } from "@workspace/shared/utils";
 
 import { BillingProvider } from "../types";
 import { fetchInvoice, fetchPayment, MoyasarNotFoundError } from "./api";
+import { classifyPayment, ledgerEventsFor, transition } from "./lifecycle";
 
 import type {
   BillingPaymentEvent,
   BillingTx,
   PaymentEventCallback,
+  PaymentEventSource,
 } from "../types";
 import type { MoyasarInvoice, MoyasarPayment } from "./api";
-import type { SelectPaymentAttempt } from "@workspace/db/schema";
+import type { LedgerEvent, PeriodEffect, Transition } from "./lifecycle";
+import type {
+  SelectPaymentAttempt,
+  SelectPaymentEvent,
+} from "@workspace/db/schema";
 
-type AttemptStatus = SelectPaymentAttempt["status"];
 type Tx = BillingTx;
-
-type Outcome = "paid" | "failed" | "refunded" | "voided";
-
-/**
- * Moyasar payment status → outcome; null = not a final money movement
- * (initiated, authorized, captured, verified). Hosted invoices are captured
- * automatically, so `paid` with nothing refunded is the only grant.
- */
-const toOutcome = (payment: MoyasarPayment): Outcome | null => {
-  switch (payment.status) {
-    case "paid":
-      if (payment.refunded === 0) return "paid";
-      // A refund amount, or a missing/malformed one, never grants.
-      return typeof payment.refunded === "number" && payment.refunded > 0
-        ? "refunded"
-        : null;
-    case "failed":
-    case "expired":
-      return "failed";
-    case "refunded":
-      return "refunded";
-    case "voided":
-      return "voided";
-    default:
-      return null;
-  }
-};
-
-interface Decision {
-  next: AttemptStatus;
-  type: BillingPaymentEvent["type"];
-  reason: string | null;
-}
-
-/**
- * The attempt is the invoice; an invoice can see several payments. Only the
- * payment that paid it can refund or void it. Until it is paid, a failed,
- * refunded, voided or rejected payment leaves it payable by the next one.
- * Re-delivery of the same payment and outcome is a no-op, so the period is
- * granted exactly once and never moves backwards.
- */
-const decide = (
-  attempt: SelectPaymentAttempt,
-  outcome: Outcome,
-  paymentId: string,
-  mismatch: string | null,
-): Decision | null => {
-  if (attempt.status === "refunded" || attempt.status === "voided") return null;
-
-  if (attempt.status === "paid") {
-    if (attempt.providerPaymentId !== paymentId) {
-      if (outcome === "paid" && !mismatch) {
-        logger.warn(
-          `[moyasar] second paid payment ${paymentId} on paid attempt ${attempt.id}`,
-        );
-      }
-      return null;
-    }
-    if (mismatch || (outcome !== "refunded" && outcome !== "voided")) {
-      return null;
-    }
-    return { next: outcome, type: `payment.${outcome}`, reason: null };
-  }
-
-  const decision: Decision = mismatch
-    ? { next: "rejected", type: "payment.rejected", reason: mismatch }
-    : outcome === "paid"
-      ? { next: "paid", type: "payment.confirmed", reason: null }
-      : {
-          next: "failed",
-          type: `payment.${outcome}`,
-          reason: outcome === "failed" ? null : outcome,
-        };
-
-  if (
-    attempt.status === decision.next &&
-    attempt.providerPaymentId === paymentId &&
-    attempt.failureReason === decision.reason
-  ) {
-    return null;
-  }
-  return decision;
-};
 
 /** Calendar months, clamped: Jan 31 + 1 month = Feb 28/29, not Mar 3. */
 const addMonths = (start: Date, months: number) => {
@@ -235,6 +158,36 @@ const activate = async (
   return { orderId: null, subscriptionId: row?.id ?? null };
 };
 
+/**
+ * Ends the period this attempt paid for, now: the subscription row becomes
+ * `canceled` with its end moved to `at` (entitlements read it on the next
+ * request and fall back to free limits); a one-time order becomes `refunded`.
+ * Nothing else is deleted.
+ */
+const endPeriod = async (tx: Tx, attempt: SelectPaymentAttempt, at: Date) => {
+  if (attempt.subscriptionId) {
+    const [row] = await tx
+      .select({ periodEndsAt: subscription.periodEndsAt })
+      .from(subscription)
+      .where(eq(subscription.id, attempt.subscriptionId));
+    if (row) {
+      await tx
+        .update(subscription)
+        .set({
+          status: "canceled",
+          periodEndsAt: row.periodEndsAt < at ? row.periodEndsAt : at,
+        })
+        .where(eq(subscription.id, attempt.subscriptionId));
+    }
+  }
+  if (attempt.orderId) {
+    await tx
+      .update(order)
+      .set({ status: "refunded" })
+      .where(eq(order.id, attempt.orderId));
+  }
+};
+
 const isLockNotAvailable = (error: unknown): boolean => {
   for (
     let e = error;
@@ -246,6 +199,33 @@ const isLockNotAvailable = (error: unknown): boolean => {
   return false;
 };
 
+/** Thrown (as HTTP 409) when another delivery holds the attempt. */
+export const isAttemptBusy = (error: unknown) =>
+  error instanceof HttpException && error.status === HttpStatusCode.CONFLICT;
+
+/**
+ * Locks one attempt row without waiting. A concurrent holder (webhook or
+ * reconciliation) makes this answer 409 at once instead of parking a pooled
+ * connection behind the holder's provider calls; Moyasar retries a webhook,
+ * the job retries on its next pass.
+ */
+export const lockAttempt = async (tx: Tx, attemptId: string) => {
+  const [attempt] = await tx
+    .select()
+    .from(paymentAttempt)
+    .where(eq(paymentAttempt.id, attemptId))
+    .for("update", { noWait: true })
+    .catch((error: unknown) => {
+      if (isLockNotAvailable(error)) {
+        throw new HttpException(HttpStatusCode.CONFLICT, {
+          code: "billing:error.webhook.unhandledEvent",
+        });
+      }
+      throw error;
+    });
+  return attempt ?? null;
+};
+
 const fetchInvoiceOrEmpty = async (id: string): Promise<MoyasarInvoice> => {
   try {
     return await fetchInvoice(id);
@@ -255,17 +235,145 @@ const fetchInvoiceOrEmpty = async (id: string): Promise<MoyasarInvoice> => {
   }
 };
 
+/** The provider's own timestamp for an event, else the time we saw it. */
+const providerTime = (...values: (string | null | undefined)[]) => {
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return date;
+  }
+  return new Date();
+};
+
+const safeAmount = (value: unknown) =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : 0;
+
+const occurredAt = (event: LedgerEvent, payment: MoyasarPayment) => {
+  switch (event.type) {
+    case "confirmed":
+      return providerTime(payment.captured_at, payment.created_at);
+    case "refunded":
+      return providerTime(payment.refunded_at, payment.updated_at);
+    case "voided":
+      return providerTime(payment.voided_at, payment.updated_at);
+    default:
+      return providerTime(payment.updated_at, payment.created_at);
+  }
+};
+
+const periodEffectOf = (
+  event: LedgerEvent,
+  effect: PeriodEffect,
+): BillingPaymentEvent["periodEffect"] => {
+  if (event.type === "confirmed" && effect === "grant") return "granted";
+  if (
+    (event.type === "refunded" || event.type === "voided") &&
+    effect === "end"
+  ) {
+    return "ended";
+  }
+  return "none";
+};
+
 /**
- * Applies one authenticated webhook. Nothing from the webhook body is trusted
- * beyond the payment id: status, amount, currency and invoice come from
- * Moyasar's API with our secret key, fetched again while the attempt row is
- * locked so concurrent deliveries for one invoice act on the latest state in
- * order. The audit callback runs in the same transaction: if it fails,
- * nothing commits and Moyasar's retry redelivers the event.
+ * Appends the payment's ledger rows and returns only the new ones. The unique
+ * key (payment, type, refundedTotal) makes a retry, a duplicate, or the same
+ * event seen again by the reconciliation job a no-op.
+ */
+const recordLedger = async (
+  tx: Tx,
+  attempt: SelectPaymentAttempt,
+  payment: MoyasarPayment,
+  events: LedgerEvent[],
+  effect: PeriodEffect,
+) => {
+  const inserted: SelectPaymentEvent[] = [];
+  for (const event of events) {
+    let amount = safeAmount(payment.amount);
+    if (event.type === "refunded") {
+      // A refund row holds its own delta; the running total is refundedTotal.
+      const [previous] = await tx
+        .select({ total: max(paymentEvent.refundedTotal) })
+        .from(paymentEvent)
+        .where(
+          and(
+            eq(paymentEvent.provider, BillingProvider.MOYASAR),
+            eq(paymentEvent.providerPaymentId, payment.id),
+            eq(paymentEvent.type, "refunded"),
+          ),
+        );
+      amount = Math.max(0, event.refundedTotal - (previous?.total ?? 0));
+    }
+    const [row] = await tx
+      .insert(paymentEvent)
+      .values({
+        provider: BillingProvider.MOYASAR,
+        referenceId: attempt.referenceId,
+        attemptId: attempt.id,
+        providerPaymentId: payment.id,
+        type: event.type,
+        amount,
+        refundedTotal: event.refundedTotal,
+        currency: attempt.currency,
+        periodEffect: periodEffectOf(event, effect),
+        reason: event.reason,
+        occurredAt: occurredAt(event, payment),
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (row) inserted.push(row);
+  }
+  return inserted;
+};
+
+const applyTransition = async (
+  tx: Tx,
+  attempt: SelectPaymentAttempt,
+  decision: Transition,
+  paymentId: string,
+) => {
+  const now = new Date();
+  const links =
+    decision.effect === "grant"
+      ? await activate(tx, attempt, paymentId, now)
+      : {};
+  if (decision.effect === "end") await endPeriod(tx, attempt, now);
+
+  await tx
+    .update(paymentAttempt)
+    .set({
+      status: decision.next,
+      // The payment behind the current status (the paying one once paid).
+      providerPaymentId: paymentId,
+      failureReason: decision.reason,
+      refundedAmount: decision.refundedAmount,
+      ...(decision.effect === "grant" ? { paidAt: now, ...links } : {}),
+    })
+    .where(eq(paymentAttempt.id, attempt.id));
+  logger.info(`[moyasar] attempt ${attempt.id} -> ${decision.next}`);
+};
+
+export interface ProcessPaymentOptions {
+  onPaymentEvent?: PaymentEventCallback;
+  source?: PaymentEventSource;
+}
+
+/**
+ * Applies one payment's current state to its attempt. This is the ONE
+ * settlement path: the webhook and the reconciliation job both call it.
+ * Nothing from a webhook body is trusted beyond the payment id: status,
+ * amount, refunded, currency and invoice come from Moyasar's API with our
+ * secret key, fetched again while the attempt row is locked so concurrent
+ * deliveries for one invoice act on the latest state in order. The ledger
+ * rows and the audit callback commit in the same transaction: if either
+ * fails, nothing commits and the event is retried (by Moyasar, or by the
+ * job's next pass).
  */
 export const processPayment = async (
   paymentId: string,
-  onPaymentEvent?: PaymentEventCallback,
+  { onPaymentEvent, source = "webhook" }: ProcessPaymentOptions = {},
 ) => {
   let routing: MoyasarPayment;
   try {
@@ -295,27 +403,12 @@ export const processPayment = async (
   }
 
   await db.transaction(async (tx) => {
-    // NOWAIT: a concurrent delivery for this invoice is being applied. Answer
-    // non-2xx at once (Moyasar retries) instead of parking a pooled
-    // connection behind the holder's provider calls.
-    const [attempt] = await tx
-      .select()
-      .from(paymentAttempt)
-      .where(eq(paymentAttempt.id, target.id))
-      .for("update", { noWait: true })
-      .catch((error: unknown) => {
-        if (isLockNotAvailable(error)) {
-          throw new HttpException(HttpStatusCode.CONFLICT, {
-            code: "billing:error.webhook.unhandledEvent",
-          });
-        }
-        throw error;
-      });
+    const attempt = await lockAttempt(tx, target.id);
     if (!attempt) return;
 
     const payment = await fetchPayment(paymentId);
-    const outcome = toOutcome(payment);
-    if (!outcome || payment.invoice_id !== invoiceId) {
+    const facts = classifyPayment(payment);
+    if (!facts || payment.invoice_id !== invoiceId) {
       logger.info(`[moyasar] payment ${paymentId}: nothing to record`);
       return;
     }
@@ -325,44 +418,53 @@ export const processPayment = async (
       logger.warn(`[moyasar] payment ${payment.id} failed check: ${mismatch}`);
     }
 
-    const decision = decide(attempt, outcome, payment.id, mismatch);
-    if (!decision) {
-      logger.info(`[moyasar] payment ${payment.id}: no change (${outcome})`);
+    const decision = transition(attempt, facts, payment.id, mismatch);
+    if (decision) await applyTransition(tx, attempt, decision, payment.id);
+
+    const recorded = await recordLedger(
+      tx,
+      attempt,
+      payment,
+      ledgerEventsFor(facts, mismatch),
+      decision?.effect ?? "none",
+    );
+    if (!decision && !recorded.length) {
+      logger.info(`[moyasar] payment ${payment.id}: no change`);
       return;
     }
+    if (
+      !decision &&
+      attempt.providerPaymentId !== payment.id &&
+      recorded.some((row) => row.type === "confirmed")
+    ) {
+      // A second capture on an already paid invoice: recorded, grants
+      // nothing; the owner refunds it in the Moyasar dashboard.
+      logger.warn(
+        `[moyasar] second captured payment ${payment.id} on attempt ${attempt.id}`,
+      );
+    }
 
-    const paidAt = new Date();
-    const links =
-      decision.next === "paid"
-        ? await activate(tx, attempt, payment.id, paidAt)
-        : {};
-
-    await tx
-      .update(paymentAttempt)
-      .set({
-        status: decision.next,
-        // The payment behind the current status (the paying one once paid).
-        providerPaymentId: payment.id,
-        failureReason: decision.reason,
-        ...(decision.next === "paid" ? { paidAt, ...links } : {}),
-      })
-      .where(eq(paymentAttempt.id, attempt.id));
-
-    logger.info(`[moyasar] attempt ${attempt.id} -> ${decision.next}`);
-
-    await onPaymentEvent?.(
-      {
-        type: decision.type,
-        provider: BillingProvider.MOYASAR,
-        referenceId: attempt.referenceId,
-        attemptId: attempt.id,
-        paymentId: payment.id,
-        variantId: attempt.variantId,
-        amount: payment.amount,
-        currency: payment.currency,
-        ...(decision.reason ? { reason: decision.reason } : {}),
-      },
-      tx,
-    );
+    // One audit row per new ledger row: a re-delivery that adds nothing to
+    // the ledger is never audited twice.
+    for (const row of recorded) {
+      await onPaymentEvent?.(
+        {
+          type: `payment.${row.type}`,
+          provider: BillingProvider.MOYASAR,
+          referenceId: attempt.referenceId,
+          attemptId: attempt.id,
+          paymentId: payment.id,
+          variantId: attempt.variantId,
+          amount: row.amount,
+          currency: row.currency,
+          refundedTotal: row.refundedTotal,
+          periodEffect: row.periodEffect as BillingPaymentEvent["periodEffect"],
+          occurredAt: row.occurredAt.toISOString(),
+          source,
+          ...(row.reason ? { reason: row.reason } : {}),
+        },
+        tx,
+      );
+    }
   });
 };

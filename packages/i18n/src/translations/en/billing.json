@@ -119,8 +119,15 @@
     "status": {
       "succeeded": "Succeeded",
       "failed": "Failed",
-      "pending": "Pending"
+      "pending": "Pending",
+      "refunded": "Refunded"
     }
+  },
+  "notice": {
+    "active": "Your paid plan is active until {{date}}.",
+    "expired": "Your paid period ended on {{date}}. Your workspace now has the free plan limits. Nothing was deleted, and you can renew at any time.",
+    "refunded": "Your payment was refunded, so the paid period ended on {{date}}. Your workspace now has the free plan limits. Nothing was deleted.",
+    "none": "Your workspace is on the free plan."
   },
   "paywall": {
     "result": {
