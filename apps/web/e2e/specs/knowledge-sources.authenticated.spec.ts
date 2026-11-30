@@ -204,6 +204,9 @@ test("agent knowledge files: a failed processing step retries without uploading 
   const deleted: string[] = [];
   let storageGate: Promise<void> = Promise.resolve();
   let releaseStorage: () => void = noop;
+  let storagePuts = 0;
+  let allocationGate: Promise<void> = Promise.resolve();
+  let releaseAllocation: () => void = noop;
   let releaseDelete: () => void = noop;
   const deleteGate = new Promise<void>((resolve) => {
     releaseDelete = resolve;
@@ -211,17 +214,20 @@ test("agent knowledge files: a failed processing step retries without uploading 
 
   await page.route("**/agents/*/sources/upload-url", async (route) => {
     uploadsRequested += 1;
+    const sourceId = `mock-${uploadsRequested}`;
+    await allocationGate;
     await route.fulfill({
       status: 201,
       contentType: "application/json",
       body: JSON.stringify({
-        sourceId: `mock-${uploadsRequested}`,
-        uploadUrl: `${origin}/mock-storage/${uploadsRequested}`,
+        sourceId,
+        uploadUrl: `${origin}/mock-storage/${sourceId}`,
         storagePath: "mock",
       }),
     });
   });
   await page.route("**/mock-storage/**", async (route) => {
+    storagePuts += 1;
     await storageGate;
     await route.fulfill({ status: 200, body: "" });
   });
@@ -304,8 +310,28 @@ test("agent knowledge files: a failed processing step retries without uploading 
     expect(deleted).toEqual([]);
     releaseDelete();
     await expect.poll(() => deleted).toEqual(["mock-2"]);
+
+    // Cancel before the server has even answered the upload request: the
+    // source it allocates meanwhile must still be deleted, and nothing uploaded.
+    const putsBefore = storagePuts;
+    allocationGate = new Promise<void>((resolve) => {
+      releaseAllocation = resolve;
+    });
+    await input.setInputFiles({
+      name: "early.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("cancel me early"),
+    });
+    const early = sheet.getByRole("listitem").filter({ hasText: "early.txt" });
+    await expect.poll(() => uploadsRequested).toBe(4);
+    await early.getByRole("button", { name: "Cancel" }).click();
+    await expect(early).toContainText("Canceled");
+    releaseAllocation();
+    await expect.poll(() => deleted).toEqual(["mock-2", "mock-4"]);
+    expect(storagePuts).toBe(putsBefore);
   } finally {
     releaseStorage();
+    releaseAllocation();
     releaseDelete();
     await deleteOrganization(page, slug);
   }

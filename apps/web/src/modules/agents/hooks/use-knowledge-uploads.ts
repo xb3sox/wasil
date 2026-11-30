@@ -108,6 +108,8 @@ export function useKnowledgeUploads(orgId: string, agentId: string) {
           (progress) => dispatch({ type: "progress", id: item.id, progress }),
           run.signal,
         );
+        // From here a retry only needs the source id, not the file.
+        files.current.delete(item.id);
         dispatch({ type: "uploaded", id: item.id, sourceId });
         createdSourceId = null;
         await runProcess({ ...item, sourceId }, run);

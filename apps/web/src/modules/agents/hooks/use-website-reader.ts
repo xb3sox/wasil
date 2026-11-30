@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useReducer, useState } from "react";
 
+import { ApiError } from "../lib/api-error";
 import {
   CRAWL_SLOW_AFTER_MS,
   crawlKey,
@@ -11,6 +12,7 @@ import {
 } from "../lib/create-flow";
 import { crawlWebsite, sourcesKey } from "../lib/knowledge-api";
 import { useApiErrorText } from "./use-api-error-text";
+import { useReasonText } from "./use-reason-text";
 
 /**
  * Reads a website into the agent's knowledge, reusing the create flow's crawl
@@ -20,6 +22,7 @@ import { useApiErrorText } from "./use-api-error-text";
 export function useWebsiteReader(orgId: string, agentId: string) {
   const queryClient = useQueryClient();
   const errorText = useApiErrorText();
+  const reasonText = useReasonText();
   const [state, dispatch] = useReducer(crawlReducer, { status: "idle" });
   const [url, setUrl] = useState<string | null>(null);
 
@@ -51,13 +54,19 @@ export function useWebsiteReader(orgId: string, agentId: string) {
           skippedCount: result.skippedCount,
         });
       } catch (error) {
-        dispatch({ type: "fail", key: next, reason: errorText(error) });
+        // A 422 without an error code is the indexer's own reason (English);
+        // coded failures (unreachable site, empty site, quota) are mapped.
+        const reason =
+          error instanceof ApiError && error.status === 422 && !error.code
+            ? reasonText(error.message)
+            : errorText(error);
+        dispatch({ type: "fail", key: next, reason });
       }
       await queryClient.invalidateQueries({
         queryKey: sourcesKey(orgId, agentId),
       });
     },
-    [agentId, errorText, orgId, queryClient],
+    [agentId, errorText, orgId, queryClient, reasonText],
   );
 
   const reset = useCallback(() => {
